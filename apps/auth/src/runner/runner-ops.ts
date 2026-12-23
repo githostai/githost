@@ -39,7 +39,6 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as DeletionSql from "../deletion/deletion-sql.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
-import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
@@ -2302,6 +2301,26 @@ function takes(
 }
 
 /**
+ * Add someone to a computer's list, or take them off, in the caller's act: whoever is on it runs agents on that
+ * computer, so its owner's audit log has each. One that changes nothing isn't recorded.
+ */
+function changeList(
+  context: Account.Context,
+  runner: Runner.Ref & { readonly name: string },
+  change: Runner.AllowedChange,
+): void {
+  if (!RunnerSql.changeAllowed(context.sql, runner, change)) return;
+  const on = { name: runner.name };
+  AuditSql.entry(context.sql, {
+    what: "computer-use",
+    who: { kind: "account", id: change.allowedId },
+    on: { kind: "computer", id: runner.id },
+    before: change.change === "added" ? null : on,
+    after: change.change === "added" ? on : null,
+  });
+}
+
+/**
  * PUT and DELETE /runners/:id/allowed/:accountId: add someone to a computer's list, or take them off.
  * Adding is only for whoever registered it, whatever their role now, since it's their machine. Taking off is theirs too, or an
  * owner's of the organization whose computer it is, since it only narrows. What someone already
@@ -2335,7 +2354,7 @@ async function changeAllowed(
     throw invalid(
       "Whoever registered a computer may always start agents on it",
     );
-  context.storage.transactionSync(() => {
+  AuditActs.byCaller(access, now, () => {
     if (
       change === "added" &&
       !RunnerSql.isAllowed(context.sql, runner, allowedId) &&
@@ -2346,13 +2365,7 @@ async function changeAllowed(
           String(Runner.MAX_ALLOWED) +
           " others start agents on it",
       );
-    RunnerSql.changeAllowed(context.sql, runner, {
-      allowedId,
-      change,
-      changedBy: by,
-      through: AgentsOps.tokenUsed(access) ?? "session",
-      at: now,
-    });
+    changeList(context, runner, { allowedId, change, changedBy: by, at: now });
   });
   return {
     createdBy: runner.createdBy,
@@ -2371,6 +2384,7 @@ export {
   adderGoneOrgStep,
   adderGoneStep,
   changeAllowed,
+  changeList,
   closeQueue,
   endAddedBy,
   endAddedByLater,

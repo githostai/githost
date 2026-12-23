@@ -292,6 +292,7 @@ type AuditWhat =
    * `declared` that, or gets the default), the agents they start, and the commit and pull request it came by. By whoever landed it, since they answer for what its hooks do.
    */
   | "mods"
+  /** Somebody who may start agents on a computer, `on` it (`name`, what it was called then). */
   | "computer-use"
   /** A computer offered to a repository's workflows, `who` the workflows, `on` the computer. */
   | "computer-workflows"

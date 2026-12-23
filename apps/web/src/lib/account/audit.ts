@@ -96,7 +96,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   secret: "secret",
   "secret-use": "secret access",
   mods: "mods",
-  "computer-use": "who may use a computer",
+  "computer-use": "who may start agents on a computer",
   codespaces: "who may use codespaces",
   codespace: "codespace",
   "computer-workflows": "which repositories' workflows a computer runs",
@@ -563,6 +563,7 @@ const SAID = new Set([
   "shut-out",
   "owner",
   "computer",
+  "computer-use",
   "computer-workflows",
 ]);
 
@@ -775,6 +776,12 @@ function sentenceOf(
       return before?.["removedAs"] === "self"
         ? `${computer} was removed, from the computer itself`
         : `${by} ${made ? "added" : "removed"} ${computer}`;
+    }
+    case "computer-use": {
+      const computer = computerNamed(after ?? before, r.on);
+      return made
+        ? `${by} let ${who} start agents on ${computer}`
+        : `${by} stopped ${who} starting agents on ${computer}`;
     }
     case "computer-workflows": {
       const computer = computerNamed(after ?? before, r.on);

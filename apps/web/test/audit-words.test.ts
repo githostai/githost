@@ -496,6 +496,18 @@ void test("a computer and a codespace are named as they were then, with who remo
   const codespace = { name: "tidy-kite", kind: "codespace" };
   strictEqual(said(null, codespace), "mona made the codespace tidy-kite");
   strictEqual(said(codespace, null), "mona deleted the codespace tidy-kite");
+  const uses = {
+    what: "computer-use",
+    who: { kind: "account", id: AGENT },
+  } as const;
+  strictEqual(
+    said(null, { name: "desk" }, uses),
+    "mona let geo/atlas start agents on the computer desk",
+  );
+  strictEqual(
+    said({ name: "desk" }, null, uses),
+    "mona stopped geo/atlas starting agents on the computer desk",
+  );
   const runs = {
     what: "computer-workflows",
     who: { kind: "workflows", id: "r7" },

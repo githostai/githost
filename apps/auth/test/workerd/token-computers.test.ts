@@ -669,6 +669,75 @@ describe("a deleted organization's computers", () => {
   });
 });
 
+describe("who could use a computer before the log had it", () => {
+  it("goes to the log as it was changed, by whom and when, and its own table goes", async () => {
+    await world();
+    const { id } = await joinComputer("person", "person", "laptop", "full");
+    const log = await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      // As the table was, before the migration this runs again.
+      sql.exec(
+        "CREATE TABLE RunnerAllowedChange (seq INTEGER PRIMARY KEY AUTOINCREMENT, accountId INTEGER NOT NULL, " +
+          "runnerId TEXT NOT NULL, allowedId INTEGER NOT NULL, change TEXT NOT NULL, changedBy INTEGER NOT NULL, " +
+          "through TEXT NOT NULL, at INTEGER NOT NULL) STRICT",
+      );
+      for (const [change, through, at] of [
+        ["added", "session", 1_000],
+        ["removed", "t-full", 2_000],
+      ] as const)
+        sql.exec(
+          "INSERT INTO RunnerAllowedChange (accountId, runnerId, allowedId, change, changedBy, through, at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+          ACCOUNTS.person,
+          id,
+          ACCOUNTS.agent,
+          change,
+          ACCOUNTS.person,
+          through,
+          at,
+        );
+      const move = RunnerSql.migrations.find(
+        (m) => m.name === "who-may-use-one",
+      );
+      if (move === undefined || !("run" in move)) throw new Error("no move");
+      move.run(state.storage);
+      expect(
+        sql
+          .exec(
+            "SELECT 1 FROM sqlite_master WHERE name = 'RunnerAllowedChange'",
+          )
+          .toArray(),
+      ).toEqual([]);
+      return sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-use' ORDER BY seq",
+        )
+        .toArray()
+        .map((row): unknown => JSON.parse(row.entry));
+    });
+    expect(log).toHaveLength(2);
+    const who = { kind: "account", id: ACCOUNTS.agent };
+    expect(log).toMatchObject([
+      {
+        at: 1_000,
+        by: { id: ACCOUNTS.person },
+        through: { kind: "signed-in" },
+        who,
+        before: null,
+        after: { name: "laptop" },
+      },
+      {
+        at: 2_000,
+        by: { id: ACCOUNTS.person },
+        through: { kind: "token", id: "t-full" },
+        who,
+        before: { name: "laptop" },
+        after: null,
+      },
+    ]);
+  });
+});
+
 describe("the computers added before adding one was recorded", () => {
   it("start the log with each live one, as its adding says, and none that was removed", async () => {
     await world();

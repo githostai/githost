@@ -1049,7 +1049,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1),
     // and, for a yes said with a person's token on an organization's computer, whether it still stands (1).
     subrequests: 4,
-    rows: { read: 120, written: 48 },
+    // With as many others named as a yes takes (MAX_OTHERS), each in the owner's audit log: 70 R, 115 W (join.test.ts).
+    rows: { read: 120, written: 140 },
     summary:
       "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
   },
@@ -1127,10 +1128,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Let an account start agents on a computer: only whoever registered it, whatever their role (whichMembers, 1). Recorded with who, through what and when.",
-    // The list is counted against MAX_ALLOWED (100) and the change recorded, about 3 R an account:
-    // 306 R, 5 W adding the 100th (runner-rows.test.ts).
-    rows: { read: 400, written: 9 },
+      "Let an account start agents on a computer: only whoever registered it, whatever their role (whichMembers, 1). In its owner's audit log, as taking one off is.",
+    // The list is counted against MAX_ALLOWED (100), about 3 R an account, and the change goes in its owner's audit
+    // log with the copy for its home: 316 R, 14 W adding the 100th (runner-rows.test.ts).
+    rows: { read: 400, written: 20 },
   },
   {
     aspect: "runner",
@@ -1140,9 +1141,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Take an account off a computer's list: whoever registered it, or an org owner (whichMembers, 1, and again for an owner, 1). What it started there goes on.",
-    // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100): 204 R,
-    // 4 W beside 99 (runner-rows.test.ts).
-    rows: { read: 270, written: 7 },
+    // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100), and its owner's audit
+    // log as adding one: 214 R, 13 W beside 99 (runner-rows.test.ts).
+    rows: { read: 270, written: 19 },
   },
   {
     aspect: "runner",
