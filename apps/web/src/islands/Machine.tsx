@@ -1743,6 +1743,7 @@ function Open({
                 : "stopped"
           }
           held={held.map((a) => a.login)}
+          its={whose.agent ?? itself?.login}
           showApp={
             (whose.agent ?? itself?.login) === undefined || trouble !== null
               ? undefined
