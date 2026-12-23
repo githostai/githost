@@ -802,7 +802,16 @@ async function main(system: System): Promise<void> {
       eq((await run(2)).conclusion, "success", "two more");
       await minutes(10);
       eq(await warnings(a), [["ci_minutes_warning", 100]], "at 10 of 10");
-      eq((await notices(a, 2)).length, 2, "a second at 100%");
+      // A limit has one line, which says the latest (#868).
+      const full = await until(
+        () => notices(a, 1),
+        (l) => str(obj(l[0]?.subject).title).includes("(100%)"),
+      );
+      eq(full.length, 1, "still one notice");
+      expect(
+        str(obj(full[0]?.subject).title).includes("(100%)"),
+        `it says 100% now: ${JSON.stringify(full[0])}`,
+      );
       eq((await run(1)).conclusion, "success", "at the limit, one still runs");
       await minutes(11);
       const refused = await run(1);
