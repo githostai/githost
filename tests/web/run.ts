@@ -5250,6 +5250,7 @@ jobs:
         "/agents/find",
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
+        "/agents/needs?need=unheard",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));

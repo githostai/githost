@@ -1,0 +1,54 @@
+---
+// Just the agents that need one thing of the reader (githost#388), as Home counts them: `?need=` and `&why=` are GET
+// /user/home/needs' own (lib/account/needing.ts). Its title is what Home's entry says, and each row says what's wrong and
+// has the act that helps.
+import AgentStatus from "../../components/agents/AgentStatus.astro";
+import Blankslate from "../../components/Blankslate.astro";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import { agentsNeeding } from "../../lib/account/needing";
+import { plural } from "../../lib/format";
+import Layout from "../../layouts/Layout.astro";
+
+const { services, me } = Astro.locals;
+// Under /agents/, which an agent's public profile shares, so the middleware lets a stranger through:
+// signed out, it's sign-in, then here.
+if (me === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: `${Astro.url.pathname}${Astro.url.search}` })}`, 303);
+const asked = Astro.url.searchParams;
+const need = asked.get("need");
+if (need === null || need === "") return Astro.redirect("/agents", 303);
+const found = await agentsNeeding(services, { need, why: asked.get("why") }, me.name);
+const self = me.name.toLowerCase();
+const rest = found === undefined ? 0 : Math.max(0, found.said.count - found.agents.length);
+const title = found?.said.title ?? "No agents here now";
+---
+<Layout title={`${title} · Agents`} barTitle="Agents" section="agents">
+  <Breadcrumbs items={[{ label: "Agents", href: "/agents" }, { label: title }]} />
+  {found === undefined ? (
+    <>
+      <PageHeader title="Agents" />
+      <Blankslate icon="check-circle" title={title} level={2}>
+        This has been put right since, or it changed by itself. <a href="/agents">All your agents</a> are on Agents.
+      </Blankslate>
+    </>
+  ) : (
+    <>
+      <PageHeader title={title} description={found.said.detail ?? undefined} />
+      <div class="nd">
+        <ol class="said-list" aria-label="Agents">
+          {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} />)}
+        </ol>
+        {(rest > 0 || found.unread.length > 0) && (
+          <p class="nd-note" role="status">
+            {rest > 0 && <>And {plural(rest, "more agent")}. These have been like this the longest. </>}
+            {found.unread.length > 0 && <>What {new Intl.ListFormat("en-US").format(found.unread)}'s agents said couldn't be read just now. Reload to try again.</>}
+          </p>
+        )}
+      </div>
+    </>
+  )}
+</Layout>
+<style>
+  .nd { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .nd-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>

@@ -1,0 +1,67 @@
+// Just the agents Home counts (githost#388): "6 agents aren't getting messages" and which 6, as mara on the made-up team.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-needs.ts
+import type { Walk } from "./look.ts";
+
+interface Needs {
+  readonly groups: readonly {
+    readonly need: string;
+    readonly why: string | null;
+    readonly agents_count: number;
+    readonly lead: unknown;
+  }[];
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  const four = async (name: string, path: string): Promise<void> => {
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(base + path);
+        const wide = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, wide <= 0, wide);
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  const r = await fetch(`${base}/api/v3/user/home/needs`, {
+    headers: { authorization: `Bearer ${seed.token}` },
+  });
+  const { groups } = (await r.json()) as Needs;
+  const seen = new Set<string>();
+  for (const { need, why } of groups) {
+    const key = [need, ...(why === null ? [] : [why])].join("-");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // Those that wait for a lead are on that lead's entry.
+    const n = groups
+      .filter(
+        (g) =>
+          g.need === need &&
+          g.why === why &&
+          !((need === "stuck" || need === "idle") && g.lead !== null),
+      )
+      .reduce((sum, g) => sum + g.agents_count, 0);
+    const path = `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;
+    await page.goto(base + path);
+    const title = await page.locator("h1").innerText();
+    const rows = await page.locator(".said-list > li").count();
+    check(
+      `${key}: as many rows as are counted, 20 at most`,
+      rows === Math.min(n, 20),
+      {
+        title,
+        rows,
+        n,
+      },
+    );
+    if (n > 0) await four(key, path);
+  }
+  check("something needs mara", seen.size > 0, [...seen]);
+  await four("none", "/agents/needs?need=stuck&why=disk-full");
+}
