@@ -3249,9 +3249,9 @@ const CONSUMERS: readonly Consumer[] = [
   {
     queue: "githost-member-left",
     maxBatchSize: 10,
-    subrequestsPerMessage: 1,
+    subrequestsPerMessage: 2,
     summary:
-      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace. One that's stuck, and one that no longer is, is told to the directory (1).",
   },
   {
     queue: "githost-mod-start",
@@ -3264,9 +3264,9 @@ const CONSUMERS: readonly Consumer[] = [
   {
     queue: "githost-credential-leaked",
     maxBatchSize: 10,
-    subrequestsPerMessage: 1,
+    subrequestsPerMessage: 2,
     summary:
-      "githost tokens a refused push held: their holder's Account ends each live credential a hash names, once, and tells its people where.",
+      "githost tokens a refused push held: their holder's Account ends each live credential a hash names, once, and tells its people where. One that's stuck, and one that no longer is, is told to the directory (1).",
   },
   {
     queue: "githost-usage-notice",
@@ -3567,9 +3567,18 @@ const SERVICE_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/service/version",
     accepts: [service(["web", "api"], "admin")],
+    subrequests: 3,
+    summary:
+      "Which version this githost runs, since when, any newer release it has heard of, and the worst a step that's stuck in it may mean: administrators (1), the settings (1), the directory's list of what's stuck (1).",
+  },
+  {
+    aspect: "stuck",
+    method: "GET",
+    path: "/service/stuck",
+    accepts: [service(["web", "api"], "admin")],
     subrequests: 2,
     summary:
-      "Which version this githost runs, since when, and any newer release it has heard of: administrators (1), the settings (1).",
+      "The steps that must not be lost and have failed for half an hour or more, the longest first: administrators (1), the directory's list (1).",
   },
   {
     aspect: "release",
@@ -3770,3 +3779,8 @@ export const RELEASES_TOLD_PAGE = 8;
  * page of administrators, a delivery to each and how far it got.
  */
 export const RELEASES_COST = 1 + Math.max(3, 2 + RELEASES_TOLD_PAGE);
+
+/** The site administrators one run of the cron tells of what's stuck (src/stuck/stuck-ops.ts). */
+export const STUCK_TOLD_PAGE = 8;
+/** A run's subrequests at most for that: what's stuck, what was told, a page of administrators, a delivery each, and how far it got. */
+export const STUCK_COST = 2 + 1 + STUCK_TOLD_PAGE + 1;

@@ -197,7 +197,7 @@ const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? u
     )}
     <p class="facts-line n-meta">
       {kind === undefined && what !== null && <span class="n-what">{what}</span>}
-      {kind !== undefined && times > 1 && <span class="n-what">{times} times</span>}
+      {(kind !== undefined || what === null) && times > 1 && <span class="n-what">{times} times</span>}
       {kind === undefined && stands === undefined && t.actor && <span class="n-by"><Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {template !== undefined && t.actor && <span>Filed by <Who name={t.actor.login} kind={t.actor.type === "Bot" ? "Bot" : "User"} size={16} {...whose(t.actor)} via={t.actor.via} /></span>}
       {t.retired_mention && <span>meant for {t.retired_mention.login}, since retired{typeof t.retired_mention.at === "string" && <>, written <Time at={Date.parse(t.retired_mention.at)} /></>}</span>}
