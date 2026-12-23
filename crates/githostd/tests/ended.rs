@@ -893,6 +893,83 @@ fn work_in_a_repository_the_agent_may_only_read_is_bundled_with_githosts_reason(
     let _ = std::fs::remove_dir_all(&wd);
 }
 
+/// githost doesn't say which refs it has: its token is refused (401), or githost can't answer (503). A clone with
+/// nothing beyond what it last fetched has nothing to save, and any work in one waits where it is for another try,
+/// with no bundle written and no branch named.
+#[test]
+fn a_clone_nobody_changed_has_nothing_to_save_whatever_githost_answers() {
+    type Change = fn(&Path);
+    let changes: [(&str, Change); 7] = [
+        ("a changed file", |r| {
+            std::fs::write(r.join("README.md"), "changed\n").unwrap();
+        }),
+        ("a new file", |r| {
+            std::fs::write(r.join("notes.md"), "work\n").unwrap();
+        }),
+        ("a file too large to save", |r| {
+            std::fs::write(r.join("large.txt"), vec![b'x'; 4096]).unwrap();
+        }),
+        ("a commit", |r| {
+            std::fs::write(r.join("README.md"), "committed\n").unwrap();
+            git(r, &["commit", "-qam", "committed"]);
+        }),
+        ("a commit on another branch", |r| {
+            git(r, &["checkout", "-qb", "feature"]);
+            std::fs::write(r.join("README.md"), "committed\n").unwrap();
+            git(r, &["commit", "-qam", "committed"]);
+            git(r, &["checkout", "-q", "main"]);
+        }),
+        ("a stash", |r| {
+            std::fs::write(r.join("README.md"), "stashed\n").unwrap();
+            git(r, &["stash", "push", "-q", "-m", "stashed"]);
+        }),
+        ("no fetched branch", |r| {
+            git(r, &["update-ref", "-d", "refs/remotes/origin/HEAD"]);
+            git(r, &["update-ref", "-d", "refs/remotes/origin/main"]);
+        }),
+    ];
+    for (token, status) in [("ended", "401"), ("t1", "503")] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let url = fake.repo("r-untold");
+        let branch = "ended/alice/20261223T200000Z";
+        let keep = |change: Option<Change>| {
+            let wd = tmp("wd");
+            fake.state.0.lock().unwrap().cant_take = false;
+            let repo = clone(&fake, &url, &wd, "alice", "t1");
+            fake.state.0.lock().unwrap().cant_take = status == "503";
+            if let Some(change) = change {
+                change(&repo);
+            }
+            let ctx = Ctx {
+                limits: Limits {
+                    file_bytes: 1024,
+                    ..Limits::default()
+                },
+                ..ctx(&fake, token, branch)
+            };
+            let k = ended::keep(&wd, &repo, &ctx, &http());
+            assert!(ctx.taken.lock().unwrap().is_empty(), "{k:?}");
+            let _ = std::fs::remove_dir_all(&wd);
+            k
+        };
+        let k = keep(None);
+        assert_eq!(k.result, "nothing", "{status}: {k:?}");
+        for (what, change) in changes {
+            let k = keep(Some(change));
+            assert_eq!(
+                (k.result, &k.bundle, &k.ref_name),
+                ("failed", &None, &None),
+                "{status}, {what}: {k:?}"
+            );
+            assert!(
+                k.notes[0].contains("refused reading") && k.notes[0].contains(status),
+                "{status}, {what}: {k:?}"
+            );
+        }
+    }
+}
+
 /// A revoked agent, retired since (githost#846): githost takes nothing from it, so on its own machine what it hadn't
 /// pushed is bundled for its person, whether githostd still holds its ended token or was refused another.
 #[test]
