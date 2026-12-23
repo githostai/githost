@@ -19,6 +19,7 @@ import OnCard from "../../components/agents/OnCard.astro";
 import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentGoal from "../../components/agents/AgentGoal.astro";
 import AgentHeader from "../../components/agents/AgentHeader.astro";
+import AskedHere from "../../components/agents/AskedHere.astro";
 import AgentRuns from "../../components/agents/AgentRuns.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
@@ -28,6 +29,7 @@ import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
 import { addRepositories, addedWords, takeRepositoryAway } from "../../lib/account/agents";
+import { addRole, type AddRole } from "../../lib/account/may-do";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
 import { chooseForAgent, listMachines } from "../../lib/account/machines";
@@ -41,6 +43,8 @@ import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
+import { looksAgainAt } from "../../lib/account/asked-to-run";
+import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
 import { gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
@@ -56,6 +60,7 @@ import Time from "../../components/Time.astro";
 import ActivityFeed from "../../islands/ActivityFeed.tsx";
 import Pagination from "../../components/Pagination.astro";
 import { goalWaitsOn } from "../../lib/account/spoke-words";
+import { gist } from "../../lib/feedrows";
 import ProfileLayout from "../../layouts/ProfileLayout.astro";
 import SessionItem from "../../components/sessions/SessionItem.astro";
 import StillOn from "../../components/agents/StillOn.astro";
@@ -134,7 +139,7 @@ let goalActed: GoalActed | null = null;
 let bioTyped: string | null = null;
 // Repositories it couldn't be added to (components/agents/MayDo.astro): the form again, each with why, and those
 // that were added above them.
-let addRefused: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[] } | null = null;
+let addRefused: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[]; readonly role: AddRole } | null = null;
 if (Astro.request.method !== "POST" && isAgent) {
   const answered = await goalAnswer(s, null, Astro.url, goalBack);
   if (answered !== null && !("redirect" in answered)) goalActed = answered;
@@ -188,6 +193,9 @@ if (Astro.request.method === "POST") {
     // person looks; one with no line there, such as an issue opened, lands on the page's note at the top. A refusal is in the box.
     return Astro.redirect(`${here}?${back}#${"done" in written ? "sent" : "write"}`, 303);
   }
+  // May it run this (components/agents/AskToRun.astro): back to the question, which says what became of the answer.
+  const answered = await answerAsked(s, name, form);
+  if (answered !== null) return Astro.redirect(`${here}?${new URLSearchParams(answered)}#question`, 303);
   // What it's for (components/agents/WhatItsFor.astro), in one line; none takes it away.
   if (action === "bio") {
     const bio = field("bio").replace(/\s+/g, " ");
@@ -223,17 +231,19 @@ if (Astro.request.method === "POST") {
     if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
     return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name} now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name} now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
   }
-  // Where it works, one repository more (components/agents/MayDo.astro, githost#665): it writes there, and the agents
-  // below it stay as they are.
+  // Where it works, one repository more (components/agents/MayDo.astro, githost#665), at the role chosen. Where that
+  // lowers a role it has, the agents below it are lowered too.
   if (action === "add-repos") {
     const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
     const typed = typedRepos(form.getAll("repo").filter((v) => typeof v === "string"));
+    const role = addRole(field("gives"));
+    if (role === undefined) return backTo({ add: "1", failed: "Choose its role there: Write, Triage or Read." });
     if (typed.length === 0) return backTo({ add: "1", failed: "Name a repository by its owner and its name, such as maya/field-notes." });
     if (typed.length > MOST_NAMED) return backTo({ add: "1", failed: `Add at most ${String(MOST_NAMED)} at once.` });
     try {
-      const r = await addRepositories(s, name, typed);
-      if (r.refused.length > 0) addRefused = { sent: r.refused, added: r.added };
-      else return backTo({ done: addedWords(r) });
+      const r = await addRepositories(s, name, typed, role);
+      if (r.refused.length > 0) addRefused = { sent: r.refused, added: r.added, role };
+      else return backTo({ done: addedWords(r, name.slice(name.indexOf("/") + 1), role) });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
@@ -858,6 +868,12 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const waits = head === null ? null : waitsFor({ ...head, state: st });
+// What it asks to run, or the question the address names (1): one that's settled is still read there.
+const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission && !st.question.asleep) || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now) : null;
+const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
+const lastAsked = a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name);
+/** An answer on its way: the page looks again in a moment, rather than when the agent next does something. */
+const answerGoing = asked === null ? null : looksAgainAt(asked, now);
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
 // Its pull requests, open then merged (lib/account/agent-pulls.ts). What it did, below, leaves out what
 // these say.
@@ -899,7 +915,7 @@ const haltRunner = live === undefined ? null : (() => {
 })();
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} bio={person !== null && person.bio !== "" ? person.bio : null} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
-  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={soonest(head.until, a?.stream?.unsettled.until ?? null)} answers={a?.stream?.unsettled} />}
+  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={soonest(answerGoing, soonest(head.until, a?.stream?.unsettled.until ?? null))} answers={a?.stream?.unsettled} />}
   <Fragment slot="facts">
     {since !== undefined && <><dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={since} format="long" /></dd></>}
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
@@ -908,9 +924,9 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} liveOn={liveOn} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} liveOn={liveOn} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
-        ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant="primary" icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
+        ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
     </AgentHeader>
   )}
@@ -1088,6 +1104,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} />}
       <SinceLooked agent={login} />
+      {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} about={lastAsked?.kind === "note" ? gist(lastAsked.text) : null} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
@@ -1174,7 +1191,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && a.mayDo !== null && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} keys={a.uses} giveKey={giveKey} agentId={a.agent.id} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [], role: "write" } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} keys={a.uses} giveKey={giveKey} agentId={a.agent.id} />
         </section>
       )}
       {retired === null && a.transcripts.length > 0 && (

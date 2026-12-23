@@ -135,6 +135,7 @@ function fakes(
         teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
+        madeBy: () => Promise.resolve(null),
         hasMember: async () => false,
         issueTypes: async () => [],
         deliver: async (_t, b) => ({

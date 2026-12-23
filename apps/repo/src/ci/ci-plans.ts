@@ -67,6 +67,8 @@ interface PlansJob extends PlansJobDef {
   readonly sentAt: number | null;
   readonly nextAt: number | null;
   readonly seenAt: number | null;
+  /** When its machine was first heard from, by githost's clock; null until then. */
+  readonly ranAt: number | null;
   readonly cancelAt: number | null;
   readonly tries: number;
   readonly error: string | null;

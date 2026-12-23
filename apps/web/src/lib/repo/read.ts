@@ -202,6 +202,8 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     createdAt: view.repo.createdAt,
     protected: [...view.protectedRefs],
     inside: view.inside,
+    // Said to those with a role in it: who made it is about who works in it.
+    madeBy: view.inside ? view.repo.madeBy : null,
     starting: view.starting,
     is_template: view.repo.settings.isTemplate,
     has_wiki: view.repo.settings.hasWiki,

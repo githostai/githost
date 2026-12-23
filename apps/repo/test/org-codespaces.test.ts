@@ -254,6 +254,17 @@ beforeEach(async () => {
 });
 
 describe("who may use codespaces on a repository", () => {
+  it("doesn't count one an agent of theirs made as theirs, until they give somebody a role there (#883)", async () => {
+    expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);
+    await put(
+      MEMBER,
+      `INSERT INTO agent_made_repos (repo_id, agent_id, root_id, at, given) VALUES (${String(OWN)}, ${String(2 ** 40 + 1)}, ${String(2 ** 40 + 1)}, 1, 0)`,
+    );
+    expect(await use(MEMBER, OWN, MEMBER)).toEqual(THEIRS);
+    await put(MEMBER, "UPDATE agent_made_repos SET given = 1");
+    expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);
+  });
+
   it("answers by the setting, for whoever has a role there, and hides the rest", async () => {
     expect(await use(MEMBER, SHUT)).toEqual(YES);
     expect(await use(OUTSIDE, SHUT)).toEqual(THEIRS);

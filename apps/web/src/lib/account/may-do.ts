@@ -47,6 +47,49 @@ export const MAY_REPOS = 10;
 export const WRITE_REACHES =
   "Can change any file, workflow files and hooks included";
 
+/**
+ * The roles "Add a repository…" gives, the one it starts on first (githost#894): those somebody with write may bring
+ * their own agent at. Whoever may give Maintain or Admin has the repository's Collaborators page for it.
+ */
+export const ADD_ROLES = [
+  {
+    key: "write",
+    label: "Write",
+    does: "change any file, workflow files and hooks included",
+  },
+  {
+    key: "triage",
+    label: "Triage",
+    does: "read, and manage issues and pull requests",
+  },
+  { key: "read", label: "Read", does: "read and comment" },
+] as const satisfies readonly {
+  readonly key: Role;
+  readonly label: string;
+  readonly does: string;
+}[];
+export type AddRole = (typeof ADD_ROLES)[number]["key"];
+
+/** Names in a sentence: "a, b and c". */
+export const listed = (xs: readonly string[]): string =>
+  xs.length < 2
+    ? xs.join("")
+    : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`;
+
+/** What an agent holds once a role is given or changed: "wren now has Read in harbor/books". */
+export const nowHas = (
+  short: string,
+  role: AddRole,
+  repos: readonly string[],
+): string => {
+  const label = ADD_ROLES.find((r) => r.key === role)?.label ?? role;
+  return `${short} now has ${label} in ${listed(repos)}`;
+};
+
+/** The role a form sent, or undefined where it isn't one the form offers. */
+export const addRole = (sent: string): AddRole | undefined =>
+  ADD_ROLES.find((r) => r.key === sent)?.key;
+
 /** Where it works, when the list beside it may not be all of them: nothing says there are others. */
 export const ADDED_TO = "Works in the repositories it was added to";
 

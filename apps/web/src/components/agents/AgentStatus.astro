@@ -164,7 +164,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {question && (
       <div class="sr-asked">
         <p>{questionLine(a.asleep)}</p>
-        {!a.asleep && <a class="sr-act" href={accountPath(a.login, "agent")}>See the question<span class="sr-only">, on {shown}'s page</span></a>}
+        {!a.asleep && <a class="sr-act" href={`${accountPath(a.login, "agent")}#question`}>See the question<span class="sr-only">, on {shown}'s page</span></a>}
       </div>
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} creator={a.creator} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
