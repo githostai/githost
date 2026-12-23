@@ -92,7 +92,8 @@ describe("what a person's connection can call", () => {
     // 93 KB as the agents describe them; 52 KB cut to what a chat needs (githost#583).
     // 500 more for what create_repository starts a repository with (githost#767): four choices
     // people make in GitHub's form, each in a few words.
-    expect(listed.length).toBeLessThan(53_500);
+    // 900 more for reading what an agent asks to do (githost#841).
+    expect(listed.length).toBeLessThan(54_400);
   });
 });
 

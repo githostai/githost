@@ -13,6 +13,7 @@ import {
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
 import { type Tool, named, object } from "../src/tools/tool.ts";
+import { ASKED } from "./asked.ts";
 import type * as Account from "@githost/auth/account";
 import type { CodeActions, CodeDiffFile } from "@githost/engine/contract";
 import type * as Agents from "@githost/auth/agents";
@@ -206,6 +207,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     turn_rest: { version: 1, as: "idle" },
     keep_timers: { process: "p1", timers: [] },
     carry_question: { take: "0123456789abcdef0123" },
+    questions: { agent: "scout" },
     watches: {},
     watch: { repo: "mona/kiosk", id: "agents", paths: ["**/AGENTS.md"] },
     unwatch: { repo: "mona/kiosk", id: "agents" },
@@ -703,6 +705,8 @@ function accountAnswer(s: Sent): Answer {
     };
   if (["/goal/rest", "/goal/asked", "/goal/answered"].includes(s.path))
     return { status: 204, body: null };
+  if (s.path === "/questions")
+    return { status: 200, body: { open: [ASKED], ended: [], there: true } };
   if (s.path === "/questions/0123456789abcdef0123/take")
     return { status: 200, body: { answer: null } };
   if (s.path === "/timers")
@@ -1070,6 +1074,7 @@ function issuePage(path: string): Issues.PageRead {
       tailFrom: 1,
       tail: [],
     },
+    fresh: null,
     labels: { items: [], total: 0 },
     milestones: { items: [], total: 0 },
     types: [],
@@ -8581,6 +8586,35 @@ describe("the code tools", () => {
       path: "/",
     });
     expect(at(none.body, "result", "isError")).toBe(true);
+  });
+
+  it("read_file says a Git LFS pointer's contents aren't here, and nothing of LFS for any other file", async () => {
+    const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a1".repeat(32)}\nsize 4404019\n`;
+    const read = async (text: string) => {
+      const w = fakeWorld({
+        reads: (s) =>
+          s.path === "/code/blob"
+            ? {
+                status: 200,
+                body: new TextEncoder().encode(text),
+                headers: {
+                  "x-githost-oid": "c".repeat(40),
+                  "x-githost-size": String(text.length),
+                },
+              }
+            : answerFor(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "read_file", {
+        repo: "mona/kiosk",
+        path: "film.mp4",
+      });
+      return at(r.body, "result", "structuredContent");
+    };
+    const out = await read(pointer);
+    expect(at(out, "content")).toBe(pointer);
+    expect(at(out, "git_lfs", "size")).toBe(4404019);
+    expect(at(out, "git_lfs", "note")).toContain("aren't on githost");
+    expect(at(await read("# kiosk"), "git_lfs")).toBeUndefined();
   });
 
   it("read_file links a wiki's page to the page, and any other read to the file", async () => {

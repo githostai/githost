@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./held-words": "./src/held-words.ts",
+    "./lfs": "./src/lfs.ts",
     "./reason": "./src/reason.ts",
     "./cannot-start": "./src/cannot-start.ts",
     "./plan-config": "./src/plan-config.ts",
@@ -77,6 +78,7 @@
     "./agent-model": "./src/agent-model.ts",
     "./remote-control": "./src/remote-control.ts",
     "./asked-tool": "./src/asked-tool.ts",
+    "./unseen": "./src/unseen.ts",
     "./session-asking": "./src/session-asking.ts",
     "./agent-size": "./src/agent-size.ts",
     "./codespace-machines": "./src/codespace-machines.ts",

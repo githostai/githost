@@ -1155,6 +1155,7 @@ function outcomeOf(a: ReceiveAnswer): ReceiveOutcome {
     sessions: a.sessions ?? [],
     sessionsTruncated: a.sessions_truncated ?? false,
     sessionsIgnored: a.sessions_ignored ?? 0,
+    lfs: a.lfs ?? null,
     githost: a.hooks?.githost?.ref ?? null,
     tokens: a.tokens ?? [],
     tokensMore: a.tokens_more ?? false,
