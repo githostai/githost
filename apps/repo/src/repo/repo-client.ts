@@ -11,8 +11,8 @@ import type * as Repo from "./repo.ts";
 
 /** One an object on the version before answers doesn't say which agent made it: none is named, as for one made before this was kept. */
 const filled = (repo: Older<Repo.Val, "madeBy">): Repo.Val => ({
+  madeBy: null,
   ...repo,
-  madeBy: repo.madeBy ?? null,
 });
 
 /** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
