@@ -16,6 +16,7 @@ import {
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
+import type { Older } from "@githost/lib/older";
 import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
@@ -296,14 +297,15 @@ async function listTenantAudit(
           why: q.why,
         }),
     )
-  ).json<Audit.Page>();
+  ).json<
+    Omit<Audit.Page, "entries"> & {
+      readonly entries: readonly Older<Audit.Listed, "key">[];
+    }
+  >();
   // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
   return {
     ...page,
-    entries: page.entries.map((l) => {
-      const { key }: { readonly key?: string | null | undefined } = l;
-      return { ...l, key: key ?? null };
-    }),
+    entries: page.entries.map((l) => ({ ...l, key: l.key ?? null })),
   };
 }
 
