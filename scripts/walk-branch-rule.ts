@@ -110,8 +110,17 @@ export default async function walk(w: Walk): Promise<void> {
 
   // Pushes: what the first form set stays.
   await page.check('[name="linearHistory"]');
-  await page.check('[name="forcePushes"]');
-  await save("pushes");
+  await page.uncheck('[name="refuseForce"]');
+  // Another part's button first: it stops at what isn't saved, and says so.
+  await page.locator('button[name="action"][value="admins"]').click();
+  await page.getByText("Your changes here aren't saved.").waitFor();
+  check(
+    "a button elsewhere stops at changes that aren't saved, and keeps them",
+    (await page.isChecked('[name="linearHistory"]')) &&
+      !(await rule()).required_linear_history.enabled,
+  );
+  await shot("rule-unsaved-1440-light", false);
+  await save("lands");
   now = await rule();
   check(
     "pushing's parts are saved, and the approvals' stay",

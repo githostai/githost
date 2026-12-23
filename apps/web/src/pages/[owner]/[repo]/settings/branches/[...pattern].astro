@@ -7,7 +7,8 @@
 // anyone knowing the field exists. On the Repo object with the viewer's seal (lib/repo/protection.ts):
 // the repository, its rules, and the default branch's checks for the job names, a fixed number of
 // calls whatever the rule holds, and 3 for who may skip it. Each form changes its own part of the rule as it's
-// stored now, and within that only the boxes somebody changed.
+// stored now, and within that only the boxes somebody changed; pressing one form's button while another has changes
+// stops and says so. Every tick makes the rule stricter, so a glance reads it.
 import { repoParam, repoSettingsPath } from "../../../../../lib/format";
 import BoxWas from "../../../../../components/BoxWas.astro";
 import Button from "../../../../../components/Button.astro";
@@ -49,7 +50,9 @@ const { found, own, under, jobs } = await ruleView(services, page, pattern);
 const rows = requiredRows(found);
 const rule = ruleOf(found);
 const { dismissStale, lastPush, codeOwners } = reviewsOf(rule);
-const { conversationResolution: conversations, blockCreations, linearHistory, forcePushes, deletions, lock, enforceAdmins } = rule;
+const { conversationResolution: conversations, blockCreations, linearHistory, lock, enforceAdmins } = rule;
+const refuseForce = !rule.forcePushes;
+const refuseDelete = !rule.deletions;
 const shortName = (p: string) => p.replace(/^refs\/heads\//, "");
 const LOST = "That form came without all its boxes, so nothing changed.";
 
@@ -80,19 +83,20 @@ if (Astro.request.method === "POST") {
       }
     } else if (action === "lands") {
       const lands = landsOf(String(form.get("lands") ?? ""));
-      const is = boxesOver(form, { dismissStale, lastPush, codeOwners, conversations, blockCreations });
+      const is = boxesOver(form, { dismissStale, lastPush, codeOwners, conversations, blockCreations, refuseForce, refuseDelete, linearHistory, lock });
       if (lands === null) formError = "Choose how a change lands.";
       else if (is === null) formError = LOST;
       else {
         const reviews = lands === "push" ? null : { count: lands, dismissStale: is.dismissStale, lastPush: is.lastPush, codeOwners: is.codeOwners };
-        await saveParts(services, page, pattern, found, { reviews, conversationResolution: is.conversations, blockCreations: is.blockCreations });
-        return saved;
-      }
-    } else if (action === "pushes") {
-      const is = boxesOver(form, { linearHistory, forcePushes, deletions, lock });
-      if (is === null) formError = LOST;
-      else {
-        await saveParts(services, page, pattern, found, is);
+        await saveParts(services, page, pattern, found, {
+          reviews,
+          conversationResolution: is.conversations,
+          blockCreations: is.blockCreations,
+          forcePushes: !is.refuseForce,
+          deletions: !is.refuseDelete,
+          linearHistory: is.linearHistory,
+          lock: is.lock,
+        });
         return saved;
       }
     } else if (action === "admins") {
@@ -173,7 +177,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     <section class="set-sec" aria-labelledby="lands-h">
       <div class="set-head"><h2 id="lands-h">How a change gets in</h2></div>
       <div class="set-sheet">
-      <form method="post" action={here}>
+      <form method="post" action={here} data-own-save>
         <div class="set-body stack">
           <div class="field">
             <label for="lands">A change lands by</label>
@@ -206,8 +210,30 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
             <label class="mq-on"><input type="checkbox" id="block-creations" name="blockCreations" checked={blockCreations} aria-describedby="block-creations-hint" /> Refuse new branches with a name this rule covers</label>
             <span class="hint" id="block-creations-hint">Without this, anyone who can write here can start such a branch with commits nobody has reviewed, and a workflow that runs on it runs their code, with any secrets the workflow uses. The rule holds from the branch's next change on.</span>
           </div>
+          <h3 class="push-h">Pushing and deleting</h3>
+          <div class="mq-toggle">
+            <BoxWas name="refuseForce" on={refuseForce} />
+            <label class="mq-on"><input type="checkbox" name="refuseForce" checked={refuseForce} aria-describedby="force-hint" /> Refuse force pushes</label>
+            <span class="hint" id="force-hint">A force push can drop commits that are already on the branch.</span>
+          </div>
+          <div class="mq-toggle">
+            <BoxWas name="refuseDelete" on={refuseDelete} />
+            <label class="mq-on"><input type="checkbox" name="refuseDelete" checked={refuseDelete} aria-describedby={isDefault ? "del-hint" : undefined} /> Refuse deleting the branch</label>
+            {isDefault && <span class="hint" id="del-hint">{pattern} is the default branch, which can't be deleted either way.</span>}
+          </div>
+          <div class="mq-toggle">
+            <BoxWas name="linearHistory" on={linearHistory} />
+            <label class="mq-on"><input type="checkbox" name="linearHistory" checked={linearHistory} aria-describedby="linear-hint" /> Refuse merge commits</label>
+            <span class="hint" id="linear-hint">Pull requests are squashed or rebased instead, so the history stays one line.</span>
+          </div>
+          <div class="mq-toggle">
+            <BoxWas name="lock" on={lock} />
+            <label class="mq-on"><input type="checkbox" name="lock" checked={lock} aria-describedby="lock-hint" /> Lock the branch</label>
+            <span class="hint" id="lock-hint">Nobody can push or merge into it, administrators included, until it's unlocked here.</span>
+          </div>
         </div>
         <div class="set-foot">
+          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" variant="primary" name="action" value="lands">{own ? "Save" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -220,7 +246,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <p class="set-count">{rows.length === 0 ? "None" : rows.length === 1 ? "1 check" : `${rows.length} checks`}</p>
       </div>
       <div class="set-sheet">
-      <form method="post" action={here}>
+      <form method="post" action={here} data-own-save>
         {rows.length === 0 ? (
           <p class="set-empty"><Icon name="shield-lock" /> No required checks. A pull request can land whatever its checks say.</p>
         ) : (
@@ -243,6 +269,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           <label class="rq-strict"><input type="checkbox" name="strict" checked={strict} /> The branch must be up to date before it merges, so checks run on what will merge</label>
         </div>
         <div class="set-foot">
+          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" name="action" value="save">{own ? "Save checks" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -264,46 +291,13 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
       </div>
     </section>
 
-    <section class="set-sec" aria-labelledby="push-h">
-      <div class="set-head"><h2 id="push-h">Pushing and deleting</h2></div>
-      <div class="set-sheet">
-      <form method="post" action={here}>
-        <div class="set-body stack">
-          <div class="mq-toggle">
-            <BoxWas name="forcePushes" on={forcePushes} />
-            <label class="mq-on"><input type="checkbox" name="forcePushes" checked={forcePushes} aria-describedby="force-hint" /> Allow force pushes</label>
-            <span class="hint" id="force-hint">A force push can drop commits that are already on the branch.{lands !== "push" && " While a change needs a pull request, only people who can skip the approvals can push at all."}</span>
-          </div>
-          <div class="mq-toggle">
-            <BoxWas name="deletions" on={deletions} />
-            <label class="mq-on"><input type="checkbox" name="deletions" checked={deletions} aria-describedby={isDefault ? "del-hint" : undefined} /> Allow deleting the branch</label>
-            {isDefault && <span class="hint" id="del-hint">{pattern} is the default branch, which can't be deleted either way.</span>}
-          </div>
-          <div class="mq-toggle">
-            <BoxWas name="linearHistory" on={linearHistory} />
-            <label class="mq-on"><input type="checkbox" name="linearHistory" checked={linearHistory} aria-describedby="linear-hint" /> Refuse merge commits</label>
-            <span class="hint" id="linear-hint">Pull requests are squashed or rebased instead, so the history stays one line.</span>
-          </div>
-          <div class="mq-toggle">
-            <BoxWas name="lock" on={lock} />
-            <label class="mq-on"><input type="checkbox" name="lock" checked={lock} aria-describedby="lock-hint" /> Lock the branch</label>
-            <span class="hint" id="lock-hint">Nobody can push or merge into it, administrators included, until it's unlocked here.</span>
-          </div>
-        </div>
-        <div class="set-foot">
-          <Button type="submit" name="action" value="pushes">{own ? "Save" : "Protect " + pattern}</Button>
-        </div>
-      </form>
-      </div>
-    </section>
-
     <section class="set-sec" aria-labelledby="skip-h">
       <div class="set-head">
         <h2 id="skip-h">Who can skip it</h2>
         <p class="set-count">{enforceAdmins ? (others === 0 ? "Nobody" : `${others}`) : others === 0 ? "Administrators" : `Administrators and ${others} more`}</p>
       </div>
       <div class="set-sheet">
-      <form method="post" action={here}>
+      <form method="post" action={here} data-own-save>
         <div class="set-body">
           <div class="mq-toggle">
             <BoxWas name="enforceAdmins" on={enforceAdmins} />
@@ -312,6 +306,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           </div>
         </div>
         <div class="set-foot">
+          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" name="action" value="admins">{own ? "Save" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -363,7 +358,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <p class="set-count">{queue.on ? "On" : "Off"}</p>
       </div>
       <div class="set-sheet">
-      <form method="post" action={here} class="mq-form">
+      <form method="post" action={here} class="mq-form" data-own-save>
         <div class="set-body stack">
           <div class="mq-toggle">
             <BoxWas name="queue" on={queue.on} />
@@ -387,6 +382,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           </fieldset>
         </div>
         <div class="set-foot">
+          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" name="action" value="queue">{own ? "Save queue" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -412,6 +408,33 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     )}
   </div>
 </SettingsLayout>
+<script>
+  // Each part saves by itself, and pressing a button loads the page again: changes in another part would be lost
+  // without a word. So the first press stops at them and says so; the same press again goes on.
+  const parts = [...document.querySelectorAll<HTMLFormElement>("form[data-own-save]")];
+  const changed = (form: HTMLFormElement): boolean =>
+    [...form.elements].some((e) =>
+      e instanceof HTMLSelectElement
+        ? [...e.options].some((o) => o.selected !== o.defaultSelected)
+        : e instanceof HTMLInputElement && e.type !== "hidden" && (e.type === "checkbox" ? e.checked !== e.defaultChecked : e.value !== e.defaultValue),
+    );
+  let warned: EventTarget | null = null;
+  document.addEventListener(
+    "submit",
+    (e) => {
+      const left = parts.find((form) => form !== e.target && changed(form));
+      const note = left?.querySelector<HTMLElement>("[data-unsaved]");
+      if (left === undefined || note === null || note === undefined || warned === e.target) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      warned = e.target;
+      for (const other of document.querySelectorAll("[data-unsaved]")) other.textContent = "";
+      note.textContent = "Your changes here aren't saved. Save them first, or they're lost.";
+      left.querySelector<HTMLElement>(".set-foot button")?.focus();
+    },
+    true,
+  );
+</script>
 <style>
   .rq-row {
     display: grid;
@@ -465,6 +488,9 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   .skip-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
   .skip-team { display: inline-flex; align-items: center; gap: var(--space-inline); font-weight: var(--fw-medium); }
   .gone-words { margin: 0; }
+  .push-h { margin: 0; font-size: var(--text-body); }
+  .unsaved { flex: 1 1 auto; margin: 0; font-size: var(--text-sm); color: var(--fg-danger); }
+  .unsaved:empty { display: none; }
   .rq-addline select { flex: 1 1 auto; min-width: 0; }
   .rq-strict {
     display: flex;

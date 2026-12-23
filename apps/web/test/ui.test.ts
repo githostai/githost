@@ -9278,13 +9278,20 @@ void describe("server rendering", () => {
           ["conversations_was", "off"],
           ["blockCreations_was", "off"],
           ["blockCreations", "on"],
+          ["refuseForce_was", "on"],
+          ["refuseForce", "on"],
+          ["refuseDelete_was", "on"],
+          ["refuseDelete", "on"],
+          ["linearHistory_was", "off"],
+          ["lock_was", "off"],
         ]),
       ),
       /done=release\/\* is protected\./,
     );
     // A form that lost its boxes would read as turning them all off: it changes nothing, and says so.
     const lost = await post("/acceptance/atlas/settings/branches/release/*", [
-      ["action", "pushes"],
+      ["action", "lands"],
+      ["lands", "1"],
       ["lock", "on"],
     ]);
     assert.equal(lost.headers.get("location"), null);
