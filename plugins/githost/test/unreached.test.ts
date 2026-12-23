@@ -118,6 +118,7 @@ void test("a session that ends before learning its run keeps what it used, and i
       waitUntil: () => undefined,
     },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),

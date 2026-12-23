@@ -86,6 +86,8 @@ export default async function walk({
     milestones: [],
     issues,
     "issues/comments": comments,
+    pulls: [],
+    "pulls/comments": [],
   };
   const github = createServer((req, res) => {
     const { pathname } = new URL(req.url ?? "/", at);
