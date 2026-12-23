@@ -842,7 +842,7 @@ async function main(system: System): Promise<void> {
         )[0],
       );
       expect(
-        /has used 11 CI minutes in \w+, past 11 \(the Free plan includes 10\), so new CI runs are refused until \w+ 1 \(UTC\)\. Upgrade to run sooner\./.test(
+        /has used 11 CI minutes in \w+, past 11 \(the Free plan includes 10\), so no workflow job starts on githost's machines until \w+ 1 \(UTC\)\. Upgrade to run sooner\./.test(
           str(why.message),
         ) && str(why.message).includes(PAGE),
         `why: ${str(why.message)}`,
