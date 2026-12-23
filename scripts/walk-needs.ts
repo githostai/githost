@@ -149,6 +149,12 @@ export default async function walk(w: Walk): Promise<void> {
       named,
       said,
     });
+    const over = await page.locator("h1").innerText();
+    check(
+      "and that nobody listed needs it now",
+      over === "None of them needs a restart now",
+      over,
+    );
     await shot("restarted-all-1440-light");
     await page.setViewportSize({ width: 390, height: 900 });
     await shot("restarted-all-390-light");

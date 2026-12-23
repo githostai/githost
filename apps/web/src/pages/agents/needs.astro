@@ -49,7 +49,8 @@ const note = flash(Astro.url);
 const agents = (n: number) => plural(n, "agent");
 /** Each row is read from its owner's list, which knows first that they were restarted or hear again. */
 const over = need === "unheard" && found !== undefined && found.agents.length > 0 && found.agents.length === found.said.count && found.agents.every((f) => f.agent.trouble?.kind !== "unheard");
-const title = over ? "No agents here now" : found?.said.title ?? "No agents here now";
+const only = found?.agents.length === 1 ? found.agents[0]?.agent.login.split("/").at(-1) : undefined;
+const title = over ? `${only ?? "None of them"} ${only === undefined ? "needs" : "doesn't need"} a restart now` : found?.said.title ?? "No agents here now";
 ---
 <Layout title={`${title} · Agents`} barTitle="Agents" section="agents">
   <Breadcrumbs items={[{ label: "Agents", href: "/agents" }, { label: title }]} />
@@ -63,7 +64,7 @@ const title = over ? "No agents here now" : found?.said.title ?? "No agents here
     </>
   ) : (
     <>
-      <PageHeader title={title} description={over ? "They were restarted, or they get their messages again." : (found.said.detail ?? undefined)} />
+      <PageHeader title={title} description={over ? (only === undefined ? "They were restarted, or they get their messages again." : "It was restarted, or it gets its messages again.") : (found.said.detail ?? undefined)} />
       <div class="nd">
         {first !== null && (
           <div class="nd-first">
