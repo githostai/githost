@@ -1,12 +1,34 @@
 // The service scope's contract fixtures: sign-in settings, identities, account creation and OAuth
 // consent, as the fronts call them. A service route enters no Account, so `account` is null.
 
+import type * as AsTheApp from "@githost/repo/github-as-the-app";
 import type * as Service from "../../src/service/service.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
 const providers: Service.SignInInfo["providers"] = [
   { id: "github", name: "GitHub" },
 ];
+
+const githubPageRefused = {
+  name: "repo asks GitHub, as the app, for what no copy reads",
+  method: "POST",
+  route: "/service/github/page",
+  path: "/service/github/page",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "repo",
+    purpose: "github-page",
+    for: "person",
+  },
+  body: { url: "https://api.github.com/user" },
+  status: 422,
+  answer: {
+    type: "validation",
+    message: "url: a page that a copy from GitHub reads",
+  },
+  match: ["type", "message"],
+} satisfies Fixture<AsTheApp.Page, unknown>;
 
 const info = {
   name: "the sign-in page's info, to anyone",
@@ -520,6 +542,7 @@ const acceptanceAgentBadName = {
 } satisfies Fixture<Service.AcceptanceAgentBody, null>;
 
 const SERVICE_FIXTURES = {
+  githubPageRefused,
   acceptanceAgent,
   acceptanceAgentBadName,
   info,

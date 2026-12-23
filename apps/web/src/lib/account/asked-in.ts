@@ -18,7 +18,7 @@ import {
 } from "./ask-words.ts";
 import { askedWords, NOTHING_ASKED } from "./asked-there.ts";
 
-export { askShown, atWrote } from "./ask-words.ts";
+export { askedHref, askShown, atWrote } from "./ask-words.ts";
 
 /** Where the rows asked the viewer: repositories by id, named as they read them, and each agent's question by login. */
 export interface AskedIn {
@@ -103,11 +103,4 @@ export async function askedIn(
       over.set(agent.login.toLowerCase(), { at, answered: true });
   }
   return { names, words, over };
-}
-
-/** Where a comment it asked in is: an issue's or a pull request's page, or null for anything else. */
-export function askedHref(repo: string, thing: string | null): string | null {
-  const m = /^(issue|pull)\/(\d+)$/.exec(thing ?? "");
-  if (m === null) return null;
-  return `/${repo}/${m[1] === "pull" ? "pull" : "issues"}/${m[2] ?? ""}`;
 }
