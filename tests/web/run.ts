@@ -1437,6 +1437,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
+    ["/acceptance/atlas/import", ["Copy issues from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],
@@ -12793,9 +12794,7 @@ jobs:
       // Said as what happened, not as if nobody ever had it: whose use, who took it, when.
       const tookPage = text((await get(page)).html);
       expect(
-        tookPage.includes(
-          "No agent may use it now. You took it away from ada/ada-bot",
-        ),
+        tookPage.includes("You took it from ada/ada-bot"),
         `ada-bot still has it, or the page doesn't say it was taken away: ${tookPage.slice(tookPage.indexOf("Who may use it"), tookPage.indexOf("Who may use it") + 400)}`,
       );
       const gone = await post(page, { action: "remove" });

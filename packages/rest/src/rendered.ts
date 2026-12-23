@@ -5,7 +5,7 @@
 import type { CodeActions } from "@githost/engine/contract";
 import { codeClient } from "@githost/repo/code-client";
 import { linkFacts } from "@githost/repo/issues-client";
-import { BOUNDS as BODIES, bodiesHtml } from "./bodies.ts";
+import { BOUNDS as BODIES, bodiesHtml, type Body } from "./bodies.ts";
 import { answered } from "./code.ts";
 import type { Deps } from "./deps.ts";
 
@@ -26,7 +26,7 @@ export interface BodyRepo {
 export async function renderedIn(
   deps: Deps,
   d: BodyRepo,
-  bodies: readonly (string | null | undefined)[],
+  bodies: readonly Body[],
 ): Promise<(string | undefined)[]> {
   const rendered = await bodiesHtml(
     {
@@ -72,7 +72,7 @@ export async function withBodies<T extends { readonly body?: unknown }>(
   deps: Deps,
   d: BodyRepo,
   items: readonly T[],
-  bodies: readonly (string | null | undefined)[],
+  bodies: readonly Body[],
   media: BodyMedia,
 ): Promise<Rendered<T>[]> {
   if (media === "raw") return [...items];
@@ -85,7 +85,7 @@ export async function withOneBody<T extends { readonly body?: unknown }>(
   deps: Deps,
   d: BodyRepo,
   item: T,
-  body: string | null | undefined,
+  body: Body,
   media: BodyMedia,
 ): Promise<Rendered<T>> {
   if (media === "raw") return item;

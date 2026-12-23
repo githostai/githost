@@ -98,7 +98,10 @@ async function read(
       wrong: await wrongFor(access, role),
     };
   if (issue.state === "open") return { state: "open" };
-  const by = issue.closedBy?.accountId;
+  const by =
+    issue.closedBy?.outside === undefined
+      ? issue.closedBy?.accountId
+      : undefined;
   return {
     state: "closed",
     by:
