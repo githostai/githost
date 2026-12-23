@@ -12,7 +12,9 @@ import {
   restingSince,
   stateWords,
   UNHEARD,
+  beganFresh,
   notHeard,
+  restartWords,
   TRYING_READS,
   questionWords,
 } from "../src/lib/account/agent-state.ts";
@@ -669,4 +671,27 @@ void test("a refused key is told from its other failures, asleep or ended, so it
   assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
   const saved = asleep({ ...why, cause: "sign-in-refused" });
   assert.deepEqual([saved.keyRefused, saved.signInRefused], [undefined, true]);
+});
+
+void test("Restart says what it keeps, and a session that couldn't go on with its conversation says so for a day", () => {
+  assert.equal(
+    restartWords("tern", false),
+    "Restart stops the step tern is on. Its files stay, and it goes on with the same conversation.",
+  );
+  assert.match(restartWords("tern", true), /begins a fresh conversation/);
+  const s = { resumes: "s1", resumed: false, freshWhy: null, startedAt: 1_000 };
+  assert.equal(
+    beganFresh("tern", s, 2_000),
+    "tern couldn't go on with its last conversation, so it began a fresh one, on the same goal.",
+  );
+  assert.match(
+    beganFresh("tern", { ...s, freshWhy: "its folder was reclaimed" }, 2_000) ??
+      "",
+    /conversation \(its folder was reclaimed\), so/,
+  );
+  assert.equal(beganFresh("tern", s, 86_401_000), null);
+  // Going on with it, or not yet known, or a start that never meant to.
+  assert.equal(beganFresh("tern", { ...s, resumed: true }, 2_000), null);
+  assert.equal(beganFresh("tern", { ...s, resumed: null }, 2_000), null);
+  assert.equal(beganFresh("tern", { ...s, resumes: null }, 2_000), null);
 });

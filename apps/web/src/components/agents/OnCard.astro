@@ -18,7 +18,7 @@
 import { onMachine } from "@githost/auth/machine";
 import { agentPath, codespaceSecretsPath, issuePath, orgPeoplePath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
-import { REACH, TRYING_READS, atRest, notHeard, type AgentState } from "../../lib/account/agent-state";
+import { REACH, TRYING_READS, atRest, notHeard, restartWords, type AgentState } from "../../lib/account/agent-state";
 import type { Under } from "../../lib/account/answers";
 import type { SaidTo } from "../../lib/said-to";
 import { closedThere, linkDown, type AgentSession } from "../../lib/sessions";
@@ -65,10 +65,12 @@ interface Props {
   comments?: readonly SaidTo[] | undefined;
   /** Its live session, for Remote Control: Talk live where its runner has said the link. */
   live?: AgentSession | undefined;
+  /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
+  afresh?: boolean | undefined;
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, keyMine = false, yourLogin = false, notes = [], under, comments = [], before = null, live } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, keyMine = false, yourLogin = false, notes = [], under, comments = [], before = null, live, afresh = false } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -163,6 +165,8 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {reaching && <div class="on-failed" data-failed hidden={!late}>
     {awake ? <p class="on-why"><strong>{short} is running, but it isn't taking what's sent to it.</strong> What you wrote is kept, and it reads it once it's taking messages again.</p>
     : <p class="on-why"><strong>githost couldn't bring {short} back.</strong> What you wrote is kept, and it reads it once it's back.</p>}
+    {/* The header says this beside its own Restart. */}
+    {canAct && awake && !onMachine(live.runner) && shown.unheard === undefined && <p class="on-why">{restartWords(short, afresh)}</p>}
     {canAct && awake && !onMachine(live.runner) && <form method="post" action={agentPath(login)} data-live-key="restart"><Button size="sm" type="submit" name="action" value="restart">Restart</Button></form>}
     {canAct && !awake && live !== undefined && (
       <form method="post" action={sessionsPath(login)} data-live-key="wake">

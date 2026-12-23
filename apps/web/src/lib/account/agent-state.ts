@@ -303,6 +303,35 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const needsAWay = (short: string): string =>
   `${short} needs a way to use Claude before it can start.`;
 
+/**
+ * What Restart does to the work in hand, said beside it before it's pressed (githost#388): the same on any machine.
+ * `afresh`: somebody took it over since its conversation began, so its next one is new.
+ */
+export const restartWords = (short: string, afresh: boolean): string =>
+  `Restart stops the step ${short} is on. Its files stay, and it ${afresh ? "begins a fresh conversation, on the same goal" : "goes on with the same conversation"}.`;
+
+const FRESH_SAID_MS = 86_400_000;
+
+/**
+ * Its session was to go on with its last conversation and couldn't, which only its machine finds out: said for a day,
+ * with the machine's reason, since whoever pressed was told it would (githost#388).
+ */
+export const beganFresh = (
+  short: string,
+  s: {
+    readonly resumes: string | null;
+    readonly resumed: boolean | null;
+    readonly freshWhy: string | null;
+    readonly startedAt: number;
+  },
+  now: number,
+): string | null =>
+  s.resumes === null ||
+  s.resumed !== false ||
+  now - s.startedAt >= FRESH_SAID_MS
+    ? null
+    : `${short} couldn't go on with its last conversation${s.freshWhy === null ? "" : ` (${s.freshWhy})`}, so it began a fresh one, on the same goal.`;
+
 /** Of an agent that came up for what waits for it, and went back to sleep first. */
 export const WOKE_UNREAD =
   "It was woken, and went back to sleep before it read its messages";
