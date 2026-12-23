@@ -436,7 +436,7 @@ async function removeKept(
       by,
       at: now,
     });
-    RefsActor.clearTitles(sql);
+    RefsActor.forgetTitles(sql, now);
     ReclaimOps.noteExpired(sql, now);
     ReclaimOps.askReclaim(sql, now);
   });
@@ -452,7 +452,7 @@ async function removeAllKept(
   return storage.transactionSync(() => {
     const tips = RefsSql.askExpireKept(sql, now, by, now);
     if (tips > 0) {
-      RefsActor.clearTitles(sql);
+      RefsActor.forgetTitles(sql, now);
       ReclaimOps.noteExpired(sql, now);
     }
     return tips;

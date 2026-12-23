@@ -98,7 +98,7 @@ When you keep an issue's title or words somewhere new, add it here.
 
 ## Copied from GitHub
 
-A GitHub repository's labels, milestones, issues, pull requests, comments and reviews can be copied into a repository that has no
+A GitHub repository's labels, milestones, issues, pull requests, comments, reviews and releases can be copied into a repository that has no
 numbers of its own yet (`apps/repo/src/github-import`, githost#605).
 
 - **One queued message a page** (`github-import/step`): it asks whether whoever began it still may, asks
@@ -118,6 +118,10 @@ numbers of its own yet (`apps/repo/src/github-import`, githost#605).
   `let_go_at` is set, as a removal sets it, and `let_go_why` is `copied`. Whatever says so to a person reads
   the reason (`Pulls.CommitsGone`). One still open comes only where `openPull` would open it, and is never
   written as closed. It's computed for conflicts as one opened here is, with its code owners marked as asked.
+- **Releases** (`releases-copied.ts`) are written without making their tags, and their files are only counted
+  (`outside_files`). GitHub lists them newest first, and one may come after a release made here, so ids don't say
+  which is newer: they're listed by `created_at`. Which one is the latest isn't in GitHub's list, so the step that
+  reads the last page asks for it.
 - **A copied review is nobody's act** and has no row in `review_verdicts`, so it can't approve anything here.
 - **The token** is sealed for that repository and that run, and removed as the copy ends or stops.
 - **What didn't come is counted,** by kind, on the import's row, and shown with why.
