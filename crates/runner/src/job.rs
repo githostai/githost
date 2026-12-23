@@ -582,12 +582,12 @@ impl Runner<'_> {
         self.canceled_until.map_or(deadline, |c| deadline.min(c))
     }
 
-    fn report(&mut self, status: &str, conclusion: Option<&str>) {
+    fn report(&mut self, status: &str, conclusion: Option<&str>, completed_at: Option<String>) {
         let s = JobStatus {
             status: status.into(),
             conclusion: conclusion.map(str::to_string),
             started_at: Some(self.started_at.clone()),
-            completed_at: (status == "completed").then(now),
+            completed_at,
             steps: self.steps.clone(),
             annotations: std::mem::take(&mut self.annotations),
             annotations_dropped: std::mem::take(&mut self.annotations_dropped),
@@ -755,7 +755,7 @@ impl Runner<'_> {
                 }
             })
             .collect();
-        self.report("in_progress", None);
+        self.report("in_progress", None, None);
         self.line(&format!("##[group]Runner {}", self.env.cfg.name));
         let runs_on = expr::eval_deep(&job.runs_on, &base_scope);
         let asked = expr::to_json(runs_on.as_ref().unwrap_or(&job.runs_on));
@@ -885,7 +885,7 @@ impl Runner<'_> {
             }
             self.steps[i].status = "in_progress".into();
             self.steps[i].started_at = Some(now());
-            self.report("in_progress", None);
+            self.report("in_progress", None, None);
             self.step_outputs = Map::new();
 
             let step_timeout = match &step.timeout_minutes {
@@ -948,7 +948,7 @@ impl Runner<'_> {
             if let Some(id) = &step.id {
                 self.steps_ctx.insert(id.clone(), json!({"outputs": self.step_outputs, "outcome": outcome, "conclusion": conclusion}));
             }
-            self.report("in_progress", None);
+            self.report("in_progress", None, None);
         }
 
         self.run_posts(&base_env, timed_out, deadline);
@@ -1040,6 +1040,8 @@ impl Runner<'_> {
         self.caches = None;
         self.stop_containers();
         self.line(&format!("Job finished: {conclusion}"));
+        // The job is over here. Its log goes first, and is sent until githost takes it, minutes if githost is away.
+        let over = now();
         let sink = gw_sink(&self.env.gw, self.job_id);
         let log = std::mem::replace(&mut self.log, JobLog::new(sink, Masker::new()));
         let whole = log.finish();
@@ -1047,7 +1049,7 @@ impl Runner<'_> {
             eprintln!("runner: job {}: {e}", self.job_id);
         }
         self.outputs = Some(outputs);
-        self.report("completed", Some(conclusion));
+        self.report("completed", Some(conclusion), Some(over));
     }
 
     /// Make the job's directory, and from here on touch files only as the job's user (act_as):
@@ -1834,7 +1836,7 @@ impl Runner<'_> {
             message,
         });
         if self.annotations.len() >= ANNOTATION_BATCH {
-            self.report("in_progress", None);
+            self.report("in_progress", None, None);
         }
     }
 

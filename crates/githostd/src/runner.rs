@@ -51,6 +51,18 @@ pub struct Asking {
     pub since: i64,
 }
 
+/// How a running session's last turn ended, where Claude refused it: the session is up and does nothing until
+/// something begins another turn, and nothing else here says so (githost#915).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FailedTurn {
+    /// Why, in githost's causes (`Cause::name`).
+    pub cause: String,
+    /// The cause's sentence, as a session asleep for it says it.
+    pub why: String,
+    /// When it ended, in milliseconds.
+    pub at: i64,
+}
+
 /// An app an agent left listening when its turn ended, for somebody to look at.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LeftUp {
@@ -151,6 +163,9 @@ pub struct Session {
     /// while it's asleep, where that ended with nobody having answered: until it's woken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asking: Option<Asking>,
+    /// Its last turn, where Claude refused it: until another begins, or it sleeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_turn: Option<FailedTurn>,
     /// The apps its agent left listening, as last looked at before it would sleep. Until it sleeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<LeftUp>,
@@ -6593,6 +6608,38 @@ impl Runner {
         });
     }
 
+    /// That the session's last turn failed for good while it's up, or that it didn't or another has begun: githost
+    /// hears each once, as `note_asking`'s. Not what passes: githost hears of that as the session sleeps for it, and a
+    /// message goes through once it has.
+    fn note_failed(&self, s: &Session, ended: Option<crate::harness::TurnEnd>) {
+        let was = s.failed_turn.as_ref();
+        let failed = ended.filter(|t| !t.passing()).map(|t| {
+            let cause = t.cause.name().to_string();
+            // A record with no time keeps the one it was first seen at.
+            let seen = was.filter(|w| w.cause == cause).map(|w| w.at);
+            FailedTurn {
+                why: format!(
+                    "its last turn failed: {}",
+                    t.cause.sentence_on(s.agent.model.as_deref())
+                ),
+                at: t.at.or(seen).unwrap_or_else(|| now() * 1000),
+                cause,
+            }
+        });
+        if failed.as_ref() == was {
+            return;
+        }
+        // Whoever is at the computer is likely looking here.
+        if let Some(f) = &failed {
+            self.tell_person(&format!("{}: {}", s.agent.login, f.why));
+        }
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.failed_turn = failed;
+            }
+        });
+    }
+
     /// Whether the session, up on a person's own computer, can do nothing until somebody signs in to Claude there:
     /// Claude refused its last turn for that, and Claude Code doesn't say anybody has signed in since. It's left
     /// up (`tick`), as they may be signing in in this very session, so githost hears what it waits for.
@@ -6926,6 +6973,7 @@ impl Runner {
             went_back: false,
             crashed: false,
             asking: None,
+            failed_turn: None,
             apps: Vec::new(),
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
@@ -7879,11 +7927,11 @@ impl Runner {
             Ok(v)
         };
         let Some(native_id) = job.native_id.clone().filter(|n| !n.is_empty()) else {
-            return fresh("no native id on the job".into());
+            return fresh("its last conversation never got going".into());
         };
         let folder = folder_for(&self.root(), &job.agent.login)?;
         let Ok(workdir) = folder.real() else {
-            return fresh("its folder was reclaimed".into());
+            return fresh("its folder had been cleared away".into());
         };
         self.check_budget(job)?;
         self.check_claude()?;
@@ -7927,6 +7975,7 @@ impl Runner {
             went_back: false,
             crashed: false,
             asking: None,
+            failed_turn: None,
             apps: Vec::new(),
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
@@ -8199,6 +8248,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.failed_turn = None;
                 x.went_back = false;
                 x.commands_stopped.clear();
                 x.agent = s.agent.clone();
@@ -9760,6 +9810,9 @@ impl Runner {
                 {
                     let sign_in = !in_turn && !beginning && self.wants_sign_in(&s);
                     self.note_asking(&s, r.asks().or(sign_in.then_some(SIGN_IN)));
+                    // Nobody signed in there is said as that.
+                    let over = !in_turn && !beginning && !sign_in;
+                    self.note_failed(&s, over.then(|| self.ended_without_answer(&s)).flatten());
                     if in_turn {
                         self.up_since
                             .lock()
@@ -10287,6 +10340,12 @@ impl Runner {
                     && (st == "running" || a.kind != SIGN_IN)
                 {
                     v["asking"] = json!(a);
+                }
+                // Asleep, its sleep says it (`tell_asleep`).
+                if let Some(f) = &s.failed_turn
+                    && st == "running"
+                {
+                    v["failed_turn"] = json!(f);
                 }
                 if self.cfg.container.is_some()
                     && let Some(cs) = self.codespace(&s.agent.login)
@@ -11339,6 +11398,7 @@ impl Runner {
                 went_back: false,
                 crashed: false,
                 asking: None,
+                failed_turn: None,
                 apps: Vec::new(),
                 apps_stopped: Vec::new(),
                 commands_stopped: Vec::new(),
@@ -15114,6 +15174,48 @@ mod tests {
         h.r.note_asking(&h.session(), Some(SIGN_IN));
         assert_eq!(said()["for"], "sign-in");
         h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
+        assert_eq!(said(), json!(null));
+    }
+
+    #[test]
+    fn githost_hears_that_claude_refused_a_turn_while_the_session_is_still_up() {
+        let h = holding("failed-turn", "http://127.0.0.1:9", json!({}), "");
+        let said = || h.r.said()["sessions"][0]["failed_turn"].clone();
+        let end = |cause, at| crate::harness::TurnEnd {
+            cause,
+            text: "API Error: 400 a customer's words".into(),
+            until: None,
+            at,
+        };
+        let (tell, heard) = std::sync::mpsc::channel();
+        h.r.told.lock().unwrap().push(tell);
+        h.r.note_failed(&h.session(), None);
+        assert_eq!(said(), json!(null));
+        h.r.note_failed(&h.session(), Some(end(Cause::TurnRefused, Some(5_000))));
+        assert_eq!(
+            said(),
+            json!({ "cause": "turn-refused", "at": 5_000,
+                "why": format!("its last turn failed: {}", Cause::TurnRefused.sentence()) })
+        );
+        // Another turn refused the same way is news: githost took the first as over when that turn began.
+        h.r.note_failed(&h.session(), Some(end(Cause::TurnRefused, Some(9_000))));
+        assert_eq!(said()["at"], 9_000);
+        // A record with no time says the same thing at every look.
+        h.r.note_failed(&h.session(), Some(end(Cause::NoModel, None)));
+        let first = said();
+        assert!(first["at"].as_i64().unwrap() > 1_700_000_000_000);
+        h.r.note_failed(&h.session(), Some(end(Cause::NoModel, None)));
+        assert_eq!(said(), first);
+        // Whoever is at the computer reads each once, in githost's own words.
+        let lines: Vec<String> = heard.try_iter().collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].contains(": its last turn failed: "), "{lines:?}");
+        assert!(!lines.concat().contains("customer"), "{lines:?}");
+        // What passes is said as the session sleeps for it, and an asleep one says why itself.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
+        assert_eq!(said(), json!(null));
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "running".into());
+        h.r.note_failed(&h.session(), Some(end(Cause::ProviderAway, Some(9_500))));
         assert_eq!(said(), json!(null));
     }
 

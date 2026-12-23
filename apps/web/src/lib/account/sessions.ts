@@ -44,6 +44,7 @@ import type { HeaderFacts } from "./agent-header";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
 import { restingSince } from "./agent-state";
 import { isCurrent, sessionIds } from "./page-parts";
+import { countedFrom, spentFrom } from "./team";
 import { listPlaces } from "./runners";
 import { alsoRepos, wokenFromOf, wokenOn } from "./woken-from";
 
@@ -294,6 +295,26 @@ function wokenOf(
     : { wokenBy: by, wokenAt: d.wokenAt };
 }
 
+/** Why Claude refused the last turn of a session that's still up, and when; null for one it answered. */
+function refusedOf(d: Session.Detail): AgentSession["refused"] {
+  // An answer from before auth kept it has none.
+  const failed = d.failedTurn ?? null;
+  if (failed === null) return null;
+  const why = Ending.endingOf({
+    state: d.state,
+    endedWhy: null,
+    wakeRefused: null,
+    waitsUntil: null,
+    wakeAgainAt: null,
+    exhausted: false,
+    by: null,
+    place: d.place,
+    cause: null,
+    failedTurn: failed,
+  });
+  return why === null ? null : { ...why, at: failed.at };
+}
+
 /** A session as the pages show it, its people by login (`who`). */
 export function sessionFrom(
   d: Session.Detail,
@@ -339,6 +360,7 @@ export function sessionFrom(
             place: d.place,
             cause: d.stopCause,
           }),
+    refused: refusedOf(d),
     wokeUnread: wokeUnread(d, Date.now()),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
@@ -377,7 +399,7 @@ export function sessionFrom(
  */
 export function budgetFrom(
   b: Budget.State,
-  view?: Pick<Budget.View, "lowAt" | "pace" | "spentBelow">,
+  view?: Pick<Budget.View, "lowAt" | "pace" | "spentBelow" | "below">,
 ): WebBudget {
   const usd = (n: number) => n / 1_000_000;
   return {
@@ -393,6 +415,13 @@ export function budgetFrom(
         ? null
         : { perHour: usd(view.pace.perHour) },
     spentBelow: usd(view?.spentBelow ?? 0),
+    below:
+      view?.below === undefined
+        ? null
+        : {
+            spent: usd(view.below.microUsd),
+            since: countedFrom(view.below.since, spentFrom()),
+          },
   };
 }
 

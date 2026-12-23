@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/rele
 ```
 
 That checks the newest release's download against its sums and puts `githost-runner` in `~/.local/bin`, with no
-administrator. It writes nothing else. If that folder isn't on your PATH, it says how to add it. For Claude Code's sandbox on Linux,
+administrator. It writes nothing else. If that folder isn't on your PATH, it says how to add it; until you do, write `~/.local/bin/githost-runner` for `githost-runner`. For Claude Code's sandbox on Linux,
 install `bubblewrap` and `socat` yourself.
 
 On a Mac or on Linux, with Homebrew:

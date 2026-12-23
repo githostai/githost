@@ -29,6 +29,7 @@ import {
   splitPath,
   type MachineChange,
   type MachineListing,
+  type MachineMemory,
   type Whose,
   whoseKey,
 } from "../../lib/machine-view";
@@ -141,6 +142,7 @@ interface Props {
   asking: boolean;
   /** Whether the agent's session is what's in front. */
   onSession: (inFront: boolean) => void;
+  onMemory: (memory: MachineMemory | null) => void;
   /** How many times it has come back, or gone to another machine: its terminals went with it each time. */
   starts: number;
   /** The person opened or typed in something themselves. */
@@ -240,6 +242,7 @@ export default function Workspace({
   showApp,
   asking,
   onSession,
+  onMemory,
   starts,
   onTheirOwn,
   following = false,
@@ -1511,6 +1514,7 @@ export default function Workspace({
                     showing={app?.port}
                     hides={narrow() ? undefined : app?.port}
                     onStarted={setAppStarted}
+                    onMemory={onMemory}
                     onShow={
                       showsApps
                         ? (next, stays) => {
