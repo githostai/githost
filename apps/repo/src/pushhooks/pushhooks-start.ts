@@ -132,11 +132,52 @@ function planStart(
   act: Omit<After, "quiet" | "build">,
   now: number,
 ): void {
+  const { sql } = context;
+  const got = startOf(context, ask, act, now);
+  if ("why" in got) {
+    PushHooksSql.headRun(
+      sql,
+      ask.run,
+      `didn't start ${namedBy(ask.start)}: ${got.why}`,
+    );
+    return;
+  }
+  const { start, words } = got;
+  PushHooksSql.insertStart(
+    sql,
+    {
+      hook: ask.hook,
+      run: ask.run,
+      agent: start.agent,
+      words: JSON.stringify(words),
+    },
+    now,
+  );
+  QueueSql.enqueue<StartMessage>(
+    sql,
+    { type: "pushhooks/start", run: ask.run, ...start, attempt: 1 },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/** Whom a matcher's `start` names, as a run says it. */
+const namedBy = (start: StartAsk["start"]): string =>
+  typeof start === "string" ? start : "an agent";
+
+/** A start as it's queued, before it's any run's. */
+type Asked = Omit<StartMessage, "type" | "attempt" | "run">;
+
+/** What planStart queues for a start, or why it's refused: reads alone, and no call. */
+function startOf(
+  context: Repo.Context,
+  ask: Omit<StartAsk, "run">,
+  act: Omit<After, "quiet" | "build">,
+  now: number,
+): { readonly start: Asked; readonly words: Words } | { readonly why: string } {
   const { sql, entity } = context;
   const { landing } = act;
-  const named = typeof ask.start === "string" ? ask.start : "an agent";
-  const refuse = (why: string): void =>
-    PushHooksSql.headRun(sql, ask.run, `didn't start ${named}: ${why}`);
+  const named = namedBy(ask.start);
+  const refuse = (why: string): { readonly why: string } => ({ why });
   if (ask.start === undefined) return refuse("its matcher names no agent");
   if (act.standing !== "writer")
     return refuse(
@@ -196,21 +237,9 @@ function planStart(
       by: act.by,
     },
   };
-  PushHooksSql.insertStart(
-    sql,
-    {
-      hook: ask.hook,
-      run: ask.run,
-      agent: named,
-      words: JSON.stringify(words),
-    },
-    now,
-  );
-  QueueSql.enqueue<StartMessage>(
-    sql,
-    {
-      type: "pushhooks/start",
-      run: ask.run,
+  return {
+    words,
+    start: {
       hook: ask.hook,
       agent: named,
       ...(pick === undefined ? {} : { pick }),
@@ -223,10 +252,8 @@ function planStart(
       },
       landing,
       at: now,
-      attempt: 1,
     },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
-  );
+  };
 }
 
 /** Where a start goes: the port's, else the queue auth consumes. */
@@ -305,6 +332,94 @@ function picked(
   return { why: matched.map((c) => why(c)).join("; ") };
 }
 
+/** Whom a start is of, once named, and who's behind it; or why it's of nobody. */
+type Whom =
+  | {
+      readonly agentId: number;
+      readonly agent: string;
+      readonly picker: Inbound.ModStartPerson | undefined;
+      readonly owner: string;
+      /** Undefined: whoever put register.ts in place no longer has an account. */
+      readonly lander: Inbound.ModStartPerson | undefined;
+    }
+  | {
+      readonly why: string;
+      /** The reason tells of the agent itself, so it's only for who could start it. */
+      readonly about: boolean;
+    };
+
+/**
+ * The directory's two calls for a start: the named agent's login to its id, then ids to logins (the owner,
+ * whoever landed the file, and the candidates and who chose them). Throws when one fails.
+ */
+async function whomOf(context: Repo.Context, m: Asked): Promise<Whom> {
+  const { sql, entity } = context;
+  const { pick } = m;
+  const ids =
+    pick === undefined
+      ? await context.ports.directory.ids([m.agent.toLowerCase()])
+      : new Map<string, number>();
+  const landerId = ActsSql.select(sql, m.landing).accountId;
+  const acts = ActsSql.selectMany(
+    sql,
+    (pick?.candidates ?? []).map((c) => c.act),
+  );
+  const candidates = (pick?.candidates ?? []).map(({ id, act }) => ({
+    id,
+    by: acts.get(act) ?? Acts.nobody,
+  }));
+  const logins = await context.ports.directory.logins([
+    ...new Set([
+      entity.ownerId,
+      ...(landerId === null ? [] : [landerId]),
+      ...candidates.flatMap(({ id, by }) =>
+        by.accountId === null ? [id] : [id, by.accountId],
+      ),
+    ]),
+  ]);
+  const owner = logins.get(entity.ownerId);
+  if (owner === undefined)
+    throw new Error("the repository's owner has no login");
+  const landed = landerId === null ? undefined : logins.get(landerId);
+  const lander: Inbound.ModStartPerson | undefined =
+    landerId === null || landed === undefined
+      ? undefined
+      : {
+          id: landerId,
+          kind: landed.includes("/") ? "agent" : "user",
+          login: landed,
+        };
+  if (pick === undefined) {
+    const id = ids.get(m.agent.toLowerCase());
+    return id === undefined
+      ? { why: "there's no such agent", about: true }
+      : { agentId: id, agent: m.agent, picker: undefined, owner, lander };
+  }
+  const got = picked(
+    pick,
+    candidates.flatMap((c) => {
+      const login = logins.get(c.id);
+      return login === undefined ? [] : [{ ...c, login }];
+    }),
+    (id) => logins.get(id) ?? "someone githost no longer knows",
+  );
+  if ("why" in got) return { why: got.why, about: false };
+  return {
+    agentId: got.id,
+    agent: got.login,
+    picker:
+      got.by.accountId === null
+        ? undefined
+        : {
+            id: got.by.accountId,
+            kind: Acts.kindOf(got.by),
+            login: logins.get(got.by.accountId) ?? "",
+          },
+    owner,
+    lander,
+  };
+}
+
 /** pushhooks/start: the agent's id and the repository's owner/name, then the start, to auth. */
 async function receiveStart(
   access: Repo.ContextAccess,
@@ -325,66 +440,14 @@ async function receiveStart(
       QueueSql.finish(sql);
     });
   try {
-    const { pick } = m;
-    // The directory's two calls: the named agent's login to its id, then ids to logins (the owner,
-    // whoever landed the file, and the candidates and who chose them).
-    const ids =
-      pick === undefined
-        ? await context.ports.directory.ids([m.agent.toLowerCase()])
-        : new Map<string, number>();
-    const landerId = ActsSql.select(sql, m.landing).accountId;
-    const acts = ActsSql.selectMany(
-      sql,
-      (pick?.candidates ?? []).map((c) => c.act),
-    );
-    const candidates = (pick?.candidates ?? []).map(({ id, act }) => ({
-      id,
-      by: acts.get(act) ?? Acts.nobody,
-    }));
-    const logins = await context.ports.directory.logins([
-      ...new Set([
-        entity.ownerId,
-        ...(landerId === null ? [] : [landerId]),
-        ...candidates.flatMap(({ id, by }) =>
-          by.accountId === null ? [id] : [id, by.accountId],
-        ),
-      ]),
-    ]);
-    const owner = logins.get(entity.ownerId);
-    if (owner === undefined)
-      throw new Error("the repository's owner has no login");
-    let agentId: number;
-    let agent = m.agent;
-    let picker: Inbound.ModStartPerson | undefined;
-    if (pick === undefined) {
-      const id = ids.get(m.agent.toLowerCase());
-      if (id === undefined)
-        return refuse(m.agent, "there's no such agent", true);
-      agentId = id;
-    } else {
-      const got = picked(
-        pick,
-        candidates.flatMap((c) => {
-          const login = logins.get(c.id);
-          return login === undefined ? [] : [{ ...c, login }];
-        }),
-        (id) => logins.get(id) ?? "someone githost no longer knows",
-      );
-      if ("why" in got) return refuse(m.agent, got.why);
-      agentId = got.id;
-      agent = got.login;
-      if (got.by.accountId !== null)
-        picker = {
-          id: got.by.accountId,
-          kind: Acts.kindOf(got.by),
-          login: logins.get(got.by.accountId) ?? "",
-        };
+    const got = await whomOf(context, m);
+    if ("why" in got) return refuse(m.agent, got.why, got.about);
+    const { agentId, agent, picker, owner, lander } = got;
+    if (m.pick !== undefined)
       context.storage.transactionSync(() => {
         PushHooksSql.setStartAgent(sql, m, agent);
       });
-    }
-    const lander = landerId === null ? undefined : logins.get(landerId);
-    if (landerId === null || lander === undefined)
+    if (lander === undefined)
       return refuse(
         agent,
         "whoever put register.ts in place no longer has an account",
@@ -400,11 +463,7 @@ async function receiveStart(
       },
       run: m.run,
       hook: m.hook,
-      lander: {
-        id: landerId,
-        kind: lander.includes("/") ? "agent" : "user",
-        login: lander,
-      },
+      lander,
       ...(picker === undefined ? {} : { picker }),
       goal: m.goal,
       message: m.message,
@@ -534,5 +593,7 @@ export {
   planStart,
   receiveStart,
   STARTS_PER_HOUR,
+  startOf,
   startPolicies as policies,
+  whomOf,
 };

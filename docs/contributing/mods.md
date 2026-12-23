@@ -15,6 +15,7 @@ order: 16
 | `apps/hooks`                                         | Loads `register.ts` into a Dynamic Worker and runs it. It stores nothing           |
 | `apps/hooks/src/sandbox.ts`                          | Runs beside `register.ts`. It's sent as source text, so it can't import anything   |
 | `apps/repo/src/pushhooks/`                           | Everything else: judging pushes, reacting to events, schedules, effects and starts |
+| `apps/hooks/src/mods.ts`                             | What `register.ts` is written against, served as `/mods.d.ts` ("The types")        |
 | `modStart` in `apps/auth/src/session/session-ops.ts` | Has the last word on starting an agent, and starts it                              |
 
 ## What happens
@@ -125,6 +126,18 @@ It's a seal of its own kind, `mod`, which only repo signs.
 - **Its issues and comments start with the line `$.comment` writes,** saying which mod it was and who answers for it. The repository adds it, so the mod can't leave it out.
 - **Each call is counted before it goes on,** by hook. A stranger who sets off a hook that listens to anyone uses up only that hook's hour. The same step marks the run at its first call that isn't a read. A marked run may have changed something, so it must never be tried again.
 
+## Trying one
+
+`POST …/mods/try` (`pushhooks-try.ts`, #880) runs a `register.ts` on one event and does nothing. It's the live path's own code wherever it can be, so that a trial can't say one thing and a run do another: the same sandbox, the same event body, the same judging of who's heard.
+
+- **What a hook asks for is really done, and then undone.** Its comments and notices are made by the code that makes a run's (`apply` in `pushhooks-effects.ts`), in a transaction that always rolls back. So what would refuse a run refuses the trial, in the same words. Nothing may be awaited in there, and nothing is.
+- **A hook that calls out stops at its first call that isn't a read,** and never gets an answer to it: the promise stays unsettled, so its `catch` and `finally` don't run either. A made-up answer would send it down a path no run takes.
+- **Three things each stop a write,** so that a mistake in one changes nothing. The door ends the run. `can()` answers what the mod may do and then stops (`canModCall`). And a trial's request gets a context that can't write (`pushhooks-stop.ts`). `mod-call.test.ts` asks every write open to mods as a trial and compares the tables.
+- **The past goes a few events at a time** (`onPast`, `pastPage`), so no request makes more calls for a busier month. A page looks at 1,000 rows of the log at most, builds the bodies of only the events that a hook hears, and answers `next`. It leaves out hooks that call out, since each takes up to 30 seconds, and looks nobody up. It's what #881's "about 4 comments in the last 30 days" is counted from.
+- **Its isolates are its own.** Their key starts with `try:`, so a file somebody is only trying never shares globals with the one that runs.
+- **A trial reads out what the mod sees, so whoever asks must be able to see it themselves.** They need `contents:write`, each permission the file declares, and the reading of whatever the event is about.
+- **What it keeps:** who asked (an act, where the file has no landing of its own), and the file's digest for the day, to count new isolates against `TRIED_PER_DAY`. A hook that calls out has a row in `push_hook_calls` while it runs, with the tried file's permissions in `trial`. Its ids start at 2^52, so no seal of a trial's can name a run.
+
 ## Starting and waking agents
 
 Both spend an agent's budget with nobody watching, so each has a guard for each way that goes wrong.
@@ -172,6 +185,12 @@ Calls are fixed however many hooks or agents the file names: the directory once,
 **A wake has three limits that look like one:** how many notices and comments one cause may lead to, so one event can't fan out; how many wakes a hook may ask for in an hour, which is all that stops two agents and a hook from answering each other for ever; and never the agent that set the hook off. An agent with no budget isn't woken when only mods ask. The limits are counted in the transaction that finishes the effects message. Counted outside it, a retry would count twice.
 
 **Each new `register.ts` is a new Dynamic Worker, which Cloudflare bills by the day.** That's why a repository may register only so many versions in one (`REGISTERING_PER_DAY`).
+
+## The types
+
+**`https://githost.ai/mods.d.ts` is made from the code, never written.** `node scripts/mod-types.ts` makes `apps/web/public/mods.d.ts` from `apps/hooks/src/mods.ts` and everything it names, and `apps/hooks/test/mods.test.ts` fails when the file isn't what the code makes now, or when an example in the guide doesn't keep to it. So whenever you change what an event holds or what `$` can do, run the script and commit the file.
+
+What an event holds is `EventBodies` in `packages/github-shapes/src/bodies.ts`. `tsc` checks each builder in `webhooks-body.ts` against it, and the sandbox's `$` against `Dollar`, so neither can change alone. In `On`, the general signature comes last: `tsc` explains a mistake by the last one it tried.
 
 ## Trying a change
 

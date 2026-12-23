@@ -23,9 +23,17 @@ const leftSize = (l: LeftRow): string | null =>
           ? "1 file, "
           : l.files.toLocaleString("en-US") + " files, ") + bytes(l.bytes);
 
+/** Whether the rest of its clone is on githost, and only some files aren't (githostd's `leave_downloads`, githost#876). */
+const isLeftOut = (l: LeftRow): boolean =>
+  l.why !== null &&
+  /^\d+ file(s|\(s\))? (in it (was|were) too large to save|left out)/.test(
+    l.why,
+  );
+
 /** Why it isn't on githost, a sentence of its own; null for what the title says already. */
 function leftWhy(l: LeftRow): string | null {
   if (l.why === null || l.folder === NO_REPOSITORY) return null;
+  if (isLeftOut(l)) return l.why.replace(/[.\s]+$/, "") + ".";
   // githost's own answer, where git's words wrap it: "… (http status 403: <answer> (<what the agent might do>))".
   const answer = /\(http status \d+: ([^()]+)/.exec(l.why)?.[1] ?? l.why;
   const why = answer
@@ -53,15 +61,46 @@ function leftLead(rows: readonly LeftRow[]): string {
   return (
     (rows.every((l) => l.folder === NO_REPOSITORY)
       ? "githost saves only what's in a repository."
-      : "What it hadn't pushed couldn't be saved to githost.") +
+      : rows.every((l) => l.folder === NO_REPOSITORY || isLeftOut(l))
+        ? "Some of its files couldn't be saved to githost."
+        : "What it hadn't pushed couldn't be saved to githost.") +
     (have === 0
       ? ""
       : have === rows.length
-        ? rows.every((l) => l.folder === NO_REPOSITORY)
+        ? rows.every((l) => l.folder === NO_REPOSITORY || isLeftOut(l))
           ? " You can download them here."
           : " You can download it here."
         : " You can download some of it here.")
   );
 }
 
-export { leftLead, leftSays, leftSize, leftTitle, leftWhy };
+/** What deleting one asks, and its button: a clone's work, or only the files that aren't on githost. */
+function leftDeleting(l: LeftRow): {
+  readonly ask: string;
+  readonly act: string;
+} {
+  if (l.folder === NO_REPOSITORY)
+    return {
+      ask: "Delete its files in no repository?",
+      act: "Delete its files for good",
+    };
+  return isLeftOut(l)
+    ? {
+        ask: `Delete its files left out of ${leftTitle(l)}?`,
+        act: "Delete its files for good",
+      }
+    : {
+        ask: `Delete its work for ${leftTitle(l)}?`,
+        act: "Delete its work for good",
+      };
+}
+
+export {
+  isLeftOut,
+  leftDeleting,
+  leftLead,
+  leftSays,
+  leftSize,
+  leftTitle,
+  leftWhy,
+};

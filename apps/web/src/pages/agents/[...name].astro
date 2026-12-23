@@ -87,7 +87,7 @@ import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
 import RunsOnFields from "../../components/agents/RunsOnFields.astro";
 import { nextRunsOn, nextWithoutRole, postedRunsOn, roleUnsaid } from "../../lib/runs-on";
-import { leftWorkWords, retiringRevokedWords } from "../../lib/account/left-work";
+import { endingWords, goesWithMachine, leftWorkWords, retiringRevokedWords } from "../../lib/account/left-work";
 import { belowEnd, endedBy, endedWords, namedOf } from "../../lib/account/takeover-words";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
 import { countUnder } from "../../lib/account/stopped-together";
@@ -647,22 +647,13 @@ const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
 const whereNext = markedIn(whereShown, place);
-/**
- * What becomes of what it hadn't pushed, said before it's stopped or retired. githost saves it as a session at work ends.
- * It can't from somebody's Claude Code window, nor from a computer or codespace that's off, and it leaves an agent
- * asleep on its own machine as it is when it's stopped, and saves that when it's retired.
- */
-const endsHow = (how: "stop" | "retire"): string => {
-  if (live !== undefined && onMachine(live.runner))
-    return "githost can't close its Claude Code window or save from it: what it hadn't pushed stays in its folder on that computer.";
-  const others = `Other files in its folder aren't saved to githost${how === "retire" ? ", so have it push anything you want to keep first" : ""}.`;
-  if (live?.state === "asleep") {
-    if (live.place !== "githost")
-      return `It's asleep. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
-    if (how === "stop") return "It's asleep, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
-  }
-  return `${live === undefined ? "Any session it's running" : "Its session"} ends, after saving what it hadn't pushed from its repositories. ${others}`;
-};
+const endsHow = (how: "stop" | "retire"): string =>
+  endingWords(how, {
+    window: live !== undefined && onMachine(live.runner),
+    session: live === undefined ? "none" : live.state === "asleep" ? "asleep" : "up",
+    githosts: (live ?? sessions[0])?.place === "githost",
+    known: live !== undefined || sessions.length > 0,
+  });
 /** A computer or codespace the viewer may know, by name. */
 const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displayName ?? runners.find((r) => r.id === id && r.kind === "local")?.name;
 /** The computer or codespace its session is on, by name. */
@@ -795,6 +786,9 @@ const codespace = a !== null && canAct && !revoked && asPerson && halt === null 
 // At work in a codespace of the viewer's own: its place there, on its folder and its session, for as long as it's live.
 const itsPlace = live === undefined ? undefined : codespaces.find((c) => c.id === live.runner);
 const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodespace(itsPlace.name, login);
+// What a retire deletes with githost's own machine, asked about first; anywhere else its folder stays. One at work
+// whose machine can't be opened is linked all the same: that page says why.
+const goes = confirm === "retire" && (revoked ? revokedThere?.githosts === true : (live ?? sessions[0])?.place === "githost") ? goesWithMachine(short, { opens: codespace || (live !== undefined && halt === null && !revoked), revoked }) : null;
 // An app it has running, with the way to see it (program#474).
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
 // To the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and would show its files.
@@ -977,10 +971,11 @@ const haltRunner = live === undefined ? null : (() => {
           </div>
         </Fragment>
         <p>{short} does nothing from now on, and nobody can start it again: retiring is for good. What it did stays, with its sessions and their transcripts. {revoked ? retiringRevokedWords(short, revokedThere, revokedOn ?? null) : endsHow("retire")}</p>
+        {goes !== null && <p>{goes.lost} {goes.copy ?? <>Copy what you need from <a href={itsMachine}>its machine</a> first.</>} {goes.after}</p>}
         <p>{(() => {
           const to = head.creator ?? head.person ?? "whoever made it";
           const owner = head.org ?? head.person;
-          const made = madeCount !== null && madeCount > 0 ? `, and so do the ${agentsWord(madeCount)} it made` : "";
+          const made = madeCount !== null && madeCount > 0 ? (madeCount === 1 ? ", and so does the agent it made" : `, and so do the ${agentsWord(madeCount)} it made`) : "";
           const fallback = head.person !== null && head.creator !== null && head.person !== head.creator ? ` Where ${head.creator} can't take one, ${head.person} does.` : "";
           const repos = owner === null || owner === to ? "" : ` Repositories it owns go to ${owner}.`;
           const money = head.budget === null || head.budget.budget === null ? "" : maker !== null ? ` What it hasn't spent of its budget goes back to ${maker}.` : " Nobody spends what's left of its budget.";

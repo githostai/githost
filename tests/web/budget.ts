@@ -168,6 +168,7 @@ export const CEILINGS: Record<string, number> = {
   // page again with what was typed: 12 at most, the same for any repository.
   // +3 asking to remove somebody: who they are, the saved keys they gave and saved here, and the names.
   "[owner]/[repo]/settings/access.astro": 16,
+  "[owner]/[repo]/settings/collaborators.ts": 2, // a redirect: the shell's
   "[owner]/[repo]/compare/[...spec].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/releases/download/[...path].ts": 6, // the shell's 2, the repository (2), its release, the stream
   "[owner]/[repo]/images/index.ts": 5, // an image put into a comment: the shell's 2, the repository (2), RepoService's stream to storage (1)
@@ -306,7 +307,7 @@ export const CEILINGS: Record<string, number> = {
   "users/[user]/projects/[n]/workflows.astro": 5,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
   // (1), its access (1). A form also names the account in the directory (1), then one PUT.
-  "orgs/[org]/projects/[n]/settings/access.astro": 7, // +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
+  "orgs/[org]/projects/[n]/settings/access.astro": 8, // +1 the teams there are to add (one read, ≤ 100); +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
   "users/[user]/projects/[n]/settings/access.astro": 5,
   // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
   // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);

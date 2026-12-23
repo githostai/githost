@@ -3,7 +3,8 @@
 //
 // Subrequests: the caller (CALLER_CALLS), then rest listPushHooks' own (BOUNDS.listPushHooks, 2).
 import * as PushHooks from "@githost/rest/pushhooks";
-import { depsOf, type RestCall } from "./rest-ops.ts";
+import { signedIn } from "@githost/rest/names";
+import { bodyOf, depsOf, WRITE_METER, type RestCall } from "./rest-ops.ts";
 import { json } from "./rest-http.ts";
 
 /** @route GET /api/v3/repos/:owner/:repo/push-hooks */
@@ -25,4 +26,21 @@ async function getPushHooks(
   return json(got.body, 200, { link: `<${next.href}>; rel="next"` });
 }
 
-export { getPushHooks };
+/**
+ * What a mod would do, with nothing done. Metered as a write, since each one runs code.
+ *
+ * @route POST /api/v3/repos/:owner/:repo/mods/try
+ */
+async function postTry(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  signedIn(deps);
+  return json(
+    await PushHooks.tryMod(deps, owner, name, await bodyOf(call.request)),
+  );
+}
+
+export { getPushHooks, postTry };

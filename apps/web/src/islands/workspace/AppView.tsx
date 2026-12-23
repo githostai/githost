@@ -19,6 +19,7 @@ import { machineUrl, shutFor, type Whose } from "../../lib/machine-view";
 import { RENEWING } from "../../lib/newer";
 import {
   Doing,
+  Pace,
   type FromView,
   keyFor,
   modsOf,
@@ -96,6 +97,9 @@ export function AppView({
   const line = useRef<HTMLInputElement>(null);
   const sock = useRef<WebSocket | null>(null);
   const doing = useRef(new Doing());
+  const pace = useRef(new Pace());
+  /** Pictures drawn that the machine is to hear of later, by the timer that will say so. */
+  const owed = useRef(new Map<number, () => void>());
   /** What's typed goes nowhere until they press in the app again, as `doing` has it. */
   const [stopped, setStopped] = useState(false);
   /** The app's page as the machine was last told it: its size, and how sharp. */
@@ -115,15 +119,25 @@ export function AppView({
     ws.send(JSON.stringify(what));
     return true;
   }, []);
+  /** They're doing something there, so it moves smoothly, and what comes of it shows at once. */
+  const acted = useCallback((): void => {
+    pace.current.acted(performance.now());
+    for (const [timer, drawn] of owed.current) {
+      window.clearTimeout(timer);
+      drawn();
+    }
+    owed.current.clear();
+  }, []);
   /** Something the person did, or typed, with when: the machine does nothing that comes late. */
   const does = useCallback(
     (what: object, how: "does" | "types" | "scrolls" = "does"): boolean => {
       const all = doing.current[how](what, performance.now());
+      acted();
       // Going on is having read it. Scrolling isn't: a trackpad coasts on by itself.
       if (all.length > 0 && how !== "scrolls") setSaid(undefined);
       return all.length > 0 && all.every(send);
     },
-    [send],
+    [acted, send],
   );
   const goesOn = useCallback((): void => {
     doing.current.goesOn();
@@ -210,7 +224,18 @@ export function AppView({
         } catch {
           // One that can't be read is passed over: the next is the whole view again.
         }
-        if (ws.readyState === WebSocket.OPEN) ws.send('{"drawn":true}');
+        const drawn = (): void => {
+          if (ws.readyState === WebSocket.OPEN) ws.send('{"drawn":true}');
+        };
+        const later = pace.current.drawn(performance.now());
+        if (later === 0) drawn();
+        else {
+          const timer = window.setTimeout(() => {
+            owed.current.delete(timer);
+            drawn();
+          }, later);
+          owed.current.set(timer, drawn);
+        }
         if (sock.current === ws)
           setState((was) =>
             was.is === "opening" || was.is === "lost" || was.is === "away"
@@ -407,7 +432,10 @@ export function AppView({
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (moved !== undefined) send({ mouse: moved });
+        if (moved !== undefined) {
+          acted();
+          send({ mouse: moved });
+        }
         if (wheel !== undefined) does({ wheel }, "scrolls");
         moved = undefined;
         wheel = undefined;
@@ -514,7 +542,7 @@ export function AppView({
       el.removeEventListener("wheel", wheeled);
       el.removeEventListener("contextmenu", menu);
     };
-  }, [does, goesOn, send]);
+  }, [acted, does, goesOn, send]);
 
   /** The keys down in the app, let go of when the keyboard leaves it. */
   const held = useRef(new Map<string, object>());

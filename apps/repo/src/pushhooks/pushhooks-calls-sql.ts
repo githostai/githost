@@ -2,6 +2,7 @@
 // (migrations/pushhooks 0013). Apart from pushhooks-sql.ts because can() reads it on a mod's call.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Acts from "../acts/acts.ts";
+import type { ModsPermissions } from "@githost/hooks/types";
 import type { Use } from "../repo/token-rate.ts";
 
 /** A run that may call out, as it begins. */
@@ -20,12 +21,16 @@ interface CallsDef {
 interface CallsVal extends CallsDef {
   readonly attempt: number;
   readonly wrote: boolean;
+  /** A trial (pushhooks-try.ts): what the file being tried says its mods may do. Null: a run. */
+  readonly trial: ModsPermissions | null;
 }
 
 /** How long a run's row may outlive its last try: longer than its tries take, so only a dead one's goes. */
 const STALE_MS = 24 * 3600_000;
 /** The most dead runs' rows one run drops as it begins: more than the one it writes. */
 const STALE_DROPPED = 4;
+/** Where trials' ids start: past any count of runs. */
+const TRIALS_FROM = 2 ** 52;
 
 /**
  * Begin a run, or its next try, which ends the one before: the attempt. Drops rows of runs that ended
@@ -57,6 +62,27 @@ function beginCalls(sql: SqlStorage, d: CallsDef, now: number): number {
     .one().attempt;
 }
 
+/**
+ * Begin a trial's hook, which calls as a run does until `end`: the id its seal names. Never a run's, since those
+ * count up from 1 and these are drawn from far above them, and hardly ever another trial's.
+ */
+function beginTrial(
+  sql: SqlStorage,
+  d: Omit<CallsDef, "run">,
+  permissions: ModsPermissions,
+  now: number,
+): number {
+  const [n = 0] = crypto.getRandomValues(new Uint32Array(1));
+  const run = TRIALS_FROM + n;
+  beginCalls(sql, { ...d, run }, now);
+  sql.exec(
+    "UPDATE push_hook_calls SET trial = ? WHERE run = ?",
+    JSON.stringify(permissions),
+    run,
+  );
+  return run;
+}
+
 /** The run if it's going at `attempt`; undefined: it ended, or another try took its place. */
 function selectCalls(
   sql: SqlStorage,
@@ -72,13 +98,24 @@ function selectCalls(
       cause: number | null;
       line: string;
       wrote: number;
+      trial: string | null;
     }>(
-      "SELECT run, attempt, hook, landing, cause, line, wrote FROM push_hook_calls WHERE run = ? AND attempt = ?",
+      "SELECT run, attempt, hook, landing, cause, line, wrote, trial FROM push_hook_calls WHERE run = ? AND attempt = ?",
       run,
       attempt,
     )
     .toArray()[0];
-  return row === undefined ? undefined : { ...row, wrote: row.wrote === 1 };
+  return row === undefined
+    ? undefined
+    : {
+        ...row,
+        wrote: row.wrote === 1,
+        // Written only by beginTrial, from a typed value.
+        trial:
+          row.trial === null
+            ? null
+            : (JSON.parse(row.trial) as ModsPermissions),
+      };
 }
 
 /** The run's last try, whichever it was; undefined: it hasn't begun, or has ended. */
@@ -95,12 +132,13 @@ function selectTry(
   return row === undefined ? undefined : { at: row.at, wrote: row.wrote === 1 };
 }
 
-/** How many runs began after `at` and haven't ended. */
-function countSince(sql: SqlStorage, at: number): number {
+/** How many runs, or trials, began after `at` and haven't ended. */
+function countSince(sql: SqlStorage, at: number, trials = false): number {
   return sql
     .exec<{ n: number }>(
-      "SELECT count(*) AS n FROM push_hook_calls WHERE at > ?",
+      "SELECT count(*) AS n FROM push_hook_calls WHERE at > ? AND (trial IS NOT NULL) = ?",
       at,
+      trials ? 1 : 0,
     )
     .one().n;
 }
@@ -153,6 +191,7 @@ function writeRate(sql: SqlStorage, hook: string, u: Use, nowS: number): void {
 export type { CallsDef as Def, CallsVal as Val };
 export {
   beginCalls as begin,
+  beginTrial,
   countSince,
   endCalls as end,
   markWrote,

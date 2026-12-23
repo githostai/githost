@@ -184,8 +184,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/1e4c7e3a4567593c8421d330a7157dbfd9e0ae9f renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/1e4c7e3a4567593c8421d330a7157dbfd9e0ae9f renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/39b91e91b500e9ab429f972b4506c2812349f3a3 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/39b91e91b500e9ab429f972b4506c2812349f3a3 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -491,6 +491,9 @@
     "page /acceptance/atlas/settings/branches renders real data and is axe-clean",
     "repository settings: General, Collaborators, Branches on a side nav, read-only, axe-clean",
     "repository settings: a branch rule's page lists its required checks with their sources, and links from Branches"
+  ],
+  "[owner]/[repo]/settings/collaborators.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/settings/environments/[...path].astro": [
     "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",

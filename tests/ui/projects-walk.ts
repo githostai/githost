@@ -3629,7 +3629,7 @@ try {
     const project = new URL(page.url()).pathname.replace(/\/views\/.*$/, "");
     const access = project + "/settings/access";
     await page.goto(BASE + access);
-    await page.locator("#pja-team").fill("crew");
+    await page.locator("#pja-team").selectOption("crew");
     await page.locator("#pja-team-role").selectOption("write");
     await page
       .locator("section[aria-labelledby=pja-addteam-h]")

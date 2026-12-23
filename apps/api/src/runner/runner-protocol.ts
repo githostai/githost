@@ -39,6 +39,7 @@
 //        counted once by its number; or {agent, over: stream}: every report of that container's is answered
 //   POST /api/runner/ended {cut?, failed?, crash?: {saved_at}, ran_start?, ran_from?, ran_to?} → {}: this container is gone, and the rest of its run (ms)
 //   POST /api/runner/ran {ran_start, ran_from, ran_to} → {}: a running container's minutes so far
+//   POST /api/runner/unsaved {at, unsaved: {since, saved_at, stopping, kept_up} | null} → {}: a codespace's disk can't be saved, or is again
 //   POST /api/runner/limited {ends_at} → {}: a running container stops then (ms), for the month's limit
 //
 // A container githost runs an agent in has no credential. The engine Worker stands between it and here
@@ -91,6 +92,7 @@ import * as Credential from "@githost/auth/credential";
 import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
 import * as Inbound from "@githost/lib/inbound";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { machineUnsavedOf } from "@githost/lib/machine-unsaved";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
@@ -1388,6 +1390,34 @@ async function ran(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({});
 }
 
+/** POST /api/runner/unsaved: whether a codespace's disk can be saved, on the engine's claim alone (githost/githost#882). */
+async function unsaved(call: ProtocolCall, who: Verified): Promise<Response> {
+  const { at, unsaved: said } = await bodyOf(call.request);
+  const field = (name: string): unknown => Reflect.get(Object(said), name);
+  const read =
+    said === null
+      ? null
+      : machineUnsavedOf({
+          since: field("since"),
+          savedAt: field("saved_at"),
+          stopping: field("stopping"),
+          keptUp: field("kept_up"),
+        });
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0)
+    throw refuse(400, "at: a time in ms");
+  if (read === undefined)
+    throw refuse(
+      400,
+      "unsaved: {since, saved_at, stopping, kept_up}, or null once it's saved",
+    );
+  await RunnerQueueClient.unsaved(
+    queueAccess(call, who),
+    { runnerId: who.runnerId },
+    { at, unsaved: read },
+  );
+  return answer({});
+}
+
 /**
  * POST /api/runner/limited: the month's machine time ran out, and this container stops at `ends_at`
  * (ms): its agent is told, on the engine's claim alone.
@@ -1782,10 +1812,12 @@ async function dispatch(
   }
   const isEnded = parts.length === 1 && parts[0] === "ended" && m === "POST";
   const isRan = parts.length === 1 && parts[0] === "ran" && m === "POST";
+  const isUnsaved =
+    parts.length === 1 && parts[0] === "unsaved" && m === "POST";
   const isLimited =
     parts.length === 1 && parts[0] === "limited" && m === "POST";
   if (
-    (isEnded || isRan || isLimited) &&
+    (isEnded || isRan || isLimited || isUnsaved) &&
     containerOf(call, credentialOf(call)) === undefined
   )
     throw refuse(404, "Not Found");
@@ -1796,6 +1828,7 @@ async function dispatch(
   if (isEnded) return await ended(call, who);
   if (isRan) return await ran(call, who);
   if (isLimited) return await limited(call, who);
+  if (isUnsaved) return await unsaved(call, who);
   if (isLeave) return await leave(call, who);
   const [p0, p1, p2] = parts;
   if (parts.length === 0) {

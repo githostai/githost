@@ -104,6 +104,106 @@ Hooks run in the order they're registered, the last one outermost: a hook's `nex
 registered before it. A hook that answers without calling `next` means the ones beneath it don't
 run; the push's hook runs show them as `not-reached`.
 
+### Types
+
+githost serves the types of every event and of everything a hook can do, made from its own code. Save
+them beside your file:
+
+```sh
+curl -o .githost/githost.d.ts https://githost.ai/mods.d.ts
+```
+
+```ts
+import type { ModPermissions, Register } from "./githost.d.ts";
+
+export const permissions: ModPermissions = { issues: "write" };
+
+export const register: Register = (on) => {
+  on("issues.labeled", ($, e) => $.log(e.label.name));
+};
+```
+
+An editor then offers what each event holds, and this finds the mistakes before a push does, such as
+`Property 'isue' does not exist … Did you mean 'issue'?`:
+
+```sh
+npx -p typescript tsc --noEmit --strict --module nodenext --target es2024 .githost/register.ts
+```
+
+`import type` is the only import `register.ts` can have: githost takes it out with the other types.
+The file is of the version githost.ai runs now, so fetch it again when you use something new.
+
+## Try it before it runs
+
+`POST …/mods/try` runs a `register.ts` on one event and answers what each of its hooks would have done.
+Nothing is done: no comment, notice or agent, and nothing is kept as a run. So you can see a mod work before it's
+on the default branch, without waiting for the event, the schedule or a second person:
+
+```sh
+jq -n --rawfile code .githost/register.ts \
+  '{$code, on: {event: "issues.labeled", number: 12, payload: {label: {name: "bug"}}}}' |
+  curl -s -H "authorization: Bearer $TOKEN" -d @- \
+    https://githost.ai/api/v3/repos/acme/web/mods/try
+```
+
+```json
+{
+  "on": { "event": "issues.labeled", "id": null, "from": "made-up", "at": "2026-12-22T09:30:00Z",
+          "by": { "login": "ana", "can_write": true }, "number": 12, "title": "It stops" },
+  "hooks": [
+    { "hook": "needsSteps", "event": "issues.labeled", "ran": true, "why_not": null,
+      "outcome": "pass", "message": null, "logs": [], "duration_ms": 3,
+      "comments": [ { "on": { "issue": 12 }, "refused": null,
+                      "body": "<sub>mod needsSteps in acme/web, …</sub>\n\nWhat are the steps to reproduce it?" } ],
+      "notices": [], "start": null, "calls": [] },
+    { "hook": "tellBo", "event": "issues.opened", "ran": false,
+      "why_not": "it hears issues.opened, and this is issues.labeled" }
+  ],
+  "payload": { "action": "labeled", "issue": { "number": 12 }, "label": { "name": "bug" } }
+}
+```
+
+That answer is shortened. `payload` is everything the hook saw as `e`, so it's also where to look up what an event holds.
+
+**The file** is `code`, its text; or `ref`, a branch to read it on. With neither, it's the one your repository runs now.
+
+**What to try it on** is `on`:
+
+- **`{"event": "issues.opened"}`** is the newest one that happened here. Say `number` for one about that issue or
+  pull request, `ref` for a push to that branch, and `by` for one that somebody did. The answer's `on.id` names the event found:
+  `{"id": 4127}` tries the same one again.
+- **An issue or comment that has been deleted isn't read out,** so its events aren't found.
+- **An event that hasn't happened is made up,** on the issue or pull request in `number`, and `on.from` says
+  `made-up`. Where the event says something more, such as which label, put it in `payload`. A comment or review needs only `number`.
+- **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. `can_write` says
+  whether they can write here, which decides [whom a hook hears](#whom-a-hook-hears).
+- **`payload`** is laid over the event, real or made up: `{"issue": {"title": "Another title"}}` changes only the title.
+- **`{"schedule": true}`** runs every `schedule` hook as if it were due now.
+
+**To see how often it would have spoken,** try it on the past: `{"past": {"days": 30}}`, up to 90. Each answer
+has the next few `events` that some hook would have run on, newest first, with what those hooks would have done. While `next` isn't null there's
+more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can come back with no events and still have a `next`.
+
+- **Everything is read as it is today.** An issue that got its steps last week looks as if it always had them, so take the count as "about".
+  `gone` counts events whose issue, pull request or comment has been deleted.
+- **Hooks with `fetch` or on a schedule are left out,** and `hooks` says why. Try those on one event, or on `{"schedule": true}`.
+- **Who would hear a notice isn't looked up,** nor whether an agent could start: `unchecked` names them, and `checked` is false.
+
+**What comes back** for each hook:
+
+- **`why_not`** says why a hook didn't run. For the rest, `outcome`, `message` and `logs` are what its run would show.
+- **`comments`** are whole, and `refused` says why githost wouldn't make one. **`notices`** name in `unheard` whoever wouldn't be told,
+  because they can't read the repository or don't exist.
+- **`start`** has the agent, and in `refused` why it wouldn't start now. `checked` is false when githost couldn't find out.
+- **`calls`** are what the hook did with [`$.fetch`](#call-githosts-api-while-it-runs). Reads are real. A hook stops at its first call that would change
+  something, with `outcome: "stopped"`, since githost has no true answer to give it from there on. The call's `status` and `message` say whether the mod may make it:
+  `409` with "allowed, and not done" means yes, and its `body` is what the hook would have sent. That is about permission alone: whether the issue it names exists isn't looked at. An outside address is never called.
+
+A trial runs one hook that has `fetch`: add `"hook": "triage"` to choose which. A `pre-receive` hook can't be tried yet.
+
+**To try a mod you need to be able to write here,** with a token that has each permission the file declares, and that can
+read what the event is about. A mod could otherwise tell you what you may not see. A repository can try 100 different files a day.
+
 ## React to what happens
 
 A hook on any other event, `($, e)`, runs once the thing has happened, off the write that did it: no
@@ -181,7 +281,8 @@ an issue, `"issues.labeled"` that one.
 
   ```ts
   on("push", { ref: "refs/heads/main", work: true }, function mainMoved($, e) {
-    for (const w of e.work.filter((w) => w.by !== null).slice(0, 5)) {
+    for (const w of e.work.slice(0, 5)) {
+      if (w.by === null) continue;
       // A notice's text is at most 500 characters: name a few paths, and count the rest.
       const rest = w.paths.length + w.more - 3;
       const paths = w.paths.slice(0, 3).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
@@ -509,8 +610,6 @@ may do is what `register.ts` declares:
 
 ```ts
 export const permissions = { issues: "write" };
-
-export function register(on) {
 ```
 
 - **`permissions`** takes `contents`, `issues` and `pull_requests`, each `"read"`, `"write"` or

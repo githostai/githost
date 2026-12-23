@@ -3281,6 +3281,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/mods/try",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      'githost\'s own: what a register.ts would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/mods/secrets",
     accepts: [raw],
@@ -6904,6 +6913,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The engine's word of a running container's minutes so far, on its claim for that container alone: verify (1), then its RunnerQueue's POST /ran (1), which charges its owner's minutes.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/unsaved",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "The engine's word that a person's codespace's disk can't be saved, or is again, on its claim for that codespace alone: verify (1), then its RunnerQueue's POST /unsaved (1), which tells its person's Account.",
   },
   {
     aspect: "runner",

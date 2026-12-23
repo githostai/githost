@@ -1423,10 +1423,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespaces/told",
     accepts: [service(["auth"], "runner-queue/moved")],
-    subrequests: 0,
+    subrequests: 1,
     rows: { read: 25, written: 16 },
     summary:
-      "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer. 204, for one that's gone too.",
+      "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer; or whether its disk can be saved, which tells its person once it's kept it up for an hour, and once it's over (1 delivery). 204, for one that's gone too.",
   },
   {
     aspect: "codespace",
@@ -1989,6 +1989,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; wakeAt is when a timer of its own is next due, for whoever reads it (PUT /timers wakes it); at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "goal",
+    method: "POST",
+    path: "/goal/asked",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    summary:
+      "{what: [{on, account, repoId, thing}], at}: the agent itself, as it asks somebody with its turn going on: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "goal",
+    method: "POST",
+    path: "/goal/answered",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    summary:
+      "{wrote: [{by, at, on: {repoId, number} | null}]}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). Written only where one of them was asked. 204.",
     rows: { read: 30, written: 12 },
   },
   {

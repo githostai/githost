@@ -2,6 +2,7 @@
 // (docs/contributing/mods.md, "How a hook runs"). It is shipped as source: `sandboxRuntime.toString()`, so the
 // function must be self-contained: no imports, nothing from outside its body (types are erased).
 // It never throws across the call: every hook's throw is caught here and returned as a run.
+import type { Dollar } from "./mods.ts";
 import {
   EVENTS,
   type DoorAnswer,
@@ -354,6 +355,9 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         logs.push(`… (a run keeps ${LOG_LINES} log lines)`);
     };
 
+  /** What a hook's run comes to when a trial's door stops it. */
+  const STOPPED = Symbol("stopped");
+
   const freeze = <T>(v: T): T => {
     if (v !== null && typeof v === "object") {
       for (const x of Object.values(v)) freeze(x);
@@ -411,6 +415,12 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
       const seen = h === undefined ? null : eventOf(i, h);
       if (h === undefined || seen === null) continue;
       const effects: Effect[] = [];
+      // A trial's door stops the hook where it would first change something (types.ts DoorAnswer): the
+      // hook waits on that call for good, and its run ends with what it had asked for by then.
+      let stop: (v: typeof STOPPED) => void = () => undefined;
+      const halted = new Promise<typeof STOPPED>((resolve) => {
+        stop = resolve;
+      });
       let notices = 0;
       let comments = 0;
       let starts = 0;
@@ -538,6 +548,10 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
             ),
             ...(o.body === undefined ? {} : { body: o.body }),
           });
+          if ("stopped" in got) {
+            stop(STOPPED);
+            return new Promise<never>(() => undefined);
+          }
           if ("error" in got) throw new Error(`$.fetch: ${got.error}`);
           // These have no body, and Response refuses one.
           const empty = [204, 205, 304].includes(got.status);
@@ -546,15 +560,20 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
             headers: got.headers,
           });
         },
-      };
+        // What whoever writes a hook is told `$` is.
+      } satisfies Dollar;
       const e = freeze(seen);
       const t = Date.now();
       try {
         // A reaction's function is ($, e): called as one.
-        done(await Reflect.apply(h.fn, undefined, [$, e]));
+        const got: unknown = await Promise.race([
+          Reflect.apply(h.fn, undefined, [$, e]),
+          halted,
+        ]);
+        if (got !== STOPPED) done(got);
         runs.push({
           hook: h.name,
-          outcome: "pass",
+          outcome: got === STOPPED ? "stopped" : "pass",
           message: null,
           ms: Date.now() - t,
           effects,
@@ -570,8 +589,12 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         let said: string | null = `threw: ${message(err)}`;
         if (h.onError !== null)
           try {
-            done(await Reflect.apply(h.onError, undefined, [err, $, e]));
-            outcome = "pass";
+            const got: unknown = await Promise.race([
+              Reflect.apply(h.onError, undefined, [err, $, e]),
+              halted,
+            ]);
+            if (got !== STOPPED) done(got);
+            outcome = got === STOPPED ? "stopped" : "pass";
             said = null;
           } catch (err2) {
             effects.length = 0;
@@ -582,7 +605,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
           outcome,
           message: said,
           ms: Date.now() - t,
-          effects: outcome === "pass" ? effects : [],
+          effects: outcome === "threw" ? [] : effects,
         });
       }
     }

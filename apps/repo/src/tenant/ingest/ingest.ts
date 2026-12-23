@@ -122,6 +122,8 @@ interface AccountRevokedEvent extends StreamEventBase {
 interface AccountRetiredEvent extends StreamEventBase {
   readonly type: "account/retired";
   readonly accountId: number;
+  /** Who retired it; null or absent where nobody did, as with its organization's end. */
+  readonly by?: number | null | undefined;
 }
 
 /**

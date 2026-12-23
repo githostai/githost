@@ -63,7 +63,7 @@ QueueSql.enqueue(sql, message, { priority, scheduled, failing: true });
 - The time of the first failure goes from one try to the next, even when the payload changes.
 - Leave it out for the next page, or for waiting on something that's only slow.
 - `failing: "still"` is for a walk that comes back later to what failed: this step didn't meet it, and it isn't over.
-- A step whose work goes on in a job after the step ends can't say it: name its type in `packages/lib/src/stuck-unseen.ts`, which administrators are shown.
+- A step whose work goes on in a job after the step ends has nothing running when the job fails. Its aspect keeps since when in a mark, passes that time as `failing` on each step it queues, and keeps one waiting while a job runs, as `packs/reclaim` does (`failingSince` in `apps/repo/src/packs/reclaim-ops.ts`).
 - An object with an alarm of its own and no queue (`ProjectDomain`, `KeysDomain`, `ContainerDomain`) says after each alarm which of its work is failing (`packages/lib/src/alarm-stuck.ts`). The engine has no database, so its container's goes to repo by a Cloudflare queue, `githost-stuck`.
 - A Cloudflare queue's message that ends somebody's access is told the same way, from its seventh try (`apps/auth/src/stuck/stuck-queue.ts`).
 

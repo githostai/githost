@@ -60,6 +60,7 @@ const stands = (is: LeadIs, goal: Read | null) =>
     started: false,
     question: false,
     told: false,
+    turnSince: null,
     wraps: false,
   });
 
@@ -90,6 +91,7 @@ void test("called done in the middle of a turn it's finished at once, and the pa
       started: false,
       question: false,
       told: false,
+      turnSince: null,
       wraps: true,
     });
   assert.equal(wraps(met), "finished");
@@ -120,11 +122,15 @@ void test("a question to its person is theirs until they answer, and nobody else
 void test("one that goes on by itself says what for, and one with nothing to wait for doesn't promise it", () => {
   const check = resting("check", null);
   assert.equal(stands("asleep", check), "waits");
-  assert.deepEqual(waitsOn(check.rest), ["a check to finish"]);
+  assert.deepEqual(waitsOn(check.rest, ME), ["a check to finish"]);
   // Told something with no answer needed, as its page has it: waiting, and not a question.
   const told = resting("mention", ME, undefined, {});
   assert.equal(stands("asleep", told), "waits");
-  assert.deepEqual(waitsOn(held("idle").rest), []);
+  assert.deepEqual(waitsOn(told.rest, ME), ["an answer"]);
+  // One of its own agents owes it: said so, or its person looks for a question to them.
+  const agents = resting("message", ME + 1, undefined, {});
+  assert.deepEqual(waitsOn(agents.rest, ME), ["somebody else's answer"]);
+  assert.deepEqual(waitsOn(held("idle").rest, ME), []);
   assert.equal(
     standsOf({
       is: "asleep",
@@ -133,6 +139,7 @@ void test("one that goes on by itself says what for, and one with nothing to wai
       started: true,
       question: false,
       told: false,
+      turnSince: null,
       wraps: false,
     }),
     "waits",
@@ -148,6 +155,7 @@ void test("a question open in its session is theirs, though its turn goes on", (
       started: false,
       question: true,
       told: false,
+      turnSince: null,
       wraps: false,
     });
   assert.equal(asked("working"), "asks");
@@ -179,6 +187,7 @@ void test("once its person has spoken, the next move is the lead's, and the page
       started: false,
       question: false,
       told: true,
+      turnSince: null,
       wraps: false,
     });
   // Its question, answered; a finished one, told what's next; one at rest.
@@ -208,4 +217,38 @@ void test("what its person said counts until a turn has ended since it was heard
   // A Not yet says as much, with nothing written here.
   assert.equal(toldSince(undefined, 6, 5), true);
   assert.equal(toldSince(undefined, 6, 9), false);
+});
+
+void test("a question is said while the lead works on, until its person answers or its next turn begins", () => {
+  // Asked at 1 (resting's own time), or at `at`.
+  const during = (goal: Read, turnSince: number | null) =>
+    standsOf({
+      is: "working",
+      goal,
+      viewerId: ME,
+      started: false,
+      question: false,
+      told: false,
+      turnSince,
+      wraps: false,
+    });
+  const at = (when: number): Read => {
+    const { rest, ...goal } = resting("mention", ME);
+    if (rest === null) throw new Error("it rests");
+    return {
+      ...goal,
+      rest: { ...rest, what: rest.what.map((w) => ({ ...w, at: when })) },
+    };
+  };
+  assert.equal(during(resting("mention", ME), 1), "works-and-asks");
+  assert.equal(during(at(8), 5), "works-and-asks");
+  // Asked in an earlier turn: an answer in the agent's own window may have begun this one.
+  assert.equal(during(at(4), 5), "working");
+  assert.equal(during(at(8), null), "working");
+  assert.equal(during(resting("mention", ME, 9), 1), "working");
+  // A mention that asks nothing, and a question to somebody else.
+  assert.equal(during(resting("mention", ME, undefined, {}), 1), "working");
+  assert.equal(during(resting("mention", 7), 1), "working");
+  // It goes on, so an open page goes on asking how it is.
+  assert.equal(restsWithPerson("working", "works-and-asks"), false);
 });

@@ -21,6 +21,7 @@
     "./deployments": "./src/deployments.ts",
     "./releases": "./src/releases.ts",
     "./webhooks": "./src/webhooks.ts",
+    "./bodies": "./src/bodies.ts",
     "./notifications": "./src/notifications.ts"
   },
   "scripts": {

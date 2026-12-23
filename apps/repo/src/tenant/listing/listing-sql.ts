@@ -425,6 +425,38 @@ const askersHeads = (sql: SqlStorage, accountId: number): number[] =>
     .toArray()
     .map((r) => r.headId);
 
+/** An agent whose answer waits on `asked`, or whose goal is `asked`'s to call or go on with. */
+type WaiterRow = { readonly accountId: number; readonly asks: number | null };
+
+/** At most `limit` of the agents that need `asked`, after `after`; `asks` is `asked` where it asked them. */
+const selectWaitersOn = (
+  sql: SqlStorage,
+  asked: number,
+  after: number,
+  limit: number,
+): WaiterRow[] =>
+  sql
+    .exec<WaiterRow>(
+      "SELECT account_id AS accountId, run_asks AS asks FROM agent_listing INDEXED BY agent_listing_needs_who " +
+        "WHERE needs_who = ? AND account_id > ? ORDER BY account_id LIMIT ?",
+      asked,
+      after,
+      limit,
+    )
+    .toArray();
+
+/** Whom an agent asks, and since when, as its row has it. */
+const selectAsk = (
+  sql: SqlStorage,
+  accountId: number,
+): { readonly asks: number | null; readonly at: number | null } | undefined =>
+  sql
+    .exec<{ asks: number | null; at: number | null }>(
+      "SELECT run_asks AS asks, run_asks_at AS at FROM agent_listing WHERE account_id = ?",
+      accountId,
+    )
+    .toArray()[0];
+
 /**
  * What the fill below reads: its own list, never COLUMNS, which will name columns a later migration adds, and
  * which aren't there yet when this one runs.
@@ -574,17 +606,15 @@ function fromRow(r: Row): Listing.Row {
       cause: isCause(r.runCause) ? r.runCause : null,
       last: state === "none" ? r.runLast : null,
     },
-    // Said between turns or asleep alone: a turn under way has moved past it. A start or a wake held on
-    // its person is said while it's starting or asleep. A question open in its session (githost#760) is
-    // said whatever its turn: that turn is what waits.
+    // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
+    // something else (githost#157). Its account says which still stands: not one from before that turn, or
+    // answered since. A start or a wake held on its person is said while it's starting or asleep.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
-      !(r.runAsksOn === "session"
-        ? state === "running" || state === "asleep"
-        : Listing.isHeldOn(r.runAsksOn)
-          ? state === "starting" || state === "asleep"
-          : restsAt(state, r))
+      !(Listing.isHeldOn(r.runAsksOn)
+        ? state === "starting" || state === "asleep"
+        : state === "running" || state === "asleep")
         ? null
         : {
             account: r.runAsks,
@@ -1632,6 +1662,8 @@ export {
   select,
   selectBudgetsAbove,
   selectWorkingFor,
+  selectAsk,
+  selectWaitersOn,
   stoppedAgain,
   wroteTo,
   selectByLogin,

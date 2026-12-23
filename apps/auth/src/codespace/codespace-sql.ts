@@ -23,8 +23,10 @@ import migration0017 from "../../migrations/codespace/0017-folders.sql";
 import migration0018 from "../../migrations/codespace/0018-unused.sql";
 import migration0019 from "../../migrations/codespace/0019-look.sql";
 import migration0020 from "../../migrations/codespace/0020-kept-stop.sql";
+import migration0021 from "../../migrations/codespace/0021-unsaved.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
+import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import { type AgentFolders, agentFoldersOf } from "@githost/lib/agent-folders";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
@@ -73,6 +75,7 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 18, name: "unused", sql: migration0018 },
   { aspect: "codespace", version: 19, name: "look", sql: migration0019 },
   { aspect: "codespace", version: 20, name: "kept-stop", sql: migration0020 },
+  { aspect: "codespace", version: 21, name: "unsaved", sql: migration0021 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
@@ -81,7 +84,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, lockedUp, orgSecrets, setup, unpushed, held, crashes, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, lockedAt, lockedWith, lockedBy, lockedStood, lockedUp, orgSecrets, setup, unpushed, held, crashes, unsaved, savedAs, " +
   "(SELECT count(*) FROM Account a CROSS JOIN RunnerPlacement p WHERE p.accountId = a.accountId " +
   "AND p.runnerId = Codespace.id) AS agents, " +
   "(SELECT r.taken + (SELECT count(*) FROM RunnerPlacement p WHERE p.accountId = r.accountId AND p.runnerId = r.id " +
@@ -484,6 +487,21 @@ function setHeld(
     at,
     id,
     at,
+  );
+}
+
+/** Whether its disk can be saved, as the engine last said; an older word changes nothing (1 W). */
+function setUnsaved(
+  sql: SqlStorage,
+  id: string,
+  unsaved: MachineUnsaved | null,
+  at: number,
+): void {
+  sql.exec(
+    "UPDATE Codespace SET unsaved = ?1, unsavedAt = ?2 WHERE id = ?3 AND unsavedAt <= ?2",
+    unsaved === null ? null : JSON.stringify(unsaved),
+    at,
+    id,
   );
 }
 
@@ -1204,6 +1222,7 @@ export {
   setAccess,
   setExpiry,
   setHeld,
+  setUnsaved,
   setUnpushed,
   selectFolders,
   setFolders,

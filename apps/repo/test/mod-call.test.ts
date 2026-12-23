@@ -15,6 +15,7 @@ import type { State as RateState } from "@githost/lib/ratelimit";
 import { describe, expect, it } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as CallsSql from "../src/pushhooks/pushhooks-calls-sql.ts";
+import { STOPPED } from "../src/pushhooks/pushhooks-stop.ts";
 import { HOOK_CALL_LIMITS } from "../src/pushhooks/pushhooks-calls-ops.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -202,6 +203,7 @@ const OPEN = [
   "GET /milestones/:number(\\d+)",
   "GET /pulls",
   "GET /pulls/:number(\\d+)",
+  "GET /pulls/:number(\\d+)/merge",
   "GET /pulls/:number(\\d+)/reviews",
   "PATCH /issues/:number(\\d+)",
   "PATCH /pulls/:number(\\d+)",
@@ -411,6 +413,106 @@ describe("what a mod's run writes", () => {
     expect(events.length).toBeGreaterThanOrEqual(3);
     expect(events.filter((e) => e.reach !== '{"*":"send"}')).toEqual([]);
     expect(queued).toBe(0);
+  });
+});
+
+/** What each write open to a mod is sent, on issue 1 and pull request 2. */
+const WRITES: Readonly<
+  Record<string, readonly [path: string, body?: unknown]>
+> = {
+  "PATCH /issues/:number(\\d+)": ["/issues/1", { state: "closed" }],
+  "PATCH /pulls/:number(\\d+)": ["/pulls/2", { state: "closed" }],
+  "POST /issues": ["/issues", { title: "Tried" }],
+  "POST /issues/:number(\\d+)/assignees": [
+    "/issues/1/assignees",
+    { assignees: [OWNER] },
+  ],
+  "DELETE /issues/:number(\\d+)/assignees": [
+    "/issues/1/assignees",
+    { assignees: [OWNER] },
+  ],
+  "POST /issues/:number(\\d+)/comments": [
+    "/issues/1/comments",
+    { body: "Tried" },
+  ],
+  "POST /issues/:number(\\d+)/labels": [
+    "/issues/1/labels",
+    { labels: ["bug"] },
+  ],
+  "PUT /issues/:number(\\d+)/labels": ["/issues/1/labels", { labels: ["bug"] }],
+  "DELETE /issues/:number(\\d+)/labels/:name": ["/issues/1/labels/kept"],
+  "POST /pulls/:number(\\d+)/requested_reviewers": [
+    "/pulls/2/requested_reviewers",
+    { reviewers: [OWNER] },
+  ],
+};
+
+describe("what a trial of a mod changes (githost#880)", () => {
+  const tables = (w: World) =>
+    inSql(w, (sql) =>
+      Object.fromEntries(
+        sql
+          .exec<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name <> 'actor_queue'",
+          )
+          .toArray()
+          .map(({ name }) => [
+            name,
+            JSON.stringify(sql.exec(`SELECT * FROM "${name}"`).toArray()),
+          ]),
+      ),
+    );
+  /** A trial's hook, let do what `permissions` say, whatever the register.ts here says. */
+  const trial = async (w: World, permissions: ModsPermissions) =>
+    seal(w, {
+      run: await inSql(w, (sql) =>
+        CallsSql.beginTrial(
+          sql,
+          {
+            hook: "greet",
+            landing: ActsSql.put(sql, actOf(OWNER, null, { login: "octo" })),
+            cause: null,
+            line: LINE,
+          },
+          permissions,
+          Date.now(),
+        ),
+      ),
+    });
+
+  it("is nothing: every write a mod may make is answered that it's allowed, and isn't made", async () => {
+    const w = await world({ issues: "write" });
+    const own = await seal(w);
+    await theirs(w);
+    await ask(w, own, "POST", "/issues/1/labels", { labels: ["kept"] });
+    const s = await trial(w, { issues: "write", pull_requests: "write" });
+    const before = await tables(w);
+    const writes = OPEN.filter(
+      (r) => !r.startsWith("GET ") && !r.endsWith("/push-hooks/calls/rate"),
+    );
+    // A write opened to mods has to be here too.
+    expect(Object.keys(WRITES).sort()).toEqual(writes);
+    const said: unknown[] = [];
+    for (const [route, [path, body]] of Object.entries(WRITES)) {
+      const [method = ""] = route.split(" ");
+      const r = await ask(w, s, method, path, body);
+      said.push([route, r.status, r.body["message"]]);
+    }
+    expect(said).toEqual(Object.keys(WRITES).map((r) => [r, 409, STOPPED]));
+    // Its calls aren't counted against the mods' hour either.
+    expect((await charge(w, s)).status).toBe(200);
+    expect(await tables(w)).toEqual(before);
+  });
+
+  it("goes by what the file being tried says, in the words a run hears", async () => {
+    const w = await world({ issues: "write" });
+    await theirs(w);
+    const s = await trial(w, { issues: "read" });
+    expect((await ask(w, s, "GET", "/issues/1")).status).toBe(200);
+    const r = await ask(w, s, "POST", "/issues", { title: "Tried" });
+    expect(r.status).toBe(403);
+    expect(r.body["message"]).not.toBe(STOPPED);
+    expect((await ask(w, s, "GET", "/pulls/2")).status).toBe(403);
   });
 });
 

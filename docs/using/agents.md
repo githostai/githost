@@ -1129,13 +1129,17 @@ until the change is in force: it never keeps its old reach in the meantime.
 
 ### What couldn't be saved
 
-When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused, or
-files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
+When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused,
+a file over 50 MiB, or files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
 pushed, how big it is, and the day githost deletes it, 30 days after somebody who can download it was told.
 
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The
   note inside, `About these files.txt`, says how to use them. Files that git ignores, such as `.env`, aren't in the ZIP: the note names them.
 - **Delete…** deletes it for good. githost has the only copy.
+
+Retiring an agent on githost's own machine also deletes the files that git ignores there, even if all its other work was
+saved. Before you retire it, choose **Open its machine** on its page and download any you need. On your computer or in a
+codespace, the agent's folder stays.
 
 Who can do either:
 

@@ -15,6 +15,7 @@ import {
   machineUnpushedOf,
   nothingUnpushed,
 } from "@githost/lib/machine-unpushed";
+import * as InboxClient from "@githost/repo/inbox";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -421,6 +422,9 @@ function told(context: Account.Context, said: Codespace.Told): void {
       if (folders !== undefined)
         CodespaceSql.setFolders(sql, said.runner, folders);
     }
+    // Down, it has nothing left to save.
+    if (said.state === "Shutdown" || said.state === "Failed")
+      CodespaceSql.setUnsaved(sql, said.runner, null, said.at);
     // Said once, so it's kept though a newer word of its state came first.
     if (said.crash !== undefined)
       CodespaceSql.addCrash(sql, said.runner, said.crash);
@@ -449,6 +453,76 @@ function toldHeld(
   said: Inbound.RunnerCodespaceHeldMessage,
 ): void {
   CodespaceSql.setHeld(context.sql, said.runner, said.held, said.at);
+}
+
+/**
+ * Its disk can't be saved, or is again. Kept up for an hour by it, its person has one notification for the whole
+ * stretch (1 delivery), which its being saved again settles (1 more).
+ */
+async function toldUnsaved(
+  access: Account.ContextAccess,
+  said: Inbound.RunnerCodespaceUnsavedMessage,
+): Promise<void> {
+  const { context } = access;
+  const before = CodespaceSql.selectById(context.sql, said.runner);
+  if (before === undefined) return;
+  const { unsaved } = said;
+  // Before it's kept: a delivery that fails has the queue say it again, and one said twice is one line.
+  const told = before.unsaved?.keptUp === true ? before.unsaved.since : null;
+  if (unsaved?.keptUp === true) {
+    // The engine says the same again every few minutes.
+    if (told !== unsaved.since) await tellKeptUp(access, before, unsaved.since);
+  } else if (unsaved === null && told !== null)
+    await tellKeptUp(access, before, told, true);
+  CodespaceSql.setUnsaved(context.sql, said.runner, unsaved, said.at);
+}
+
+async function tellKeptUp(
+  { context, rid }: Account.ContextAccess,
+  c: Codespace.Val,
+  since: number,
+  settled = false,
+): Promise<void> {
+  const { env, entity } = context;
+  const id = "codespace-unsaved:" + c.id + ":" + String(since);
+  await InboxClient.deliver(
+    {
+      InboxDomain: env.InboxDomain,
+      token: await signService({
+        keys: env.SERVICE_KEYS,
+        purpose: "deliver",
+        aud: ["repo"],
+        acting: { for: entity.accountId },
+        rid,
+      }),
+    },
+    { accountId: entity.accountId },
+    {
+      event: settled ? id + ":saved" : id,
+      repo: null,
+      subject: {
+        type: "AccountNotice",
+        id,
+        title: settled
+          ? "Your codespace " + c.displayName + " is saved again"
+          : "Your codespace " +
+            c.displayName +
+            " can't go to sleep, because githost can't save its files. githost keeps trying, and it stays on until then.",
+        url: "/codespaces/" + encodeURIComponent(c.name),
+      },
+      reason: "account",
+      involved: null,
+      actor: null,
+      retiredMentionId: null,
+      watch: null,
+      state: null,
+      look: false,
+      settled,
+      admin: false,
+      reach: null,
+      at: Date.now(),
+    },
+  );
 }
 
 /**
@@ -764,4 +838,5 @@ export {
   stopOne,
   told,
   toldHeld,
+  toldUnsaved,
 };

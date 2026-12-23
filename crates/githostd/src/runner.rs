@@ -387,6 +387,35 @@ impl EndedFolder {
     }
 }
 
+/// [`ended::Kept::stays_named`], of one as it's answered.
+fn stays_named(k: &Value) -> bool {
+    let mut notes = k["notes"].as_array().into_iter().flatten();
+    k["result"] == "kept"
+        || (k["result"] == "nothing" && notes.any(|n| n.as_str().is_some_and(ended::says_left_out)))
+}
+
+/// Why a clone's work isn't all saved, where `files` were too large for it: the first few by name.
+fn too_large(files: &[PathBuf]) -> String {
+    let named: Vec<String> = files
+        .iter()
+        .take(ended::NAMED)
+        .map(|f| f.to_string_lossy().into_owned())
+        .collect();
+    let more = files.len() - named.len();
+    format!(
+        "{} file{} in it {} too large to save with the rest: {}{}",
+        files.len(),
+        if files.len() == 1 { "" } else { "s" },
+        if files.len() == 1 { "was" } else { "were" },
+        named.join(", "),
+        if more == 0 {
+            String::new()
+        } else {
+            format!(" and {more} more")
+        }
+    )
+}
+
 /// What each clone just saved held, by `repo`.
 fn holds_of(kept: &[ended::Kept]) -> impl Iterator<Item = (String, String)> {
     let saved = kept.iter().filter(|k| k.result == "kept");
@@ -8104,6 +8133,47 @@ impl Runner {
         };
         let mut kept: Vec<Value> = v["kept"].as_array().cloned().unwrap_or_default();
         let unsaved = |k: &Value| !matches!(k["result"].as_str(), Some("kept" | "nothing"));
+        // The rest of its work is on githost, and these files would go with the folder (githost#876).
+        // What was saved keeps its entry, which names its branch, and these get one of their own.
+        let (mut beyond, mut beside) = (Vec::new(), Vec::new());
+        for k in kept.iter_mut().filter(|k| !unsaved(k)) {
+            let notes = k["notes"].as_array().into_iter().flatten();
+            if !notes.filter_map(Value::as_str).any(ended::says_left_out) {
+                continue;
+            }
+            let repo = k["repo"].as_str().unwrap_or(".").to_string();
+            let found =
+                ended::left_out(&f.workdir, &f.workdir.join(&repo), ended::Limits::default());
+            let why = match &found {
+                Ok(files) if !files.is_empty() => too_large(files),
+                // Said already: what couldn't be read.
+                _ => k["notes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .find(|n| ended::says_left_out(n))
+                    .unwrap_or_default()
+                    .to_string(),
+            };
+            if let Ok(files) = found
+                && !files.is_empty()
+            {
+                beyond.push(kept_zip::Beyond {
+                    repo,
+                    url: k["url"].as_str().map(str::to_string),
+                    files,
+                });
+            }
+            let left_out =
+                json!({ "repo": k["repo"], "url": k["url"], "result": "failed", "notes": [why] });
+            if k["result"] == "kept" {
+                beside.push(left_out);
+            } else {
+                *k = left_out;
+            }
+        }
+        kept.extend(beside);
         let refused: Vec<kept_zip::Refused> = kept
             .iter()
             .filter(|k| unsaved(k))
@@ -8119,12 +8189,12 @@ impl Runner {
             })
             .collect();
         let out = crate::memory::Http::new(&format!("{}/disk", c.gateway), &self.runner_token);
-        let (left, failed) = kept_zip::send(login, &f.workdir, &refused, &out);
+        let (left, failed) = kept_zip::send(login, &f.workdir, &refused, &beyond, &out);
         for l in left {
             let download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
             match &l.repo {
                 Some(repo) => {
-                    if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo) {
+                    if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo && unsaved(k)) {
                         k["download"] = download;
                     }
                 }
@@ -8811,7 +8881,7 @@ impl Runner {
             saved: kept
                 .iter()
                 .chain(&now_kept)
-                .filter(|k| k["result"] == "kept")
+                .filter(|k| stays_named(k))
                 .cloned()
                 .collect(),
             holds,
@@ -8978,7 +9048,7 @@ impl Runner {
                     effort: s.agent.effort.clone(),
                     saved: kept
                         .iter()
-                        .filter(|k| k.result == "kept")
+                        .filter(|k| k.stays_named())
                         .map(|k| json!(k))
                         .collect(),
                     holds: holds_of(&kept).collect(),

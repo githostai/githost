@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeletedWith, FoundThere } from "@githost/lib/codespace-deleted";
 import {
+  endingWords,
+  goesWithMachine,
   leftByRevoked,
   leftElsewhere,
   leftWorkOf,
@@ -305,4 +307,30 @@ void test("once its codespace is deleted, nothing is said to be in its folder th
     "What it hadn't pushed is saved.",
   );
   assert.match(after(null, null)?.line ?? "", /can't say what that was/);
+});
+
+void test("the question before Retire: what goes with githost's own machine, and that a folder elsewhere stays (githost#876)", () => {
+  const retiring = (over: Partial<Parameters<typeof endingWords>[1]>) =>
+    endingWords("retire", {
+      window: false,
+      session: "up",
+      githosts: false,
+      known: true,
+      ...over,
+    });
+  assert.match(retiring({}), /aren't saved to githost, and stay there\.$/);
+  assert.match(retiring({ session: "asleep" }), /and stay there\.$/);
+  assert.match(retiring({ known: false, session: "none" }), /such as \.env\.$/);
+  // On githost's own machine nothing stays, which goesWithMachine says.
+  assert.match(retiring({ githosts: true }), /from its repositories\.$/);
+  assert.match(
+    retiring({ githosts: true, session: "asleep" }),
+    /from its repositories\.$/,
+  );
+  const goes = (opens: boolean, revoked: boolean) =>
+    goesWithMachine("scribe", { opens, revoked });
+  assert.match(goes(true, false).lost, /deleted.*\.env/);
+  assert.equal(goes(true, false).copy, null);
+  assert.match(goes(false, false).copy ?? "", /start scribe again/);
+  assert.match(goes(false, true).copy ?? "", /restore scribe and start it/);
 });

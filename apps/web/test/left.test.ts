@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  leftDeleting,
   leftLead,
   leftSays,
   leftSize,
@@ -65,6 +66,27 @@ void test("says who can have it, and names nothing its reader can't see", () => 
     [leftTitle(hidden), leftWhy(hidden)],
     ["A repository you can't see", null],
   );
+});
+
+void test("says which files were left out, where the rest was saved", () => {
+  const large = row({
+    why: "1 file in it was too large to save with the rest: video.raw",
+    files: 1,
+  });
+  assert.equal(
+    leftWhy(large),
+    "1 file in it was too large to save with the rest: video.raw.",
+  );
+  assert.equal(
+    leftLead([large]),
+    "Some of its files couldn't be saved to githost. You can download them here.",
+  );
+  assert.equal(
+    leftDeleting(large).ask,
+    "Delete its files left out of mona/site?",
+  );
+  assert.equal(leftDeleting(row()).ask, "Delete its work for mona/site?");
+  assert.match(leftLead([large, row()]), /^What it hadn't pushed/);
 });
 
 void test("says one with no download is kept until it's deleted", () => {

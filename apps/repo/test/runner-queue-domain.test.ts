@@ -72,6 +72,8 @@ interface Fakes {
   readonly helds: Inbound.RunnerHeldMessage[];
   /** Whom its person's Stop holds in a codespace, each time that was said. */
   readonly holds: Inbound.RunnerCodespaceHeldMessage[];
+  /** Whether its disk can be saved, each time that was said. */
+  readonly unsaved: Inbound.RunnerCodespaceUnsavedMessage[];
   readonly machines: (
     | Inbound.RunnerMachineMessage
     | Inbound.RunnerCodespaceMessage
@@ -127,6 +129,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     helds: [],
     machines: [],
     holds: [],
+    unsaved: [],
     reads: [],
     boots: [],
     forgets: [],
@@ -261,6 +264,8 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendMachine(message) {
         if (f.failSends) throw new Error("queue unavailable");
         if (message.kind === "runner/codespace-held") f.holds.push(message);
+        else if (message.kind === "runner/codespace-unsaved")
+          f.unsaved.push(message);
         else f.machines.push(message);
       },
       async sendLink(message) {
@@ -7037,6 +7042,24 @@ describe("a person's own codespace", () => {
     await later(ForgetActor.AGAIN_MS);
     expect(f.charges).toHaveLength(1);
     expect(f.forgets).toHaveLength(2);
+  });
+
+  it("passes on that its disk can't be saved, and says so when it couldn't", async () => {
+    const f = await fresh(CS);
+    await ready();
+    const unsaved = { since: 5, savedAt: null, stopping: false, keptUp: true };
+    await ok(CS, "POST", "/unsaved", seal, { at: 9, unsaved });
+    await ok(CS, "POST", "/unsaved", seal, { at: 10, unsaved: null });
+    const told = { kind: "runner/codespace-unsaved", ownerId: A.person };
+    expect(f.unsaved).toEqual([
+      { ...told, runner: "cs-1", at: 9, unsaved },
+      { ...told, runner: "cs-1", at: 10, unsaved: null },
+    ]);
+    const say = async (body: unknown): Promise<number> =>
+      (await call(CS, "POST", "/unsaved", seal, body)).status;
+    expect(await say({ at: 11, unsaved: { since: 5 } })).toBe(400);
+    f.failSends = true;
+    expect(await say({ at: 11, unsaved })).toBeGreaterThanOrEqual(500);
   });
 
   it("up for days, is charged as it goes, heard when it ends, and starts again", async () => {

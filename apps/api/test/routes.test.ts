@@ -1412,6 +1412,12 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/actions/secrets/TOKEN",
     undefined,
   ],
+  [
+    "POST",
+    R_ + "/mods/try",
+    PIN_ + "/mods/try",
+    { on: { event: "issues.opened" } },
+  ],
   ["GET", R_ + "/mods/secrets", PIN_ + "/mods/secrets", undefined],
   [
     "PUT",
@@ -4448,6 +4454,7 @@ const CASES: readonly Case[] = [
       ["POST", "/api/runner/claude/used", undefined, true],
       ["POST", "/api/runner/ended", undefined, true],
       ["POST", "/api/runner/ran", undefined, true],
+      ["POST", "/api/runner/unsaved", undefined, true],
       // A login call that doesn't verify stops at auth's standing: its bound is a standing agent's.
       ["POST", "/api/runner/claude-login", LOGIN_ASK, false],
       ["PUT", "/api/runner/claude-login", LOGIN_PUT, false],
@@ -6082,6 +6089,8 @@ describe("each route's subrequest bound", () => {
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       // The repository by name, then its object (mod-secrets-ops.ts).
+      "/api/v3/repos/:owner/:repo/mods/try":
+        CALLER + PushHooksRest.BOUNDS.tryMod,
       "/api/v3/repos/:owner/:repo/mods/secrets": CALLER + 2,
       "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
@@ -6781,6 +6790,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/devcontainer": 1,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
+      "POST /api/runner/unsaved": 2,
       "POST /api/runner/limited": 3,
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,

@@ -60,6 +60,15 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
 {wentOn !== undefined && <p class="cs-note">{wentOn} {c.state === "Available" ? "now" : "once it's up"}.</p>}
 {lock && c.locked !== null && <p class="cs-note">It's stopped, because {c.locked.why === "signed-out" ? "you were signed out everywhere" : <>the token that made it{c.locked.token === "" ? "" : <>, <strong>{c.locked.token}</strong>,</>} was revoked</>} <Time at={c.locked.at} />. It stays as it was until you start it from its page.</p>}
 {why === true && c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
+{c.unsaved !== null && ended === null && (
+  <p class="cs-note">
+    {c.unsaved.stopping
+      ? "It goes to sleep once its files are saved. The last save failed, and githost is trying again."
+      : c.unsaved.savedAt === null
+        ? "Its files haven't been saved yet. Saving them failed, and githost is trying again. Push any work you'd want back."
+        : <>Its files were last saved <Time at={c.unsaved.savedAt} />. Saving them failed since then, and githost is trying again. Push any work you'd want back.</>}
+  </p>
+)}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>
   .cs-facts { display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
