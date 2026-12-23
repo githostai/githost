@@ -10,9 +10,10 @@ import {
 const ADA = 7;
 /** Between turns since 50, on a goal of ada's still being worked on, with nothing in its way. */
 const facts = (over: Partial<StandingFacts>): StandingFacts => ({
-  retiredAt: null,
-  revokedAt: null,
-  stoppedAt: null,
+  retired: null,
+  revoked: null,
+  unavailable: false,
+  stopped: null,
   hold: null,
   ask: null,
   goal: { state: "working", setBy: ADA, since: 10 },
@@ -84,12 +85,28 @@ void test("what holds it says whether it goes on by itself; what somebody chose 
   assert.deepEqual(is(hold("budget")), ["stuck", "stuck", 70]);
   assert.deepEqual(is(hold(null)), ["stuck", "stuck", 70]);
   assert.equal(is(hold("closed"))[0], "resting");
-  assert.deepEqual(is({ ...hold("budget"), stoppedAt: 80 }), [
+  assert.deepEqual(is({ ...hold("budget"), stopped: { at: 80 } }), [
     "stopped",
     null,
     80,
   ]);
-  assert.equal(is({ stoppedAt: 80, retiredAt: 85 })[0], "retired");
+  assert.equal(is({ stopped: { at: 80 }, retired: { at: 85 } })[0], "retired");
+  // A try githost has set, or a move to another computer, is a wait. A limit somebody could raise is theirs meanwhile.
+  const lost = { cause: "machine-lost", since: 70 } as const;
+  assert.equal(is({ hold: { ...lost, until: 99 } })[0], "goes-on");
+  assert.equal(is({ hold: { ...lost, until: null } })[0], "stuck");
+  const month = { cause: "machine-limit", since: 70, until: 99 } as const;
+  assert.deepEqual(is({ hold: month }), ["stuck", "stuck", 70]);
+});
+
+void test("a reader who isn't told what keeps it from running reads that, and never that it ended", () => {
+  const session = { state: "none", since: null } as const;
+  assert.deepEqual(is({ unavailable: true, session, turn: undefined }), [
+    "unavailable",
+    null,
+    null,
+  ]);
+  assert.equal(is({ unavailable: true, retired: { at: 85 } })[0], "retired");
 });
 
 void test("not getting messages comes before its goal, and a wait for its own work before resting", () => {
@@ -133,8 +150,9 @@ void test("a fact that isn't known never gives an answer that no known value wou
   } as const;
   const goals = [null, IDLE, facts({}).goal, { ...IDLE, state: "says_done" }];
   const states = ["starting", "running", "asleep", "none", "never"] as const;
+  const goalsKnown = goals as StandingFacts["goal"][];
   const names = ["turn", "unheardSince", "writtenSince", "waits"] as const;
-  for (const goal of goals as StandingFacts["goal"][])
+  for (const goal of goalsKnown)
     for (const state of states)
       for (const turn of known.turn)
         for (const unheardSince of known.unheardSince)
@@ -155,6 +173,11 @@ void test("a fact that isn't known never gives an answer that no known value wou
                 );
                 assert.ok(could.includes(without), `${name}: ${without}`);
               }
+              const untold = standsOf({ ...all, goal: undefined }).is;
+              const could = goalsKnown.map(
+                (v) => standsOf({ ...all, goal: v }).is,
+              );
+              assert.ok(could.includes(untold), `goal: ${untold}`);
             }
 });
 
@@ -171,8 +194,9 @@ void test("only whoever it waits for reads that it waits for them", () => {
   const ask = { who: ADA, since: 55, holds: true, forRoom: false };
   const asks = standsOf(facts({ ask }));
   assert.equal(standingWords(asks, ADA).label, "Waiting for you");
-  assert.equal(standingWords(asks, 8).label, "Waiting for an answer");
-  assert.equal(standingWords(asks, null).label, "Waiting for an answer");
+  assert.equal(standingWords(asks, 8).label, "Waiting for somebody");
+  assert.equal(standingWords(asks, null).label, "Waiting for somebody");
+  assert.equal(standingWords(asks, 8, "ada").label, "Waiting for ada");
   const idle = standingWords(standsOf(facts({ goal: IDLE })), ADA);
   assert.equal(idle.label, "Goal not done");
   assert.equal(idle.says, "ended its turn with its goal not done");

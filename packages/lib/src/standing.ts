@@ -24,6 +24,7 @@ import { type Cause, causeRow } from "./causes.ts";
  * - `ended`: its last session ended and none has begun since.
  * - `not-started`: it has never had a session.
  * - `stopped`: somebody pressed Stop. The word is that button's alone.
+ * - `unavailable`: something keeps it from running, and the reader isn't told what.
  */
 const STANDINGS = [
   "working",
@@ -41,11 +42,20 @@ const STANDINGS = [
   "stopped",
   "revoked",
   "retired",
+  "unavailable",
 ] as const;
 type Standing = (typeof STANDINGS)[number];
 
 /** What it needs of somebody: the lists search by this (repo's needs.ts keeps it on the row). */
 type StandingNeed = "stuck" | "asks" | "idle" | "waits" | "unheard";
+
+/** An account as the reader knows it: by its id, or by its login. */
+type Who = number | string;
+
+/** Since when something somebody chose stands; null where the reader isn't told. */
+interface StandingSince {
+  readonly at: number | null;
+}
 
 /** What holds it, from the causes table. */
 interface StandingHold {
@@ -58,7 +68,8 @@ interface StandingHold {
 
 /** What it asked, and of whom. */
 interface StandingAsk {
-  readonly who: number;
+  /** Null where the reader isn't told whom. */
+  readonly who: Who | null;
   readonly since: number;
   /** It can't be in a turn while this stands, as a question open in its session: whatever its turn says, it waits. */
   readonly holds: boolean;
@@ -69,7 +80,7 @@ interface StandingAsk {
 interface StandingGoal {
   readonly state: "working" | "says_done" | "idle" | "done" | "cleared";
   /** Whose word it waits for. */
-  readonly setBy: number;
+  readonly setBy: Who;
   /** Since when its state has been that; null where the reader isn't told. */
   readonly since: number | null;
 }
@@ -92,13 +103,15 @@ interface StandingWaits {
 
 /** Everything how it stands rests on. `undefined` is not known to this reader; null is none. */
 interface StandingFacts {
-  readonly retiredAt: number | null;
-  readonly revokedAt: number | null;
+  readonly retired: StandingSince | null;
+  readonly revoked: StandingSince | null;
+  /** Something keeps it from running, and that's all the reader is told. */
+  readonly unavailable: boolean;
   /** A stop somebody pressed that still stands. */
-  readonly stoppedAt: number | null;
+  readonly stopped: StandingSince | null;
   readonly hold: StandingHold | null;
   readonly ask: StandingAsk | null;
-  readonly goal: StandingGoal | null;
+  readonly goal: StandingGoal | null | undefined;
   readonly session: {
     /** `none`: it had one, and none is live. `never`: it hasn't had one. */
     readonly state:
@@ -126,7 +139,7 @@ interface Stands {
   readonly since: number | null;
   readonly need: StandingNeed | null;
   /** Whose word it waits for, where it's one account's. */
-  readonly who: number | null;
+  readonly who: Who | null;
   readonly cause: Cause | null;
   /** When it goes on by itself. */
   readonly until: number | null;
@@ -142,13 +155,18 @@ const NOTHING = {
   waits: null,
 } as const;
 
-/** Something in its way: whether it goes on by itself is the cause's to say. */
+/**
+ * Something in its way: whether it goes on by itself is the cause's to say. One that would be its maker's to put right
+ * goes on by itself too while githost has said when: it tries again then, or moves the agent to another computer.
+ */
 function heldBy({ cause, since, until }: StandingHold): Stands {
+  const row = cause === null ? null : causeRow(cause);
   // A usage limit that doesn't say when it lifts goes on by itself as far as anybody knows: not at all.
   const byItself =
-    cause !== null &&
-    causeRow(cause).move === "nobody" &&
-    !(cause === "limit" && until === null);
+    row !== null &&
+    (row.move === "nobody"
+      ? cause !== "limit" || until !== null
+      : row.move === "maker" && row.next !== "fund" && until !== null);
   return {
     is: byItself ? "goes-on" : "stuck",
     since,
@@ -172,12 +190,13 @@ function waitsNow({ waits, session }: StandingFacts): StandingWaits | null {
 /** How an agent is, and what it needs. */
 function standsOf(f: StandingFacts): Stands {
   // What somebody chose comes first, and asks nothing of anyone.
-  if (f.retiredAt !== null)
-    return { is: "retired", since: f.retiredAt, ...NOTHING };
-  if (f.revokedAt !== null)
-    return { is: "revoked", since: f.revokedAt, ...NOTHING };
-  if (f.stoppedAt !== null)
-    return { is: "stopped", since: f.stoppedAt, ...NOTHING };
+  if (f.retired !== null)
+    return { ...NOTHING, is: "retired", since: f.retired.at };
+  if (f.revoked !== null)
+    return { ...NOTHING, is: "revoked", since: f.revoked.at };
+  if (f.unavailable) return { ...NOTHING, is: "unavailable", since: null };
+  if (f.stopped !== null)
+    return { ...NOTHING, is: "stopped", since: f.stopped.at };
   // So did whoever ended its session, closed its window or had it start fresh: nothing holds it.
   if (
     f.hold !== null &&
@@ -185,8 +204,8 @@ function standsOf(f: StandingFacts): Stands {
   )
     return heldBy(f.hold);
 
-  const { ask, goal, session } = f;
-  const { turn } = f;
+  const { ask, session, turn } = f;
+  const goal = f.goal ?? null;
   const inTurn = session.state === "running" && turn?.in === true;
   if (ask !== null) {
     const { since } = ask;
@@ -264,17 +283,28 @@ const both = (label: string, says: string) => (): StandingWords => ({
   says,
 });
 
-/** A state's words: `yours` where the word it waits for is the reader's. A state left out doesn't compile. */
+/** Whoever it waits for, as the reader calls them. */
+interface Awaited {
+  readonly yours: boolean;
+  /** Their name, where the reader may know it. */
+  readonly name: string | null;
+}
+
+/** A state's words. A state left out doesn't compile. */
 const WORDS: Readonly<
-  Record<Standing, (s: Stands, yours: boolean) => StandingWords>
+  Record<Standing, (s: Stands, who: Awaited) => StandingWords>
 > = {
   working: both("Working", "is working"),
   starting: both("Starting", "is starting"),
-  asking: (_, yours) =>
-    yours
-      ? { label: "Waiting for you", says: "is waiting for your answer" }
-      : { label: "Waiting for an answer", says: "is waiting for an answer" },
-  "says-done": both("Says it's done", "says its goal is done"),
+  // It may be an answer that's missing, or a sign-in or a computer of theirs: who is what's always true.
+  asking: (_, { yours, name }) => {
+    const who = yours ? "you" : (name ?? "somebody");
+    return { label: `Waiting for ${who}`, says: `is waiting for ${who}` };
+  },
+  "says-done": (_, { yours }) => ({
+    label: yours ? "Waiting for you" : "Says it's done",
+    says: "says its goal is done",
+  }),
   "goal-not-done": both(
     "Goal not done",
     "ended its turn with its goal not done",
@@ -298,11 +328,16 @@ const WORDS: Readonly<
       ? { label: "Waiting", says: "is waiting until a time it set" }
       : { label: "Waiting", says: "is waiting for somebody or something else" };
   },
-  "goes-on": both("Waiting", "is waiting, and goes on by itself"),
+  "goes-on": ({ cause }) =>
+    cause === "limit"
+      ? { label: "Out of Claude usage", says: "is out of Claude usage for now" }
+      : { label: "Waiting", says: "is waiting, and goes on by itself" },
   stuck: ({ cause }) =>
     cause === "budget"
       ? { label: "Out of budget", says: "is out of budget" }
-      : { label: "Can't go on", says: "can't go on" },
+      : cause === "limit"
+        ? { label: "Out of Claude usage", says: "is out of Claude usage" }
+        : { label: "Can't go on", says: "can't go on" },
   unheard: both("Not getting messages", "isn't getting messages"),
   resting: both("Resting", "is resting"),
   ended: both("Session ended", "has no session now"),
@@ -310,11 +345,19 @@ const WORDS: Readonly<
   stopped: both("Stopped", "is stopped"),
   revoked: both("Revoked", "is revoked"),
   retired: both("Retired", "is retired"),
+  unavailable: both("Not available", "isn't available"),
 };
 
-/** `s` in words, to the account `reader`; null for a reader who isn't signed in. */
-const standingWords = (s: Stands, reader: number | null): StandingWords =>
-  WORDS[s.is](s, reader !== null && s.who === reader);
+/**
+ * `s` in words, to the account `reader`, by id or login as the facts have it; null for a reader who isn't signed in.
+ * `name`: whoever it waits for, where the reader may know them.
+ */
+const standingWords = (
+  s: Stands,
+  reader: Who | null,
+  name: string | null = null,
+): StandingWords =>
+  WORDS[s.is](s, { yours: reader !== null && s.who === reader, name });
 
 export type {
   Standing,
@@ -323,6 +366,7 @@ export type {
   StandingGoal,
   StandingHold,
   StandingNeed,
+  StandingSince,
   StandingWaits,
   StandingWords,
   Stands,
