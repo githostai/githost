@@ -57,12 +57,23 @@ async function worst(directory: Reads, now: number): Promise<StuckTold | null> {
   return worstStuck(rows.map((row) => row.means));
 }
 
+/** The steps that run for a codespace, though their names don't say so. A new one like that goes here too. */
+const FOR_CODESPACES: readonly string[] = [
+  // Asks whether a terminal or a tunnel may stay open: a codespace's, on its person's own Account.
+  "relay/ask",
+  // The time codespaces run, counted with that of agents on githost's machines.
+  "machines/lapsed",
+  "machines/lifted",
+];
+
 /**
  * Whether whose step it is would say that somebody has a codespace, which an administrator isn't told
  * (docs/api/codespaces.md): a codespace's own steps, and any of a computer's queue, which may be one.
  */
 const showsCodespace = ({ kind, step }: StuckRow): boolean =>
-  kind === "computers" || step.includes("codespace");
+  kind === "computers" ||
+  step.includes("codespace") ||
+  FOR_CODESPACES.includes(step);
 
 /** What's stuck at `now`, and what couldn't be seen to be. One subrequest. */
 async function stuckNow(directory: Reads, now: number): Promise<Service.Stuck> {
@@ -104,20 +115,24 @@ function toldFrom(
     : undefined;
 }
 
-/** What to tell now, given what was told last; undefined: nothing. One begun is told to everybody first. */
+/**
+ * What to tell now, given what was told last; undefined: nothing. One begun is told to everybody first. When what's
+ * stuck now is less than what they were told, `after` is null: nobody is told, and it's kept, so that the worse is
+ * told again if it comes back.
+ */
 function toTell(
   told: Told | undefined,
   now: StuckTold | null,
   at: number,
-): (Told & { readonly after: string }) | undefined {
-  if (told !== undefined && told.after !== null)
-    return { ...told, after: told.after };
+): Told | undefined {
+  if (told !== undefined && told.after !== null) return told;
   const was = told?.means ?? null;
   if (now === null)
     return was === null ? undefined : { means: null, at, after: "" };
+  if (now === was) return undefined;
   const worse =
     was === null || STUCK_TOLD.indexOf(now) < STUCK_TOLD.indexOf(was);
-  return worse ? { means: now, at, after: "" } : undefined;
+  return { means: now, at, after: worse ? "" : null };
 }
 
 /**
@@ -129,6 +144,10 @@ async function tellStuck(env: Bindings, now: number): Promise<number> {
   const rows = await query(env.signin, SignInD1.settingsQuery());
   const told = toTell(toldFrom(rows), means, now);
   if (told === undefined) return 0;
+  if (told.after === null) {
+    await keepTold(env, told);
+    return 0;
+  }
   const admins = await siteAdminsBetween(
     env.directory,
     told.after,
@@ -168,17 +187,21 @@ async function tellStuck(env: Bindings, now: number): Promise<number> {
         state: null,
         look: false,
         admin: false,
+        // Good news rings nobody: the line that said it takes these words, and is read.
+        ...(told.means === null ? { settled: true } : {}),
         at: told.at,
       },
     );
   const last = admins.length < STUCK_TOLD_PAGE ? undefined : admins.at(-1);
-  await SignInD1.write(SignInD1.writer(env.signin), [
-    SignInD1.upsertSettingQuery(TOLD, {
-      ...told,
-      after: last?.login ?? null,
-    } satisfies Told),
-  ]);
+  await keepTold(env, { ...told, after: last?.login ?? null });
   return admins.length;
+}
+
+/** Keep what they were last told. One subrequest. */
+async function keepTold(env: Bindings, told: Told): Promise<void> {
+  await SignInD1.write(SignInD1.writer(env.signin), [
+    SignInD1.upsertSettingQuery(TOLD, told),
+  ]);
 }
 
 export { getStuck, stuckNow, tellStuck, worst };

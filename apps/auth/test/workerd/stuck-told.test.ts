@@ -99,15 +99,21 @@ describe("what's stuck, told to administrators", () => {
     // What's left is less, and nothing new.
     await stands(T0 + 5, "untold");
     expect(await run(T0 + 5)).toBe(0);
+    expect(await run(T0 + 6)).toBe(0);
     expect(await heard(0)).toEqual([UNTOLD, LEAK]);
+    // The worse comes back while the lesser is still stuck.
+    await stands(T0 + 7, "untold", "access");
+    await run(T0 + 7);
+    await run(T0 + 8);
+    expect(await heard(0)).toEqual([UNTOLD, LEAK, LEAK]);
 
     // Its object is gone, and what it said stops counting by itself.
-    const over = T0 + 5 + 3 * HOUR;
+    const over = T0 + 8 + 3 * HOUR;
     await run(over);
     await run(over + 1);
     expect(await run(over + 2)).toBe(0);
-    expect(await heard(0)).toEqual([UNTOLD, LEAK, OVER]);
-    expect(await heard(ADMINS - 1)).toEqual([UNTOLD, LEAK, OVER]);
+    expect(await heard(0)).toEqual([UNTOLD, LEAK, LEAK, OVER]);
+    expect(await heard(ADMINS - 1)).toEqual([UNTOLD, LEAK, LEAK, OVER]);
   });
 
   it("says whose each step is, but never that somebody has a codespace", async () => {
@@ -120,7 +126,7 @@ describe("what's stuck, told to administrators", () => {
     await say(
       env.directory,
       { object: "seven", kind: "account", number: 7 },
-      [step("codespace/look"), step("stop/step")],
+      [step("codespace/look"), step("relay/ask"), step("stop/step")],
       T0,
     );
     await say(
@@ -140,6 +146,7 @@ describe("what's stuck, told to administrators", () => {
       "boot/ask": null,
       "codespace/look": null,
       "queue/codespace-look": null,
+      "relay/ask": null,
       "stop/step": 7,
     });
   });
