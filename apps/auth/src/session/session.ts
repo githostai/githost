@@ -1324,8 +1324,8 @@ interface TranscriptPage {
   readonly pluginOld: boolean;
 }
 
-/** Most messages one GET /answers asks about: a page's newest. */
-const MAX_ANSWERS = 10;
+/** Most messages one GET /answers asks about, a page's newest: each may take two reads from R2, and a route has 17 calls. */
+const MAX_ANSWERS = 8;
 
 /** A message its agent was given: the session that took it in, and the delivery it came in (a message's `heard`). */
 interface AnswerAsk {

@@ -2458,21 +2458,24 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       [],
       ["s1"],
       ["s1.zz"],
-      Array.from({ length: 11 }, (_, i) => "s1." + ringOf(i)),
+      Array.from(
+        { length: Session.MAX_ANSWERS + 1 },
+        (_, i) => "s1." + ringOf(i),
+      ),
     ])
       expect((await ask(of)).status).toBe(422);
   });
 
-  it("costs an append two rows more, and ten messages of ten sessions no more than their route says", async () => {
+  it("costs an append two rows more, and a page's messages, each in a session of its own, no more than their route says", async () => {
     await world();
     await setChain("agent", ["admin", "person"]);
     await setMembers("person", [], ["admin"]);
     await inAgent(async (c) => {
-      for (let i = 2; i <= 10; i++) {
+      for (let i = 2; i <= Session.MAX_ANSWERS; i++) {
         c.sql.exec("UPDATE Session SET state = 'ended', endedAt = 1");
         seedSession(c, "s" + String(i), AT + i);
       }
-      for (let i = 1; i <= 10; i++) {
+      for (let i = 1; i <= Session.MAX_ANSWERS; i++) {
         const text = new TextEncoder().encode(
           woke(0, words(i, "Go")) +
             says(1, "Going.") +
@@ -2500,7 +2503,7 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       }
     });
     const of = Array.from(
-      { length: 10 },
+      { length: Session.MAX_ANSWERS },
       (_, i) => "s" + String(i + 1) + "." + ringOf(i + 1),
     ).join(",");
     const calls = await counted(
@@ -2511,7 +2514,7 @@ describe("what an agent answered to a person's message (githost#874)", () => {
           new URL("https://auth/answers?of=" + of),
         );
         const { answers } = await response.json<Session.Answers>();
-        expect(answers).toHaveLength(10);
+        expect(answers).toHaveLength(Session.MAX_ANSWERS);
         expect(
           answers.every((x) => x.first !== undefined && x.last !== undefined),
         ).toBe(true);
@@ -2520,6 +2523,6 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     expect(calls).toHaveLength(ceiling("GET /answers"));
     const rows = await countRowsAt("agent");
     expect((await ask(of.split(","), "admin")).status).toBe(200);
-    expectWithinRoute("GET /answers", rows(), 10);
+    expectWithinRoute("GET /answers", rows(), Session.MAX_ANSWERS);
   });
 });

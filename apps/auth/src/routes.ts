@@ -2677,11 +2677,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     // Whether the reader is still in the organization (1, once for all of them), and two lines from R2 for each
     // of MAX_ANSWERS messages.
-    subrequests: 21,
+    subrequests: 17,
     // Measured (answers.test.ts): each message's session, who may read it, its conversation, its row and two parts.
-    rows: { read: 20, written: 0, each: { read: 16, written: 0, most: 10 } },
+    rows: { read: 20, written: 0, each: { read: 16, written: 0, most: 8 } },
     summary:
-      "?of=<session>.<delivery>,…, at most 10: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept.",
+      "?of=<session>.<delivery>,…, at most 8: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept.",
   },
   {
     aspect: "transcript",
