@@ -186,6 +186,7 @@ import type * as Usage from "./usage/usage.ts";
 import { countItems } from "@githost/lib/row-meter-part";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { noteSlowWrites } from "@githost/lib/slow-writes";
 import { reads, type Reads } from "@githost/directory/d1";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
@@ -893,6 +894,7 @@ class TenantDomain extends DurableObject<Env> {
         AgentReachOps.queueIfMarked(this.context, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
       }
+      void noteSlowWrites("Tenant", this.ctx);
     }
   }
 
@@ -935,6 +937,7 @@ class TenantDomain extends DurableObject<Env> {
       // A delivery's received grants mark agents too.
       AgentReachOps.queueIfMarked(context, Date.now());
       await QueueOps.scheduleNextAlarm(context, Date.now());
+      void noteSlowWrites("Tenant", this.ctx);
     }
   }
 

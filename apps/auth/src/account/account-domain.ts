@@ -119,6 +119,7 @@ import * as AccountOps from "./account-ops.ts";
 import * as AccountSql from "./account-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { noteSlowWrites } from "@githost/lib/slow-writes";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
@@ -227,6 +228,7 @@ class AccountDomain extends DurableObject<Env> {
           CodespaceActor.queueTell(this.context.sql, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
       }
+      void noteSlowWrites("Account", this.ctx);
     }
   }
 
@@ -278,6 +280,7 @@ class AccountDomain extends DurableObject<Env> {
       CodespaceActor.queueTell(context.sql, Date.now());
       CodespaceActor.queueLook(context.sql);
       await QueueOps.scheduleNextAlarm(context, Date.now());
+      void noteSlowWrites("Account", this.ctx);
     }
   }
 
