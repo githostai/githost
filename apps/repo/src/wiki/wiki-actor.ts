@@ -43,6 +43,7 @@ const wikiPolicies: Queue.Policies<WikiMessage> = {
   },
   "wiki/share": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "A wiki hands its repository the pages that changed or went since it last did, for the repository's stream to its Tenant, where searches across wikis find them (program#442). The pages to send are rows of their own (wiki_share_out), marked in the transaction that changed the index, so a message is only the nudge: it never throws, and a failed call leaves the marks and queues itself a minute on. One call to the repository, at most MAX_SHARED pages. Rows: the marks and their pages read, at most 5 each, and a mark cleared a page sent.",
     cost: 1,
     rows: { read: 40, written: 20 },

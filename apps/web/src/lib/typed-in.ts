@@ -48,6 +48,8 @@ export interface TypedIn {
   took: (said: Took) => void;
   /** The connection dropped. */
   dropped: () => void;
+  /** All that was typed is answered, and nothing is left to say of it. */
+  settled: () => boolean;
   /** They asked to type again, having been told. */
   again: () => void;
   /** The terminal has ended, or the page is done with it. */
@@ -199,6 +201,7 @@ export function typedIn(on: {
       if (unanswered) now("unsure");
       look();
     },
+    settled: () => state === "none" && pieces.length === 0,
     again: () => {
       if (state === "unsent" || state === "unsure") now("none");
     },

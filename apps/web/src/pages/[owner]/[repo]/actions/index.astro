@@ -162,7 +162,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
             <Button type="submit" size="sm" icon="filter">Filter</Button>{narrowed && <Button size="sm" variant="invisible" href={at({ branch: "", actor: "" })}>Clear</Button>}
           </form>
           <Blankslate slot="empty" level={2} icon="play" title={filter.status || narrowed ? "No runs match" : "No workflow runs yet"}>
-            {filter.status || narrowed ? "Try another filter, or clear them." : wf ? (!wf.can_start ? "It can't run until its file asks for an event githost starts workflows for." : inputs !== null ? "Run it with the button above, or wait for the events in its file." : "It runs on the events in its file.") : <>Add a workflow under <code>.github/workflows/</code> and push: it runs on the push, and its jobs report here and as check runs on the commit.</>}
+            {filter.status || narrowed ? "Try another filter, or clear them." : wf ? (!wf.can_start ? "It can't run until its file asks for an event githost starts workflows for." : inputs !== null ? "Run it with the button above, or wait for the events in its file." : "It runs on the events in its file.") : workflows.length > 0 ? "A workflow runs on the events in its file. Open one to see which, or to run it by hand if its file allows that." : <>Add a workflow under <code>.github/workflows/</code> and push: it runs on the push, and its jobs report here and as check runs on the commit.</>}
           </Blankslate>
           {runs.map((r) => {
             const st = ciState(r.status, r.conclusion);

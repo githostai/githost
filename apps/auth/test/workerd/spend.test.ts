@@ -2,6 +2,7 @@
 // budget used up once and funded back, handed on down the tree and returned, its ledger paged; and each
 // route's calls counted against its row in routes.ts.
 import { FOUND_RETRIES } from "@githost/directory/d1";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 import { reads } from "@githost/directory/d1";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
@@ -2033,10 +2034,10 @@ describe("a budget running low", () => {
 describe("an Account's alarm", () => {
   it("has enough calls for its costliest message, which would otherwise never run", () => {
     expect(maxCost(AccountActor.policies, FOUND_RETRIES)).toBe(
-      ALARM_BUDGETS.AccountDomain,
+      ALARM_BUDGETS.AccountDomain - TELL_STUCK_COST,
     );
     expect(ALARM_BUDGETS.AccountDomain).toBe(
-      Transcript.WHOLE_COST + FOUND_RETRIES,
+      Transcript.WHOLE_COST + FOUND_RETRIES + TELL_STUCK_COST,
     );
   });
 

@@ -17,6 +17,10 @@ const SUBSCRIPTION_COLUMNS =
 const EVENT_COLUMNS = "accountId, eventId, type, outcome, receivedAt";
 const ENTITLED_IN =
   "status IN (" + Billing.ENTITLED_STATUSES.map(() => "?").join(", ") + ")";
+const NOT_OVER =
+  "status NOT IN (" + Billing.OVER_STATUSES.map(() => "?").join(", ") + ")";
+const NOT_PAID_UP =
+  "status NOT IN (" + Billing.PAID_UP_STATUSES.map(() => "?").join(", ") + ")";
 
 /** Most events one prune deletes. */
 const PRUNE_PAGE = 100;
@@ -114,6 +118,27 @@ function selectEntitled(
     .toArray()[0];
 }
 
+/** A subscription that would go on at Stripe: paid up and renewing, or neither paid up nor over. */
+function selectGoingOn(
+  sql: SqlStorage,
+  accountId: number,
+): Billing.SubscriptionVal | undefined {
+  return sql
+    .exec<Billing.SubscriptionVal>(
+      "SELECT " +
+        SUBSCRIPTION_COLUMNS +
+        " FROM BillingSubscription WHERE accountId = ? AND " +
+        NOT_OVER +
+        " AND (cancelAtPeriodEnd = 0 OR " +
+        NOT_PAID_UP +
+        ") ORDER BY created, subscriptionId LIMIT 1",
+      accountId,
+      ...Billing.OVER_STATUSES,
+      ...Billing.PAID_UP_STATUSES,
+    )
+    .toArray()[0];
+}
+
 /** The subscription to show: the entitled one, else the most recent of any status. */
 function selectShown(
   sql: SqlStorage,
@@ -204,6 +229,7 @@ export {
   pruneEvents,
   selectBilling,
   selectEntitled,
+  selectGoingOn,
   selectEvent,
   selectShown,
   updateEvent,

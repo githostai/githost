@@ -39,6 +39,7 @@ type AgentsMessage =
 const agentsPolicies: Queue.Policies<AgentsMessage> = {
   "agents/member-left": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with the leaving's row: nothing else ends the tokens a departed member made for the organization's agents. MemberLeft keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
     cost: AgentsLeftOps.MEMBER_LEFT_COST,
     // Measured: 67 read and 7 written at most, the first step's notice included.
@@ -46,6 +47,7 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
   },
   "agents/owner-demoted": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with the demotion's row: nothing else ends the tokens a former owner made for agents they don't head. OwnerDemoted keeps the cursor; the receiver never throws, and queues its own successor while agents are left.",
     cost: AgentsLeftOps.MEMBER_LEFT_COST,
     // Measured: 30 read and 7 written at most, a finish's cleanup included.
@@ -53,6 +55,7 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
   },
   "agents/made": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with the mark that an organization's agent is made, when a walk for someone it answers to ran while it was being made: the walk passed it by, and nothing else asks it. An agent that doesn't answer throws, and the drain tries it again.",
     cost: AgentsLeftOps.MADE_COST,
     // Measured: 26 read and 5 written, with the owners told.
@@ -60,6 +63,7 @@ const agentsPolicies: Queue.Policies<AgentsMessage> = {
   },
   "agents/repath": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued with the move's mark: nothing else brings the paths below a moved agent under its new one, and the tree reads them in path order. A page per alarm, so a subtree of any size costs a fixed amount per invocation; the receiver queues its own successor while a page comes back full, and never throws (rows only).",
     cost: 0,
     // A full page of REPATH_PAGE (50), measured at 301 read and 102 written (agents-making-agents.test.ts):

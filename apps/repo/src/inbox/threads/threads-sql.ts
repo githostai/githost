@@ -72,10 +72,12 @@ type ThreadRow = {
 /**
  * A review asked for that isn't its reader's to give now: its slot says a review was asked (its `review`
  * facet) and holds no ask, since the pull request waits on its author, or they gave it, or it was
- * withdrawn or closed (asks.ts). 0 where it has no slot, or the slot doesn't say.
+ * withdrawn or closed (asks.ts). An assignment that asks nothing now is the same: its issue closed, or it was taken
+ * back, so whatever came since is only news. 0 where it has no slot, or the slot doesn't say.
  */
 const WAITS =
-  "(t.reason = 'review_requested' AND s.ask IS NULL AND json_extract(s.now_facets, '$.review') IS NOT NULL)";
+  "(s.ask IS NULL AND ((t.reason = 'review_requested' AND json_extract(s.now_facets, '$.review') IS NOT NULL)" +
+  " OR (t.reason = 'assign' AND json_extract(s.now_facets, '$.assigned') IS NOT NULL)))";
 
 /**
  * Whose question still waits on the owner's answer, by account id, where that's what's asked (its `answer` facet, as

@@ -148,12 +148,18 @@ async function runnersEndStep(
     if (ended) CredentialSql.deleteTokenRunner(sql, row);
   }
   if (rows.length === RUNNERS_END_PAGE)
-    queueNext(context, { ...message, after, missed }, now);
+    queueNext(
+      context,
+      { ...message, after, missed },
+      now,
+      missed ? true : "still",
+    );
   else if (missed)
     queueNext(
       context,
       { ...message, after: null, missed: false },
       Date.now() + RUNNERS_END_RETRY_MS,
+      true,
     );
 }
 
@@ -161,10 +167,12 @@ function queueNext(
   context: Account.Context,
   message: CredentialActor.RunnersEndMessage,
   scheduled: number,
+  failing: true | "still",
 ): void {
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_FOREGROUND,
     scheduled,
+    failing,
   });
 }
 
