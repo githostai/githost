@@ -280,6 +280,20 @@ fn a_save_whose_branch_was_deleted_or_whose_clone_changed_goes_whole_to_a_new_on
 }
 
 #[test]
+fn a_save_a_rule_stops_says_which_and_makes_no_other_branch_at_the_next_try() {
+    let h = Here::new("ruled");
+    a_lot(&h);
+    h.fake.rule(h.name);
+    for branch in [BRANCH, "ended/alice/20261223T110000Z"] {
+        let k = h.save(branch, small(), false);
+        assert_eq!(k.result, "failed", "{k:?}");
+        assert!(k.notes[0].contains("required_linear_history"), "{k:?}");
+        assert!(k.notes[0].contains(&format!("at {BRANCH}")), "{k:?}");
+    }
+    assert_eq!(h.there(&["branch", "--list", "ended/*"]).lines().count(), 1);
+}
+
+#[test]
 fn a_part_whose_answer_was_lost_is_gone_on_from_though_no_push_is_told_of_the_branch() {
     let h = Here::new("lost");
     h.fake.hide_saved(h.name);

@@ -5996,9 +5996,54 @@ describe("a stopped agent's push", () => {
     ]);
   });
 
-  it("is an administrator's to force or delete, and the audit log names it ended_work", async () => {
+  it("adds nothing to work saved before its repository went back to an earlier moment", async () => {
     const r = await registered();
     const { engine } = fakeEngine((h) => stored(h));
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    // As pitr-ops.ts startOver leaves it. What was opened from the branch since went with its log.
+    await sql(r.repoId, (q) => {
+      q.exec("UPDATE repo SET epoch_base = ? - generation", Date.now() + 1);
+    });
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("kept as it was"),
+    );
+    expect(await tip()).toBe(A);
+  });
+
+  it("logs no bypass as an administrator's agent adds to its own save", async () => {
+    const r = await registered();
+    r.tenant.role = "admin";
+    const { engine } = fakeEngine((h) => stored(h));
+    const { move } = adding(r, engine);
+    await move(helper, ZERO_OID, A);
+    const added = await move(helper, A, B);
+    expect(added).toMatchObject({
+      report: { refs: [{ ref: SAVED, ok: true }] },
+    });
+    expect(JSON.stringify(added)).not.toContain("Bypassed");
+    expect(
+      await sql(r.repoId, (q) =>
+        q
+          .exec(
+            "SELECT 1 FROM audit_log WHERE json_extract(entry, '$.what') = 'bypass'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("is an administrator's to force or delete, and the audit log names it ended_work", async () => {
+    const r = await registered();
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        protected: h.commands.flatMap((c) =>
+          c.old === ZERO_OID || c.new === ZERO_OID
+            ? []
+            : [{ ref: c.ref, forced: true, merges: false }],
+        ),
+      }),
+    );
     await push(
       await pushClaim(stopped),
       r.name,

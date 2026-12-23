@@ -1418,6 +1418,12 @@ impl Ready<'_> {
     }
 }
 
+/// Whether githost would say `why` to this work on any branch: a rule there, a secret in it, no storage left. A new
+/// branch gets no further, and each would leave the parts that got through once more.
+fn anywhere(why: &str) -> bool {
+    because(why).is_some() || why.contains(" protected: ")
+}
+
 /// What sending needs beside the work, and what it finds out.
 struct Sending<'a, N> {
     http: &'a ureq::Agent,
@@ -1556,8 +1562,12 @@ fn one_try<N>(
             });
             match sent {
                 Ok(()) => {}
-                Err(r) if r.not_there && first && from.is_some() => return Err(Ended::Anew),
-                Err(r) if r.not_there && first => return Err(Ended::Taken(r.why)),
+                Err(r) if r.not_there && first && from.is_some() && !anywhere(&r.why) => {
+                    return Err(Ended::Anew);
+                }
+                Err(r) if r.not_there && first && from.is_none() => {
+                    return Err(Ended::Taken(r.why));
+                }
                 Err(r) => return Err(Ended::Why(r.why)),
             }
             first = false;

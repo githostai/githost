@@ -91,6 +91,8 @@ pub struct State {
     pub pushed: Vec<(String, usize)>,
     /// Repositories (`<name>.git`) that don't tell a push of saved work, as a public one doesn't (githost#776).
     pub hides_saved: BTreeSet<String>,
+    /// Repositories (`<name>.git`) whose rule refuses any push to a branch that's there.
+    pub ruled: BTreeSet<String>,
     /// How many more pushes a repository (`<name>.git`) takes before it answers each 507, as one out of storage.
     pub takes: BTreeMap<String, usize>,
     /// Whether every session's token is refused (`refuse_tokens`).
@@ -283,6 +285,12 @@ impl Fake {
     pub fn takes(&self, name: &str, n: usize) {
         let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
         g.takes.insert(format!("{name}.git"), n);
+    }
+
+    /// Refuse any push to a branch of `name` that's there, as a rule there does (apps/repo git-push-checks.ts).
+    pub fn rule(&self, name: &str) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.ruled.insert(format!("{name}.git"));
     }
 
     /// Tell a push to `name` nothing of saved work, as a public repository does.
@@ -1049,6 +1057,25 @@ fn handle(
         }
         if let Some(left) = g.takes.get_mut(repo) {
             *left -= 1;
+        }
+        // The first command: a length, the old id, the new one and the ref.
+        let command = String::from_utf8_lossy(&body[..body.len().min(400)]).into_owned();
+        if g.ruled.contains(repo) && !command[4..].starts_with(&"0".repeat(40)) {
+            drop(g);
+            let refname = command.split([' ', '\0']).nth(2).unwrap_or("");
+            let report: String = [
+                "unpack ok\n".to_string(),
+                format!("ng {refname} protected: merge commits are not allowed (required_linear_history)\n"),
+            ]
+            .iter()
+            .map(|l| format!("{:04x}{l}", l.len() + 4))
+            .collect();
+            return respond(
+                rq,
+                200,
+                "application/x-git-receive-pack-result",
+                format!("{report}0000").into_bytes(),
+            );
         }
     }
     if service == "git-receive-pack"
