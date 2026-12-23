@@ -143,10 +143,10 @@ export default async function walk(w: Walk): Promise<void> {
   await ask(
     "@mara Should the tables use feet or meters? I recommend meters. I'm going on with the harbors meanwhile.",
   );
-  // Its question, whether it goes on (Working) or has stopped for it (Waiting for you), or its name among the others.
+  // Its row, whether it goes on (working) or has stopped for it (waiting), or its name among the others.
   const WAITS =
-    /tidewater (?:\(agent\) )?(?:Working|Waiting for you) : answer|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
-  const WORKS = /tidewater (?:\(agent\) )?Working : answer/;
+    /tidewater (?:\(agent\) )?(?:working, asked|waiting for)|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
+  const WORKS = /tidewater (?:\(agent\) )?working, asked/;
 
   /** What each place says, once it says `words` or 20 seconds have passed. */
   const says = async (
@@ -436,7 +436,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "Done: Home has no question of the second's",
     "/",
-    /ebb-keeper[^.]{0,80}Asked you|aiting for you: [^.]*ebb-keeper/,
+    /ebb-keeper (?:\(agent\) )?(?:working, asked|waiting for)|aiting for you: [^.]*ebb-keeper/,
     true,
   );
   await says("Done: Notifications has neither", "/notifications", NEEDS, true);

@@ -99,8 +99,8 @@ export default async function walk(w: Walk): Promise<void> {
     return `${String(r.status)} ${(await r.text()).slice(0, 300)}`;
   };
   const DONE = "waits for your Done or Not yet";
-  const leadRow = page.locator(".hl-agent", {
-    has: page.locator(`.hl-name[title="${LEAD}"]`),
+  const leadRow = page.locator(".hl-agent, .wt-row", {
+    has: page.locator(`.hl-name[title="${LEAD}"], .wt-name[title="${LEAD}"]`),
   });
   const setIt = await goal("PUT", "", seed.token, {
     sentence: "The agents pages say what needs mara, first",

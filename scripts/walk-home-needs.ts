@@ -319,7 +319,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const row = page.locator('[data-live-key="harbor/tide-lead"]');
   let asks = "";
-  for (let n = 0; n < 20 && !asks.includes("Asked you on"); n++) {
+  for (let n = 0; n < 20 && !asks.includes("I recommend meters"); n++) {
     await page.waitForTimeout(1_500);
     await page.goto(`${base}/`);
     asks = (await row.innerText()).replace(/\s+/g, " ");

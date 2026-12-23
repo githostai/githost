@@ -169,7 +169,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open("/");
   await shot("home", true);
   const home = await page
-    .locator(".hl-agent")
+    .locator(".hl-agent, .wt-row")
     .all()
     .then((all) =>
       Promise.all(all.map(async (r) => plain(await r.innerText()))),

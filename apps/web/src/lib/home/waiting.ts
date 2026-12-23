@@ -25,7 +25,7 @@ import { goesOn, waitsSince, type LedAgent } from "./led.ts";
 import type { ReadyLine } from "./ready.ts";
 
 /** As many as have a row; the rest are named, or counted, under them. */
-export const WAITING_SHOWN = 6;
+export const WAITING_SHOWN = 5;
 
 /** One thing that waits for the reader. */
 export interface WaitingRow {
