@@ -414,19 +414,21 @@ const MAX_BULK_GRANTS = 100;
  * organization whose it is): the repositories here to give it at `role`, or "all" of this owner's (githost#648).
  * `agentId` null asks which couldn't be, before the agent is made, and writes nothing. `making`: the agent is
  * being made with them, which tells it nothing; false for one that's made already, which hears of its new role.
- * At most MAX_BULK_GRANTS.
+ * At most MAX_BULK_GRANTS. `checkFor`, while only asking: the agent it's asked for, where that's made already, so
+ * what keeps that one out is said too (githost#898).
  */
 interface NamedBody {
   readonly repos: readonly number[] | "all";
   readonly role: Role;
   readonly agentId: number | null;
   readonly making: boolean;
+  readonly checkFor?: number | undefined;
 }
 
 /**
  * Those that can't be given, or weren't: `not-found` where the person can't read it, as for one that isn't
  * here at all; `not-admin` where they read it, on this credential, and neither administer it nor write there
- * (githost#648); `removed` where an administrator took this agent off it; `too-many` where they've brought as
+ * (githost#648); `removed` where an administrator took this agent off it, and `admin-set` where one set its role; `too-many` where they've brought as
  * many agents there as one person may; `org-no` where it's an organization's private repository and the
  * organization doesn't let people bring their own agents.
  */
@@ -435,6 +437,7 @@ type NamedRefusal =
   | "not-found"
   | "not-admin"
   | "removed"
+  | "admin-set"
   | "too-many"
   | "org-no";
 

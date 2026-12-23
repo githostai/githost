@@ -904,9 +904,9 @@ branches and folders, open that repository's **Settings › Collaborators**.
 
 **Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
 removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
-next request, and each is told why. If the repository is public, they can still read it, as anyone can. Once an
-administrator has taken off an agent whose person doesn't administer the repository, only an administrator can give
-it a role again.
+next request, and each is told why. If the repository is public, they can still read it, as anyone can. You can add
+it again, unless you don't administer the repository and an administrator took the agent off or had set its role there:
+then only an administrator can give it a role again.
 
 **The saved keys it has** are listed there too, for whoever may see them: a repository's, and those a person or an
 organization gave it by name. **Take away…** beside one asks on that key's page, and **Give it a key…** saves another for

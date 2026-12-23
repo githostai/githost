@@ -34,6 +34,8 @@ import migration0037 from "../../../migrations/reach/0037-agent-standing.sql";
 import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql";
 import migration0039 from "../../../migrations/reach/0039-left-members.sql";
 import migration0040 from "../../../migrations/reach/0040-agents-own-repositories.sql";
+import migration0041 from "../../../migrations/reach/0041-taken-off-by.sql";
+import accessSet0005 from "../../../migrations/access-set/0005-audit-taken-off.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -149,6 +151,18 @@ const reachMigrations: readonly Migration[] = [
     version: 40,
     name: "agents-own-repositories",
     sql: migration0040,
+  },
+  {
+    aspect: "reach",
+    version: 41,
+    name: "taken-off-by",
+    sql: migration0041,
+  },
+  {
+    aspect: "access-set",
+    version: 5,
+    name: "audit-taken-off",
+    sql: accessSet0005,
   },
 ];
 
@@ -654,17 +668,45 @@ function judgedOn(
 
 export { type Judged, judgedOn };
 
-/** Shut an agent out of a repository, whatever its maker's role there; whether it wasn't already. */
-function shutOut(sql: SqlStorage, repoId: number, accountId: number): boolean {
+/**
+ * Shut an agent out of a repository, whatever its maker's role there; whether that changed anything. `byOwn`: its
+ * own side took off what its person had brought, so its person may bring it back (githost#898). An administrator's
+ * replaces that one, and is never replaced by it.
+ */
+function shutOut(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+  byOwn = false,
+): boolean {
   return (
     sql
       .exec(
-        "INSERT INTO shut_out (repo_id, account_id) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING repo_id",
+        "INSERT INTO shut_out (repo_id, account_id, by_own) VALUES (?, ?, ?) ON CONFLICT DO UPDATE " +
+          "SET by_own = 0 WHERE by_own = 1 AND excluded.by_own = 0 RETURNING repo_id",
         repoId,
         accountId,
+        byOwn ? 1 : 0,
       )
       .toArray().length > 0
   );
+}
+
+/** Who keeps an agent off a repository: an administrator, or its own side (githost#898); null for nobody. */
+function shutOutBy(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): "administrator" | "own" | null {
+  const row = sql
+    .exec<{ readonly byOwn: number }>(
+      "SELECT by_own AS byOwn FROM shut_out WHERE repo_id = ? AND account_id = ?",
+      repoId,
+      accountId,
+    )
+    .toArray()[0];
+  if (row === undefined) return null;
+  return row.byOwn === 1 ? "own" : "administrator";
 }
 
 function isShutOut(
@@ -1662,7 +1704,8 @@ const ACCESS_COLUMNS =
  * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.
  * `givenAt`: past every live mark (timeAfterMarks), so one of their leaving never takes what's given since.
  * `broughtBy`: the person who brought their own agent here, writing and not administering (githost#648), who
- * never lifts a removal; null for anyone else's role, which does.
+ * lifts a removal by its own side and never an administrator's (githost#898); null for anyone else's role, which
+ * lifts either.
  */
 function putAccess(
   sql: SqlStorage,
@@ -1673,14 +1716,14 @@ function putAccess(
   giverRoot: number | null = null,
   broughtBy: number | null = null,
 ): AccessRow {
-  if (broughtBy === null)
-    sql
-      .exec(
-        "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
-        repoId,
-        accountId,
-      )
-      .toArray();
+  sql
+    .exec(
+      "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? AND by_own >= ? RETURNING repo_id",
+      repoId,
+      accountId,
+      broughtBy === null ? 0 : 1,
+    )
+    .toArray();
   return sql
     .exec<AccessRow>(
       "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root, brought_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
@@ -3571,6 +3614,7 @@ export {
   givenTo,
   these,
   isShutOutAnywhere,
+  shutOutBy,
   listShutOut,
   shutOut,
   PUBLIC_RANK,
