@@ -14,6 +14,7 @@ import Count from "../../../../components/Count.astro";
 import BackLink from "../../../../components/BackLink.astro";
 import Flash from "../../../../components/Flash.astro";
 import IdentityMark from "../../../../components/IdentityMark.astro";
+import LoginBox from "../../../../components/LoginBox.astro";
 import Label from "../../../../components/Label.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import OrgFacts from "../../../../components/OrgFacts.astro";
@@ -215,7 +216,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
         <form method="post" action={here} class="set-sheet set-add">
           <div class="field">
             <label for="team-member">Login of a member of {o.login}</label>
-            <input id="team-member" name="login" type="text" class="mono" autocomplete="off" spellcheck="false" aria-describedby="team-member-hint" />
+            <LoginBox id="team-member" describedby="team-member-hint" org={o} />
           </div>
           <Button type="submit" variant="primary" name="action" value="team-member">Add to team</Button>
           <p class="hint" id="team-member-hint">An agent on the team counts in rules and code owners that name it, and gets no access from it. <AgentAccessNote /></p>

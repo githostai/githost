@@ -178,6 +178,118 @@
       ]
     },
     {
+      "what": "a delivery given beside the prompt that began a turn goes, and no other context a hook gave",
+      "lines": [
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_additional_context",
+            "content": [
+              "The githost plugin, with what piled up while you worked: githost delivery d9f55c672f0b: 1 subject settled for you since you last looked.\n- Message from ada (your person):\n  > Which bed is the oldest?"
+            ],
+            "hookName": "prompt.submit",
+            "toolUseID": "STAYS",
+            "hookEvent": "UserPromptSubmit"
+          },
+          "rendered": [{ "content": "STAYS" }]
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_additional_context",
+            "content": [
+              "The githost plugin, with what piled up while you worked: githost: STAYS\n\ngithost delivery d9f55c672f0b: 1 subject settled for you since you last looked.\n- Message from ada (your person):\n  > Which bed is the oldest?"
+            ],
+            "hookName": "prompt.submit",
+            "toolUseID": "STAYS",
+            "hookEvent": "UserPromptSubmit"
+          },
+          "rendered": [{ "content": "STAYS" }]
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_additional_context",
+            "content": [
+              "STAYS",
+              "The githost plugin, with what piled up while you worked: githost delivery d9f55c672f0b: 1 subject settled for you since you last looked.\n- Message from ada (your person):\n  > Which bed is the oldest?"
+            ],
+            "hookName": "prompt.submit",
+            "toolUseID": "STAYS",
+            "hookEvent": "UserPromptSubmit"
+          },
+          "rendered": [{ "content": "STAYS" }]
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_additional_context",
+            "content": [
+              "The githost plugin, with what piled up while you worked: githost: STAYS"
+            ],
+            "hookName": "prompt.submit",
+            "toolUseID": "STAYS",
+            "hookEvent": "UserPromptSubmit"
+          },
+          "rendered": [{ "content": "STAYS" }]
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_additional_context",
+            "content": ["STAYS githost delivery d9f55c672f0b: STAYS"],
+            "hookName": "prompt.submit",
+            "toolUseID": "STAYS",
+            "hookEvent": "UserPromptSubmit"
+          },
+          "rendered": [{ "content": "STAYS" }]
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_additional_context",
+            "content": [
+              "STAYS\ngithost delivery d9f55c672f0b: 1 subject settled for you since you last looked.\n- Message from ada (your person):\n  > Which bed is the oldest?"
+            ],
+            "hookName": "prompt.submit",
+            "toolUseID": "STAYS",
+            "hookEvent": "UserPromptSubmit"
+          },
+          "rendered": [{ "content": "STAYS" }]
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "hook_additional_context",
+            "content": "STAYS"
+          }
+        }
+      ],
+      "sends": [
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "githost delivery d9f55c672f0b: 1 subject settled for you since you last looked.\n- Message from ada (your person):\n  > Which bed is the oldest?"
+          }
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "githost delivery d9f55c672f0b: 1 subject settled for you since you last looked.\n- Message from ada (your person):\n  > Which bed is the oldest?"
+          }
+        },
+        {
+          "type": "attachment",
+          "attachment": {
+            "type": "queued_command",
+            "prompt": "githost delivery d9f55c672f0b: 1 subject settled for you since you last looked.\n- Message from ada (your person):\n  > Which bed is the oldest?"
+          }
+        }
+      ]
+    },
+    {
       "what": "githost's own words in a hook's feedback go, and nobody else's",
       "lines": [
         {
@@ -313,6 +425,14 @@
       "texts": [
         ["<command-name>/status</command-name> STAYS", null],
         ["  <task-notification>STAYS</task-notification>", null],
+        [
+          "<task-notification>\n<task-id>STAYS</task-id>\n<tool-use-id>toolu_01</tool-use-id>\n<event>STAYS</event></task-notification>",
+          null
+        ],
+        [
+          "<task-notification>\n<task-id>STAYS</task-id>\n<tool-use-id>toolu_01</tool-use-id>\n<status>completed</status>\n<summary>STAYS</summary>\n<result>STAYS</result></task-notification>",
+          "<task-notification><tool-use-id>toolu_01</tool-use-id><status>completed</status></task-notification>"
+        ],
         [
           "<system-reminder>STAYS</system-reminder>\n<system-reminder>STAYS</system-reminder>\n  Go on. ",
           "Go on."

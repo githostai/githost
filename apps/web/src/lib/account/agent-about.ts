@@ -86,6 +86,7 @@ export function aboutOf(
     resting: restShown(partOrNull(page.goal)?.rest ?? null, who),
     machineHeld: list?.held ?? null,
     timer: list?.timer ?? null,
+    tasks: list?.tasks ?? null,
     lost: list?.lost ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
