@@ -19,7 +19,6 @@ import {
   worstStuck,
   type StuckTold,
 } from "@githost/lib/stuck-words";
-import { UNSEEN } from "@githost/lib/stuck-unseen";
 import * as InboxClient from "@githost/repo/inbox";
 import * as AccountOps from "../account/account-ops.ts";
 import { STUCK_TOLD_PAGE } from "../routes.ts";
@@ -75,7 +74,7 @@ const showsCodespace = ({ kind, step }: StuckRow): boolean =>
   step.includes("codespace") ||
   FOR_CODESPACES.includes(step);
 
-/** What's stuck at `now`, and what couldn't be seen to be. One subrequest. */
+/** What's stuck at `now`. One subrequest. */
 async function stuckNow(directory: Reads, now: number): Promise<Service.Stuck> {
   const rows = await query(directory, stuckQuery(now));
   return {
@@ -83,7 +82,6 @@ async function stuckNow(directory: Reads, now: number): Promise<Service.Stuck> {
       ...row,
       number: showsCodespace(row) ? null : row.number,
     })),
-    unseen: UNSEEN,
   };
 }
 

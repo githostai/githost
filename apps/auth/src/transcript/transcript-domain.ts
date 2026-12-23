@@ -36,6 +36,7 @@ async function getAnswers(
     await TranscriptOps.readAnswers(
       { ...access, asked: new Map() },
       url.searchParams,
+      Date.now(),
     ),
   );
 }
