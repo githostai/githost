@@ -264,11 +264,22 @@ describe("where the money went", () => {
       });
       const before = rows();
       sql.exec(
-        "DROP TABLE agent_spent; DROP TABLE agent_spent_on; ALTER TABLE agent_listing DROP COLUMN spend_pending_on",
+        "DROP TABLE agent_spent; DROP TABLE agent_spent_on; ALTER TABLE agent_listing DROP COLUMN spend_pending_on; " +
+          "ALTER TABLE agent_spend_total DROP COLUMN spent_since",
       );
+      // Counting began long before the nine days that are left to fill from.
+      sql.exec("UPDATE agent_spend_total SET since = ?", now - 20 * DAY);
       sql.exec(tables);
       return [before, rows()];
     });
+    const res = await send(
+      person(A.person),
+      "GET",
+      "/agents/spent?at=" + daysTo(now, 30).join(","),
+    );
+    expect((await res.json<Spent.Val>()).since).toBe(
+      (Math.floor(now / DAY) - 8) * DAY,
+    );
     expect(kept.spent).toHaveLength(3);
     expect(filled).toEqual(kept);
   });
