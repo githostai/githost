@@ -44,7 +44,7 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
         <h3 class="rl-made-h">Add a computer</h3>
         <ol class="rl-steps">
           <li>
-            <p>On the computer you're adding, open a terminal and run this. It installs githost-runner, on a Mac or Linux, and joins with a code. It needs Claude Code there first:</p>
+            <p>On the computer you're adding, open a terminal and run this. It installs githost-runner, on a Mac or Linux, and joins with a code. It needs Git and Claude Code there first:</p>
             <div class="rl-cmd-box" data-copy-scope>
               <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code, "script").slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
               <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>

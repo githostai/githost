@@ -6512,7 +6512,7 @@ void describe("server rendering", () => {
     // They have agents already, so one of those can be started instead.
     assert.match(
       addedHtml,
-      /Or <a href="\/agents">start one you already have</,
+      /Or <a href="\/agents"[^>]*>start one you already have</,
     );
     const refused = await post(joinPath, { action: "refuse" });
     const no = await refused.text();
