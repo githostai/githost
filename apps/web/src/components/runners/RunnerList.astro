@@ -148,7 +148,7 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
   .rl-steps > li::before { content: counter(rl-step); grid-column: 1; grid-row: 1; display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: var(--radius-full); border: 1px solid var(--border-default); font-size: var(--text-xs); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
   /* The command wraps rather than scrolls, so the code in it is read whole on a phone. */
   .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-inline); }
-  .rl-windows .rl-hint { margin-top: var(--space-2); }
+  .rl-windows .rl-hint { margin-top: var(--space-inline); }
   .rl-windows { display: grid; gap: var(--space-inline); margin-top: var(--space-inline); }
   .rl-windows > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   .rl-cmd { flex: 1; margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
