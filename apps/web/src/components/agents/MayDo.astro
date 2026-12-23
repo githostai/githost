@@ -10,7 +10,7 @@
  *
  * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} />
  */
-import { ADD_ROLES, MAY_REPOS, type AddRole, type MayDo } from "../../lib/account/may-do";
+import { ADD_ROLES, MAY_REPOS, nowHas, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
 import Icon from "../Icon.astro";
@@ -95,7 +95,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
     <li>
       <form id="add-repo" method="post" action={page} aria-labelledby="add-repo-h" data-awaits>
         <div class="set-body">
-          {adding.added.length > 0 && <p class="may-added">Added {adding.added.join(", ")}. The {adding.sent.length === 1 ? "one" : "ones"} below {adding.sent.length === 1 ? "wasn't" : "weren't"}.</p>}
+          {adding.added.length > 0 && <p class="may-added">{nowHas(short, adding.role, adding.added)}. The {adding.sent.length === 1 ? "one" : "ones"} below {adding.sent.length === 1 ? "wasn't" : "weren't"} added.</p>}
           <fieldset class="may-add" aria-describedby="add-repo-hint">
             <legend id="add-repo-h">Add a repository to where {short} works</legend>
             <ul>
@@ -108,8 +108,9 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
             </ul>
             <p class="hint" id="add-repo-hint">To add several, put spaces or commas between them, up to {String(MOST_NAMED)} at once.</p>
           </fieldset>
-          <fieldset class="may-choices may-gives">
+          <fieldset class="may-choices may-gives" aria-describedby={rows.length > 0 ? "add-role-hint" : undefined}>
             <legend>Its role there</legend>
+            {rows.length > 0 && <p class="hint" id="add-role-hint">Where {short} already works, this changes its role.{hasBelow && " A lower one lowers the agents below it too."}</p>}
             {ADD_ROLES.map((r) => <label class="may-choice"><input type="radio" name="gives" value={r.key} checked={r.key === adding.role} /><span>{r.label}<span class="set-row-d may-does">It can {r.does}.</span></span></label>)}
           </fieldset>
         </div>
@@ -156,6 +157,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   .may-lost { display: none; }
   .may-gives { margin-top: var(--space-parts); }
   .may-does { display: block; }
+  .may-gives > p { margin: 0; }
   .may-add { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--space-inline); }
   .may-add > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); }
   .may-add ul { display: grid; gap: var(--space-inline); margin: 0; padding: 0; list-style: none; }

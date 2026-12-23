@@ -18,7 +18,7 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
 import type { Role } from "@githost/lib/agent-roles";
-import type { AddRole } from "./may-do";
+import { listed, nowHas, type AddRole } from "./may-do";
 import { formText } from "../form";
 import { sessionsPath } from "../format";
 import { agentNamed } from "./sessions";
@@ -493,7 +493,8 @@ export interface AddedRepos {
 
 /**
  * Repositories typed in "Add a repository" under What it may do on agent `login` (githost#665): it's given `role` in
- * each, as naming it at New agent gives write (nameForAgent), and the agents below it stay as they are. Bounds, in
+ * each, as naming it at New agent gives write (nameForAgent), and where that lowers it, the agents
+ * below it are lowered too. Bounds, in
  * subrequests: the agent's login and the names in the directory (2), then one per owner, at most MOST_NAMED.
  */
 export async function addRepositories(
@@ -528,18 +529,17 @@ export async function addRepositories(
   };
 }
 
-const listed = (xs: readonly string[]): string =>
-  xs.length < 2
-    ? xs.join("")
-    : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1] ?? ""}`;
-
 /** What the page says once nothing was refused: what was added, and where it has no role yet. */
-export function addedWords(r: AddedRepos): string {
+export function addedWords(
+  r: AddedRepos,
+  short: string,
+  role: AddRole,
+): string {
   const lost =
     r.notGiven.length === 0
       ? ""
       : ` ${listed(r.notGiven)} changed meanwhile, so it has no role there yet. Whoever administers ${r.notGiven.length === 1 ? "it" : "them"} can add it under Collaborators.`;
-  return `${r.added.length > 0 ? `Added ${listed(r.added)}.` : ""}${lost}`.trim();
+  return `${r.added.length > 0 ? `${nowHas(short, role, r.added)}.` : ""}${lost}`.trim();
 }
 
 /** How taking a repository away went: done, or no repository has that name now. */
