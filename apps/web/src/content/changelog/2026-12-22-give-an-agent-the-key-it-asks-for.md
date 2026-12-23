@@ -1,7 +1,7 @@
 ---
 title: "Give an agent the key it asks for"
 date: "2026-12-22"
-order: 16
+order: 18
 added: "2026-12-22T15:44:37Z"
 docs:
   label: "Let an agent use it"
