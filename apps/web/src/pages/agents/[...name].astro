@@ -88,7 +88,7 @@ import { claudeKeyPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
-import { choiceOf, markedIn, noComputerWords, placeWords, stillThere, whereChoices } from "../../lib/where";
+import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, stillThere, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -668,9 +668,11 @@ const newCodespace =
 // One that has never started, with nothing of its owner's to run it on: whether githost could, asked once, so its page
 // says what it needs before anybody writes to it (githost#870). Whoever may ask that reads its owner's computers too.
 const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun === true && head.startsByWriting && !runners.some((r) => r.kind !== "container") && !codespaces.some((c) => c.standingBy && c.signedIn === true);
-const startClaude = (mayLack || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
+// Waiting for its computer: whether there's anywhere else it could go is read too, so Move it now is offered only then (2).
+const away = canAct && head?.state.lost !== undefined && live !== undefined;
+const startClaude = (mayLack || away || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 // Where it runs, read on the Sessions tab for whoever may start it (1).
-const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
+const place = (tab === "sessions" || away) && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
 // Its own answer where there is one: it goes back to the codespace its conversation is in, or says why not.
 const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
 const noWay = mayLack && waitsForAWay({ runners, codespaces, inCodespaces, claude: startClaude });
@@ -678,6 +680,7 @@ const noWay = mayLack && waitsForAWay({ runners, codespaces, inCodespaces, claud
 const signIn = noWay && startOwner?.mine === true ? signInAt(codespaces) : undefined;
 // Whether this reader may set one up for it: an organization's owner may (3, and only where it's asked).
 const maySet = (sessionForm !== null || noWay) && startOwner !== null && asPerson && startClaude !== null && startClaude.credential?.state !== "kept" && startClaude.credential?.state !== "unsure" && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
+const canMove = !away || startOwner === null || mayGoElsewhere(place?.holds ?? null, live.runner, { runners, codespaces, claude: startClaude });
 const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
@@ -926,7 +929,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} canMove={canMove} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}

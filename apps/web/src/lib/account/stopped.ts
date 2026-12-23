@@ -135,6 +135,8 @@ export function whyWords(
       return "Ran out of budget";
     case "stopped":
       return c.chosen ? `Stopped ${c.why ?? ""}` : `Stopped: ${c.why ?? ""}`;
+    case "away":
+      return `Waiting: ${c.why ?? ""}`;
     default: {
       const words =
         a.run.cause === null

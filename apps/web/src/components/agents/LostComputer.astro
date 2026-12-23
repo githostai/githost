@@ -1,8 +1,8 @@
 ---
 /**
  * Why an agent waits whose computer went offline under it (githost#237): which computer, since when, and what
- * happens next. It starts somewhere else once it has waited, if something woke it and it may; else it goes on when
- * the computer is back. Text for a line of its own.
+ * happens next. It goes on when the computer is back; once something woke it, or somewhere else after it has waited, if
+ * it may: githost finds that out only when it tries (githost#944). Text for a line of its own.
  *
  * @example <p><LostComputer computer="studio" since={at} movesAt={at + 900000} /></p>
  */
@@ -24,5 +24,5 @@ Its computer, {computer}, has been offline since <Time at={since} format={format
 {movesAt === null
   ? <>It goes on when {computer} is back.</>
   : movesAt <= now
-    ? <>It starts somewhere else any moment now, if it may.</>
-    : <>It starts somewhere else <Time at={movesAt} />, unless {computer} is back first.</>}{movesAt !== null && <> {goesAlong(computer, "There")}</>}
+    ? <>It goes on when {computer} is back, or somewhere else, if it may, any moment now.</>
+    : <>It goes on when {computer} is back, or somewhere else, if it may, <Time at={movesAt} />.</>}{movesAt !== null && <> {goesAlong(computer, "There")}</>}
