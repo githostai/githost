@@ -313,7 +313,7 @@ function sessions(
     ...base,
     id: "s2",
     state: "running",
-    workdir: "/Users/ada/.githost-runner/agents/ada/builder-1",
+    workdir: "/work/.githost-runner/agents/ada/builder-1",
     since: at - 3_600_000,
     startedAt: at - 3_600_000,
     startedBy: 101,
@@ -517,7 +517,7 @@ function sessions(
         s14: waiting("s14", {
           state: "asleep",
           runner: "cs1",
-          workdir: "/home/codespace/.githost-runner/agents/ada/ledger-bot",
+          workdir: "/work/.githost-runner/agents/ada/ledger-bot",
           since: at - 300_000,
           wakeRefused: null,
           waitsUntil: null,

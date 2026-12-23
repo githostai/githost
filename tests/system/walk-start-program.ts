@@ -390,6 +390,13 @@ const shoot = async (
         if (wide > 0)
           say(`  ${name} at ${String(width)}: ${String(wide)} px too wide`);
         await p.setViewportSize({ width, height: Math.min(height, 4000) });
+        const file = join(SHOTS, `${name}-${String(width)}-${colorScheme}.png`);
+        // GitHub's machine has no display to keep awake, and its Chrome never sends an unscaled frame this narrow.
+        if (process.env.CI === "true") {
+          await p.screenshot({ path: file });
+          await context.close();
+          continue;
+        }
         // A screencast's frame, which doesn't hold the display awake as a screenshot does. Headless Chrome draws into a
         // window no narrower than 500, so a frame is that wide with the page at its left, or that frame scaled down to
         // fit. Only an unscaled one is kept (a PNG's width is bytes 16 to 19), and it's cut to the page's width.
@@ -423,10 +430,7 @@ const shoot = async (
             );
             await blank.close();
           }
-          writeFileSync(
-            join(SHOTS, `${name}-${String(width)}-${colorScheme}.png`),
-            Buffer.from(png, "base64"),
-          );
+          writeFileSync(file, Buffer.from(png, "base64"));
         }
         await context.close();
       }

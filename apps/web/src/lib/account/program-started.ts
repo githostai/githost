@@ -375,27 +375,31 @@ export async function startedPage(
       : session.state === "asleep"
         ? session.since
         : restingSince(session);
-  const is: LeadIs = needs
-    ? "needs"
-    : state === null
-      ? first !== null && detail === null
-        ? "failed"
-        : "unread"
-      : state === "failed"
-        ? "failed"
-        : state === "ended"
-          ? "ended"
-          : state === "exhausted"
-            ? "spent"
-            : state === "starting"
-              ? detail?.queued === true
-                ? "waiting"
-                : "starting"
-              : between
-                ? "asleep"
-                : answered
-                  ? "working"
-                  : "reading";
+  // Retired, it's over whatever its session or its budget says: one may be up a while to save its work, the other is closed.
+  const retired = tree !== null && tree.retired !== null;
+  const is: LeadIs = retired
+    ? "ended"
+    : needs
+      ? "needs"
+      : state === null
+        ? first !== null && detail === null
+          ? "failed"
+          : "unread"
+        : state === "failed"
+          ? "failed"
+          : state === "ended"
+            ? "ended"
+            : state === "exhausted"
+              ? "spent"
+              : state === "starting"
+                ? detail?.queued === true
+                  ? "waiting"
+                  : "starting"
+                : between
+                  ? "asleep"
+                  : answered
+                    ? "working"
+                    : "reading";
   const remarks: readonly Remark[] = kept.map((c, i) => ({
     id: c.commentId,
     by: isBy(c, agentId) ? "lead" : "you",
@@ -458,7 +462,7 @@ export async function startedPage(
         money === null
           ? null
           : { itself: money.spent, given: money.allotted, of: money.budget },
-      retired: tree !== null && tree.retired !== null,
+      retired,
       ended:
         session !== null && (is === "failed" || is === "ended")
           ? endedWords(session, null, me.login)
