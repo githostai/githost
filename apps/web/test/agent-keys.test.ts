@@ -200,15 +200,26 @@ void test("before a repository is taken away, it says which keys go with it and 
     moreAccounts: false,
   };
   strictEqual(
-    keysAfter(uses, "Harbor/host", true),
+    keysAfter(uses, (r) => r === "harbor/host", true),
     "It loses DB_URL and TIDE_TABLES_KEY, which it had only there. It keeps CLOUDFLARE_API_TOKEN, NPM_TOKEN, and MAPS_KEY in harbor/web.",
+  );
+  // Every repository at once: only a key it has wherever it works stays.
+  strictEqual(
+    keysAfter(uses, () => true, true),
+    "It loses DB_URL, TIDE_TABLES_KEY, NPM_TOKEN, and 1 other key, which it had only there. It keeps CLOUDFLARE_API_TOKEN.",
   );
   // Where not all could be named it says so, and a person's agent has none through repositories.
   const none = { ...uses, keys: [], through: null };
   strictEqual(
-    keysAfter(none, "harbor/host", true),
+    keysAfter(none, () => true, true),
     "Any key it has only there goes too.",
   );
-  strictEqual(keysAfter(none, "mara/host", false), "");
-  strictEqual(keysAfter({ ...none, keys: null }, "harbor/host", true), "");
+  strictEqual(
+    keysAfter(none, () => true, false),
+    "",
+  );
+  strictEqual(
+    keysAfter({ ...none, keys: null }, () => true, true),
+    "",
+  );
 });
