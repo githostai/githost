@@ -13,6 +13,7 @@ import * as PullCode from "@githost/rest/pull-code";
 import * as Pulls from "@githost/rest/pulls";
 import {
   json,
+  commentsAsked,
   pageQueryOf,
   pageResponse,
   tellingLeftOut,
@@ -273,7 +274,7 @@ async function listRepoComments(
     owner,
     name,
     pageQueryOf(call.url),
-    call.url.searchParams.get("since"),
+    commentsAsked(call.url),
   );
   return pageResponse(deps.origin, call.url, page);
 }
@@ -411,7 +412,7 @@ async function listComments(
     name,
     n,
     pageQueryOf(call.url),
-    call.url.searchParams.get("since"),
+    commentsAsked(call.url),
   );
   return pageResponse(deps.origin, call.url, page);
 }

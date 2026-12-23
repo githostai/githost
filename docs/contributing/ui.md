@@ -204,7 +204,8 @@ with one. A `ListRow`'s meta line has it already.
 
 **Every moment is in the reader's own zone,** and names it. Use `Time`, whose `format` says which form goes where. The zone
 comes from a cookie the browser sets, or from a guess on someone's first page, and the browser then writes each time again in
-its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
+its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself. A page left open keeps its times true too:
+"just now" becomes "3 minutes ago", and a time in a live region changes without being read aloud.
 
 - **A page cached for strangers is drawn with no zone,** so it can't hand one person's to another.
 - **The zone belongs to the request,** never to a module, which requests share.
@@ -320,6 +321,18 @@ have to reload to learn what became of it, or meet a page still saying what was 
   what changed in the pull request, without what `main` gained, so after a rebase that changed nothing it says so
   (`comparePath`'s `onto`, `lib/pull-since.ts`). The box then reads as past (`data-live-past`) with its buttons
   off, and Merge is refused for the older head either way.
+
+### When githost is updated under an open page
+
+An open page goes on running the scripts it came with. It finds out about an update from an answer it gets anyway, and most
+updates it never mentions (`lib/newer.ts` says why, `lib/renew.ts` does it).
+
+- **A page that changed takes the new version by itself** while its tab is in the background, unless something on it is typed,
+  chosen or opened. One where something else is in use, as a terminal can be, listens for `RENEWING` and cancels it.
+- **It speaks only for a fix to something harmful in an open page,** such as a terminal that runs what nobody typed. Raise
+  `FIXES` in the commit that fixes it. Where something carries on through a reload, `data-renew-keeps` says so.
+- **What loads when it's wanted can be gone by then.** Load such a part of an island with `late` (`islands/late.tsx`), never
+  React's `lazy` alone: it says so in its own place, with Reload, and what's around it stays.
 
 ### Fields most people leave alone
 

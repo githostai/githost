@@ -192,7 +192,7 @@ if (Astro.request.method === "POST") {
       // The agent, or somebody else above it, changed it since this form opened: both versions, and nothing saved
       // until one is chosen.
       const stored = wasOf(form, "bio") === undefined ? null : await agentPublicRead(s, name);
-      const stale = stored === null ? null : staleLine(form, { name: "bio", label: "What it's for", stored: stored.bio, required: false }, { noun: "description", action: "bio", anchor: "for" });
+      const stale = stored === null ? null : staleLine(form, { name: "bio", label: "What it's for", stored: stored.bio, required: false }, { noun: `description of ${name.slice(name.indexOf("/") + 1)}`, action: "bio", anchor: "for" });
       if (stale !== null) {
         Astro.locals.editConflict = { ...stale, here };
         return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
@@ -273,6 +273,7 @@ if (Astro.request.method === "POST") {
       const once = field("once");
       const r = await agentAct(s, name, { kind: "fund", dollars: amount, key: once === "" ? undefined : once });
       const now = r.left === null ? "" : r.left < 0 ? " It's still over its budget." : ` It has ${usdDown(r.left)} left now.`;
+      if (r.onItsWay) return backTo({ done: `${usd(amount)} is on its way to ${name}. It arrives by itself, so don't send it again.` });
       if (r.already) return backTo({ done: `${usd(amount)} was added once. That form was sent again, and that added nothing more.${now}` });
       // A resumed fund reads Starting until its session reports in (agent-state.ts, `fundedAt`).
       return backTo({

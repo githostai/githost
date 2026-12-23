@@ -65,6 +65,9 @@
   "-/ui.astro": [
     "page /-/ui renders real data and is axe-clean"
   ],
+  "-/zone.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],

@@ -28,6 +28,8 @@ import LocalTimes from "../components/LocalTimes.astro";
 import Time from "../components/Time.astro";
 import { CODE_VIEWS, type SectionKey } from "../lib/nav";
 import { icon } from "../lib/icons";
+import { FIXES } from "../lib/newer";
+import { webVersion } from "../lib/web-version";
 
 interface Props {
   /** The document title; " · githost" is appended. */
@@ -58,6 +60,8 @@ const codeViews = CODE_VIEWS.filter((v) => v.enabled);
 const codeHere = codeViews.find((v) => v.key === repo?.code);
 // The cross-repository pull request lists belong to the Overview: that is the section they mark.
 const current: SectionKey | null = section === "reviews" || section === "pulls" ? "home" : section;
+// A page built ahead, such as the docs, is the same whichever version serves it, and asks for nothing while it's open.
+const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.services.env());
 ---
 <!doctype html>
 <html lang="en">
@@ -92,9 +96,10 @@ const current: SectionKey | null = section === "reviews" || section === "pulls" 
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
+    {version !== undefined && <meta name="githost-version" content={version} data-fixes={FIXES} />}
     <LocalTimes />
   </head>
-  <body data-answered={Astro.request.method === "POST" ? "" : undefined}>
+  <body data-answered={Astro.request.method === "POST" ? "" : undefined} data-stranger={!Astro.isPrerendered && Astro.locals.me === null ? "" : undefined}>
     <a class="skip" href="#main">Skip to content</a>
     {readerHeader !== undefined ? (
       <DocsHeader server:defer path={Astro.url.pathname.replace(/\.html$/, "")} label={readerHeader}>

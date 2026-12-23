@@ -54,6 +54,8 @@ export interface Viewer {
   /** Display only: whether instance links show. Never a permission. */
   admin: boolean;
   accountId: number;
+  /** The time zone a page compares its browser's with (auth's Credential.Viewer), "" for none yet; undefined: none. */
+  zone: string | undefined;
 }
 
 /**
@@ -189,10 +191,12 @@ export const FILE_TRANSFERS: ReadonlySet<string> = new Set([
 export const sendsFile = (method: string, route: string): boolean =>
   (method === "POST" || method === "PUT") && FILE_TRANSFERS.has(route);
 
-/** Where an open page says, by itself, that its reader has looked: it sends a mark up, and nobody wrote anything. */
+/** Where an open page says, by itself, that its reader has looked: it sends a mark up, or the time zone
+ * they're in, and nobody wrote anything. */
 const LOOKED: ReadonlySet<string> = new Set([
   "/-/read/changelog",
   "/-/read/opened",
+  "/-/zone",
 ]);
 
 /**
@@ -242,6 +246,7 @@ function viewerOf(v: Credential.Verified): Viewer {
     kind: v.principal.type === "Bot" ? "agent" : "user",
     admin: v.viewer?.siteAdmin ?? false,
     accountId: v.principal.accountId,
+    zone: v.viewer?.zone ?? undefined,
   };
 }
 

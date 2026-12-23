@@ -254,9 +254,10 @@ function parseFundable(body: unknown): Budget.FundableBody {
 
 /** POST /budget/above's body. */
 function parseAbove(body: unknown): Budget.AboveBody {
-  const { budgetId, left } = record(body);
+  const { budgetId, left, at } = record(body);
   if (left !== null && !isWhole(left)) throw invalid("left: micro-dollars");
-  return { budgetId: agentId(budgetId, "budgetId"), left };
+  if (!isWhole(at)) throw invalid("at: a time in milliseconds");
+  return { budgetId: agentId(budgetId, "budgetId"), left, at };
 }
 
 export {

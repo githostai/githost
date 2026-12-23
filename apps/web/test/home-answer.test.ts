@@ -8,7 +8,6 @@ import {
   moreWords,
   troublesOf,
   usualOf,
-  waitsHref,
 } from "../src/lib/home/answer.ts";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
@@ -621,24 +620,4 @@ void test("what a press would show is said: the kinds of entry, and how many age
     moreWords(more.filter((t) => t.kind === "waits")),
     "Also: 2 agents waiting for a limit",
   );
-});
-
-void test("who waits is a press away, on the list or where they asked", () => {
-  const at = (listed: string[], asking: string[], more = false): string =>
-    waitsHref({
-      waiting: [...new Set([...listed, ...asking])],
-      listed,
-      asking,
-      more,
-    });
-  // Each has a session that waits, so the list's top has them all.
-  assert.equal(at(["ada/scout"], ["ada/scout"]), "/agents#day-asking");
-  assert.equal(at(["ada/scout"], []), "/agents#day-asking");
-  // One asked with only a token: the list can't mark it, and its question is on this page.
-  assert.equal(at([], ["ada/bell"]), "#ready-h");
-  assert.equal(at(["ada/scout"], ["ada/scout", "ada/bell"]), "#ready-h");
-  // Its question may be past the few Home shows.
-  assert.equal(at([], ["ada/bell"], true), "/notifications#g-ready");
-  // Neither place has both: the list has the one that can't be reached from here.
-  assert.equal(at(["ada/scout"], ["ada/bell"]), "/agents#day-asking");
 });

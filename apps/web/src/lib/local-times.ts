@@ -1,3 +1,6 @@
+// Unasked calls: none: every 15 seconds, while the page is in front of somebody, its times are written again from what's
+// already on the page.
+//
 // In the browser: every `<time data-f>` (components/Time.astro) written again in the browser's own
 // zone, with its hover text. The server writes moments in the zone the request carried, which is
 // the browser's own once a page has set the `tz` cookie (rememberZone, below); this covers the renders that
@@ -47,6 +50,31 @@ export function localizeAll(root: ParentNode | Element): void {
     localize(el);
 }
 
+/** How often an open page's times are written again. */
+const AGAIN_MS = 15_000;
+
+/**
+ * Every time on the page written as it reads now. One in a part that's read aloud as it changes isn't, by itself: that
+ * three minutes became four is no news.
+ */
+export function writeAgain(page: Document): void {
+  for (const el of page.querySelectorAll(
+    ":is([aria-live], [role=status], [role=log], [role=alert]) time[data-f]:not([aria-live])",
+  ))
+    el.setAttribute("aria-live", "off");
+  localizeAll(page);
+}
+
+/** Keeps `page`'s times true while it stays open, whether or not anything else on it moves. */
+export function keepTrue(page: Document): void {
+  const again = (): void => {
+    if (!page.hidden) writeAgain(page);
+  };
+  setInterval(again, AGAIN_MS);
+  // Back in front of somebody, after its timers slept.
+  page.addEventListener("visibilitychange", again);
+}
+
 /** The browser's zone in the `tz` cookie (lib/zone.ts reads it), for a year, when it isn't there already. */
 export function rememberZone(): void {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -54,4 +82,23 @@ export function rememberZone(): void {
   if (document.cookie.split("; ").includes(cookie)) return;
   const secure = location.protocol === "https:" ? "; secure" : "";
   document.cookie = `${cookie}; path=/; max-age=31536000; samesite=lax${secure}`;
+}
+
+/**
+ * Says the browser's zone to the person's account when the one it keeps, which the page came with, is another. Not
+ * from a page opened out of sight, as a browser does with yesterday's tabs: nobody has said they're here.
+ */
+export function keepZone(): void {
+  const kept = document.querySelector<HTMLMetaElement>(
+    'meta[name="githost-zone"]',
+  )?.content;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (kept === undefined || kept === zone) return;
+  if (document.visibilityState !== "visible") return;
+  // One that's lost is said again by the next page they open.
+  void fetch("/-/zone", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ zone }),
+  }).catch(() => undefined);
 }
