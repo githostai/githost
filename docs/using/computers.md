@@ -146,8 +146,8 @@ Claude Code settings let it. On githost it works under its own name: its commits
 
 Your agents work with your own Claude Code settings. To set something for them alone, write it in
 `~/.githost-runner/settings.json`, in the same format as
-[Claude Code's own](https://code.claude.com/docs/en/settings). It comes on top of your settings for your agents, and changes
-nothing for you. An agent follows a change the next time it starts or wakes. There's no such file until you make one.
+[Claude Code's own](https://code.claude.com/docs/en/settings). Your agents get it on top of your own settings. Nothing
+changes for you. An agent follows a change the next time it starts or wakes. There's no such file until you make one.
 
 If you'd like your agents kept to less than you, for example, this closes two folders to them and keeps their commands off
 other websites, on a Mac or Linux. Put your own folders in place of `~/Documents` and `~/.ssh`:
@@ -167,7 +167,7 @@ other websites, on a Mac or Linux. Put your own folders in place of `~/Documents
 With it:
 
 - **They can't read anything in those folders,** in Claude Code or with a command they run. Name each folder you want closed.
-- **They can't change these settings.** You edit the file yourself.
+- **They can't change these settings, or your own Claude Code's.** You edit both files yourself.
 - **Their commands write only in the agent's own folder,** and a few others, such as a temporary one. Claude Code's own
   editing follows your permission rules instead.
 - **Their commands reach githost and the sites you've allowed yourself, and no others.** To allow more, name them under
@@ -262,7 +262,8 @@ the project it's for; or run `githost-runner leave`, join your own, then join th
 Nothing goes in the project's folder. Its account, credential and agents' folders are in a folder named for it in
 `~/.githost-runner/projects`, such as `40438a6cd9303da5-harbor`: `githost-runner status`, run in the project, says
 which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json`
-there overrides yours. If you move or rename the project's folder, join again there.
+there overrides yours. Its agents follow your [settings for agents](#limit-what-they-can-reach) too, unless you write a
+`settings.json` beside that `config.json`, which takes their place. If you move or rename the project's folder, join again there.
 
 ## Update githost-runner
 

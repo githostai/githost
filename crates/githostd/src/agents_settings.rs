@@ -38,6 +38,23 @@ pub fn read(home: &Path) -> Result<Option<Map<String, Value>>, String> {
         })
 }
 
+/// What to say to somebody whose config.json has `permission_mode`, which was agents' mode before this file: nothing
+/// reads it, so their agents may ask more than they chose, or less.
+pub fn moved(home: &Path) -> Option<String> {
+    let mode = [Some(home), crate::config::person_of(home)]
+        .into_iter()
+        .flatten()
+        .filter_map(|h| std::fs::read(h.join("config.json")).ok())
+        .filter_map(|b| serde_json::from_slice::<Value>(&b).ok())
+        .find_map(|c| Some(c.get("permission_mode")?.as_str()?.to_string()))?;
+    Some(format!(
+        "`permission_mode` in config.json isn't used any more. To have your agents work in {mode}, put \
+         {} in {}",
+        json!({ "permissions": { "defaultMode": mode } }),
+        home.join(NAME).display()
+    ))
+}
+
 /// A session's settings: `theirs`, under what githost's work needs. githost's environment stands but for the names it
 /// only empties, and single values of theirs stand. An agent can't edit what these came from, or the files
 /// Claude Code would lay over or beside them (`closed`).
@@ -132,5 +149,15 @@ mod tests {
         assert!(read(&d).unwrap_err().contains("so no agent can start"));
         std::fs::write(d.join(NAME), "{}").unwrap();
         assert_eq!(read(&d), Ok(Some(Map::new())));
+        // And the mode it took the place of is said to have moved, where somebody had set one.
+        let config = d.join("config.json");
+        std::fs::write(&config, r#"{"host": "https://githost.ai"}"#).unwrap();
+        assert_eq!(moved(&d), None);
+        std::fs::write(&config, r#"{"permission_mode": "acceptEdits"}"#).unwrap();
+        let said = moved(&d).unwrap();
+        assert!(
+            said.contains(r#"{"permissions":{"defaultMode":"acceptEdits"}}"#),
+            "{said}"
+        );
     }
 }

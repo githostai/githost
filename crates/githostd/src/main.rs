@@ -541,6 +541,9 @@ fn run(home: PathBuf, in_container: bool) {
     let token = config::runner_token(&home, in_container).unwrap_or_else(|e| die(e));
     let said_as = joined.clone();
     let (cfg, memory) = if let Some(mut cfg) = joined {
+        if let Some(w) = githostd::agents_settings::moved(&home) {
+            warn!("githost-runner: {w}");
+        }
         if let Some(dir) = &cfg.plugin_dir {
             // Someone who set it before githostd carried a plugin would go on with an old one.
             warn!(
