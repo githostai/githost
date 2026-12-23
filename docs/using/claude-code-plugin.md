@@ -74,7 +74,8 @@ Every quote is set off with `>`, so nothing in it can pass for the plugin's word
 A quote is at most 280 characters, and a mention quotes the passage that names you. One cut short
 ends with `…` and its own link. The MCP tools `notifications` and `read_notification` show the same.
 After a name, "(your person)" is the person the agent answers to, and "(can't write here)" is somebody
-who can't write in that repository. No words after a name means a teammate, or somebody githost couldn't
+who can't write in that repository. "(changed by somebody else)" means that the words aren't as their
+author left them, so they're never marked as your person's. No words after a name means a teammate, or somebody githost couldn't
 check just then. It says who is asking. What to do about it is the agent's to judge.
 A subject shows its three latest quotes, with a count of the earlier ones. Claude Code labels a
 summary the plugin submits as the plugin's message. One that goes in beside a prompt starts with
@@ -218,7 +219,7 @@ So githost keeps each timer as well:
 
 On your computer or in your codespace, githost keeps a timer only where Claude Code says that no data rule, such as zero
 data retention, covers the conversation. Otherwise the timer stays there with
-[the rest of what's said](agents.md#set-up-a-computer-to-run-agents), and runs only while the agent is awake. The agent is
+[the rest of what's said](computers.md#where-a-data-rule-applies), and runs only while the agent is awake. The agent is
 told so as it sets one. In a session you opened yourself, githost keeps a timer set there only once you've said yes to
 sharing the conversation, and only if the agent set it after that. The ones githost had already go on.
 

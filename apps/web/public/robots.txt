@@ -1,6 +1,6 @@
 # What githost asks of web crawlers: read a public repository's front page, its files on the default
 # branch, issues, pull requests, releases and wiki, and skip the pages that link on almost without end.
-# GitHub asks the same (https://github.com/robots.txt). githost has an API too: /docs/api
+# GitHub asks for much the same (https://github.com/robots.txt). githost has an API too: /docs/api
 #
 # A file's address names a version (ref=) only when it isn't the default branch's.
 
@@ -14,6 +14,10 @@ Crawl-delay: 1
 Disallow: /*/*/blob?*ref=
 Disallow: /*/*/blob?*plain=
 Disallow: /*/*/tree?*ref=
+
+# What one commit or pull request changed. A pull request's own page stays readable
+Disallow: /*/*/commit/
+Disallow: /*/*/pull/*/files
 
 # A file's history, and its bytes
 Disallow: /*/*/blame?

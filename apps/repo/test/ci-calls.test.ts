@@ -11,6 +11,7 @@ import * as CiSql from "../src/ci/ci-sql.ts";
 import type * as Ci from "../src/ci/ci.ts";
 import type * as Acts from "../src/acts/acts.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import type { Port as TenantPort } from "../src/repo/tenant-port.ts";
 import {
   A,
   B,
@@ -550,9 +551,22 @@ describe("lending workflows to the owner's other repositories", () => {
     visibility: "private",
     ...more,
   });
-  const lend = (w: World, f: Ci.LendFrom, uses = [V1]) =>
-    withAccess(w, async (a) => {
-      const { files } = await CiLendOps.lend(a.context, { from: f, uses });
+  const lend = (
+    w: World,
+    f: Ci.LendFrom,
+    uses = [V1],
+    /** What the owner's Tenant says of the agent that made the caller: none did. */
+    madeBy: TenantPort["madeBy"] = () => Promise.resolve(null),
+  ) =>
+    withAccess(w, async ({ context }) => {
+      const { ports } = context;
+      const { files } = await CiLendOps.lend(
+        {
+          ...context,
+          ports: { ...ports, tenant: { ...ports.tenant, madeBy } },
+        },
+        { from: f, uses },
+      );
       return files.map((x) => x.why ?? x.commit);
     });
   const allow = (w: World) =>
@@ -599,6 +613,15 @@ describe("lending workflows to the owner's other repositories", () => {
     expect(await lend(w, from({ ownerId: 12 }))).toEqual([no]);
     expect(await lend(w, from({ visibility: "public" }))).toEqual([no]);
     expect(await lend(w, from({ visibility: "internal" }))).toEqual([no]);
+    // One an agent made that's still its own isn't one of its person's others (githost#883).
+    const made = { agentId: 2 ** 40 + 9, mayDelete: false };
+    const says = (own: boolean) => () => Promise.resolve({ ...made, own });
+    expect(await lend(w, from(), [V1], says(true))).toEqual([no]);
+    expect(await lend(w, from(), [V1], says(false))).toEqual([B]);
+    // Nobody to ask: not lent.
+    await expect(
+      lend(w, from(), [V1], () => Promise.reject(new Error("no Tenant"))),
+    ).rejects.toThrow("no Tenant");
   });
 
   it("says what isn't there", async () => {

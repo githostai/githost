@@ -230,7 +230,9 @@ async function withAddresses(
 ): Promise<Response> {
   if (!res.ok) return res;
   const door = (await res.json()) as {
-    readonly ports: readonly Omit<MachinePort, "address">[];
+    readonly ports: readonly (Omit<MachinePort, "address" | "agent"> & {
+      readonly agent?: string | null;
+    })[];
     // A githostd from before it said so (a codespace not started since the deploy, a computer not updated).
     readonly stopped?: readonly StoppedApp[];
     readonly commands?: readonly StoppedCommand[];
@@ -241,6 +243,7 @@ async function withAddresses(
       port: p.port,
       program: p.program,
       since: p.since,
+      agent: p.agent ?? null,
       address: address(p.port),
     })),
     stopped: door.stopped ?? [],

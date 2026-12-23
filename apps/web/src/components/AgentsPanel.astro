@@ -54,6 +54,8 @@ interface Props {
   org?: string | null;
   /** The repository New agent was opened from (`?repo=`), already in the form. */
   repo?: string | null;
+  /** The computer New agent was opened to start one on (`?on=`), by id. */
+  on?: string | null;
   /** A person's own agents: the secrets to choose from, null where they couldn't be read. An organization's
    *  has none to choose: its agents use the secrets of the repositories they work in. */
   secrets?: SecretChoices | null | undefined;
@@ -65,7 +67,7 @@ interface Props {
   /** The empty list's text. */
   empty: string;
 }
-const { agents, total, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, refused = null, org = null, repo = null, secrets, owned, confirm = null, confirmLogin = null, empty } = Astro.props;
+const { agents, total, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, refused = null, org = null, repo = null, on = null, secrets, owned, confirm = null, confirmLogin = null, empty } = Astro.props;
 // Revoked last; the rest in auth's order, by name (a stable sort).
 const rows = [...agents].sort((a, b) => Number(a.revoked) - Number(b.revoked));
 const target = manage ? agents.find((a) => a.login === confirmLogin) : undefined;
@@ -88,7 +90,7 @@ const QUIET_MS = 90 * 86_400_000;
     <span class="ap-terms">{shown.view.expiresAt !== null ? <>Expires <Time at={shown.view.expiresAt} format="date" /></> : "Doesn't expire"} · <a href={tokensFor(shown.agent)}>change it in Tokens</a></span>
   </Flash>
 )}
-{manage && showForm && <NewAgentForm here={here} org={org} refused={refused} secrets={secrets} repo={repo} owned={owned} />}
+{manage && showForm && <NewAgentForm here={here} org={org} refused={refused} secrets={secrets} repo={repo} on={refused?.sent.on ?? on} owned={owned} />}
 
 <section aria-labelledby="agents-h" class="set-sec">
   <div class="set-head">

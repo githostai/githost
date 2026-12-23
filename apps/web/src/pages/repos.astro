@@ -20,7 +20,7 @@ import Layout from "../layouts/Layout.astro";
 import { myRepos, readsKey } from "../lib/account/repos";
 import { leftOut } from "../lib/reviews/read";
 import { eventsPage, type EventsPage } from "../lib/events/read";
-import { activityPath, plural, repoPath, repoPullsPath } from "../lib/format";
+import { activityPath, plural, repoPath, repoPullsPath, currentZone } from "../lib/format";
 import { flash } from "../lib/page";
 import { atLeast, exactly, keyAt, keyLinks } from "../lib/paging";
 
@@ -83,7 +83,7 @@ const ROLE: Record<string, string> = { read: "read", triage: "triage", write: "w
     </section>
     <section aria-labelledby="recent-h" class="rp-recent feed-narrow">
       <div class="rp-recent-head"><h2 id="recent-h">Recent activity</h2><a href={activityPath()} class="rp-more">All activity</a></div>
-      {recent === null ? <p class="hint">Recent activity couldn't be read just now. Reload to try again.</p> : <ActivityFeed viewer={Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind }} initial={recent.events.slice(-RECENT)} cursor={recent.tail ?? ""} label="Latest events, newest first" empty="No activity yet." />}
+      {recent === null ? <p class="hint">Recent activity couldn't be read just now. Reload to try again.</p> : <ActivityFeed zone={currentZone()} viewer={Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind }} initial={recent.events.slice(-RECENT)} cursor={recent.tail ?? ""} label="Latest events, newest first" empty="No activity yet." />}
     </section>
   </div>
 </Layout>

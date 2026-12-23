@@ -36,6 +36,7 @@ import { pathGate } from "../../src/repo/path-gate.ts";
 import type * as Directory from "../../src/repo/directory-port.ts";
 import type * as Repo from "../../src/repo/repo.ts";
 import type * as Tenant from "../../src/repo/tenant-port.ts";
+import type * as MachineTime from "../../src/tenant/machine-time/machine-time.ts";
 import type * as Places from "../../src/tenant/places/places.ts";
 import type * as Reach from "../../src/tenant/reach/reach.ts";
 import type * as AgentTime from "../../src/tenant/agent-time/agent-time.ts";
@@ -77,6 +78,8 @@ interface World {
   /** The payer's places: what was asked, and how many may be taken; null fails the ask. */
   readonly asks: Places.Ask[];
   places: number | null;
+  /** At a limit for the month: no job that wants a place gets one, and why. */
+  refused: MachineTime.Refused | undefined;
   /** The jobs handed over, those told to stop, and those whose container was stopped. */
   readonly started: Jobs.Job[];
   readonly cancelled: number[];
@@ -172,6 +175,7 @@ async function world(): Promise<World> {
     lends: [],
     asks: [],
     places: 20,
+    refused: undefined,
     started: [],
     cancelled: [],
     stopped: [],
@@ -294,6 +298,14 @@ async function world(): Promise<World> {
           w.asks.push(body);
           if (w.places === null)
             return Promise.reject(new Error("the Tenant is away"));
+          if (w.refused !== undefined && body.wants.length > 0)
+            return Promise.resolve({
+              granted: [],
+              places: w.places,
+              taken: body.holds.length,
+              until: 0,
+              refused: w.refused,
+            });
           const granted = body.wants.slice(
             0,
             Math.max(0, w.places - body.holds.length),
@@ -336,6 +348,7 @@ async function world(): Promise<World> {
         approvers: (_t, _repo, except) =>
           Promise.resolve([OWNER].filter((id) => id !== except)),
         owns: () => Promise.resolve(false),
+        madeBy: () => Promise.resolve(null),
         hasMember: async () => false,
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),

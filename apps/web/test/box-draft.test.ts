@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Box from "../src/lib/box-draft.ts";
+import * as LetGo from "../src/lib/let-go.ts";
 
 function store() {
   const m = new Map<string, string>();
@@ -61,6 +62,10 @@ void test("what was sent goes once a page says it was done, and what wasn't sent
   Box.sweep(s, "ada", true);
   assert.equal(Box.kept(s, AT, "ada"), undefined);
   assert.deepEqual(Box.kept(s, AT + "2", "ada"), draft("ada"));
+  // Back empties a box of what was sent, and of nothing else.
+  const { text } = draft("ada");
+  assert.equal(LetGo.wasLetGo(s, AT, "ada", text), true);
+  assert.equal(LetGo.wasLetGo(s, AT + "2", "ada", text), false);
 });
 
 void test("sent, then a page that doesn't say it was done: kept, and a later act's done leaves it", () => {

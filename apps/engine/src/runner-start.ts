@@ -3,6 +3,7 @@
 // machine to itself (crates/runner's Dockerfile, GITHOST_RUNNER_ISOLATION). The Container binds
 // nothing, and what its runner calls githost for is JobEgress's to allow.
 import type { ContainerStartupOptions } from "@cloudflare/workers-types";
+import { DEFAULT_JOB_SIZE } from "@githost/lib/agent-size";
 import type * as Plan from "./plan.ts";
 import { RUNNER_EGRESS_HOST } from "./runner-egress.ts";
 
@@ -11,7 +12,7 @@ import { RUNNER_EGRESS_HOST } from "./runner-egress.ts";
  * a toolchain cache and the job's own processes (main's). A job that builds in parallel asks for more
  * (`runs-on: [githost, standard-4]`): on one core, githost's own gate spent 9 minutes building.
  */
-const DEFAULT_INSTANCE: Plan.Instance = "standard-2";
+const DEFAULT_INSTANCE: Plan.Instance = DEFAULT_JOB_SIZE;
 
 const INSTANCES: readonly Plan.Instance[] = [
   "standard-1",
