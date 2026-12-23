@@ -688,7 +688,7 @@ export function repoSettingsNav(
       enabled: detail === undefined || viewerCan(detail, "hooks:admin"),
     },
     {
-      // Its own page, which readers see too: here because it changes what the repository does, and a
+      // Readers see the page too, without this menu (ModsFrame.astro): here because it changes what the repository does, and a
       // repository without mods has no other way to it.
       key: "mods",
       label: "Mods",
