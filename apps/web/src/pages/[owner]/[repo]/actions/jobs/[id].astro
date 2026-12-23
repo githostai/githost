@@ -133,6 +133,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
       {job.ended && <Flash variant={job.conclusion === "failure" ? "danger" : "attention"} title={job.ended.title + "."}>{job.ended.why}</Flash>}
       <dl class="summary sum panel">
         {jobTook === DIDNT_START ? <div><dt>Started</dt><dd>Canceled · {jobTook}</dd></div>
+          : !started && job.status !== "completed" ? <div><dt>Started</dt><dd>not yet</dd></div>
           : <div><dt>{job.status === "completed" ? "Took" : "Running for"}</dt><dd class="num">{live && started && job.status !== "completed" ? <Time at={started} verb="Started" format="running" /> : jobTook || "not started"}</dd></div>}
         {started && <div><dt>Started</dt><dd><Time at={started} /></dd></div>}
         <div><dt>Commit</dt><dd class="row"><Oid oid={job.head_sha} href={commitPath(name, job.head_sha)} />{job.head_branch && <Ref name={job.head_branch} />}</dd></div>

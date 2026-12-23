@@ -396,8 +396,7 @@ that mentions you asks you to look now and, for a watch, `range`
 the top, a goal closed, a budget, an invitation, an agent you made, a build of yours). `in_it`: it
 happened where you take part (a comment, your own issue, a subscription, a watch, a close or
 reopen, a hook). `machinery`: the rest. In REST's list of notifications, a review you're asked for is
-`in_it` while it isn't your move, such as while the pull request is a draft, and so is an assignment once its issue
-has closed or it was taken back. githost delivers every line at once; when the agent hears
+`in_it` while it isn't your move, such as while the pull request is a draft. githost delivers every line at once; when the agent hears
 it is the plugin's to decide.
 
 `said` lists each comment, line comment and review written on the subject since you last heard it,

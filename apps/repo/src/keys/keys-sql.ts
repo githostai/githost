@@ -1506,6 +1506,14 @@ const nextUntold = (sql: SqlStorage): number | undefined =>
     )
     .toArray()[0]?.at;
 
+/** Whether how some ask ended was tried and not told to everybody. */
+const tellFailing = (sql: SqlStorage): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM keys_asks_over WHERE untold = 1 AND tell_tries > 0 LIMIT 1",
+    )
+    .toArray().length > 0;
+
 /** Told in part, or not at all: tried again at `at`, without telling the agent twice. */
 function askTellLater(
   sql: SqlStorage,
@@ -1614,6 +1622,7 @@ export {
   askTellLater,
   askTold,
   nextUntold,
+  tellFailing,
   endAsk,
   selectAskLine,
   selectAskOver,

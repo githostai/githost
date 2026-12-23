@@ -16,7 +16,6 @@ import * as TenantClient from "../tenant/tenant-client.ts";
 import * as KeysAlarm from "./keys-alarm.ts";
 
 const RETRY_BASE_MS = 2_000;
-const RETRY_CAP_MS = 3_600_000;
 /** A Tenant still 404 after this many tries (about a day) is taken as gone, as Repo's copier takes it. */
 const GIVE_UP_ATTEMPTS = 34;
 
@@ -29,6 +28,10 @@ const FAILED = "audit-failed";
  */
 const originOf = (name: string): string =>
   name.replace(/^r/, "k").replace(/^a/, "s");
+
+/** Whether its last try failed. */
+const failing = (storage: DurableObjectStorage): boolean =>
+  storage.kv.get<number>(FAILED) !== undefined;
 
 /** After a write: an alarm, when a copy is waiting. */
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
@@ -83,7 +86,10 @@ async function sendCopies(
       await KeysAlarm.by(
         storage,
         Date.now() +
-          Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(failed, 20)),
+          Math.min(
+            KeysAlarm.RETRY_CAP_MS,
+            RETRY_BASE_MS * 2 ** Math.min(failed, 20),
+          ),
       );
       return;
     }
@@ -95,4 +101,4 @@ async function sendCopies(
   if (!AuditSql.drained(sql)) await KeysAlarm.by(storage, Date.now());
 }
 
-export { ensureSending, sendCopies };
+export { ensureSending, failing, sendCopies };
