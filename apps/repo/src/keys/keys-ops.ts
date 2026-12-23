@@ -349,6 +349,9 @@ function settled(
       // has it now saves their own. A retired agent's hand-back stays with one payer, so keeps them.
       if (held.tenantId !== owner.tenantId) {
         KeysSql.deleteSaved(sql);
+        // Whoever has it now hears there are none, though none went: a word to them from an earlier time it was theirs
+        // may have landed after it left.
+        KeysSql.markCount(sql);
         // A repository's Codespaces secrets live here too (`r<repoId>`), set by the same people.
         CodespacesSql.deleteAll(sql);
       }
