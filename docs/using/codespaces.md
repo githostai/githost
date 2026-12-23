@@ -120,6 +120,10 @@ your home folder, or folders that tools fill again, such as `node_modules`. Only
 that repository. If you open the codespace before it's deleted, everything in it is kept as it was, and the downloads go.
 If githost can't save the work, it tries again each day and keeps the codespace meanwhile, for up to 30 days.
 
+When a codespace is almost out of memory, its page says so and names what uses the most, since its terminals can stop
+for seconds at a time once there's none left. Stop something that's running, or choose a larger size in its settings.
+Nothing stops when you choose one: the codespace takes it the next time it starts.
+
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
 page says when it stopped and when its files are from. An agent that was working there goes on

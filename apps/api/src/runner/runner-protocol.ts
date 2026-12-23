@@ -98,6 +98,7 @@ import { agentFoldersOf } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { sessionAskingOf } from "@githost/lib/session-asking";
+import { sessionFailedTurnOf } from "@githost/lib/session-failed-turn";
 import { sessionSetupOf } from "@githost/lib/session-setup";
 import { isCause, type Cause } from "@githost/lib/causes";
 import { BodyChanged } from "@githost/lib/body-changed";
@@ -873,6 +874,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         ran: ranOnOf(o["ran"]),
         asking: sessionAskingOf(o["asking"]),
         setup: sessionSetupOf(o["setup"]),
+        failed_turn: sessionFailedTurnOf(o["failed_turn"]),
         why: str(o["why"], 500),
         cause: causeOf(o["cause"]),
       };

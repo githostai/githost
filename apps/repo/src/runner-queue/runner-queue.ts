@@ -16,6 +16,7 @@ import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionFailedTurn } from "@githost/lib/session-failed-turn";
 import type { SessionSetup } from "@githost/lib/session-setup";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
@@ -727,6 +728,8 @@ interface Report {
     readonly asking?: SessionAsking | undefined;
     /** How its machine's setup went, where there's something to say. */
     readonly setup?: SessionSetup | undefined;
+    /** Running, and Claude refused its last turn: how that ended. */
+    readonly failed_turn?: SessionFailedTurn | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */

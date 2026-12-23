@@ -109,12 +109,14 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
   };
 }
 
-/** ?sessions=&ledger=&tokens=1: a page of each when not said. The ops refuse a number past theirs. */
+/** ?sessions=&ledger=&tokens=1&spent_since=: a page of each when not said. The ops refuse a number past theirs. */
 function parseQuery(params: URLSearchParams): Page.Query {
+  const spentSince = params.get("spent_since");
   return {
     sessions: Number(params.get("sessions") ?? "10"),
     ledger: Number(params.get("ledger") ?? "1"),
     tokens: params.get("tokens") === "1",
+    spentSince: spentSince === null ? null : Number(spentSince),
   };
 }
 
@@ -132,6 +134,9 @@ async function read(
   const access: Account.ContextAccess = { ...given, asked: new Map() };
   const limited = (limit: number) =>
     new URLSearchParams({ limit: String(limit) });
+  const ledgerPage = limited(q.ledger);
+  if (q.spentSince !== null)
+    ledgerPage.set("spent_since", String(q.spentSince));
   const [
     account,
     tree,
@@ -154,7 +159,7 @@ async function read(
     part(() => AgentsOps.getStarts(access)),
     part(() => GoalOps.read(access)),
     part(() => SessionOps.listSessions(access, limited(q.sessions))),
-    part(() => BudgetOps.getBudget(access, limited(q.ledger))),
+    part(() => BudgetOps.getBudget(access, ledgerPage)),
     part(() => MachineOps.listChoices(access)),
     part(() => SessionAppsOps.read(access)),
     q.tokens ? part(() => CredentialOps.tokensOf(access)) : null,

@@ -3031,6 +3031,18 @@ mod tests {
         assert_eq!((v["entries"].as_array().unwrap().len(), &v["truncated"], &v["total"]), (4, &json!(true), &Value::Null));
         let Out::Json(200, v) = api::tree(&g, &json!({"commit": c.to_string(), "recursive": true})).unwrap() else { panic!() };
         assert_eq!((v["entries"].as_array().unwrap().len(), &v["truncated"], &v["total"]), (16, &json!(false), &json!(16)));
+        // Only the files that are one blob, wherever they are; past the limit, the rest isn't known.
+        r.write("copy/again.txt", "x\n");
+        let c = r.commit("README.md", "# r2\n", "one blob twice");
+        let g = r.open();
+        let blob = g.rev_parse_single(format!("{c}:copy/again.txt").as_str()).unwrap().detach().to_string();
+        let find = |limit: usize| {
+            let Out::Json(200, v) = api::tree(&g, &json!({"commit": c.to_string(), "recursive": true, "blob": blob, "limit": limit})).unwrap() else { panic!() };
+            let paths: Vec<String> = v["entries"].as_array().unwrap().iter().map(|e| e["path"].as_str().unwrap().to_owned()).collect();
+            (paths, v["truncated"].as_bool().unwrap())
+        };
+        assert_eq!(find(1000), (vec!["big/sub/x.txt".to_owned(), "copy/again.txt".to_owned()], false));
+        assert_eq!(find(2), (vec![], true));
     }
 
     #[test]

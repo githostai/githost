@@ -541,6 +541,9 @@ fn run(home: PathBuf, in_container: bool) {
     let token = config::runner_token(&home, in_container).unwrap_or_else(|e| die(e));
     let said_as = joined.clone();
     let (cfg, memory) = if let Some(mut cfg) = joined {
+        if let Some(w) = githostd::agents_settings::moved(&home) {
+            warn!("githost-runner: {w}");
+        }
         if let Some(dir) = &cfg.plugin_dir {
             // Someone who set it before githostd carried a plugin would go on with an old one.
             warn!(
@@ -754,8 +757,11 @@ fn join(
     // githost-runner that goes on running, or at the end where none does.
     let env: Vec<_> = std::env::vars().collect();
     let claude = config::Config::load(home).unwrap_or_default().claude;
-    let ready = githostd::claude_code::claude_ready(&claude, &env)
-        .and_then(|()| githostd::claude_code::wont_start(&claude, &env).map_or(Ok(()), Err));
+    // One left from before, which `leave` keeps. Unreadable, it's said once githost-runner runs.
+    let agents = githostd::agents_settings::read(home).ok().flatten();
+    let ready = githostd::claude_code::claude_ready(&claude, &env).and_then(|()| {
+        githostd::claude_code::wont_start(&claude, &env, agents.as_ref()).map_or(Ok(()), Err)
+    });
     // A project's own home is for the folder it was joined in, which may be above this one
     // (config::joins_for).
     let project = config::person_of(home).map(|_| {
