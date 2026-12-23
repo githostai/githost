@@ -9842,9 +9842,16 @@ describe("the wake check", () => {
     await said({});
     expect((await live())?.wakeAgainAt).toBeNull();
     await move(moveOf(id, 7, "asleep"));
-    // The time said for the next try goes by, and none comes, as where what waited was read.
+    // Refused, and then what waited is read somewhere else: its home hears that no try is coming.
     await wakeCheck({ again: soon });
     await move(moveOf(id, 8, "asleep", refusal));
+    const lastRun = async (): Promise<unknown> => (await runEvents()).at(-1);
+    expect(await lastRun()).toMatchObject({ trying: { until: soon } });
+    await said({});
+    expect(await lastRun()).not.toHaveProperty("trying");
+    // The time said for the next try goes by, and none comes, as where what waited was read.
+    await wakeCheck({ again: soon });
+    await move(moveOf(id, 9, "asleep", refusal));
     const was = await told();
     const pass = async (at: number): Promise<void> => {
       await inAccount(AGENT, (c) => {

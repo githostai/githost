@@ -10567,6 +10567,11 @@ function sessionHeard(
     }
     SessionSql.noteHeard(context.sql, accountId, body.at);
     if (live === undefined) return;
+    // No try is coming any more, which its home was told of an agent asleep on a refused wake (againstOf).
+    const calledOff =
+      live.wakeAgainAt !== null &&
+      live.state === "asleep" &&
+      live.wakeRefused !== null;
     if (live.wakeAgainAt !== null)
       SessionSql.setWakeAgainAt(context.sql, live, null);
     const back =
@@ -10578,7 +10583,7 @@ function sessionHeard(
     if (back) SessionSql.move(context.sql, live, "running", Date.now(), {});
     const heard = SessionSql.markHeard(context.sql, live);
     if (heard) SessionSql.logUnheard(live, live.unheardAt, body.at, "listen");
-    if (heard || back) recompact(context);
+    if (heard || back || calledOff) recompact(context);
   });
 }
 
