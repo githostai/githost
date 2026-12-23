@@ -58,7 +58,15 @@ export default async function walk(w: Walk): Promise<void> {
   if (seesLate) {
     for (let left = 80; left > 0 && (await late()) < 2; left--)
       await page.waitForTimeout(3000);
-    check("some have gone too long without messages", (await late()) >= 2);
+    const now = await read();
+    check(
+      "some have gone too long without messages",
+      counted(now, "unheard", "late") >= 2,
+      {
+        late: counted(now, "unheard", "late"),
+        recent: counted(now, "unheard", "recent"),
+      },
+    );
   }
   const groups = await read();
   const seen = new Set<string>();
