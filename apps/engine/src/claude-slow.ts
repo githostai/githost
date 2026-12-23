@@ -1,0 +1,53 @@
+// Where an agent's wait for Claude goes (githost#939): one log line for a call Claude refused, was slow to begin
+// answering, or was long in writing, so a slow answer can be explained afterwards. It holds the agent, the model, the
+// times and the counts, and nothing that was said. A call that went as calls usually do logs nothing.
+import type * as ClaudeUsage from "./claude-usage.ts";
+
+/** An answer that began later than this waited: Claude was busy, or read a long conversation afresh. */
+const BEGAN_MS = 10_000;
+/** One that ended later than this was long in the writing, the thinking nobody sees among it. */
+const ENDED_MS = 60_000;
+
+/** One message call: when it came, and how long after that each thing happened. */
+interface Timed {
+  readonly agent: number;
+  /** The call's id, as its spending is told under (agent-egress.ts). */
+  readonly call: string;
+  readonly model: string | null;
+  readonly effort: string | null;
+  /** Claude's answer's status: 429 and 529 are a limit reached and Claude being busy, which Claude Code tries again. */
+  readonly status: number;
+  /** Until githost said it may spend, which is githost's own part of the wait. */
+  readonly allowedMs: number;
+  /** Until Claude's answer began. */
+  readonly beganMs: number;
+  /** Until it ended, or was cut off. */
+  readonly endedMs: number;
+  /** False: it was cut off, as when the agent was stopped. */
+  readonly whole: boolean;
+  /** What it used, where the answer said. */
+  readonly used: ClaudeUsage.Used | undefined;
+}
+
+/** The line for a call worth one, as it's logged; undefined for any other. */
+function lineOf(t: Timed): string | undefined {
+  const refused = t.status >= 400;
+  if (!refused && t.beganMs < BEGAN_MS && t.endedMs < ENDED_MS)
+    return undefined;
+  const { used, ...rest } = t;
+  return JSON.stringify({
+    event: refused ? "claude-refused" : "claude-slow",
+    ...rest,
+    ...(used === undefined
+      ? {}
+      : {
+          // Read afresh, whether or not it's kept for next time, and read from what was kept.
+          read: used.input + used.cacheCreation,
+          cached: used.cacheRead,
+          written: used.output,
+        }),
+  });
+}
+
+export type { Timed };
+export { BEGAN_MS, ENDED_MS, lineOf };
