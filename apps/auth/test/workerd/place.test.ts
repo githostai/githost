@@ -430,14 +430,8 @@ describe("a start in its person's codespaces (program#474)", () => {
         chosen: true,
       });
     // Nor by naming the laptop it's at work on, by its id or its name.
-    await runInDurableObject(stubOf("person"), (_i, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO RunnerPlacement (accountId, agentId, runnerId, since) VALUES (?, ?, 'r1', 1) " +
-          "ON CONFLICT DO UPDATE SET runnerId = 'r1'",
-        ACCOUNTS.person,
-        ACCOUNTS.agent,
-      );
-    });
+    // The lead tells its owner where it runs, as its session begins (session/listed).
+    await runDurableObjectAlarm(stubOf("agent"));
     const { name } = await runInDurableObject(stubOf("person"), (_i, state) =>
       state.storage.sql
         .exec<{ name: string }>("SELECT name FROM Runner WHERE id = 'r1'")
