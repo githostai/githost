@@ -89,7 +89,7 @@ A push updates at most 5,000 refs, and one with more is refused whole.
 ### `push over 100 MB`, `this host takes at most 100 MB in one push, and nothing was stored`
 
 One push is one HTTP request, of at most 100 MB, and this one was larger. Behind Cloudflare, git
-shows only `error: RPC failed; HTTP 413`. If your change is small, git sent history the repository
+shows only `error: RPC failed; HTTP 413`, or `fatal: the remote end hung up unexpectedly`. If your change is small, git sent history the repository
 already has: run `git fetch`, then push again. If the history is new and really that large, bring it as
 an import. [Large pushes](repositories.md#large-pushes)
 

@@ -318,7 +318,7 @@ commit(
     "README.md":
       "# atlas\n\nGeocoding service used by the routing agents.\n\n## Running\n\n```sh\npnpm dev\n```\n",
     // Its mods, for the Mods page: neither acts on anything this seed does.
-    ".githost/register.ts": `export function register(on) {
+    ".githost/mods/atlas.ts": `export function register(on) {
   // Each morning, whoever leads the routing work hears which map tiles are out of date.
   on("schedule", { every: "day", at: "13:00" }, function staleTiles($, e) {
     $.log("checked");

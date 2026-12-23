@@ -62,6 +62,8 @@ export interface KeyStay {
   readonly account?: string | null | undefined;
   /** Whether the reader may take it away there. */
   readonly mayTake: boolean;
+  /** True where its user has no role in the repository now, so can't use it until it's given one. */
+  readonly noRole?: boolean | undefined;
   /** Who uses it, where the list is of several users'. */
   readonly user?: string | undefined;
 }

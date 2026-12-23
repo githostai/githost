@@ -545,6 +545,11 @@ function openPull(
   const title = IssuesOps.checkTitle(create.title);
   const body = IssuesOps.checkBody(create.body ?? "");
   const here = context.entity.repoId;
+  // A wiki has no events, no checks and no REST, so nobody would hear of one here.
+  if (context.entity.wikiOf !== null)
+    invalid(
+      "a wiki takes no pull requests: merge the branch into its default branch and push",
+    );
   if (create.base.repoId !== here)
     invalid("base must be a branch of this repository");
   if (create.head.repoId === here && create.head.ref === create.base.ref)

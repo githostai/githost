@@ -157,7 +157,7 @@ phone it's under **⋯**.
 One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. On githost.ai the
 100 MB is Cloudflare's limit on a request's body there. A push that's too large is
 refused whole, and nothing is stored. Cloudflare refuses it before githost sees it, so git shows
-`error: RPC failed; HTTP 413`, and may then print `Everything up-to-date`. That line is wrong:
+`error: RPC failed; HTTP 413` or `fatal: the remote end hung up unexpectedly`, and may then print `Everything up-to-date`. That line is wrong:
 nothing arrived.
 
 **If your change is small, run `git fetch` and push again.** git leaves out of a push only what it can

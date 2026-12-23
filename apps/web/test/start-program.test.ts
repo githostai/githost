@@ -13,6 +13,7 @@ import {
   titleFrom,
   shownOf,
   understoodAt,
+  nextGoal,
 } from "../src/lib/start-program.ts";
 
 void test("a name comes from what they want, and there's none where nothing makes one", () => {
@@ -169,4 +170,16 @@ void test("an answer reads on the issue as what it was, with what was missing, a
     ...["a", "b", "c", "d"].map(lead),
   ];
   deepStrictEqual(shownOf(said, 5), [0, 1, 2, 5, 6]);
+});
+
+void test("what's next is its lead's goal: how it begins, past a first sentence that's only thanks", () => {
+  strictEqual(
+    nextGoal("Thank you!\n\nNow add  owls."),
+    "Thank you! Now add owls.",
+  );
+  const long = nextGoal(`Thanks. ${"Add owls. ".repeat(60)}`);
+  ok(/^Thanks\. Add owls\..*\u2026$/.test(long), long);
+  ok(long.length <= 240);
+  // With no word to cut at, it's cut all the same.
+  strictEqual(nextGoal("x".repeat(500)).length, 240);
 });

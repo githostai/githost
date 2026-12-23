@@ -1,10 +1,11 @@
 // An instance used on after its upgrade (run.ts): a push, a pull request opened and merged, a workflow
 // run, an issue and its answers, an agent made and revoked, all on what the older version's seed left
 // (tests/upgrade/seed.ts). A store whose tables changed wrongly may read well and fail on its next write.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Manifest } from "./seed.ts";
+import { MODDED } from "./seed-more.ts";
 
 /** How long the workflow's run may take. */
 const RUN_MS = 300_000;
@@ -14,10 +15,13 @@ export async function carryOn({
   base,
   manifest,
   work,
+  partway,
 }: {
   readonly base: string;
   readonly manifest: Manifest;
   readonly work: string;
+  /** Some objects are the older version's: a push there may be held until the deploy is over. */
+  readonly partway: boolean;
 }): Promise<string[]> {
   const problems: string[] = [];
   const token = (name: string): string => {
@@ -163,6 +167,55 @@ export async function carryOn({
       ),
       "by-an-older-agent",
     );
+  });
+
+  // Nothing goes in unasked, whichever version the repository's object is.
+  await step("a repository's mod is asked about each push", async () => {
+    const dir = join(work, "modded");
+    mkdirSync(work, { recursive: true });
+    const url = new URL(`${base}/${MODDED}.git`);
+    url.username = "x-access-token";
+    url.password = hal;
+    execFileSync("git", ["clone", "-q", url.href, dir], { stdio: "pipe" });
+    const git = (...args: string[]) =>
+      spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    const pushed = (folder: string): string => {
+      git("checkout", "-q", "-B", folder, "origin/main");
+      mkdirSync(join(dir, folder), { recursive: true });
+      writeFileSync(join(dir, folder, "after.txt"), "after the upgrade\n");
+      git("add", folder);
+      git(
+        ...["-c", "user.name=hal", "-c", "user.email=hal@example.com"],
+        ...["commit", "-qm", `Change ${folder}`],
+      );
+      const { status, stderr } = git("push", "origin", folder);
+      if (status === 0) return "in";
+      if (stderr.includes("kept/ stays as it is")) return "refused";
+      if (partway && stderr.includes("push again in a few minutes"))
+        return "held";
+      return stderr.slice(0, 600);
+    };
+    const [kept, free] = [pushed("kept"), pushed("free")];
+    // Held or asked: both the same, since one object answers for both.
+    same(
+      "the two pushes",
+      `${kept}, ${free}`,
+      kept === "held" ? "held, held" : "refused, in",
+    );
+    // A write that isn't a push is judged by the object itself.
+    const at = `/api/v3/repos/${MODDED}/contents`;
+    const file = {
+      message: "Written after the upgrade",
+      content: Buffer.from("after the upgrade\n").toString("base64"),
+      branch: "main",
+    };
+    await call(hal, "PUT", `${at}/written.txt`, file);
+    const refused = await call(hal, "PUT", `${at}/kept/written.txt`, file).then(
+      () => "written",
+      (e: unknown) => String(e),
+    );
+    if (!refused.includes("kept/ stays as it is"))
+      throw new Error(`a file in kept/: ${refused}`);
   });
 
   await step("an issue opened, labeled, answered and closed", async () => {

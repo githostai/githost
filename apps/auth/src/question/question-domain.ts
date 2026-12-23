@@ -1,6 +1,7 @@
 // The question aspect's routes (backend-routing), at an agent's own object.
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as PermissionOps from "./permission-ops.ts";
 import * as QuestionOps from "./question-ops.ts";
 
 /** GET /questions. */
@@ -48,4 +49,13 @@ async function postOver(
   return new Response(null, { status: 204 });
 }
 
-export { getQuestions, postAnswer, postOver, postQuestion, postTake };
+/** POST /questions/use. */
+async function postUse(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = QuestionOps.parseUseBody(await AccountOps.readJson(request));
+  return AccountOps.json(await PermissionOps.use(access, body));
+}
+
+export { getQuestions, postAnswer, postOver, postQuestion, postTake, postUse };

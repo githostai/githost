@@ -903,7 +903,7 @@ describe("stopping", () => {
       {
         title: "Not started: this month's machine limit is reached",
         message:
-          "acme's cloud machines have reached their limit for the month Billing: https://githost.test/billing",
+          "acme's cloud machines have reached their limit for the month Billing, for acme: https://githost.test/billing#machines",
       },
     ]);
     // A job for somebody's own computer never asks for a place, so no limit keeps it.
