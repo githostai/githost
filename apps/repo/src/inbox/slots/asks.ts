@@ -8,7 +8,8 @@
 // - **Asked until answered:** a review request stands until the person reviews or it's withdrawn, and
 //   is ready while it's their move: not while the pull request waits on its author (`turn`), a
 //   run's approval until the run is approved, a key until it's given
-//   or declined, a computer's question about its transcripts until it's answered, an invitation until it's
+//   or declined, a computer's question about its transcripts until it's answered, an agent's step until it's
+//   allowed or not, an invitation until it's
 //   answered, taken back or runs out. A person's own pull request is theirs while the changes a review asked
 //   for wait on them, and while it's approved and not merged (`yours`, PullsOps.authorsMove). Closing the issue or pull request ends them all; reopening it brings back what
 //   nobody undid. Reading doesn't end them.
@@ -28,6 +29,16 @@ import { APPROVAL } from "../inbox-json.ts";
 import { ASK_KIND_NAMES, isAskKind } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import type { Held } from "./slots-sql.ts";
+
+/** The facets of an agent's step beside its `ask`: what kind it is, the step itself, and whether the agent waits for it. */
+const STEP = { wants: "wants", what: "step", waits: "waits" } as const;
+
+/** What an agent asks to be allowed, as the slot holds it. */
+const stepOf = (now: Held): Inbox.ReadyStep => ({
+  wants: now[STEP.wants]?.[0] ?? "",
+  what: now[STEP.what]?.[0] ?? "",
+  waits: now[STEP.waits]?.[0] === "1",
+});
 
 /**
  * The kinds a slot holds. A failure is the account's own notice, a thread with no slot (threads-ops.ts deliverIn), which
@@ -63,6 +74,9 @@ const onAuthor = (now: Held): boolean =>
 /** The facet that says somebody waits on the owner's answer: where they asked, or "" once it's answered. */
 const ANSWER = "answer";
 
+/** That facet's tag where the owner closed the question without answering: they wrote nothing there (githost#886). */
+const CLOSED = "closed";
+
 /** Where the newest question the owner hasn't answered was asked; undefined for none. */
 const awaited = (now: Held): string | undefined => {
   const where = now[ANSWER]?.[0];
@@ -77,6 +91,8 @@ function askOf(s: AskOf): Inbox.AskKind | null {
   // A computer's question stands until it's answered (its `ask` facet goes to 0), whether or not it's read.
   if (s.subjectType === "TranscriptAsk")
     return value("ask") === "1" && since("ask") ? "transcripts" : null;
+  if (s.subjectType === "PermissionAsk")
+    return value("ask") === "1" && since("ask") ? "permission" : null;
   const unread = (k: string): boolean =>
     value(k) !== undefined && seen[k]?.[0] !== value(k) && since(k);
   const state = value("state");
@@ -124,6 +140,7 @@ function askOf(s: AskOf): Inbox.AskKind | null {
     case "approval_requested":
     case "key_ask":
     case "transcript_ask":
+    case "permission_ask":
     case "assign":
     case "mention":
     case "team_mention":
@@ -140,6 +157,7 @@ const FACETS: Partial<Readonly<Record<Inbox.AskKind, string>>> = {
   approved: "yours",
   key: "ask",
   transcripts: "ask",
+  permission: "ask",
   invitation: "ask",
   assigned: "assigned",
   mention: ANSWER,
@@ -194,6 +212,7 @@ export type { AskOf };
 export {
   ANSWER,
   ASK_KINDS,
+  CLOSED,
   askOf,
   askedIn,
   askedBy,
@@ -201,4 +220,5 @@ export {
   awaited,
   isAskKind,
   newestOf,
+  stepOf,
 };

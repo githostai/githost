@@ -27,13 +27,18 @@ import { visitSince } from "../inbox/read";
 import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
 import { onOf } from "../account/ask-words.ts";
-import { askedWords } from "../account/asked-there.ts";
+import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
 import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import { toTryOf, type ToTry } from "./to-try.ts";
-import { placesAsked, waitingOf, type WaitingRow } from "./waiting.ts";
+import {
+  answeredInMessage,
+  placesAsked,
+  waitingOf,
+  type WaitingRow,
+} from "./waiting.ts";
 import type { Services } from "../services/request";
 
 /** A read that failed, where the viewer should have had it: its section says so (githost#135). */
@@ -242,39 +247,37 @@ export async function readHome(
     needs === null || needs === UNREAD
       ? []
       : needs.agents.flatMap((a) => a.message_id ?? []);
-  const [orders, who, readable, { asked, messages }] = await Promise.all([
-    orUnread(readOrders(s, named)),
-    people(s, [
-      ...owners,
-      ...told.map((a) => a.agentId),
-      ...offers.map((o) => o.author_id),
-      ...saying.led.away.flatMap((c) => c.agents),
-    ]),
-    // The repositories the work is in: those the agents' words name, then those of what's ready. One
-    // read says which the viewer reads, and whether each one's default
-    // branch passes.
-    orUnread(
-      readableRepos(s, [
-        ...new Set([
-          ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
-          // Where an agent asked them in a comment: its row says where.
-          ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
-          ...places.map((on) => on.repoId),
-          ...lines.flatMap((l) => l.repoId ?? []),
-          ...(totals === null || totals === UNREAD
-            ? []
-            : totals.done.closed.map((c) => c.repository_id)),
-          ...offers.map((o) => o.repository_id),
-        ]),
+  const [orders, who, readable, { asked, messages, answered }] =
+    await Promise.all([
+      orUnread(readOrders(s, named)),
+      people(s, [
+        ...owners,
+        ...told.map((a) => a.agentId),
+        ...offers.map((o) => o.author_id),
+        ...saying.led.away.flatMap((c) => c.agents),
       ]),
-    ),
-    // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
-    // Without it, a row still says where it asked.
-    askedWords(s, places, sent).catch(() => ({
-      asked: [],
-      messages: new Map<string, string>(),
-    })),
-  ]);
+      // The repositories the work is in: those the agents' words name, then those of what's ready. One
+      // read says which the viewer reads, and whether each one's default
+      // branch passes.
+      orUnread(
+        readableRepos(s, [
+          ...new Set([
+            ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
+            // Where an agent asked them in a comment: its row says where.
+            ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
+            ...places.map((on) => on.repoId),
+            ...lines.flatMap((l) => l.repoId ?? []),
+            ...(totals === null || totals === UNREAD
+              ? []
+              : totals.done.closed.map((c) => c.repository_id)),
+            ...offers.map((o) => o.repository_id),
+          ]),
+        ]),
+      ),
+      // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
+      // Without it, a row still says where it asked.
+      askedWords(s, places, sent).catch(() => NOTHING_ASKED),
+    ]);
   // Unread, no issue is named: the words still show.
   const names =
     readable === UNREAD ? new Map<number, string>() : readable.names;
@@ -288,8 +291,16 @@ export async function readHome(
   const doneToo = done.filter(
     (d) => !toTry.some((t) => t.repo === d.repo && t.number === d.number),
   );
+  const inMessage = new Map(
+    needs === null || needs === UNREAD
+      ? []
+      : needs.agents.flatMap((a) => {
+          const at = answeredInMessage(a, answered);
+          return at === null ? [] : [[a.agent.id, at] as const];
+        }),
+  );
   const led = issuesReadable(saying.led.agents, names).map((a) =>
-    ledAsLeft(a, asked, s.viewerId),
+    ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
   );
   return {
     totals,
@@ -300,6 +311,7 @@ export async function readHome(
       ready: lines,
       asked,
       messages,
+      answered,
       names,
       self: s.viewerId,
       reader: viewer ?? "",

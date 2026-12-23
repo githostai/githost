@@ -48,6 +48,8 @@ export interface WaitingRow {
   readonly stands: Stands;
   /** What it asks, in its own words as it wrote them; null where they aren't here, or it asked for something with a name of its own. */
   readonly quote: string | null;
+  /** The command or the file it asks to be allowed, as it is and on one line; undefined for any other question. */
+  readonly step?: string | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
   readonly words: string;
   readonly on: { readonly title: string; readonly href: string } | null;
@@ -68,6 +70,7 @@ const ASKED: Readonly<Record<ReadyLine["kind"], string>> = {
   approval: "Set off a run that needs your approval:",
   key: "Asked for a key:",
   transcripts: "",
+  permission: "",
   invitation: "",
   mention: "Asked you on",
   ask: "",
@@ -124,6 +127,8 @@ export interface WaitingFrom {
   readonly asked: readonly AskedThere[];
   /** The messages those agents asked in, by id, in their words. */
   readonly messages: ReadonlyMap<string, string>;
+  /** When the reader answered those messages, by id: only those they have. */
+  readonly answered: ReadonlyMap<string, number>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
   readonly self: number | null;
@@ -250,6 +255,7 @@ function needsRow(
   const since = Date.parse(a.since);
   const on = onNeeds(a);
   if (on !== null && overOn(from.asked, on, since) !== null) return null;
+  if (answeredInMessage(a, from.answered) !== null) return null;
   // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
   const ask = from.led.find((l) => l.login === login)?.ask ?? null;
   const held =
@@ -268,6 +274,15 @@ function needsRow(
       : (askedIn(from, { id, login }, on) ?? onIts(from, login, a.why))),
   };
 }
+
+/** When the reader answered what `a` asked them in a message, whether or not it has read that; null where they haven't. */
+export const answeredInMessage = (
+  a: Needs["agents"][number],
+  answered: ReadonlyMap<string, number>,
+): number | null =>
+  a.need === "asks" && a.why === "message" && a.message_id != null
+    ? (answered.get(a.message_id) ?? null)
+    : null;
 
 /** Where one of the reader's agents asked them in a comment; null for anywhere else. */
 function onNeeds(a: Needs["agents"][number]): On | null {
@@ -309,6 +324,35 @@ function readyRow(l: ReadyLine): WaitingRow {
   };
 }
 
+/** The most of a command a row shows, in characters: the agent's page has all of it. */
+const STEP_MOST = 160;
+
+const oneLine = (text: string): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= STEP_MOST
+    ? line
+    : line.slice(0, STEP_MOST).toWellFormed().trimEnd() + "…";
+};
+
+/** A step an agent asks the reader to allow, while it goes on or once it has stopped for the answer (githost#918). */
+function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
+  const row = readyRow(l);
+  const what = oneLine(step.what);
+  return {
+    ...row,
+    key: l.who ?? row.key,
+    going: !step.waits,
+    stands: step.waits ? ("until-you" as const) : ("asked" as const),
+    ...(what === "" ? {} : { step: what }),
+    words:
+      `Asks to ${step.wants === "" ? "take a step" : step.wants}, and ` +
+      (step.waits
+        ? "has done what it could without it."
+        : "goes on with other work meanwhile."),
+    on: null,
+  };
+}
+
 const LAST = Number.MAX_SAFE_INTEGER;
 
 /** Everything that waits for the reader, in the order Home says it. An agent has one row, however much it asked. */
@@ -321,6 +365,12 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     if (row !== null && !agents.has(row.key)) agents.set(row.key, row);
   const things: WaitingRow[] = [];
   for (const line of from.ready) {
+    if (line.kind === "permission" && line.step !== null) {
+      const row = stepRow(line, line.step);
+      // Something else it asked says it already, and this comes back once that's answered.
+      if (!agents.has(row.key)) agents.set(row.key, row);
+      continue;
+    }
     const row = readyRow(line);
     if (line.kind !== "mention" || row.who?.includes("/") !== true)
       things.push(row);

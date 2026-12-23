@@ -2267,6 +2267,112 @@ describe("the Inbox's edge", () => {
     expect(many.heard.written).toBeLessThanOrEqual(most.written);
   });
 
+  it("says when a question asked in a message was answered: the one they wrote under, what their page showed, or what they'd read by then (githost#953)", async () => {
+    const inbox = await fresh("person");
+    const t0 = now();
+    /** `s` seconds on. */
+    const at = (s: number): number => t0 + s * 1_000;
+    const ask = async (id: string, s: number, from = A.agent) => {
+      fake.skew += at(s) - now();
+      await deliver(
+        inbox,
+        delivery(0, {
+          event: "message:" + id,
+          repo: null,
+          subject: { type: "Message", id, title: id, url: "/x" },
+          reason: "message",
+          actor: { accountId: from, kind: "Bot", ownerId: A.person },
+          state: { v: 1, now: { message: id }, was: { message: "" } },
+          at: at(s),
+        }),
+      );
+    };
+    const open = async (id: string, s: number): Promise<void> => {
+      await settle(inbox);
+      fake.skew += at(s) - now();
+      const thread = (
+        await threadsOf(inbox, "person", "?all=true&per_page=100")
+      ).threads.find((t) => t.subject.title === id);
+      await ok(
+        inbox,
+        "POST",
+        "/threads/" + String(thread?.threadId) + "/read",
+        as("person"),
+      );
+    };
+    /** They wrote at `s`; their Inbox hears of it a second later, as its queue may have it. */
+    const wrote = async (
+      s: number,
+      shown: { shownAt?: number; answers?: string } = {},
+    ): Promise<void> => {
+      fake.skew += at(s + 1) - now();
+      await ok(
+        inbox,
+        "POST",
+        "/answered",
+        { kind: "service", iss: "repo", purpose: "forward", for: "person" },
+        { from: A.agent, at: at(s), ...shown },
+      );
+    };
+    const answered = async (...ids: string[]): Promise<(number | null)[]> =>
+      (
+        (await ok(
+          inbox,
+          "GET",
+          "/asked?messages=" + ids.join(","),
+          as("person"),
+        )) as Inbox.AskedAnswer
+      ).messages.map((m) =>
+        m.answeredAt === null ? null : Math.round((m.answeredAt - t0) / 1_000),
+      );
+    // Opened, and not answered: then the other is, under it alone. The first still waits.
+    await ask("q1", 1);
+    await ask("q2", 2);
+    await ask("theirs", 2, A.stranger);
+    expect(await answered("q1", "q2")).toEqual([null, null]);
+    await open("q1", 100);
+    await wrote(110, { answers: "q2" });
+    expect(await answered("q1", "q2", "theirs")).toEqual([null, 110, null]);
+    // Naming another agent's answers nothing of theirs.
+    await wrote(111, { answers: "theirs" });
+    expect(await answered("theirs")).toEqual([null]);
+    // Each keeps its own answer, whatever is written later or opened again.
+    await wrote(120, { answers: "q1" });
+    await wrote(130, { answers: "q2" });
+    await open("q2", 140);
+    expect(await answered("q1", "q2")).toEqual([120, 110]);
+    // On the agent's page: what it had sent when the page was drawn, though its line hasn't settled; not what came since.
+    await ask("shown", 200);
+    await ask("since", 202);
+    await wrote(205, { shownAt: at(201) });
+    expect(await answered("shown", "since")).toEqual([205, null]);
+    // From their own Claude Code, say: what they'd read by then, and not what they open only after.
+    await open("since", 300);
+    await ask("unread", 301);
+    await wrote(310);
+    expect(await answered("since", "unread")).toEqual([310, null]);
+    await open("unread", 320);
+    expect(await answered("since", "unread")).toEqual([310, null]);
+    await wrote(330);
+    expect(await answered("unread")).toEqual([330]);
+    // Told late, an earlier word takes nothing back.
+    await wrote(325);
+    expect(await answered("unread")).toEqual([330]);
+    // As many as one read takes, each looked up whole.
+    const many = Array.from({ length: 50 }, (_, i) => "many" + String(i));
+    for (const id of many) await ask(id, 400);
+    await settle(inbox);
+    await wrote(500);
+    const cost = await ownRowsOf(stubOf(inbox), () => answered(...many));
+    const most = declared(INBOX_ROUTES, "GET", "/asked");
+    expect(cost.read).toBeLessThanOrEqual(most.read);
+    expect(cost.read).toBeGreaterThan(most.read / 2);
+    // A page can't have been drawn after they wrote on it, whatever it says.
+    await ask("ahead", 610);
+    await wrote(605, { shownAt: at(900) });
+    expect(await answered("ahead")).toEqual([null]);
+  });
+
   it("keeps a message in the timeline of each agent at either end, at its home, once the home answers", async () => {
     await addAccount(env.directory, { id: A.person, login: LOGINS.person });
     await env.directory
@@ -10216,7 +10322,9 @@ describe("what's ready (GET /ready)", () => {
         `/asked?messages=${messageId},nothing-here`,
         as("person"),
       )) as Inbox.AskedAnswer;
-    const it = [{ id: messageId, text: text.slice(0, 1_200) }];
+    const it = [
+      { id: messageId, text: text.slice(0, 1_200), answeredAt: null },
+    ];
     expect(await asked()).toEqual({ asked: [], messages: it });
     await settle(name);
     const [thread] = (await threadsOf(name, "person")).threads;
@@ -10700,7 +10808,10 @@ describe("what's ready (GET /ready)", () => {
         closed: true,
       },
     );
-    expect((await first()).over?.at).toBeGreaterThanOrEqual(closedAt);
+    const { over } = await first();
+    expect(over?.at).toBeGreaterThanOrEqual(closedAt);
+    // They wrote nothing there, so nothing says that they did.
+    expect(over?.answered).toBe(false);
     expect(kinds(await ready(name))).toEqual([]);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
     expect(await asked(at(2))).toEqual({ messages: [], asked: [] });
@@ -10819,6 +10930,79 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, asked(20, "0", true));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await unread(name, "person")).toBe(0);
+  });
+
+  it("holds an agent's step until it's answered, and tells its person once the agent has stopped (githost#918)", async () => {
+    const name = await fresh("person");
+    const said = (
+      v: number,
+      ask: string,
+      over: { waits?: boolean; wants?: string; step?: string } = {},
+    ): Inbox.Delivery => ({
+      ...delivery(0, { event: "step/" + String(v) }),
+      repo: null,
+      subject: {
+        type: "PermissionAsk",
+        id: "9",
+        title: "scout asks to " + (over.wants ?? "run a command"),
+        url: "https://githost.test/agents/mona/scout#question",
+      },
+      reason: "permission_ask",
+      actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      state: {
+        v,
+        now: {
+          ask,
+          wants: over.wants ?? "run a command",
+          step: over.step ?? "make deploy",
+          waits: over.waits === true ? "1" : "0",
+        },
+        was: {},
+      },
+      at: v,
+      ...(over.waits === true ? {} : { quiet: true }),
+    });
+    const steps = async () =>
+      (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.step));
+    // Asked while the agent goes on: it's on the list, and nobody is told.
+    await deliver(name, said(10, "1"));
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["permission:-"]);
+    expect((await ready(name)).groups[0]?.asks[0]?.by).toBe(A.agent);
+    expect(await steps()).toEqual([
+      { wants: "run a command", what: "make deploy", waits: false },
+    ]);
+    expect(await unread(name, "person")).toBe(0);
+    // Its next one, in the same place.
+    await deliver(
+      name,
+      said(20, "1", { wants: "change a file", step: "notes.md" }),
+    );
+    const [next] = (await ready(name)).groups[0]?.asks ?? [];
+    expect(next?.subject.title).toBe("scout asks to change a file");
+    expect(next?.step?.what).toBe("notes.md");
+    // The agent has stopped with it open: now its person hears, and reading that ends nothing.
+    await deliver(
+      name,
+      said(30, "1", { wants: "change a file", step: "notes.md", waits: true }),
+    );
+    await settle(name);
+    expect(await unread(name, "person")).toBe(1);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await steps()).toEqual([
+      { wants: "change a file", what: "notes.md", waits: true },
+    ]);
+    // Answered, and the asking that comes late opens nothing again.
+    await deliver(name, said(40, "0"));
+    await deliver(name, said(35, "1"));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await unread(name, "person")).toBe(0);
+    // Over before the asking arrives.
+    const other = await fresh("person");
+    await deliver(other, said(20, "0"));
+    await deliver(other, said(10, "1"));
+    expect(kinds(await ready(other))).toEqual([]);
   });
 
   it("holds an invitation until it's answered, taken back or runs out, read or not (githost#388)", async () => {

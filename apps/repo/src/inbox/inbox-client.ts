@@ -300,7 +300,11 @@ async function readyInbox(
     ...answer,
     groups: answer.groups.map((g) => ({
       ...g,
-      asks: g.asks.map((a) => ({ ...a, mentions: a.mentions.map(whole) })),
+      asks: g.asks.map((a) => ({
+        ...a,
+        step: a.step ?? null,
+        mentions: a.mentions.map(whole),
+      })),
     })),
   };
 }
@@ -309,14 +313,17 @@ type OlderMention = Older<Inbox.ReadyMention, "wrote">;
 type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
   readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
     readonly asks: readonly (Omit<
-      Inbox.ReadyGroup["asks"][number],
+      Older<Inbox.ReadyGroup["asks"][number], "step">,
       "mentions"
     > & {
       readonly mentions: readonly OlderMention[];
     })[];
   })[];
 };
-type OlderAsked = Omit<Older<Inbox.AskedAnswer, "messages">, "asked"> & {
+type OlderAsked = {
+  readonly messages?:
+    | readonly Older<Inbox.AskedMessage, "answeredAt">[]
+    | undefined;
   readonly asked: readonly (Omit<
     Older<Inbox.AskedThere, "over">,
     "mentions"
@@ -353,7 +360,10 @@ async function askedInbox(
     await callInbox(access, ref, "GET", "/asked?" + p.toString())
   ).json<OlderAsked>();
   return {
-    messages: answer.messages ?? [],
+    messages: (answer.messages ?? []).map((m) => ({
+      ...m,
+      answeredAt: m.answeredAt ?? null,
+    })),
     asked: answer.asked.map((a) => ({
       ...a,
       over: a.over ?? null,

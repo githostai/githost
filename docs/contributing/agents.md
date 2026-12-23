@@ -87,6 +87,7 @@ Why it's built this way:
 - **The agent says when it's asking** (`asks` on `send`, or on a `comment` that @mentions whom it asks), since only the sender knows a question from a report. The rest's `what` carries it, with whom it asked. A question to a person stands until they answer, the issue closes, or the agent takes it back with `asks: false`, however long that is ([#886](https://githost.ai/githost/githost/issues/886)): a later word that says neither leaves it, since agents add details and progress under their own questions. So a question has no second look. A person's Inbox holds one an issue, the newest: taking one back ends it there only where it's that agent's own and no other agent's is left. With no goal, a last word that didn't say so doesn't count as waiting: that's usually a report that it's done, and its page would say it waits for its person all day.
 - **A person can close a question without answering** ([#886](https://githost.ai/githost/githost/issues/886)), beside it on Home, the Agents list and the agent's page (`POST /waiting/closed`), or by Done in their Inbox. The Tenant that keeps the question sends the agent a message from that person, then ends the question (`waiting-actor.ts` close), in that order so that a failure is tried again whole. The message says it's not a yes, because an agent that asked for permission mustn't read silence as leave. The person's own Inbox hears that they closed it, and counts what the agent had written to them there as read, so the question leaves Home whether or not they had opened the issue. The button closes one agent's question, and Done, which is on the issue's one entry, every agent's there. The agent's own account hears some seconds later, so the page the person comes back to says that it's closed from its own address meanwhile (`closed-question.ts`).
 - **Home says nothing of an offline computer for a day,** then one quiet line a computer, where a goal is still open on it or a message of the reader's is unread (`led.away` in `GET /agents/said`, githost/githost#944). The agents go on by themselves, so there's nothing to press.
+- **A step an agent asks to take, and goes on without, stands in its person's Inbox until it's answered** (`PermissionAsk`, githost/githost#918). It's one line an agent. Sent `quiet`, it's on Home at once and tells nobody; sent again with `waits` once the agent has done what it could, it rings. The command is a facet (`step`) and never the title, because the title shows on a locked phone.
 - **An agent that asked for a key waits for its person, for a week** (`key_asked`). The key's own object keeps the ask, and tells the agent's home when it's made and when it's over, so a turn's end reads it where it reads the rest. After a week with no answer, the agent is asked to look at its goal again. The row stays until the ask is over, however old it is, because it's also how the asks of an agent that's gone are found and ended.
 - **With no goal, githost keeps the rest itself** (`restWithNoGoal`). There's nothing for the plugin to decide, but its person still wants to know that it waits for them. A turn that ends with nothing pending clears the last one.
 - **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
@@ -227,8 +228,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   clear it, which is why "none is stuck" is read from here and not from notifications.
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
-  (`apps/web/src/lib/home/waiting.ts`). A question on an issue is over as soon as the reader's Inbox says so (`over` in `GET /asked`),
-  since the agent's account hears only when the agent takes the answer. Only an agent that's asking is told of again as its turns
+  (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for
+  one asked in a message), since the agent's account hears only when the agent takes the answer. What they write under one
+  message answers that one, whatever else they'd read. What they write on the agent's page answers all that it had sent when
+  the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
+  then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
 
@@ -245,8 +249,8 @@ past the questions from before it, until it ends: the person may have answered i
 doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
 that window ends the question only when the agent takes it back (`asks: false`), as the answer to its own `asks: true` tells
 it to (`standsWords`). `turn_end` names its 3 newest questions to people (`questions`), and the plugin says each once beside what
-somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
-to them (one more index seek, for those rows only), so a list shows what it asked. An answer
+somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest question
+to them and never what it sent them since (looked for among its questions alone, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
 unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the
 comment it asked in. The Account tells it with `account/run`, again only

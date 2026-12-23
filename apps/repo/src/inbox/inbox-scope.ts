@@ -31,6 +31,8 @@ const AREAS: Readonly<Record<Inbox.SubjectType, string | null>> = {
   KeyAsk: null,
   // The one person whose computer it is: a computer's name and nothing of a repository.
   TranscriptAsk: null,
+  // The one person the agent answers to.
+  PermissionAsk: null,
 };
 
 const NEEDS: readonly (readonly [string, readonly string[]])[] = Object.entries(
