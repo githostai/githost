@@ -10,7 +10,7 @@ import MachineFacts from "../../../../components/runners/MachineFacts.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { answerMachine, readMachine, removeMachine } from "../../../../lib/account/machines";
 import { withAdders } from "../../../../lib/account/runners";
-import { accountPath, agentsPath } from "../../../../lib/format";
+import { agentsPath, settingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 
 const { services, me } = Astro.locals;
@@ -70,7 +70,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
       <MachineFacts machine={m} usedBy={usedBy} />
       <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
-      <p>If you don't recognize it, somebody may have {usedBy === null ? "an agent's" : `${usedBy}'s`} token. {usedBy === null ? <>Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</> : <>End it under <a href={`${accountPath(usedBy, "Bot")}#credentials`}>its Credentials</a>.</>} Removing the computer here doesn't do that.</p>
+      <p>If you don't recognize it, somebody may have {usedBy === null ? "an agent's" : `${usedBy}'s`} token. {usedBy === null ? <>Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</> : <>End it under <a href={`${settingsPath("tokens")}?${new URLSearchParams({ for: usedBy })}`}>its tokens</a>.</>} Removing the computer here doesn't do that.</p>
     </section>
 
     <dl class="sheet tr-facts">

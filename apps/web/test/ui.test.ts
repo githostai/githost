@@ -6338,7 +6338,7 @@ void describe("server rendering", () => {
     assert.match(laptop, /Is Ada(?:&#39;|')s laptop yours\?/);
     assert.match(
       laptop,
-      /<a href="\/agents\/ada\/builder-1#credentials"[^>]*>its Credentials</,
+      /<a href="\/settings\/tokens\?for=ada%2Fbuilder-1"[^>]*>its tokens</,
     );
     // One no agent has used since githost kept when: only when it was first.
     const desktop = await get("/settings/runners/computers/desktop-0001");
