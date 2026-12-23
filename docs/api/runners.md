@@ -112,7 +112,7 @@ A computer is added with a code: you, signed in to githost yourself, choose
 run the command it shows on the computer:
 
 ```sh
-brew install githostai/tap/githost-runner && githost-runner join 7QK2-M4XD-9TWH
+curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.sh | sh && ~/.local/bin/githost-runner join 7QK2-M4XD-9TWH
 ```
 
 On a githost other than githost.ai the command names it: `githost-runner join --host https://git.example.com 7QK2-M4XD-9TWH`.
@@ -143,7 +143,7 @@ that doesn't work, whatever the reason, is one 404. The order is the page's: the
 yours, each after seeing the other's words.
 
 A computer added this way ends when the token that added it does, as
-[What ends a computer](../using/agents.md#set-up-a-computer-to-run-agents) says.
+[What ends a computer](../using/computers.md#what-ends-a-computer) says.
 
 Adding a computer and removing it, whoever or whatever does it, are each in its owner's audit log, with
 the person who added it and the token's id, never its value. Each computer that was already there when this
@@ -191,7 +191,7 @@ Sessions load only githost's MCP server, through `--strict-mcp-config`. Setting 
 hands each agent every other MCP server Claude Code would load for you, and everything connected in claude.ai to the
 Claude account its sessions use, githost's included, which acts as you, past the agent's own access. It's your
 computer and your choice, but leave it `true` unless you'd give every agent there what those servers reach.
-[Set up a computer](../using/agents.md#set-up-a-computer-to-run-agents) has every step.
+[Set up a computer](../using/agents.md#set-up-a-computer-to-run-agents) has the steps, and [Computers](../using/computers.md) the rest.
 
 | Request                 | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

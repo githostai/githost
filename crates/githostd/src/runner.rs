@@ -1802,6 +1802,13 @@ impl crate::machine_door::Machine for OnDoor {
     fn history(&self) -> Option<&'static str> {
         self.0.own.as_ref()?.history_said().map(|h| h.name())
     }
+    fn sessions_here(&self) -> Vec<(String, String, PathBuf)> {
+        self.0
+            .of_door_sessions(None, |s| vec![(s.nonce, s.workdir)])
+            .into_iter()
+            .map(|(login, (nonce, folder))| (login, nonce, folder))
+            .collect()
+    }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.of_door_sessions(session, |s| s.apps_stopped)
     }

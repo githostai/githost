@@ -838,6 +838,8 @@ function legacyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: LEGACY_PUSH,
@@ -2035,6 +2037,8 @@ async function notesRepo(request: Request): Promise<Response> {
     generation: 0,
     // Forked from atlas, whose #3 let grace push here (its /log).
     parentId: 7,
+    wikiOf: null,
+    wikiId: null,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -2125,6 +2129,8 @@ function emptyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: now - 72 * H,
@@ -3093,6 +3099,8 @@ export class RepoDomain {
           state: "live",
           generation: 0,
           parentId: null,
+          wikiOf: null,
+          wikiId: null,
           settings: {
             hasIssues: true,
             hasProjects: true,
@@ -5608,7 +5616,7 @@ const TENANTS: Record<
         everywhere: here.filter(isAll).length,
         writers:
           url.searchParams.get("ref") === null || find !== null
-            ? null
+            ? undefined
             : { ref: onRef.length, elsewhere: writers.length - onRef.length },
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
@@ -6468,7 +6476,7 @@ const TENANTS: Record<
           users: Array.from({ length: 21 }, (_, i) => ({
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: Array.from({ length: 5 }, (_, j) => ({
               repoId: 1000 + i * 5 + j,
               role: "read",
@@ -6498,14 +6506,14 @@ const TENANTS: Record<
           {
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "write" }],
             more: true,
           },
           {
             accountId: SCOUT,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "read" }],
             more: false,
           },
@@ -6551,6 +6559,7 @@ function agentsNeeding(): Response {
             ...none,
             about: SCOUT,
             lead: null,
+            runner: null,
           },
         ],
         more: false,
@@ -6569,8 +6578,41 @@ function agentsHome(url: URL, org: boolean): Response {
   const days = at
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
+  const month = (url.searchParams.get("month") ?? "").split(",").length - 1;
   return json({
-    toTry: { offers: [], more: false },
+    month: Array.from({ length: month }, (_, i) =>
+      org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
+    ),
+    toTry: {
+      offers: org
+        ? [
+            // One that a merge got done too, which Home says once, and one in a repository nobody here reads.
+            {
+              repoId: 7,
+              issue: 6,
+              title: "Read a header row",
+              closedAt: Date.now() - 26 * 3_600_000,
+              openedBy: 1,
+              authorId: BUILDER,
+              words: "You can read a file by its columns' names.",
+              href: "https://www.atlas.example/try",
+              image: { src: "/acceptance/atlas/images/header", alt: "A table" },
+            },
+            {
+              repoId: 999,
+              issue: 4,
+              title: "Rotate the signing keys",
+              closedAt: Date.now() - 600_000,
+              openedBy: 1,
+              authorId: BUILDER,
+              words: "You can open the vault.",
+              href: "/acceptance/vault/wiki",
+              image: null,
+            },
+          ]
+        : [],
+      more: false,
+    },
     done: {
       closed: org
         ? [
@@ -7049,6 +7091,7 @@ export class InboxDomain {
     // What her agents asked her in a comment, which she has read (GET /asked, lib/account/asked-in.ts).
     if (request.method === "GET" && path === "/asked")
       return json({
+        messages: [],
         asked: (url.searchParams.get("on") ?? "")
           .split(",")
           .includes("7.Issue.3")
@@ -7115,6 +7158,7 @@ export class InboxDomain {
                   {
                     by: BUILDER,
                     passages: ["@ada I kept **one** format. Say if not."],
+                    wrote: { what: "comment", id: 41 },
                   },
                 ],
               },

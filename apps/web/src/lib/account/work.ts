@@ -1,6 +1,7 @@
 // An agent's work in people's terms (journey 3, "Its work"): what it merged, opened, reviewed and
 // said on pull requests and issues, and the branches it pushed to, folded; never ref plumbing (the
 // land queue's refs, hashes). From the events its page already read.
+import { withoutMention } from "./ask-words.ts";
 import type { GitEvent } from "../api";
 import { queueRef } from "../feed.ts";
 import {
@@ -203,6 +204,41 @@ export interface AskRow {
   readonly at: number;
 }
 
+/** `@login`, not inside a longer name. */
+const mentionOf = (login: string): RegExp =>
+  new RegExp(
+    `(^|[^\\w/-])@${login.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`,
+    "i",
+  );
+
+/** How far apart a comment's time and its question's may be: they're kept one after the other. */
+const ASKED_WITHIN_MS = 5_000;
+
+/**
+ * What it asked the viewer at `since` on the issue or pull request `href` links, in its words, without the mention
+ * they open with: that comment's own, never one it added later. Null where the events don't reach back to it.
+ */
+export function askedAt(
+  events: readonly GitEvent[],
+  viewer: string,
+  href: string,
+  since: number,
+): string | null {
+  const mention = mentionOf(viewer);
+  const said = events.flatMap((e) =>
+    (e.type === "issue_comment" || e.type === "pull_request_review_comment") &&
+    e.action === "created" &&
+    e.body !== null &&
+    mention.test(e.body) &&
+    Math.abs(e.at - since) < ASKED_WITHIN_MS &&
+    (e.pull ? pullPath(e.repo, e.number) : issuePath(e.repo, e.number)) === href
+      ? [{ words: e.body, off: Math.abs(e.at - since) }]
+      : [],
+  );
+  const [it] = said.toSorted((a, b) => a.off - b.off);
+  return it === undefined ? null : withoutMention(it.words.trim(), viewer);
+}
+
 /** How many of its asks of the viewer the overview shows. */
 export const ASKS_SHOWN = 3;
 
@@ -216,10 +252,7 @@ export function asksOf(
   viewer: string,
   limit = ASKS_SHOWN,
 ): AskRow[] {
-  const mention = new RegExp(
-    `(^|[^\\w/-])@${viewer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`,
-    "i",
-  );
+  const mention = mentionOf(viewer);
   const rows = new Map<string, AskRow>();
   for (const e of [...events].sort((a, b) => b.at - a.at)) {
     if (e.type !== "issue_comment" && e.type !== "pull_request_review_comment")

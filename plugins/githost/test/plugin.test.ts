@@ -1273,6 +1273,29 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined, "nothing left");
   });
 
+  void test("its own open questions go before the deliveries, which are read to the end as what others sent (githost#886)", async () => {
+    const s = await stub();
+    const { c, acked } = offering(s, new Session(), "d-in", [
+      inIt(1, [comment(1, "acme/ana", "I'd keep the old route.")]),
+    ]);
+    await c.tick();
+    let said = 0;
+    const also = { text: "githost: a question", said: () => (said += 1) };
+    const dropped = await c.beside(also);
+    dropped?.release();
+    assert.equal(said, 0, "the prompt was dropped: not said");
+    const p = await c.beside(also);
+    assert.match(
+      p?.text ?? "",
+      /^githost: a question\n\ngithost delivery d-in:/,
+    );
+    await p?.commit();
+    assert.equal(said, 1);
+    assert.deepEqual(acked, ["d-in"]);
+    const alone = await c.beside(also);
+    assert.equal(alone?.text, "githost: a question");
+  });
+
   void test("with no turn for about a minute, the plugin starts one for what piled up", async () => {
     const s = await stub();
     const session = new Session();

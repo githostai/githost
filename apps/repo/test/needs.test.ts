@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Principal } from "@githost/lib/claims";
+import { goalMessageId } from "@githost/lib/inbound";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -125,12 +126,13 @@ const stoppedBy = (
   cause: string,
   about = "account:1",
   until: number | null = null,
+  of: number | null = null,
 ): Said => {
-  const [kind, id] = about.split(":");
+  const [kind, id = ""] = about.split(":");
   return run({
     stopped: {
       cause,
-      about: { kind: kind === "runner" ? "runner" : "account", id: id! },
+      about: kind === "runner" ? { kind, id, of } : { kind: "account", id },
       since: 7,
       until,
     },
@@ -272,6 +274,10 @@ describe("how a person's agents stand", () => {
               since: 7,
               until: null,
               lead: null,
+              working: null,
+              startedBy: null,
+              on: null,
+              message: null,
             },
           ],
           groups: [
@@ -284,6 +290,7 @@ describe("how a person's agents stand", () => {
               lastUntil: null,
               about: null,
               lead: null,
+              runner: null,
             },
           ],
           more: false,
@@ -415,10 +422,67 @@ describe("how a person's agents stand", () => {
         since: 12,
         until: null,
         lead: null,
+        working: false,
+        startedBy: null,
+        on: null,
+        // Githost's own word to her of it, in her Inbox under this id.
+        message: goalMessageId(LEAD, 12),
       },
     ]);
     await say(ORG, LEAD, goal("done", ADA));
     expect(await brief(ADA)).toEqual([]);
+  });
+
+  it("says whether one that asked goes on meanwhile, and which agent started it", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    const asks = {
+      asks: ADA,
+      asksAt: 9,
+      asksOn: "mention",
+      asksRepo: 31,
+      asksThing: "issue/4",
+    };
+    const stands = async () =>
+      (await told(ADA)).standings[0]?.agents.map((a) => [
+        a.agentId,
+        a.working,
+        a.startedBy,
+      ]);
+    await say(ORG, WORKER, run({ ...asks, state: "running" }));
+    expect(await stands()).toEqual([[WORKER, true, LEAD]]);
+    expect((await told(ADA)).standings[0]?.agents[0]?.on).toEqual({
+      repoId: 31,
+      thing: "issue/4",
+    });
+    // Its turn over with the question open, it has stopped for the answer.
+    await say(ORG, WORKER, run({ ...asks, state: "running", resting: 11 }));
+    expect(await stands()).toEqual([[WORKER, false, LEAD]]);
+    await say(ORG, WORKER, run({ ...asks, state: "running" }));
+    expect(await stands()).toEqual([[WORKER, true, LEAD]]);
+    // A question open in its session stops it in the middle of a turn.
+    await say(
+      ORG,
+      WORKER,
+      run({ ...asks, asksOn: "session", state: "running" }),
+    );
+    expect(await stands()).toEqual([[WORKER, false, LEAD]]);
+  });
+
+  it("reads a word told before that was said, and says neither", () => {
+    const old = {
+      agentId: WORKER,
+      need: "asks",
+      why: "mention",
+      since: 9,
+      until: null,
+      lead: null,
+    };
+    expect(
+      Needs.standingOf({ agents: [old], groups: [], more: false })?.agents,
+    ).toEqual([
+      { ...old, working: null, startedBy: null, on: null, message: null },
+    ]);
   });
 
   it("says a limit that lifts is nobody's move, with when, and one that doesn't say is the person's", async () => {
@@ -557,19 +621,22 @@ describe("how a person's agents stand", () => {
 
   it("says when the first of those that wait should have gone on, though it isn't among those named", async () => {
     await made(ORG, LEAD, ADA);
-    for (let i = 0; i < Needs.MAX_NAMED; i++) {
-      await made(ORG, LEAD + 100 + i, LEAD, ADA);
-      await say(ORG, LEAD + 100 + i, stoppedBy("no-key"));
+    // As many as are named, by id, and then the one that should have gone on first.
+    const first = LEAD + 100 + Needs.MAX_NAMED;
+    for (let id = LEAD + 100; id <= first; id++) {
+      await made(ORG, id, LEAD, ADA);
+      const until = id === first ? 1_234 : 5_678;
+      await say(ORG, id, stoppedBy("limit", "account:1", until));
     }
-    await made(ORG, WORKER, LEAD, ADA);
-    await say(ORG, WORKER, stoppedBy("limit", "account:1", 1_234));
-    await made(ORG, OTHER, LEAD, ADA);
-    await say(ORG, OTHER, stoppedBy("limit", "account:1", 5_678));
     const { standings } = await told(ADA);
-    expect(standings[0]?.agents.map((a) => a.need)).not.toContain("waits");
+    expect(standings[0]?.agents.map((a) => a.agentId)).not.toContain(first);
     expect(standings[0]?.groups).toMatchObject([
-      { need: "stuck", count: Needs.MAX_NAMED },
-      { need: "waits", count: 2, firstUntil: 1_234, lastUntil: 5_678 },
+      {
+        need: "waits",
+        count: Needs.MAX_NAMED + 1,
+        firstUntil: 1_234,
+        lastUntil: 5_678,
+      },
     ]);
   });
 
@@ -615,6 +682,7 @@ describe("how a person's agents stand", () => {
         lastUntil: null,
         about: null,
         lead: i + 1,
+        runner: null,
         ...over,
       }));
     expect(Needs.groupsOf(of(3, {}))).toHaveLength(3);
@@ -625,6 +693,53 @@ describe("how a person's agents stand", () => {
     expect(Needs.groupsOf(of(most + 1, {}))).toMatchObject([
       { count: most + 1, lead: null },
     ]);
+  });
+
+  it("says which computer has to be put right, where it's one of the person's own", async () => {
+    const [one, two] = [WORKER, WORKER + 1];
+    await made(ADA, one, ADA);
+    await made(ADA, two, ADA);
+    const on = (id: string) =>
+      stoppedBy("credential", `runner:${id}`, null, ADA);
+    await say(ADA, one, on("r1"));
+    await say(ADA, two, on("r1"));
+    const groups = async () =>
+      (await told(ADA)).standings.flatMap((s) => s.groups);
+    expect(await groups()).toMatchObject([
+      { count: 2, runner: { id: "r1", of: ADA } },
+    ]);
+    // On two computers, neither is said.
+    await say(ADA, two, on("r2"));
+    expect(await groups()).toMatchObject([{ count: 2, runner: null }]);
+  });
+
+  it("says an organization's computer or their own of its agents, never somebody else's", async () => {
+    await made(ORG, WORKER, ADA);
+    const runner = async (of: number | null) => {
+      await say(ORG, WORKER, stoppedBy("credential", "runner:r1", null, of));
+      return (await told(ADA)).standings[0]?.groups[0]?.runner;
+    };
+    expect(await runner(ORG)).toEqual({ id: "r1", of: ORG });
+    expect(await runner(ADA)).toEqual({ id: "r1", of: ADA });
+    expect(await runner(BO)).toBeNull();
+    // As it's said by an Account that doesn't tell whose yet.
+    expect(await runner(null)).toBeNull();
+  });
+
+  it("names agents of every need, however many are stuck", async () => {
+    await made(ORG, LEAD, ADA);
+    const n = Needs.MAX_NAMED + 5;
+    for (let i = 0; i < n; i++) {
+      await made(ORG, LEAD + 100 + i, ADA);
+      await say(ORG, LEAD + 100 + i, stoppedBy("no-key"));
+    }
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, run({ state: "unheard" }));
+    const { standings } = await told(ADA);
+    const named = (need: string) =>
+      standings[0]?.agents.filter((a) => a.need === need).length;
+    expect(named("stuck")).toBe(Needs.MAX_NAMED);
+    expect(named("unheard")).toBe(1);
   });
 
   it("doesn't say who else funds an agent, only that its budget is spent", async () => {
@@ -678,7 +793,8 @@ describe("an agent that stopped with its goal not done", () => {
     from: number,
     at: number,
     direction: "sent" | "received" = "received",
-  ): Promise<void> => {
+    asks?: true,
+  ): Promise<string> => {
     const id = crypto.randomUUID().replaceAll("-", "");
     const theirs = direction === "received";
     await call(
@@ -705,12 +821,24 @@ describe("an agent that stopped with its goal not done", () => {
             session: null,
             via: null,
             steering: false,
+            ...(asks === undefined ? {} : { asks }),
           },
         ],
         heard: [],
       },
     );
+    return id;
   };
+
+  it("says which message it asked in, though that comes after the word that it asks (githost#716)", async () => {
+    await say(ORG, WORKER, run({ asks: ADA, asksAt: 20, asksOn: "message" }));
+    const which = async () =>
+      (await told(ADA)).standings[0]?.agents.map((a) => a.message);
+    expect(await which()).toEqual([null]);
+    const id = await wrote(ADA, 20, "sent", true);
+    expect(await which()).toEqual([id]);
+  });
+
   const quiet = [[ORG, WORKER, "idle", null, null]];
 
   beforeEach(async () => {

@@ -79,6 +79,13 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     return span;
   };
 
+  /** A login and what's said of it, which goes under the login where the box is too narrow for both. */
+  const loginRow = (login: string, note: string | undefined): HTMLElement => {
+    const row = words("suggest-w", "");
+    row.append(words("suggest-l", login), ...(note === undefined ? [] : [words("suggest-n", note)]));
+    return row;
+  };
+
   /** An agent offered for a repository: its name, what it last said it's doing, and why it couldn't start now. */
   const agentRow = (s: Suggestion, notes: readonly string[]): HTMLElement => {
     const row = words("suggest-a", "");
@@ -175,8 +182,7 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
       said,
       row: (s) => isOther(s.login) ? [words("suggest-l", s.login)] : agents !== undefined ? [...mark(s.login, true), agentRow(s, [s.held, has(s.login) ? "has it already" : undefined].filter((x) => x !== undefined))] : [
         ...mark(s.login, s.agent),
-        words("suggest-l", s.login),
-        ...(s.here && orgLogin !== undefined ? [words("suggest-n", `in ${orgLogin}`)] : s.agent ? [words("suggest-n", "agent")] : []),
+        loginRow(s.login, s.here && orgLogin !== undefined ? `in ${orgLogin}` : s.agent ? "agent" : undefined),
       ],
       take: (s) => {
         stop();

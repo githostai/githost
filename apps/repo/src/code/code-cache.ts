@@ -5,9 +5,9 @@
 // - Immutable by construction: the engine's params are oids (refs are resolved before the call),
 //   and objects never change. Nothing keeps a value current, so a write-through on a miss is all.
 // - The key carries the repository's id, never a name, so another repository (one renamed into
-//   this name, a fork) never reads this one's values; and its pack epoch, which a repack's swap
-//   moves (PacksSql.bumpCacheEpoch): content a rewrite left unreachable is gone from storage after
-//   the next repack, and from this cache with it.
+//   this name, a fork) never reads this one's values; and its pack epoch, which a rewrite's swap
+//   moves (PacksSql.bumpCacheEpoch): content the rewrite left out is no longer served, from here
+//   either. A repack drops no object, so it moves nothing.
 // - The gate is the caller's: the Repo DO decides who may read before any call here. A value is
 //   never a capability.
 // - Only an answer is kept, never a refusal or a failure (an oid missing now may arrive with the

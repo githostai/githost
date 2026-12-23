@@ -61,6 +61,7 @@ const note = flash(Astro.url);
       showForm={showForm}
       refused={refused}
       repo={repoTyped(q.get("repo") ?? "")}
+      on={q.get("on")}
       org={o.login}
       confirm={q.get("confirm")}
       confirmLogin={q.get("login")}

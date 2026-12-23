@@ -368,6 +368,51 @@ describe("who's on a failing default branch", () => {
     expect(out.anew).toMatchObject({ state: "failing", commit: D, on: null });
   });
 
+  it("counts an issue or pull request that says the branch and the check are failing, and no comment that does (githost#388)", async () => {
+    const said = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      status(access, A, "failure", T0 + 1);
+      const check = last(access).check?.name ?? "";
+      const branch = access.context.entity.defaultBranch;
+      const none = open(access, "Tidy the readme", "", T0 + 2);
+      const on = (title: string, body: string) => {
+        const n = open(access, title, body, T0 + 3);
+        const found = last(access).on?.number === n;
+        edit(access, n, { state: "closed" }, T0 + 4);
+        return found;
+      };
+      const out = {
+        both: on(
+          `${branch} fails its system tests`,
+          `Since the page merged, \`${check}\` fails on ${branch}.`,
+        ),
+        noCheck: on(`${branch} fails its system tests`, "I'm on it."),
+        noBranch: on(`${check} is broken`, "On my branch."),
+        notFailing: on(`Run ${check} on ${branch} only`, ""),
+        within: on(`The ${check} fails`, `In x/${branch}-page.`),
+      };
+      IssuesOps.commentOn(
+        access,
+        owner,
+        {
+          number: none,
+          body: `${check} fails on ${branch} again`,
+          mentions: [],
+        },
+        T0 + 5,
+      );
+      return { ...out, comment: last(access).on };
+    });
+    expect(said).toEqual({
+      both: true,
+      noCheck: false,
+      noBranch: false,
+      notFailing: false,
+      within: false,
+      comment: null,
+    });
+  });
+
   it("counts a comment only where it links the failed commit: one citing its id about other work isn't on it (githost#157)", async () => {
     const out = await withCollab((access) => {
       push(access, ZERO_OID, A, T0);
