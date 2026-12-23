@@ -6534,6 +6534,10 @@ void describe("server rendering", () => {
     assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook is added</);
     assert.match(
       addedHtml,
+      /Waiting for Sam(?:'|&#39;)s MacBook to connect\. If it hasn(?:'|&#39;)t within a minute, look at the terminal there/,
+    );
+    assert.match(
+      addedHtml,
       /href="\/settings\/agents\?new=1&(?:amp;|#38;)?on=[^"]+"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
     );
     // They have agents already, so one of those can be started instead.

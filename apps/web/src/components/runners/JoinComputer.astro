@@ -11,7 +11,7 @@
  * Without script the page says what it waits for, with a link to look again; with it, it looks every few
  * seconds and loads again when the join moves on.
  *
- * @example <JoinComputer view={view} said={null} here="/settings/runners/join/12-ab…" list="/settings/runners" whose="you" newAgent="/settings/agents?new=1" agents="/agents" />
+ * @example <JoinComputer view={view} connected={null} said={null} here="/settings/runners/join/12-ab…" list="/settings/runners" whose="you" newAgent="/settings/agents?new=1" agents="/agents" />
  */
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -24,6 +24,8 @@ import type { JoinView } from "../../lib/account/join";
 interface Props {
   /** The join, or null once it has run out, been used or been refused. */
   view: JoinView | null;
+  /** Once it's added: whether githost has heard from the computer; null where that isn't known. */
+  connected: boolean | null;
   /** What a press just did, or why it couldn't. */
   said: string | null;
   /** Who else was typed, when it has to be put right. */
@@ -39,11 +41,11 @@ interface Props {
   /** Where the agents they already have are listed; null with none, or before it's added. */
   agents: string | null;
 }
-const { view, said, typed = "", here, list, whose, newAgent, agents } = Astro.props;
+const { view, connected, said, typed = "", here, list, whose, newAgent, agents } = Astro.props;
 const yours = whose === "you";
 const theirs = yours ? "your" : `${whose}'s`;
 const state = view?.state ?? null;
-const waits = state === "open" || state === "asking" || state === "adding";
+const waits = state === "open" || state === "asking" || state === "adding" || (state === "added" && connected === false);
 const c = view?.computer ?? null;
 // The computer as it described itself, wherever the page speaks of it.
 const name = c !== null && c.name !== "" ? c.name : "the computer";
@@ -87,7 +89,7 @@ const head: { icon: IconName; tone: string; title: string } = gone
           : { icon: "check-circle", tone: "success", title: `${name} is added` };
 const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer"}`, "Add it here"];
 ---
-<section class="jc" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={state ?? undefined} aria-labelledby="jc-h">
+<section class="jc" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={connected === true ? "connected" : (state ?? undefined)} aria-labelledby="jc-h">
   {said !== null && !refused && <Flash variant="danger" focus>{said}</Flash>}
   <div class="set-sheet">
     {step > 0 && (
@@ -119,7 +121,10 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           ) : st === "ready" ? (
             <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so {typesWords ? "type the three words githost-runner shows there" : "check the words below"} before you add it.</p>
           ) : (
-            <p class="jc-d">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. If Claude Code isn't signed in there, githost-runner opens the sign-in.</p>
+            <>
+              {connected === false && <p class="jc-d" role="status">Waiting for {name} to connect. If it hasn't within a minute, look at the terminal there: githost-runner says what it needs.</p>}
+              <p class="jc-d">{connected === true && <>{name} is connected. </>}While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. If Claude Code isn't signed in there, githost-runner opens the sign-in.</p>
+            </>
           )}
         </div>
       </div>
@@ -223,7 +228,8 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
         if (r.ok) {
           const { state } = (await r.json()) as { state: string };
           if (state !== was) {
-            location.reload();
+            // The page may be the answer to a press, which a reload would ask to send again.
+            location.replace(location.pathname);
             return;
           }
         }

@@ -1,7 +1,7 @@
 ---
 // A computer joining an organization with a code, for its owners (components/runners/JoinComputer.astro).
 // Calls: the org (3), auth's join (1), the press's (1), and who it names (2); once
-// it's added, whether it has an agent yet (1).
+// it's added, whether it has an agent yet and the computer has connected (2).
 import BackLink from "../../../../../../components/BackLink.astro";
 import PageHeader from "../../../../../../components/PageHeader.astro";
 import JoinComputer from "../../../../../../components/runners/JoinComputer.astro";
@@ -11,7 +11,7 @@ import { anyAgents } from "../../../../../../lib/account/agents";
 import { readOrg } from "../../../../../../lib/account/orgs";
 import { waitingAt } from "../../../../../../lib/account/waiting";
 import WhoStarts from "../../../../../../components/runners/WhoStarts.astro";
-import { joinPage } from "../../../../../../lib/account/join";
+import { connectedNow, joinPage } from "../../../../../../lib/account/join";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -25,13 +25,14 @@ if ("response" in page) return page.response;
 Astro.response.status = page.status;
 // Said beside the yes that adds it.
 const waiting = page.view?.state === "ready" ? await waitingAt(services, o.id, Astro.locals.me?.name ?? "") : null;
-const some = (page.view?.state === "added" || page.view?.state === "adding") && (await anyAgents(services, o));
+const added = page.view?.state === "added" || page.view?.state === "adding";
+const [some, connected] = added ? await Promise.all([anyAgents(services, o), connectedNow(services, o.id, page.view)]) : [false, null];
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Add a computer · Runners" current="runners">
   <BackLink href={list} to="Runners" />
   <PageHeader title={`Add a computer to ${o.login}`} />
   <div class="stack-lg">
-    <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={list} whose={o.login} newAgent={orgAgentsSettingsPath(o.login, { new: "1" })} agents={some ? orgAgentsPath(o.login) : null}>
+    <JoinComputer view={page.view} connected={connected} said={page.said} typed={page.typed} here={here} list={list} whose={o.login} newAgent={orgAgentsSettingsPath(o.login, { new: "1" })} agents={some ? orgAgentsPath(o.login) : null}>
       <WhoStarts slot="before-yes" waiting={waiting} once="once this computer is added" />
     </JoinComputer>
   </div>

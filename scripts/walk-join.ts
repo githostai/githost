@@ -155,6 +155,28 @@ export default async function walk(w: Walk): Promise<void> {
   await four("join-added");
   const got = await two.collect();
   check("the computer collects its credential", got["state"] === "joined", got);
+  await says(
+    "it waits for the computer to connect",
+    new RegExp(`Waiting for ${NAME} to connect`),
+  );
+  await four("join-connecting");
+  const heard = await fetch(new URL("/api/runner/report", base), {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${String(got["token"])}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      sessions: [],
+      folders: [],
+      disk_free: 120e9,
+      budgets: true,
+    }),
+  });
+  check("it reports", heard.ok, heard.status);
+  await page.getByText(`${NAME} is connected.`).waitFor({ timeout: 20_000 });
+  check("the page says so by itself", true);
+  await four("join-connected");
 
   // 8b. It leads to an agent on that computer: a new one, or one she already has.
   await open(second.join);
