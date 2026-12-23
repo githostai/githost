@@ -9198,14 +9198,15 @@ void describe("server rendering", () => {
       where(await post("/ada/notes/settings", { action: "visibility" })),
       /done=ada\/notes is now public\./,
     );
+    // Another name comes back to the same question, holding what was typed, with why beside it.
+    const slip = await post("/ada/notes/settings", {
+      action: "delete",
+      verify: "ada/note",
+    });
+    assert.match(where(slip), /confirm=delete&typed=ada\/note#/);
     assert.match(
-      where(
-        await post("/ada/notes/settings", {
-          action: "delete",
-          verify: "ada/note",
-        }),
-      ),
-      /confirm=delete&failed=Type ada\/notes exactly/,
+      await landed(slip),
+      /value="ada\/note" aria-invalid="true"[\s\S]*That isn.t its name\.[\s\S]*Nothing was deleted\./,
     );
     const gone = await post("/ada/notes/settings", {
       action: "delete",
@@ -9434,7 +9435,7 @@ void describe("server rendering", () => {
       await get(
         "/settings/repositories?confirm=purge&id=11&typed=ada%2Fold-note",
       ),
-      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-wrong"[\s\S]*id="purge-wrong"[^>]*>That isn.t its name\./,
+      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-verify-wrong"[\s\S]*id="purge-verify-wrong"[^>]*>That isn.t its name\./,
     );
     const gone = await purge("ada/old-notes");
     assert.equal(where(gone), "/settings/repositories?purged=ada/old-notes");
