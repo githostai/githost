@@ -16,6 +16,8 @@ interface AskedStart {
   readonly by: Inbound.ModStartPerson;
   readonly at: number;
   readonly body: Session.StartBody;
+  /** A program's start (Session.ProgramStart): its id, which is answered the session once there is one. */
+  readonly program?: string | undefined;
 }
 
 /** One that waits, as the agent itself keeps it, and says it on its page. */

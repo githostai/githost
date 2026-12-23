@@ -174,8 +174,12 @@ function parsePlan(value: unknown): Proposal.Plan {
         String(MAX_FILES) +
         " paths, each one a start writes",
     );
+  // Null is an answer too, so one left out isn't taken for it.
+  if (value["place"] === undefined)
+    throw invalid(
+      "plan.place: where the lead runs, or null for the first way set up",
+    );
   const place = PlaceOps.parseChoice(value["place"]);
-  if (place === null) throw invalid("plan.place: where the lead runs");
   return {
     words: parseWords(value["words"]),
     understood: parseUnderstood(value["understood"]),
@@ -345,6 +349,8 @@ function requireSomewhere(
   access: Account.ContextAccess,
   { place, repository }: Proposal.Plan,
 ): void {
+  // Nothing chosen: the lead waits for somewhere to run, and says so.
+  if (place === null) return;
   const { context } = access;
   const { accountId } = context.entity;
   if (repository.ownerId !== accountId) {

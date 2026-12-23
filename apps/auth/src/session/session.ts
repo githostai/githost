@@ -558,6 +558,11 @@ interface SessionWaitingStart {
   readonly type: string;
 }
 
+/** POST /session/program's answer: the session; null while its start waits for somewhere to run. */
+interface SessionProgramStarted {
+  readonly session: string | null;
+}
+
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
  * once it's all done), and whether this was the same start asked again (`again`), answered with the
@@ -777,6 +782,12 @@ interface SessionLost {
   readonly movesAt: number | null;
 }
 
+/** What a start by hand asked, while it waits for somewhere to run (githost#870). */
+interface SessionWaitsOn {
+  readonly goal: SessionGoal | null;
+  readonly message: string | null;
+}
+
 interface SessionList {
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
@@ -807,6 +818,11 @@ interface SessionList {
    * assigned, null when nothing waits.
    */
   readonly waitsToStart: number | null;
+  /**
+   * What the start by hand that waits asked, so its page shows that it was kept; null when none does. Its words are
+   * null for whoever couldn't read them on the session it starts.
+   */
+  readonly waitsOn: SessionWaitsOn | null;
   readonly next: number | null;
 }
 
@@ -2130,10 +2146,12 @@ export type {
   SessionRun as Run,
   SessionTold as Told,
   SessionStartBody as StartBody,
+  SessionWaitsOn as WaitsOn,
   SessionStarted as Started,
   SessionShort as Short,
   SessionStartWaits as StartWaits,
   SessionWaitingStart as WaitingStart,
+  SessionProgramStarted as ProgramStarted,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,

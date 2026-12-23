@@ -8,6 +8,7 @@
     "AccountDomain scan: UPDATE ConnectorGrant SET revokedAt = ? WHERE revokedAt IS NULL RETURNING id": "once, as the agent retires: every connector grant it was ever given",
     "AccountDomain scan: UPDATE ConnectorToken SET revokedAt = ? WHERE revokedAt IS NULL RETURNING hash": "once, as the agent retires: every connector token it was ever given",
     "AccountDomain scan: SELECT id, words, cron, every, repeats, setAt, dueAt, process, held, said, waits FROM Timer": "the timers one agent has set itself: at most 50 rows (MAX_TIMERS), and none for most agents",
+    "AccountDomain scan: DELETE FROM WaitsToStart WHERE (?1 IS NULL OR key = ?1) AND (?2 IS NULL OR at <= ?2) RETURNING kind": "what one agent waits to start for: at most three rows, one of each kind (its key)",
     "AccountDomain scan: UPDATE Timer SET held = 0 WHERE held = 1": "as an agent's session sleeps or ends: the timers it has set itself, at most 50 rows (MAX_TIMERS)",
     "AccountDomain scan: UPDATE Timer SET waits = 0 WHERE waits = 1": "as a turn is answered: the timers one agent has set itself, at most 50 rows (MAX_TIMERS), and it writes only those githost has said",
     "AccountDomain sort: SELECT name, gone_why AS goneWhy FROM audit_names WHERE kind = ? AND id = ? ORDER BY since <= ? DESC, CASE WHEN since <= ? THEN -since ELSE since END, rowid DESC LIMIT 1": "one subject's names, a few: one for each rename",

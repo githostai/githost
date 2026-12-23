@@ -282,6 +282,7 @@ describe("a start with nowhere to run", () => {
     expect(await triedAgain()).toBe(1);
     expect(await sessions()).toMatchObject({
       waitsToStart: null,
+      waitsOn: null,
       sessions: [
         {
           startedBy: OWNER,
@@ -629,7 +630,14 @@ describe("a start by hand with nowhere to run", () => {
       body: { id: null, waitsToStart: expect.any(Number) as number },
     });
     expect((answer.body as Session.WaitingStart).why).not.toBe("");
-    expect((await sessions()).waitsToStart).not.toBeNull();
+    // Its page shows what they asked, so they see it was kept.
+    expect(await sessions()).toMatchObject({
+      waitsToStart: expect.any(Number) as number,
+      waitsOn: {
+        goal: { text: "Keep the tide tables right" },
+        message: "Start with the harbor.",
+      },
+    });
     expect(await waiting()).toMatchObject({
       total: 1,
       starts: [{ login: "mona/scout", by: { login: "mona" }, on: null }],
@@ -729,6 +737,7 @@ describe("a start by hand with nowhere to run", () => {
     expect(await sessions()).toMatchObject({
       sessions: [],
       waitsToStart: null,
+      waitsOn: null,
     });
     await agentSettles();
     expect(await waiting()).toEqual(NONE);
@@ -778,6 +787,7 @@ describe("a start by hand with nowhere to run", () => {
     expect(await sessions()).toMatchObject({
       sessions: [],
       waitsToStart: null,
+      waitsOn: null,
     });
     expect(await told()).toEqual([]);
   });
@@ -787,6 +797,42 @@ describe("a start by hand with nowhere to run", () => {
     expect((await pressed({ runner: "no-such-computer" })).status).toBe(422);
     expect((await sessions()).waitsToStart).toBeNull();
     expect(await waiting()).toEqual(NONE);
+  });
+
+  it("answers a program's start with no session, then with the one it began", async () => {
+    const seal = await serviceSeal("auth", "program", { for: OWNER });
+    const press = async (): Promise<unknown> => {
+      const response = await env.AccountDomain.getByName(
+        Account.objectName({ accountId: AGENT }),
+      ).fetch("https://auth/session/program", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: "0123456789abcdef0123456789abcdef",
+          login: "mona",
+          goal: { text: "Lead it" },
+          message: "Read the issue.",
+          role: { program: "mona/program", role: "program-lead" },
+          cause: {
+            act: "a1",
+            by: { id: OWNER, kind: "user", owner: null, chain: [] },
+            admin: false,
+            through: null,
+          },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
+    expect(await press()).toEqual({ session: null });
+    await savesKey();
+    expect(await triedAgain()).toBe(1);
+    const [session] = (await sessions()).sessions;
+    expect(session).toMatchObject({ message: "Read the issue." });
+    expect(await press()).toEqual({ session: session?.id });
   });
 
   it("stays called off when the stop comes while its owner is asked where it could run", async () => {

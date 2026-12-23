@@ -2,8 +2,9 @@
 // agent's page reads too (its session, its goal, and what it said it waits for as its turn ended), so the two agree.
 import type * as Goal from "@githost/auth/goal";
 
-/** How its session is; `unread` where it can't be read, and `asleep` between turns, still up or not. */
+/** How its session is; `needs` while its start waits for something to run on (githost#870), `unread` where it can't be read, and `asleep` between turns, still up or not. */
 export type LeadIs =
+  | "needs"
   | "starting"
   | "waiting"
   | "reading"
