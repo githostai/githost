@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withCodes } from "../src/unseen.ts";
 
-test("a character nobody sees is written as its code, and the rest stays as it is", () => {
+void test("a character nobody sees is written as its code, and the rest stays as it is", () => {
   const at = (c: number): string => String.fromCodePoint(c);
   for (const c of [
     0x00, 0x0d, 0x1b, 0x7f, 0xa0, 0xad, 0x200b, 0x200d, 0x202e, 0x2066, 0x2800,
