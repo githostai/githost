@@ -10683,7 +10683,7 @@ void describe("server rendering", () => {
     assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
     assert.match(asked, /githost asks you again/);
     assert.match(asked, /any yes you gave for one agent alone on it\./);
-    assert.match(asked, /Agents there keep their access\./);
+    assert.match(asked, /Agents there keep their access,/);
     assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
     const remove = (of: string): Promise<Response> =>
       fetch(`${base}/settings/runners/computers/${of}`, {
