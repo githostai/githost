@@ -1341,6 +1341,19 @@ describe("retiring an agent", () => {
     const settled = await state();
     expect(settled.tree.workPending).toBe(false);
     expect(settled.due).toEqual([]);
+    // Whoever retired it hears that it still has work, though nothing came to them, and the line opens it.
+    const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      "mona/lead was retired: some of its open items couldn't be handed to anyone and are still assigned to it: " +
+        "assign them to someone else",
+    );
+    expect(told[0]).toContain(
+      '"url":"/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Flead"',
+    );
+    expect(told[0]).toContain('"reason":"account"');
   });
 
   it("moves up a child that joins while a page of its children is being moved, whatever its id", async () => {

@@ -83,7 +83,7 @@ const HAND_PAGE = 7;
 const WORK_PAGE = 7;
 /**
  * Failed steps in a row after which a repository whose hand-back still fails is passed over, so a
- * retirement settles (about 25 minutes of backoff): its work there stays where it was, logged.
+ * retirement settles (about 25 minutes of backoff): its work there stays its own, which its maker is told.
  */
 const WORK_GIVE_UP_AFTER = 12;
 /**
@@ -1826,6 +1826,8 @@ async function workPage(
       /** Of those, what its creator may not have: the person above took it, or nobody. */
       readonly above: number;
       readonly unreached: number;
+      /** A repository failed every try, and was passed over: the agent's work there is still its own. */
+      readonly still: boolean;
       /** A repository's hand-back failed and will be tried again, after a backoff. */
       readonly failed: boolean;
     }
@@ -1884,6 +1886,7 @@ async function workPage(
             handed: answer.handed,
             above: answer.above,
             unreached: answer.unreached,
+            still: false,
             failed: false,
           };
         } catch (error) {
@@ -1894,6 +1897,7 @@ async function workPage(
               handed: 0,
               above: 0,
               unreached: 0,
+              still: false,
               failed: false,
             };
           if (giveUp) {
@@ -1909,6 +1913,7 @@ async function workPage(
               handed: 0,
               above: 0,
               unreached: 0,
+              still: true,
               failed: false,
             };
           }
@@ -1917,6 +1922,7 @@ async function workPage(
             handed: 0,
             above: 0,
             unreached: 0,
+            still: false,
             failed: true,
           };
         }
@@ -1928,6 +1934,7 @@ async function workPage(
       handed: visits.reduce((n, v) => n + v.handed, 0),
       above: visits.reduce((n, v) => n + v.above, 0),
       unreached: visits.reduce((n, v) => n + v.unreached, 0),
+      still: visits.some((v) => v.still),
       failed: visits.some((v) => v.failed),
     };
   } catch (error) {
@@ -1946,7 +1953,7 @@ const plural = (n: number, one: string, many: string): string =>
 function retiredNews(
   login: string,
   { workHanded, moved }: Pick<TreeSql.State, "workHanded" | "moved">,
-  { above, unreached }: ReturnType<typeof TreeSql.selectElsewhere>,
+  { above, unreached, still }: ReturnType<typeof TreeSql.selectElsewhere>,
 ): {
   readonly title: string;
   readonly handed: boolean;
@@ -1974,6 +1981,11 @@ function retiredNews(
             : String(unreached) +
               " items couldn't be handed to anyone and were left unassigned",
         ]),
+    ...(still
+      ? [
+          "some of its open items couldn't be handed to anyone and are still assigned to it: assign them to someone else",
+        ]
+      : []),
     ...(moved === 0
       ? []
       : [
@@ -1987,7 +1999,7 @@ function retiredNews(
       " was retired" +
       (parts.length === 0 ? "" : ": " + parts.join("; ")),
     handed: given > 0,
-    left: given > 0 || unreached > 0,
+    left: given > 0 || unreached > 0 || still,
   };
 }
 
@@ -2013,6 +2025,10 @@ function retiredHeard(
  */
 const OPEN_WORK = "/search?type=issues&q=is%3Aopen";
 
+/** The open issues and pull requests still assigned to a retired agent, of those the reader may see. */
+const stillAssigned = (login: string): string =>
+  "/search?type=issues&q=" + encodeURIComponent("is:open assignee:" + login);
+
 /** One line to someone whose agent this was (tree/notice): what a retirement left them, or who adopted it. */
 interface TreeNotice {
   readonly to: number;
@@ -2023,6 +2039,8 @@ interface TreeNotice {
   readonly handed?: boolean | undefined;
   /** It arrives read: no news to them, kept for whoever looks back. */
   readonly read?: boolean | undefined;
+  /** Some of its open items are still its own: the line opens those, before any that came to them. */
+  readonly still?: boolean | undefined;
   /** It says how many files the agent left in no repository, too: the retirement's line to its maker. */
   readonly files?: boolean | undefined;
   /**
@@ -2248,12 +2266,17 @@ async function tellNotice(
           type: "AccountNotice",
           title,
           url:
-            notice.handed === true
-              ? OPEN_WORK
-              : (url ?? "/agents/" + entity.login),
+            notice.still === true
+              ? stillAssigned(entity.login)
+              : notice.handed === true
+                ? OPEN_WORK
+                : (url ?? "/agents/" + entity.login),
         },
         // Work handed over is ready for them; a retirement that left them none is information.
-        reason: notice.handed === true ? "account" : "state_change",
+        reason:
+          notice.handed === true || notice.still === true
+            ? "account"
+            : "state_change",
         involved: null,
         actor: null,
         retiredMentionId: null,
@@ -2343,6 +2366,7 @@ async function retirePage(
         handed: 0,
         above: 0,
         unreached: 0,
+        still: false,
       });
       return false;
     }
@@ -2366,6 +2390,7 @@ async function retirePage(
           to: tree.creatorId,
           ...news,
           ...(heard === "read" ? { read: true } : {}),
+          ...(elsewhere.still ? { still: true } : {}),
           files: true,
           at: Date.now(),
         });

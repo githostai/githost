@@ -2781,6 +2781,50 @@ describe("assigning an issue to an agent", () => {
     );
   });
 
+  it("tells the assigner what to do once every try to start it has failed, and not before", async () => {
+    await inWorld(
+      () => {},
+      async (w) => {
+        const number = assign(w, { ...acting(WRITER), full: true }, [SCOUT]);
+        const { context } = w.access;
+        const down: Repo.Context = {
+          ...context,
+          ports: {
+            ...context.ports,
+            starts: { send: () => Promise.reject(new Error("down")) },
+          },
+        };
+        const told = () =>
+          ReplicationOps.pending(context)
+            .filter((r) => r.event.includes("assign-start:"))
+            .map((r) => ({
+              to: r.dest.split("@")[0],
+              delivery: (JSON.parse(r.event) as { delivery: Inbox.Delivery })
+                .delivery,
+            }));
+        let tries = 0;
+        for (;;) {
+          const [m] = take<IssuesAssignStart.Message>(w, "issues/assign-start");
+          if (m === undefined) break;
+          expect(told()).toEqual([]);
+          tries++;
+          await IssuesAssignStart.receive(down, m);
+        }
+        expect(tries).toBe(11);
+        const got = told();
+        expect(got.map((n) => n.to)).toEqual([`inbox:${String(WRITER)}`]);
+        expect(got[0]?.delivery).toMatchObject({
+          reason: "account",
+          subject: {
+            type: "AccountNotice",
+            title: `The agent you assigned to flows#${String(number)} wasn't started: githost tried for 3 hours. To try again, unassign the agent from the issue and assign it again`,
+            url: `/repos/${String(context.entity.repoId)}/issues/${String(number)}`,
+          },
+        });
+      },
+    );
+  });
+
   it("starts nothing for an assignment that isn't a writer's acting as themselves, or an agent's of itself", async () => {
     await inWorld(
       () => {},
@@ -3562,7 +3606,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
     });
   });
 
-  it("asks again later when an agent's home can't be reached, and gives up in the end", async () => {
+  it("asks again later when an agent's home can't be reached, and says in the end that it couldn't check", async () => {
     await inWorld(names, async (w) => {
       await landAs(w, landedBy(WRITER));
       const [m] = landed(w);
@@ -3588,7 +3632,13 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         attempt: PushHooksEvents.TRIES,
       });
       expect(landed(w)).toEqual([]);
-      expect(noticed(w)).toEqual([]);
+      const got = noticed(w);
+      expect(got.map((n) => n.to)).toEqual([`inbox:${String(WRITER)}`]);
+      expect(got[0]?.delivery.subject).toMatchObject({
+        title:
+          "githost couldn't check whether the hooks in register.ts can start their agents. Open the Mods page to check now",
+        url: expect.stringMatching(/^\/repos\/\d+\/mods$/) as unknown,
+      });
     });
   });
 

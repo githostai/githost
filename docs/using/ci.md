@@ -901,7 +901,8 @@ dequeued), its runs still going are cancelled. A run's title is the group's merg
 subject.
 
 Each event starts its workflows once, even when it's delivered twice. If the files can't be read just
-then, githost tries again with growing waits for 6 hours, and then shows a failed run that says why.
+then, githost tries again with growing waits for 6 hours, and then shows a failed run that says why
+and what to do. That's so for a push, a pull request, a comment or anything else that starts a workflow.
 
 **A job that can't start yet waits, and its page says what for:** the jobs it needs, its concurrency
 group, a place (an account runs [20 jobs at once](#limits)), or its machine. A job that gets no machine

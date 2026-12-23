@@ -53,6 +53,17 @@ import { testSeal } from "./seal.ts";
 const CI = ".github/workflows/ci.yml";
 const LINT = ".github/workflows/lint.yml";
 
+/** What the runs' annotations say. */
+const said = (w: World): Promise<string[]> =>
+  withAccess(w, ({ context }) =>
+    context.sql
+      .exec<{ message: string }>(
+        "SELECT message FROM ci_annotations ORDER BY rowid",
+      )
+      .toArray()
+      .map((r) => r.message),
+  );
+
 /** Every run, oldest first: its workflow, and how it stands. */
 const allRuns = (w: World) =>
   runInDurableObject(w.stub, (_i: RepoDomain, state: DurableObjectState) => {
@@ -259,7 +270,54 @@ describe("ci/dispatch", () => {
     expect((await rows(w))[0]?.error).toBe(
       "It couldn't be started in 6 hours (last: the engine is down)",
     );
+    // A required check waits for these, so what became of them is on the commit, with what to do.
+    expect(await runNow(w)).toMatchObject({
+      workflowPath: ".github/workflows",
+      headOid: A,
+      status: "completed",
+      conclusion: "failure",
+    });
+    expect(await said(w)).toEqual([
+      "This commit's workflows didn't start. It couldn't be started in 6 hours (last: the engine is down). Push again to start them.",
+    ]);
     expect(await queued(w)).toEqual([]);
+  });
+
+  it("shows a run asked for by name that couldn't start in 6 hours as its workflow's, to be run again", async () => {
+    const w = await world();
+    w.files = null;
+    await withAccess(w, ({ context }) => {
+      CiDispatchSql.insert(
+        context.sql,
+        {
+          dispatchId: "by-hand",
+          eventId: null,
+          body: {
+            event: "workflow_dispatch",
+            sha: A,
+            ref: "refs/heads/main",
+            workflow: CI,
+          },
+          actorId: OWNER,
+          actorOwnerId: null,
+          act: ActsSql.put(context.sql, actBy(person)),
+        },
+        1,
+        1,
+      );
+      CiDispatchOps.arm(context.sql, 1);
+    });
+    await step(w);
+    const run = await runNow(w);
+    expect(run).toMatchObject({ workflowPath: CI, conclusion: "failure" });
+    expect((await said(w))[0]).toContain("Run it again to start it.");
+    expect(
+      await withAccess(
+        w,
+        ({ context }) =>
+          CiDispatchSql.firstDispatchOf(context.sql, run.runId)?.body.workflow,
+      ),
+    ).toBe(CI);
   });
 
   it("plans at most a batch a step, and arms the next step at once for the rest", async () => {

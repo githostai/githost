@@ -5,6 +5,7 @@ import * as Inbound from "@githost/lib/inbound";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resources } from "../resources.ts";
 import * as Dead from "../src/dead/dead-queue.ts";
+import * as LostStarts from "../src/dead/lost-starts.ts";
 import type * as Webhooks from "../src/webhooks/webhooks.ts";
 
 const wake: Inbound.WakeMessage = {
@@ -69,6 +70,27 @@ const leaked: Inbound.CredentialLeakedMessage = {
   hashes: ["a".repeat(64)],
   where: "in a push to PRIVATE/repo",
 };
+const by = { id: 7, kind: "user", login: "mona" } as const;
+const assigned: Inbound.AssignStartMessage = {
+  kind: "assign-start",
+  key: "a12.88",
+  agentId: 41,
+  repo: { repoId: 12, tenantId: 9, name: "PRIVATE/repo" },
+  issue: 5,
+  pull: false,
+  by,
+  byOwner: null,
+  at: 1,
+};
+const wrote: Inbound.MessageStartMessage = {
+  kind: "message-start",
+  key: "mPRIVATE",
+  agentId: 41,
+  message: "PRIVATE",
+  by,
+  byOwner: null,
+  at: 1,
+};
 const delivery: Webhooks.DeliveryMessage = {
   repoId: 12,
   webhookId: 3,
@@ -86,6 +108,8 @@ const KNOWN: readonly (readonly [unknown, string])[] = [
   [moved, "a session's move to asleep: agent 41"],
   [left, "a member's leaving: organization 9, member 7"],
   [demoted, "an owner made a member: organization 9, member 7"],
+  [assigned, "a start (assign-start): agent 41"],
+  [wrote, "a start (message-start): agent 41"],
   [usage, "a usage notice: account 9, ci 80%"],
   [
     leaked,
@@ -123,6 +147,10 @@ const never: Dead.PutBack = () => {
   throw new Error("nothing here goes back on a queue");
 };
 
+/** Every start's asker told. */
+const nobody: LostStarts.Tell = (starts) =>
+  Promise.resolve(starts.map(() => true));
+
 describe("githost-dead", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -158,6 +186,7 @@ describe("githost-dead", () => {
         return Promise.resolve();
       },
       () => Promise.resolve(),
+      nobody,
     );
     // The one well-formed wake's agent is told its wake was lost, once (githost#668).
     expect(told).toEqual([[41]]);
@@ -166,7 +195,7 @@ describe("githost-dead", () => {
     expect(lines[0]).toBe(
       "githost-dead: a wake: agent 41 (message m0, sent 2026-12-15T10:00:00.000Z)",
     );
-    expect(lines.at(-1)).toContain("a message of no known shape (message m15");
+    expect(lines.at(-1)).toContain("a message of no known shape (message m17");
   });
 
   it("tells each agent once however many of its wakes a batch holds, and nobody when none is a wake", async () => {
@@ -184,8 +213,9 @@ describe("githost-dead", () => {
       batchOf([wake, { ...wake, agentId: 42 }, wake, took]),
       lost,
       never,
+      nobody,
     );
-    await Dead.processBatch(batchOf([took, moved]), lost, never);
+    await Dead.processBatch(batchOf([took, moved]), lost, never, nobody);
     expect(told).toEqual([[41, 42]]);
   });
 
@@ -217,6 +247,7 @@ describe("githost-dead", () => {
         sent.push([queue, body]);
         return Promise.resolve();
       },
+      nobody,
     );
     expect(sent).toEqual([
       ["githost-credential-leaked", { ...leaked, again: true }],
@@ -247,6 +278,7 @@ describe("githost-dead", () => {
         queue === "githost-credential-leaked"
           ? Promise.reject(new Error("no"))
           : Promise.resolve(),
+      nobody,
     );
     expect(first).toMatchObject({ acked: false, again: 10 });
     expect(second).toMatchObject({ acked: true, again: undefined });
@@ -257,5 +289,44 @@ describe("githost-dead", () => {
     for (let n = 1; n <= (retries ?? 0); n++) s += Dead.backDelay(n);
     expect(s).toBeGreaterThan(2.5 * 86_400);
     expect(s).toBeLessThan(3.5 * 86_400);
+  });
+
+  it("tells whoever asked for a start that never came, and keeps the message until they are", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const messages = [assigned, wake, wrote].map((b, i) =>
+      message(b, "m" + String(i)),
+    );
+    const asked: unknown[] = [];
+    await Dead.processBatch(
+      { messages } as Pick<
+        MessageBatch<unknown>,
+        "messages"
+      > as MessageBatch<unknown>,
+      () => Promise.resolve(),
+      never,
+      (starts) => {
+        asked.push(...starts);
+        return Promise.resolve([true, false]);
+      },
+    );
+    expect(asked).toEqual([assigned, wrote]);
+    expect(messages[0]).toMatchObject({ acked: true, again: undefined });
+    expect(messages[2]).toMatchObject({ acked: false, again: 10 });
+  });
+
+  it("says what wasn't started and what to do, and nothing of the agent to someone who only wrote to it", () => {
+    expect(LostStarts.lineOf(assigned, "acme/scout")).toEqual({
+      title:
+        "acme/scout wasn't started on PRIVATE/repo#5: githost tried for over two hours. To try again, unassign acme/scout from the issue and assign acme/scout again",
+      url: "/PRIVATE/repo/issues/5",
+    });
+    expect(
+      LostStarts.lineOf({ ...assigned, pull: true }, "acme/scout"),
+    ).toMatchObject({ url: "/PRIVATE/repo/pull/5" });
+    expect(LostStarts.lineOf(wrote, "acme/scout")).toEqual({
+      title:
+        "acme/scout has your message, but githost couldn't work out whether to start acme/scout for it. If acme/scout isn't running, whoever may start it can do that on this page",
+      url: "/agents/acme/scout",
+    });
   });
 });

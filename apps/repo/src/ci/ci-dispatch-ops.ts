@@ -1584,11 +1584,31 @@ function insertQueued(
   );
 }
 
+/** What starts `body`'s workflows now that githost has stopped trying. */
+function againWords({ event, ref }: Dispatch.Body): string {
+  if (event === "merge_group" || CiDispatchSql.isGroupRef(ref))
+    return "Put the pull request in the merge queue again to start them.";
+  switch (event) {
+    case "push":
+    case "pull_request":
+    case "pull_request_target":
+      return "Push again to start them.";
+    case "issue_comment":
+      return "Comment again to start them.";
+    default:
+      return "githost won't try them again by itself.";
+  }
+}
+
 /**
- * Dispatch `d` can't be planned, for good. If some of its workflows are registered already, their
- * runs alone would make the commit look finished, so one more shows, failed, saying the rest didn't
- * start. The merge gate doesn't see what the rest held: a required check that passed reads as passed,
- * though a job that never registered had its name too. The failed run is what says so on the commit.
+ * Dispatch `d` can't be planned, for good. What asked for it is never left without a word: a failed run says
+ * why and what starts it now. Each workflow it names has its own, which can be run again. Where the files name
+ * them and couldn't be read, one run stands for them all. If some are registered already, their runs alone
+ * would make the commit look finished, so one more says the rest didn't start.
+ *
+ * The merge gate doesn't see what a workflow never registered held: a required check of theirs stays waited
+ * for, or, where one of its name passed, reads as passed. The failed run is what says so on the commit.
+ * A re-run's own run says how it went (CiRunsSql.selectRun).
  */
 function fail(
   access: Repo.ContextAccess,
@@ -1599,27 +1619,72 @@ function fail(
   const { context } = access;
   const { sql, storage } = context;
   storage.transactionSync(() => {
-    if (CiDispatchSql.registeredPaths(sql, d).size > 0) {
-      countItems(FAILED_RUN_ITEMS);
-      const run = insertQueued(
-        context,
-        d,
-        { path: WORKFLOWS_DIR, name: null },
-        now,
-      );
-      if (run !== undefined)
-        CiJobsOps.failRun(
+    const done = CiDispatchSql.registeredPaths(sql, d);
+    if (d.body.rerun === undefined) {
+      const { workflow, workflows } = d.body;
+      const named = workflow === undefined ? workflows : [workflow];
+      if (named === undefined)
+        notStarted(
           access,
-          run.runId,
-          {
-            title: "Not started",
-            why: "The rest of this commit's workflows didn't start. " + why,
-          },
+          d,
+          WORKFLOWS_DIR,
+          (done.size > 0
+            ? "The rest of this commit's workflows didn't start. "
+            : "This commit's workflows didn't start. ") +
+            why +
+            ". " +
+            againWords(d.body),
           now,
         );
+      else
+        for (const path of named) {
+          if (done.has(path)) continue;
+          const run = notStarted(
+            access,
+            d,
+            path,
+            why + ". Run it again to start it.",
+            now,
+          );
+          if (run !== undefined)
+            CiDispatchSql.insertRegistration(
+              sql,
+              d,
+              path,
+              run.runId,
+              run.attempt,
+              now,
+            );
+        }
     }
     CiDispatchSql.markEnded(sql, d, "failed", why);
   });
+}
+
+/** A failed run at `path`, as `d` would have made it, saying `why` it didn't start. In its caller's transaction. */
+function notStarted(
+  access: Repo.ContextAccess,
+  d: Pick<Dispatch.Def, "body" | "actorId" | "actorOwnerId" | "act">,
+  path: string,
+  why: string,
+  now: number,
+): Ci.RunVal | undefined {
+  const { context } = access;
+  countItems(FAILED_RUN_ITEMS);
+  const run = insertQueued(
+    context,
+    d,
+    {
+      path,
+      name:
+        CiRunsSql.workflowAt(context.sql, context.entity.repoId, path)?.name ??
+        null,
+    },
+    now,
+  );
+  if (run !== undefined)
+    CiJobsOps.failRun(access, run.runId, { title: "Not started", why }, now);
+  return run;
 }
 
 function retry(
@@ -1652,4 +1717,7 @@ export {
   recordDispatch as record,
   armDispatch as arm,
   sendDue,
+  againWords,
+  notStarted,
+  WORKFLOWS_DIR,
 };

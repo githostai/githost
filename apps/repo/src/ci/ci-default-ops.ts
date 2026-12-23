@@ -46,6 +46,9 @@ const MAX_FIRST_READS = 50;
 /** A failed read is tried again for this long. The next push or issue reads again in any case. */
 const RETRY_HORIZON_MS = 6 * 3600_000;
 
+/** Past that, how often the default branch's tip is tried. */
+const SLOW_RETRY_MS = 30 * 60_000;
+
 /** When a failing message was first tried, and how often; absent on its first try. */
 interface Tried {
   readonly since: number;
@@ -197,7 +200,7 @@ function arm(sql: Repo.Context["sql"]): void {
   enqueue(sql, { type: "ci/schedule", due: next }, next);
 }
 
-/** Try `message` again later, or let it go once it has failed for RETRY_HORIZON_MS: false. */
+/** Try `message` again later, unless it has failed for RETRY_HORIZON_MS: false, and what then is its caller's. */
 function again(
   context: Repo.Context,
   message: LearnMessage | TriggerMessage,
@@ -208,7 +211,7 @@ function again(
   const tries = (message.tried?.tries ?? 0) + 1;
   const last = now - since > RETRY_HORIZON_MS;
   console.warn(
-    `${message.type} in ${String(context.entity.repoId)}, try ${String(tries)}${last ? ", the last" : ""}: ${error}`,
+    `${message.type} in ${String(context.entity.repoId)}, try ${String(tries)}${last ? ", past 6 hours" : ""}: ${error}`,
   );
   if (!last)
     enqueue(
@@ -220,7 +223,10 @@ function again(
   return !last;
 }
 
-/** ci/learn: the default branch moved. At most 1 subrequest. */
+/**
+ * ci/learn: the default branch moved. At most 1 subrequest. A tip that can't be read is tried until it can: what
+ * it schedules starts no other way, and there's one of these a repository.
+ */
 async function receiveLearn(
   context: Repo.Context,
   message: LearnMessage,
@@ -228,11 +234,13 @@ async function receiveLearn(
 ): Promise<void> {
   const failed = await learn(context, now);
   if (failed === null || again(context, message, failed, now)) return;
+  const { sql, entity } = context;
+  if (CiDefaultSql.unread(sql, refOf(entity))?.commit === tipOf(sql, entity)) {
+    enqueue(sql, message, now + SLOW_RETRY_MS, true);
+    return;
+  }
   // Pushes wait behind the one that can't be read: go on from the last, and own up to not knowing
   // whose the schedules in between are.
-  const { sql, entity } = context;
-  if (CiDefaultSql.unread(sql, refOf(entity))?.commit === tipOf(sql, entity))
-    return;
   CiDefaultSql.setStart(sql, Acts.NOBODY);
   enqueue(sql, { type: "ci/learn" }, now);
 }
@@ -450,7 +458,15 @@ async function receiveTrigger(
   const { sql } = context;
   const failed = await learn(context, now);
   if (failed !== null) {
-    again(context, message, failed, now);
+    if (!again(context, message, failed, now))
+      triggerFailed(
+        context,
+        message,
+        "githost couldn't read the default branch's workflow files in 6 hours (last: " +
+          failed +
+          ")",
+        now,
+      );
     return;
   }
   if (CiDefaultSql.unread(sql, refOf(context.entity)) !== undefined)
@@ -472,12 +488,14 @@ async function receiveTrigger(
       on,
     );
   } catch (error) {
-    again(
-      context,
-      message,
-      "the event's body: " + CiDispatchOps.messageOf(error),
-      now,
-    );
+    const why = "the event's body: " + CiDispatchOps.messageOf(error);
+    if (!again(context, message, why, now))
+      triggerFailed(
+        context,
+        message,
+        "They couldn't be started in 6 hours (last: " + why + ")",
+        now,
+      );
     return;
   }
   dispatch(
@@ -494,6 +512,47 @@ async function receiveTrigger(
     event.actor,
     message.act,
     now,
+  );
+}
+
+/**
+ * An issue's or a comment's workflows couldn't be started: one failed run says so, its actor's, as it would have
+ * been. It's the workflow's that listens for the event as far as is known, or stands for them all.
+ */
+function triggerFailed(
+  context: Repo.Context,
+  message: TriggerMessage,
+  why: string,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const event = WebhooksOps.eventAt({ context }, message.seq);
+  const actor = event?.actor ?? null;
+  if (event === null || actor === null) return;
+  const on = defaultEventOf(event);
+  const sha = CiDefaultSql.state(sql).learned ?? tipOf(sql, entity);
+  if (on === undefined || sha === undefined) return;
+  const paths = CiDefaultSql.listening(sql, on.event, on.action);
+  const [only] = paths;
+  const body: Dispatch.Body = { event: on.event, sha, ref: refOf(entity) };
+  const what =
+    (on.event === "issue_comment" ? "comment on #" : "change to #") +
+    event.subject.id;
+  context.storage.transactionSync(() =>
+    CiDispatchOps.notStarted(
+      { context, claims: undefined, iss: undefined },
+      {
+        body,
+        actorId: actor.accountId,
+        actorOwnerId: actor.ownerId,
+        act: message.act,
+      },
+      paths.length === 1 && only !== undefined
+        ? only
+        : CiDispatchOps.WORKFLOWS_DIR,
+      `The workflows this ${what} starts didn't start. ${why}. ${CiDispatchOps.againWords(body)}`,
+      now,
+    ),
   );
 }
 

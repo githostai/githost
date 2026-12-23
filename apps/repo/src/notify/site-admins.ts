@@ -1,5 +1,6 @@
 // What a repository tells the site administrators, in their notifications: what's theirs to look into and
 // not its owner's.
+import * as AccountNotice from "./account-notice.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Notify from "./notify.ts";
@@ -31,25 +32,7 @@ function tell(
     outbox.put(Notify.inboxDest(id), {
       type: "inbox/delivery",
       at: now,
-      delivery: {
-        event: notice.event,
-        repo: null,
-        subject: {
-          type: "AccountNotice",
-          ...(notice.id === undefined ? {} : { id: notice.id }),
-          title: notice.title,
-          url: notice.url,
-        },
-        reason: "account",
-        involved: null,
-        actor: null,
-        retiredMentionId: null,
-        watch: null,
-        state: null,
-        look: false,
-        admin: false,
-        at: now,
-      },
+      delivery: AccountNotice.delivery(notice, now),
     });
 }
 

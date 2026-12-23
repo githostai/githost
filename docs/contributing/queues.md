@@ -75,6 +75,8 @@ QueueSql.enqueue(sql, message, { priority, scheduled, failing: true });
 
 These go through Cloudflare's Queues, such as a session's move, which repo sends auth. A deploy replaces the Workers one after another, so for some seconds one can be sent a message it can't read yet. **A consumer retries what it can't read, and never acknowledges it.** The new version takes it up a moment later. One that nobody ever reads ends in `githost-dead`, which logs it.
 
+**A start somebody asked for is tried for over two hours, and then they're told.** Assigning an issue, writing to an agent that has never run, pressing Start and a mod's `$.start` all go through `githost-mod-start` (`startDelay` in `apps/auth/src/queue-retry.ts`). When every try has failed, `githost-dead` tells whoever asked, in Notifications, what didn't start and how to ask again, or answers the hook's run (`apps/repo/src/dead/lost-starts.ts`).
+
 **Work that ends somebody's access is never given up on:** ending a leaked token, or what follows when somebody leaves an organization, is made a member of it, or may no longer use a codespace. auth tries it for about three days. Then `githost-dead` logs it and puts it back on its own queue, marked `again`, for three days more. Such a message can be very late, so it carries the time of the change, and a token made since is left alone.
 
 ## An operation with several parts

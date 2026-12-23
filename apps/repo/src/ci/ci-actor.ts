@@ -146,7 +146,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   "ci/learn": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "It is what puts a new schedule on the clock and takes a deleted one off: lost, a schedule waits for the next push to the default branch. Its receiver never throws: a failed read queues its own retry, for 6 hours.",
+    why: "It is what puts a new schedule on the clock and takes a deleted one off: lost, a schedule waits for the next push to the default branch. Its receiver never throws: a failed read queues its own retry, until the tip is read.",
     // The engine's read of the workflow files.
     cost: 1,
     // What it reads of each workflow file's row, asks, listeners and schedules; and it writes what
@@ -162,7 +162,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   "ci/trigger": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "It is the only thing that starts an issue's or a comment's workflows: lost, the run never happens and nothing says so. Its receiver never throws: a failed call queues its own retry, for 6 hours.",
+    why: "It is the only thing that starts an issue's or a comment's workflows: lost, the run never happens and nothing says so. Its receiver never throws: a failed call queues its own retry, for 6 hours, and then a failed run says it didn't start.",
     // The engine's read, when ci/learn hasn't made it yet, and the names in the event's body.
     cost: 2,
     // Each workflow listening for the event, and when it reads a push first, what ci/learn reads.

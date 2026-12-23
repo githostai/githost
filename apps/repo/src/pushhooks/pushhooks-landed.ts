@@ -40,6 +40,17 @@ interface Said {
   readonly why: string;
 }
 
+/** What's said once every try to check has failed: the page it opens asks again. */
+const NOT_CHECKED: readonly Said[] = [
+  {
+    hook: "register.ts",
+    text: "githost couldn't check whether the hooks in register.ts can start their agents. The repository's Mods page checks again when you open it",
+    brief:
+      "githost couldn't check whether the hooks in register.ts can start their agents. Open the Mods page to check now",
+    why: "githost couldn't check",
+  },
+];
+
 /** The most hooks the title says; it counts the rest. */
 const TITLE_HOOKS = 3;
 
@@ -164,7 +175,7 @@ async function receiveLanded(
         QueueSql.finish(sql);
       });
     console.error("pushhooks: a landing's starts not checked", error);
-    return finish();
+    said = NOT_CHECKED;
   }
   if (said.length === 0) return finish();
   const now = Date.now();
@@ -187,7 +198,7 @@ const landedPolicies: Queue.Policies<LandedMessage> = {
   "pushhooks/landed": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "A register.ts put in place that names agents to start: whether each could start now, asked of their owners' homes, and one notice to whoever landed it when one couldn't. Schedules its own retry; never throws.",
+    why: "A register.ts put in place that names agents to start: whether each could start now, asked of their owners' homes, and one notice to whoever landed it when one couldn't, or when that couldn't be asked. Schedules its own retry; never throws.",
     // The directory 1, each owner's home ≤ 3 (PushHooksStartable.MAX_HOMES).
     cost: 4,
     rows: { read: 60, written: 15 },
