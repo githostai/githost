@@ -1272,6 +1272,8 @@ async function main(): Promise<void> {
         const x = (await state()).sessions.find((y) => y.id === session);
         return x?.state === "ended" ? x : undefined;
       });
+      // git signs in to a public repository only when asked to, and isn't listed its saved work until it does.
+      await visible(true);
       must(s.ended_by === person.name, `ended_by ${String(s.ended_by)}`);
       const refs = git(
         tmp,
@@ -1306,7 +1308,6 @@ async function main(): Promise<void> {
         "120 MB went without a part before the last",
       );
       console.log(`  120 MB, in ${String(parts.length + 1)} pushes`);
-      await visible(true);
       // Authored as the agent's own commits are (githost's git identity for it, from the job).
       const fmt = "--format=%an <%ae>";
       const author = git(check, "log", "-1", fmt, "refs/e2e/kept");
