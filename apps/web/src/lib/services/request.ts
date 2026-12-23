@@ -15,8 +15,9 @@ import * as RepoClient from "@githost/repo/repo-client";
 import type * as Rest from "@githost/rest/deps";
 import { ownedRepos } from "@githost/rest/search";
 import { codeClient } from "@githost/repo/code-client";
+import * as LfsClient from "@githost/repo/lfs-client";
 import type { CodeClient } from "@githost/repo/packs";
-import { codeReads, type CodeReads } from "../code/reads";
+import { codeReads, type CodeReads, type LfsFiles } from "../code/reads";
 import { commitPeople } from "../directory/people";
 import { GrantStale } from "../code/reads";
 import { sealHolder } from "./seal";
@@ -214,8 +215,33 @@ export function services(init: ServicesInit): Services {
               return r;
             }),
         };
+        const files: LfsFiles = {
+          batch: (access, repo, asked) =>
+            withSeal(async (on) => {
+              budget.spend("repo lfs batch");
+              const r = await LfsClient.batch(
+                { ...access, claim: await claimOn("repo", "code", on) },
+                repo,
+                asked,
+              );
+              grantRefusal(r);
+              return r;
+            }),
+          read: (access, repo, file) =>
+            withSeal(async (on) => {
+              budget.spend("repo lfs file");
+              const r = await LfsClient.read(
+                { ...access, claim: await claimOn("repo", "code", on) },
+                repo,
+                file,
+              );
+              grantRefusal(r);
+              return r;
+            }),
+        };
         return codeReads({
           client,
+          files,
           viewer: viewerId === null ? undefined : { accountId: viewerId },
           access: {
             RepoService: e.RepoService,

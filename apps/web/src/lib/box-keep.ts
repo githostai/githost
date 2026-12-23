@@ -1,6 +1,7 @@
 // The page's half of lib/box-draft.ts: every box marked `data-keep` is filled with what its reader
 // left in it, and kept as they type.
 import * as Box from "./box-draft";
+import { cameBack, justDone } from "./came-back";
 import { WRITTEN } from "./live-page";
 import { newSendId, SEND_ID } from "./sent";
 
@@ -8,19 +9,6 @@ type Field = HTMLTextAreaElement | HTMLInputElement;
 
 /** A browser writes line breaks as LF in a box, whatever the page sent. */
 const lf = (s: string): string => s.replace(/\r\n?/g, "\n");
-
-/**
- * Whether this page is the answer to a post that was done. Its address goes on saying so: opened
- * again by a reload or by Back, it says nothing of what was sent since.
- */
-function justDone(): boolean {
-  const [nav] = performance.getEntriesByType("navigation");
-  return (
-    new URLSearchParams(location.search).has("done") &&
-    nav instanceof PerformanceNavigationTiming &&
-    nav.type === "navigate"
-  );
-}
 
 /**
  * What was begun about one commit is now about another, since the page was opened again: said beside its button
@@ -68,6 +56,8 @@ export function keepBoxes(store: Storage, login: string): void {
     )?.value;
     let on = now;
     let from = lf(box.defaultValue);
+    /** Storage refused what they typed last: that it isn't kept says nothing of whether it was sent. */
+    let unkept = false;
     const save = (sent = false): void => {
       const choice = answers(box).find((a) => a.checked)?.value ?? "";
       try {
@@ -84,8 +74,10 @@ export function keepBoxes(store: Storage, login: string): void {
             id: id?.value,
             sent,
           });
+        unkept = false;
       } catch {
         // Storage refused or full: the box still holds the text.
+        unkept = true;
       }
     };
     const left = Box.kept(store, at, login);
@@ -113,15 +105,24 @@ export function keepBoxes(store: Storage, login: string): void {
     box.addEventListener("input", () => {
       save();
     });
-    // Back to this page as it was left, once what it sent is done: what's written next is another.
+    // Back to this page once what it sent is done: the browser puts those words in the box again, where they'd be
+    // posted twice. They go, and what's written next is another. Words that weren't sent are kept, and stay.
     window.addEventListener("pageshow", (e) => {
       if (
-        e.persisted &&
-        id !== undefined &&
-        id !== null &&
-        Box.kept(store, at, login) === undefined
+        !(e.persisted || cameBack()) ||
+        id === undefined ||
+        id === null ||
+        unkept ||
+        Box.kept(store, at, login) !== undefined
       )
-        id.value = newSendId();
+        return;
+      id.value = newSendId();
+      if (lf(box.value) === lf(box.defaultValue)) return;
+      box.value = box.defaultValue;
+      for (const a of answers(box)) a.checked = a.defaultChecked;
+      // What reads the box as it's typed in hears of it, and nothing's kept of an empty one.
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      Box.drop(store, at);
     });
     for (const a of answers(box))
       a.addEventListener("change", () => {

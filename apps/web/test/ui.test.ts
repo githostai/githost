@@ -2223,11 +2223,10 @@ void describe("server rendering", () => {
       week,
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
     );
+    // What the agents it started spent is said beside its own, once, and not for one that started none.
+    assert.equal(week.match(/and \$5\.00 by agents it started/g)?.length, 1);
     // One removed since still counts, a goal's words are words, and the rest says it's the rest.
-    assert.match(
-      week,
-      /An agent that isn&#39;t listed anymore|An agent that isn't listed anymore/,
-    );
+    assert.match(week, />A deleted agent</);
     assert.match(week, /Tidy the &lt;docs/);
     assert.match(
       week,
@@ -3713,6 +3712,28 @@ void describe("server rendering", () => {
       assert.ok(!page.includes("4d7a2146"), "the pointer's text isn't shown");
       assert.doesNotMatch(page, /Edit this file/);
     }
+  });
+
+  void test("a file kept in Git LFS that's here is shown, or given to download (githost#601)", async () => {
+    const get = (path: string) =>
+      fetch(`${base}/acceptance/atlas/${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    const photo = await (await get("blob?path=assets%2Fphoto.png")).text();
+    assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
+    assert.match(photo, />Download</);
+    assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
+    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    const data = await (await get("blob?path=assets%2Fset.csv")).text();
+    assert.match(data, />Download it</);
+    const picture = await get("raw?path=assets%2Fphoto.png");
+    assert.equal(picture.headers.get("content-type"), "image/png");
+    assert.equal(await picture.text(), "the picture");
+    const missing = await get("raw?path=assets%2Ffilm.md");
+    assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /aren't on githost/);
+    const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
+    assert.match(await pointer.text(), /^version https:/);
   });
 
   void test("a web page runs only in githost's own frame (githost#773)", async () => {
