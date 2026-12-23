@@ -129,6 +129,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
       waitUntil: (p: Promise<unknown>) => void waits.push(p),
     },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),

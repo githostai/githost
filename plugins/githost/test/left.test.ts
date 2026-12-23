@@ -191,6 +191,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
       waitUntil: () => undefined,
     },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: (_ms: number, f: () => unknown) => void loops.push(f),
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),

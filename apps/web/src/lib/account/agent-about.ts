@@ -89,6 +89,7 @@ export function aboutOf(
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,
     lost: list?.lost ?? null,
+    offline: list?.offline ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,
