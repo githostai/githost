@@ -1,7 +1,7 @@
-// register.ts's hooks' messages, in this Domain's actor queue: what happened, for the hooks that
+// Mods' hooks' messages, in this Domain's actor queue: what happened, for the hooks that
 // react to it (pushhooks-events.ts), the runs of those that may call out (pushhooks-runs.ts), the
 // schedule hooks when they're due (pushhooks-schedule.ts), what each asked for (pushhooks-effects.ts),
-// the agents they start (pushhooks-start.ts), and, once a register.ts lands, whether it could start
+// the agents they start (pushhooks-start.ts), and, once a mod lands, whether it could start
 // those it names (pushhooks-landed.ts). Nothing here runs inside the write that set a hook off.
 import * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";

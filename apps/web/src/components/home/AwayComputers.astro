@@ -1,0 +1,30 @@
+---
+/**
+ * The computers that have been offline a day or more with agents asleep on them that have something of the reader's to do
+ * (lib/home/led.ts awayOf): one quiet line each. Nothing is wrong and nothing has to be pressed; an agent's page offers
+ * another place to run where there is one (githost#944).
+ *
+ * @example <AwayComputers computers={home.led.away} who={home.who} />
+ */
+import type { AwayComputer } from "../../lib/home/led";
+import type { People } from "../../lib/repo/collab";
+import { accountPath, agentShown } from "../../lib/format";
+import Time from "../Time.astro";
+
+interface Props {
+  computers: readonly AwayComputer[];
+  who: People;
+}
+const { computers, who } = Astro.props;
+/** As many of a computer's agents as are named; the rest are counted. */
+const NAMED = 3;
+const rows = computers.map((c) => {
+  const named = c.agents.slice(0, c.agents.length > NAMED + 1 ? NAMED : NAMED + 1).map((id) => who(id).login);
+  return { ...c, named, more: c.agents.length - named.length };
+});
+const between = (k: number, r: (typeof rows)[number]) =>
+  k === 0 ? "" : k < r.named.length - 1 || r.more > 0 ? ", " : " and ";
+---
+{rows.map((r) => (
+  <p class="hint ink-links">{r.name} has been offline <Time at={r.since} format="lasting" />. {r.named.map((l, k) => <>{between(k, r)}<a href={accountPath(l, "agent")} title={l}>{agentShown(l, l.split("/").at(0) ?? l)}</a></>)}{r.more > 0 && ` and ${String(r.more)} more`} {r.agents.length === 1 ? "goes" : "go"} on when it's back.</p>
+))}

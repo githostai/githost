@@ -110,7 +110,7 @@ const answered = sent?.as === "message" && justAnswered(a, selfId, sent.at);
 const asksMe = asksYou(a, selfId) && !answered;
 // A start held on the reader's own codespace or computer: what to do there, and where (githost/program#474).
 // Or on anyone else's, or their organization's computer: what it waits for, and nobody's to answer here (githost#763).
-const held = heldAsk(a.asks, selfId);
+const held = heldAsk(a, selfId);
 // A question open in its session, answered there: its page has the way (githost#760).
 const question = asksMe && a.asks !== null && isQuestion(a.asks);
 const asked = asksMe && !question ? (a.withMe?.asked ?? null) : null;

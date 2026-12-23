@@ -1,4 +1,4 @@
-// What a repository's `.githost/register.ts` is written against (docs/using/mods.md, "Types"): `on`,
+// What a mod (`.githost/mods/*.ts`) is written against (docs/using/mods.md, "Types"): `on`,
 // each event, and `$`. Types alone: scripts/mod-types.ts makes them, with everything they name, into
 // the one file githost serves. The runtime (sandbox.ts) is checked against `Dollar`, and what each
 // event holds is what githost builds (github-shapes bodies.ts), so none of it is said twice.
@@ -231,5 +231,5 @@ export interface On {
   ): AddedOf<N>;
 }
 
-/** What `.githost/register.ts` exports: `export const register: Register = (on) => { … }`. */
+/** What a mod's file exports: `export const register: Register = (on) => { … }`. */
 export type Register = (on: On) => void | Promise<void>;
