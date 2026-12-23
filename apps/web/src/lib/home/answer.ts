@@ -579,37 +579,60 @@ const HIGH = 2;
 /** Under this many dollars a day, no multiple of it is worth a word. */
 const SMALL_USD = 1;
 
+/** As many days as say what a usual one costs. */
+const USUAL_DAYS = 7;
+
 export interface Usual {
-  /** A usual whole day, in dollars: the middle of the seven before today. */
+  /** A usual whole day, in dollars: the middle of the last seven that weren't high. */
   readonly usd: number;
   /** Today so far, in usual days. */
   readonly times: number;
+  /** Today is high already. */
   readonly high: boolean;
-  /** The first day of the run of such days that today goes on with, as YYYY-MM-DD: null where today is the first, or isn't high. */
+  /** The first of the high days in a row that yesterday ends, as YYYY-MM-DD: null where yesterday wasn't one. */
   readonly since: string | null;
 }
 
-/** What a usual day costs; null until seven whole days are counted, or where there's nothing to compare. */
+const middle = (usd: readonly number[]): number =>
+  usd.toSorted((a, b) => a - b)[Math.floor((usd.length - 1) / 2)] ?? 0;
+
+/**
+ * What a usual day costs, and since when they've been high; null until seven whole days are counted, or where there's
+ * nothing to compare. A high day is never part of the usual, so spend that stays high is still said to be high, for as
+ * long as a day from before it is kept (githost#388).
+ */
 export function usualOf(spend: Spend): Usual | null {
-  const before = spend.days.slice(0, -1);
-  const first = before[0];
-  if (
-    first === undefined ||
-    before.length < 7 ||
-    spend.since === null ||
-    // The first day whole: counting had begun by the time it did. Compared as days, in the reader's zone.
-    dayIn(spend.since, spend.time_zone) >= first.date
-  )
-    return null;
-  const usd = before.map((d) => d.usd).sort((a, b) => a - b)[3] ?? 0;
+  const { month, since: counted } = spend;
+  if (counted === null) return null;
+  // The first day anything was spent may be half counted, and so may the one counting began in.
+  const first = month.findIndex((d) => d.usd > 0);
+  const whole = month
+    .slice(first + 1, -1)
+    .filter((d) => d.date > dayIn(counted, spend.time_zone));
+  if (first < 0 || whole.length < USUAL_DAYS) return null;
+  const highAt = (day: number, usual: number): boolean =>
+    usual > 0 && day >= HIGH * usual && day >= SMALL_USD;
+  const begins = middle(whole.slice(0, USUAL_DAYS).map((d) => d.usd));
+  let kept: readonly number[] = whole
+    .slice(0, USUAL_DAYS)
+    .map((d) => d.usd)
+    .filter((usd) => !highAt(usd, begins));
+  let since: string | null = null;
+  whole.forEach((d, i) => {
+    if (highAt(d.usd, middle(kept))) since ??= d.date;
+    else {
+      since = null;
+      if (i >= USUAL_DAYS) kept = [...kept, d.usd].slice(-USUAL_DAYS);
+    }
+  });
+  const usd = middle(kept);
   if (usd <= 0) return null;
-  const times = spend.today_usd / usd;
-  const high = times >= HIGH && spend.today_usd >= SMALL_USD;
-  // Four of the seven are a usual day or less, so a run that ends today always began within them.
-  const run = high
-    ? before.slice(before.findLastIndex((d) => d.usd < HIGH * usd) + 1)
-    : [];
-  return { usd, times, high, since: run[0]?.date ?? null };
+  return {
+    usd,
+    times: spend.today_usd / usd,
+    high: highAt(spend.today_usd, usd),
+    since,
+  };
 }
 
 /** The reader's day a moment is in, as YYYY-MM-DD. */

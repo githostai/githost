@@ -906,14 +906,16 @@ describe("the owner's listing row", () => {
       await ok("GET", "/agents/spend?at=" + at.join(","), seal),
     ).toMatchObject({ days: [0, 3_000_000] });
     // Home asks for it with what a merge got done (githost#218), as its own route answers it.
-    expect(await ok("GET", "/agents/home?at=" + at.join(","), seal)).toEqual({
+    const both = "?at=" + at.join(",") + "&month=" + at.join(",");
+    expect(await ok("GET", "/agents/home" + both, seal)).toEqual({
+      month: [0, 3_000_000],
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
       done: { closed: [], more: false },
       toTry: { offers: [], more: false },
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
-      ok("GET", "/agents/home?at=" + at.join(","), seal),
+      ok("GET", "/agents/home" + both, seal),
     );
     const most = declared(TENANT_ROUTES, "GET", "/agents/home");
     expect(used.read).toBeLessThanOrEqual(most.read);
@@ -1212,7 +1214,7 @@ describe("the owner's listing row", () => {
     const at = measured.bounds.join(",");
     const routes = {
       home: await routeRows(env.TenantDomain.getByName(T), () =>
-        ok("GET", "/agents/home?at=" + at, seal),
+        ok("GET", "/agents/home?at=" + at + "&month=" + at, seal),
       ),
       spend: await routeRows(env.TenantDomain.getByName(T), () =>
         ok("GET", "/agents/spend?at=" + at, seal),

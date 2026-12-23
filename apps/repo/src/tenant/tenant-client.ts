@@ -2197,11 +2197,15 @@ async function tenantSpent(
   ).json<Spent.Val>();
 }
 
-/** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
+/**
+ * `GET /agents/home?at=&month=&since=`: what `spend` answers, what was spent on each day between `month`'s bounds, and
+ * what a merge got done since `since`, in one call.
+ */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  month: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
   return (
@@ -2209,7 +2213,12 @@ async function tenantHome(
       access,
       ref,
       "GET",
-      "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
+      "/agents/home?at=" +
+        bounds.join(",") +
+        "&month=" +
+        month.join(",") +
+        "&since=" +
+        String(since),
     )
   ).json<Listing.Home>();
 }

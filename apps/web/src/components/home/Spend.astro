@@ -1,8 +1,8 @@
 ---
 /**
  * What the agents the reader answers for spent, on Home (@githost/rest/home's spend): today so far,
- * beside what a usual day costs and the days before it, and what's left of their budgets. A usual
- * day needs seven whole ones: until then it says since when it has counted. It's a copy their own
+ * beside what a usual day costs and the days before it, and what's left of their budgets. Days that are high don't
+ * make the usual, so it says so for as long as they last. A usual day needs seven whole ones: until then it says since when it has counted. It's a copy their own
  * pages are ahead of by a few minutes, so it says as of when; and an estimate, since githost bills
  * nobody for model use. With nothing recorded for today it leaves today out: the copy may only be
  * behind, so $0.00 could be wrong.
@@ -49,7 +49,9 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
             {today && <p class="sp-big">{usd(s.today_usd)} <span>today so far</span></p>}
             {usual !== null && (usual.high
               ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {usd(usual.usd)} a day{usual.since !== null && `. High since ${dateOf(usual.since)}`}</p>
-              : <p>A usual day is about {usd(usual.usd)}</p>)}
+              : usual.since !== null
+                ? <p class="sp-high">High since {dateOf(usual.since)}. A usual day was about {usd(usual.usd)}</p>
+                : <p>A usual day is about {usd(usual.usd)}</p>)}
           </div>
           {shows(top) && (
             <div class:list={["sp-bars", usual?.high === true && "high"]} role="img" aria-label={`Spend a day: ${week.flatMap((d, i) => (i < week.length - 1 ? `${day(d.date, "long")} ${usd(d.usd)}` : today ? `today ${usd(d.usd)}` : [])).join(", ")}`}>

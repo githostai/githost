@@ -31,6 +31,8 @@ export const BOUNDS = {
 const MAX_LEADS = 20;
 /** The reader's days answered, today included. */
 const DAYS = 8;
+/** The days a usual one is judged by, today included: as many as are kept (the Tenant's spent-ops.ts). */
+const MONTH = 30;
 
 /** An owner left out of the totals, and why. */
 export interface LeftOut {
@@ -517,11 +519,13 @@ export async function home(
   since = 0,
 ) {
   const days = daysIn(timeZone);
+  const month = daysIn(timeZone, MONTH);
   const r = await eachOwner(
     deps,
     "home",
     owners ?? (await ownersOf(deps)),
-    (tenantId) => Tenant.home(deps.tenant, { tenantId }, days.bounds, since),
+    (tenantId) =>
+      Tenant.home(deps.tenant, { tenantId }, days.bounds, month.bounds, since),
   );
   const me = signedIn(deps).accountId;
   // Each owner's newest the caller may read, newest first over all of them; more where any owner has more.
@@ -558,10 +562,17 @@ export async function home(
       more: r.read.some(({ a }) => a.toTry.more),
       left_out: r.leftOut,
     },
-    spend: spendShape(deps.origin, days, {
-      ...r,
-      read: r.read.map(({ owner, a }) => ({ owner, a: a.spend })),
-    }),
+    spend: {
+      ...spendShape(deps.origin, days, {
+        ...r,
+        read: r.read.map(({ owner, a }) => ({ owner, a: a.spend })),
+      }),
+      /** Every day kept, today's last: a usual day is judged by these. */
+      month: month.bounds.slice(0, -1).map((b, i) => ({
+        date: dateOf(month.zone, b),
+        usd: usd(r.read.reduce((n, { a }) => n + (a.month[i] ?? 0), 0)),
+      })),
+    },
   };
 }
 
@@ -572,14 +583,14 @@ interface Days {
   readonly bounds: readonly number[];
 }
 
-function daysIn(timeZone: string | null): Days {
+function daysIn(timeZone: string | null, count = DAYS): Days {
   const zone = zoneOf(timeZone);
   const now = Date.now();
   return {
     zone,
     now,
-    bounds: Array.from({ length: DAYS + 1 }, (_, i) =>
-      dayStart(zone, now, DAYS - 1 - i),
+    bounds: Array.from({ length: count + 1 }, (_, i) =>
+      dayStart(zone, now, count - 1 - i),
     ),
   };
 }

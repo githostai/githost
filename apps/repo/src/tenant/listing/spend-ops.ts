@@ -198,18 +198,20 @@ function spend(
 }
 
 /**
- * GET /agents/home: what its agents spent, and what a merge got done since `since` (outcomes-ops.ts), at the two
- * reads' rows together. For the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
+ * GET /agents/home: what its agents spent, what they all spent on each day of the month (spent-ops.ts), and what a
+ * merge got done since `since` (outcomes-ops.ts), at the reads' rows together. For the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
  */
 function home(
   access: Tenant.ContextAccess,
   bounds: readonly number[],
+  month: readonly number[],
   since: number,
   now: number,
 ): Listing.Home {
   StatusOps.requireAll(access);
   return {
     spend: spend(access, bounds, now),
+    month: SpentOps.teamDays(access.context.sql, month),
     done: OutcomesOps.done(access, since, now),
     toTry: OutcomesOps.toTry(access, since, now),
   };

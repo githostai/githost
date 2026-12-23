@@ -91,6 +91,13 @@ const spend = (
     date: `2026-12-${String(11 + i)}`,
     usd,
   })),
+  // The first day anything was spent, which may be half counted, is before them.
+  month: [before[0] ?? 0, ...before, today].map((usd, i) => ({
+    date: new Date(Date.UTC(2026, 11, 18 - before.length + i - 1))
+      .toISOString()
+      .slice(0, 10),
+    usd,
+  })),
   left_usd: null,
   runs_out_at: null,
   unlimited_agents_count: 0,
@@ -410,12 +417,33 @@ void test("there's no usual day until seven whole ones are counted", () => {
   assert.equal(usualOf(spend(WEEK, 14, "2026-12-10T09:00:00Z"))?.usd, 4.6);
   assert.equal(usualOf(spend([0, 0, 0, 0, 0, 0, 3], 9)), null);
   // High for days, it says since which; the first such day has only itself to say.
-  assert.equal(
-    usualOf(spend([4, 4, 4, 4, 14, 14, 14], 14))?.since,
-    "2026-12-15",
-  );
-  assert.equal(usualOf(spend([4, 4, 4, 14, 4, 4, 4], 14))?.since, null);
-  assert.equal(usualOf(spend([4, 4, 4, 4, 14, 14, 14], 4))?.since, null);
+  const low = [4, 4, 4, 4, 4, 4, 4];
+  const of = (days: number[], today: number) =>
+    usualOf(spend(days, today, "2026-11-01T00:00:00Z"));
+  assert.deepEqual(of(low, 14), {
+    usd: 4,
+    times: 3.5,
+    high: true,
+    since: null,
+  });
+  assert.equal(of([4, 4, 4, 4, 14, 14, 14], 14)?.since, "2026-12-15");
+  // It's still high once most of the week has been: what's high never becomes the usual.
+  assert.deepEqual(of([...low, 14, 14, 14, 14, 14, 14], 14), {
+    usd: 4,
+    times: 3.5,
+    high: true,
+    since: "2026-12-12",
+  });
+  // Early in the day it's high since then all the same, and a day that wasn't ends it.
+  assert.deepEqual(of([...low, 14, 14], 1), {
+    usd: 4,
+    times: 0.25,
+    high: false,
+    since: "2026-12-16",
+  });
+  assert.equal(of([...low, 14, 4], 14)?.since, null);
+  // Spend that rises slowly is its own usual.
+  assert.equal(of([4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10], 11)?.high, false);
   // A few cents is never three times anything worth saying.
   const cents = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
   assert.equal(usualOf(spend(cents, 0.4))?.high, false);

@@ -6479,7 +6479,11 @@ function agentsHome(url: URL, org: boolean): Response {
   const days = at
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
+  const month = (url.searchParams.get("month") ?? "").split(",").length - 1;
   return json({
+    month: Array.from({ length: month }, (_, i) =>
+      org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
+    ),
     toTry: {
       offers: org
         ? [
