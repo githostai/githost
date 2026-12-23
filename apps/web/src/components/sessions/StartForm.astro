@@ -26,7 +26,7 @@ import type { InCodespaces } from "@githost/lib/held-words";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
 import { withRole, type NextRunsOn } from "../../lib/runs-on";
-import type { Runner } from "../../lib/sessions";
+import { goalHref, goalWords, type Goal, type Runner } from "../../lib/sessions";
 import { amountWords, centsUp, dollars, type StartRefusal, type StartValues } from "../../lib/account/start";
 
 interface Props {
@@ -71,11 +71,13 @@ interface Props {
   again: string;
   /** It starts by itself on what it was asked, once there's a way to run it. */
   waits: boolean;
+  /** What the start that waits asked, said back so they see it was kept; null where it waits on a message or an assignment. */
+  asked: { readonly goal: Goal | null; readonly message: string | null } | null;
   /** The agent's own page. */
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, waits, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, waits, asked, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -139,6 +141,15 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}
     <div role="status" data-sf-now></div>
     {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} />}
+    {waiting && asked !== null && (asked.goal !== null || asked.message !== null) && (
+      <div class="sf-asked">
+        <h4>What {short} was asked</h4>
+        {asked.goal !== null && goalHref(asked.goal) !== null && <p><a href={goalHref(asked.goal)}>{goalWords(asked.goal)}</a></p>}
+        {/* Whole, never cut: it's here so they see all of it was kept. */}
+        {asked.goal?.text !== undefined && <p class="sf-words">{asked.goal.text}</p>}
+        {asked.message !== null && <p class="sf-words">{asked.message}</p>}
+      </div>
+    )}
     {!waiting && <div class="field">
       <label for="start-message">What should it do?</label>
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
@@ -287,6 +298,10 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-out { display: grid; gap: var(--space-inline); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
   .sf-out > p { margin: 0; }
   .sf-not-named { margin: 0; padding-inline-start: var(--space-parts); display: grid; gap: var(--space-pair); }
+  .sf-asked { display: grid; gap: var(--space-pair); overflow-wrap: anywhere; }
+  .sf-asked > * { margin: 0; }
+  .sf-asked h4 { font-size: inherit; font-weight: var(--fw-semibold); }
+  .sf-words { white-space: pre-line; }
   .sf-self { margin: var(--space-inline) 0 0; padding-inline: var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-kept { margin-top: var(--space-inline); }
   .sf-detail { color: var(--fg-muted); font-size: var(--text-sm); }

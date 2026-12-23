@@ -282,6 +282,7 @@ describe("a start with nowhere to run", () => {
     expect(await triedAgain()).toBe(1);
     expect(await sessions()).toMatchObject({
       waitsToStart: null,
+      waitsOn: null,
       sessions: [
         {
           startedBy: OWNER,
@@ -629,7 +630,14 @@ describe("a start by hand with nowhere to run", () => {
       body: { id: null, waitsToStart: expect.any(Number) as number },
     });
     expect((answer.body as Session.WaitingStart).why).not.toBe("");
-    expect((await sessions()).waitsToStart).not.toBeNull();
+    // Its page shows what they asked, so they see it was kept.
+    expect(await sessions()).toMatchObject({
+      waitsToStart: expect.any(Number) as number,
+      waitsOn: {
+        goal: { text: "Keep the tide tables right" },
+        message: "Start with the harbor.",
+      },
+    });
     expect(await waiting()).toMatchObject({
       total: 1,
       starts: [{ login: "mona/scout", by: { login: "mona" }, on: null }],
@@ -729,6 +737,7 @@ describe("a start by hand with nowhere to run", () => {
     expect(await sessions()).toMatchObject({
       sessions: [],
       waitsToStart: null,
+      waitsOn: null,
     });
     await agentSettles();
     expect(await waiting()).toEqual(NONE);
@@ -778,6 +787,7 @@ describe("a start by hand with nowhere to run", () => {
     expect(await sessions()).toMatchObject({
       sessions: [],
       waitsToStart: null,
+      waitsOn: null,
     });
     expect(await told()).toEqual([]);
   });

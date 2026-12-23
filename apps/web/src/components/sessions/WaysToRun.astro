@@ -33,7 +33,7 @@ const { ways, org = null, short, waits } = Astro.props;
       </li>
     ))}
   </ul>}
-  <p class="hint">{ways.length === 0 ? (waits ? `Then ${short} starts by itself.` : `Press Start now, and ${short} starts by itself once they have.`) : waits ? `Set one up, and ${short} starts by itself.` : `${ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Or press Start now, and ${short} starts by itself once one is set up.`}</p>
+  {!waits && <p class="hint">{ways.length === 0 ? `Press Start now, and ${short} starts by itself once they have.` : `${ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Or press Start now, and ${short} starts by itself once one is set up.`}</p>}
 </div>
 <style>
   .ways { display: grid; gap: var(--space-parts); }
