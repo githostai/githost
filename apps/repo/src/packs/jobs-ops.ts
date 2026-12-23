@@ -716,8 +716,6 @@ function swapRepack(
   ReclaimOps.noteMerged(sql, job.inputs);
   for (const k of job.inputs) PacksSql.deletePack(sql, k);
   PacksSql.insertGarbageAll(sql, job.inputs, PacksSql.REPACKED, now);
-  // What only the dropped packs held (a rewrite's leftovers) is no longer served: nor cached.
-  if (job.inputs.length > 0) PacksSql.bumpCacheEpoch(sql);
   // Objects kept packs hold were left out, but those no read by id is given there (`duplicates`), so
   // beside those it overlaps none of them; `merged` names what it
   // holds, so a push the engine checked against the packs it replaced isn't counted as overlapping

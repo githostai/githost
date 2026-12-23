@@ -22,6 +22,11 @@ export interface Incident {
     readonly type: "Bot" | "User";
     readonly login: string | null;
   };
+  /** The computer that has to be put right, by id, where it's one for all of them: the reader's own (`owner` null), or an organization's. */
+  readonly machine: {
+    readonly id: string;
+    readonly owner: string | null;
+  } | null;
   /** Whom they belong to, where it's one person or organization. */
   readonly owner: string | null;
   readonly since: string;
@@ -59,6 +64,12 @@ export interface Trouble {
     | { readonly kind: "key"; readonly org: string | null }
     /** Where the reader's own sign-in for Remote Control is saved. */
     | { readonly kind: "sign-in" }
+    /** A computer by id, the reader's own or `org`'s: its page names it and says what's wrong there. */
+    | {
+        readonly kind: "computer";
+        readonly id: string;
+        readonly org: string | null;
+      }
     | { readonly kind: "agents" }
     | null;
 }
@@ -137,6 +148,11 @@ function troubleOf(
     agent: one,
   };
   const many: Trouble["act"] = { kind: "agents" };
+  // Of several on one computer, that's where somebody has to go. One agent's own page says which it's on.
+  const there: Trouble["act"] =
+    n > 1 && i.machine !== null
+      ? { kind: "computer", id: i.machine.id, org: i.machine.owner }
+      : many;
   switch (i.cause) {
     case "budget":
       // `about` is the agent whose budget they spend, or whoever funds them: the read doesn't say
@@ -203,7 +219,7 @@ function troubleOf(
         ...base,
         title: `${who} can't use ${n === 1 ? "its" : "their"} Claude login`,
         detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude.`,
-        act: many,
+        act: there,
       };
     case "key-refused":
       return {
@@ -230,7 +246,7 @@ function troubleOf(
         ...base,
         title: `${who} stopped on a full disk`,
         detail: `The computer ${n === 1 ? "it's" : "they're"} on has no room left.`,
-        act: many,
+        act: there,
       };
     case "machine-limit":
       return {
@@ -292,6 +308,7 @@ function incidentOf(
     about: g.yours
       ? { type: "User", login: viewer }
       : { type: "Bot", login: g.about?.login ?? null },
+    machine: g.machine,
     owner: g.owner,
     since: g.since,
     until: g.until,
@@ -302,7 +319,7 @@ function incidentOf(
 }
 
 /** Theirs to put right, or to answer: what the opening line counts as wrong. */
-const isWrong = (t: Trouble): boolean =>
+export const isWrong = (t: Trouble): boolean =>
   t.kind === "wrong" || t.kind === "idle";
 
 /** The most agents an entry about several names. */
@@ -323,7 +340,7 @@ function noMessages(n: number, login: string | null): string {
   if (n > 1)
     return "The agents are running, but take nothing that's sent to them. Their computers may have stopped answering, or githost's plugin there.";
   const who = login === null ? "The agent" : shortOf(login);
-  return `${who} is running, but takes nothing that's sent. ${login === null ? "Its" : `${who}'s`} computer may have stopped answering, or githost's plugin there.${login === null ? "" : ` Renewing ${who} starts a fresh session on the same goal.`}`;
+  return `${who} is running, but takes nothing that's sent. ${login === null ? "Its" : `${who}'s`} computer may have stopped answering, or githost's plugin there.${login === null ? "" : ` Restarted, ${who} goes on with the same conversation and reads what was sent.`}`;
 }
 
 /** Agents that wait for a lead that can't act now, and how many. */
@@ -503,6 +520,7 @@ export function troublesOf(
       incident: {
         cause: own?.incident.cause ?? null,
         about: { type: "Bot", login: u.lead },
+        machine: null,
         owner: null,
         since: ill?.since ?? u.since,
         until: own?.incident.until ?? null,
@@ -564,14 +582,6 @@ export function moreWords(more: readonly Trouble[]): string {
 const causeOf = (why: string | null): string | null =>
   why !== null && isCause(why) ? why : null;
 
-/** The agents that asked the reader, or say their goal is met, as the needs name them: never one that asked a stopped lead. */
-export const askersOf = (needs: Needs): string[] =>
-  needs.agents.flatMap((a) =>
-    a.need === "asks" && a.lead === null && a.agent.login !== null
-      ? [a.agent.login]
-      : [],
-  );
-
 /** The failing default branches, where nothing else went wrong: "3 main branches are failing". */
 function branchesWords(failing: readonly Failing[]): string {
   const [first] = failing;
@@ -587,30 +597,60 @@ const HIGH = 2;
 /** Under this many dollars a day, no multiple of it is worth a word. */
 const SMALL_USD = 1;
 
+/** As many days as say what a usual one costs. */
+const USUAL_DAYS = 7;
+
 export interface Usual {
-  /** A usual whole day, in dollars: the middle of the seven before today. */
+  /** A usual whole day, in dollars: the middle of the last seven that weren't high. */
   readonly usd: number;
   /** Today so far, in usual days. */
   readonly times: number;
+  /** Today is high already. */
   readonly high: boolean;
+  /** The first of the high days in a row that yesterday ends, as YYYY-MM-DD: null where yesterday wasn't one. */
+  readonly since: string | null;
 }
 
-/** What a usual day costs; null until seven whole days are counted, or where there's nothing to compare. */
+const middle = (usd: readonly number[]): number =>
+  usd.toSorted((a, b) => a - b)[Math.floor((usd.length - 1) / 2)] ?? 0;
+
+/**
+ * What a usual day costs, and since when they've been high; null until seven whole days are counted, or where there's
+ * nothing to compare. A high day is never part of the usual, so spend that stays high is still said to be high, for as
+ * long as a day from before it is kept (githost#388).
+ */
 export function usualOf(spend: Spend): Usual | null {
-  const before = spend.days.slice(0, -1);
-  const first = before[0];
-  if (
-    first === undefined ||
-    before.length < 7 ||
-    spend.since === null ||
-    // The first day whole: counting had begun by the time it did. Compared as days, in the reader's zone.
-    dayIn(spend.since, spend.time_zone) >= first.date
-  )
-    return null;
-  const usd = before.map((d) => d.usd).sort((a, b) => a - b)[3] ?? 0;
+  const { month, since: counted } = spend;
+  if (counted === null) return null;
+  // The first day anything was spent may be half counted, and so may the one counting began in.
+  const first = month.findIndex((d) => d.usd > 0);
+  const whole = month
+    .slice(first + 1, -1)
+    .filter((d) => d.date > dayIn(counted, spend.time_zone));
+  if (first < 0 || whole.length < USUAL_DAYS) return null;
+  const highAt = (day: number, usual: number): boolean =>
+    usual > 0 && day >= HIGH * usual && day >= SMALL_USD;
+  const begins = middle(whole.slice(0, USUAL_DAYS).map((d) => d.usd));
+  let kept: readonly number[] = whole
+    .slice(0, USUAL_DAYS)
+    .map((d) => d.usd)
+    .filter((usd) => !highAt(usd, begins));
+  let since: string | null = null;
+  whole.forEach((d, i) => {
+    if (highAt(d.usd, middle(kept))) since ??= d.date;
+    else {
+      since = null;
+      if (i >= USUAL_DAYS) kept = [...kept, d.usd].slice(-USUAL_DAYS);
+    }
+  });
+  const usd = middle(kept);
   if (usd <= 0) return null;
-  const times = spend.today_usd / usd;
-  return { usd, times, high: times >= HIGH && spend.today_usd >= SMALL_USD };
+  return {
+    usd,
+    times: spend.today_usd / usd,
+    high: highAt(spend.today_usd, usd),
+    since,
+  };
 }
 
 /** The reader's day a moment is in, as YYYY-MM-DD. */
@@ -633,6 +673,8 @@ export interface Answer {
   readonly rest: string;
   /** The sentence in either that says who waits for the reader, which the page makes a link to them; "" for none. */
   readonly waits: string;
+  /** The sentence in either that says spend is far past usual, which the page makes a link to who spent it; "" for none. */
+  readonly spends: string;
   /** It's about something gone wrong. */
   readonly bad: boolean;
 }
@@ -644,6 +686,17 @@ function notBegun(names: readonly string[]): string | undefined {
   return names.length === 1
     ? `githost hasn't started ${only} yet.`
     : "githost hasn't started any of your agents yet.";
+}
+
+/** Who waits for the reader, or how much: the page's list under it holds as many. */
+function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
+  const n = w?.names.length ?? 0;
+  if (w === undefined || n === 0) return "";
+  if (n === 1) return `${w.names[0] ?? "One thing"} is waiting for you.`;
+  if (w.agents)
+    return `${String(n)} ${w.yours ? "of your agents" : "agents"} are waiting for you.`;
+  // More may wait than were read.
+  return `${w.whole ? "" : "At least "}${String(n)} things are waiting for you.`;
 }
 
 /**
@@ -661,10 +714,13 @@ export function answerOf(i: {
   readonly anyAgents: boolean;
   /** Every agent of the viewer's, where githost has started none of them yet: by name. Empty otherwise. */
   readonly unstarted?: readonly string[] | undefined;
-  /** Those that wait for the viewer's word, by name, and whether the viewer has others (githost#388). */
+  /** What waits for the viewer, as the page lists it, and whether the viewer has other agents (githost#388). */
   readonly waiting?:
     | {
-        readonly names: readonly string[];
+        /** Who waits, by name, one for each thing in the list; null where nobody is known to. */
+        readonly names: readonly (string | null)[];
+        /** Only agents wait: else a review, an invitation or a person's question does too. */
+        readonly agents: boolean;
         /** They're all the viewer's own; else some are other people's, who asked the viewer. */
         readonly yours: boolean;
         readonly others: boolean;
@@ -675,21 +731,17 @@ export function answerOf(i: {
 }): Answer {
   const { needs, spend, troubles, anyAgents } = i;
   const usual = spend === null ? null : usualOf(spend);
-  const costly = usual?.high === true ? timesWords(usual.times) : null;
+  const spends =
+    usual?.high === true ? `Spend is ${timesWords(usual.times)}.` : "";
   if (needs === null)
     return {
       lead: "Home couldn't read how your agents are doing just now.",
-      rest: costly === null ? "" : `Spend is ${costly}.`,
+      rest: spends,
       waits: "",
+      spends,
       bad: true,
     };
-  const names = i.waiting?.names ?? [];
-  const waits =
-    names.length === 0
-      ? ""
-      : names.length === 1
-        ? `${names[0] ?? ""} is waiting for you.`
-        : `${String(names.length)} ${i.waiting?.yours === true ? "of your agents" : "agents"} are waiting for you.`;
+  const waits = waitsWords(i.waiting);
   const goesOn = troubles
     .filter((t) => t.kind === "waits")
     .map(
@@ -715,10 +767,11 @@ export function answerOf(i: {
           ? `${only.title}.`
           : `${String(failing.length + stuck.length)} things have gone wrong.`;
     return {
-      lead: costly === null ? lead : `${lead} Spend is ${costly}.`,
+      lead: spends === "" ? lead : `${lead} ${spends}`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
       rest: waits,
       waits,
+      spends,
       bad: true,
     };
   }
@@ -741,10 +794,10 @@ export function answerOf(i: {
           ? (notBegun(i.unstarted ?? []) ?? "None of your agents is stuck.")
           : "No agents at work yet.";
   const said = [
-    ...(costly === null ? [] : [`Spend is ${costly}.`]),
+    spends,
     ...news,
     fine,
-    ...(costly === null && anyAgents && usual !== null
+    ...(spends === "" && anyAgents && usual !== null
       ? ["Spend is within the usual."]
       : []),
   ].filter((x) => x !== "");
@@ -752,6 +805,7 @@ export function answerOf(i: {
     lead: said[0] ?? "",
     rest: said.slice(1).join(" "),
     waits,
-    bad: costly !== null || unheard !== "",
+    spends,
+    bad: spends !== "" || unheard !== "",
   };
 }

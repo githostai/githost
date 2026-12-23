@@ -15,11 +15,7 @@ import * as ForksClient from "../forks/forks-client.ts";
 import {
   callRepo,
   type CollabAccess,
-  freshOf,
-  type FromV57,
   type Mentions,
-  type PageFromV57,
-  viewerOf,
 } from "../issues/issues-client.ts";
 import type * as Issues from "../issues/issues.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -91,7 +87,7 @@ async function readPullPage(
   number: number,
   params: Issues.PageParams & { readonly placed?: boolean | undefined } = {},
 ): Promise<Pulls.PageRead> {
-  const page = await (
+  return (
     await callRepo(
       access,
       repoId,
@@ -105,15 +101,7 @@ async function readPullPage(
           placed: params.placed === true ? "1" : null,
         }),
     )
-  ).json<
-    PageFromV57<FromV57<Pulls.PageRead, "fresh" | "pinned" | "freshLines">>
-  >();
-  return {
-    ...page,
-    ...freshOf(page),
-    viewer: viewerOf(page.viewer),
-    freshLines: page.freshLines ?? 0,
-  };
+  ).json<Pulls.PageRead>();
 }
 
 /** `GET /pulls/:n/view`: the pull with its first reviews, first and last comments, and head checks. */

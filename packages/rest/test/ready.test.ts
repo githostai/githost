@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { HttpError } from "@githost/lib/http-error";
-import { BOUNDS, listReady } from "../src/ready.ts";
+import { BOUNDS, listReady, readyThrough } from "../src/ready.ts";
+import { readable } from "@githost/repo/reads";
 import { ORIGIN, mona, within, world } from "./fakes.ts";
 
 const status =
@@ -62,7 +63,11 @@ void describe("listReady", () => {
       },
       ready_since: "2026-01-02T00:00:00Z",
       by: "hubber",
-      mention: { author: "mona/helper", quote: "@mona went with one" },
+      mention: {
+        author: "mona/helper",
+        quote: "@mona went with one",
+        html_url: ORIGIN + "/mona/kiosk/pull/4#issuecomment-40",
+      },
       read: true,
       asks: true,
     });
@@ -73,12 +78,43 @@ void describe("listReady", () => {
     within(counts, BOUNDS.listReady, 3);
   });
 
+  void it("counts the mentions nobody waits on, where the caller still reads and nothing is archived", async () => {
+    const { deps } = world(mona);
+    const seen = await listReady(deps, {});
+    const repoOf = (name: string): number =>
+      seen.groups.find((g) => g.repository?.full_name === name)?.repository
+        ?.id ?? 0;
+    const [kiosk, old] = [repoOf("mona/kiosk"), repoOf("mona/old")];
+    const answer = await readyThrough(
+      ORIGIN,
+      {
+        ready: () =>
+          Promise.resolve({
+            groups: [],
+            more: false,
+            mentioned: [kiosk, kiosk, old, 99_999],
+          }),
+        readable: (ids) => readable(deps.reads, { names: [], ids }),
+        accountId: 1,
+        names: undefined,
+      },
+      { waiting: true },
+    );
+    assert.equal(answer.mentioned, 2);
+    // A caller who asked for everything is told of each, so there's no count.
+    assert.equal(seen.mentioned, undefined);
+  });
+
   void it("passes kinds, limit and since to the Inbox, and refuses ones it doesn't have before any call", async () => {
     const { deps, inboxCalls } = world(mona);
     await listReady(deps, { kinds: ["review", "mention"], limit: 7, since: 5 });
+    await listReady(deps, { waiting: true });
     assert.deepEqual(
       inboxCalls.map((c) => c.path),
-      ["/ready?limit=7&since=5&times=1&kinds=review%2Cmention"],
+      [
+        "/ready?limit=7&since=5&times=1&kinds=review%2Cmention",
+        "/ready?limit=20&times=1&waiting=1",
+      ],
     );
     const fresh = world(mona);
     await assert.rejects(

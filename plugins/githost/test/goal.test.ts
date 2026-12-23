@@ -579,6 +579,47 @@ void describe("continue or rest", () => {
   });
 });
 
+void test("what's typed in the window goes with its open questions, each once, until it's asked again (githost#886)", async () => {
+  const at = Date.now() - 3 * 3_600_000;
+  const asked = (on: string | null, when: number) => ({
+    to: "mara",
+    ...(on === null ? {} : { on }),
+    at: new Date(when).toISOString(),
+  });
+  let questions: unknown = [asked("mara/tides#1", at), asked(null, at)];
+  // With no goal as with one.
+  const check = new GoalCheck(
+    async () => ({ goal: null, waiting: [], ready: [], questions }),
+    async () => ({}),
+  );
+  const end = () => check.stopping({ background: false }, false);
+  assert.equal(check.typed(), undefined, "no turn has ended yet");
+  await end();
+  const first = check.typed();
+  assert.match(
+    first?.text ?? "",
+    /^githost: these questions of yours were open on githost when your last turn ended:\n- to mara, on mara\/tides#1, 3 hours ago\n- to mara, in a message, 3 hours ago\n.*`asks: false`/,
+  );
+  assert.ok(
+    check.typed() !== undefined,
+    "not said yet: the prompt was dropped",
+  );
+  first?.said();
+  assert.equal(check.typed(), undefined, "once each");
+  // Asked again there, it's another question; the other was answered.
+  questions = [asked("mara/tides#1", at + 3_600_000)];
+  await end();
+  const again = check.typed();
+  assert.match(again?.text ?? "", /mara\/tides#1, 2 hours ago/);
+  assert.doesNotMatch(again?.text ?? "", /in a message/);
+  // Answered on githost meanwhile, or a githost that doesn't say: nothing.
+  for (const none of [[], undefined]) {
+    questions = none;
+    await end();
+    assert.equal(check.typed(), undefined);
+  }
+});
+
 /** The hooks registered and the session started, as an agent's or a person's that no runner started. */
 async function started(agent: boolean) {
   // The module holds its session, one to a process: each here has a copy of its own.
@@ -615,6 +656,7 @@ async function started(agent: boolean) {
     prompt: { submit: async () => ({}) },
     session: { ...NO_TRANSCRIPT, messages: async () => [] },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: (_ms, fn) => void ticks.push(fn),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms).unref()),
