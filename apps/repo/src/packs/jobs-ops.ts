@@ -575,7 +575,11 @@ async function swap(
       return;
     }
     if (!result.ok) refuse(context, job.jobId, "engine: " + result.error, now);
-    else if (context.entity.state !== "live") {
+    else if (
+      context.entity.state !== "live" &&
+      // A check changes nothing, so a repository that can still be restored takes its answer.
+      !(result.kind === "check" && context.entity.state === "deleted")
+    ) {
       if (result.kind === "rewrite")
         for (const x of result.value.extras)
           PacksSql.insertGarbage(sql, x.key, "job refused", now);

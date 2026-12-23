@@ -260,6 +260,79 @@ describe("the connectivity check (POST /packs/check, GET /packs/check/:id)", () 
     });
   });
 
+  it("checks a deleted repository that can still be restored, and starts nothing else there", async () => {
+    const started: JobRequest[] = [];
+    await repository(9304, 1, started);
+    const owner = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "user",
+        id: 11,
+        login: "acme",
+        owner: null,
+        chain: [],
+        token: null,
+        credential: { kind: "signed-in" },
+        session: null,
+        grantVersion: null,
+      },
+    });
+    const gone = await stub(9304).fetch("https://repo/", {
+      method: "DELETE",
+      headers: { authorization: "Bearer " + owner },
+    });
+    expect(gone.status, await gone.text()).toBe(204);
+    const asked = await check(9304, "POST");
+    expect(asked.status).toBe(202);
+    const { id } = await asked.json<{ id: string }>();
+    await start(9304, id);
+    expect(started.map((s) => s.job.kind)).toEqual(["check"]);
+    const value = {
+      objects: 1,
+      roots: 1,
+      missing_total: 0,
+      complete: true,
+      missing: [],
+      set_apart_total: 0,
+      set_apart: [],
+      names: { dot_git: 0, linked_gitmodules: 0, too_long: 0, other: 0 },
+    };
+    expect(
+      (await report(9304, id, { ok: true, kind: "check", value })).status,
+    ).toBe(200);
+    await inRepo(9304, (c) =>
+      JobsOps.swap(c, { type: "packs/swap", jobId: id }),
+    );
+    expect(await (await check(9304, "GET", id)).json()).toEqual({
+      id,
+      ...value,
+    });
+    // What it stores can be read, and reclaim's next step can't be asked for.
+    const reclaim = async (method: string, purpose: string) => {
+      const token = await testSeal({
+        iss: "api",
+        key: TEST_KEYS.apiPrivate,
+        sub: { kind: "service", purpose, anonymous: true },
+      });
+      return (
+        await stub(9304).fetch("https://repo/packs/reclaim", {
+          method,
+          headers: { authorization: "Bearer " + token },
+        })
+      ).status;
+    };
+    expect(await reclaim("GET", "reclaim-state")).toBe(200);
+    expect(await reclaim("POST", "reclaim-due")).toBe(404);
+    // Being deleted for good, nothing of it is there to check.
+    const purged = await stub(9304).fetch("https://repo/purge", {
+      method: "POST",
+      headers: { authorization: "Bearer " + owner },
+    });
+    expect(purged.status, await purged.text()).toBe(202);
+    expect((await check(9304, "POST")).status).toBe(404);
+  });
+
   it("has nothing to check in a repository that stores nothing", async () => {
     await repository(9303, 0, []);
     const r = await check(9303, "POST");

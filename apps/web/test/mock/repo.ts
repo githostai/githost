@@ -6583,6 +6583,7 @@ function agentsHome(url: URL, org: boolean): Response {
     month: Array.from({ length: month }, (_, i) =>
       org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
     ),
+    machines: { period: "2026-12", usedMicros: org ? 12_400_000 : 4_200_000 },
     toTry: {
       offers: org
         ? [
