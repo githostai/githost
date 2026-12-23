@@ -2,6 +2,7 @@
 // Project decides who reads and writes by the Tenant's word on the caller, and its items copy their
 // issue's facts once, from the issue's own Repo on the caller's seal. Tenants, Repos and the directory
 // are real.
+import { isAgentId } from "@githost/directory/read";
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -1250,6 +1251,264 @@ describe("a Project", () => {
       (await call(P, owner, "PUT", "/collaborators", { collaborators: many }))
         .status,
     ).toBe(400);
+  });
+
+  describe("on an organization's Project, once whoever holds a role there has left", () => {
+    const LEAVER = 4805;
+    const AGENT = 1_073_748_905;
+    const agent = (owner: number): Promise<string> =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...person(AGENT),
+          kind: "agent",
+          login: "p4805/helper",
+          owner,
+          chain: [LEAVER],
+          credential: { kind: "signed-in" },
+          grantVersion: 0,
+        },
+      });
+    const give = async (P: never, id: number, role: string) =>
+      ok(
+        call<Projects.FramedCollaborators>(
+          P,
+          await sealOf(OWNER),
+          "PUT",
+          "/collaborators",
+          {
+            collaborators: [
+              {
+                id,
+                login: "p" + String(id),
+                type: isAgentId(id) ? "Bot" : "User",
+                role,
+              },
+            ],
+          },
+        ),
+      );
+    const listed = async (P: never) =>
+      (
+        await ok(
+          call<Projects.FramedAccess>(P, await sealOf(OWNER), "GET", "/access"),
+        )
+      ).collaborators.map((c) => c.person.id);
+    const org = async (method: string, path: string, body?: unknown) =>
+      ok(call(tenantOf(ORG), await sealOf(OWNER), method, path, body));
+    const remove = (query = "") =>
+      org("DELETE", "/reach/members/" + String(LEAVER) + query);
+
+    /** An agent its home knows of: what its own seal is judged by. */
+    const homed = (
+      home: number,
+      id: number,
+      login: string,
+      given: object | null,
+    ) =>
+      fromAuth(home, "/replication/deliver", "replication", {
+        stream: { kind: "account", id },
+        events: [
+          {
+            type: "account/created",
+            seq: 1,
+            at: 0,
+            accountId: id,
+            login,
+            kind: "Bot",
+            ownerId: home,
+            name: "",
+          },
+          {
+            type: "account/standing",
+            seq: 2,
+            at: 0,
+            accountId: id,
+            version: 0,
+            state: "live",
+            stopped: null,
+            given,
+          },
+        ],
+      });
+
+    beforeAll(async () => {
+      await addAccount(env.directory, { id: LEAVER, login: "p4805" });
+      await fromAuth(LEAVER, "/", "construct", {
+        tenantId: LEAVER,
+        kind: "User",
+        firstOwner: null,
+      });
+      await homed(LEAVER, AGENT, "helper", null);
+    });
+
+    it("counts none it was given before, the one from making a Project included, and none again when they join again", async () => {
+      await join(ORG, LEAVER);
+      const leaver = await sealOf(LEAVER);
+      const shared = await makeProject(ORG, "projorg", OWNER, "Shared");
+      const theirs = await makeProject(ORG, "projorg", LEAVER, "Theirs");
+      const made = await ok(
+        call<{ teamId: number }>(
+          tenantOf(ORG),
+          await sealOf(OWNER),
+          "POST",
+          "/reach/teams",
+          { slug: "leavers", name: "Leavers" },
+        ),
+      );
+      await org(
+        "PUT",
+        `/reach/teams/${String(made.teamId)}/members/${String(LEAVER)}`,
+      );
+      const teams = await makeProject(ORG, "projorg", OWNER, "The team's");
+      const all = [shared, theirs, teams].map((p) => projectOf(p.id));
+      for (const P of all)
+        await ok(
+          call(P, await sealOf(OWNER), "PUT", "/base-role", { role: "none" }),
+        );
+      await ok(
+        call(
+          projectOf(teams.id),
+          await sealOf(OWNER),
+          "PUT",
+          "/collaborators/teams",
+          { teams: [{ teamId: made.teamId, role: "write" }] },
+        ),
+      );
+      await give(projectOf(shared.id), LEAVER, "write");
+      const reads = () =>
+        Promise.all(
+          all.map(async (P) => (await call(P, leaver, "GET", "/")).status),
+        );
+      expect(await reads()).toEqual([200, 200, 200]);
+
+      await remove();
+      expect(await reads()).toEqual([404, 404, 404]);
+      expect(await listed(projectOf(shared.id))).not.toContain(LEAVER);
+      expect(await listed(projectOf(theirs.id))).not.toContain(LEAVER);
+
+      await join(ORG, LEAVER);
+      expect(await reads()).toEqual([404, 404, 404]);
+      // Given one since, they have it, a member or not.
+      const again = await give(projectOf(shared.id), LEAVER, "read");
+      expect(again.collaborators.map((c) => c.person.id)).toContain(LEAVER);
+      expect(await reads()).toEqual([200, 404, 404]);
+      await remove();
+      await give(projectOf(shared.id), LEAVER, "read");
+      expect(await reads()).toEqual([200, 404, 404]);
+    });
+
+    it("keeps them for somebody kept with what they were given directly", async () => {
+      await join(ORG, LEAVER);
+      const p = await makeProject(ORG, "projorg", OWNER, "Kept");
+      await give(projectOf(p.id), LEAVER, "write");
+      await remove("?keep=1");
+      expect(
+        (await call(projectOf(p.id), await sealOf(LEAVER), "GET", "/")).status,
+      ).toBe(200);
+      expect(await listed(projectOf(p.id))).toContain(LEAVER);
+    });
+
+    it("counts none while they're blocked, for them or their agent, and says so to whoever gives one", async () => {
+      const p = await makeProject(ORG, "projorg", OWNER, "Blocked");
+      const P = projectOf(p.id);
+      await give(P, LEAVER, "write");
+      await give(P, AGENT, "write");
+      const reads = async () =>
+        Promise.all(
+          [await sealOf(LEAVER), await agent(LEAVER)].map(
+            async (seal) => (await call(P, seal, "GET", "/")).status,
+          ),
+        );
+      expect(await reads()).toEqual([200, 200]);
+      await org("PUT", "/blocks/" + String(LEAVER));
+      expect(await reads()).toEqual([404, 404]);
+      expect(await listed(P)).not.toContain(LEAVER);
+      const refused = await call<{ message: string }>(
+        P,
+        await sealOf(OWNER),
+        "PUT",
+        "/collaborators",
+        {
+          collaborators: [
+            { id: LEAVER, login: "p4805", type: "User", role: "read" },
+          ],
+        },
+      );
+      expect([refused.status, refused.body.message]).toEqual([
+        422,
+        "p4805 can't be given a role here: an owner can say why",
+      ]);
+      await org("DELETE", "/blocks/" + String(LEAVER));
+      expect(await reads()).toEqual([200, 200]);
+    });
+
+    /** Whether the organization's own agent `id`, made by `chain`, administers P: only a role by name gives that. */
+    const administers = async (P: never, id: number, chain: number[]) =>
+      (
+        await call(
+          P,
+          await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: {
+              ...person(id),
+              kind: "agent",
+              login: "projorg/a" + String(id),
+              owner: ORG,
+              chain,
+              token: {
+                id: "t1",
+                scopes: { organization_projects: "write" },
+                repos: "all",
+                refs: null,
+                paths: null,
+                expiresAt: null,
+                agentsOrg: null,
+              },
+              grantVersion: 0,
+            },
+          }),
+          "PUT",
+          "/base-role",
+          { role: "none" },
+        )
+      ).status;
+    const given = { role: "write", repos: "all" };
+
+    it("counts none for a leaver's own agent, and keeps an organization's own that they made", async () => {
+      const ORGS = AGENT + 3;
+      await homed(ORG, ORGS, "orgs", given);
+      await join(ORG, LEAVER);
+      const p = await makeProject(ORG, "projorg", OWNER, "Agents");
+      const P = projectOf(p.id);
+      await give(P, AGENT, "write");
+      await give(P, ORGS, "admin");
+      const stand = async () => [
+        (await call(P, await agent(LEAVER), "GET", "/")).status,
+        await administers(P, ORGS, [LEAVER]),
+      ];
+      expect(await stand()).toEqual([200, 200]);
+      await remove();
+      expect(await stand()).toEqual([404, 200]);
+    });
+
+    it("counts none for an organization's own agent once one above it is taken out", async () => {
+      const TOP = AGENT + 1;
+      const BELOW = AGENT + 2;
+      await homed(ORG, TOP, "top", given);
+      await homed(ORG, BELOW, "below", given);
+      await org("PUT", "/reach/members/" + String(TOP), { role: "member" });
+      const p = await makeProject(ORG, "projorg", OWNER, "Below");
+      const P = projectOf(p.id);
+      await give(P, BELOW, "admin");
+      expect(await administers(P, BELOW, [TOP, OWNER])).toBe(200);
+      await org("DELETE", "/reach/members/" + String(TOP));
+      expect(await administers(P, BELOW, [TOP, OWNER])).toBeGreaterThanOrEqual(
+        400,
+      );
+    });
   });
 
   it("judges the person under mcp's claim exactly as it judges them bare, and takes no other service's", async () => {
@@ -3593,6 +3852,7 @@ describe("its items follow their issues", () => {
               teams: [],
               cap: null,
               membersOnly: null,
+              rolesEndedAt: 0,
             }),
           open: () => Promise.resolve({ number: issue.number }),
           join: () => Promise.resolve(joined(issue)),
@@ -10266,6 +10526,7 @@ describe("what the lists of Projects have", () => {
               teams: [],
               cap: null,
               membersOnly: null,
+              rolesEndedAt: 0,
             }),
           indexSet: async (next) => {
             const { promise, resolve } = Promise.withResolvers<void>();

@@ -407,6 +407,25 @@ describe("an account's codespace secrets", () => {
     );
     expect(placed).toMatchObject({ box: null, place: WHERE });
 
+    // Only a selected one's repositories change: the others would keep the secret, whatever the list said.
+    for (const name of ["ALL", "PRIV"])
+      for (const [method, at, body] of [
+        ["DELETE", "/600", undefined],
+        ["PUT", "/600", undefined],
+        ["PUT", "", { repoIds: [] }],
+      ] as const)
+        expect(
+          (
+            await call(
+              a.name,
+              a.token,
+              method,
+              "/secrets/" + name + "/repositories" + at,
+              body,
+            )
+          ).status,
+        ).toBe(409);
+
     // Selection: set, add, remove, read; gone with its secret.
     await call(a.name, a.token, "PUT", "/secrets/SEL/repositories", {
       repoIds: [700],
@@ -922,6 +941,11 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
         headers: [{ header: "x-api-key", how: "bare" }],
       },
     });
+    // For all of them, it can't be taken from one, who would keep it; chosen first, it can.
+    const at = "/secrets/ANTHROPIC_API_KEY/agents";
+    const take = () =>
+      call(p.name, p.token, "DELETE", at + "/" + String(AGENT));
+    expect((await take()).status).toBe(409);
     const other = await p.put("CLOUDFLARE_API_TOKEN", {
       value: { value: VALUE },
       selected: [501],
@@ -935,6 +959,9 @@ describe("a person's secrets, by agent, and held back (access.md §5, the wiki's
     expect(got.map((s) => s.name)).toEqual(["ANTHROPIC_API_KEY"]);
     expect(got[0]).toMatchObject({ box: null });
     expect(got[0]?.shape?.prefix).toBe("sk-ant-api03-");
+    await call(p.name, p.token, "PUT", at, { agentIds: [AGENT, OTHER] });
+    expect((await take()).status).toBe(204);
+    expect(await p.start(AGENT)).toEqual([]);
     // Saying otherwise in the same PUT is the setter's choice.
     const plain = await p.put("ANTHROPIC_AUTH_TOKEN", {
       value: { value: VALUE },

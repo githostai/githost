@@ -1,7 +1,7 @@
 ---
 /**
  * Keeps an open agent's page true (githost#653): asks one small question every few seconds, less and
- * less often while nothing changes (`paceMs`; pages/-/read/agent.ts), and when something has changed, reads the page again and writes what
+ * less often while nothing changes, and never over 15 seconds apart while it's working (`paceMs`, `WORKING_MS`; pages/-/read/agent.ts), and when something has changed, reads the page again and writes what
  * differs into its live parts (lib/live-page.ts). A background tab doesn't ask; it catches up as soon
  * as it's looked at. What the small question can't see, such as an agent below this one, a comment
  * taken in, a pull request or the steady spend, comes with a slower read of the page.
@@ -25,7 +25,7 @@ const { agent, at, until } = Astro.props;
 <p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-until={until ?? undefined}></p>
 <p class="flash flash-attention" role="status" data-not-live hidden></p>
 <script>
-  import { LIVE_MS, notLive, paceMs, REFUSED_MS, refusedMs, update } from "../../lib/live-page";
+  import { LIVE_MS, notLive, paceMs, REFUSED_MS, refusedMs, update, WORKING_MS } from "../../lib/live-page";
   import { localizeAll } from "../../lib/local-times";
   import { bindWriteBox } from "../../lib/write-box";
   /** The page read again at least this often while it's looked at. */
@@ -37,6 +37,11 @@ const { agent, at, until } = Astro.props;
     const ask = `/-/read/agent?${new URLSearchParams({ agent: say.dataset["keepsUp"] ?? "" })}`;
     const num = (el: HTMLElement | null, k: string): number => Number(el?.dataset[k] ?? "0");
     const state = (): string => document.querySelector("#ah-state")?.textContent?.trim() ?? "";
+    /** How long until the next ask. */
+    const pace = (): number => {
+      const ms = paceMs(Date.now() - moved);
+      return state() === "Working" ? Math.min(WORKING_MS, ms) : ms;
+    };
     let stamp: string | null = null;
     let since = num(say, "atRead") - LAG_MS;
     let until = num(say, "until");
@@ -118,7 +123,7 @@ const { agent, at, until } = Astro.props;
         asking = false;
       }
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => void tick(), wait ?? paceMs(Date.now() - moved));
+      timer = window.setTimeout(() => void tick(), wait ?? pace());
     };
     timer = window.setTimeout(() => void tick(), 2_000);
     document.addEventListener("visibilitychange", () => {

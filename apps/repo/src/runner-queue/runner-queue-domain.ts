@@ -434,6 +434,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         // auth's seal, from its actor queue after it revoked the runner's row: for this owner only.
         if (isService(opened) && !this.actsForOwner(opened, context.entity))
           return notFound();
+        const looked = await RemovedOps.lookNow(context);
         const entity = storage.transactionSync(() =>
           RunnerSql.revoke(context.sql, now),
         );
@@ -442,7 +443,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         LinkOps.removed(context, now);
         this.doors.closeAll();
         storage.transactionSync(() => {
-          RemovedOps.endAll(context, now, why);
+          RemovedOps.endAll(context, now, why, looked);
           RunnerSql.deleteFolders(context.sql);
           // It's deleted: its container ends and its disk goes, now.
           if (context.entity.kind === "codespace") {

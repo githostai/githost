@@ -312,6 +312,12 @@ a role for any of its teams. **Read** sees it, **Write** can also change its ite
 for as long as they're on the team; an agent never gets a role through a team. Whoever holds several
 roles gets the highest. A team's page lists the Projects that give it a role.
 
+**A role ends when its holder leaves.** Somebody who leaves the organization, or is removed from it, loses every
+role they were given on its Projects, and the one that came with making a Project. So do their agents. Joining again doesn't
+bring a role back, but an admin can give one to anybody, member or not. An owner who removes somebody and
+[keeps the repositories they were given directly](access.md#organizations-and-teams) lets them keep these too.
+Somebody blocked can use a Project only as a stranger can, until they're unblocked.
+
 ## Change its name, close it or delete it
 
 Choose **Settings** in the Project's **⋯** menu. There you can rename it, describe it, write a README that shows at the top of its page, make it public or private, close it, open it

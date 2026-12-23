@@ -7,8 +7,13 @@
 // Bounded: a queue keeps at most SessionsSql.MAX_LIVE_SESSIONS sessions and JobsSql.MAX_OPEN_JOBS jobs.
 // No subrequest: each agent's Account hears from the outbox, as of any other move.
 import { type DeletedWhy, foundThere } from "@githost/lib/codespace-deleted";
+import {
+  type MachineUnpushed,
+  machineUnpushedOf,
+} from "@githost/lib/machine-unpushed";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as MachineOps from "../machine-ops.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as JobsOps from "./jobs-ops.ts";
@@ -21,6 +26,56 @@ const REMOVED_WHY = "its computer was removed";
 /** The same of a codespace (`codespace-deleted`): its person chose that, and its disk went with it (githost#860). */
 const DELETED_WHY = "its codespace was deleted";
 
+/** How long a delete waits for its look: one takes under a second, and what was last known does where it doesn't come. */
+const LOOK_MS = 6_000;
+
+/**
+ * What no remote has in a codespace that's up as it's deleted, looked at now (1 call). What its person was shown before
+ * they pressed was such a look, and nothing keeps those (githost#860). Undefined: it's down or removed already, or
+ * didn't say. Never throws, and never wakes one (`auto`).
+ */
+async function lookNow(
+  context: Ctx.Context,
+): Promise<MachineUnpushed | undefined> {
+  const { runnerId, ownerId, kind, revokedAt, machineState } = context.entity;
+  if (
+    kind !== "codespace" ||
+    revokedAt !== null ||
+    machineState === null ||
+    MachineOps.isDown(machineState)
+  )
+    return undefined;
+  const look = async (): Promise<MachineUnpushed | undefined> => {
+    const answer = await context.ports.machine(
+      { runnerId, user: ownerId },
+      "unpushed",
+      new Request("https://runner-queue.local/machine/unpushed?auto=1", {
+        headers: { "x-githost-by": String(ownerId) },
+      }),
+    );
+    if (answer.ok) return machineUnpushedOf(await answer.json());
+    await answer.body?.cancel();
+    return undefined;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((done) => {
+    timer = setTimeout(() => done(undefined), LOOK_MS);
+  });
+  try {
+    const found = await Promise.race([look(), late]);
+    // A look that ran out of time has found nothing, which says less than what was known.
+    return found === undefined ||
+      (found.clones.length === 0 && found.unread > 0)
+      ? undefined
+      : found;
+  } catch (error) {
+    console.error("runner " + runnerId + ": a look as it's deleted", error);
+    return undefined;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /**
  * What went with a deleted codespace: a move's `deleted` for a session, from the last look at its agent's folder.
  * `live`: it hadn't ended, so a folder no look names may be newer than the look.
@@ -29,6 +84,7 @@ function wentWith(
   context: Ctx.Context,
   why: DeletedWhy | undefined,
   now: number,
+  looked: MachineUnpushed | undefined,
 ): (
   s: SessionsSql.SessionRow,
   live: boolean,
@@ -56,7 +112,7 @@ function wentWith(
             loose: 0,
             whole: true,
           }
-        : foundThere(s.agentLogin, folders, unpushed),
+        : foundThere(s.agentLogin, folders, unpushed, looked),
     };
   };
 }
@@ -64,13 +120,20 @@ function wentWith(
 /**
  * In the caller's transaction. `why`: a codespace's, as auth said it. Nothing for a computer not removed, or for an
  * agent's container. Asked again, as auth does until it's answered, it ends what the last try didn't; what it then says
- * again of a deleted codespace, auth has already (session-ops.ts noteDeleted).
+ * again of a deleted codespace, auth has already (session-ops.ts noteDeleted). `looked`: lookNow's.
  */
-function endAll(context: Ctx.Context, now: number, why?: DeletedWhy): void {
+function endAll(
+  context: Ctx.Context,
+  now: number,
+  why?: DeletedWhy,
+  looked?: MachineUnpushed,
+): void {
   const { sql, entity } = context;
   if (entity.revokedAt === null || entity.kind === "container") return;
   const went =
-    entity.kind === "codespace" ? wentWith(context, why, now) : undefined;
+    entity.kind === "codespace"
+      ? wentWith(context, why, now, looked)
+      : undefined;
   const said = went === undefined ? REMOVED_WHY : DELETED_WHY;
   const live = SessionsSql.selectLive(sql);
   // One still there hears of its folder by its live session. One that hasn't begun there yet left what it had by its last.
@@ -123,4 +186,4 @@ function endAll(context: Ctx.Context, now: number, why?: DeletedWhy): void {
   if (last !== undefined) JobsSql.pruneDone(sql, last.seq);
 }
 
-export { DELETED_WHY, REMOVED_WHY, endAll };
+export { DELETED_WHY, REMOVED_WHY, endAll, lookNow };

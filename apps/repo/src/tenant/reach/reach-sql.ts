@@ -32,6 +32,7 @@ import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import migration0037 from "../../../migrations/reach/0037-agent-standing.sql";
 import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql";
+import migration0039 from "../../../migrations/reach/0039-left-members.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -135,6 +136,12 @@ const reachMigrations: readonly Migration[] = [
     version: 38,
     name: "agent-key-accounts",
     sql: migration0038,
+  },
+  {
+    aspect: "reach",
+    version: 39,
+    name: "left-members",
+    sql: migration0039,
   },
 ];
 
@@ -766,6 +773,27 @@ function removeMember(
       accountId,
     )
     .toArray()[0];
+}
+
+/** `accountId` left at `at`, with nothing kept: the latest stands (reach 0039). */
+function noteLeft(sql: SqlStorage, accountId: number, at: number): void {
+  sql.exec(
+    "INSERT INTO left_members (account_id, at) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET at = MAX(at, excluded.at)",
+    accountId,
+    at,
+  );
+}
+
+/** When the last of these accounts to leave did, or 0 where none has: one row an account, by its key. */
+function lastLeft(sql: SqlStorage, accountIds: readonly number[]): number {
+  let last = 0;
+  for (const id of accountIds)
+    for (const { at } of sql.exec<{ readonly at: number }>(
+      "SELECT at FROM left_members WHERE account_id = ?",
+      id,
+    ))
+      last = Math.max(last, at);
+  return last;
 }
 
 /** A person's own agents that are members here: they leave when the person does. */
@@ -3381,6 +3409,8 @@ export {
   putMember,
   removeMember,
   selectMember,
+  lastLeft,
+  noteLeft,
   memberAgentsOf,
   listMembers,
   listMembersByLogin,

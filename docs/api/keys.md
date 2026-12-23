@@ -60,7 +60,7 @@ curl -X POST https://githost.ai/api/accounts/mona/keys \
 - **`until`** is a time in ms, when the use ends by itself.
 - **A key given to an agent by name is set while it works,** in githost's container or a codespace, usually within
   seconds: the commands it runs from then on have it. If its machine isn't running, or has another key of that name,
-  it has it from its next start, as every agent has a key given to its repository. Taking it back works at once: the next request is refused.
+  it has it from its next start, as every agent has a key given to its repository. Taking it back works at once: the next request is refused, unless the key is also given to the repository it works in.
 
 ## Asking for one: `/api/keys/asks`
 

@@ -3197,19 +3197,32 @@ function collaboratorOf(r: CollaboratorRow): Projects.Collaborator {
   };
 }
 
-/** The caller's own role here, if they're a collaborator. */
+/** The caller's own role here, if they were given one since `after`. */
 function selectCollaboratorRole(
   sql: SqlStorage,
   accountId: number,
+  after = 0,
 ): Projects.ProjectRole | undefined {
   const r = sql
     .exec<CollaboratorRow>(
-      "SELECT account_id, login, type, role FROM collaborators WHERE account_id = ?",
+      "SELECT account_id, login, type, role FROM collaborators WHERE account_id = ? AND updated_at > ?",
       accountId,
+      after,
     )
     .toArray()[0];
   return r === undefined ? undefined : collaboratorOf(r).role;
 }
+
+/** When each collaborator's role was last given, by account. */
+const selectRolesGiven = (sql: SqlStorage): ReadonlyMap<number, number> =>
+  new Map(
+    sql
+      .exec<{ readonly id: number; readonly at: number }>(
+        "SELECT account_id AS id, updated_at AS at FROM collaborators",
+      )
+      .toArray()
+      .map((r) => [r.id, r.at]),
+  );
 
 /** Every collaborator, by login. */
 function selectCollaborators(sql: SqlStorage): Projects.Collaborator[] {
@@ -3801,6 +3814,7 @@ export {
   selectCollaboratorRole,
   setBaseRole,
   selectCollaborators,
+  selectRolesGiven,
   setCollaborators,
   selectArchived,
   selectArchivedRepos,

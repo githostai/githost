@@ -47,17 +47,21 @@ interface DeletedWith {
 
 /**
  * What a codespace's last report says `agent` (`owner/name`) had there and nowhere else. A folder whose agent has a
- * session isn't looked in by itself, but its clones are in the whole codespace's look, by where they are.
+ * session isn't looked in by itself, but its clones are in the whole codespace's look, by where they are. `now`: a
+ * look of the whole codespace as it was deleted. It's the newest, so it goes first, unless it had no room for every
+ * clone and the folder was looked in by itself.
  */
 function foundThere(
   agent: string,
   folders: AgentFolders | undefined,
   unpushed: MachineUnpushed | null,
+  now?: MachineUnpushed,
 ): FoundThere | null {
   const name = agent.toLowerCase();
   const folder = folders?.folders.find((f) => f.agent.toLowerCase() === name);
-  const own = folder?.unpushed ?? null;
-  const look = own ?? unpushed;
+  const kept = folder?.unpushed ?? null;
+  const own = now === undefined || now.more > 0 ? kept : null;
+  const look = own ?? now ?? unpushed;
   if (look === null) return null;
   const clones = look.clones
     .filter(
