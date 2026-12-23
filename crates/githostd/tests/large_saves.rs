@@ -76,7 +76,7 @@ impl Here {
             bundle,
             agents_own: false,
             taken: &std::sync::Mutex::default(),
-            digests_until: None,
+            digests_until: Some(Instant::now() + Duration::from_secs(20)),
         };
         let http: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
@@ -207,6 +207,18 @@ fn a_save_that_stops_halfway_says_so_and_the_next_goes_on_from_there() {
 
     // A later save, by a runner that knows only the clone, with work done since.
     h.fake.takes(h.name, usize::MAX);
+    h.write("committed-later.bin", &noise(70, 150_000));
+    git(&h.repo, &["add", "committed-later.bin"]);
+    git(
+        &h.repo,
+        &[
+            "commit",
+            "-qm",
+            "After the first try",
+            "--",
+            "committed-later.bin",
+        ],
+    );
     h.write("later.txt", b"after the first try\n");
     let k = h.save("ended/alice/20261223T110000Z", small(), true);
     assert_eq!(k.result, "kept", "{k:?}");
@@ -215,7 +227,7 @@ fn a_save_that_stops_halfway_says_so_and_the_next_goes_on_from_there() {
     assert!(h.is_in(&part, &sha), "it started again");
     let again = h.fake.pushed(h.name);
     assert!(
-        again.iter().sum::<usize>() < 1_300_000 && again.iter().all(|n| *n < 260_000),
+        again.iter().sum::<usize>() < 1_450_000 && again.iter().all(|n| *n < 260_000),
         "{again:?}"
     );
     h.holds(
@@ -254,15 +266,9 @@ fn a_save_whose_branch_was_deleted_or_whose_clone_changed_goes_whole_to_a_new_on
     assert_eq!(h.there(&["branch", "--list", BRANCH]), "", "brought back");
     // Then the commits it was sending are gone from the clone.
     git(&h.repo, &["stash", "drop", "-q"]);
-    git(&h.repo, &["checkout", "-qf", "side"]);
-    h.write("side.bin", &noise(60, 150_000));
-    git(&h.repo, &["commit", "-qa", "--amend", "-m", "Another side"]);
-    git(&h.repo, &["checkout", "-qf", "main"]);
-    git(
-        &h.repo,
-        &["commit", "-q", "--amend", "-m", "Four more, reworded"],
-    );
-    git(&h.repo, &["rebase", "-q", "--root", "--exec", "true", "-f"]);
+    git(&h.repo, &["checkout", "-q", "--orphan", "again"]);
+    h.commit("All of it at once");
+    git(&h.repo, &["branch", "-qD", "main", "side"]);
     h.fake.takes(h.name, usize::MAX);
     let third = "ended/alice/20261223T120000Z";
     let k = h.save(third, small(), false);
@@ -424,12 +430,10 @@ fn a_file_as_it_was_committed_is_never_left_out_whatever_its_size() {
 fn saving_doesnt_look_like_a_change_to_the_clone() {
     let h = Here::new("unchanged");
     h.write("new.txt", b"new\n");
-    let holds = || {
-        let until = Instant::now() + Duration::from_secs(20);
-        githostd::clone_state::digest(&h.wd, &h.repo, until).unwrap()
-    };
-    let before = holds();
-    assert_eq!(h.save(BRANCH, small(), false).result, "kept");
+    let first = h.save(BRANCH, small(), false);
+    assert_eq!(first.result, "kept", "{first:?}");
     assert!(h.repo.join(".git/githost-saving.json").exists());
-    assert_eq!(holds(), before);
+    let again = h.save(BRANCH, small(), false);
+    assert!(first.holds.is_some());
+    assert_eq!(first.holds, again.holds);
 }

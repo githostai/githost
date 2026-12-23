@@ -87,13 +87,14 @@ pub struct Part {
     pub last: bool,
 }
 
-/// `commits` with each after its parents, the same way every time.
+/// `commits` with each after its parents, the same way every time, and what's committed later comes later: so a save
+/// that stopped halfway still goes on from there.
 fn oldest_first(repo: &gix::Repository, commits: &[ObjectId]) -> Vec<ObjectId> {
     let all: HashSet<ObjectId> = commits.iter().copied().collect();
     let mut out = Vec::with_capacity(commits.len());
     let mut seen = HashSet::new();
     let mut sorted = commits.to_vec();
-    sorted.sort();
+    sorted.sort_by_cached_key(|c| (committed(repo, c), *c));
     for start in sorted {
         let mut stack = vec![(start, false)];
         while let Some((c, parents_done)) = stack.pop() {

@@ -508,7 +508,7 @@ try {
   const words = REFUSED
     ? [
         "what you hadn't pushed couldn't be saved to acme/vault yet",
-        "githost tries again until the codespace is deleted",
+        "githost tries again each day until the codespace is deleted",
       ]
     : [
         "What you hadn't pushed was saved at ended/cal/vault-",
