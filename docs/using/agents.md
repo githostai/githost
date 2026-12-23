@@ -874,7 +874,7 @@ matters with a rule, which holds for agents as for people.
 
 **Add a repository…** gives it a role in one more, or several: Write, Triage or Read. An organization's own agent gets that organization's
 repositories there. A person's agent gets any its person can write to, whether or not they administer it. Naming one it already works in changes
-its role there, unless an administrator set that role and you aren't one. One that can't be added is said beside its name,
+its role there, unless an administrator set that role and you aren't one. A lower role lowers the agents below it there too. One that can't be added is said beside its name,
 and nothing changes for the others. For Maintain or Admin, or to keep it to some
 branches and folders, open that repository's **Settings › Collaborators**.
 

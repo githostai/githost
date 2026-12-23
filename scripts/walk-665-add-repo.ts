@@ -85,7 +85,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator("#add-repo-1").fill("harbor/books");
   await page.locator('button[value="add-repos"]').click();
   await page.waitForLoadState("load");
-  await says("it says what was added", /Added harbor\/books\./);
+  await says("it says what was added", /wren now has Write in harbor\/books\./);
   check("the form is closed", (await page.locator("#add-repo").count()) === 0);
   await four("added");
   await page.goto(`${base}/agents/harbor/wren?tab=repositories`);

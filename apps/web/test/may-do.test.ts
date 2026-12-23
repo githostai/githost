@@ -7,6 +7,7 @@ import {
   addRole,
   MAY_REPOS,
   mayDo,
+  nowHas,
   said,
   type MaySentence,
   type RolesRead,
@@ -20,6 +21,10 @@ void test("Add a repository… gives write, triage or read, and no other role a 
   assert.equal(addRole("read"), "read");
   for (const sent of ["", "admin", "maintain", "Write", "pull"])
     assert.equal(addRole(sent), undefined);
+  assert.equal(
+    nowHas("wren", "read", ["a/b", "a/c", "a/d"]),
+    "wren now has Read in a/b, a/c and a/d",
+  );
 });
 
 const none: RolesRead = { every: null, rows: [], more: false };
