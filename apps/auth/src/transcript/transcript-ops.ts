@@ -1003,6 +1003,28 @@ function sessionEnded(
     scheduleAfterChange(context);
 }
 
+/**
+ * Every conversation goes, at most `limit` at each asking, whoever has it kept: its agent is being removed for
+ * good. The retention pass takes each apart, its objects in R2 before the rows that name them. Whether any is left.
+ */
+function letGo(context: Account.Context, limit: number, now: number): boolean {
+  const { sql } = context;
+  const { accountId } = context.entity;
+  return context.storage.transactionSync(() => {
+    const due = TranscriptSql.nextExpiry(sql, accountId);
+    // The next ones once the last have gone, so no pass over them grows.
+    if (
+      (due === null || due > now) &&
+      TranscriptSql.makeDue(sql, accountId, now, limit) > 0
+    )
+      scheduleAfterChange(context);
+    return (
+      TranscriptSql.nextExpiry(sql, accountId) !== null ||
+      TranscriptSql.nextGone(sql, accountId) !== null
+    );
+  });
+}
+
 /** An ended session goes on again, and its transcript isn't due to go while it does. */
 function sessionReopened(context: Account.Context, session: string): void {
   const ref = { accountId: context.entity.accountId, session };
@@ -1551,6 +1573,7 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 }
 
 export {
+  letGo,
   sessionEnded,
   sessionReopened,
   putPicture,

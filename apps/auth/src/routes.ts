@@ -607,6 +607,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "deletion",
+    method: "PUT",
+    path: "/org-removed",
+    accepts: [service(["auth"], "org-removed")],
+    subrequests: 3,
+    summary:
+      "`{at, machine}`, at an organization's agent, once nobody can restore the organization (S(auth, org-removed) acting for it): a step of its going for good. Its Tenant has to say that the deletion at `at` stands and is over (1), or it's 409 and nothing changes. Its Inbox is deleted (1); it's retired by nobody, its home told (1), its machine at githost forgotten and its conversations let go of, by its queue. `{answer}`: `going`, or `gone` once it owes nobody anything, when the object has emptied itself. 403 for another organization's agent.",
+    // POST /revoke's, and a page of conversations (deletion-agent-ops.ts CONVERSATIONS).
+    rows: { read: 48_000, written: 47_500 },
+  },
+  {
+    aspect: "deletion",
     method: "DELETE",
     path: "/org-deleted",
     accepts: [service(["auth"], "org-deleted")],
@@ -3225,6 +3236,7 @@ const NARROWING: readonly {
   { method: "PUT", path: "/stop" },
   { method: "PUT", path: "/org-stopped" },
   { method: "PUT", path: "/org-deleted" },
+  { method: "PUT", path: "/org-removed" },
   { method: "POST", path: "/revoke" },
   { method: "POST", path: "/retire" },
 ];

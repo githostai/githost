@@ -108,9 +108,29 @@ async function agentRestored(
   );
 }
 
+/**
+ * `PUT /org-removed`, at an organization's agent (`S(auth, org-removed)` acting for the organization): it goes for
+ * good, a step each time it's asked, until it's gone. 404 once it is.
+ */
+async function agentRemoved(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Deletion.AgentRemoved,
+): Promise<Deletion.AgentRemovedAnswer> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "PUT",
+    "/org-removed",
+    { json: body },
+  );
+  return response.json<Deletion.AgentRemovedAnswer>();
+}
+
 export type { Deletion };
 export {
   agentDeleted,
+  agentRemoved,
   agentRestored,
   agentStopped,
   deleteOrg,

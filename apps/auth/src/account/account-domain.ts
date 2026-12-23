@@ -57,6 +57,8 @@ import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
 import * as CapsSql from "../caps/caps-sql.ts";
+import type * as Deletion from "../deletion/deletion.ts";
+import * as DeletionAgentOps from "../deletion/deletion-agent-ops.ts";
 import * as DeletionDomain from "../deletion/deletion-domain.ts";
 import * as DeletionOps from "../deletion/deletion-ops.ts";
 import * as DeletionSql from "../deletion/deletion-sql.ts";
@@ -556,6 +558,8 @@ class AccountDomain extends DurableObject<Env> {
         return await DeletionDomain.putOrgDeleted(access, request);
       case "DELETE /org-deleted":
         return await DeletionDomain.deleteOrgDeleted(access, request);
+      case "PUT /org-removed":
+        return await this.goWithOrg(access, request);
       case "POST /agents":
         return await AgentsDomain.postAgents(access, request);
       case "POST /agents/by-admin":
@@ -1407,6 +1411,29 @@ class AccountDomain extends DurableObject<Env> {
     const entity = AccountOps.setProfile(context, change);
     await StreamOps.deliverNow(context, access.rid);
     return AccountOps.json(entity);
+  }
+
+  /** PUT /org-removed: an organization's agent goes for good with it (deletion-agent-ops.ts), all it holds here too. */
+  async goWithOrg(
+    access: Account.ContextAccess,
+    request: Request,
+  ): Promise<Response> {
+    const over = await DeletionAgentOps.go(
+      access,
+      DeletionAgentOps.parseAgentRemoved(await AccountOps.readJson(request)),
+      Date.now(),
+    );
+    if (over) {
+      this.context = undefined;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      QueueSql.forget(this.ctx.storage.sql);
+      this.schema.forget();
+    }
+    const answer: Deletion.AgentRemovedAnswer = {
+      answer: over ? "gone" : "going",
+    };
+    return AccountOps.json(answer);
   }
 
   /** The caller's own account, session and budget: itself only. */

@@ -4,6 +4,9 @@
 //   repositories  each told to go (org-removed), which each does only once its own Tenant agrees. A repository
 //                 purges itself in its own time, when its audit log, its secrets and its forks are done with
 //                 it. The part is over when neither the directory's primary nor the Tenant lists any.
+//   agents        each asked to go, a step each time it's asked (deletion-agent-ops.ts), until it answers that it's
+//                 gone, or nothing answers there any more. Then it's off the organization's own list, which the
+//                 part goes by.
 //   projects      each told to go too, which empties itself at once and then leaves the directory. The part is
 //                 over when the directory's primary lists none.
 //
@@ -20,7 +23,10 @@ import * as ProjectsClient from "@githost/repo/projects-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
+import * as AgentsSql from "../agents/agents-sql.ts";
+import * as RunnerSql from "../runner/runner-sql.ts";
 import { signService } from "../sign.ts";
+import * as DeletionClient from "./deletion-client.ts";
 import type * as Deletion from "./deletion.ts";
 import * as DeletionSql from "./deletion-sql.ts";
 
@@ -47,7 +53,11 @@ const LOOK_MAX_MS = 6 * 3600_000;
 /** How long a part may take before the site administrators hear that it's waiting (the queue's stuck steps). */
 const EXPECTED_MS = 24 * 3600_000;
 
-const PARTS: readonly Deletion.RemovalPart[] = ["repositories", "projects"];
+const PARTS: readonly Deletion.RemovalPart[] = [
+  "agents",
+  "repositories",
+  "projects",
+];
 
 function queuePart(
   context: Account.Context,
@@ -152,6 +162,52 @@ const tokenOf = ({ env, entity }: Account.Context): Promise<string> =>
     acting: { for: entity.accountId },
     rid: crypto.randomUUID(),
   });
+
+/** Each of its agents, retired ones too: a step of its going, and off the list once it's gone. */
+async function agents(
+  context: Account.Context,
+  mark: Deletion.Mark,
+  after: number,
+): Promise<Told> {
+  const { env, entity, sql } = context;
+  const org = entity.accountId;
+  const token = await signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "org-removed",
+    aud: ["auth"],
+    acting: { for: org },
+    rid: crypto.randomUUID(),
+  });
+  const ids = AgentsSql.ownedIdsAfter(sql, after, PAGE);
+  const answers = await Promise.all(
+    ids.map(async (accountId): Promise<boolean> => {
+      try {
+        const { answer } = await DeletionClient.agentRemoved(
+          { AccountDomain: env.AccountDomain, token },
+          { accountId },
+          {
+            at: mark.at,
+            machine: RunnerSql.selectByAgent(sql, org, accountId)?.id ?? null,
+          },
+        );
+        if (answer === "going") return true;
+      } catch (error) {
+        // Gone: its answer never got here.
+        if (!(error instanceof HttpError) || error.status !== 404) {
+          console.error(`deletion: a${String(accountId)} didn't answer`, error);
+          return false;
+        }
+      }
+      AgentsSql.deleteOwned(sql, accountId);
+      return true;
+    }),
+  );
+  return {
+    last: ids.at(-1) ?? null,
+    none: after === 0 && ids.length === 0,
+    answered: answers.every(Boolean),
+  };
+}
 
 /** Each of its Projects, closed or not: emptied, and out of the directory. */
 async function projects(
@@ -262,7 +318,7 @@ const TELL: Readonly<
       after: number,
     ) => Promise<Told>
   >
-> = { repositories, projects };
+> = { agents, repositories, projects };
 
 export type {
   DeletionEndMessage as EndMessage,

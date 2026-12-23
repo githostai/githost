@@ -8,6 +8,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
 import * as DeletionEnd from "../../src/deletion/deletion-end.ts";
+import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import type * as Deletion from "../../src/deletion/deletion.ts";
 import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
 import { construct, makeWorld, sentTo } from "./replay.ts";
@@ -377,5 +378,64 @@ describe("its Projects", () => {
     for (const id of [waits, down, other])
       expect(await asked(id)).toHaveLength(2);
     expect(await progress(PROJECTS)).toMatchObject({ doneAt: null });
+  });
+});
+
+describe("its agents", () => {
+  const AGENTS = "agents";
+  /** An agent on the organization's list, and what its object answers: none for one that isn't there. */
+  const listedAgent = (id: number): Promise<unknown> =>
+    inOrg((c) =>
+      c.sql.exec(
+        "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made) VALUES (?, ?1, ?1, 'x', ?, 0, 1)",
+        id,
+        ACCOUNTS.person,
+      ),
+    );
+  const left = (): Promise<readonly number[]> =>
+    inOrg((c) => AgentsSql.ownedIdsAfter(c.sql, 0, 100));
+
+  beforeEach(async () => {
+    await inOrg((c) => c.sql.exec("DELETE FROM OwnedAgent"));
+    await mark();
+    await inOrg((c) => {
+      DeletionEnd.end(c, DELETED, OVER);
+    });
+  });
+
+  it("leave the list only once they're gone, a page at a time, and the part is over when it's empty", async () => {
+    const here = ACCOUNTS.agent;
+    // Nobody is behind these: gone, with an answer that never got here.
+    const gone = Array.from(
+      { length: DeletionEnd.PAGE },
+      (_, i) => here + 50 + i,
+    );
+    for (const id of [here, ...gone]) await listedAgent(id);
+    // One that's there and refuses, since it's another account's.
+    expect((await construct("agent")).status).toBe(201);
+    await step(OVER, AGENTS);
+    await step(OVER, AGENTS);
+    expect(await left()).toEqual([here]);
+    await step(OVER, AGENTS);
+    expect(await queued(AGENTS)).toMatchObject([{ failing: false }]);
+    await step(OVER + HOUR, AGENTS);
+    expect(await queued(AGENTS)).toMatchObject([{ failing: true }]);
+    await inOrg((c) => {
+      AgentsSql.deleteOwned(c.sql, here);
+    });
+    await step(OVER + 2 * HOUR, AGENTS);
+    await step(OVER + 2 * HOUR, AGENTS);
+    expect(await progress(AGENTS)).toMatchObject({ doneAt: OVER + 2 * HOUR });
+  });
+
+  it("take no more rows or calls than declared", async () => {
+    for (let i = 0; i < DeletionEnd.PAGE; i++)
+      await listedAgent(2 ** 40 + 90 + i);
+    expectWithin(
+      "deletion/part",
+      await inOrg((c) =>
+        spentBy(c, (context) => DeletionEnd.step(context, AGENTS, OVER)),
+      ),
+    );
   });
 });
