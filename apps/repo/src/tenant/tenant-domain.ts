@@ -2224,6 +2224,8 @@ class TenantDomain extends DurableObject<Env> {
                   ]),
           find: findParam(url),
           everywhere: url.searchParams.get("everywhere") === "1",
+          ref: url.searchParams.get("ref") ?? undefined,
+          writesRef: url.searchParams.get("writesRef") === "1",
           after: url.searchParams.get("after"),
           limit: limitParam(url, PAGE),
         });

@@ -5569,8 +5569,18 @@ const TENANTS: Record<
       const find = url.searchParams.get("find");
       const isAll = (p: { readonly sources: readonly { kind: string }[] }) =>
         p.sources.some((x) => x.kind === "all");
-      const here = answer.people
-        .map((p) => (p.limitedBy?.role === null ? { ...p, role: null } : p))
+      const acting = answer.people.map((p) =>
+        p.limitedBy?.role === null ? { ...p, role: null } : p,
+      );
+      const writers = acting.filter(
+        (p) => p.role === "admin" || p.role === "write",
+      );
+      // scout's limit, to feature branches, leaves main out.
+      const onRef = writers.filter(({ refs }) => refs === null);
+      const here = acting
+        .filter(
+          (p) => url.searchParams.get("writesRef") !== "1" || p.refs === null,
+        )
         .filter(
           (p) =>
             (find === null || FOUND.get(p.accountId) === find) &&
@@ -5594,6 +5604,10 @@ const TENANTS: Record<
             : [{ role, people, next: null, total: people.length }];
         }),
         everywhere: here.filter(isAll).length,
+        writers:
+          url.searchParams.get("ref") === null || find !== null
+            ? null
+            : { ref: onRef.length, elsewhere: writers.length - onRef.length },
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
         you: yours,
