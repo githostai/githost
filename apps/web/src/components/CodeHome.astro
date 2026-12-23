@@ -7,6 +7,7 @@
  */
 import FileList from "./FileList.astro";
 import RefBar from "./RefBar.astro";
+import WatchButton from "./WatchButton.astro";
 import CodeMenu from "./CodeMenu.astro";
 import Flash from "./Flash.astro";
 import AddFileMenu from "./repo/AddFileMenu.astro";
@@ -24,6 +25,7 @@ import Layout from "../layouts/Layout.astro";
 import { missingDefault, type CodeHomeData } from "../lib/code-home";
 import { archivePath, branchesPath, branchOr, cloneUrl, linkRef, newBranchPath, refName, shortRef, tagsPath, treePath } from "../lib/format";
 import { viewerCan } from "../lib/can";
+import { folderGlob, watchRef } from "../lib/watch";
 import { recentPushes } from "../lib/propose";
 import { proposedTips } from "../lib/repo/ref-log";
 import { LATE } from "../lib/repo/front";
@@ -34,7 +36,7 @@ interface Props extends CodeHomeData {
   /** `?ref=`, if the page was asked for one. */
   asked: string | undefined;
 }
-const { name, asked, repo, openCount, refs, capped, log, openPulls, added, tree, latestList, entryCommits, readme, fork } = Astro.props;
+const { name, asked, repo, openCount, refs, capped, log, openPulls, added, tree, latestList, entryCommits, readme, fork, watching } = Astro.props;
 const header = fork === null ? repo : { ...repo, forked_from: fork.parent };
 const { me } = Astro.locals;
 // Asked for no branch, and the default isn't there: say so, not another branch's files under its name.
@@ -66,6 +68,7 @@ const note = flash(Astro.url);
           <ForkStanding repo={repo} fork={fork} back={Astro.url.pathname + Astro.url.search} />
           <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
           <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={branches.map((b) => refName(b.name))} tags={tags.map((t) => shortRef(t.name))} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped}>
+            {watching !== null && <WatchButton repo={name} glob={folderGlob("")} ref={watchRef(ref, repo.defaultBranch)} base={repo.defaultBranch ?? "main"} watching={watching} what="any file here" />}
             {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir="" />}
             <CodeMenu quiet={repo.is_template} repo={name} branch={branchOr(current, repo.defaultBranch)} url={url} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
           </RefBar>
