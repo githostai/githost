@@ -1479,7 +1479,7 @@ void describe("server rendering", () => {
     assert.equal(paid.status, 422);
     assert.match(
       paid.text,
-      /\$15 was added to ada\/builder-1(?:'|&#39;)s budget, but it didn(?:'|&#39;)t start: /,
+      /ada\/builder-1 didn(?:'|&#39;)t start: .*Its budget has the \$15 you gave it\./,
     );
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
@@ -7482,6 +7482,11 @@ void describe("server rendering", () => {
         (portal.headers.get("location") ?? "").replaceAll("+", " "),
       ),
       /failed=That didn't work: no billing account yet/,
+    );
+    // Others' private forks of what's private there go too.
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>Goes with it:<\/strong> other people's private forks of its private repositories\./,
     );
     // And each of its computers, which a restore doesn't add back.
     assert.match(

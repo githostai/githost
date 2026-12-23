@@ -4,6 +4,7 @@
 // Account, and no agent of its is made. The organization's owners are its fake Tenant's (worker.ts).
 import { reads } from "@githost/directory/d1";
 import { deletedOrgByLogin } from "@githost/directory/read";
+import { endDay } from "@githost/lib/end-day";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import {
   env,
@@ -25,6 +26,7 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as DeletionOps from "../../src/deletion/deletion-ops.ts";
 import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
+import * as NoticeOps from "../../src/notice/notice-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
@@ -301,6 +303,106 @@ describe("deleting an organization", () => {
     expect(
       await deletedOrgByLogin(reads(env.directory), "octo-org"),
     ).toBeUndefined();
+  });
+
+  it("reminds its owners a week before nobody can restore it, once, unless it was restored", async () => {
+    const owner = await signedIn("person");
+    const deleted = await call(org, owner, "PUT", "/deletion");
+    const at = Number(
+      Reflect.get(Object(Reflect.get(Object(deleted.body), "deletion")), "at"),
+    );
+    const inOrg = <T>(
+      run: (context: Account.Context) => T | Promise<T>,
+    ): Promise<T> =>
+      runInDurableObject(stubOfId(org), async (instance) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const context = instance.initContext(
+          reads(env.directory),
+          reads(env.signin),
+        );
+        if (context === undefined) throw new Error("not constructed");
+        return await run(context);
+      });
+    const said = (): Promise<{ title: string; url: string }[]> =>
+      inOrg((c) =>
+        c.sql
+          .exec<{ title: string; url: string }>(
+            "SELECT title, url FROM Notice WHERE noticeKey LIKE 'org-ends:%'",
+          )
+          .toArray(),
+      );
+    // Queued for a week before the end.
+    expect(
+      await inOrg((c) =>
+        c.sql
+          .exec(
+            "SELECT scheduled FROM actor_queue WHERE type = 'deletion/remind'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ scheduled: at + RESTORE_WINDOW_MS - 7 * 24 * 3600_000 }]);
+    const soon = at + RESTORE_WINDOW_MS - 7 * 24 * 3600_000;
+    expectWithin(
+      "deletion/remind",
+      await inOrg((c) =>
+        spentBy(c, (context) => {
+          DeletionOps.remind(context, at, soon);
+        }),
+      ),
+    );
+    await inOrg((c) => {
+      DeletionOps.remind(c, at, soon + 1);
+    });
+    const day = endDay(at + RESTORE_WINDOW_MS, true);
+    expect(await said()).toEqual([
+      {
+        title: `octo-org is gone for good after ${day}. ${text(deleted.body, "deletion", "byLogin")} deleted it. Until then you can restore octo-org from its page.`,
+        url: "/octo-org",
+      },
+    ]);
+    // Each owner hears it, and whoever deleted it hears that they did.
+    await setMembers("org", ["person", "stranger"], []);
+    const heard = async (as: "person" | "stranger"): Promise<string> => {
+      const sent = await sentTo(env.InboxDomain, "i" + String(ACCOUNTS[as]));
+      return JSON.stringify(sent.map((x) => x.body));
+    };
+    await inOrg((c) => NoticeOps.deliverPage(c, "org-ends:" + String(at), 0));
+    expect(await heard("person")).toContain("You deleted it. Until then");
+    expect(await heard("stranger")).toContain(
+      text(deleted.body, "deletion", "byLogin") + " deleted it. Until then",
+    );
+    // Another deletion's, one that's late, and one for an organization that's back say nothing.
+    await inOrg((c) => {
+      c.sql.exec("DELETE FROM Notice");
+      DeletionOps.remind(c, at - 1, soon);
+      DeletionOps.remind(c, at, at + RESTORE_WINDOW_MS);
+    });
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+    await inOrg((c) => {
+      DeletionOps.remind(c, at, soon);
+    });
+    expect(await said()).toEqual([]);
+    // Deleted again, it has one of its own, for the later end; the first one's, due sooner, says nothing.
+    const again = await call(org, owner, "PUT", "/deletion");
+    const later = Number(
+      Reflect.get(Object(Reflect.get(Object(again.body), "deletion")), "at"),
+    );
+    expect(later).toBeGreaterThan(at);
+    await inOrg((c) => {
+      DeletionOps.remind(c, at, soon);
+      DeletionOps.remind(c, later, later + RESTORE_WINDOW_MS - 1);
+    });
+    expect((await said()).map((n) => n.title)).toEqual([
+      expect.stringContaining(endDay(later + RESTORE_WINDOW_MS, true)),
+    ]);
+    expect(
+      await inOrg((c) =>
+        c.sql
+          .exec<{ k: string }>("SELECT noticeKey AS k FROM Notice")
+          .toArray(),
+      ),
+    ).toEqual([{ k: "org-ends:" + String(later) }]);
   });
 
   it("makes no agent of it, even one githost itself asks for", async () => {

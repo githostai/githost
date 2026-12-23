@@ -205,8 +205,12 @@ fn its_persons_terminal_answers_and_gets_everything_printed() {
     ssh.types("seq 1 300000; echo do''ne\r");
     ssh.until("done");
     let text = ssh.text();
-    // The first follows what bash writes as a command begins, on its line.
-    let numbers: Vec<u32> = text.lines().filter_map(|l| l.trim().parse().ok()).collect();
+    // Counted from the second: a newer bash writes on the first one's line as a command begins, and a Mac's doesn't.
+    let numbers: Vec<u32> = text
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .filter(|n| *n > 1)
+        .collect();
     assert!(
         numbers.iter().copied().eq(2..=300_000),
         "{} of them",

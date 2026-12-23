@@ -25,6 +25,7 @@ import {
   neverTaken,
   type InCodespaces,
 } from "@githost/lib/held-words";
+import { nowhereToRun, waysFor } from "../src/lib/ways.ts";
 
 const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   id,
@@ -626,5 +627,79 @@ void describe("a session still where its agent no longer runs", () => {
 
   void it("says nothing of a runner the viewer isn't shown", () => {
     assert.equal(still(inThem, "r9"), null);
+  });
+});
+
+void describe("the ways an agent with nothing to run on could use Claude (githost#870)", () => {
+  const none = claude({ state: "none" });
+  const mona = { login: "mona", org: false, mine: true };
+  const ways = (over: Partial<Parameters<typeof waysFor>[0]> = {}) =>
+    waysFor({
+      runners: [],
+      codespaces: [],
+      inCodespaces: null,
+      claude: none,
+      maySet: true,
+      owner: mona,
+      ...over,
+    });
+  const acts = (over: Partial<Parameters<typeof waysFor>[0]> = {}) =>
+    ways(over)?.map((w) => w.act);
+
+  void it("offers a person their own computer first, then a codespace, then an API key", () => {
+    assert.deepEqual(
+      ways()?.map((w) => [w.act, w.href]),
+      [
+        ["Connect a computer", "/settings/runners#add-computer"],
+        ["Make a codespace", "/codespaces/new?agents=1"],
+        [
+          "Add an API key",
+          "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com",
+        ],
+      ],
+    );
+  });
+
+  void it("offers an organization's owner no codespace, which is one person's", () => {
+    const owner = { login: "acme", org: true, mine: false };
+    assert.deepEqual(acts({ owner }), ["Connect a computer", "Add an API key"]);
+    assert.equal(ways({ owner, maySet: false }), null);
+  });
+
+  void it("sends a person to the key they keep where this agent isn't chosen for it", () => {
+    const last = ways({
+      claude: claude({ state: "not-chosen", secret: "ANTHROPIC_API_KEY" }),
+    })?.at(-1);
+    assert.equal(last?.act, "Open the key");
+    assert.equal(
+      last.href,
+      "/settings/codespaces/secrets/ANTHROPIC_API_KEY/edit",
+    );
+  });
+
+  void it("offers no key where githost runs no agents, or the viewer can't save one", () => {
+    const two = ["Connect a computer", "Make a codespace"];
+    assert.deepEqual(
+      acts({ claude: { containers: false, credential: null } }),
+      two,
+    );
+    assert.deepEqual(acts({ maySet: false }), two);
+  });
+
+  void it("says nothing once there's somewhere to run, or where githost can't tell", () => {
+    assert.equal(ways({ runners: [studio] }), null);
+    assert.equal(ways({ codespaces: [wren] }), null);
+    assert.equal(ways({ claude: kept }), null);
+    assert.equal(ways({ claude: claude({ state: "unsure" }) }), null);
+    assert.equal(ways({ claude: null }), null);
+    assert.equal(
+      nowhereToRun({
+        runners: [],
+        codespaces: [],
+        inCodespaces: null,
+        claude: null,
+      }),
+      false,
+    );
   });
 });
