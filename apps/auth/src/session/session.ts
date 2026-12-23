@@ -1354,9 +1354,9 @@ interface AnswerWords {
 interface AnswerView extends AnswerAsk {
   /** What it said first after reading it, before it used a tool. */
   readonly first?: AnswerWords | undefined;
-  /** The last it said in the turn that read it, once that's over, where that isn't `first`. */
+  /** The last it said in the turn that read it, as far as it has arrived, once the agent rests and where that isn't `first`. */
   readonly last?: AnswerWords | undefined;
-  /** The turn that read it has ended, or its session has. */
+  /** The turn that read it, or its session, has ended, and what it said has had time to arrive: no more comes. */
   readonly over: boolean;
 }
 
