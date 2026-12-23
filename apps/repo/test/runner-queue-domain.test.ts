@@ -3262,6 +3262,68 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
+  /** Its agent asleep, then its computer gone `ms`, closed with `reason`; and what a wake asked for then says. */
+  async function wokenWhileGone(ms: number, reason: string) {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    ws.close(1000, reason);
+    await settle();
+    await inside((instance, state) => {
+      state.storage.sql.exec("UPDATE runner SET left_at = left_at - ?", ms);
+      instance.context = undefined;
+    });
+    await drain();
+    const wake = () =>
+      ok(RN1, "POST", "/jobs", session("session"), {
+        spec: { kind: "wake", agent, session: "s-1" },
+        agentId: A.agent,
+        ownerId: A.person,
+      });
+    const before = f.sent.length;
+    await wake();
+    await drain();
+    // Asked again while the first still waits, as an Inbox does.
+    await wake();
+    await drain();
+    return {
+      said: f.sent.slice(before),
+      placement: await ok(RN1, "GET", "/placement", session("session")),
+    };
+  }
+
+  it("an agent asleep as its computer went offline is said to wait for it once something wakes it, 15 minutes on (githost#926)", async () => {
+    const { said, placement } = await wokenWhileGone(
+      LinkActor.SAY_GONE_MS + 1_000,
+      "network changed",
+    );
+    expect(said).toMatchObject([
+      {
+        session: "s-1",
+        state: "asleep",
+        why: LinkActor.lostWhy("studio"),
+        incident: expect.stringMatching(/^runner-lost:rn1:/) as unknown,
+      },
+    ]);
+    expect(placement).toMatchObject({
+      online: false,
+      gone: { name: "studio", at: expect.any(Number) as unknown },
+    });
+  });
+
+  it("says nothing of a computer gone for less, or one its person stopped (githost#926)", async () => {
+    expect((await wokenWhileGone(60_000, "network changed")).said).toEqual([]);
+    const stopped = await wokenWhileGone(
+      LinkActor.SAY_GONE_MS + 1_000,
+      "shutdown",
+    );
+    expect(stopped.said).toEqual([]);
+    expect(stopped.placement).toMatchObject({ gone: { name: "studio" } });
+  });
+
   it("a computer its person stops in the middle of an agent's turn has nothing running at once, and wakes the agent when it's back", async () => {
     const f = await buildWorld();
     const { ws, frames } = await connect();

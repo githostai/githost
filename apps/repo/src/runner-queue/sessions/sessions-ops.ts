@@ -226,6 +226,7 @@ function saySleepsWhy(
   now: number,
   again = false,
   cause: Cause | null = null,
+  incident?: string,
 ): RunnerQueue.QueueSession | undefined {
   const s = SessionsSql.selectSession(context.sql, id);
   if (s?.state !== "asleep" || (s.why === why && !again)) return undefined;
@@ -239,7 +240,7 @@ function saySleepsWhy(
     cause,
   );
   if (after === undefined) return undefined;
-  tellOf(context, after, { why }, now);
+  tellOf(context, after, { why, incident }, now);
   return SessionsSql.view(after);
 }
 

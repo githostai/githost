@@ -499,6 +499,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
+          if (enqueued.spec.kind === "wake")
+            LinkActor.sayGone(context, enqueued.spec.session, now);
           CodespaceOps.asked(context, enqueued, queued.jobId);
           BootActor.queueAsk(context, now);
           if (["start", "resume", "fresh"].includes(enqueued.spec.kind))
@@ -574,10 +576,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
       case "GET /channel":
         return this.channel(request, context);
       case "GET /placement": {
+        // A codespace is always within reach: asleep, a start wakes it.
+        const online =
+          context.entity.kind === "codespace" || LinkOps.online(context);
+        // Read after it: a silent socket found there is closed, and its leaving written.
+        const { name, leftAt } = context.entity;
         const placement: RunnerQueue.Placement = {
-          // A codespace is always within reach: asleep, a start wakes it.
-          online:
-            context.entity.kind === "codespace" || LinkOps.online(context),
+          online,
+          gone: online || leftAt === null ? null : { name, at: leftAt },
           room: Math.max(
             0,
             context.entity.capacity -
