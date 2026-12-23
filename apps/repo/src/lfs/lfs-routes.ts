@@ -37,12 +37,22 @@ const FILE_PATH = "/lfs/files/:oid";
 const LFS_ROUTES: readonly Route[] = [
   {
     aspect: "lfs",
+    method: "GET",
+    path: FILE_PATH,
+    accepts: [principal, COLLAB],
+    subrequests: 2,
+    summary:
+      "How a file stands, for somebody who may write (contents:write, 1): {here: true, use: {branch, files, paths}}, where the default branch uses it (the engine's tree 1), `files` absent when githost couldn't tell; or {here: false, removed?: {at, by}}, who removed it.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "lfs",
     method: "DELETE",
     path: FILE_PATH,
     accepts: [principal, COLLAB],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "An administrator removes a file for good (members:admin), recorded with who: 204, and nothing here answers with it from now. Its bytes are uncounted at once, and deleted from R2 once no address signed for it works, within a day, except while a fork still has it. 404 for one that isn't here.",
+      "An administrator removes a file for good (members:admin, 1), recorded with who. 409 lfs-in-use, naming where, when the default branch uses it or githost couldn't tell (the engine's tree 1), unless ?in_use=true. Then 204, and nothing here answers with it from now. Its bytes are uncounted at once, and deleted from R2 once no address signed for it works, within a day, except while a fork still has it. 404 for one that isn't here.",
     rows: { read: 20, written: 15 },
   },
   {

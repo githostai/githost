@@ -7,6 +7,7 @@ import Outline from "../../../components/Outline.astro";
 import Layout from "../../../layouts/Layout.astro";
 import RunningPage from "../../../components/RunningPage.astro";
 import RefBar from "../../../components/RefBar.astro";
+import Who from "../../../components/Who.astro";
 import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
 import ToPull from "../../../components/repo/ToPull.astro";
@@ -21,11 +22,11 @@ import { lfsPointer } from "@githost/lib/lfs";
 import { alreadyFound } from "../../../lib/already-found";
 import { flash, load } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
-import { removeFilePath } from "../../../lib/repo/removal";
+import { lfsStand, removeFilePath } from "../../../lib/repo/removal";
 import { readRefs } from "../../../lib/repo/read";
 import WatchButton from "../../../components/WatchButton.astro";
 import * as WatchesClient from "@githost/repo/watches-client";
-import { onRepo } from "../../../lib/repo/collab";
+import { onRepo, people } from "../../../lib/repo/collab";
 import { CHANGES_READ, isWebPage } from "../../../lib/repo/file-names";
 import { fileGlob, findWatch, watchable } from "../../../lib/watch";
 
@@ -87,6 +88,14 @@ const lfs = blob !== null && !blob.binary && blob.encoding === "utf-8" ? lfsPoin
 const stands = lfs !== undefined ? await code.lfsStands(name, lfs).catch(() => null) : null;
 const lfsHere = stands?.here ?? null;
 const removed = stands?.here === false ? stands.removed : undefined;
+// Whoever may write here is told who removed them: two calls, in place of the picture's. Failing, the page says when.
+const removedBy = lfs !== undefined && removed !== undefined && viewerCan(repo, "contents:write")
+  ? await lfsStand(Astro.locals.services, found.repoId, lfs.oid).then(async (s) => {
+      if (s.here || s.removed === undefined) return null;
+      const by = s.removed.by.accountId;
+      return (await people(Astro.locals.services, [by]))(by);
+    }).catch(() => null)
+  : null;
 const preview = lfs === undefined && rendered?.markup === "markdown" ? rendered : null;
 // A document that opens with its own h1 has that as the page's title (Document.astro); the file
 // head then names the file without a second h1.
@@ -160,7 +169,7 @@ const note = flash(Astro.url);
       ) : lfs !== undefined ? (
         <Blankslate icon="file" level={2} title="This file's contents aren't on githost" bare>
           {removed !== undefined
-            ? <>An administrator removed them <Time at={removed} />. What's left is the pointer Git LFS keeps in the repository ({bytes(lfs.size)}).</>
+            ? <>{removedBy === null ? "An administrator" : <Who name={removedBy.login} kind={removedBy.type} size={16} />} removed them <Time at={removed} />. What's left is the pointer Git LFS keeps in the repository ({bytes(lfs.size)}).</>
             : <>They're kept in Git LFS ({bytes(lfs.size)}), and only a pointer to them came. From a clone that has them, <code>git lfs push --all &lt;remote&gt;</code> sends them here, once the repository's owner has room for them.</>}
         </Blankslate>
       ) : (

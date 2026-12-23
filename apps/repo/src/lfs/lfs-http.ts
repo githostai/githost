@@ -31,7 +31,9 @@ async function routeLfs(
   requireAccepted(route, openedOf(access));
   if (route.path === FILE_PATH) {
     const { oid } = parseThrough({ oid: params["oid"] });
-    await LfsOps.remove(access, oid, Date.now());
+    if (route.method === "GET") return json(await LfsOps.stand(access, oid));
+    const inUse = url.searchParams.get("in_use") === "true";
+    await LfsOps.remove(access, oid, inUse, Date.now());
     return new Response(null, { status: 204 });
   }
   const body = await readBody(request);

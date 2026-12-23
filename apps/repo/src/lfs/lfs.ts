@@ -60,6 +60,27 @@ type LfsAnswer = LfsAsked &
     | { readonly is: "other-size"; readonly held: number }
   );
 
+/** Where the default branch uses a file, asked before the file is removed for good (lfs-use.ts). */
+interface LfsUse {
+  /** The branch's name; undefined in a repository with no commits. */
+  readonly branch: string | undefined;
+  /** How many of its files this one is; undefined when githost couldn't tell. */
+  readonly files: number | undefined;
+  /** The first of their paths. */
+  readonly paths: readonly string[];
+}
+
+/** When an administrator removed a file, and who. */
+interface LfsRemoved {
+  readonly at: Repo.Millis;
+  readonly by: Repo.Actor;
+}
+
+/** `GET /lfs/files/:oid`: how one file stands, for somebody who may write. */
+type LfsStand =
+  | { readonly here: true; readonly use: LfsUse }
+  | { readonly here: false; readonly removed: LfsRemoved | undefined };
+
 /** A place in the order a repository's files came in: after the file `oid`, which came at `at`. */
 interface LfsSince {
   readonly at: Repo.Millis;
@@ -169,11 +190,14 @@ export type {
   LfsLoan as Loan,
   LfsMissing as Missing,
   LfsPlace as Place,
+  LfsRemoved as Removed,
   LfsSince as Since,
+  LfsStand as Stand,
   LfsStanding as Standing,
   LfsState as State,
   LfsThrough as Through,
   LfsTold as Told,
+  LfsUse as Use,
   LfsVal as Val,
   LfsVerified as Verified,
   LfsVerify as Verify,

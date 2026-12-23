@@ -311,11 +311,21 @@ function insertRemoved(
   );
 }
 
-/** When the file `oid` was removed; undefined when nobody has removed it. */
-const selectRemoved = (sql: SqlStorage, oid: string): number | undefined =>
-  sql
-    .exec<{ at: number }>("SELECT at FROM lfs_removed WHERE oid = ?", oid)
-    .toArray()[0]?.at;
+/** When the file `oid` was removed, and who did; undefined when nobody has removed it. */
+function selectRemoved(sql: SqlStorage, oid: string): Lfs.Removed | undefined {
+  const [row] = sql
+    .exec<{ at: number; by_id: number; by_owner_id: number | null }>(
+      "SELECT at, by_id, by_owner_id FROM lfs_removed WHERE oid = ?",
+      oid,
+    )
+    .toArray();
+  return row === undefined
+    ? undefined
+    : {
+        at: row.at,
+        by: { accountId: row.by_id, ownerId: row.by_owner_id },
+      };
+}
 
 /** The most missing files counted: past it, only that there are more. */
 const MISSING_COUNTED = 10_000;

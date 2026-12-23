@@ -424,18 +424,20 @@ export async function confirmRemoval(
 
 /**
  * `DELETE /repos/:owner/:repo/lfs/files/:oid`: an administrator removes the contents of a file kept in
- * Git LFS, named by its SHA-256, for good; 404 for one that isn't here. Calls: directory repoByName (1),
- * the Repo's delete (1).
+ * Git LFS, named by its SHA-256, for good; 404 for one that isn't here, and 409 naming where the default
+ * branch uses it, until they ask with `?in_use=true`. Calls: directory repoByName (1), the Repo's
+ * delete (1).
  */
 export async function removeLfsFile(
   deps: Deps,
   owner: string,
   name: string,
   oid: string,
+  inUse: boolean,
 ): Promise<void> {
   if (!/^[0-9a-f]{64}$/.test(oid)) throw notFound();
   const d = await repoNamed(deps, owner, name);
-  await removeRepoFile(deps.collab, d.id, oid);
+  await removeRepoFile(deps.collab, d.id, oid, inUse);
 }
 
 /**

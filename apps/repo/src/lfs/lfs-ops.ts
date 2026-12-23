@@ -23,6 +23,7 @@ import { roleOnce } from "../git/git-receive.ts";
 import * as LfsActor from "./lfs-actor.ts";
 import { answerOf, expectAll, once } from "./lfs-expect.ts";
 import * as LfsSql from "./lfs-sql.ts";
+import { useOf } from "./lfs-use.ts";
 import type * as Lfs from "./lfs.ts";
 import { MAX_BATCH, MAX_BYTES, MAX_THROUGH_BYTES } from "./lfs.ts";
 
@@ -101,7 +102,7 @@ async function batch(
         : {
             ...file,
             is: "missing",
-            removed: LfsSql.selectRemoved(sql, file.oid),
+            removed: LfsSql.selectRemoved(sql, file.oid)?.at,
           };
     }),
   };
@@ -172,12 +173,53 @@ async function write(
 }
 
 /**
+ * `GET /lfs/files/:oid`: for somebody who may write, where the default branch uses a file that's here, and
+ * who removed one that isn't.
+ */
+async function stand(
+  access: Repo.ContextAccess,
+  oid: string,
+): Promise<Lfs.Stand> {
+  await can(access, "contents:write", { namesRefs: true });
+  const { context } = access;
+  const held = LfsSql.select(context.sql, oid);
+  return held?.state === "here"
+    ? { here: true, use: await useOf(context, held) }
+    : { here: false, removed: LfsSql.selectRemoved(context.sql, oid) };
+}
+
+/** An HttpError's type for a file the default branch uses, or may. */
+const IN_USE = "lfs-in-use";
+
+/** Refuse once, naming what uses the file: asked again with in_use=true, it's removed. */
+function requireUnused(use: Lfs.Use): void {
+  if (use.files === 0) return;
+  const branch = use.branch ?? "the default branch";
+  const others = (use.files ?? 0) - 1;
+  throw new HttpError({
+    status: 409,
+    type: IN_USE,
+    message:
+      (use.files === undefined
+        ? "githost couldn't tell whether " + branch + " uses this file. "
+        : branch +
+          " uses this file, as " +
+          String(use.paths[0]) +
+          (others > 0 ? " and " + String(others) + " more" : "") +
+          ". A new clone won't have it. ") +
+      "To remove it all the same, ask again with in_use=true.",
+  });
+}
+
+/**
  * `DELETE /lfs/files/:oid`: an administrator removes a file for good, whoever sent it. The pointers in
- * the history stay, so it's missing from now, until somebody sends it again.
+ * the history stay, so it's missing from now, until somebody sends it again. `inUse`: they were told the
+ * default branch uses it.
  */
 async function remove(
   access: Repo.ContextAccess,
   oid: string,
+  inUse: boolean,
   now: number,
 ): Promise<void> {
   const { accountId, ownerId } = (await can(access, "members:admin")).subject;
@@ -190,6 +232,9 @@ async function remove(
     });
   const { context } = access;
   const { sql } = context;
+  const found = LfsSql.select(sql, oid);
+  if (found?.state !== "here") return notHere();
+  if (!inUse) requireUnused(await useOf(context, found));
   context.storage.transactionSync(() => {
     const held = LfsSql.select(sql, oid);
     if (held?.state !== "here") return notHere();
@@ -200,4 +245,4 @@ async function remove(
   });
 }
 
-export { NO_FILE, batch, read, remove, verify, write };
+export { IN_USE, NO_FILE, batch, read, remove, stand, verify, write };

@@ -269,8 +269,12 @@ The answer is 204. From then on githost answers nobody with the file here, and i
 Its bytes are deleted within a day. It can't be undone, and it's recorded with who did it. A file is one version: each
 version has a SHA-256 of its own.
 
+When the default branch still uses the file, the first call removes nothing. It answers 409 with the type `lfs-in-use`, and says
+where: a new clone won't have the file. The same goes when githost couldn't tell. To remove it all the same, ask again with
+`?in_use=true`.
+
 - **A download already begun can finish,** and an address git-lfs was given keeps working for up to 15 minutes.
-- **A fork keeps the files it has.** Remove a file there too.
+- **A fork keeps the files it has.** Remove a file there too. A pull request from that fork doesn't bring the file back here.
 - **Someone who has the file can send it again** with `git lfs push`, as with a removed commit.
 
 It's also how to make room: whatever no longer needs an old version's contents can let go of them, and keep its history.

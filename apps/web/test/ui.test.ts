@@ -3695,9 +3695,33 @@ void describe("server rendering", () => {
     const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
       headers: { cookie: `githost_session=${SESSION}` },
     });
-    assert.match(await removing.text(), />\s*Remove its contents/);
+    const says = await removing.text();
+    assert.match(says, />\s*Remove its contents/);
+    // What still uses it is said first, and is no refusal.
+    assert.match(says, /main uses this file/);
+    assert.match(
+      says,
+      /assets\/photo\.png<\/code> and 1 more\. A new clone won.{1,6}t have it/,
+    );
+    const press = (body: string) =>
+      fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+      });
+    const unsaid = await press("");
+    assert.equal(unsaid.status, 422);
+    assert.match(await unsaid.text(), /has changed\. Read it again first/);
+    assert.equal((await press("in_use=true")).status, 303);
     const removed = await (await get("blob?path=assets%2Fkeys.zip")).text();
-    assert.match(removed, /An administrator removed them/);
+    // Whoever may write is told who.
+    assert.match(removed, /removed them/);
+    assert.doesNotMatch(removed, /An administrator removed/);
     assert.doesNotMatch(removed, /removals\/file/);
     const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
     assert.match(await pointer.text(), /^version https:/);

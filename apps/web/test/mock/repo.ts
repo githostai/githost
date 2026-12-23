@@ -4287,6 +4287,21 @@ export class RepoDomain {
         ? json({ removed: 1 }, 202)
         : json({ type: "not-found", message: "not kept" }, 404);
     }
+    // Files kept in Git LFS: main uses the one that's here, and account 1 removed the other.
+    if (url.pathname === `/lfs/files/${LFS_HERE}`)
+      return request.method === "GET"
+        ? json({
+            here: true,
+            use: { branch: "main", files: 2, paths: ["assets/photo.png"] },
+          })
+        : url.searchParams.get("in_use") === "true"
+          ? new Response(null, { status: 204 })
+          : json({ type: "lfs-in-use", message: "main uses this file" }, 409);
+    if (url.pathname === `/lfs/files/${LFS_REMOVED}`)
+      return json({
+        here: false,
+        removed: { at: now - 2 * H, by: { accountId: 1, ownerId: null } },
+      });
     // Its removals of a commit: asking for oid(0xa1) starts removal 3, which is
     // ready (old-idea's kept tip and pull #1 let go, a copy of one file elsewhere); 4 has main in
     // the way; 5 is gone. Any other commit is refused as another under way.

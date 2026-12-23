@@ -672,6 +672,11 @@ export async function identify(
   deps: GitDeps,
   rid: string,
   start: boolean,
+  /**
+   * False for a request that only finishes one already counted (git-lfs's word that a file arrived): on
+   * a cached seal it's held to the credential's own bucket, and spends none of the account's hour.
+   */
+  counted = true,
 ): Promise<Caller | Limited | Response> {
   const credential = basicCredential(req);
   if (credential === MALFORMED) return challenge();
@@ -719,6 +724,10 @@ export async function identify(
       : limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
   }
   const cached = await deps.cachedSeal(credential);
+  if (cached !== undefined && !counted)
+    return (await deps.admitCredential(credential))
+      ? { kind: "credential", credential, seal: cached, cached: true }
+      : limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
   if (cached !== undefined) {
     const charged = await deps.chargeSeal(credential, cached, rid);
     if ("charged" in charged)

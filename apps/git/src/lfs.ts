@@ -180,7 +180,14 @@ async function answer(
   // Sending is always someone's: a signed-out client is asked who it is before anything else, as a push is.
   if (push && req.headers.get("authorization") === null)
     return await asLfs(challenge());
-  const caller = await identify(req, deps, rid, batch !== undefined);
+  // git-lfs says of every file it sends that it arrived: a push of 5,000 would spend its account's hour.
+  const caller = await identify(
+    req,
+    deps,
+    rid,
+    batch !== undefined,
+    what !== "verify",
+  );
   if (caller instanceof Response) return await asLfs(caller);
   if ("limited" in caller)
     return await asLfs(tooMany(caller.retryAfter, caller.message));

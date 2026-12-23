@@ -154,7 +154,8 @@ const isAbove = (context: Repo.Context, repoId: number): boolean =>
 /**
  * Take `files`, those this repository has no row for: their keys borrowed first (≤ 1 call), so none is
  * deleted under a row, then `insert` in one transaction with `then`. A key borrowed for a file that came
- * another way meanwhile is given back by the sweep.
+ * another way meanwhile is given back by the sweep. One an administrator removed stays removed, whichever
+ * fork still has it, until somebody who may push here sends it (lfs_removed).
  */
 async function take(
   context: Repo.Context,
@@ -164,7 +165,10 @@ async function take(
   then: () => void,
 ): Promise<void> {
   const { sql, entity } = context;
-  const wanted = files.filter((f) => LfsSql.select(sql, f.oid) === undefined);
+  const wants = (oid: string): boolean =>
+    LfsSql.select(sql, oid) === undefined &&
+    LfsSql.selectRemoved(sql, oid) === undefined;
+  const wanted = files.filter((f) => wants(f.oid));
   if (wanted.length > 0)
     await context.ports.forks.borrow(
       networkId,
@@ -174,7 +178,7 @@ async function take(
   context.storage.transactionSync(() => {
     const now = Date.now();
     for (const file of wanted)
-      if (LfsSql.select(sql, file.oid) === undefined) insert(file, now);
+      if (wants(file.oid)) insert(file, now);
       else if (LfsSql.select(sql, file.oid)?.key !== file.key) {
         LfsSql.insertGone(sql, file.key, now);
         ensureSweep(context, now);

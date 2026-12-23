@@ -658,7 +658,8 @@ async function deleteLfsFile(
   oid: string,
 ): Promise<Response> {
   const deps = await writer(call);
-  await Archived.removeLfsFile(deps, owner, name, oid);
+  const inUse = call.url.searchParams.get("in_use") === "true";
+  await Archived.removeLfsFile(deps, owner, name, oid, inUse);
   return new Response(null, { status: 204 });
 }
 

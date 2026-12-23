@@ -379,6 +379,32 @@ describe("git-lfs", () => {
     expect(asked.claims).toHaveLength(1);
   });
 
+  it("counts no file's arrival in the account's hour, only in the credential's own bucket", async () => {
+    const { deps, asked } = world({ admitCredentials: 2 });
+    const lfs: LfsCalls = {
+      ...NONE,
+      batch: async () => ({ most: 5e9, files: [] }),
+      verify: async () => ({ here: true }),
+    };
+    const send = async (what: string, body: unknown): Promise<number> =>
+      (
+        await serveLfs(
+          lfsRequest("objects/" + what, { body, auth: alice }),
+          deps,
+          lfs,
+          "rid",
+        )
+      ).status;
+    const verify = { oid: OID, size: 7 };
+    expect(await send("batch", upload(OID))).toBe(200);
+    expect(await send("verify", verify)).toBe(200);
+    expect(await send("verify", verify)).toBe(200);
+    expect(asked.charged).toEqual([]);
+    expect(await send("batch", upload(OID))).toBe(200);
+    expect(asked.charged).toHaveLength(1);
+    expect(await send("verify", verify)).toBe(429);
+  });
+
   it("says every refusal in JSON, which is all that git-lfs prints", async () => {
     const batch = lfsRequest("objects/batch", {
       body: upload(OID),

@@ -67,6 +67,7 @@ Git holds a pointer, and git-lfs sends the contents apart from git, by their SHA
 - **A fork borrows,** as it does packs: its row names a key of the repository the file came from, held in the network's ledger. A pull request's files come to the base the same way, and count there only once it's merged.
 - **Letting go waits.** A key is deleted from R2 once no address signed for it works, and once no fork borrows it.
 - **The engine names the files a push's pointers stand for** (`crates/engine/src/lfs.rs`), so the repository knows which are missing. Clean-up of packs never touches them: a file is let go of by [an administrator](../api/archived-refs.md#removing-a-file-kept-in-git-lfs), or with the repository.
+- **A removed file comes back only when somebody who may push sends it.** `lfs_removed` keeps who removed it, and nothing is borrowed from a fork over that row (`lfs-borrow.ts` `take`), whatever its commits name. Removing one asks first whether the default branch uses it (`lfs-use.ts`): one walk of its tree, for the pointer's blob.
 
 ## Repacking
 
