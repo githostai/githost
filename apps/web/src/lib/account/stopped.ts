@@ -22,7 +22,7 @@ const STOPPED_PAGE = 30;
 export interface StoppedRow {
   /** `owner/name`. */
   readonly login: string;
-  /** Why, as a person reads it: "Stopped by you: too slow", "Ran out of budget". */
+  /** Why, as a person reads it: "Stopped by you: too slow", "Out of budget". */
   readonly why: string;
   /** Something went wrong, that nobody chose and that won't pass by itself. */
   readonly failed: boolean;

@@ -607,6 +607,7 @@ export {
   incidentsOf,
   list,
   queryOf,
+  mayCallOf,
   readsStatus,
   rows,
   said,

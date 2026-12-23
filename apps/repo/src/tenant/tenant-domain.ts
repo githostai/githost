@@ -30,7 +30,6 @@ import {
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { waitsForPlace } from "@githost/lib/machine-state";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
 import { readReason } from "@githost/lib/reason";
@@ -2774,21 +2773,7 @@ class TenantDomain extends DurableObject<Env> {
             refused.push(agentId);
             continue;
           }
-          const listed = ListingSql.select(context.sql, agentId);
-          agents.push({
-            agentId,
-            now: TimelineSql.selectAgentNow(context.sql, agentId),
-            waitsForPlace:
-              listed !== undefined &&
-              waitsForPlace(listed.run.state, listed.machine?.state ?? null),
-            asks: Listing.asksHeardBy(
-              listed?.asks ?? null,
-              reader,
-              context.entity.kind === "Organization"
-                ? context.entity.tenantId
-                : null,
-            ),
-          });
+          agents.push(FeedOps.agentNow(context, agentId, reader));
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
       }
