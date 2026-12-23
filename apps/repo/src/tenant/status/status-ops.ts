@@ -454,6 +454,15 @@ async function newest(
   };
 }
 
+/** Whether the caller answers for `agentId`, or, with null, for every agent here. */
+const answersFor = (
+  access: Tenant.ContextAccess,
+  agentId: number | null,
+): boolean =>
+  allows(() =>
+    agentId === null ? requireAll(access) : requireAgent(access, agentId),
+  );
+
 /** `GET /statuses`: newest first. */
 function list(access: Tenant.ContextAccess, q: Status.ListQuery): Status.List {
   if (q.of.kind === "agent") requireAgent(access, q.of.accountId);
@@ -612,6 +621,7 @@ async function removeFrom(
 }
 
 export {
+  answersFor,
   changeUser,
   clearUser,
   get,

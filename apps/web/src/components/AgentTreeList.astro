@@ -31,7 +31,8 @@ import Time from "./Time.astro";
 import type { TeamAgent, TeamNode } from "../lib/account/team";
 import { UNHEARD } from "../lib/account/agent-state";
 import { accountPath, agentShown, issuePath, plural } from "../lib/format";
-import { usdDown } from "../lib/money";
+import { shows } from "../lib/account/spent-words.ts";
+import { usdDown, usdRow } from "../lib/money";
 
 interface Props {
   nodes: readonly TeamNode[];
@@ -91,13 +92,19 @@ const folded = still.length >= FOLD_AT ? still : [];
 const shown = folded.length > 0 ? nodes.filter((x) => !quiet(x)) : nodes;
 const under = count(folded) - folded.length;
 /** What the folded agents and those below them spent, as far as the reader may see it: the page's total counts it too. */
-const spentIn = (ns: readonly TeamNode[]): number => ns.reduce((n, x) => n + (x.agent.spent ?? 0) + spentIn(x.below), 0);
+const spentIn = (ns: readonly TeamNode[]): number => ns.reduce((n, x) => n + (x.agent.recent ?? x.agent.spent ?? 0) + spentIn(x.below), 0);
+/** What it spent itself in the days of the page's total, so the rows are parts of it; else all told, hot near its budget. */
+const paid = (a: TeamAgent): { text: string; hot: boolean } | null =>
+  a.recent !== null
+    ? shows(a.recent) ? { text: usdRow(a.recent), hot: false } : null
+    : a.spent !== null && a.spent > 0 ? { text: usdDown(a.spent), hot: hot(a) } : null;
 const foldSpent = spentIn(folded);
 ---
 <ul class:list={["at", { "at-top": top, "at-full": full }]}>
   {shown.map(({ agent: a, below }) => {
     const l = look(a);
     const n = landed.get(a.id) ?? 0;
+    const p = paid(a);
     // Its issue, where its words don't name it already (linked in them).
     const on = a.said?.issue ?? null;
     const issue = full && a.said !== null && on !== null && !new RegExp(`#${String(on.number)}(?!\\d)`).test(a.said.text) ? on : null;
@@ -114,7 +121,7 @@ const foldSpent = spentIn(folded);
           </p>
           <p class="at-fig">
             {n > 0 && <span class="at-landed">{n} merged</span>}
-            {a.spent !== null && a.spent > 0 && <span class:list={{ "at-hot": hot(a) }}><span class="sr-only">spent </span>{usdDown(a.spent)}</span>}
+            {p !== null && <span class:list={{ "at-hot": p.hot }}><span class="sr-only">spent </span>{p.text}</span>}
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
           <div class="at-on">
@@ -157,7 +164,7 @@ const foldSpent = spentIn(folded);
   {folded.length > 0 && (
     <li class="at-item at-fold">
       <details>
-        <summary>{plural(folded.length, "agent")} not running{under > 0 && <>, and the {plural(under, "agent")} they started</>}{foldSpent > 0 && <> · <span class="sr-only">spent </span>{usdDown(foldSpent)}</>}</summary>
+        <summary>{plural(folded.length, "agent")} not running{under > 0 && <>, and the {plural(under, "agent")} they started</>}{foldSpent > 0 && <> · <span class="sr-only">spent </span>{folded[0]?.agent.recent === null ? usdDown(foldSpent) : usdRow(foldSpent)}</>}</summary>
         <Astro.self nodes={folded} owner={owner} landed={landed} full={full} teams={teams} fold={false} />
       </details>
     </li>

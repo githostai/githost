@@ -33,11 +33,59 @@ export default async function walk({ page, base, shot, check }: Walk) {
     Number(/\$([\d,.]+)/.exec(text)?.[1]?.replaceAll(",", "") ?? 0);
   for (const [name, link] of [
     ["week", "7 days"],
-    ["month", "30 days"],
+    ["30-days", "30 days"],
+    ["month", "This month"],
+    ["day", "This month"],
     ["today", "Today"],
   ] as const) {
     await page.getByRole("link", { name: link, exact: true }).click();
     await page.waitForLoadState();
+    if (name === "day") {
+      // The day that cost most, by its bar; then the day before it and back, and the page is of the same day.
+      const most = page.locator(".sd-day.said a");
+      const cost = dollars(await most.locator(".sr-only").innerText());
+      await most.click();
+      await page.waitForURL("**day=**");
+      const at = page.url();
+      const big = await page.locator(".sp-big").innerText();
+      check(
+        "day: what its bar said is what the page says",
+        Math.abs(dollars(big) - cost) < 1,
+        { big, cost },
+      );
+      const beside = page.getByRole("navigation", { name: "Another day" });
+      // The days beside it are those something was spent in: the made-up team may have only the one.
+      const back = beside.getByRole("link", { name: /^The day before/ });
+      if ((await back.count()) > 0) {
+        await back.click();
+        await page.waitForURL((u) => u.href !== at);
+        await beside.getByRole("link", { name: /^The day after/ }).click();
+        await page.waitForURL(at);
+      }
+      // A day nothing was spent in, as a link kept from before may name: it says so, and leads on.
+      const none = page.locator(".sd-day:not(:has(a))").last();
+      const date = await none.locator(".sr-only").innerText();
+      const empty = new URL(at);
+      empty.searchParams.set(
+        "day",
+        `${(empty.searchParams.get("day") ?? "").slice(0, 8)}${(/ (\d+):/.exec(date)?.[1] ?? "").padStart(2, "0")}`,
+      );
+      await page.goto(empty.href);
+      const says = await page.locator(".sp-big").innerText();
+      check(
+        "day: one with nothing spent says so, and leads on to the others",
+        says.startsWith("Nothing spent on ") &&
+          (await beside.getByRole("link").count()) > 1,
+        says,
+      );
+      await shot("spend-day-empty", true);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await shot("spend-day-empty-phone-dark", true);
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(at);
+    }
     const total = dollars(await page.locator(".sp-big").innerText());
     check(`${name}: something was spent`, total > 0, total);
     for (const list of ["Which agents", "What it went to"]) {
