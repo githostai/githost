@@ -1673,6 +1673,7 @@ describe("the outbox", () => {
             ran: null,
             remoteControlLink: null,
             asking: null,
+            setup: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1827,6 +1828,44 @@ describe("a question open in a session (githost#760)", () => {
       ["running", open],
       ["asleep", open],
       ["running", null],
+    ]);
+  });
+});
+
+describe("how the setup its repository asks for went", () => {
+  it("tells how its machine's setup went each time a report changes it, and not again", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, setup?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, setup }],
+        folders: [],
+      });
+    const failed = { failed: "postCreateCommand failed" };
+    await report("running");
+    await report("running", failed);
+    await report("running", failed);
+    await report("asleep", failed);
+    await report("running");
+    await report("running");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.setup])).toEqual([
+      ["running", undefined],
+      ["running", failed],
+      ["asleep", failed],
+      ["running", undefined],
     ]);
   });
 });
