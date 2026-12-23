@@ -104,6 +104,11 @@ export interface AgentSession {
   /** Asleep with something against it: why, and what starts it again; null for a plain sleep. */
   asleepWhy: AsleepWhy | null;
   /**
+   * Up, and Claude refused its last turn: why, and when (githost#915). It does nothing until something begins another
+   * turn. Null for no such thing, or where its computer doesn't say.
+   */
+  refused: (AsleepWhy & { readonly at: number }) | null;
+  /**
    * Asleep again after a wake that took none of what waits for it, though nothing refused it: when githost wakes it
    * next. Null for any other sleep.
    */

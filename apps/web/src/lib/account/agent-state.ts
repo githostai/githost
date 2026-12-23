@@ -87,6 +87,12 @@ export interface AgentState {
    * message starts nothing: it waits until somebody types there or starts the agent (githost#818).
    */
   readonly windowEnded?: true;
+  /**
+   * Claude refused its last turn and its session is still up (githost#915), and what has it go on: `wake`, a press of
+   * Wake or a message, which begins another turn there; `restart`, where nothing takes its messages; `model`, a start
+   * on another model, since the one it has isn't there.
+   */
+  readonly refused?: "wake" | "restart" | "model";
 }
 
 /**
@@ -516,6 +522,30 @@ export function agentState(f: AgentStateFacts): AgentState {
         session: compact.session,
         next: "none",
         question,
+      };
+    // Claude refused its last turn, and its session is still up: it isn't resting or at work, and whether anything
+    // takes its messages comes second (githost#915).
+    const refused =
+      !out &&
+      newest?.id === compact.session &&
+      (compact.state === "running" || compact.state === "unheard")
+        ? newest.refused
+        : null;
+    if (refused !== null)
+      return {
+        ...AGAINST[refused.next],
+        at: refused.at,
+        live: true,
+        by: null,
+        why: sentence(refused.why),
+        session: compact.session,
+        next: refused.next,
+        refused:
+          refused.cause === "no-model"
+            ? "model"
+            : compact.state === "unheard"
+              ? "restart"
+              : "wake",
       };
     // Between turns with something it started still going (a background task, a wake it set): not resting,
     // since it goes on by itself when that finishes (githost#470).

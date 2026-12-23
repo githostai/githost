@@ -30,6 +30,7 @@ const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
     asleepWhy,
     wokeUnread: null,
     asking: null,
+    refused: null,
   }) as AgentSession;
 
 const asleep = (why: AsleepWhy | null) =>
@@ -669,6 +670,51 @@ void test("a question open in its session is waited on, never work (githost#760)
     /Write to it and it goes on/,
   );
   assert.equal(on("asleep", null).state, "done");
+});
+
+void test("up with its last turn refused by Claude, it says so and why, never resting, working or deaf (githost#915)", () => {
+  const why = {
+    cause: "turn-refused",
+    why: "Claude refused its last turn: too large",
+    until: null,
+    next: "restart",
+    detail: "too large",
+    at: 9,
+  } as const;
+  const on = (
+    state: "running" | "unheard" | "asleep",
+    over: Partial<AgentSession> = {},
+  ) =>
+    agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: Object.assign(session(null), {
+        state: state === "asleep" ? "asleep" : "running",
+        refused: why,
+        ...over,
+      }),
+      budget: null,
+      gone: null,
+    });
+  const up = on("running");
+  assert.deepEqual([up.label, up.at, up.live], ["Failed", 9, true]);
+  assert.match(up.why ?? "", /Claude refused its last turn: too large/);
+  assert.equal(up.refused, "wake");
+  // Taking no messages either: why it does nothing comes first, and only starting it again helps.
+  const deaf = on("unheard");
+  assert.equal(deaf.label, "Failed");
+  assert.equal(deaf.unheard, undefined);
+  assert.equal(deaf.refused, "restart");
+  // Asked again, a model that isn't there still isn't.
+  const lacks = { ...why, cause: "no-model" } as const;
+  assert.equal(on("running", { refused: lacks }).refused, "model");
+  assert.equal(on("unheard", { refused: lacks }).refused, "model");
+  // A question open there comes before it.
+  assert.equal(
+    on("running", { asking: { for: "input needed", since: 7 } }).label,
+    "Waiting for you",
+  );
+  // Another session's says nothing of this one.
+  assert.equal(on("running", { id: "s0" }).refused, undefined);
 });
 
 void test("a refused key is told from its other failures, asleep or ended, so its page can say where a new one goes", () => {

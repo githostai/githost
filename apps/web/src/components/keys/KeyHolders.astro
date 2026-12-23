@@ -20,7 +20,7 @@ import KeyUsedIn from "./KeyUsedIn.astro";
 
 interface Props {
   here: string;
-  held: Pick<AccountKey, "name" | "agents" | "repositories" | "taken">;
+  held: Pick<AccountKey, "name" | "agents" | "repositories" | "taken" | "saved">;
   /** Whom "Take away…" was pressed for. */
   taking: "everyone" | { readonly agent: number } | { readonly repository: number } | undefined;
   /** The form that gives it is open (the slot). */
@@ -48,6 +48,8 @@ const everyAgent = has.agents.flatMap((h) => [h, ...h.passedTo]);
 const several = everyAgent.length + held.repositories.length > 1;
 const lost = held.taken === null ? null : takenFrom(held.taken);
 const taken = held.taken !== null && lost !== null && held.agents.length === 0 && lost.agents.length + lost.repositories.length > 0 ? held.taken : null;
+/** Taken from whoever had it, and still the same key: it may have been because the key leaked, so giving it away again isn't the first thing offered. */
+const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
 ---
 <section class="set-sec" aria-labelledby="who-h" id="who">
   <div class="set-head">
@@ -57,7 +59,7 @@ const taken = held.taken !== null && lost !== null && held.agents.length === 0 &
   {several && taking === "everyone" && <TakeFromAll here={here} name={held.name} from={[...(everyAgent.length > 0 ? [plural(everyAgent.length, "agent")] : []), ...held.repositories.map((r) => `any agent working in ${place(r)}`)]} {...beforeTakingAll(has.agents, now)} />}
   <div class="set-sheet">
     {has.nobody && (taken !== null
-      ? <div class="kh-nobody"><KeyTakenFrom taken={taken}><Icon name="alert" /> <b>Nobody has it.</b></KeyTakenFrom></div>
+      ? <div class="kh-nobody"><KeyTakenFrom taken={taken}><Icon name="alert" /> <b>Nobody has it.</b></KeyTakenFrom>{same && <p class="kh-next">If it may have leaked, end it at the service it's for, and replace it here before an agent has it again.</p>}</div>
       : <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {held.repositories.length > 0 ? "Nobody can use it in the repository it was given to." : has.had.length === 0 ? "Give it to an agent to put it to use." : ""}</p>)}
     {(has.agents.length > 0 || held.repositories.length > 0) && (
       <ul class="set-rows" aria-labelledby="who-h">
@@ -157,7 +159,7 @@ const taken = held.taken !== null && lost !== null && held.agents.length === 0 &
         })}
       </ul>
     )}
-    {giving ? <slot /> : <div class="set-foot key-foot"><Button size="sm" variant={has.nobody ? "primary" : "default"} href={`${here}?give=1#give`}>{!has.nobody ? "Give it to another" : "Give it to an agent"}</Button></div>}
+    {giving ? <slot /> : <div class="set-foot key-foot">{same && <Button size="sm" href={`${here}?edit=key#key`}>Replace it</Button>}<Button size="sm" variant={has.nobody && !same ? "primary" : "default"} href={`${here}?give=1#give`}>{!has.nobody ? "Give it to another" : "Give it to an agent"}</Button></div>}
   </div>
   {has.had.length > 0 && (
     <div class="set-sheet kh-had">
@@ -181,6 +183,7 @@ const taken = held.taken !== null && lost !== null && held.agents.length === 0 &
   <p class="key-meta">Agents can use keys while they run on githost or in a codespace, not on somebody's own computer.{record !== undefined && <> {held.repositories.length > 0 && <><KeyLast last={record.last} />. </>}<a href={record.href}>See everything it was used for</a>, hour by hour.</>}</p>
 </section>
 <style>
+  .kh-next { margin: var(--space-pair) 0 0; }
   .kh-had > h3 { margin: 0; padding: var(--space-parts) var(--pad-inline) 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .kh-who { align-items: flex-start; }
   .kh-passed { margin-inline-start: var(--space-5); border-top: 1px solid var(--border-muted); } /* spacing: in line with the words after the mark above */

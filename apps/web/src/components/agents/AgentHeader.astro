@@ -178,7 +178,7 @@ const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 // Working in a Claude Code window on somebody's computer, which githost can end the session of and not close (githost#818).
 const inWindow = live !== undefined && onMachine(live.runner);
 const fresh = live === undefined ? null : beganFresh(short, live, Date.now());
-const mayRestart = steer && !halted && state.unheard !== undefined && !inWindow;
+const mayRestart = steer && !halted && (state.unheard !== undefined || state.refused === "restart") && !inWindow;
 // A question open in a session the Claude app reaches is asked there too, for whoever's sign-in it runs on.
 const claudeApp = state.question?.mine === true && !state.question.asleep && !state.question.signIn && live !== undefined && linkDown(live) === null ? live.remoteControlUrl : null;
 // Ended by somebody (End session), or with nothing wrong: writing to it starts it again either way.
@@ -188,6 +188,9 @@ const meanwhile = state.state === "running" ? " It's still working meanwhile." :
 // Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
 // One out of budget waits to be funded, and nothing here starts one on a person's own machine.
+// Up with its last turn refused by Claude, Wake begins another; one that takes no messages is started again instead, and one
+// whose model isn't there, on another.
+const retries = state.refused === "wake";
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && state.trying !== true && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && heldHere === null && !reviewBadge ? live.goal : null;
@@ -273,7 +276,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
       {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
-      {mayRestart && <p class="ah-need">{restartWords(short, afresh === true)}</p>}
+      {mayRestart && state.unheard !== undefined && <p class="ah-need">{restartWords(short, afresh === true)}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state) || asksNow?.login === viewer) && (
@@ -336,7 +339,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           {closes !== undefined && !closedNow && <CloseQuestion login={login} shown={short} on={closes.on} size="md" />}
           {/* On a phone the box can start below the first screen: one press is there. */}
           {answerAt !== null && (!answers || askedOn !== null) && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
-          {steer && !halted && asleep && !answers && (
+          {steer && !halted && (asleep || retries) && !answers && live !== undefined && (
         <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />
           {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
@@ -347,6 +350,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>
       )}
+          {steer && !halted && state.refused === "model" && <Button data-live-key="model" href={sessionsPath(login, { start: "1" })} icon="play">Choose another model…</Button>}
           {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
           {mayRestart && (
         <form method="post" action={here} class="ah-wake" data-live-key="restart">
