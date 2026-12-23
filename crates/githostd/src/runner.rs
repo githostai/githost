@@ -3294,7 +3294,13 @@ impl Runner {
                     }
                     return Ok(());
                 }
-                Err(e) => last = format!("helpers at {a}: {e}"),
+                Err(e) => {
+                    last = format!(
+                        "couldn't open {a}, where agents' git asks githost-runner for access: {e}. To have it \
+                         somewhere else, set `helper` to another path in {}",
+                        crate::trust::shown(&self.home.join("config.json"))
+                    )
+                }
             }
         }
         Err(last)
@@ -7078,8 +7084,10 @@ impl Runner {
             .filter(|cs| cs.config.recovery)
             .and_then(|cs| cs.config.notes.into_iter().next());
         if let Some(why) = skipped.filter(|_| devcontainer) {
-            note += &format!("\n\nThis repository has a setup for the machine it's worked on. {why} Read it first, and run \
-                 what your work needs.");
+            note += &format!(
+                "\n\nThis repository has a setup for the machine it's worked on. {why} Read it first, and run \
+                 what your work needs."
+            );
         } else if devcontainer {
             note += &format!(
                 "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
