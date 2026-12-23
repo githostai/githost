@@ -348,6 +348,15 @@ interface PullFailingCheck {
   readonly url: string | null;
 }
 
+/** A commit's check runs and statuses in one word: failing over running over passing. */
+type PullChecksState = "success" | "failure" | "pending";
+
+/** Whether an approved pull is ready in truth: a check at its head may still run, or have failed, that no rule requires. */
+interface PullApprovedChecks {
+  /** Null: it isn't approved, nothing reported there, or the caller may not read checks. */
+  readonly approvedChecks: PullChecksState | null;
+}
+
 /** The whole pull: its stored part, and its auto-merge and queue entry (the merge aspect's). */
 interface PullVal extends PullStored {
   readonly autoMerge: PullAutoMerge | null;
@@ -634,7 +643,7 @@ interface PullVerdicts {
  * merge box (merge aspect), files and commits (the code aspect) are read beside it.
  */
 interface PullPageRead {
-  readonly pull: PullStored;
+  readonly pull: PullStored & Partial<PullApprovedChecks>;
   readonly viewer: PullViewer;
   readonly timeline: Issues.TimelineWindow;
   readonly fresh: Issues.Fresh | null;
@@ -701,6 +710,8 @@ export type {
   PullDef as Def,
   PullStored as Stored,
   PullListed as Listed,
+  PullApprovedChecks as ApprovedChecks,
+  PullChecksState as ChecksState,
   PullListedChecks as ListedChecks,
   PullListedStatus as ListedStatus,
   PullStanding as Standing,

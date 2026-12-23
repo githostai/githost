@@ -1,5 +1,6 @@
 // What Home says of their own work to somebody with no agents (githost#388), with no reads (./mine.ts reads): whose
 // move each of their open pull requests is, and whether anything waits for them.
+import { approvedBut } from "../approved-words.ts";
 import { ableTo } from "../cant-act.ts";
 import { plural, pullPath } from "../format.ts";
 import type { ReviewRow } from "../reviews/read.ts";
@@ -74,6 +75,9 @@ export function moveOf(
     };
   }
   if (waitingOn?.kind === "merger") {
+    // One that didn't succeed is its author's to look at; one that hasn't finished is nobody's yet.
+    const but = approvedBut(p.checks);
+    if (but !== null) return { words: but, yours: p.checks === "failing" };
     if (waitingOn.logins.includes(me))
       return { words: "Ready for you to merge", yours: true };
     return {
