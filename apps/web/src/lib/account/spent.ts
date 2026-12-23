@@ -3,6 +3,7 @@
 //
 // Bounds, in subrequests: 7. The viewer's organizations (1), each owner's Tenant (4), the owners' names (1),
 // and what the issues are (1).
+import { dayStart } from "@githost/rest/home";
 import * as SpentRest from "@githost/rest/spent";
 import { currentZone } from "../format";
 import type { Services } from "../services/request";
@@ -37,7 +38,8 @@ export async function readSpent(
     links: await readStatusLinks(
       s,
       refsIn(spent).map((issue) => ({ text: "", issue })),
-      { landedSince: Date.now() - days * 86_400_000 },
+      // From the midnight the money starts at, so the two are of the same days.
+      { landedSince: dayStart(spent.time_zone, Date.now(), days - 1) },
     ),
   };
 }

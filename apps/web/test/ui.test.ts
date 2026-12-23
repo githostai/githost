@@ -2200,7 +2200,7 @@ void describe("server rendering", () => {
   });
 
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
-    const headers = { cookie: `githost_session=${SESSION}` };
+    const headers = { cookie: `githost_session=${SESSION}; tz=UTC` };
     // Home and the Agents page lead to it.
     for (const from of ["/", "/agents"])
       assert.match(

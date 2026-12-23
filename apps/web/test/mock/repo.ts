@@ -1527,7 +1527,9 @@ export default {
             title: "Search is slow",
             isPull: false,
             state: "open",
-            ...(body.landedSince === undefined
+            // Whole days, as the money beside it is: from a midnight.
+            ...(body.landedSince === undefined ||
+            body.landedSince % 86_400_000 !== 0
               ? {}
               : { landed: { pulls: 1, commits: 12, more: false } }),
           },
