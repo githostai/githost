@@ -18,7 +18,6 @@ import * as CapsOps from "../caps/caps-ops.ts";
 import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as LineageOps from "../lineage/lineage-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
-import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
@@ -252,7 +251,6 @@ async function make(
         },
       });
       CodespaceActor.ask(context.sql, id, { up: true }, now);
-      if (body.standingBy) WaitingStartQueue.look(context.sql);
       const made = CodespaceSql.selectById(context.sql, id);
       if (made === undefined) throw new Error("a codespace made isn't there");
       return made;

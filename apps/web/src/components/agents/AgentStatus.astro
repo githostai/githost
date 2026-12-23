@@ -22,7 +22,7 @@ import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account
 import StateLabel from "../StateLabel.astro";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
-import { accountPath, agentShown, codespaceSecretsPath, sessionsPath, whoDid } from "../../lib/format";
+import { agentPath, accountPath, agentShown, codespaceSecretsPath, sessionsPath, whoDid } from "../../lib/format";
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalBeside from "./GoalBeside.astro";
@@ -188,7 +188,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           : act === "fund"
           ? <a class="sr-act" href={`${sessionsPath(a.login, { fund: "1" })}#fund`}>Add to its budget…<span class="sr-only"> {shown}</span></a>
           : act === "renew"
-          ? <a class="sr-act" href={`${sessionsPath(a.login, { confirm: "renew" })}#renew`}>Renew…<span class="sr-only"> {shown}</span></a>
+          ? <a class="sr-act" href={agentPath(a.login)}>Restart…<span class="sr-only"> {shown}</span></a>
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
