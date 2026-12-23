@@ -476,6 +476,72 @@ export const PRERENDERED = new Set([
   "changelog/feed.atom.ts",
   "manifest.webmanifest.ts",
 ]);
+/** Pages the suite needn't request. Most render inside another page's invocation (a rewrite, a throw), so they're
+ *  counted there, and their ceilings bind only a direct request. */
+const NOT_ASKED = new Set([
+  "404.astro",
+  "429.astro",
+  "500.astro",
+  "-/refused.astro",
+  "-/unanswered.astro",
+  "-/kept.astro",
+  "-/unsure.astro",
+  "-/sent.astro",
+  "-/deleted-org/[org].astro",
+  "-/edit-conflict.astro",
+  "-/issue-deleted.astro",
+  LATE_FORK_FILE, // only when a comparison is slow (ui.test.ts)
+  LATE_FRONT_FILE, // only when a README is slow, which this suite can't make one (ui.test.ts does)
+]);
+/** Pages the suite reaches by a link or a redirect another page gives, so its source has no address of theirs. */
+const FOLLOWED = new Set([
+  "-/docs-missing.astro",
+  "[owner]/[repo]/actions/runs/[id]/job/[job].ts",
+  "[owner]/[repo]/rules/[...id].astro",
+]);
+
+/** Pages with no ceiling, and ceilings with no page. */
+function ceilingProblems(files: readonly string[]): readonly string[] {
+  return [
+    ...files
+      .filter((f) => CEILINGS[f] === undefined)
+      .map(
+        (f) =>
+          `unaudited page: ${f} (add it to CEILINGS in tests/web/budget.ts)`,
+      ),
+    ...Object.keys(CEILINGS)
+      .filter((f) => !files.includes(f))
+      .map((f) => `a ceiling for a page that doesn't exist: ${f}`),
+  ];
+}
+
+/**
+ * What a whole run would say at its end, as far as the files alone tell: the ceilings, and a page whose address has a
+ * part that's nowhere in the suite's source (`asks`). A page it does name may still go unrequested, which only the run
+ * sees.
+ */
+export function pageProblems(
+  pages: readonly string[],
+  asks: string,
+): readonly string[] {
+  const problems = [...ceilingProblems([...pages, ...ISLANDS.values()])];
+  for (const f of pages) {
+    if (NOT_ASKED.has(f) || FOLLOWED.has(f) || PRERENDERED.has(f)) continue;
+    const unnamed = f
+      .replace(/\.(astro|ts)$/, "")
+      .split("/")
+      .filter((s) => !s.includes("[") && s !== "index")
+      .find(
+        (s) => !new RegExp(`/${s.replaceAll(".", "\\.")}(?![\\w-])`).test(asks),
+      );
+    if (unnamed !== undefined)
+      problems.push(
+        `never requested: ${f} (nothing in tests/web/run.ts asks for /${unnamed}: request it at its worst case)`,
+      );
+  }
+  return problems;
+}
+
 /** A /docs address that isn't a page reaches the Worker only to be rewritten to the docs 404. */
 const docsMiss = (url: string, status: number): boolean =>
   status === 404 && /^\/docs\//.test(url);
@@ -686,34 +752,9 @@ export function budgetRecorder(pagesDir: string) {
     report(whole: boolean) {
       const problems: string[] = [];
       for (const m of missing) problems.push(`no ${HEADER} header: ${m}`);
+      problems.push(...ceilingProblems(files));
       for (const f of files)
-        if (CEILINGS[f] === undefined)
-          problems.push(
-            `unaudited page: ${f} (add it to CEILINGS in tests/web/budget.ts)`,
-          );
-      for (const f of Object.keys(CEILINGS))
-        if (!files.includes(f))
-          problems.push(`a ceiling for a page that doesn't exist: ${f}`);
-      // 404, 429, 500, -/refused, -/kept.astro, -/deleted-org, -/edit-conflict.astro and -/issue-deleted.astro render inside another page's invocation
-      // (a rewrite, a throw), so they're counted there; their ceilings bind only a direct request.
-      for (const f of files)
-        if (
-          whole &&
-          !max.has(f) &&
-          f !== "404.astro" &&
-          f !== "429.astro" &&
-          f !== "500.astro" &&
-          f !== "-/refused.astro" &&
-          f !== "-/unanswered.astro" &&
-          f !== LATE_FORK_FILE && // only when a comparison is slow (ui.test.ts)
-          f !== LATE_FRONT_FILE && // only when a README is slow, which this suite can't make one (ui.test.ts does)
-          f !== "-/kept.astro" &&
-          f !== "-/unsure.astro" &&
-          f !== "-/sent.astro" &&
-          f !== "-/deleted-org/[org].astro" &&
-          f !== "-/edit-conflict.astro" &&
-          f !== "-/issue-deleted.astro"
-        )
+        if (whole && !max.has(f) && !NOT_ASKED.has(f))
           problems.push(
             `never requested: ${f} (request it at its worst case in tests/web/run.ts)`,
           );

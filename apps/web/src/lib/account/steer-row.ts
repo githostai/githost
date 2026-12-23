@@ -2,7 +2,8 @@
 // tab): which row's box is open, what a send came to, and what the open box needs. The box is
 // components/agents/WriteBox.astro and the send lib/account/write-to.ts, as on the agent's own page.
 //
-// ?write=<login> opens that row's box (&as=comment on its other tab); ?sent=<login> follows a send.
+// ?write=<login> opens that row's box (&as=comment on its other tab); ?sent=<login>&sent_at=<ms> follows a send
+// (&as=comment, of a comment).
 import * as ReadsClient from "@githost/repo/reads";
 import { agentShown } from "../format";
 import { formText } from "../form";
@@ -19,10 +20,30 @@ export interface Writing {
   readonly readers: readonly string[] | null;
 }
 
+/** A send its page has just come back from. */
+export interface Sent {
+  readonly agent: string;
+  /** Just before it went: what the agent asked by then, this answers; what it asks later is a new question. */
+  readonly at: number;
+  readonly as: Writing["tab"];
+}
+
 /** What the page's request says of writing: a box to open, or a send that just went. */
 export type Steered =
   | { readonly redirect: string }
-  | { readonly open: Writing | null; readonly sent: string | null };
+  | { readonly open: Writing | null; readonly sent: Sent | null };
+
+const tabOf = (q: URLSearchParams): Writing["tab"] =>
+  q.get("as") === "comment" ? "comment" : "message";
+
+/** The send an address names: never one from later than now. */
+function sentOf(q: URLSearchParams): Sent | null {
+  const agent = q.get("sent");
+  const at = Number(q.get("sent_at"));
+  return agent === null || !Number.isSafeInteger(at) || at < 1
+    ? null
+    : { agent, at: Math.min(at, Date.now()), as: tabOf(q) };
+}
 
 /**
  * A page's GET or POST about writing to an agent. A send that went is a 303 to its row; one that
@@ -39,13 +60,13 @@ export async function steerAnswer(
   if (form === null) {
     const agent = q.get("write");
     return {
-      sent: q.get("sent"),
+      sent: sentOf(q),
       open:
         agent === null
           ? null
           : {
               agent,
-              tab: q.get("as") === "comment" ? "comment" : "message",
+              tab: tabOf(q),
               typed: "",
               failed: null,
               readers: null,
@@ -53,6 +74,7 @@ export async function steerAnswer(
     };
   }
   const agent = formText(form, "to");
+  const from = Date.now();
   const written = /^[\w.-]+\/[\w.-]+$/.test(agent)
     ? await writeToAgent(s, agent, form)
     : null;
@@ -61,7 +83,12 @@ export async function steerAnswer(
     const before = q.get("before");
     const at = agentShown(agent, agent.slice(0, agent.indexOf("/")));
     return {
-      redirect: `${back({ ...(before === null ? {} : { before }), sent: agent })}#a-${at}`,
+      redirect: `${back({
+        ...(before === null ? {} : { before }),
+        sent: agent,
+        sent_at: String(from),
+        ...(formText(form, "action") === "message" ? {} : { as: "comment" }),
+      })}#a-${at}`,
     };
   }
   return {

@@ -7380,6 +7380,8 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
     halted: StopOps.markOf(context) !== undefined,
     held: sees ? heldOf(context, live, personAsking(access)) : null,
     limitedUntil: sees ? (live?.waitsUntil ?? null) : null,
+    unheardAt:
+      sees && live?.state === "running" ? (live.unheardAt ?? null) : null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
     manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),

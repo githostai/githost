@@ -38,12 +38,13 @@ const name = (i: number) => (i === last ? "Today" : dateWords(days[i]?.date ?? "
   .sd.few { gap: var(--space-inline); }
   .sd-day { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; border-radius: var(--radius-control); }
   .sd-plot { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-top: 1.5rem; border-bottom: 1px solid var(--border-default); } /* spacing: room for an amount over the tallest bar */
-  .sd-plot i { position: relative; display: block; width: 100%; max-width: 3rem; background: var(--fg-accent); opacity: 0.75; border-radius: 4px 4px 0 0; } /* spacing: a drawn mark's corner */
+  .sd-plot i { position: relative; flex: none; display: block; width: 100%; max-width: 3rem; background: var(--fg-accent); opacity: 0.75; border-radius: 4px 4px 0 0; } /* spacing: a drawn mark's corner */
   .today .sd-plot i, .sd-day:hover .sd-plot i, .sd-day:focus-visible .sd-plot i { opacity: 1; }
-  .sd-usd { display: none; font-size: var(--text-meta); line-height: 1.25rem; color: var(--fg-default); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* An amount over a bar takes no height from it, or the tallest bars all come out the same. */
+  .sd-usd { display: none; flex: none; margin-top: -1.25rem; font-size: var(--text-meta); line-height: 1.25rem; color: var(--fg-default); white-space: nowrap; font-variant-numeric: tabular-nums; } /* spacing: its own line height, so it takes no room */
   .said .sd-usd { display: block; }
   /* A month's amounts are wider than their bars: they sit at the top, and one pointed at takes the place of the one that shows. */
-  .sd:not(.few) .sd-usd { position: absolute; top: 0; left: 50%; translate: -50% 0; padding-inline: var(--space-pair); background: var(--bg-canvas); z-index: 1; }
+  .sd:not(.few) .sd-usd { margin-top: 0; position: absolute; top: 0; left: 50%; translate: -50% 0; padding-inline: var(--space-pair); background: var(--bg-canvas); z-index: 1; }
   .sd:not(.few) .sd-day:nth-child(-n + 4) .sd-usd { left: 0; translate: 0 0; }
   .sd:not(.few) .sd-day:nth-last-child(-n + 4) .sd-usd { left: auto; right: 0; translate: 0 0; }
   .sd:not(.few):is(:hover, :focus-within) .said .sd-usd { display: none; }
