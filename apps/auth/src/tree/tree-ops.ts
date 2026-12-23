@@ -52,6 +52,7 @@ import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as Left from "../left/left.ts";
+import * as GoalOps from "../goal/goal-ops.ts";
 import * as LeftSql from "../left/left-sql.ts";
 import * as OwedOps from "../session/owed-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
@@ -674,6 +675,7 @@ async function retire(
       bumped = AgentsOps.bumpVersion(context, now);
       BudgetMoneyOps.close(context, by?.id ?? null, now);
       BudgetOps.settleAsk(context);
+      GoalOps.retired(context, now);
       TreeSql.markListed(context.sql, now);
       // Once, with the retirement: a repeat would hand back, and tell its maker, again.
       TreeSql.startRetire(context.sql);

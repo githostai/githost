@@ -4,7 +4,7 @@
 // What a month used is what was charged in it, and what the machines running now cost since they were
 // last charged (the engine charges a running one each hour, and the rest as it ends). So the number is
 // current without a call from a running machine, and a charge moves money from one part to the other
-// without changing the sum. What runs now is read from its totals by size (machine_running), a few
+// without changing the sum. A workflow's job is charged once, as it ends, and isn't in it until then. What runs now is read from its totals by size (machine_running), a few
 // rows however many run; a machine leaves them when it ends or when its place goes (places-ops.ts). A stretch is charged at the rate of the size the machine started at, and
 // what's charged never changes when a rate does.
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -18,6 +18,7 @@ import {
 } from "@githost/lib/agent-size";
 import { USAGE_AGENTS, type UsageBy } from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
+import * as DirectorySql from "../directory/directory-sql.ts";
 import * as MachineTimeSql from "./machine-time-sql.ts";
 import type * as MachineTime from "./machine-time.ts";
 
@@ -170,6 +171,16 @@ function charge(
     );
 }
 
+/** Charge a workflow's finished job to the month it's told in, in the transaction that took its key, so once. */
+function chargeJob(
+  sql: SqlStorage,
+  period: string,
+  job: MachineTime.Job,
+  rates: MachineTime.Rates,
+): void {
+  MachineTimeSql.addJob(sql, period, job, costOf(job.ms, rates[job.size]));
+}
+
 /** What runs now by size, with each rate: what it costs an hour, and since it was last charged. */
 function runningOf(
   sql: SqlStorage,
@@ -254,7 +265,17 @@ function mostOf(
   const all = MachineTimeSql.selectMost(sql, periodOf(now), limit + 1)
     .filter((u) => u.micros > 0)
     .toSorted((a, b) => b.micros - a.micros);
-  return { most: all.slice(0, limit), more: all.length > limit };
+  return {
+    most: all.slice(0, limit).map((u) =>
+      "path" in u
+        ? {
+            ...u,
+            repo: DirectorySql.selectRepo(sql, u.repoId)?.name ?? null,
+          }
+        : u,
+    ),
+    more: all.length > limit,
+  };
 }
 
 /** The month, with who used the most of it. */
@@ -277,16 +298,18 @@ interface Notice {
 
 /**
  * The notice due now, if the month's use is past 80% or 100% of its limit and that wasn't told. In the
- * caller's transaction, which queues it. Who used the most is read only then.
+ * caller's transaction, which queues it. Who used the most is read only then. A limit of $0 is due only
+ * once a workflow's run was `refused` at it: whoever set it may not expect their checks to fail.
  */
 function noticeDue(
   sql: SqlStorage,
   rates: MachineTime.Rates,
   now: number,
+  refused = false,
 ): Notice | null {
   const limit = limitsOf(sql).limitMicros;
   // At $0 nothing runs, and there's nothing to come near.
-  if (limit === null || limit === 0) return null;
+  if (limit === null || (limit === 0 && !refused)) return null;
   const { period, usedMicros } = state(sql, rates, now);
   const level =
     usedMicros >= limit ? 100 : usedMicros >= limit * 0.8 ? 80 : null;
@@ -297,22 +320,54 @@ function noticeDue(
     level,
     used: usedMicros,
     included: limit,
-    agents: mostOf(sql, USAGE_AGENTS, now).most.map((u) =>
-      "agentId" in u
-        ? { id: u.agentId, micros: u.micros }
-        : { codespace: u.codespace, micros: u.micros },
-    ),
+    agents: mostOf(sql, USAGE_AGENTS, now).most.map((u) => {
+      const { micros } = u;
+      if ("agentId" in u) return { id: u.agentId, micros };
+      if ("codespace" in u) return { codespace: u.codespace, micros };
+      return { workflow: u.path, repo: u.repo, micros };
+    }),
   };
 }
 
 const dollars = (micros: number): string => "$" + (micros / 1e6).toFixed(2);
 
+/** Whose machines they are, and where an account's own limit is raised. */
+interface Payer {
+  readonly login: string;
+  readonly organization: boolean;
+  readonly page: string;
+}
+
+/** What would start on the machine: an agent or a codespace, or a workflow's job. */
+type Starts = "agent" | "job";
+
+/**
+ * What a refused job says. Anybody who can read the repository reads it, so it names no amount; and
+ * whoever pushed may not be who can raise the limit, so it names who is.
+ */
+const jobRefused = (
+  payer: Payer,
+  {
+    site,
+    until,
+  }: { readonly site: boolean; readonly until: string | undefined },
+): string =>
+  payer.login +
+  "'s cloud machines have reached their limit for the month, so no workflow job starts on one until " +
+  (until === undefined ? "" : until + " (UTC), or until ") +
+  (site
+    ? "whoever runs this githost"
+    : payer.organization
+      ? "an owner of " + payer.login
+      : payer.login) +
+  " raises it. Re-run this then. Jobs on a computer of your own (runs-on: self-hosted) still run.";
+
 /** Once the month's limit is reached nothing new starts on a cloud machine: the 403 that says whose it is. */
 function refusal(
   sql: SqlStorage,
   rates: MachineTime.Rates,
-  /** Whose machines they are, and where an account's own limit is raised. */
-  payer: { readonly login: string; readonly page: string },
+  payer: Payer,
+  starts: Starts,
   now: number,
 ): HttpError | null {
   if (limitsOf(sql).limitMicros === null) return null;
@@ -320,24 +375,31 @@ function refusal(
   const { limitMicros, siteLimitMicros, endsAt } = s;
   if (limitMicros === null || !reached(s)) return null;
   const site = limitMicros === siteLimitMicros;
+  const until = new Date(endsAt).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    day: "numeric",
+  });
   return new HttpError({
     status: 403,
     type: "over-limit",
     message:
-      "this account's cloud machines have reached their limit for the month, " +
-      dollars(limitMicros) +
-      (site ? "" : ", which the account set itself") +
-      ", so no agent or codespace starts on one until " +
-      new Date(endsAt).toLocaleDateString("en-US", {
-        timeZone: "UTC",
-        month: "long",
-        day: "numeric",
-      }) +
-      " (UTC), or until " +
-      (site
-        ? "whoever runs this githost raises it"
-        : "it's raised in the account's settings") +
-      ". Agents on your own computer aren't counted",
+      starts === "job"
+        ? // $0 stays reached as the month turns.
+          jobRefused(payer, {
+            site,
+            until: limitMicros === 0 ? undefined : until,
+          })
+        : "this account's cloud machines have reached their limit for the month, " +
+          dollars(limitMicros) +
+          (site ? "" : ", which the account set itself") +
+          ", so no agent or codespace starts on one until " +
+          until +
+          " (UTC), or until " +
+          (site
+            ? "whoever runs this githost raises it"
+            : "it's raised in the account's settings") +
+          ". Agents on your own computer aren't counted",
     planLimit: {
       code: "machine_time_limit",
       account: payer.login,
@@ -370,10 +432,12 @@ function setLimit(
   );
 }
 
+export type { Starts };
 export {
   MAX_LIMIT,
   MAX_MOST,
   charge,
+  chargeJob,
   hold,
   limitedAt,
   monthEnd,

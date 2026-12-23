@@ -26,6 +26,7 @@ function repository(refuses = false, same = true) {
             )
           : Response.json({
               commentId: 52,
+              goal: null,
               number: 1,
               ...(same ? {} : { sentBefore: { same } }),
             }),
@@ -38,7 +39,11 @@ function repository(refuses = false, same = true) {
   };
   const s: Partial<Record<keyof Services, unknown>> = {
     viewerId: 1,
-    env: () => Promise.resolve({ RepoDomain: { getByName: () => stub } }),
+    env: () =>
+      Promise.resolve({
+        RepoDomain: { getByName: () => stub },
+        AccountDomain: { getByName: () => stub },
+      }),
     withSeal: (call: (on: string) => Promise<unknown>) => call("seal"),
     directory: () =>
       Promise.resolve({
@@ -75,6 +80,7 @@ const open = { open: true, under: 0 };
 const closed = { open: false, under: 0 };
 const COMMENT = "POST /issues/1/comments";
 const EDIT = "PATCH /issues/1";
+const GOAL = "PUT /goal";
 
 void describe("Done and the issue a program was started on", () => {
   void it("closes it as completed, after its person's words", async () => {
@@ -128,20 +134,31 @@ void describe("Done and the issue a program was started on", () => {
 });
 
 void describe("what's next, said to the lead", () => {
-  void it("opens a finished program's issue again, then says it", async () => {
+  void it("opens a finished program's issue again, says it, and makes it the lead's goal", async () => {
     const { s, asked } = repository();
     await tellLead(s, program(closed, "done"), 7, "Add owls");
     assert.deepEqual(
       asked.map((a) => a.what),
-      [EDIT, COMMENT],
+      [EDIT, COMMENT, GOAL],
     );
     assert.deepEqual(asked[0]?.body, { state: "open" });
+    // The next round's goal, on the same issue: what makes it one that can be called done.
+    assert.deepEqual(asked[2]?.body, {
+      goal: {
+        sentence: "Add owls",
+        body: "",
+        issue: { repository: "ada/birds", number: 1 },
+      },
+    });
   });
 
   void it("is said even where the issue can't be opened", async () => {
     const { s, asked } = repository(true);
     await tellLead(s, program(closed, "done"), 7, "Add owls");
-    assert.equal(asked.at(-1)?.what, COMMENT);
+    assert.deepEqual(
+      asked.map((a) => a.what),
+      [EDIT, COMMENT, GOAL],
+    );
   });
 
   void it("leaves an issue its person closed while the program goes on", async () => {

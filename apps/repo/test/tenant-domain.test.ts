@@ -2949,6 +2949,120 @@ describe("usage notices", () => {
     ).toEqual([]);
   });
 
+  it("holds workflows to the month's machine limit: what a job cost counts, and at the limit no run or job starts while what runs keeps its place (#919)", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const period = new Date().toISOString().slice(0, 7);
+    const route = declared(TENANT_ROUTES, "POST", "/usage/ci/charge");
+    const job = (n: number) => ({
+      chargeKey: "ci:1:job:" + String(n),
+      period,
+      seconds: 3600,
+      workflow: {
+        repoId: REPOS.personRepo,
+        path: ".github/workflows/push.yml",
+        name: "Push",
+        size: "standard-4",
+        ms: 3_600_000,
+      },
+    });
+    const tell = (n: number) =>
+      ok(t(), "POST", "/usage/ci/charge", repoSvc("usage"), job(n));
+    for (const n of [1, 2]) {
+      const spent = await rowsOf(tenant, () => tell(n));
+      expect(spent.read).toBeLessThanOrEqual(route.read);
+      expect(spent.written).toBeLessThanOrEqual(route.written);
+    }
+    // Told again, it's charged once.
+    await tell(2);
+    const most: unknown = await ok(
+      t(),
+      "GET",
+      "/usage/machines/most",
+      as("person"),
+    );
+    const used = Number(Reflect.get(Object(most) as object, "usedMicros"));
+    expect(most).toMatchObject({
+      running: 0,
+      most: [
+        {
+          repoId: REPOS.personRepo,
+          repo: expect.any(String) as string,
+          path: ".github/workflows/push.yml",
+          name: "Push",
+          jobs: 2,
+          ms: 7_200_000,
+          micros: used,
+        },
+      ],
+    });
+    expect(used).toBeGreaterThan(0);
+    const admit = async () => {
+      const res = await call(t(), "POST", "/usage/ci/admit", repoSvc("admit"), {
+        repoId: REPOS.personRepo,
+      });
+      return [res.status, await res.json()];
+    };
+    const ask = (holds: string[], wants: string[]) =>
+      ok(t(), "POST", "/places", repoSvc("places"), {
+        kind: "job",
+        holder: String(REPOS.personRepo),
+        holds,
+        wants,
+      });
+    expect((await admit())[0]).toBe(200);
+    expect(await ask([], ["1"])).toMatchObject({ granted: ["1"] });
+    await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+      limitMicros: used,
+    });
+    expect(await noticesQueued()).toMatchObject([
+      {
+        metric: "machine",
+        level: 100,
+        agents: [{ workflow: ".github/workflows/push.yml" }],
+      },
+    ]);
+    expect(await admit()).toMatchObject([403, { type: "over-limit" }]);
+    expect(await noticesQueued()).toHaveLength(1);
+    // Where nothing told its people of the limit as it stands, the first run refused does.
+    await runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) =>
+      s.storage.sql.exec("UPDATE machine_months SET noticed = 1"),
+    );
+    const admitRows = declared(TENANT_ROUTES, "POST", "/usage/ci/admit");
+    const refusing = await rowsOf(tenant, admit);
+    expect(refusing.read).toBeLessThanOrEqual(admitRows.read);
+    expect(refusing.written).toBeLessThanOrEqual(admitRows.written);
+    expect(await noticesQueued()).toHaveLength(2);
+    // At $0, set on purpose, nothing is said until a run is refused, and then once.
+    await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+      limitMicros: 0,
+    });
+    const zero = async () =>
+      (await noticesQueued()).filter(
+        (n) => Reflect.get(Object(n) as object, "included") === 0,
+      );
+    const before = (await zero()).filter(
+      (n) => Reflect.get(Object(n) as object, "level") === 100,
+    );
+    expect(before).toEqual([]);
+    await admit();
+    await admit();
+    expect(
+      (await zero()).filter(
+        (n) => Reflect.get(Object(n) as object, "level") === 100,
+      ),
+    ).toHaveLength(1);
+    const refused = await ask(["1"], ["2"]);
+    expect(refused).toMatchObject({
+      granted: [],
+      taken: 1,
+      refused: { limit: { code: "machine_time_limit" } },
+    });
+    await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+      limitMicros: null,
+    });
+    expect(await ask(["1"], ["2"])).toMatchObject({ granted: ["2"] });
+  });
+
   it("lists who used the most this month to the person, within its rows however many used some", async () => {
     const tenant = env.TenantDomain.getByName(t());
     const route = declared(TENANT_ROUTES, "GET", "/usage/machines/most");
@@ -2968,6 +3082,13 @@ describe("usage notices", () => {
             period,
             "space-" + String(i),
             i + 1,
+          );
+          sql.exec(
+            "INSERT OR REPLACE INTO machine_workflows (period, repo_id, path, name, jobs, ms, micros) VALUES (?, ?, ?, 'w', 1, 1, ?)",
+            period,
+            REPOS.personRepo,
+            String(i) + ".yml",
+            i + 1_000,
           );
         }
         for (let i = 0; i < 20; i++) {
