@@ -141,23 +141,27 @@ function holderOf(sql: SqlStorage, number: number): "free" | "copy" | "here" {
   return row.copied === 1 || row.hidden === 1 ? "copy" : "here";
 }
 
-/** An issue, with its labels, and the closing its timeline shows. */
+/** An issue, or a pull request's issue part, with its labels, and the closing its timeline shows. */
 function putIssue(
   sql: SqlStorage,
   issue: GithubRead.Issue,
   known: Map<string, number>,
   now: Repo.Millis,
+  /** What only a pull request has: when it merged and as which commit, null where it didn't. */
+  pull?: { readonly merged: { at: Repo.Millis; oid: Repo.Oid } | null },
 ): Put {
   const holder = holderOf(sql, issue.number);
   if (holder !== "free") return holder === "copy" ? "had" : "taken";
-  reserveThrough(sql, issue.number, false, issue.createdAt);
+  reserveThrough(sql, issue.number, pull !== undefined, issue.createdAt);
+  const merged = pull?.merged ?? null;
   const closed = issue.state === "closed";
   const reason = closed ? reasonOf(issue.stateReason) : null;
   sql.exec(
     "INSERT INTO issues (number, is_pull, title, body, author_id, author_outside, author_relation, state, state_reason, " +
-      "locked, lock_reason, milestone, created_at, updated_at, closed_at, closed_by_id, closed_by_outside) " +
-      "VALUES (?, 0, ?, ?, ?, ?, 'none', ?, ?, ?, ?, (SELECT number FROM milestones WHERE number = ?), ?, ?, ?, ?, ?)",
+      "locked, lock_reason, milestone, created_at, updated_at, closed_at, closed_by_id, closed_by_outside, merged_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, 'none', ?, ?, ?, ?, (SELECT number FROM milestones WHERE number = ?), ?, ?, ?, ?, ?, ?)",
     issue.number,
+    pull === undefined ? 0 : 1,
     issue.title,
     issue.body,
     Issues.NOBODY,
@@ -172,25 +176,28 @@ function putIssue(
     closed ? issue.closedAt : null,
     closed ? Issues.NOBODY : null,
     closed ? outside(issue.closedBy) : null,
+    merged?.at ?? null,
   );
   putIssueLabels(sql, issue, known, now);
-  if (closed && issue.closedAt !== null) {
-    const data: Issues.EventData = {
-      event: "closed",
-      stateReason: reason,
-      commitOid: null,
-      pull: null,
-    };
+  const happened = (data: Issues.EventData, at: Repo.Millis): void => {
     sql.exec(
       "INSERT INTO issue_events (number, event, actor_id, actor_outside, at, data) VALUES (?, ?, ?, ?, ?, ?)",
       issue.number,
       data.event,
       Issues.NOBODY,
       outside(issue.closedBy),
-      issue.closedAt,
+      at,
       JSON.stringify(data),
     );
-  }
+  };
+  // Merged and then closed, as one merged here reads.
+  if (merged !== null)
+    happened({ event: "merged", commitOid: merged.oid }, merged.at);
+  if (closed && issue.closedAt !== null)
+    happened(
+      { event: "closed", stateReason: reason, commitOid: null, pull: null },
+      issue.closedAt,
+    );
   return "came";
 }
 
@@ -245,9 +252,12 @@ function putComments(
   return came;
 }
 
+export type { Put };
 export {
+  GHOST,
   hasNumbers,
   kindsOf,
+  outside,
   putComments,
   putIssue,
   putLabel,

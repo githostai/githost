@@ -132,7 +132,7 @@ interface ImagesBody {
   readonly reservationId?: string | undefined;
 }
 
-/** May a new CI dispatch start? A running one is never stopped. 403 `over-limit` refuses. */
+/** May a new CI dispatch start? 403 `over-limit` refuses, past the plan's minutes or the month's limit on machines. */
 interface CiAdmitBody {
   readonly repoId: number;
 }
@@ -148,6 +148,8 @@ interface CiChargeBody {
   readonly seconds: number;
   /** A cloud machine's: the stretch it ran, charged in money too (machine-time). */
   readonly machine?: MachineTime.Stretch | undefined;
+  /** A workflow's job on one of githost's machines: charged in money too (machine-time). */
+  readonly workflow?: MachineTime.Job | undefined;
 }
 
 /** Engine time per push, recorded for the operator, never limited. */

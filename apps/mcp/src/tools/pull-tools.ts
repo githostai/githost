@@ -77,7 +77,7 @@ function pullIds(p: Pulls.Stored): number[] {
     ...p.issue.assignees,
     ...p.requestedReviewers,
     ...p.waitingOn.accounts,
-    ...(p.merged === null ? [] : [p.merged.by.accountId]),
+    ...(p.merged === null ? [] : authorIds(p.merged.by)),
   ];
 }
 
@@ -105,7 +105,7 @@ function pullView(
         ? null
         : {
             at: iso(p.merged.at),
-            by: loginOf(named, p.merged.by.accountId),
+            by: nameOf(named, p.merged.by),
             sha: p.merged.oid,
             method: p.merged.method,
           },
@@ -203,7 +203,7 @@ function reviewView(
 ): Record<string, unknown> {
   return {
     id: v.reviewId,
-    author: loginOf(named, v.author.accountId),
+    author: nameOf(named, v.author),
     ...viaField(v.author),
     state: v.state,
     body: v.body,
@@ -245,7 +245,7 @@ function threadView(
     comments: shown.map((c) => ({
       id: c.commentId,
       review: c.reviewId,
-      author: loginOf(named, c.author.accountId),
+      author: nameOf(named, c.author),
       ...viaField(c.author),
       body: c.body,
       created_at: iso(c.createdAt),
@@ -260,10 +260,10 @@ function reviewIds(
   threads: readonly Pulls.ReviewThreadVal[],
 ): number[] {
   return [
-    ...reviews.map((v) => v.author.accountId),
+    ...reviews.flatMap((v) => authorIds(v.author)),
     ...threads.flatMap((t) => [
       ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
-      ...shownOf(t).map((c) => c.author.accountId),
+      ...shownOf(t).flatMap((c) => authorIds(c.author)),
     ]),
   ];
 }

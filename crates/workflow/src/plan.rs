@@ -167,6 +167,9 @@ pub struct NewJob {
     /// It stands for a matrix that can't be worked out yet, or at all, or a call of a reusable
     /// workflow: `step` replaces it or ends it.
     pub late: bool,
+    /// Its file says it runs on somebody's own computer, with nothing to work out first (`runs-on: self-hosted`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
     /// One of a called workflow's jobs: `id` is its id in that file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call: Option<CallOf>,
@@ -453,7 +456,9 @@ fn reads_needs(j: &Job) -> bool {
 }
 
 fn job_of(wf: &Workflow, j: &Job, key: String, name: String) -> NewJob {
-    NewJob { id: j.id.clone(), key, name, needs: j.needs.clone(), permissions: crate::job_permissions(wf, j), matrix: Map::new(), strategy: json!({}), late: false, call: None }
+    // A label with an expression in it is none a computer carries, so that isn't one yet.
+    let own = matches!(crate::runs_on::machine(&j.runs_on), Ok(crate::runs_on::Machine::Computer(_)));
+    NewJob { id: j.id.clone(), key, name, needs: j.needs.clone(), permissions: crate::job_permissions(wf, j), matrix: Map::new(), strategy: json!({}), late: false, own, call: None }
 }
 
 /// Where the reusable workflow a job calls is, as the run's `calls` names it: a file of the commit's

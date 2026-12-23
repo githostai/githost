@@ -20,6 +20,8 @@ interface Props {
   state: "open" | "closed";
   reason?: string | null;
   merged?: boolean;
+  /** False for a closed pull request whose commits aren't here: MergeBox says why it can't be reopened. */
+  reopens?: boolean;
   can: Abilities;
   /** The issue or pull request this box is on: with it, the reach line shows under the box (Reach). */
   here?: ReachHere | undefined;
@@ -29,7 +31,7 @@ interface Props {
    */
   gutter?: boolean;
 }
-const { noun, state, merged = false, can, gutter = true } = Astro.props;
+const { noun, state, merged = false, reopens = true, can, gutter = true } = Astro.props;
 const issue = noun === "issue";
 const { me } = Astro.locals;
 const Wrap = gutter ? "div" : Fragment;
@@ -61,7 +63,7 @@ const Wrap = gutter ? "div" : Fragment;
               <Button type="submit" name="action" value="close-not-planned" icon="skip">Close as not planned</Button>
             </>
           ) : <Button type="submit" name="action" value="close" icon="git-pull-request-closed" data-live-key="close">Close pull request</Button>
-        ) : (
+        ) : reopens && (
           <Button type="submit" name="action" value="reopen" data-live-key="reopen" icon={issue ? "issue-reopened" : "git-pull-request"}>Reopen {noun}</Button>
         ))}
         <Button type="submit" name="action" value="comment" variant="primary" data-live-key="comment">Comment</Button>
