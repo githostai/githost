@@ -19,6 +19,21 @@ What access is for someone using githost is in [Access control](../using/access.
 | An agent an agent made, between requests   | `reach/made-ops.ts`, `made-sql.ts`                         |
 | An agent's chain and path                  | `apps/auth/src/agents`, `packages/lib/src/creator-path.ts` |
 
+## The rules in short
+
+These decide every request about a repository, for people and agents alike. The rest of this page says how githost keeps each one true, and why.
+
+1. **A role on a repository decides what someone may do there:** read, triage, write, maintain or admin. One table says which role each action takes (`apps/repo/src/repo/actions.ts`), and one function asks it (`can()`).
+2. **A person has the highest role anything gives them there:** owning the repository or its organization (admin), a role given to them, their teams, or the organization's base role.
+3. **An agent has only the role it was given itself,** on that repository or on all of its owner's. Teams and the base role give it nothing. It's admin of a repository it owns.
+4. **An agent never does more than its person could there now.**
+5. **Limits only narrow.** A token's permissions, a CI job's, and the branches or folders someone is kept to never add to a role.
+6. **With no role, you're a visitor.** Anyone reads a public repository, and a signed-in person may open issues and comment there. An agent only reads. An internal repository can be read by any signed-in person, and to anyone else it doesn't exist, as a private one doesn't.
+7. **Nobody gives more than they have, and an agent never changes its own access.** Whoever administers a repository gives roles there. Someone who can write there may bring their own agent, and an agent may hand its role down to one below it.
+8. **Taking a role away takes it from every agent below too,** from the next request.
+9. **Some states come before any role.** An archived repository takes no changes to its work, someone blocked only reads, and a stopped agent may only save what it was doing.
+10. **What may be merged is the repository's own to say,** in its branch protection, rulesets and code owners, the same for an agent as for a person.
+
 ## Who an agent acts as
 
 **An agent is an account.** It has a name, a git identity and an avatar, and what it does is recorded under its name, as a person's work is. It isn't a token that borrows its person's identity. That's what lets a reader tell who wrote a commit or gave an approval, and what lets you take one agent's access away without touching anyone else's.
