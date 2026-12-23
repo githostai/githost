@@ -101,7 +101,8 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
   - `e` is the push, frozen: `{event: "pre-receive", ref, old, new, pusher: {name, kind}, changes,
     truncated}`. Each change is `{path, status, from?, oldOid?, newOid?, size?, old?, new?, binary?,
     omitted?}`. `status` is `A`, `M`, `D` or `R` (a rename of the same content, with `from`). `size` is the file's
-    size in bytes after the push, however large it is; a deleted file and a submodule have none.
+    size in bytes after the push, however large it is; a deleted file and a submodule have none. So a change that isn't `D` and has
+    neither `size` nor `omitted` leaves a submodule there, at the commit in `newOid`.
   - Return nothing to pass, or `{refuse: "message"}` to refuse. Say what to do instead: the
     message is all the pusher sees.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
@@ -205,7 +206,7 @@ has the next few `events` that some hook would have run on, newest first, with w
 more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can come back with no events and still have a `next`.
 
 - **Everything is read as it is today.** An issue that got its steps last week looks as if it always had them, so take the count as "about".
-  `gone` counts events whose issue, pull request or comment has been deleted.
+  `gone` counts events whose issue, pull request or comment has been deleted, and pushes whose commits aren't kept any longer.
 - **Hooks with `fetch` or on a schedule are left out,** and `hooks` says why. Try those on one event, or on `{"schedule": true}`.
 - **For a hook that refuses pushes,** count the `outcome`s: `refuse` is a push that went in and wouldn't have.
 - **Who would hear a notice isn't looked up,** nor whether an agent could start: `unchecked` names them, and `checked` is false.

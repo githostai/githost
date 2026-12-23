@@ -165,6 +165,8 @@ interface Changed {
   readonly changes: EngineChange[];
   /** The hooks (by index) some of whose changes were left out. */
   readonly cut: readonly number[];
+  /** Its commits aren't stored here any longer, so nobody can say what it changed. */
+  readonly gone: boolean;
 }
 
 /** What a push changed that `hooks` cover, when one of them reads paths (1); a deletion changes none. */
@@ -178,7 +180,8 @@ async function changesOf(
     const h = mod.hooks[i];
     return h !== undefined && (h.paths !== null || h.content || h.work);
   });
-  if (!reads || moved.new === ZERO_OID) return { changes: [], cut: [] };
+  if (!reads || moved.new === ZERO_OID)
+    return { changes: [], cut: [], gone: false };
   const got = await context.ports.engine.code<HookChanges>(
     await grantWith(context, null, "code", []),
     "push-hooks",
@@ -194,7 +197,11 @@ async function changesOf(
   if (!got.ok)
     throw new Error(`githost couldn't read the push (${got.message})`);
   const r = got.value.refs?.find((x) => x.ref === moved.ref);
-  return { changes: r?.changes ?? [], cut: r?.cut ?? [] };
+  return {
+    changes: r?.changes ?? [],
+    cut: r?.cut ?? [],
+    gone: r?.gone === true,
+  };
 }
 
 /**

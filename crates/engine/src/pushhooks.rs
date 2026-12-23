@@ -116,6 +116,10 @@ pub struct RefChanges {
     /// the tree-read or glob budget). Sorted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cut: Vec<u16>,
+    /// One of the two commits isn't stored here, so there's nothing to compare: every matcher is cut. An old push's can be
+    /// gone; a push being judged has both.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
 }
 
 #[derive(Serialize, Debug, Default, PartialEq, Clone)]
@@ -243,6 +247,7 @@ fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>) -> (Vec<RefChanges>, usize) 
     let all: Vec<u16> = (0..spec.m.len() as u16).collect();
     let mut out = Vec::new();
     for w in wants {
+        let gone = [Some(w.new), w.old].into_iter().flatten().any(|c| !matches!(db.try_header(&c), Ok(Some(_))));
         let mut walk = Walk { db, spec, st: &mut st, out: Vec::new(), added: HashMap::new(), gone: 0, cut: Vec::new() };
         let ok = (|| -> Option<()> {
             let new = walk.root(w.new)?;
@@ -261,7 +266,7 @@ fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>) -> (Vec<RefChanges>, usize) 
         cut.sort_unstable();
         cut.dedup();
         if !list.is_empty() || !cut.is_empty() {
-            out.push(RefChanges { name: w.name, changes: list, cut });
+            out.push(RefChanges { name: w.name, changes: list, cut, gone });
         }
     }
     (out, BUDGET - st.budget)
@@ -288,7 +293,7 @@ struct Walk<'a, D> {
     out: Vec<Change>,
     /// Every file this ref adds, matched or not (blob → path): a deletion of the same blob is a
     /// rename. At most PATHS * 4 remembered.
-    added: HashMap<ObjectId, String>,
+    added: HashMap<Held<ObjectId>, String>,
     /// Deletions no matcher covers, kept aside for renames: at most PATHS * 4, as `added`.
     gone: usize,
     cut: Vec<u16>,
@@ -348,7 +353,7 @@ impl<D: Db> Walk<'_, D> {
         let p = path.to_str_lossy().into_owned();
         if let (Some(n), None) = (new, old)
             && self.added.len() < PATHS * 4 {
-                self.added.insert(n, p.clone());
+                self.added.insert((n, links.1), p.clone());
             }
         let m = self.matchers(&p);
         if m.is_empty() && status != "D" {
@@ -424,14 +429,18 @@ fn prefix_agrees(g: &str, dir: &str) -> bool {
     lit.zip(dir.split('/')).all(|(a, b)| a == b)
 }
 
+/// What an entry holds: its id, and whether that's a submodule's commit. Anybody can write a tree whose submodule names a
+/// file's id, so the id alone doesn't say that a file moved.
+type Held<T> = (T, bool);
+
 /// Pair deletions with additions of the same blob (exact renames), then drop the deletions no
 /// matcher covers that didn't become a matched rename.
-fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> {
-    let mut gone: HashMap<String, Change> = HashMap::new();
+fn renames(list: Vec<Change>, added: &HashMap<Held<ObjectId>, String>) -> Vec<Change> {
+    let mut gone: HashMap<Held<String>, Change> = HashMap::new();
     for c in &list {
         if c.status == "D"
             && let Some(id) = &c.old_oid {
-                gone.entry(id.clone()).or_insert_with(|| c.clone());
+                gone.entry((id.clone(), c.links.0)).or_insert_with(|| c.clone());
             }
     }
     let mut taken = std::collections::HashSet::new();
@@ -439,7 +448,7 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
     for mut c in list {
         match c.status {
             "A" => {
-                let id = c.new_oid.clone().unwrap_or_default();
+                let id = (c.new_oid.clone().unwrap_or_default(), c.links.1);
                 if let Some(d) = gone.get(&id).filter(|_| !taken.contains(&id)) {
                     taken.insert(id);
                     c.status = "R";
@@ -457,7 +466,8 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
             "D" => {
                 let id = c.old_oid.clone().unwrap_or_default();
                 // Renamed to an unmatched path: still a rename, reported from the old side.
-                let moved = ObjectId::from_hex(id.as_bytes()).ok().and_then(|o| added.get(&o)).filter(|to| *to != &c.path && !gone_to_matched(&out, &id));
+                let held = (id.clone(), c.links.0);
+                let moved = ObjectId::from_hex(id.as_bytes()).ok().and_then(|o| added.get(&(o, held.1))).filter(|to| *to != &c.path && !gone_to_matched(&out, &held));
                 if let Some(to) = moved {
                     if c.m.is_empty() {
                         continue;
@@ -482,8 +492,8 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
     out
 }
 
-fn gone_to_matched(out: &[Change], id: &str) -> bool {
-    out.iter().any(|c| c.status == "R" && c.old_oid.as_deref() == Some(id))
+fn gone_to_matched(out: &[Change], (id, link): &Held<String>) -> bool {
+    out.iter().any(|c| c.status == "R" && c.old_oid.as_ref() == Some(id) && c.links.0 == *link)
 }
 
 /// Fill in each change's size, and the old and new text of those a content matcher covers, modifications first, in
@@ -703,6 +713,49 @@ mod tests {
         assert_eq!(got[0].changes.iter().map(|c| c.size).collect::<Vec<_>>(), [Some(5), None, None]);
         assert!(got[0].changes.iter().all(|c| c.omitted.is_none()), "a hook that reads content isn't blind to a submodule");
         assert!(got[0].cut.is_empty());
+    }
+
+    #[test]
+    fn a_submodule_naming_a_files_id_is_no_rename_of_it() {
+        let r = Repo::new("pushhooks-kinds");
+        r.write("LICENSE", "keep me\n");
+        let base = r.commit("a", "0", "base");
+        let id = r.git(&["rev-parse", "HEAD:LICENSE"]);
+        let link = |path: &str| r.git(&["update-index", "--add", "--cacheinfo", &format!("160000,{id},{path}")]);
+        // The file goes, and a submodule by its id comes: a deletion and an addition.
+        r.git(&["rm", "-q", "LICENSE"]);
+        link("vendor/lib");
+        r.git(&["commit", "-q", "-m", "swap"]);
+        let swapped = r.head();
+        let got = run(&r, &spec(&[(&[], true)]), "refs/heads/b", Some(base), swapped);
+        assert_eq!(brief(&got[0].changes), ["D LICENSE", "A vendor/lib"]);
+        // The submodule goes from a covered path, and the file comes where nothing covers it: gone, and not moved there.
+        r.git(&["rm", "-q", "--cached", "vendor/lib"]);
+        r.write("other/LICENSE", "keep me\n");
+        r.git(&["add", "other/LICENSE"]);
+        r.git(&["commit", "-q", "-m", "back"]);
+        let back = r.head();
+        let got = run(&r, &spec(&[(&["vendor/**"], true)]), "refs/heads/b", Some(swapped), back);
+        assert_eq!(brief(&got[0].changes), ["D vendor/lib"]);
+        // Two of a kind still pair: a submodule that moved has no text or size, and hides none.
+        link("vendor/lib");
+        r.git(&["commit", "-q", "-m", "link"]);
+        let linked = r.head();
+        r.git(&["rm", "-q", "--cached", "vendor/lib"]);
+        link("deps/lib");
+        r.git(&["commit", "-q", "-m", "move"]);
+        let got = run(&r, &spec(&[(&["vendor/**", "deps/**"], true)]), "refs/heads/b", Some(linked), r.head());
+        assert_eq!(brief(&got[0].changes), ["R vendor/lib -> deps/lib"]);
+        assert_eq!((got[0].changes[0].size, got[0].changes[0].omitted, got[0].changes[0].new.as_deref()), (None, None, None));
+    }
+
+    #[test]
+    fn a_push_whose_commit_is_gone_says_so() {
+        let r = Repo::new("pushhooks-gone");
+        let new = r.commit("a", "0", "base");
+        let old = ObjectId::from_hex(&[b'1'; 40]).unwrap();
+        let got = run(&r, &spec(&[(&["docs/**"], false)]), "refs/heads/b", Some(old), new);
+        assert_eq!((got[0].gone, got[0].cut.as_slice()), (true, [0u16].as_slice()));
     }
 
     #[test]

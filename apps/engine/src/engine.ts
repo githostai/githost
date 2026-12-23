@@ -265,6 +265,8 @@ export interface HookRefChanges {
   ref: string;
   changes: HookChange[];
   cut?: number[] | undefined;
+  /** A commit of the two isn't stored here any longer, as an old push's may not be: nothing was compared. */
+  gone?: true | undefined;
 }
 export interface HookChange {
   path: string;
