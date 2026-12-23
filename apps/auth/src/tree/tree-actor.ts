@@ -35,7 +35,8 @@ const treePolicies: Queue.Policies<TreeMessage> = {
   },
   "tree/below": {
     kind: "must-not-be-lost",
-    why: "Whoever an agent answered to would never hear that it stopped as somebody took over one above it: nothing else says so. Queued with the change of its chain. The receiver never throws: a failure queues its own successor with backoff, for about 25 minutes.",
+    ifStuck: "untold",
+    why: "Whoever an agent answered to would never hear that it stopped as somebody took over one above it: nothing else says so. Queued with the change of its chain. The receiver never throws: a failure queues its own successor with backoff, for about an hour and a half.",
     cost: 1,
     rows: { read: 10, written: 4 },
   },

@@ -21,8 +21,8 @@ const NAMED = 3;
 /** A failed call is tried again after this, doubling up to the cap. */
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 5 * 60_000;
-/** Then it's let go: about 25 minutes, past any deploy. */
-const TRIES = 12;
+/** Then it's let go: about an hour and a half, past any deploy, and past when whoever runs githost is told it's stuck. */
+const TRIES = 24;
 
 /** What an agent below still has to say to the one taken over. */
 interface BelowMessage extends Agents.BelowBody {
@@ -112,6 +112,7 @@ async function say(
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled:
         Date.now() + Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_CAP_MS),
+      failing: true,
     });
   }
 }
