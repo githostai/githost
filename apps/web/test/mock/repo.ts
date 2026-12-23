@@ -6493,7 +6493,7 @@ function agentsSpent(url: URL): Response {
       ),
     };
   };
-  const issue = "acceptance/atlas#8";
+  const issue = "acceptance/atlas#3";
   return json({
     team: spent(20),
     since: Date.now() - 60 * 86_400_000,

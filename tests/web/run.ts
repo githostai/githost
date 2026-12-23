@@ -18528,6 +18528,15 @@ jobs:
           `the agents ada made: ${made.status}`,
         );
       });
+      // Where the money went, over every owner the viewer answers for and one organization's.
+      await at("/agents/spend", [], async () => {
+        const all = await b.get("/agents/spend?days=30");
+        expect(
+          all.status === 200 && all.html.includes(">Spend<"),
+          `where the money went: ${all.status}`,
+        );
+        await b.get("/agents/spend?mine=1&days=1");
+      });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {
         await b.get("/agents/stopped?after=stale");
