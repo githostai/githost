@@ -333,6 +333,7 @@ before(async () => {
     "fixes",
     "calls",
     "trials",
+    "judged",
     "several",
   ])
     await call(TOKEN, "POST", "/acceptance/repos", {
@@ -722,10 +723,7 @@ export function register(on) {
       String(field(list(field(changed, "notices"))[0], "text")),
       /changed migrations\/0001-notes\.sql$/,
     );
-    match(
-      String(field(hookOf(moved, "dropsSayWhere"), "why_not")),
-      /tried yet/,
-    );
+    strictEqual(field(hookOf(moved, "dropsSayWhere"), "outcome"), "pass");
 
     // And on everything of the past month that one of them hears: the issue, and the push.
     const past = await tryIt({
@@ -752,6 +750,118 @@ export function register(on) {
     const issue = await call(ana.token, "GET", `${V3}/issues/1`);
     deepStrictEqual(list(field(issue, "labels")), []);
     deepStrictEqual(list(field(await runsOf("trials"), "runs")), []);
+  });
+
+  void it("tries a mod that refuses pushes on one that went in, one not made yet, and the past (githost#880)", async () => {
+    const tryIt = (body: unknown) =>
+      call(ana.token, "POST", "/api/v3/repos/acceptance/judged/mods/try", body);
+    const cys = await clone("judged", cy);
+    const drops = "DROP TABLE tags;\n";
+    for (const [branch, files] of [
+      ["main", { "README.md": "# Judged\n" }],
+      ["tags", { "migrations/0002-tags.sql": drops }],
+      // main goes on meanwhile: what it has had since isn't the branch's doing.
+      ["main", { "data/big.bin": "\0".repeat(200_000), "a.txt": "12345" }],
+    ] as const) {
+      const pushed = await push(cys, branch, files);
+      ok(pushed.ok, pushed.said);
+    }
+
+    // The guide's, on a branch as it would be pushed to main.
+    const mine = await tryIt({
+      code: example("function dropsSayWhere"),
+      on: { event: "pre-receive", head: "tags" },
+    });
+    strictEqual(field(mine, "on", "event"), "push");
+    strictEqual(field(mine, "on", "from"), "made-up");
+    const refused = list(field(mine, "hooks")).find(
+      (h) => field(h, "hook") === "dropsSayWhere",
+    );
+    strictEqual(field(refused, "outcome"), "refuse", JSON.stringify(mine));
+    match(
+      String(field(refused, "message")),
+      /^migrations\/0002-tags\.sql: this drops data/,
+    );
+
+    // One that goes by each file's size: past 64 KiB, and of what isn't text.
+    const sizes = `export function register(on) {
+      on("pre-receive", { ref: "${MAIN}" }, function small($, e) {
+        $.log(e.pusher.name, e.pusher.kind, e.changes.map((c) => c.path + " " + c.size).join());
+        if (e.changes.some((c) => c.size > 100000)) return { refuse: "too large" };
+      });
+    }`;
+    const now = list(
+      field(await tryIt({ code: sizes, on: { event: "push" } }), "hooks"),
+    )[0];
+    deepStrictEqual(
+      [field(now, "outcome"), field(now, "message"), field(now, "logs")],
+      [
+        "refuse",
+        "too large",
+        [`${login("cy")} agent a.txt 5,data/big.bin 200000`],
+      ],
+      JSON.stringify(now),
+    );
+    const branch = list(
+      field(await tryIt({ code: sizes, on: { head: "tags" } }), "hooks"),
+    )[0];
+    deepStrictEqual(field(branch, "logs"), [
+      `${login("ana")} agent migrations/0002-tags.sql ${String(drops.length)}`,
+    ]);
+
+    // Asked for one of two that judge, only it does.
+    const two = await tryIt({
+      code: `export function register(on) {
+        on("pre-receive", function first($, e) { return { refuse: "no" }; });
+        on("pre-receive", { paths: ["docs/**"] }, function docs($, e) { return { refuse: "no docs" }; });
+        on("pre-receive", function last($, e, next) { return next(e); });
+      }`,
+      hook: "last",
+      on: { event: "push", ref: "main" },
+    });
+    deepStrictEqual(
+      list(field(two, "hooks")).map((h) => [
+        field(h, "outcome"),
+        field(h, "why_not"),
+      ]),
+      [
+        [null, "you asked for last alone"],
+        [null, "you asked for last alone"],
+        ["pass", null],
+      ],
+    );
+    const three = await tryIt({
+      code: `export function register(on) {
+        on("pre-receive", { paths: ["docs/**"] }, function docs($, e) { return { refuse: "no docs" }; });
+      }`,
+      on: { event: "push", ref: "main" },
+    });
+    strictEqual(
+      field(list(field(three, "hooks"))[0], "why_not"),
+      "it covers docs/**, and this push changed none of them",
+    );
+
+    // Every push to main of the past month, newest first.
+    const past = await tryIt({ code: sizes, on: { past: {} } });
+    deepStrictEqual(
+      list(field(past, "events")).map((e) =>
+        list(field(e, "hooks")).map((h) => field(h, "outcome")),
+      ),
+      [["refuse"], ["pass"]],
+      JSON.stringify(past),
+    );
+    strictEqual(field(past, "next"), null);
+    deepStrictEqual(list(field(await runsOf("judged"), "runs")), []);
+
+    // What it said is what a push then meets.
+    const mod = await push(cys, "main", { ".githost/mods/sizes.ts": sizes });
+    ok(mod.ok, mod.said);
+    const real = await push(cys, "main", { "b.bin": "\0".repeat(200_000) });
+    ok(!real.ok, real.said);
+    match(
+      real.said,
+      /b\.bin 200000[\s\S]*mod sizes\/small refused[\s\S]*too large/,
+    );
   });
 
   void it("runs the mods a repository is offered, as they say on their cards (githost#881)", async () => {

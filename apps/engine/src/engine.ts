@@ -273,6 +273,8 @@ export interface HookChange {
   from?: string | undefined;
   old_oid?: string | undefined;
   new_oid?: string | undefined;
+  /** Bytes of the file the push leaves, whatever its size; none for a deletion or a submodule. */
+  size?: number | undefined;
   /** The matchers (by index) that cover this path. */
   m: number[];
   /** The sides' text, for content matchers. */

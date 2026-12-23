@@ -351,6 +351,8 @@ export interface EngineChange {
   from?: string | undefined;
   old_oid?: string | undefined;
   new_oid?: string | undefined;
+  /** Bytes of the file the push leaves; none for a deletion or a submodule. */
+  size?: number | undefined;
   /** The matchers (indices into the spec sent) that cover it. */
   m: number[];
   old?: string | undefined;
@@ -406,6 +408,8 @@ export interface HookChange {
   from?: string;
   oldOid?: string;
   newOid?: string;
+  /** How big the file is after the push, in bytes, whatever its size. A deletion and a submodule have none. */
+  size?: number;
   /** The text before (D, M, R), for a hook with `content: true`, within the caps. */
   old?: string;
   /** The text after (A, M, R). */

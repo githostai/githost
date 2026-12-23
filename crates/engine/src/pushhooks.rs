@@ -129,6 +129,10 @@ pub struct Change {
     pub old_oid: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_oid: Option<String>,
+    /// Bytes of the file the push leaves, from its blob's header: whatever its size, and for every matcher. Absent
+    /// for a deletion and for a submodule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
     /// The matchers (by index) that cover this path, either side of a rename.
     pub m: Vec<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,12 +140,16 @@ pub struct Change {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new: Option<String>,
     /// A side a content matcher wanted and didn't get: `size` (over SIDE), `total` (the push's
-    /// TOTAL spent), `unreadable`. A cut: the gateway fails closed on it (design.md).
+    /// TOTAL spent), `unreadable`. A cut: the gateway fails closed on it (design.md). `unreadable` is also a
+    /// file whose size couldn't be read, which every matcher wants.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub omitted: Option<&'static str>,
     /// A side isn't text (a NUL, or not UTF-8): no text for it, and not a cut.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub binary: bool,
+    /// The old and the new side are a submodule's: a commit of another repository, with no text or size here.
+    #[serde(skip)]
+    pub links: (bool, bool),
 }
 
 #[derive(Serialize, Debug, Default, PartialEq)]
@@ -270,6 +278,8 @@ struct State {
 }
 
 type Entry = (BString, gix::objs::tree::EntryMode, ObjectId);
+/// A file as one side of a push has it.
+type Side = (gix::objs::tree::EntryMode, ObjectId);
 
 struct Walk<'a, D> {
     db: D,
@@ -332,7 +342,9 @@ impl<D: Db> Walk<'_, D> {
         out
     }
 
-    fn file(&mut self, path: &BString, status: &'static str, old: Option<ObjectId>, new: Option<ObjectId>) {
+    fn file(&mut self, path: &BString, status: &'static str, old: Option<Side>, new: Option<Side>) {
+        let links = (old.is_some_and(|(m, _)| m.is_commit()), new.is_some_and(|(m, _)| m.is_commit()));
+        let (old, new) = (old.map(|(_, id)| id), new.map(|(_, id)| id));
         let p = path.to_str_lossy().into_owned();
         if let (Some(n), None) = (new, old)
             && self.added.len() < PATHS * 4 {
@@ -357,7 +369,7 @@ impl<D: Db> Walk<'_, D> {
         if !m.is_empty() {
             self.st.paths += 1;
         }
-        self.out.push(Change { path: p, status, old_oid: old.map(|o| o.to_string()), new_oid: new.map(|o| o.to_string()), m, ..Default::default() });
+        self.out.push(Change { path: p, status, old_oid: old.map(|o| o.to_string()), new_oid: new.map(|o| o.to_string()), m, links, ..Default::default() });
     }
 
     /// The files under `prefix` that differ between `old` and `new` (trees; None: absent).
@@ -388,7 +400,7 @@ impl<D: Db> Walk<'_, D> {
             }
             prefix.extend_from_slice(name);
             let sub = |e: Option<(gix::objs::tree::EntryMode, ObjectId)>| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
-            let leaf = |e: Option<(gix::objs::tree::EntryMode, ObjectId)>| e.filter(|(m, _)| !m.is_tree()).map(|(_, id)| id);
+            let leaf = |e: Option<Side>| e.filter(|(m, _)| !m.is_tree());
             match (leaf(oe), leaf(ne)) {
                 (Some(a), Some(b)) => self.file(prefix, "M", Some(a), Some(b)),
                 (Some(a), None) => self.file(prefix, "D", Some(a), None),
@@ -433,6 +445,7 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
                     c.status = "R";
                     c.from = Some(d.path.clone());
                     c.old_oid = d.old_oid.clone();
+                    c.links.0 = c.links.1;
                     c.m.extend(d.m.iter().copied());
                     c.m.sort_unstable();
                     c.m.dedup();
@@ -452,6 +465,7 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
                     c.status = "R";
                     c.from = Some(std::mem::replace(&mut c.path, to.clone()));
                     c.new_oid = Some(id);
+                    c.links.1 = c.links.0;
                     out.push(c);
                 } else if !c.m.is_empty() {
                     out.push(c);
@@ -472,17 +486,26 @@ fn gone_to_matched(out: &[Change], id: &str) -> bool {
     out.iter().any(|c| c.status == "R" && c.old_oid.as_deref() == Some(id))
 }
 
-/// Fill in the old and new text of the changes a content matcher covers, modifications first, in
+/// Fill in each change's size, and the old and new text of those a content matcher covers, modifications first, in
 /// path order, within SIDE and the push's TOTAL. A deletion's text is never read: what a hook
 /// judges is what the push leaves, and a push deleting thousands of files would otherwise read
 /// every one of them up to TOTAL.
 fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State) {
+    for c in list.iter_mut().filter(|c| c.status != "D" && !c.links.1) {
+        c.size = c.new_oid.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok()).and_then(|id| db.try_header(&id).ok().flatten()).map(|h| h.size);
+        if c.size.is_none() {
+            c.omitted = Some("unreadable");
+        }
+    }
     let wants = |c: &Change| c.status != "D" && c.m.iter().any(|&i| spec.m.get(i as usize).is_some_and(|m| m.c));
     let mut order: Vec<usize> = (0..list.len()).filter(|&i| wants(&list[i])).collect();
     order.sort_by_key(|&i| (list[i].status == "A", list[i].path.clone()));
     for i in order {
         let c = &mut list[i];
         for old_side in [true, false] {
+            if if old_side { c.links.0 } else { c.links.1 } {
+                continue;
+            }
             let id = if old_side { &c.old_oid } else { &c.new_oid };
             // A rename's sides are the same blob: one read, both sides.
             if !old_side && c.status == "R" {
@@ -653,12 +676,33 @@ mod tests {
         assert_eq!(brief(&got[0].changes), ["M big.txt", "M bin.dat", "R issues/a/1.md -> issues/b/1.md"]);
         assert_eq!(got[0].changes[0].omitted, Some("size"));
         assert_eq!((got[0].changes[1].omitted, got[0].changes[1].binary), (None, true), "binary is no cut");
+        // The size of each, asked for by none of them: past what's read as text, not text, and only moved.
+        assert_eq!(got[0].changes.iter().map(|c| c.size).collect::<Vec<_>>(), [Some(SIDE + 1), Some(3), Some(8)]);
         // Moved out of the matched place: reported as a rename from it.
         r.git(&["rm", "-q", "issues/b/1.md"]);
         r.write("archive.md", "keep me\n");
         let out = r.commit("x", "2", "out");
         let got = run(&r, &spec(&[(&["issues/**"], false)]), "refs/heads/b", Some(next), out);
         assert_eq!(brief(&got[0].changes), ["R issues/b/1.md -> archive.md"]);
+    }
+
+    #[test]
+    fn a_deletion_and_a_submodule_have_no_size_and_neither_is_a_cut() {
+        let r = Repo::new("pushhooks-sizes");
+        r.write("gone.txt", "gone\n");
+        let base = r.commit("a", "0", "base");
+        r.git(&["rm", "-q", "gone.txt"]);
+        // A commit of another repository, which this one doesn't hold.
+        r.git(&["update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,vendor/lib"]);
+        r.write("a", "12345");
+        r.git(&["add", "a"]);
+        r.git(&["commit", "-q", "-m", "link"]);
+        let next = r.head();
+        let got = run(&r, &spec(&[(&[], true)]), "refs/heads/b", Some(base), next);
+        assert_eq!(brief(&got[0].changes), ["M a", "D gone.txt", "A vendor/lib"]);
+        assert_eq!(got[0].changes.iter().map(|c| c.size).collect::<Vec<_>>(), [Some(5), None, None]);
+        assert!(got[0].changes.iter().all(|c| c.omitted.is_none()), "a hook that reads content isn't blind to a submodule");
+        assert!(got[0].cut.is_empty());
     }
 
     #[test]

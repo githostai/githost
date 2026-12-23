@@ -99,8 +99,9 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
     See `$.start` in "What a hook can do".
 - **A `pre-receive` hook** is `($, e, next)`:
   - `e` is the push, frozen: `{event: "pre-receive", ref, old, new, pusher: {name, kind}, changes,
-    truncated}`. Each change is `{path, status, from?, oldOid?, newOid?, old?, new?, binary?,
-    omitted?}`. `status` is `A`, `M`, `D` or `R` (a rename of the same content, with `from`).
+    truncated}`. Each change is `{path, status, from?, oldOid?, newOid?, size?, old?, new?, binary?,
+    omitted?}`. `status` is `A`, `M`, `D` or `R` (a rename of the same content, with `from`). `size` is the file's
+    size in bytes after the push, however large it is; a deleted file and a submodule have none.
   - Return nothing to pass, or `{refuse: "message"}` to refuse. Say what to do instead: the
     message is all the pusher sees.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
@@ -194,6 +195,9 @@ alone, it's the one your repository runs now. A trial of `code` can leave `file`
 - **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. `can_write` says
   whether they can write here, which decides [whom a hook hears](#whom-a-hook-hears).
 - **`payload`** is laid over the event, real or made up: `{"issue": {"title": "Another title"}}` changes only the title.
+- **A push** is what a `pre-receive` hook is tried on, as well as a `push` one. `{"event": "push", "ref": "main"}` is the newest push to `main`.
+  `{"event": "push", "ref": "main", "head": "my-branch"}` is one that hasn't happened: `my-branch` pushed to `main`, with the changes made since the two
+  parted. Without `ref` that's a push to the default branch.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now.
 
 **To see how often it would have spoken,** try it on the past: `{"past": {"days": 30}}`, up to 90. Each answer
@@ -203,6 +207,7 @@ more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can c
 - **Everything is read as it is today.** An issue that got its steps last week looks as if it always had them, so take the count as "about".
   `gone` counts events whose issue, pull request or comment has been deleted.
 - **Hooks with `fetch` or on a schedule are left out,** and `hooks` says why. Try those on one event, or on `{"schedule": true}`.
+- **For a hook that refuses pushes,** count the `outcome`s: `refuse` is a push that went in and wouldn't have.
 - **Who would hear a notice isn't looked up,** nor whether an agent could start: `unchecked` names them, and `checked` is false.
 
 **What comes back** for each hook:
@@ -215,7 +220,10 @@ more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can c
   something, with `outcome: "stopped"`, since githost has no true answer to give it from there on. The call's `status` and `message` say whether the mod may make it:
   `409` with "allowed, and not done" means yes, and its `body` is what the hook would have sent. That is about permission alone: whether the issue it names exists isn't looked at. An outside address is never called.
 
-A trial runs one hook that has `fetch`: add `"hook": "triage"` to choose which. A `pre-receive` hook can't be tried yet.
+A trial runs one hook that has `fetch`: add `"hook": "triage"` to choose which.
+
+A `pre-receive` hook that would refuse has `outcome: "refuse"`, and `message` is what the pusher would read. A trial answers what the mod says of a push, whoever
+pushed it: an admin's [way past a mod](#who-may-change-hooks) isn't counted. A `push` hook tried beside it runs whatever the other said, though a push that's refused sets no `push` hook off.
 
 **To try a mod you need to be able to write here,** with a token that has each permission the file declares, and that can
 read what the event is about. A mod could otherwise tell you what you may not see. A repository can try 100 different files a day.

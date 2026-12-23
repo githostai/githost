@@ -7,6 +7,8 @@
 // - A hook that calls out reads for real, as the mod, and stops at its first write or outside call
 //   (pushhooks-stop.ts, apps/hooks door.ts): githost has no true answer to give it from there on.
 // - Its isolates are its own (`try:`), so nothing a tried file leaves in one is met by a run.
+// - A hook that judges a push before it goes in is tried on one that went in, or on a branch as it would be pushed,
+//   by judge() itself with only this mod. Nobody's push skips it there, an admin's included.
 // - A file that isn't on the default branch has nobody who landed it: whoever tries it answers for it, and
 //   may be told only what they could find out themselves.
 //
@@ -17,10 +19,11 @@
 // out runs, its row (pushhooks-calls-sql.ts beginTrial).
 //
 // Calls, whatever the file or the event: the caller's role 1, the file 1 (and a fork's loan 1), the names of
-// `by` 1 and their role 1, /register 1, the event's body 3, a push's paths 1 and other work 1, /event 1,
-// /call 1, notices' readers 2, mentions 2, PICKS starts' names 1 each, and those agents' homes 4. The past: the
-// caller's role 1, the file 2, /register 1, everyone's roles 1, and PAST_EVENTS events 6 each. A page keeps a
-// row of the log whole, so its last can bring one more: a new branch is a push (6) and a create (2). So 31.
+// `by` 1 and their role 1, /register 1, a branch's base 1, the event's body 3, a push's paths 1 and other work 1,
+// /event 1, a push's judging 2, /call 1, notices' readers 2, mentions 2, PICKS starts' names 1 each, and those agents' homes 4. The past: the
+// caller's role 1, the file 2, /register 1, everyone's roles 1, and PAST_EVENTS events 6 each, or PAST_JUDGED of 8
+// for a file that judges pushes. A page keeps a row of the log whole, so its last can bring one more: a new branch is
+// a push and a create (2). So 31.
 import {
   hooksService,
   call as leafCall,
@@ -102,6 +105,7 @@ import {
   type Tried,
   type TryOn,
 } from "./pushhooks-try-event.ts";
+import * as PushHooksWrite from "./pushhooks-write.ts";
 import {
   TRIED_PER_DAY,
   type Landing,
@@ -293,11 +297,20 @@ function deafTo(
   i: number,
   t: Heading,
   sender: string,
+  isPublic: boolean,
 ): string | null {
   const name = nameOf(t.w);
   const ref = t.moved?.ref ?? null;
-  if (h.event === "pre-receive")
-    return "it judges a push before the push goes in, which can't be tried yet";
+  if (h.event === "pre-receive") {
+    if (ref === null)
+      return `it judges pushes, and this is ${name}: try it on {"event": "push"}`;
+    if (!PushHooksJudge.judged(ref, isPublic))
+      return `githost asks no mod about a push to ${ref}`;
+    return h.ref === null ||
+      h.ref.some((p) => PushHooksJudge.refMatches(p, ref))
+      ? null
+      : `it covers ${h.ref.join(", ")}, and this moved ${ref}`;
+  }
   if (h.event === "schedule")
     return 'it runs on its schedule: try it on {"schedule": true}';
   if (!PushHooksJudge.hearers(mod, name, null).includes(i))
@@ -476,6 +489,107 @@ async function runAll(
       );
   }
   return ran;
+}
+
+// ---- judging a push ----
+
+/** A hook's answer with nothing in it: what one that didn't run shows. */
+const nothingOf = (hook: string, event: string): TriedHook => ({
+  hook,
+  event,
+  ran: false,
+  why: null,
+  outcome: null,
+  message: null,
+  logs: [],
+  ms: 0,
+  comments: [],
+  notices: [],
+  start: null,
+  calls: [],
+});
+
+/** A ref no push that's judged moves. */
+const NO_REF = "refs/none";
+
+/**
+ * What those of `asked` that judge pushes say of this one, by the code that judges a real one (judge()): only they
+ * run, no file is registered, and nobody's push is let past them. Those whose `paths` it misses aren't in the answer.
+ * The engine 1, the leaf 1.
+ */
+async function judged(
+  b: Bench,
+  asked: readonly number[],
+  t: Pick<Tried, "moved" | "body" | "past">,
+): Promise<ReadonlyMap<number, TriedHook>> {
+  const { context } = b.access;
+  const { mod, code } = b.file;
+  const { moved } = t;
+  if (asked.length === 0 || moved === null) return new Map();
+  const mods = [
+    {
+      ...mod,
+      hooks: mod.hooks.map((h, i) =>
+        h.event !== "pre-receive" || asked.includes(i)
+          ? h
+          : { ...h, ref: [NO_REF] },
+      ),
+    },
+  ];
+  const answer = await PushHooksWrite.engineAnswer(b.access, moved, mods);
+  if (typeof answer === "string") {
+    if (t.past) throw new Error(`githost couldn't read the push (${answer})`);
+    return invalid(`on: githost couldn't read this push (${answer})`);
+  }
+  const { runs, lines } = await PushHooksJudge.judge({
+    leaf: { hooks: b.leaf, key: b.key, now: Date.now() },
+    mods,
+    codes: { [mod.file]: code },
+    engine: PushHooksJudge.engineHooksOf({ refs: answer.refs }),
+    updates: [moved],
+    pusher: pusherOf(t.body),
+    admin: false,
+    skip: false,
+    isPublic: context.entity.visibility === "public",
+    registering: PushHooksSql.selectRegistering(context.sql, Date.now()),
+  });
+  return new Map(
+    asked.flatMap((i) => {
+      const h = mod.hooks[i];
+      const run = runs.find((r) => r.hook === h?.name);
+      if (h === undefined || run === undefined) return [];
+      const name = nameIn(h.name);
+      const said = `${mod.file}: ${name}: `;
+      return [
+        [
+          i,
+          {
+            ...nothingOf(name, h.event),
+            ran: true,
+            outcome: run.outcome,
+            message: run.message,
+            logs: lines.flatMap((l) =>
+              l.startsWith(said) ? [l.slice(said.length)] : [],
+            ),
+            ms: run.ms,
+          },
+        ] as const,
+      ];
+    }),
+  );
+}
+
+/** Who pushed, as a hook that judges the push is told. */
+function pusherOf(body: Readonly<Record<string, unknown>>): {
+  readonly name: string;
+  readonly kind: string;
+} {
+  const { provenance } = body;
+  const by = isObject(provenance) ? provenance["pushed_by"] : undefined;
+  return {
+    name: senderOf(body),
+    kind: isObject(by) && by["kind"] === "agent" ? "agent" : "user",
+  };
 }
 
 // ---- what they'd have done ----
@@ -707,18 +821,11 @@ const inOrder = (
   chosen.map(
     ({ i, why }) =>
       did.get(i) ?? {
-        hook: nameIn(mod.hooks[i]?.name ?? `#${String(i)}`),
-        event: mod.hooks[i]?.event ?? "",
-        ran: false,
+        ...nothingOf(
+          nameIn(mod.hooks[i]?.name ?? `#${String(i)}`),
+          mod.hooks[i]?.event ?? "",
+        ),
         why,
-        outcome: null,
-        message: null,
-        logs: [],
-        ms: 0,
-        comments: [],
-        notices: [],
-        start: null,
-        calls: [],
       },
   );
 
@@ -823,12 +930,14 @@ async function onEvent(
   const { context } = b.access;
   const { mod } = b.file;
   const { ev, by, w, moved, standing } = t;
+  const isPublic = context.entity.visibility === "public";
   const name = nameOf(w);
   let chosen: Chosen[] = mod.hooks.map((h, i) => ({
     i,
-    why: deafTo(mod, h, i, t, senderOf(t.body)),
+    why: deafTo(mod, h, i, t, senderOf(t.body), isPublic),
   }));
-  const hearing = toRun(chosen);
+  const judges = (i: number): boolean => mod.hooks[i]?.event === "pre-receive";
+  const hearing = toRun(chosen).filter((i) => !judges(i));
   const changed =
     moved === null || hearing.length === 0
       ? null
@@ -849,9 +958,9 @@ async function onEvent(
         (brief ? unfitForMany(mod.hooks[i]) : null) ??
         (cut.includes(i)
           ? CUT
-          : run.includes(i)
+          : run.includes(i) || judges(i)
             ? null
-            : `it covers ${(mod.hooks[i]?.paths ?? []).join(", ")}, and this push changed none of them`),
+            : missed(mod.hooks[i])),
     })),
     only,
   );
@@ -880,9 +989,14 @@ async function onEvent(
     ),
     by: act,
   });
+  const said = await judged(b, toRun(chosen).filter(judges), t);
+  chosen = chosen.map(({ i, why }) => ({
+    i,
+    why: why ?? (judges(i) && !said.has(i) ? missed(mod.hooks[i]) : null),
+  }));
   const ran = await runAll(
     b,
-    toRun(chosen),
+    toRun(chosen).filter((i) => !judges(i)),
     async (is) =>
       sandboxInput(
         is,
@@ -912,15 +1026,17 @@ async function onEvent(
       ...subjectOf(t.body),
     },
     payload: t.body,
-    hooks: inOrder(mod, chosen, did),
+    hooks: inOrder(mod, chosen, new Map([...did, ...said])),
   };
 }
+
+/** Why a hook whose `paths` a push misses didn't run. */
+const missed = (h: RegisteredHook | undefined): string =>
+  `it covers ${(h?.paths ?? []).join(", ")}, and this push changed none of them`;
 
 /** Why `h` is tried on one event at a time and never on many; null: it needn't be. */
 function unfitForMany(h: RegisteredHook | undefined): string | null {
   if (h === undefined) return null;
-  if (h.event === "pre-receive")
-    return "it judges a push before the push goes in, which can't be tried yet";
   if (h.event === "schedule")
     return 'it runs on its schedule: try it on {"schedule": true}';
   return h.fetch === undefined
@@ -930,6 +1046,8 @@ function unfitForMany(h: RegisteredHook | undefined): string | null {
 
 /** Events of the past in one request: at most 6 calls each (the body 3, a push's paths and other work 2, the run 1). */
 const PAST_EVENTS = 4;
+/** The same for a file that judges pushes, whose own calls are 2 more: the engine and the leaf. */
+const PAST_JUDGED = 3;
 
 /** Every hook on the next few events of the past that one of them hears. */
 async function onPast(
@@ -949,12 +1067,27 @@ async function onPast(
         : unfitForMany(h),
   }));
   const fit = hooks.flatMap((h, i) => (h.why === null ? [i] : []));
-  await mayRead(readsOfAll(fit.map((i) => mod.hooks[i]?.event ?? "")));
-  const page = await pastPage(b.access.context, on, asker, PAST_EVENTS, (t) =>
-    fit.some((i) => {
-      const h = mod.hooks[i];
-      return h !== undefined && deafTo(mod, h, i, t, "") === null;
-    }),
+  const judging = fit.some((i) => mod.hooks[i]?.event === "pre-receive");
+  await mayRead(
+    readsOfAll(
+      fit.map((i) => {
+        const event = mod.hooks[i]?.event ?? "";
+        return event === "pre-receive" ? "push" : event;
+      }),
+    ),
+  );
+  const { context } = b.access;
+  const isPublic = context.entity.visibility === "public";
+  const page = await pastPage(
+    context,
+    on,
+    asker,
+    judging ? PAST_JUDGED : PAST_EVENTS,
+    (t) =>
+      fit.some((i) => {
+        const h = mod.hooks[i];
+        return h !== undefined && deafTo(mod, h, i, t, "", isPublic) === null;
+      }),
   );
   const events: { on: Trial["on"]; hooks: readonly TriedHook[] }[] = [];
   let gone = 0;
