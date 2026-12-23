@@ -64,6 +64,8 @@ interface RefCommand {
    * run. Undefined: not looked at, which is never read as none.
    */
   readonly workflows?: boolean | undefined;
+  /** The first line of the new tip's message, where its writer has it at hand; never a call made for it. */
+  readonly title?: string | undefined;
 }
 
 /**
@@ -398,7 +400,19 @@ export type {
   KeptRemoved,
   RefDeleted as Deleted,
 };
+/** The most of a commit's first line a log row keeps: what the engine cuts a pushed one to (SUBJECT_CHARS). */
+const TITLE_CHARS = 200;
+
+/** A commit message's first line, as an update keeps it; undefined when that's empty. */
+function titleOf(message: string): string | undefined {
+  const line = (message.split("\n", 1)[0] ?? "").trimEnd();
+  return line === ""
+    ? undefined
+    : Array.from(line).slice(0, TITLE_CHARS).join("");
+}
+
 export {
+  titleOf,
   REF_MOVES as MOVES,
   leadingNames,
   ENDED,

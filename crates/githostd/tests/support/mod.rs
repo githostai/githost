@@ -119,6 +119,8 @@ pub struct State {
     /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
     /// `Stands`): said with each take and report, when set.
     pub standing_by: Option<serde_json::Value>,
+    /// Whether an agent waits for a place here, every one being taken: said with each take and report.
+    pub wants_room: bool,
     /// What `POST /api/runner/credential` answers: a codespace's person's own credential, or why there's none.
     pub persons_credential: Option<serde_json::Value>,
     /// What `GET /api/runner/codespace` answers: what a codespace is opened on; none, a 404.
@@ -633,24 +635,24 @@ fn handle(
                         .insert(j["id"].as_str().unwrap_or("").to_string(), j.clone());
                     g.taking -= 1;
                     cv.notify_all();
-                    let stands = g.standing_by.clone();
+                    let (stands, wants_room) = (g.standing_by.clone(), g.wants_room);
                     drop(g);
                     return json(
                         rq,
                         200,
-                        serde_json::json!({"job": j, "standing_by": stands}),
+                        serde_json::json!({"job": j, "standing_by": stands, "wants_room": wants_room}),
                     );
                 }
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
                     g.taking -= 1;
                     cv.notify_all();
-                    let stands = g.standing_by.clone();
+                    let (stands, wants_room) = (g.standing_by.clone(), g.wants_room);
                     drop(g);
                     return json(
                         rq,
                         200,
-                        serde_json::json!({"job": null, "standing_by": stands}),
+                        serde_json::json!({"job": null, "standing_by": stands, "wants_room": wants_room}),
                     );
                 }
                 g = cv
@@ -818,12 +820,12 @@ fn handle(
             while g.hold_reports && g.accepted > 0 {
                 g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
             }
-            let stands = g.standing_by.clone();
+            let (stands, wants_room) = (g.standing_by.clone(), g.wants_room);
             drop(g);
             return json(
                 rq,
                 200,
-                serde_json::json!({"stop": [], "unknown": [], "standing_by": stands}),
+                serde_json::json!({"stop": [], "unknown": [], "standing_by": stands, "wants_room": wants_room}),
             );
         }
         return json(rq, 200, serde_json::json!({}));

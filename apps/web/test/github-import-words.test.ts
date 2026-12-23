@@ -1,0 +1,66 @@
+// What a copy from GitHub says didn't come (githost#605).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  missedWords,
+  missingLine,
+  moreElsewhere,
+  readingWords,
+  unreadYet,
+} from "../src/lib/repo/github-import-words.ts";
+
+void test("names the most telling thing that didn't come, and that there's more", () => {
+  assert.equal(missingLine({}), undefined);
+  assert.equal(missingLine({ reactions: 0 }), undefined);
+  assert.equal(missingLine({ reactions: 1 }), "1 reaction didn't come.");
+  assert.equal(
+    missingLine({ reactions: 54, "pull-requests": 1319 }),
+    "1,319 pull requests and more didn't come.",
+  );
+});
+
+void test("lists what didn't come, whole things first", () => {
+  assert.deepEqual(
+    missedWords({ assignees: 1, "pull-requests": 7 }).map((m) => m.what),
+    ["7 pull requests", "1 assignment"],
+  );
+});
+
+void test("says how far through the reviews it is", () => {
+  assert.equal(
+    readingWords({ list: "reviews", reviewed: 1200, came: { pulls: 1319 } }),
+    "Reading reviews: 1,200 of 1,319 pull requests done",
+  );
+  assert.equal(
+    readingWords({ list: "comments", reviewed: 0, came: {} }),
+    "Reading comments",
+  );
+});
+
+void test("says how many more are open on GitHub than it names", () => {
+  const elsewhere = [{ number: 4, title: "A" }];
+  assert.equal(
+    moreElsewhere({ missed: { "open-pull-requests": 3 }, elsewhere }),
+    2,
+  );
+  assert.equal(moreElsewhere({ missed: {}, elsewhere: [] }), 0);
+  // From an object that doesn't copy pull requests yet.
+  assert.equal(moreElsewhere({ missed: { "pull-requests": 3 } }), 0);
+});
+
+void test("says what a stopped copy hadn't read yet", () => {
+  const stopped = "asked";
+  assert.equal(
+    unreadYet({ list: "comments", came: { comments: 94 }, stopped }).what,
+    "The rest of the comments, comments on lines of code, and reviews",
+  );
+  assert.equal(
+    unreadYet({ list: "issues", came: { labels: 2 }, stopped }).what,
+    "Issues, comments, comments on lines of code, and reviews",
+  );
+  assert.match(
+    unreadYet({ list: "issues", came: {}, stopped: "too-large" }).why,
+    /can't go on/,
+  );
+});

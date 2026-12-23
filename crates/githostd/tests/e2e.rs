@@ -3037,6 +3037,44 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     );
 }
 
+/// Every place is taken and an agent waits for one: of those that have finished, the one quiet longest sleeps well
+/// before its idle timeout, and no other does for the same place (program#489).
+#[test]
+fn a_finished_agent_gives_its_place_to_one_that_waits() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({ "capacity": 3 }), json!({}));
+    let slept = |name: &str| {
+        let at = format!("/api/runner/sessions/s-{name}-1/state");
+        fake.calls(&at).iter().any(|c| c.2["state"] == "asleep")
+    };
+    // Ivy is set never to sleep.
+    for (name, minutes) in [("ivy", 0), ("finn", 60), ("wren", 60)] {
+        fake.agent(name, "x");
+        let dir = r.home.join("agents").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".fake-claude.json"),
+            json!({ "stayAlive": true }).to_string(),
+        )
+        .unwrap();
+        let agent = json!({ "login": name, "name": name, "email": "9+x@noreply.githost.test" });
+        fake.push_job(json!({ "id": name, "kind": "start", "agent": agent,
+            "session": format!("s-{name}-1"), "idle_timeout_minutes": minutes }));
+        assert_eq!(ack_of(&fake, name, 60)["ok"], true);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    // Quiet for as long, with nobody waiting, they all stay.
+    std::thread::sleep(std::time::Duration::from_secs(35));
+    assert!(!slept("ivy") && !slept("finn") && !slept("wren"));
+    fake.state.0.lock().unwrap().wants_room = true;
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    fake.state.0.lock().unwrap().wants_room = false;
+    std::thread::sleep(std::time::Duration::from_secs(12));
+    assert!(!slept("ivy") && !slept("wren"));
+}
+
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
 /// timeout, so its person hears, and saving another key wakes it (githost#744).
 #[test]
@@ -5211,6 +5249,26 @@ fn a_retired_agents_clone_that_cant_be_saved_is_said_to_wait_or_to_stay() {
         (&json!(true), &json!("none")),
         "{none}"
     );
+}
+
+/// Retired once its session is over, so githost gives nothing to push with: a repository it made itself, with no
+/// remote, has nowhere to go and stays with its folder, while one of githost's still waits.
+#[test]
+fn a_repository_with_nowhere_to_go_is_said_to_stay_though_its_session_is_over() {
+    let fake = Fake::start();
+    let (_c, folder) = kim_in_a_codespace(&fake, &["work"]);
+    git(&folder, &["init", "-q", "notes"]);
+    std::fs::write(folder.join("notes/tide.txt"), "in").unwrap();
+    fake.refuse_pushes("work");
+    let first = retire_kim(&fake, "j2");
+    assert_eq!(first["work"], "later", "{first}");
+    fake.state.0.lock().unwrap().no_tokens = true;
+    let waits = retire_kim(&fake, "j3");
+    assert_eq!(waits["work"], "later", "{waits}");
+    std::fs::remove_dir_all(folder.join("work")).unwrap();
+    let left = retire_kim(&fake, "j4");
+    assert_eq!(left["work"], "left", "{left}");
+    assert!(folder.join("notes/tide.txt").exists());
 }
 
 /// An agent went on somewhere else, and its codespace is asked for what it left there (githost#780). What couldn't be

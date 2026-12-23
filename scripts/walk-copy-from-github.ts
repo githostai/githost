@@ -1,0 +1,394 @@
+// A GitHub repository's issues and pull requests copied here (githost#605), from a made-up GitHub on loopback: the page before,
+// a wrong name said on the form, the copy running, waiting for GitHub's limit, stopped and gone on with, what
+// didn't come, the repository's front page, and a long copied conversation, whose people and @names lead to
+// GitHub. Then its pull requests: a merged one with its review and line comments and no diff, one still open whose
+// branches are here, and one that isn't here and is listed. No request leaves the computer.
+//
+//   GITHOST_GITHUB_API=http://127.0.0.1:7799 LOOK_OUT=<folder> \
+//     node scripts/look.ts --walk scripts/walk-copy-from-github.ts
+import { createServer, type ServerResponse } from "node:http";
+import type { Walk } from "./look.ts";
+
+const NAME = "copied-here";
+const PEOPLE = [
+  { id: 583231, login: "octocat" },
+  { id: 9919, login: "hubot" },
+  // Somebody here is mara too. These words aren't hers.
+  { id: 77, login: "mara" },
+];
+const by = (i: number) => PEOPLE[i % PEOPLE.length];
+const day = (n: number): string =>
+  new Date(Date.UTC(2021, 2, 1) + n * 86_400_000).toISOString();
+
+const LABELS = [
+  { name: "bug", color: "d73a4a", description: "Something isn't working" },
+  { name: "help wanted", color: "008672", description: null },
+];
+const TITLES = [
+  "Reader loses its place after a reload",
+  "Add tide times for the southern harbors",
+  "Dates before 1970 read as today",
+  "Say which station a reading came from",
+];
+const issues = Array.from({ length: 46 }, (_, i) => ({
+  number: i + 1,
+  title: TITLES[i % TITLES.length],
+  body: 'As @mara said in tides/almanac#12, this began with #1.\n\n```js\nread("@station")\n```',
+  user: by(i),
+  // A pull request is closed unless it's one of the last two.
+  state: i % 3 === 0 || (i % 6 === 5 && i < 35) ? "closed" : "open",
+  state_reason: i % 3 === 0 ? "completed" : null,
+  closed_at: i % 3 === 0 ? day(i + 20) : null,
+  closed_by: i % 3 === 0 || i % 6 === 5 ? by(i + 1) : null,
+  labels: i % 2 === 0 ? [LABELS[0]] : [],
+  assignees: i % 5 === 0 ? [by(i)] : [],
+  reactions: { total_count: i % 4 },
+  created_at: day(i),
+  updated_at: day(i + 1),
+  ...(i % 6 === 5 ? { pull_request: {} } : {}),
+}));
+const comments = Array.from({ length: 130 }, (_, i) => ({
+  id: 9000 + i,
+  // Most on one issue: a long thread.
+  issue_url: `https://api.github.com/repos/tides/reader/issues/${String(i < 60 ? 1 : (i % 46) + 1)}`,
+  user: i % 17 === 0 ? null : by(i),
+  body:
+    i % 5 === 0
+      ? "I can still see this on the latest release, @octocat. The reading is right and the date is wrong, so I think it's how the station's own zone is read."
+      : "Same here.",
+  reactions: { total_count: 0 },
+  created_at: day(30 + i),
+  updated_at: day(30 + i + (i % 9 === 0 ? 1 : 0)),
+}));
+
+const oid = (n: number): string => n.toString(16).padStart(40, "a");
+const HUNK =
+  "@@ -12,5 +12,7 @@ export function read(station) {\n   const at = clock.now();\n-  return tide(station);\n+  const zone = zoneOf(station);\n+  return tide(station, zone);";
+/** 6 to 36: merged, or closed from a fork that's gone. 42 is open, and so is 36, from a fork. */
+const pulls = issues.flatMap((issue) => {
+  if (!("pull_request" in issue)) return [];
+  const { number: n, pull_request: _, ...rest } = issue;
+  const open = n >= 36;
+  const merged = !open && n % 12 === 6;
+  return [
+    {
+      ...rest,
+      number: n,
+      state: open ? "open" : "closed",
+      closed_at: open ? null : day(n + 20),
+      draft: false,
+      merged_at: merged ? day(n + 20) : null,
+      merge_commit_sha: merged ? oid(n + 500) : null,
+      head: {
+        ref: n === 42 ? "zones" : "patch-" + String(n),
+        sha: oid(n),
+        repo: merged || n === 42 ? { id: 1 } : n === 36 ? { id: 2 } : null,
+      },
+      base: { ref: "main", sha: oid(900), repo: { id: 1 } },
+    },
+  ];
+});
+const REVIEWS: Readonly<Record<string, readonly object[]>> = {
+  "6": [
+    {
+      id: 1,
+      user: by(1),
+      state: "CHANGES_REQUESTED",
+      body: "Close, but this reads the zone twice.",
+      commit_id: oid(6),
+      submitted_at: day(16),
+    },
+    {
+      id: 2,
+      user: by(0),
+      state: "APPROVED",
+      body: "",
+      commit_id: oid(6),
+      submitted_at: day(19),
+    },
+  ],
+  "42": [
+    {
+      id: 3,
+      user: by(1),
+      state: "APPROVED",
+      body: "Ship it.",
+      commit_id: oid(42),
+      submitted_at: day(60),
+    },
+  ],
+};
+const lines = [
+  { id: 1, by: 1, body: "Could this be read once, outside the loop?" },
+  { id: 2, by: 2, reply: 1, body: "Yes. Done, and @hubot was right, @mara." },
+].map((c) => ({
+  id: c.id,
+  pull_request_url: "https://api.github.com/repos/tides/reader/pulls/6",
+  pull_request_review_id: c.reply === undefined ? 1 : null,
+  ...(c.reply === undefined ? {} : { in_reply_to_id: c.reply }),
+  user: by(c.by),
+  body: c.body,
+  path: "src/reader.ts",
+  line: 14,
+  side: "RIGHT",
+  commit_id: oid(6),
+  original_commit_id: oid(6),
+  original_line: 14,
+  diff_hunk: HUNK,
+  created_at: day(16 + c.id),
+  updated_at: day(16 + c.id),
+}));
+
+/** What the made-up GitHub does to the next page of comments. */
+type Mood = "answer" | "hold" | "limit" | "gone";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  const at = process.env["GITHOST_GITHUB_API"];
+  if (at === undefined)
+    throw new Error("GITHOST_GITHUB_API says where the made-up GitHub is");
+  let mood: Mood = "hold";
+  let held: (() => void) | undefined;
+  const github = createServer((req, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", at);
+    const send = (
+      status: number,
+      body: unknown,
+      headers: Record<string, string> = {},
+    ): void => {
+      res.writeHead(status, { "content-type": "application/json", ...headers });
+      res.end(JSON.stringify(body));
+    };
+    const [, list] = /^\/repos\/tides\/reader\/(.+)$/.exec(url.pathname) ?? [];
+    const reviewed = /^pulls\/(\d+)\/reviews$/.exec(list ?? "")?.[1];
+    const all: readonly object[] | undefined =
+      reviewed !== undefined
+        ? (REVIEWS[reviewed] ?? [])
+        : {
+            labels: LABELS,
+            milestones: [],
+            pulls,
+            issues,
+            "issues/comments": comments,
+            "pulls/comments": lines,
+          }[list ?? ""];
+    if (all === undefined) return send(404, {});
+    const page = Number(url.searchParams.get("page") ?? "1");
+    const per = Number(url.searchParams.get("per_page"));
+    const newest = url.searchParams.get("direction") === "desc";
+    url.searchParams.set("page", String(page + 1));
+    const answer = (): void =>
+      send(
+        200,
+        newest ? all.slice(-per) : all.slice((page - 1) * per, page * per),
+        !newest && page * per < all.length
+          ? {
+              link: `<https://api.github.com${url.pathname}${url.search}>; rel="next"`,
+            }
+          : {},
+      );
+    if (list !== "issues/comments" || mood === "answer") return answer();
+    if (mood === "hold") held = answer;
+    else if (mood === "gone") send(410, {});
+    else
+      send(
+        403,
+        {},
+        {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 12),
+        },
+      );
+  });
+  await new Promise<void>((up) =>
+    github.listen(Number(new URL(at).port), "127.0.0.1", up),
+  );
+  try {
+    page.setDefaultTimeout(30_000);
+    const ask = (method: string, path: string, body?: unknown) =>
+      fetch(base + path, {
+        method,
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const both = async (name: string, full = true): Promise<void> => {
+      await shot(name, full);
+      await page.setViewportSize({ width: 390, height: 844 });
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - window.innerWidth",
+      );
+      check(`${name} fits a phone`, over <= 0, over);
+      await shot(name + "-390", full);
+      await page.setViewportSize({ width: 1440, height: 900 });
+    };
+    const heading = (name: RegExp) =>
+      page.getByRole("heading", { name }).first().waitFor();
+    const made = await ask("POST", "/api/v3/orgs/harbor/repos", {
+      name: NAME,
+      private: false,
+    });
+    check("a repository to copy into", made.status === 201, made.status);
+    const repo = `/harbor/${NAME}`;
+    // The two branches pull request 42 is between.
+    const put = (path: string, branch?: string) =>
+      ask("PUT", `/api/v3/repos${repo}/contents/${path}`, {
+        message: "Add " + path,
+        content: Buffer.from("tides\n").toString("base64"),
+        ...(branch === undefined ? {} : { branch }),
+      });
+    const first = (await (await put("README.md")).json()) as {
+      commit: { sha: string };
+    };
+    await ask("POST", `/api/v3/repos${repo}/git/refs`, {
+      ref: "refs/heads/zones",
+      sha: first.commit.sha,
+    });
+    const second = await put("zones.txt", "zones");
+    check("a branch to open one from", second.status === 201, second.status);
+    const here = `${base}${repo}/import`;
+
+    await page.goto(here);
+    await both("1-before");
+    await page.fill("#gi-repo", "tides/no-such-repository");
+    await page.click("button[value=start]");
+    await page.getByText(/no such repository/).waitFor();
+    await both("2-refused");
+
+    await page.fill("#gi-repo", "tides/reader");
+    await page.click("button[value=start]");
+    await heading(/Reading comments/);
+    await both("3-running");
+    await page.goto(base + repo);
+    await heading(/Copying from GitHub/);
+    await both("4-front-running");
+
+    // The page follows by itself: nothing reloads it from here.
+    await page.goto(here);
+    mood = "limit";
+    held?.();
+    await heading(/Waiting for GitHub/);
+    await both("5-waiting");
+    mood = "gone";
+    await page.getByText(/stopped before the end/).waitFor({ timeout: 60_000 });
+    await page.reload();
+    await both("6-stopped");
+    await page.goto(base + repo);
+    await both("7-front-stopped");
+
+    await page.goto(here);
+    mood = "answer";
+    await page.click("button[value=start]");
+    await heading(/What came/);
+    await page.reload();
+    await both("8-done");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await both("8-done-dark");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(base + repo);
+    check(
+      "the front page says what didn't come",
+      await page
+        .getByText("1 pull request still open on GitHub and more didn't come.")
+        .isVisible(),
+    );
+    await both("9-front-done");
+
+    const list = (await (
+      await ask("GET", `/api/v3/repos${repo}/issues?state=all&per_page=100`)
+    ).json()) as { user: { login: string; type: string } }[];
+    check(
+      "every issue and pull request came once",
+      list.length === 45,
+      list.length,
+    );
+    check(
+      "each by somebody on GitHub",
+      list.every(
+        (i) =>
+          i.user.type === "Mannequin" && i.user.login.endsWith(" on GitHub"),
+      ),
+      list[0]?.user,
+    );
+    await page.goto(`${base}${repo}/issues/1`);
+    const names = await page.evaluate<string[]>(
+      "[...document.querySelectorAll('a.user-mention')].map((a) => a.href)",
+    );
+    check(
+      "an @name leads to GitHub",
+      names.length > 0 &&
+        names.every((h) => h.startsWith("https://github.com/")),
+      names.slice(0, 3),
+    );
+    const elsewhere = await page.evaluate<string[]>(
+      "[...document.querySelectorAll('a.issue-link')].map((a) => a.href).filter((h) => h.includes('almanac'))",
+    );
+    check(
+      "and so does another repository's issue",
+      elsewhere.length > 0 &&
+        elsewhere.every((h) => h.startsWith("https://github.com/")),
+      elsewhere.slice(0, 3),
+    );
+    await both("10-conversation", false);
+    await page.goto(`${base}${repo}/issues`);
+    await both("11-list", false);
+    await page.goto(`${base}${repo}/pulls?q=is%3Apr`);
+    await both("12-pulls", false);
+    await page.goto(`${base}${repo}/pull/6`);
+    check(
+      "a merged one names who merged it, on GitHub",
+      await page
+        .getByText(/on GitHub.*merged/)
+        .first()
+        .isVisible(),
+    );
+    check(
+      "and isn't offered to be reopened",
+      (await page.getByRole("button", { name: /Reopen/ }).count()) === 0,
+    );
+    check(
+      "its reviews show",
+      (await page.getByText("this reads the zone twice").isVisible()) &&
+        (await page.locator(".side-list").getByText("approved").count()) > 0,
+    );
+    const said = await page.evaluate<string[]>(
+      "[...document.querySelectorAll('a.user-mention')].map((a) => a.href)",
+    );
+    check(
+      "names in its reviews and line comments lead to GitHub",
+      said.some((h) => h.endsWith("/hubot")) &&
+        said.every((h) => h.startsWith("https://github.com/")),
+      said,
+    );
+    await both("13-merged");
+    await page.goto(`${base}${repo}/pull/6/files`);
+    await heading(/files aren't here/);
+    check(
+      "its files lead to GitHub",
+      (await page
+        .getByRole("link", { name: "See them on GitHub" })
+        .getAttribute("href")) ===
+        "https://github.com/tides/reader/pull/6/files",
+    );
+    await both("14-merged-files");
+    await page.goto(`${base}${repo}/pull/12`);
+    await both("15-closed");
+    await page.goto(`${base}${repo}/pull/42`);
+    await page.getByText("No conflicts").waitFor({ timeout: 60_000 });
+    await both("16-open");
+    await page.goto(`${base}${repo}/pull/42/files`);
+    await both("17-open-files");
+    const heard = (await (
+      await ask("GET", "/api/v3/notifications?all=true")
+    ).json()) as { repository: { name: string } }[];
+    check(
+      "nobody was notified",
+      heard.every((n) => n.repository.name !== NAME),
+    );
+  } finally {
+    github.closeAllConnections();
+    github.close();
+  }
+}

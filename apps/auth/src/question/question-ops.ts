@@ -302,7 +302,14 @@ async function open(
     if (same !== undefined) {
       if (same.digest !== body.digest)
         throw conflict("step-changed", "The same step asked something else");
-      return { moved: false, id: same.id };
+      // githost ended it, as when its computer slept long enough to look gone, and Claude Code still asks: it's asked
+      // anew, so whoever may answer hears of it again. One the plugin ended, or took an answer to, stays as it is.
+      if (
+        same.takenAt !== null ||
+        (same.ended !== "left" && same.ended !== "expired")
+      )
+        return { moved: false, id: same.id };
+      QuestionSql.remove(sql, same.id);
     }
     if (QuestionSql.selectOpen(sql).length >= Question.MAX_OPEN)
       throw conflict(
@@ -455,12 +462,15 @@ const viewOf = (
   };
 };
 
-/** Tell the plugin that asked that there's an answer, or with `until` null only ask whether it's there (1). */
+/**
+ * Tell the plugin that asked that there's an answer, or with `until` null only ask, and whether it's there: null where
+ * its Inbox can't tell (1).
+ */
 async function tellPlugin(
   access: Account.ContextAccess,
   q: Question.Val,
   until: number | null,
-): Promise<boolean> {
+): Promise<boolean | null> {
   const { env, entity } = access.context;
   const token = await signService({
     keys: env.SERVICE_KEYS,
@@ -478,7 +488,7 @@ async function tellPlugin(
       until,
     },
   );
-  return hears !== "nobody";
+  return hears === "unknown" ? null : hears !== "nobody";
 }
 
 /** How many that ended a page is given. */
@@ -581,9 +591,9 @@ async function answer(
     now + Question.TAKE_WITHIN_MS,
   ).catch((error: unknown) => {
     console.error("questions: telling its plugin of an answer", error);
-    return true;
+    return null;
   });
-  if (!there)
+  if (there === false)
     context.storage.transactionSync(() => {
       QuestionSql.withdraw(sql, id, now);
       wrote(context, Date.now());
@@ -593,7 +603,7 @@ async function answer(
   // Taken after all: it was there.
   return {
     question: viewOf(after, Date.now(), principal.id),
-    there: there || after.takenAt !== null,
+    there: there !== false || after.takenAt !== null,
   };
 }
 

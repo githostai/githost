@@ -13,6 +13,12 @@ interface MachineRef {
   readonly name: string;
 }
 
+/** An agent that was at work on a machine, and when it last was, to USED_EVERY. */
+interface MachineUse {
+  readonly agentId: number;
+  readonly at: number;
+}
+
 /** A person's machine, as their own object keeps it. */
 type MachineVal = {
   readonly machineId: string;
@@ -30,8 +36,13 @@ type MachineVal = {
   readonly pictures: boolean;
   /** With `githost`: what its subagents do goes too (githost/githost#612), as `pictures` does. */
   readonly subagents: boolean;
+  /** When one of their agents first connected from it: it's kept from then, and asked about. */
   readonly askedAt: number;
   readonly answeredAt: number | null;
+  /** Which of their agents were at work there, the latest first, at most MAX_USED: each once, whenever it was. */
+  readonly used: readonly MachineUse[];
+  /** Whether `used` has every one there's been: not for a machine kept before githost kept them, nor past MAX_USED. */
+  readonly usedAll: boolean;
 };
 
 /** An agent's session on a machine, as its own object keeps it. */
@@ -110,6 +121,8 @@ interface MachineAskBody {
   readonly machine: MachineRef;
   /** Only reads the answer. Without it an agent is on the machine now, so one that isn't kept is kept and asked about. */
   readonly look?: true | undefined;
+  /** The agent asking is at work on the machine now: kept as when it was last used, and by which. */
+  readonly atWork?: true | undefined;
   /**
    * Which machine their yes for this agent alone is about, by when it was kept: while that's the one kept, only
    * read. One they removed since is kept anew, and that yes is `over`.
@@ -195,6 +208,13 @@ const MAX_NAME = 100;
 const NATIVE_ID = /^[A-Za-z0-9-]{8,64}$/;
 /** The runner a machine's session names. */
 const RUNNER_PREFIX = "machine:";
+/** An agent at work asks at every message, so when a machine was last used is kept this often, ms. */
+const USED_EVERY = 15 * 60_000;
+/**
+ * The agents a machine keeps as used there (about 4 KB): past it, the one that was there longest ago goes. More than anybody
+ * runs at once on one computer, or each let go would be written again at its next message.
+ */
+const MAX_USED = 100;
 /** Machines one person keeps; past it, the oldest unasked goes, else the oldest. */
 const MAX_MACHINES = 100;
 
@@ -231,6 +251,7 @@ export type {
   MachineAsked as Asked,
   MachineAnswerBody as AnswerBody,
   MachineList as List,
+  MachineUse as Use,
   MachineChoice as Choice,
   MachineChoices as Choices,
   MachineChoiceBody as ChoiceBody,
@@ -238,6 +259,8 @@ export type {
 export {
   MACHINE_ID,
   MAX_MACHINES,
+  MAX_USED,
+  USED_EVERY,
   MAX_NAME,
   NATIVE_ID,
   isAnswer,

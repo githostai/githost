@@ -119,7 +119,13 @@ function receiveUnquote(context: Repo.Context, message: UnquoteMessage): void {
       IssuesXref.rewritten(
         context,
         { actor: message.by, act: message.act },
-        { number, title: "", isPull: false, commentId: c.commentId },
+        {
+          number,
+          title: "",
+          isPull: false,
+          commentId: c.commentId,
+          copied: c.authorOutside !== null,
+        },
         c.body,
         "",
         now,
@@ -199,7 +205,12 @@ function deleteIssue(
     IssuesXref.rewritten(
       access.context,
       acting,
-      { number, title: "", isPull: false },
+      {
+        number,
+        title: "",
+        isPull: false,
+        copied: row.authorOutside !== null,
+      },
       row.body,
       "",
       now,
