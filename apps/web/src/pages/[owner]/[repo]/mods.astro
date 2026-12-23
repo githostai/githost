@@ -91,8 +91,8 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
 ---
 <ModsFrame settings={mayWrite} repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
   {error !== null && <Flash variant="danger" title="It wasn't taken out." focus>{error}</Flash>}
-  {mayWrite && did === "added" && <Flash variant="success" title={`${called} added.`} focus>githost runs it from now on.</Flash>}
-  {mayWrite && did === "taken-out" && <Flash variant="success" title={`${called} taken out.`} focus>githost doesn't run it anymore.</Flash>}
+  {mayWrite && did === "added" && <Flash variant="success" title={`Added “${called}”.`} focus>githost runs it from now on.</Flash>}
+  {mayWrite && did === "taken-out" && <Flash variant="success" title={`Took out “${called}”.`} focus>githost doesn't run it anymore.</Flash>}
   {mayTakeBack && did === "taken-back" && <Flash variant="success" title={`${which} taken back.`} focus>From their next run, mods here can't send it.</Flash>}
   {mayTakeBack && did === "gone" && <Flash variant="default" title="Already taken back." focus>Mods here couldn't send {which}.</Flash>}
   {mods.length === 0 ? (
