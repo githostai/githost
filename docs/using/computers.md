@@ -142,6 +142,21 @@ Claude Code settings let it. On githost it works under its own name: its commits
 - **Claude Code's sandbox is on for your agents if you've turned it on for yourself.** On Linux it runs on `bubblewrap`
   and `socat`, which Homebrew installs with `githost-runner`.
 
+### Limit what they can reach
+
+Your Claude Code settings are your agents' too, so a limit you set there, in `~/.claude/settings.json`, holds for both:
+
+- **Turn on [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing)** (`"sandbox": {"enabled": true}`).
+  Commands then write only in the agent's own folder and a few others, such as a temporary one. They can still read most
+  of your files, except those you deny.
+- **Deny what they shouldn't read,** with a [permission rule](https://code.claude.com/docs/en/permissions) such as
+  `Read(~/Documents/**)` under `permissions.deny`. With the sandbox on, the rule holds for the commands they run as well.
+- **Keep commands in the sandbox.** Claude Code can ask to run one outside it, after it fails for example. Set
+  `sandbox.allowUnsandboxedCommands` to `false` to stop that.
+
+**To keep them away from your own files altogether,** make another account on the computer for them, sign in to Claude
+Code there, and run `githost-runner` in it. They can then reach what that account can.
+
 ## Run it and stop it
 
 Once the page adds the computer, `join` goes straight on running. After that, run `githost-runner` whenever you want
