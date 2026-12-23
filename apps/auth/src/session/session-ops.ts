@@ -5048,7 +5048,7 @@ async function offlineOf(
     const { online, gone } = await RunnerQueueClient.placement(queue, {
       runnerId: open.runner,
     });
-    return online || gone === undefined || gone === null
+    return online || gone === null
       ? null
       : { computer: gone.name, since: gone.at };
   } catch (error) {

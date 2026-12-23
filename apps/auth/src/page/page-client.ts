@@ -3,6 +3,7 @@ import type * as Account from "../account/account.ts";
 import * as Client from "../client.ts";
 import { query } from "../client.ts";
 import * as GoalClient from "../goal/goal-client.ts";
+import * as SessionClient from "../session/session-client.ts";
 import type * as Page from "./page.ts";
 
 /** `GET /page`: what an agent's page reads of its Account, each part answered or refused by itself. */
@@ -24,9 +25,17 @@ async function getPage(
     null,
   );
   const page = await response.json<Page.View>();
-  return "value" in page.goal
-    ? { ...page, goal: { value: GoalClient.whole(page.goal.value) } }
-    : page;
+  return {
+    ...page,
+    goal:
+      "value" in page.goal
+        ? { value: GoalClient.whole(page.goal.value) }
+        : page.goal,
+    sessions:
+      "value" in page.sessions
+        ? { value: SessionClient.wholeList(page.sessions.value) }
+        : page.sessions,
+  };
 }
 
 export { getPage };

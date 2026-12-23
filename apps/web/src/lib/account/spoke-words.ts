@@ -351,8 +351,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   // A list doesn't ask each agent's computer whether it's on, so it says what would keep it asleep (githost#926).
   if (a.asleep)
     return a.asks !== null
-      ? "It's waiting for an answer. Writing wakes it, unless its computer is off."
-      : "It's resting. Writing wakes it, unless its computer is off.";
+      ? "It's waiting for an answer. This wakes it, unless its computer is off."
+      : "It's resting. This wakes it, unless its computer is off.";
   return "It isn't running. It reads this when it next starts.";
 }
 

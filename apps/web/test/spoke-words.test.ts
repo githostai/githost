@@ -173,7 +173,7 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
-    "It's resting. Writing wakes it, unless its computer is off.",
+    "It's resting. This wakes it, unless its computer is off.",
   );
   // Asleep because it asked someone (githost#653): never "done".
   assert.equal(
@@ -192,7 +192,7 @@ void test("the box says when the agent reads it, by what it's doing", () => {
       },
       "mara",
     ),
-    "It's waiting for an answer. Writing wakes it, unless its computer is off.",
+    "It's waiting for an answer. This wakes it, unless its computer is off.",
   );
   // Retired before it read them, it never will: nothing starts it again, whatever else holds.
   assert.equal(
@@ -668,5 +668,5 @@ void test("a question open in its session waits for whoever may answer it, and a
   assert.equal(heldAsk(asks, 1), null);
   assert.match(whenRead(open, "ada"), /reads this after that/);
   // One it fell asleep on is over: a message wakes it.
-  assert.match(whenRead({ ...open, asleep: true }, "ada"), /Writing wakes it/);
+  assert.match(whenRead({ ...open, asleep: true }, "ada"), /This wakes it/);
 });
