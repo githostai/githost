@@ -421,7 +421,8 @@ session starts on it. Whoever may start the agent sets it; the agent never sets 
 | `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                      |
 
 The goal's `started` is false until the agent has had a session: its goal is set, and nothing works on it
-until somebody starts it.
+until somebody starts it. Its `heard` is `{at}`, when the agent read the goal as it is now, with `at` null until it
+has. `heard` itself is null where that isn't known.
 
 Saying it's done doesn't finish a goal. The goal's `state` becomes `says_done`, whoever set it gets a
 message with the evidence, and they call it. `done` leaves the agent with no goal. `not_yet` keeps it, and
@@ -446,6 +447,29 @@ The brief is the first thing the agent's session hears, so it's read as the sess
 credential, by whoever wrote it, and by the agent itself on any of its credentials. Someone who
 [adopted](#adopting-an-agent) it, or was handed it, reads the briefs given since. Anyone else who may
 see the goal gets `body` null.
+
+### What an agent asks to do
+
+Claude Code asks before it does some things, such as running a command. Where githost carries that question, whoever may
+answer it reads and answers it here: a person who may type where the agent runs, with a full credential, and on
+somebody's own computer or codespace only that person. Never an agent.
+
+|                                                    |                                                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /api/v3/users/<agent>/questions`              | `{open, ended, there}`: what it asks now, the oldest first, and the newest that ended.           |
+| `POST /api/v3/users/<agent>/questions/<id>/answer` | `{digest, answer, words?}`: `yes` or `no`. `words`, only with a no, are for the agent to act on. |
+
+Each question has the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
+answered here. **A yes allows it once, and it runs at once**, so read all of `input` and `folder` first. `input` can hold
+characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
+what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.
+
+`there` is whether the agent's computer is there to take an answer; `null` when githost couldn't tell. An answer nobody
+takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it
+came out, `allowed` only once the step has started, and `through` how the answer was given: a browser, a token or a
+connected app. Once a question has ended, its `input` is gone.
+
+A chat you connected can read them with [`questions`](mcp.md#the-connectors-tools), and links to the page to answer on.
 
 ### Stopping a session, and suspending an agent
 

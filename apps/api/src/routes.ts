@@ -6540,6 +6540,25 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/users/:agent/questions",
+    accepts: [raw],
+    // auth asks three of its own: its chain's organization, whose computer it's on, and whether its plugin is there.
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What the agent's Claude Code asks before it goes on, whole, with the newest that ended: the agent by login (1), auth's GET /questions (1), which decides who may read, the people's names (1). {open, ended, there}.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/users/:agent/questions/:id/answer",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{digest, answer: yes|no, words?}: a person answers what the agent asks: the agent by login (1), auth's POST /questions/:id/answer (1), which decides who may and what may be allowed here, the names (1). {question, there}.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/users/:agent/usage/goals",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
