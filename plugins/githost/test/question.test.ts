@@ -54,7 +54,7 @@ function githost(
   /** The yeses that wait, by their questions, and each step that came for one. */
   const yeses: string[] = [];
   const used: Record<string, unknown>[] = [];
-  const down = { open: 0, take: 0, refuse: false };
+  const down = { open: 0, take: 0, use: 0, refuse: false };
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
@@ -76,6 +76,7 @@ function githost(
     },
     use: async (args) => {
       used.push(args);
+      if (down.use-- > 0) throw new Error("unreachable");
       const yes = yeses.shift();
       return { yes: yes === undefined ? null : { id: yes } };
     },
@@ -612,6 +613,8 @@ void test("several choices are joined as Claude Code joins them, and words alone
   );
 });
 
+const inW = async (): Promise<string> => "/w";
+
 /** A step a rule asks about where nobody can be asked (githost/githost#918). */
 const unheld = (
   g: ReturnType<typeof githost>,
@@ -621,7 +624,7 @@ const unheld = (
   const input = { command };
   g.questions.began(id, "Bash", undefined, input);
   g.questions.checked(id, false, input);
-  return g.questions.unheld(id, input, "Bash(make:*)", "/w");
+  return g.questions.unheld(id, input, "Bash(make:*)", inW);
 };
 
 void test("nobody here to ask: the person is asked on githost, and nothing waits", async () => {
@@ -646,13 +649,13 @@ void test("a yes that waited lets one step through, however often it's checked, 
   assert.equal(await unheld(g, "t1", "make deploy"), "yes");
   const input = { command: "make deploy" };
   assert.equal(
-    await g.questions.unheld("t1", input, "Bash(make:*)", "/w"),
+    await g.questions.unheld("t1", input, "Bash(make:*)", inW),
     "yes",
   );
   assert.equal(g.used.length, 1);
   // The same step with other words in it is another matter.
   assert.equal(
-    await g.questions.unheld("t1", { command: "make rm" }, "r", "/w"),
+    await g.questions.unheld("t1", { command: "make rm" }, "r", inW),
     undefined,
   );
   assert.deepEqual(g.over, []);
@@ -693,4 +696,32 @@ void test("where the person can't be asked on githost, the step is refused as it
   assert.equal(await unheld(older, "t1", "make"), undefined);
   await settled();
   assert.deepEqual(older.over, [["q1", "only_there"]]);
+});
+
+void test("a yes whose reply was lost: asked for once more by the same step, then said not to have run", async () => {
+  const once = githost();
+  once.yeses.push("n1");
+  once.down.use = 1;
+  assert.equal(await unheld(once, "t1", "make deploy"), "yes");
+  assert.deepEqual(
+    once.used.map((u) => u["step"]),
+    ["t1", "t1"],
+  );
+  const lost = githost();
+  lost.yeses.push("n1");
+  lost.down.use = 2;
+  assert.equal(await unheld(lost, "t1", "make deploy"), undefined);
+  await settled();
+  assert.deepEqual(lost.over, [["n1", "not_run"]]);
+});
+
+void test("a folder that can't be read leaves the step refused as it was", async () => {
+  const g = githost();
+  const input = { command: "make" };
+  g.questions.began("t1", "Bash", undefined, input);
+  const said = g.questions.unheld("t1", input, "Bash(make:*)", async () => {
+    throw new Error("no folder");
+  });
+  assert.equal(await said, undefined);
+  assert.deepEqual(g.opened, []);
 });

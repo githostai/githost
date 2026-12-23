@@ -4776,7 +4776,7 @@ export class Questions {
     id: string,
     input: unknown,
     rule: string,
-    folder: string,
+    folder: () => Promise<string>,
   ): Promise<Unheld> {
     const step = this.steps.get(id);
     if (step === undefined) return undefined;
@@ -4800,7 +4800,12 @@ export class Questions {
 
   private async standing(
     step: AskedStep,
-    asked: { id: string; input: unknown; rule: string; folder: string },
+    asked: {
+      id: string;
+      input: unknown;
+      rule: string;
+      folder: () => Promise<string>;
+    },
   ): Promise<Unheld> {
     const { rule, shared } = await this.dock.goes();
     if (rule === "held" || rule === "unknown" || shared !== true)
@@ -4813,7 +4818,7 @@ export class Questions {
       step: asked.id,
       tool: step.tool,
       input: text,
-      folder: asked.folder,
+      folder: await asked.folder(),
     };
     const digest = await digestOf(text);
     // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
@@ -4835,7 +4840,14 @@ export class Questions {
         return undefined;
       }
       if (r.allowed !== true) return "asked";
-      const used = await twice(() => this.dock.use(what));
+      let used: unknown;
+      try {
+        used = await twice(() => this.dock.use(what));
+      } catch {
+        // githost may have given it out all the same, to a step that won't run now.
+        void this.close(question, "not_run");
+        return undefined;
+      }
       const yes =
         isObj(used) && isObj(used.yes) ? str(used.yes, "id") : undefined;
       if (yes === undefined) continue;
@@ -10489,7 +10501,7 @@ export function register(on: On): void {
       if (isObj(e) && id !== undefined) {
         const rule = keepAskRule(id, e.approver, verdict);
         if (rule !== undefined && runs === true && questions !== undefined) {
-          const folder = await $.session.cwd();
+          const folder = (): Promise<string> => $.session.cwd();
           if ((await questions.unheld(id, e.input, rule, folder)) === "yes")
             return {
               decision: "allow",
