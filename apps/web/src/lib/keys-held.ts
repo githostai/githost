@@ -200,3 +200,31 @@ export function whoHas(held: KeyHeld, now: number) {
       .toSorted((a, b) => (b.until ?? 0) - (a.until ?? 0)),
   };
 }
+
+const WEEK = 7 * 24 * 60 * 60_000;
+
+/** What somebody about to take the key from everyone wants to know: whose work stops, and what that leaves alone. */
+export function beforeTakingAll(agents: readonly KeyHolder[], now: number) {
+  const byName = agents.flatMap((h) => [h, ...h.passedTo]);
+  return {
+    /** How many of the agents that have it by name used it in the last week; undefined where there are none. */
+    lately:
+      byName.length === 0
+        ? undefined
+        : byName.filter((h) => h.used.some((u) => u.at > now - WEEK)).length,
+    /** Whose other keys of the same name some of them use instead, each once. */
+    others: [
+      ...new Set(
+        agents.flatMap((h) =>
+          h.instead.map(
+            (k) =>
+              k.of ??
+              (k.level === "repository"
+                ? "a repository you can't open"
+                : "another account"),
+          ),
+        ),
+      ),
+    ],
+  };
+}
