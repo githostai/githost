@@ -292,7 +292,10 @@ function readGive(body: Body): Given {
   };
 }
 
-/** A person's half of Keys.TakeBody: `uses`, each `{number, user}`. */
+/**
+ * A person's half of Keys.TakeBody: `uses`, each `{number, user}`. Everyone's use of a key can be a hundred by itself,
+ * so it comes alone.
+ */
 function readTake(body: Body): Pick<Keys.TakeBody, "uses"> {
   const { uses } = body;
   if (!Array.isArray(uses) || uses.length > Keys.MAX_TAKEN)
@@ -301,6 +304,10 @@ function readTake(body: Body): Pick<Keys.TakeBody, "uses"> {
     uses: uses.map((use: unknown) => {
       const number: unknown = Reflect.get(Object(use), "number");
       const user: unknown = Reflect.get(Object(use), "user");
+      if (user === "everyone")
+        return uses.length === 1
+          ? { number: idOf(number, "number"), user }
+          : invalid("uses: everyone's use of a key is taken by itself");
       return {
         number: idOf(number, "number"),
         user:

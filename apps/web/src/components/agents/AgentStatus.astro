@@ -122,7 +122,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
 const idle = steer?.sent === true ? null : idleSince(a);
 const idleMine = idle !== null && idleForYou(a, viewer) !== null;
 ---
-<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-at={said?.at}>
+<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-live-row={shown} data-live-waits={asksMe || inboxAsk !== undefined ? "" : undefined} data-at={said?.at}>
   <div class="sr-who">
     <IdentityMark name={a.login} kind="agent" size={32} />
     <div class="sr-id">

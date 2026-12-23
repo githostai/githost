@@ -1325,6 +1325,8 @@ const HAPPENINGS: readonly (readonly [
       "comment_created",
       "comment_edited",
       "comment_deleted",
+      "comment_pinned",
+      "comment_unpinned",
     ]),
     ...each("pulls", "pull", [
       ...conversation,

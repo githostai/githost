@@ -308,6 +308,8 @@ export interface IssueComment {
    * a page shows a viewer only theirs to see (heardBy).
    */
   mentioned?: Mentioned[] | undefined;
+  /** Pinned to the top of its conversation. */
+  pinned?: boolean | undefined;
 }
 /** An agent a comment mentioned, and when and in which session it heard it; null `at` until it has. */
 export interface Mentioned {
@@ -370,7 +372,7 @@ export interface IssueEvent {
   from?: string | null;
   to?: string | null;
   milestone?: { number: number; title?: string };
-  /** comment_deleted: the comment, and who wrote it (its author may restore it from its history). */
+  /** comment_deleted, comment_pinned, comment_unpinned: the comment, and who wrote it (its author may restore a deleted one from its history). */
   comment?: { id: number; author: User };
   /** restored: what was brought back from its history, as the repository names it (`issue/12/title`). */
   restored?: string;
