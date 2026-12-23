@@ -42,13 +42,13 @@ const suggests = at?.side === "RIGHT";
   <label for={`lc-${index}`}>{at === null ? "Comment on the whole file" : `Comment on ${at.side === "LEFT" ? "old line" : "line"} ${at.num}`}</label>
   <MarkdownBox original={at?.text}><textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at === null ? "FILE" : `${at.side}${at.num}`}`} rows={suggests ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ "suggestion-text": suggests }]} required aria-describedby={at === null ? undefined : `lc-${index}-hint`} data-focus-on-load>{suggests ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea></MarkdownBox>
   {at !== null && <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={suggests}>{suggests ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>}
-  {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
   <div class="btn-group">
     {/* Into your pending review (seen by you alone until you finish it), or posted now on its own. */}
     <button type="submit" name="mode" value="review" class="btn btn-sm btn-primary">{pending !== null ? "Add review comment" : "Start a review"}</button>
     <button type="submit" name="mode" value="single" class="btn btn-sm">Add single comment</button>
     <a class="btn btn-sm btn-invisible" href={`${here}#f${index}`} data-keep-cancel>Cancel</a>
   </div>
+  {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
 </form>
 <script>
   // How a suggestion works is said while the box holds one: not over a comment written in its place.

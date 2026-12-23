@@ -229,8 +229,8 @@ const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ?
         <input type="hidden" name="comment" value={String(t.id)} />
         <label for={replyId} class="sr-only">Reply to the thread on {t.path}{t.line ? ` line ${t.line}` : ""}</label>
         <MarkdownBox original={t.file ? undefined : lines.join("\n")}><textarea id={replyId} name="body" data-keep={`reply:${t.id}`} rows="3" required></textarea></MarkdownBox>
-        {here !== undefined && <Reach repo={here.repo} here={here} />}
         <div class="btn-group"><button type="submit" class="btn btn-sm">Reply</button></div>
+        {here !== undefined && <Reach repo={here.repo} here={here} />}
       </form>
     </details>
   ) : Astro.locals.me !== null && <p class="hint">{canReply.why}</p>}

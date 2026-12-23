@@ -2707,6 +2707,24 @@ function selectCommentBodies(
     .map((r) => r.body);
 }
 
+/** An item's last `limit` live comments written by `until`, newest first: who wrote each, and its text. */
+function selectLatestTexts(
+  sql: SqlStorage,
+  number: number,
+  until: number,
+  limit: number,
+): { readonly authorId: number; readonly body: string }[] {
+  return sql
+    .exec<{ authorId: number; body: string }>(
+      "SELECT author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
+        "AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?",
+      number,
+      until,
+      limit,
+    )
+    .toArray();
+}
+
 type CommentInsert = Issues.CommentDef & {
   readonly authorRelation: Issues.AuthorRelation;
   /** Who wrote it, as they stood: it names the session an agent wrote it in. */
@@ -5149,6 +5167,7 @@ export {
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
+  selectLatestTexts,
   selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,

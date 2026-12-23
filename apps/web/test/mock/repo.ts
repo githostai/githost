@@ -6441,6 +6441,7 @@ function agentsHome(url: URL, org: boolean): Response {
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
   return json({
+    toTry: { offers: [], more: false },
     done: {
       closed: org
         ? [

@@ -79,7 +79,7 @@ let setup = form === null || form.has("setup");
 let setupFor = field("setupFor");
 /** Whose the repository is, where that's why the box starts unticked. */
 let notTheirs: string | null = null;
-const whose = (r: Found): string => `${r.detail.name} ${r.view.repo.parentId === null ? "is somebody else's" : "is a fork"}`;
+const whose = (r: Found): string => `${r.detail.name} ${r.view.repo.parentId === null ? "is somebody else's" : "is a fork of somebody else's repository"}`;
 let refused: string | null = null;
 let overLimit = false;
 

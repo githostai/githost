@@ -259,6 +259,7 @@ function enqueue(
         JobsSql.sayCut(sql, waiting, spec.cut);
         HeldOps.cutWaits(context);
       }
+      if (spec.pressed === true) JobsSql.sayPressed(sql, waiting);
       return { jobId: waiting };
     }
     const untaken = ends ? JobsSql.selectUntaken(sql, spec.session) : undefined;
