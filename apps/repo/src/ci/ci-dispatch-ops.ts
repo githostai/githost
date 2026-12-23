@@ -1627,9 +1627,7 @@ function fail(
           access,
           d,
           CiRerun.WORKFLOWS_DIR,
-          (done.size > 0
-            ? "The rest of this commit's workflows didn't start. "
-            : "This commit's workflows didn't start. ") +
+          (done.size > 0 ? CiRerun.UNSTARTED.rest : CiRerun.UNSTARTED.all) +
             why +
             ". " +
             againWords(d.body) +

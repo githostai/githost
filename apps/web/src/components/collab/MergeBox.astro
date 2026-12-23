@@ -21,6 +21,7 @@ import type { IconName } from "../icons";
 import MergeNote from "./MergeNote.astro";
 import Bypassed from "./Bypassed.astro";
 import { filled } from "../../lib/slots";
+import { unstartedWords } from "../../lib/unstarted";
 import type * as Issues from "@githost/repo/issues";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
@@ -124,14 +125,17 @@ const pendingWords = held ? "Required checks waiting for approval" : "Required c
 // A required check nothing has reported at this head isn't running: it's waiting to be reported
 // (GitHub's "Expected"), which a reader fixes differently from waiting on a run.
 const unreported = (b: Blocker): boolean => blockerChecks(b).length > 0 && blockerChecks(b).every((n) => !checks.some((c) => c.name === n) && !statuses.some((x) => x.context === n));
-const waitWords = (b: Blocker): string => (held ? pendingWords : unreported(b) ? (blockerChecks(b).length === 1 ? "Required check not reported yet" : "Required checks not reported yet") : pendingWords);
+// githost gave up starting this commit's workflows: a check nothing reported isn't on its way, and
+// waiting won't bring it. The headline's line says why and what to do.
+const unstarted = unstartedWords(checks);
+const waitWords = (b: Blocker): string => (held ? pendingWords : unreported(b) ? `Required check${blockerChecks(b).length === 1 ? "" : "s"} not reported${unstarted === undefined ? " yet" : ""}` : pendingWords);
 /** The row for a pull request that's only behind: it holds nothing, and reads as the one that does. */
 const SUGGESTED: Blocker = { rule: "strict", reason: "behind", scope: "pull", hint: "" };
 const rowOf = (b: Blocker): Row =>
   b.rule === "required_check_source"
     ? sourceRow()
     : b.rule === "required_status_checks"
-    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held ? "Nothing has reported it at this head yet." : "" }
+    ? { cls: b.reason === "checks failing" ? "bad" : "wait", icon: b.reason === "checks failing" ? "x-circle" : "clock", lead: b.reason === "checks failing" ? (blockerChecks(b).length === 1 ? "Required check failing" : "Required checks failing") : waitWords(b), names: blockerChecks(b), tail: unreported(b) && !held && unstarted === undefined ? "Nothing has reported it at this head yet." : "" }
     : b.rule === "strict"
       ? { cls: "wait", icon: "alert", lead: "", names: [], tail: pushes ? `Merge ${REF} into it, or rebase it onto ${REF}, then push, so checks run on what will merge.` : `It needs ${REF}'s latest commits first, so checks run on what will merge.` }
       : b.rule === "unknown" && checkingMerge(pull)
@@ -156,6 +160,10 @@ const heldBy = (bs: readonly Blocker[]): string => {
   const ps = bs.map(shortOf).map((t, i) => (i === 0 ? t : t.charAt(0).toLowerCase() + t.slice(1)));
   return ps.length <= 1 ? (ps[0] ?? "") : `${ps.slice(0, -1).join(", ")}, and ${ps.at(-1)}`;
 };
+// Workflows that never started come first, in their own words, then whatever else holds it.
+const stopped = held || unstarted === undefined ? [] : others.filter((b) => b.rule === "required_status_checks" && b.reason !== "checks failing" && unreported(b));
+const besides = others.filter((b) => !stopped.includes(b));
+const heldWords = [stopped.length > 0 ? unstarted : "", besides.length > 0 ? `${heldBy(besides)}.` : ""].filter(Boolean).join(" ");
 const approved = reviews.filter((r) => r.state === "APPROVED");
 const changes = reviews.filter((r) => r.state === "CHANGES_REQUESTED");
 // What people without write access said: two named, the rest counted.
@@ -210,7 +218,7 @@ const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclus
 const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changesHold ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? `${heldBy(others)}.` : "You can't merge this pull request.";
+const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
 // repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever
