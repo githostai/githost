@@ -3183,6 +3183,7 @@ const REPO_VIEW: Repo.View = {
     archivedAt: null,
     wikiOf: null,
     wikiId: null,
+    madeBy: null,
     settings: {
       hasIssues: true,
       isTemplate: false,

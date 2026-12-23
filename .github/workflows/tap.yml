@@ -67,7 +67,7 @@ jobs:
           ! echo "$said" | grep -q "can't join yet\|in a terminal yourself"
           echo "$said" | grep -q "that code doesn't work"
           [ ! -e "$HOME/.githost-runner/runner-token" ]
-      - name: Without Homebrew, the page's other command
+      - name: Without Homebrew, the page's first command
         run: |
           [ "$RUNNER_OS" = macOS ] || eval "$($LINUXBREW shellenv)"
           brew uninstall githost-runner

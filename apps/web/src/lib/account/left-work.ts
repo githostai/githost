@@ -31,6 +31,22 @@ export interface LeftWork {
   readonly went: DeletedWith | null;
 }
 
+/**
+ * The branches its runner saved to, each by its repository's `owner/name`, as its links and the check of who reads it
+ * need. A kept entry's own `repo` is a folder.
+ */
+export const savedOn = (
+  kept: readonly Inbound.KeptWork[] | null,
+): readonly { readonly repo: string; readonly ref: string }[] =>
+  (kept ?? []).flatMap((k) =>
+    k.result === null &&
+    k.ref !== null &&
+    k.repository !== undefined &&
+    k.repository !== null
+      ? [{ repo: k.repository, ref: k.ref }]
+      : [],
+  );
+
 /** `d`, an ended session as auth lists it, or one still ending in a codespace. */
 export function leftWorkOf(d: {
   readonly id: string;

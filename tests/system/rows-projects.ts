@@ -194,14 +194,22 @@ export async function projectActions({
   // §4 prices a draft added, and a view saved, through MCP whole: the act and the 7 rows every Project
   // act pays besides (the person's standing at the Tenant, the rate charge), at most 40 read.
   const MCP_WHOLE = 40;
-  // A use can find the objects it reaches asleep, and each reads itself in once. The Project's wake is
-  // 34 here, counted by statement: 26 fields (the last added by this list's own actions), the 5 options
-  // of Status and Priority, two views and the schema's version. It stops at MAX_FIELDS, MAX_OPTIONS and
-  // MAX_VIEWS (rows.json grows, ProjectDomain GET /). The person's Tenant and Account, asleep too, add
-  // about 10: a view's PATCH read 70 with all three woken and 26 with none, and an MCP call 45 more
-  // than warm (GitHub, 2026-12-20). And whether it's deleted, and which of its fields are, a row each
-  // (migrations 0035 and 0036, #885): the same PATCH read 72. Each action may pay it once, beside its warm figure.
-  const COLD = 47;
+  // A use can find the objects it reaches asleep, and each reads itself in once. Counted by statement
+  // (GitHub, 2026-12-23: rows-actions.ts with ROWS_DETAIL=1, warm and with ASLEEP=1), beside the warm figure:
+  const WAKE = {
+    // Its fields (26 by the end of this list, whose own actions add some), the 5 options of Status and Priority,
+    // three views, the schema's version, whether it's deleted, and its deleted fields (none: 1). Stops at
+    // MAX_FIELDS, MAX_OPTIONS, MAX_VIEWS and MAX_DELETED_FIELDS (rows.json grows, ProjectDomain GET /).
+    project: 37,
+    // Fixed: the schema's version, what its waking takes up again (search's backfill, refused events, its queue
+    // twice), its account, and its plan with the limits before and after following it (githost#739).
+    tenant: 9,
+    // Fixed: an MCP call's token is verified again after a pause (5), and its rate charge reads 4 more than
+    // warm. A REST call does both in one, 6 more.
+    account: 9,
+  };
+  // The three asleep, paid once: a view's PATCH read 24 warm and 76 so (REST: 37, 9 and 6).
+  const COLD = WAKE.project + WAKE.tenant + WAKE.account;
   // Grown through GraphQL, several mutations a document: MCP's own rate limit stops a person adding
   // hundreds of items one call at a time, and a document's subrequests are bounded, so MUTATIONS a
   // document.

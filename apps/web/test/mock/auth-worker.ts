@@ -259,6 +259,7 @@ function tokens(): {
  */
 function sessions(
   limit: "none" | "minutes" | "cost",
+  asks = false,
 ): Record<
   string,
   { readonly byId: Record<string, Session.Detail>; readonly budget: unknown }
@@ -320,6 +321,7 @@ function sessions(
     goalSetAt: at - 3_600_000,
     renews: "s1",
     guide: guide("worker", "acceptance/atlas"),
+    asking: asks ? { for: "permission prompt", since: at - 240_000 } : null,
     // The Claude app lost it twenty minutes ago.
     remoteControlLink: {
       live: false,
@@ -716,6 +718,8 @@ export function mockAuth(
   saveFailed = false,
   /** The limit ada's machines have reached this month. */
   limit: "none" | "minutes" | "cost" = "none",
+  /** What builder-1 waits on ada for (test/mock/auth.ts askedList); without one, only an address that names it shows it. */
+  ask: string | null = null,
 ): WorkerOptions {
   return {
     config: {
@@ -750,13 +754,17 @@ export function mockAuth(
           value: codespaces ? (saveFailed ? "save-failed" : "some") : "none",
         },
         LIMIT: { type: "text", value: limit },
+        ASK: { type: "text", value: ask ?? "" },
         TOKEN: { type: "text", value: TOKEN },
         ACCOUNT: { type: "text", value: JSON.stringify(account()) },
         RUNNER: { type: "text", value: JSON.stringify(runner()) },
         AGENTS: { type: "text", value: JSON.stringify(agents()) },
         SESSION: { type: "text", value: SESSION },
         TOKENS: { type: "text", value: JSON.stringify(tokens()) },
-        SESSIONS: { type: "text", value: JSON.stringify(sessions(limit)) },
+        SESSIONS: {
+          type: "text",
+          value: JSON.stringify(sessions(limit, ask !== null)),
+        },
         OPENED: {
           type: "text",
           value: JSON.stringify({

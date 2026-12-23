@@ -19,6 +19,7 @@ import {
   repoPageUrl,
   performedVia,
   type ActorFacts,
+  type AuthorFacts,
   type ReachFacts,
   type RepoNaming,
   type Shaping,
@@ -61,7 +62,7 @@ export interface PullFacts {
   readonly issue: IssueFacts;
   readonly merged: {
     readonly at: number;
-    readonly by: ActorFacts;
+    readonly by: AuthorFacts;
     readonly oid: string;
     readonly method: MergeMethod | "push";
   } | null;
@@ -206,7 +207,7 @@ export const HOOK_REVIEW_STATE: Readonly<
 export interface ReviewFacts {
   readonly reviewId: number;
   readonly pull: number;
-  readonly author: ActorFacts;
+  readonly author: AuthorFacts;
   /** How its author stood to the repository when they wrote it. */
   readonly authorRelation: keyof typeof ASSOCIATION;
   readonly state:
@@ -228,7 +229,7 @@ export interface ReviewCommentFacts {
   readonly commentId: number;
   readonly pull: number;
   readonly reviewId: number | null;
-  readonly author: ActorFacts;
+  readonly author: AuthorFacts;
   readonly body: string;
   readonly path: string;
   readonly subject: "line" | "file";

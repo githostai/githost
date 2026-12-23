@@ -11,12 +11,11 @@
  * Without script the page says what it waits for, with a link to look again; with it, it looks every few
  * seconds and loads again when the join moves on.
  *
- * @example <JoinComputer view={view} said={null} here="/settings/runners/join/12-ab…" list="/settings/runners" whose="you" agents="/agents" />
+ * @example <JoinComputer view={view} connected={null} said={null} here="/settings/runners/join/12-ab…" list="/settings/runners" whose="you" newAgent="/settings/agents?new=1" agents="/agents" />
  */
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
-import Label from "../Label.astro";
 import Time from "../Time.astro";
 import type { IconName } from "../icons";
 import type { JoinView } from "../../lib/account/join";
@@ -24,6 +23,8 @@ import type { JoinView } from "../../lib/account/join";
 interface Props {
   /** The join, or null once it has run out, been used or been refused. */
   view: JoinView | null;
+  /** Once it's added: whether githost has heard from the computer; null where that isn't known. */
+  connected: boolean | null;
   /** What a press just did, or why it couldn't. */
   said: string | null;
   /** Who else was typed, when it has to be put right. */
@@ -34,14 +35,16 @@ interface Props {
   list: string;
   /** Whose: "you" or the organization's login. */
   whose: string;
-  /** Where its agents are started from: the Agents page. */
-  agents: string;
+  /** Where a new agent is made. */
+  newAgent: string;
+  /** Where the agents they already have are listed; null with none, or before it's added. */
+  agents: string | null;
 }
-const { view, said, typed = "", here, list, whose, agents } = Astro.props;
+const { view, connected, said, typed = "", here, list, whose, newAgent, agents } = Astro.props;
 const yours = whose === "you";
 const theirs = yours ? "your" : `${whose}'s`;
 const state = view?.state ?? null;
-const waits = state === "open" || state === "asking" || state === "adding";
+const waits = state === "open" || state === "asking" || state === "adding" || (state === "added" && connected === false);
 const c = view?.computer ?? null;
 // The computer as it described itself, wherever the page speaks of it.
 const name = c !== null && c.name !== "" ? c.name : "the computer";
@@ -85,7 +88,7 @@ const head: { icon: IconName; tone: string; title: string } = gone
           : { icon: "check-circle", tone: "success", title: `${name} is added` };
 const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer"}`, "Add it here"];
 ---
-<section class="jc" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={state ?? undefined} aria-labelledby="jc-h">
+<section class="jc" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={connected === true ? "connected" : (state ?? undefined)} aria-labelledby="jc-h">
   {said !== null && !refused && <Flash variant="danger" focus>{said}</Flash>}
   <div class="set-sheet">
     {step > 0 && (
@@ -103,7 +106,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       <div class="jc-head">
         <span class:list={["jc-icon", `jc-${head.tone}`]} aria-hidden="true"><Icon name={head.icon} size={20} /></span>
         <div class="jc-head-main">
-          <h2 id="jc-h" class="jc-h">{head.title}{st === "ready" && <> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can't check.">Unverified</Label></>}</h2>
+          <h2 id="jc-h" class="jc-h">{head.title}</h2>
           {gone ? (
             <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, or was made by someone else.</p>
           ) : byWords ? (
@@ -117,7 +120,10 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           ) : st === "ready" ? (
             <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so {typesWords ? "type the three words githost-runner shows there" : "check the words below"} before you add it.</p>
           ) : (
-            <p class="jc-d">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. If Claude Code isn't signed in there, githost-runner opens the sign-in.</p>
+            <>
+              {connected === false && <p class="jc-d" role="status">Waiting for {name} to connect. If it hasn't within a minute, look at the terminal there: githost-runner says what it needs.</p>}
+              <p class="jc-d">{connected === true && <>{name} is connected. </>}While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. If Claude Code isn't signed in there, githost-runner opens the sign-in.</p>
+            </>
           )}
         </div>
       </div>
@@ -194,8 +200,9 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
     )}
     {(st === "added" || st === "adding") && (
       <div class="set-foot">
+        {agents !== null && <p class="set-foot-note">Or <a href={agents}>start one you already have</a>.</p>}
         {view?.runnerId !== null && view?.runnerId !== undefined && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {name}</Button>}
-        <Button href={agents} variant="primary">Start an agent on {name}</Button>
+        <Button href={view?.runnerId !== null && view?.runnerId !== undefined ? `${newAgent}&${new URLSearchParams({ on: view.runnerId })}` : newAgent} variant="primary">Start an agent on {name}</Button>
       </div>
     )}
     {(refused || gone) && (
@@ -220,7 +227,8 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
         if (r.ok) {
           const { state } = (await r.json()) as { state: string };
           if (state !== was) {
-            location.reload();
+            // The page may be the answer to a press, which a reload would ask to send again.
+            location.replace(location.pathname);
             return;
           }
         }

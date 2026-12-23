@@ -54,8 +54,8 @@ The form asks for:
   reverting an older commit can delete files. Your agents and the repository's setup wait for the history. If it can't
   be brought, they go on without it, and the page has the command that brings it.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
-  commands run once, when the codespace is made. For somebody else's repository, or a fork of one,
-  this is off until you tick it ([whose setup runs](devcontainer.md#whose-repositories-its-applied-from)). `gh codespace create` skips the setup there,
+  commands run once, when the codespace is made. For somebody else's repository, or a fork of one, and for one
+  that's still [an agent's own](agents.md#the-chain-above-an-agent), this is off until you tick it ([whose setup runs](devcontainer.md#whose-repositories-its-applied-from)). `gh codespace create` skips the setup there,
   and tells you how to run it.
 - **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
   machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
@@ -148,6 +148,10 @@ A codespace's page is yours: your files, your changes and your terminals. The ag
 top. Each works in a folder of its own, apart from your files. Choose one to open its place:
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+
+Beside each name is how the agent is. **Waiting for you** means it asked you something and has stopped until you
+answer, as on Home. Open its place and write your answer beside its files. One that asked and is still working says
+that instead.
 
 **How many work at once** goes by the codespace's size: two on ½ vCPU, three on 1, four on 2 and six on 4. The next one waits, and its page says so. It starts by itself when another there
 finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.
