@@ -93,7 +93,7 @@ const repo = "atlas";
 // approved and merged.
 const feedBase = { cursor: "", repo };
 const feedEvents: GitEvent[] = [
-  { ...feedBase, id: 1, at: now - 5 * 60_000, agent: "migration-planner-for-legacy-billing-v2", kind: "agent", type: "ref.updated", ref: "refs/heads/agents/migration/billing-regions", old: oid("5e6f"), new: oid("6f70"), reason: "push" },
+  { ...feedBase, id: 1, at: now - 5 * 60_000, agent: "migration-planner-for-legacy-billing-v2", kind: "agent", type: "ref.updated", ref: "refs/heads/agents/migration/billing-regions", old: oid("5e6f"), new: oid("6f70"), title: "Move each region's invoices on their own, so one that fails can be run again", reason: "push" },
   { ...feedBase, id: 2, at: now - 3_600_000, agent: "builder-7", kind: "agent", type: "pull_request", action: "opened", number: 4, title: "Implement reverse geocoding", pull: true },
   { ...feedBase, id: 3, at: now - 7_200_000, agent: "rhea", kind: "user", type: "pull_request_review", action: "submitted", number: 4, title: "Implement reverse geocoding", pull: true, state: "APPROVED", body: "Thanks: the fixture with ocean coordinates covers it." },
   { ...feedBase, id: 4, at: now - 7_200_000, agent: "rhea", kind: "user", type: "pull_request", action: "closed", number: 4, title: "Implement reverse geocoding", pull: true, merged: true, merge_commit_sha: oid("3c4d"), merge_method: "merge", pull_request: { base: { ref: "main" } } },

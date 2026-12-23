@@ -385,6 +385,8 @@ export type GitEvent = EventBase &
         /** Null: a commit the repository took back, for a reader who can't write there. */
         old: string | null;
         new: string | null;
+        /** The first line of the commit it moved to. Null: none was kept, or that commit was taken back. */
+        title: string | null;
         reason: LogEntry["reason"];
         /** It rewrote history: the tip it replaced isn't in the new one's (absent: not known). */
         forced?: boolean;
