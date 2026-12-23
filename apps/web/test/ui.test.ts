@@ -1278,7 +1278,7 @@ void describe("server rendering", () => {
     // The Claude app can't reach builder-1: said where Talk live would be, with what mends it.
     assert.match(
       await (await get("/agents/ada/builder-1")).text(),
-      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
+      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>start it on a fresh conversation<\/a>/,
     );
     // How its machine's setup went, and that its repository chose the size.
     const builder = await (await get("/agents/ada/builder-1")).text();
@@ -2203,6 +2203,13 @@ void describe("server rendering", () => {
         /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
       );
     }
+    // It has never said a status, and what she wrote is in its card, above the box, all the same.
+    const page = await (
+      await fetch(`${base}/agents/ada/tern`, { headers })
+    ).text();
+    const card = page.slice(page.indexOf('id="on-h"'));
+    const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
+    assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
@@ -2387,6 +2394,16 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Its own page says the same number of the same days, and leads here.
+    const lead = await (
+      await fetch(`${base}/agents/ada/ledger-bot`, {
+        headers: { cookie: `${headers.cookie}; tz=UTC` },
+      })
+    ).text();
+    assert.match(
+      lead,
+      /href="\/agents\/tree\?under=ada%2Fledger-bot"[^>]*>The agents below it<\/a> spent \$185\.20 in the last 30 days/,
     );
     // And each row is what that agent spent of it, not all it ever has.
     assert.match(belowPage, /spent <\/span>\$96\.80</);
@@ -3819,7 +3836,7 @@ void describe("server rendering", () => {
     assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
     assert.match(photo, />Download</);
     assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
-    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    assert.ok(!photo.includes("oid sha256:"), "the pointer's text isn't shown");
     const data = await (await get("blob?path=assets%2Fset.csv")).text();
     assert.match(data, />Download it</);
     const picture = await get("raw?path=assets%2Fphoto.png");
@@ -3828,6 +3845,40 @@ void describe("server rendering", () => {
     const missing = await get("raw?path=assets%2Ffilm.md");
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /aren't on githost/);
+    // An administrator may remove its contents, on a page that says what that does.
+    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(photo)?.[1];
+    assert.ok(ask !== undefined, "a way to remove it");
+    const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const says = await removing.text();
+    assert.match(says, />\s*Remove its contents/);
+    // What still uses it is said first, and is no refusal.
+    assert.match(says, /main uses this file/);
+    assert.match(
+      says,
+      /assets\/photo\.png<\/code> and 1 more\. A new clone won.{1,6}t have it/,
+    );
+    const press = (body: string) =>
+      fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+      });
+    const unsaid = await press("");
+    assert.equal(unsaid.status, 422);
+    assert.match(await unsaid.text(), /has changed\. Read it again first/);
+    assert.equal((await press("in_use=true")).status, 303);
+    const removed = await (await get("blob?path=assets%2Fkeys.zip")).text();
+    // Whoever may write is told who.
+    assert.match(removed, /removed them/);
+    assert.doesNotMatch(removed, /An administrator removed/);
+    assert.doesNotMatch(removed, /removals\/file/);
     const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
     assert.match(await pointer.text(), /^version https:/);
   });
