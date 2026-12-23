@@ -4971,12 +4971,12 @@ jobs:
       await adaBot();
       const r = await b.get("/agents/ada/ada-bot");
       expect(r.status === 200, `/agents/ada/ada-bot: ${r.status}`);
-      // Its header's line of who started it says whose it is: ada, signed in, reads "started by
-      // you", linked to her.
+      // The row that says who started its session says whose it is: ada, signed in, reads "started
+      // by you", linked to her.
       const owned =
         pathsAsText(r.html)
-          .split('class="ah-line facts-line"')[1]
-          ?.split("</p>")[0] ?? "";
+          .split(/<dt[^>]*>(?:Session|Made by)<\/dt>/)[1]
+          ?.split("</dd>")[0] ?? "";
       expect(
         owned.includes('href="/ada"') && owned.includes(">you<"),
         `no owner on the bot's profile: ${owned.slice(0, 200)}`,

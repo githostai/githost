@@ -1,0 +1,86 @@
+---
+/**
+ * What an agent has running and what it uses, one row each under its goal and role (githost#893): its app, its
+ * helpers, the timer it set, its keys, its machine time, and who started it. The header leaves them to this, so the
+ * top of the page says how it's going and what it needs. A row stands only where there's something to say.
+ *
+ * @example <AgentRuns {...head} app={app} timeUsed={a.timeUsed} />
+ */
+import Time from "../Time.astro";
+import StartedBy from "../sessions/StartedBy.astro";
+import type { TasksShown, TimerShown } from "../../lib/account/agent-header";
+import type { AgentKeys } from "../../lib/account/agent-keys";
+import type { TimeUsed } from "../../lib/account/time-used";
+import type { Started } from "../../lib/started";
+import { gist } from "../../lib/feedrows";
+import { agentPath, dayOf, orgPath, profilePath, sessionsPath } from "../../lib/format";
+
+interface Props {
+  login: string;
+  /** The viewer's login; undefined signed out. */
+  viewer: string | undefined;
+  /** Who made it, for one with no session yet. */
+  creator: string | null;
+  newest?: Started | undefined;
+  /** Who it answers to, and the organization it's for. */
+  person: string | null;
+  org: string | null;
+  /** An app it has running, or that stopped as it slept (app-line.ts), and the link to where that's seen or started. */
+  app: { readonly line: string; readonly act: { readonly text: string; readonly href: string } | null } | null;
+  /** What its subagents are on now (agent-header.ts tasksOf). */
+  tasks: TasksShown | null;
+  /** The next of the timers it set itself (agent-header.ts timerOf). */
+  timer: TimerShown | null;
+  uses: AgentKeys | null;
+  timeUsed: TimeUsed | null;
+  revoked: boolean;
+  retired: boolean;
+}
+const { login, viewer, creator, newest, person, org, app, tasks, timer, uses, timeUsed, revoked, retired } = Astro.props;
+const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
+const who = (l: string) => (l === viewer ? "you" : l);
+// Whose it is, to everyone signed in who sees the page, wherever the row doesn't already say so by naming them as
+// its starter. Whoever assigned it is named there too; a rule's line names the rule, not a person.
+const starter = newest !== undefined ? (newest.cause?.kind === "rule" ? null : newest.startedBy) : creator;
+const forWhom = person !== null && person !== starter ? person : null;
+const inOrg = org !== null && !login.startsWith(`${org}/`) ? org : null;
+// The row names two keys at most, then counts the rest: More, in the header, lists them all.
+const keys = uses?.keys ?? [];
+const rest = keys.length - 2;
+const moreKeys = uses !== null && uses.next !== null ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
+// Resting, the header says when it wakes and what for; here, only a timer it isn't resting on.
+const set = timer !== null && !timer.wakes ? timer : null;
+const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
+---
+<dl class="ar ink-links">
+  {app !== null && <div><dt>App</dt><dd>{app.line}{app.act !== null && <>{" "}<a href={app.act.href}>{app.act.text}</a></>}</dd></div>}
+  {tasks !== null && (
+    <div>
+      <dt>Helpers</dt>
+      <dd>
+        {tasks.count} at work
+        <ul role="list">
+          {tasks.longest.map((t) => <li><a href={t.href}>{t.words}</a> <span class="nowrap"><Time at={t.at} format="lasting" verb="Started" /></span></li>)}
+          {tasks.more > 0 && <li>and {tasks.more} more</li>}
+        </ul>
+      </dd>
+    </div>
+  )}
+  {set !== null && <div><dt>{set.more > 0 ? "Next timer" : "Timer"}</dt><dd><Time at={set.at} format={setToday ? "time" : "day-time"} />{set.every !== null && `, ${set.every}`}{set.words !== null && <>: <q>{gist(set.words)}</q></>}{set.more > 0 && ` (${set.more} more ${set.more === 1 ? "timer" : "timers"} set)`}</dd></div>}
+  {keys.length > 0 && !revoked && !retired && <div><dt>Keys</dt><dd>{keys.slice(0, 2).map((k, i) => <>{i > 0 && " and "}<span class="mono">{k.name}</span>{k.repository !== null && ` in ${k.repository}`}</>)}{moreKeys}</dd></div>}
+  {timeUsed !== null && <div><dt>Time used</dt><dd>{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && ", "}{timeUsed.ci}{timeUsed.below && ", with the agents below it"}{timeUsed.since !== null && <>, since <Time at={timeUsed.since} format="date" /></>}</dd></div>}
+  {(newest !== undefined || creator !== null || forWhom !== null || inOrg !== null) && (
+    <div>
+      <dt>{newest !== undefined ? "Session" : "Made by"}</dt>
+      <dd>{newest !== undefined ? <StartedBy s={newest} viewer={viewer} short lower /> : creator !== null && <a href={whoHref(creator)}>{who(creator)}</a>}{forWhom !== null && <>, for <a href={profilePath(forWhom)}>{who(forWhom)}</a></>}{inOrg !== null && <>, in <a href={orgPath(inOrg)}>{inOrg}</a></>}</dd>
+    </div>
+  )}
+</dl>
+<style>
+  /* The goal's, its work's and its role's own quiet line (GoalLine, WorkWhere, RoleLine), one for each thing. */
+  .ar { display: flex; flex-direction: column; gap: var(--space-inline); margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ar > div { display: flex; gap: var(--space-inline); align-items: baseline; }
+  .ar dt { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .ar dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .ar ul { margin: 0; padding: 0; list-style: none; }
+</style>

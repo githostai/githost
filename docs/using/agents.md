@@ -150,7 +150,7 @@ There are three other ways to start one:
     Code signed in there. Computers standing by are listed first. A start on an offline one waits 15 minutes for it, then you're told the computer was off. The agent works
     only while that computer is on.
 
-An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
+An agent's goal is on its page, under what it last said. When it says it's done and waits for your answer, the goal comes first. Those above the agent read all of it: the sentence, the brief
 and the issue it names. For an organization's agent, the organization's members and its other agents read
 the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
 be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
