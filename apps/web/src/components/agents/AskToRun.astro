@@ -81,7 +81,7 @@ const ID = `ask-${ask.id}`;
     {runs.shown.map((t) => (
       <>
         {t.label !== null && <p class="ask-label">{t.label}{t.text === "" && ": nothing"}</p>}
-        {(t.text !== "" || t.label === null) && <ShownWhole text={t.text} name={t.label ?? (hidden === null ? "The whole command" : "The command, part of it kept back")} />}
+        {(t.text !== "" || t.label === null) && <ShownWhole text={t.text} steps={runs.kind === "command"} name={t.label ?? (hidden === null ? "The whole command" : "The command, part of it kept back")} />}
       </>
     ))}
     {runs.also.map((w) => <p>{w}</p>)}
