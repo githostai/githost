@@ -110,7 +110,17 @@ export default async function walk(w: Walk): Promise<void> {
     name: "tides",
     auto_init: true,
   });
-  check("a repository for it", repo.status === 201, repo.status);
+  const given = await call(
+    "PUT",
+    "/api/v3/repos/mara/tides/collaborators/mara%2Ftidewater",
+    seed.token,
+    { permission: "push" },
+  );
+  check(
+    "a repository for it",
+    repo.status === 201 && given.status < 300,
+    given.body,
+  );
   const issue = await call(
     "POST",
     "/api/v3/repos/mara/tides/issues",
