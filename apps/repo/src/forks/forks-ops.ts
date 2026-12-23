@@ -25,6 +25,7 @@ import { MAX_TRACKING } from "../pulls/pulls-ops.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as PullsApplied from "../pulls/pulls-applied.ts";
 import * as MergeHeadGone from "../merge/merge-head-gone.ts";
+import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { isStray } from "../packs/plan.ts";
 import type * as Refs from "../refs/refs.ts";
@@ -44,13 +45,6 @@ import * as ForksSql from "./forks-sql.ts";
 
 const HEADS = "refs/heads/";
 const TAGS = "refs/tags/";
-
-/** Who can read a repository of each visibility, as an order: a loan never goes up it. */
-const REACH: Readonly<Record<Repo.Visibility, number>> = {
-  private: 0,
-  internal: 1,
-  public: 2,
-};
 
 const invalid = (field: string, message: string): never => {
   throw new HttpError({
@@ -240,7 +234,7 @@ function refsPage(
       message: "not a fork of this repository",
     });
   const own = context.entity.visibility;
-  if (REACH[visibility] > REACH[own])
+  if (Forks.REACH[visibility] > Forks.REACH[own])
     throw new HttpError({
       status: 403,
       type: "forbidden",
@@ -275,7 +269,7 @@ async function lend(
   // A loan never shows objects to more readers than their own repository does: a fork keeps its
   // parent's visibility, but a parent's can change after.
   const own = context.entity.visibility;
-  if (REACH[loan.visibility] > REACH[own])
+  if (Forks.REACH[loan.visibility] > Forks.REACH[own])
     return invalid(
       "visibility",
       `this ${own} repository's objects can't be lent to a ${loan.visibility} one`,
@@ -571,6 +565,7 @@ const forkWrite = (act: Acts.Def): Refs.Write => ({
  */
 function initFork(
   sql: SqlStorage,
+  parentId: number | null,
   init: Forks.Init,
   act: Acts.Def,
   now: number,
@@ -579,6 +574,7 @@ function initFork(
   addPacks(sql, init.packs, now);
   writeRefs(sql, init.refs, forkWrite(act), now);
   if (init.after !== null) enqueueCopy(sql, init.after, ActsSql.put(sql, act));
+  if (parentId !== null) LfsBorrow.follow(sql, parentId);
 }
 
 interface ForksCopyRefsMessage {
@@ -1588,7 +1584,6 @@ export type {
   ForksFollowMessage as FollowMessage,
 };
 export {
-  REACH,
   above,
   addPacks,
   borrowedFor,

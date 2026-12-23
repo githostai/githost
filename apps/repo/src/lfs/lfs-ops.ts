@@ -15,17 +15,16 @@
 import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import { directR2 } from "@githost/lib/presign";
-import * as PacksActor from "../packs/packs-actor.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { authorOf } from "../repo/acting.ts";
 import { allows, can, type Answer as CanAnswer } from "../repo/can.ts";
-import { overLimitWords } from "../repo/over-limit.ts";
 import type * as Repo from "../repo/repo.ts";
 import { roleOnce } from "../git/git-receive.ts";
 import * as LfsActor from "./lfs-actor.ts";
+import { answerOf, expectAll, once } from "./lfs-expect.ts";
 import * as LfsSql from "./lfs-sql.ts";
 import type * as Lfs from "./lfs.ts";
-import { MAX_BATCH, MAX_BYTES, MAX_THROUGH_BYTES, ownPrefix } from "./lfs.ts";
+import { MAX_BATCH, MAX_BYTES, MAX_THROUGH_BYTES } from "./lfs.ts";
 
 /** The most one file may be here: less where it passes through githost. */
 const mostBytes = (context: Repo.Context): number =>
@@ -64,93 +63,11 @@ async function mayPush(
   }
 }
 
-/** `files` with each named once: a client may name one twice. The last size it gives stands. */
-const once = (files: readonly Lfs.Asked[]): Lfs.Asked[] => [
-  ...new Map(files.map((f) => [f.oid, f])).values(),
-];
-
 function tooMany(): never {
   throw new HttpError({
     status: 413,
     type: "too-large",
     message: "a batch names at most " + String(MAX_BATCH) + " files",
-  });
-}
-
-/** A new batch's keys: a random id they share, so that R2 can list them together, then each its number. */
-const newKeys = (repoId: number): (() => string) => {
-  const prefix = ownPrefix(repoId) + crypto.randomUUID() + "/";
-  let n = 0;
-  return () => prefix + String(n++);
-};
-
-/** What of a file isn't counted here yet: all of it, or what a corrected size adds. */
-const uncounted = (file: Lfs.Asked, held: Lfs.Val | undefined): number =>
-  file.bytes - (held?.bytes ?? 0);
-
-/** Whether a file is to be sent: it isn't here, and one may be that large. */
-const isWanted = (
-  file: Lfs.Asked,
-  held: Lfs.Val | undefined,
-  most: number,
-): boolean => held?.state !== "here" && file.bytes <= most;
-
-function answerOf(
-  file: Lfs.Asked,
-  held: Lfs.Val | undefined,
-  most: number,
-): Lfs.Answer {
-  if (held?.state === "here")
-    return held.bytes === file.bytes
-      ? { ...file, is: "here", key: held.key }
-      : { ...file, is: "other-size", held: held.bytes };
-  if (file.bytes > most) return { ...file, is: "too-large" };
-  return held === undefined
-    ? { ...file, is: "missing" }
-    : { ...file, is: "wanted", key: held.key };
-}
-
-/** The files a client is about to send: a row for each that isn't here, its storage reserved first. */
-async function expectFiles(
-  access: Repo.ContextAccess,
-  batch: Lfs.Batch,
-  now: number,
-): Promise<Lfs.Batched> {
-  const uploader = authorOf(await mayPush(access, batch.ref));
-  const { context } = access;
-  const { sql, entity } = context;
-  const files = once(batch.files);
-  const most = mostBytes(context);
-  /** The bytes this batch adds, as the rows stand now. */
-  const adds = (): number =>
-    files.reduce((sum, file) => {
-      const held = LfsSql.select(sql, file.oid);
-      return isWanted(file, held, most) ? sum + uncounted(file, held) : sum;
-    }, 0);
-  const asked = adds();
-  let reservationId = "";
-  if (asked > 0) {
-    const room = await context.ports.tenant.reserve(entity.tenantId, {
-      repoId: entity.repoId,
-      bytes: asked,
-      use: "push",
-    });
-    if (!room.ok) return { overLimit: overLimitWords(room) };
-    ({ reservationId } = room);
-  }
-  return context.storage.transactionSync(() => {
-    const added = adds();
-    const newKey = newKeys(entity.repoId);
-    const answers = files.map((file) => {
-      if (isWanted(file, LfsSql.select(sql, file.oid), most))
-        LfsSql.expect(sql, file, newKey(), uploader, now);
-      return answerOf(file, LfsSql.select(sql, file.oid), most);
-    });
-    if (added !== 0 || reservationId !== "")
-      PacksActor.enqueueStored(sql, added, reservationId);
-    if (answers.some((a) => a.is === "wanted"))
-      LfsActor.ensureExpire(context, now);
-    return { files: answers, most };
   });
 }
 
@@ -166,7 +83,13 @@ async function batch(
   if (asked.files.length > MAX_BATCH) tooMany();
   countItems(asked.files.length);
   if (asked.operation === "upload")
-    return await expectFiles(access, asked, now);
+    return await expectAll(
+      access.context,
+      authorOf(await mayPush(access, asked.ref)),
+      asked.files,
+      mostBytes(access.context),
+      now,
+    );
   await allows(access, "contents:read");
   const { sql } = access.context;
   return {

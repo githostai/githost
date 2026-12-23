@@ -644,6 +644,11 @@ interface SessionReach {
    * the viewer may not read its sessions.
    */
   readonly limitedUntil: number | null;
+  /**
+   * Since when (ms) it runs with nothing taking what's sent to it (Session.unheardAt); null: it takes messages, or
+   * the viewer may not read its sessions.
+   */
+  readonly unheardAt: number | null;
   /** Its budget is spent: nothing reaches it until it's funded. */
   readonly exhausted: boolean;
   /** The viewer is its person owner or in its chain: they may start and fund it. */

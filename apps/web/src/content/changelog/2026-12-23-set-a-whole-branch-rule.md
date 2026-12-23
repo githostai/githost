@@ -1,7 +1,7 @@
 ---
 title: "Set a whole branch rule on one page"
 date: "2026-12-23"
-order: 9
+order: 10
 added: "2026-12-23T07:10:34Z"
 docs:
   label: "Protect a branch"

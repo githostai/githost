@@ -37,6 +37,25 @@ export default async function walk({ page, base, shot, check }: Walk) {
       await page.evaluate("document.documentElement.scrollWidth"),
     );
     check(`${name}: fits a phone`, wide <= 390, wide);
+    if (name !== "today") {
+      const days = await page.locator(".sd-day").all();
+      const bars = await Promise.all(
+        days.map(async (d) => ({
+          usd: dollars(await d.locator(".sr-only").innerText()),
+          high: (await d.locator("i").boundingBox())?.height ?? 0,
+        })),
+      );
+      const top = bars.reduce((a, b) => (b.usd > a.usd ? b : a));
+      check(
+        `${name}: a bar is as tall as its day's share of the most`,
+        bars.every(
+          (b) =>
+            b.usd < top.usd * 0.05 ||
+            Math.abs(b.high / top.high - b.usd / top.usd) < 0.03,
+        ),
+        bars.filter((b) => b.usd > top.usd / 3),
+      );
+    }
     await shot(`spend-${name}-phone`, true);
     await page.emulateMedia({ colorScheme: "dark" });
     await shot(`spend-${name}-phone-dark`, true);

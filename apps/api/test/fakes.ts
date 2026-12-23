@@ -2458,13 +2458,22 @@ async function fakeTenant(
           {
             accountId: 2 ** 40 + 77,
             login: "scout",
+            retired: true,
             ...today(2.5),
+            below: 750_000,
             on: [
               { goal: "mona/site#12", ...today(2) },
               { goal: '"Tidy the docs"', ...today(0.5) },
             ],
           },
-          { accountId: 2 ** 40 + 78, login: null, ...today(0.5), on: [] },
+          {
+            accountId: 2 ** 40 + 78,
+            login: null,
+            retired: false,
+            ...today(0.5),
+            below: 0,
+            on: [],
+          },
         ],
         goals: [
           { goal: "mona/site#12", ...today(2) },
@@ -5708,6 +5717,7 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
       halted: false,
       held: null,
       limitedUntil: null,
+      unheardAt: null,
       exhausted: reach.exhausted,
       manage: viewer === 101,
       sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
