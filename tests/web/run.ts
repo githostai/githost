@@ -17208,15 +17208,15 @@ jobs:
       // It says so on a page of its own, and brings it back (githost#885).
       const deleted = `${base}/deleted`;
       expect(to === deleted, `after delete: ${to}`);
-      const said = await b.get(deleted);
+      const told = await b.get(deleted);
       expect(
-        said.status === 200 &&
-          shows(said.html, "Tools 2027 is deleted") &&
-          shows(said.html, "It can be restored until"),
-        `${deleted}: ${said.status}, or it doesn't say how long it can be restored`,
+        told.status === 200 &&
+          shows(told.html, "Tools 2027 is deleted") &&
+          shows(told.html, "It can be restored until"),
+        `${deleted}: ${told.status}, or it doesn't say how long it can be restored`,
       );
-      inBudget(deleted, said);
-      v = await audit(deleted, said.html);
+      inBudget(deleted, told);
+      v = await audit(deleted, told.html);
       expect(v.length === 0, v.join("\n    "));
       const final = await b.get(`${deleted}?confirm=end`);
       v = await audit(`${deleted}?confirm=end`, final.html);
