@@ -664,6 +664,32 @@ describe("a start in its person's codespaces (program#474)", () => {
     ).toMatchObject({ picked: false, why: "not-there", chosen: false });
   });
 
+  it("is where a lead nobody chose a place for begins, and every agent it starts, with no key and no computer (githost#870)", async () => {
+    await world();
+    await keep(false);
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec("DELETE FROM Runner WHERE id = 'r1'");
+    });
+    expect(await pick()).toMatchObject({ picked: false, why: "none" });
+    await codespaces({ harbor: ready });
+    const lead = await start();
+    expect(lead.status, JSON.stringify(lead.body)).toBe(202);
+    // Where it runs is written at its owner by its own queue.
+    await runDurableObjectAlarm(stubOf("agent"));
+    const child = await pick({ by: ACCOUNTS.agent }, CHILD);
+    expect(child).toMatchObject({ picked: true, id: "harbor" });
+    // Full, it's still the only place: one more waits there, never for a key.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Runner SET capacity = 1 WHERE id = 'harbor'",
+      );
+    });
+    expect(await pick({ by: ACCOUNTS.agent }, CHILD)).toMatchObject({
+      picked: true,
+      id: "harbor",
+    });
+  });
+
   it("names no one codespace: that's a computer's id", async () => {
     await world();
     await codespaces({ harbor: ready });

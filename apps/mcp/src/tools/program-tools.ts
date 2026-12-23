@@ -155,9 +155,9 @@ function shown(
   const on =
     runs?.can === true
       ? ` It runs ${RUNS[runs.pays]}.`
-      : p.plan?.place.place === "codespaces"
+      : p.plan?.place?.place === "codespaces"
         ? " It runs in their codespaces."
-        : p.plan?.place.place === "githost"
+        : p.plan?.place?.place === "githost"
           ? " It runs on githost."
           : "";
   switch (p.state) {
@@ -165,7 +165,10 @@ function shown(
       return toolResult(
         false,
         data,
-        `${before}Started. ${lead} leads it in ${full}, and may spend at most ${most}.${on} How it's going: ${page}`,
+        // No session was kept where its first start had to wait, and the lead may have begun since (githost#870).
+        p.made.sessionId === null
+          ? `${before}Everything is made in ${full}. ${lead} leads it, and may spend at most ${most}. When Start was pressed, there was nothing for ${lead} to run on: it starts by itself once there is, if it hasn't yet. How it's going, and what it needs: ${page}`
+          : `${before}Started. ${lead} leads it in ${full}, and may spend at most ${most}.${on} How it's going: ${page}`,
       );
     case "starting":
       if (p.made.pull !== undefined && p.made.commit === undefined)
