@@ -169,7 +169,7 @@ This is what githost's does:
   that came from.
 - **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
   write it so Claude Code can run it. The command stays refused.
-- **It tells githost of the timers an agent sets itself,** with their words, and adds a sentence to the tool's answer
+- **It tells githost of the timers an agent sets itself,** with their words where the conversation goes to githost too, and adds a sentence to the tool's answer
   where githost can't keep one. When an agent's session starts, it sets the ones the last session lost again
   ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
@@ -207,6 +207,12 @@ So githost keeps each timer as well:
 - **In a new session,** such as after a renewal, its timers are set again. A repeating one goes on until the agent deletes
   it, so to end one, tell the agent to stop.
 - **When somebody else takes the agent over,** its timers end.
+
+On your computer or in your codespace, githost keeps a timer only where Claude Code says that no data rule, such as zero
+data retention, covers the conversation. Otherwise the timer stays there with
+[the rest of what's said](agents.md#set-up-a-computer-to-run-agents), and runs only while the agent is awake. The agent is
+told so as it sets one. In a session you opened yourself, githost keeps a timer set there only once you've said yes to
+sharing the conversation, and only if the agent set it after that. The ones githost had already go on.
 
 githost can't wake an agent in a window you opened on your own computer. There, a timer runs while the window is
 open, and the agent is told so as it sets one. githost keeps at most 50 timers an agent, each of up to 12,000 characters,

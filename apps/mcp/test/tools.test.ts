@@ -8198,7 +8198,16 @@ describe("keep_timers", () => {
     });
     const args = {
       process: "p1",
-      timers: [{ ...timer, due_at: "2026-12-22T21:55:00Z" }],
+      timers: [
+        { ...timer, due_at: "2026-12-22T21:55:00Z" },
+        {
+          ...timer,
+          id: "ef56",
+          words: undefined,
+          was: "ab11",
+          due_at: "2026-12-22T21:55:00Z",
+        },
+      ],
       gone: ["cd34"],
     };
     const r = await callTool(w, w.accounts.agent.token, "keep_timers", args);
@@ -8223,9 +8232,12 @@ describe("keep_timers", () => {
         "/timers",
         {
           process: "p1",
-          session: null,
+          noRule: false,
           live: null,
-          timers: [{ ...timer, dueAt }],
+          timers: [
+            { ...timer, was: null, dueAt },
+            { ...timer, id: "ef56", words: null, was: "ab11", dueAt },
+          ],
           gone: ["cd34"],
         },
       ],

@@ -408,6 +408,10 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     // helpers ran.
     let lines = lines.seen();
     let nonce = settings["env"]["GITHOST_SESSION"].as_str().unwrap();
+    // It isn't the session's id, which the plugin once took it for (githost#861; its real-githost.ts, `timers`).
+    assert_ne!(nonce, "s-alice-1");
+    // On a person's computer the plugin says whether a data rule keeps what's said there.
+    assert!(settings["env"]["GITHOST_DATA_RULES"].is_string());
     // GitHub's machines set CI, and there it has to have looked.
     if lines.is_empty() && std::env::var_os("CI").is_none() {
         eprintln!("command lines not checked: they can't be read here, as in an agent's sandbox");
@@ -4190,6 +4194,8 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
             let mut sorted = secrets.clone();
             sorted.sort_unstable();
             assert_eq!(sorted, has, "{session}: {}", p.display());
+            // An agent's own machine: nothing asks about data rules, and the plugin keeps its timers on githost.
+            assert!(!env.contains("GITHOST_DATA_RULES="), "{session}");
         }
         before.extend(seen);
     }

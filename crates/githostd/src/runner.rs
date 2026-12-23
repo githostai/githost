@@ -4007,11 +4007,6 @@ impl Runner {
                 "GITHOST_UNCOUNTED",
                 dir.join(UNCOUNTED).display().to_string(),
             ),
-            // Where it says whether a data rule keeps what's said here (`rules`).
-            (
-                "GITHOST_DATA_RULES",
-                dir.join(DATA_RULES).display().to_string(),
-            ),
             // Where it keeps what's going on now, for a page that follows the agent (follow.rs).
             (
                 "GITHOST_NOW",
@@ -4053,6 +4048,13 @@ impl Runner {
             ("GIT_TERMINAL_PROMPT", "0".into()),
         ] {
             env.insert(k.into(), v.into());
+        }
+        if self.cfg.persons() {
+            // Where it says whether a data rule keeps what's said here (`data_rules`).
+            env.insert(
+                "GITHOST_DATA_RULES".into(),
+                dir.join(DATA_RULES).display().to_string().into(),
+            );
         }
         if self.web_door() {
             // Where its browser signs in to githost's pages as the agent (web_door.rs).
