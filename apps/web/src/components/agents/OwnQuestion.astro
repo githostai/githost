@@ -73,7 +73,7 @@ const { short, asks, answerable, id, titled } = Astro.props;
   .oq-choice { display: flex; gap: var(--space-inline); align-items: baseline; padding: var(--space-parts); font-weight: var(--fw-normal); }
   label.oq-choice { cursor: pointer; }
   label.oq-choice:has(:checked) { background: var(--bg-accent-subtle); }
-  .oq-choice > input { translate: 0 0.15em; }
+  .oq-choice > input { flex: none; margin: 0; inline-size: 1rem; block-size: 1rem; translate: 0 0.15em; }
   .oq-words { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); overflow-wrap: anywhere; }
   .oq-words b { font-weight: var(--fw-medium); }
   .oq-would, .oq-explains { font-size: var(--text-sm); color: var(--fg-muted); }

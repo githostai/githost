@@ -129,7 +129,13 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
       command: "make deploy ENV=staging",
       description: "Deploys to staging",
     }),
-    saidNo: { by: 101, at: Date.now() - 7_200_000 },
+    saidNo: {
+      by: 101,
+      // Read as the page asks: the clock stands at 0 while the worker loads.
+      get at() {
+        return Date.now() - 7_200_000;
+      },
+    },
   },
   kept: {
     held: false,

@@ -205,7 +205,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
   {more === 0 && (stands.kind === "gone" || stands.kind === "unknown" || stands.kind === "not-run") && <div class="ask-acts ask-form"><Button href="#write-text" icon="comment">Write to {short}</Button></div>}
   {kept.length > 0 && (
     <div class="ask-also">
-      <p class="ask-label">Also allowed, and not run yet</p>
+      <p class="ask-label">{stands.kind === "kept" || (stands.kind === "allowed" && !asks) ? "Also allowed" : "Allowed"}, and not run yet</p>
       <ul>{kept.map((k) => <li><a href={`${action}?question=${k.id}#question`}>{visibleName(gist(k.what))}</a></li>)}</ul>
     </div>
   )}
