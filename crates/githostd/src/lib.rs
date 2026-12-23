@@ -2,6 +2,7 @@
 //! docs/contributing/runners.md for why.
 
 pub mod agent_folders;
+pub mod agents_settings;
 pub mod api;
 // The machine door's `/port`: only githost's containers serve it.
 #[cfg(unix)]

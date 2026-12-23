@@ -10,11 +10,14 @@ const NAME: &str = "settings.json";
 
 /// The file for the agents of the githost-runner at `home`: its own, or for a project's without one, the person's.
 pub fn file(home: &Path) -> Option<PathBuf> {
-    [Some(home.to_path_buf()), crate::config::person_of(home)]
-        .into_iter()
-        .flatten()
-        .map(|h| h.join(NAME))
-        .find(|f| f.exists())
+    [
+        Some(home.to_path_buf()),
+        crate::config::person_of(home).map(Path::to_path_buf),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|h| h.join(NAME))
+    .find(|f| f.exists())
 }
 
 /// What it says. An unreadable one is an error: agents started without it would be held to less than their person
@@ -115,7 +118,10 @@ mod tests {
     #[test]
     fn a_rule_names_a_whole_path() {
         assert_eq!(no_edit(Path::new("/h/a.json")), "Edit(//h/a.json)");
-        assert_eq!(no_edit(Path::new(r"C:\Users\ada\a.json")), "Edit(//c/Users/ada/a.json)");
+        assert_eq!(
+            no_edit(Path::new(r"C:\Users\ada\a.json")),
+            "Edit(//c/Users/ada/a.json)"
+        );
     }
 
     #[test]

@@ -72,14 +72,24 @@ pub const WONT_START: &str = "Claude Code won't start on this computer";
 /// started, and keeps no reason, so nobody would hear why (githost#930). Asked for an answer to nothing, it
 /// looks at the same thing first and asks no model. Only that refusal counts: any other error is a Claude
 /// Code that would have started.
-pub fn wont_start(claude: &str, env: &[(String, String)]) -> Option<String> {
+///
+/// `agents`: what the person set for agents alone, which may be what asks for the sandbox.
+pub fn wont_start(
+    claude: &str,
+    env: &[(String, String)],
+    agents: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<String> {
+    let mut settings = serde_json::json!({ "disableAllHooks": true });
+    if let Some(sandbox) = agents.and_then(|a| a.get("sandbox")) {
+        settings["sandbox"] = sandbox.clone();
+    }
     // Without the person's own hooks and MCP servers, which would run each time it's asked.
     let args = [
         "-p",
         "",
         "--strict-mcp-config",
         "--settings",
-        r#"{"disableAllHooks":true}"#,
+        &settings.to_string(),
     ]
     .map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
@@ -191,25 +201,35 @@ pub fn project(workdir: &Path) -> String {
 ///   lets a repository ask for, so it isn't passed on.
 /// - for `bypassPermissions` where they haven't accepted Claude Code's warning about it (it keeps that they did in
 ///   their settings), and any mode not known here: with either, the session would end as it starts.
-pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
+///
+/// `agents`: their settings for agents alone, whose mode wins over the repository's too.
+pub fn mode_now(claude: &Path, workdir: &Path, agents: Option<&Path>) -> Option<String> {
     let read = |file: PathBuf| -> Option<serde_json::Value> {
         serde_json::from_slice(&std::fs::read(file).ok()?).ok()
     };
     let set = |settings: &serde_json::Value| -> Option<String> {
         Some(settings["permissions"]["defaultMode"].as_str()?.to_string())
     };
+    let agents = agents
+        .and_then(|f| read(f.to_path_buf()))
+        .unwrap_or_default();
     let theirs = workdir.join(".claude");
-    if ["settings.local.json", "settings.json"]
-        .iter()
-        .any(|f| read(theirs.join(f)).is_some_and(|s| set(&s).is_some()))
+    if set(&agents).is_none()
+        && ["settings.local.json", "settings.json"]
+            .iter()
+            .any(|f| read(theirs.join(f)).is_some_and(|s| set(&s).is_some()))
     {
         return None;
     }
     let settings = read(claude.join("settings.json")).unwrap_or_default();
-    let mode = set(&settings).unwrap_or_else(|| "auto".into());
+    let mode = set(&agents)
+        .or_else(|| set(&settings))
+        .unwrap_or_else(|| "auto".into());
     let goes = match mode.as_str() {
         "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" => true,
-        "bypassPermissions" => settings["skipDangerousModePermissionPrompt"] == true,
+        "bypassPermissions" => [&agents, &settings]
+            .iter()
+            .any(|s| s["skipDangerousModePermissionPrompt"] == true),
         _ => false,
     };
     goes.then_some(mode)
@@ -306,7 +326,8 @@ mod tests {
             let text = format!(r#"{{"permissions":{{"defaultMode":"{mode}"}}}}"#);
             std::fs::write(file, text).unwrap();
         };
-        let now = || mode_now(&claude, &work);
+        let agents = at.join("agents.json");
+        let now = || mode_now(&claude, &work, Some(&agents));
         assert_eq!(now().as_deref(), Some("auto"));
         sets(claude.join("settings.json"), "acceptEdits");
         assert_eq!(now().as_deref(), Some("acceptEdits"));
@@ -322,6 +343,9 @@ mod tests {
         sets(claude.join("settings.json"), "auto");
         sets(work.join(".claude/settings.json"), "plan");
         assert_eq!(now(), None);
+        // Theirs for agents alone is over both.
+        sets(agents.clone(), "acceptEdits");
+        assert_eq!(now().as_deref(), Some("acceptEdits"));
         std::fs::remove_dir_all(&at).unwrap();
     }
 }

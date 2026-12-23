@@ -3700,38 +3700,77 @@ fn a_wake_given_its_flags_again_goes_on_in_the_copy_claude_code_makes() {
     );
 }
 
-/// On a person's own computer a session runs in the mode its person set, as their own Claude Code
-/// does, with Claude Code's own tools and nothing of githost's on its first prompt about them.
+/// On a person's own computer a session is their own Claude Code, with what they set for agents alone on top,
+/// which the agent can't edit. githost names no mode of its own, and says nothing of theirs on its first prompt.
 #[test]
-fn a_session_on_a_persons_computer_runs_in_the_mode_its_person_set() {
+fn a_session_on_a_persons_computer_has_what_its_person_set_for_agents() {
     let fake = Fake::start();
     fake.agent("pm", "x");
-    let r = start_runner(
-        &fake,
-        json!({ "permission_mode": "bypassPermissions" }),
-        json!({}),
-    );
-    fake.push_job(
-        json!({ "id": "p1", "kind": "start", "agent": { "login": "pm" }, "session": "s-pm-1", "transcripts": false }),
-    );
-    let a = ack_of(&fake, "p1", 60);
+    let home = home();
+    let theirs = json!({
+        "permissions": { "defaultMode": "bypassPermissions", "deny": ["Read(~/Documents/**)"] },
+        "sandbox": { "enabled": true }
+    });
+    let file = home.join("settings.json");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(&file, theirs.to_string()).unwrap();
+    let r = start_runner_in(home, &fake, json!({}), json!({}));
+    let start = |job: &str, session: &str| {
+        fake.push_job(
+            json!({ "id": job, "kind": "start", "agent": { "login": "pm" }, "session": session, "transcripts": false }),
+        );
+        ack_of(&fake, job, 60)
+    };
+    let a = start("p1", "s-pm-1");
     assert_eq!(a["ok"], true, "{a}");
     let roster: serde_json::Value =
         serde_json::from_slice(&std::fs::read(r.home.join("claude/fake/roster.json")).unwrap())
             .unwrap();
     let row = &roster[0];
-    assert_eq!(row["flags"]["permissionMode"], "bypassPermissions", "{row}");
+    assert!(row["flags"].get("permissionMode").is_none(), "{row}");
     let settings: serde_json::Value = serde_json::from_slice(
         &std::fs::read(r.home.join("sessions/s-pm-1/settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        settings["permissions"],
-        json!({ "allow": ["mcp__githost"] }),
+    let has = &settings["permissions"];
+    assert_eq!(has["defaultMode"], "bypassPermissions", "{settings}");
+    assert_eq!(has["allow"], json!(["mcp__githost"]), "{settings}");
+    let deny: Vec<&str> = (has["deny"].as_array().unwrap().iter())
+        .map(|r| r.as_str().unwrap())
+        .collect();
+    assert_eq!(deny[0], "Read(~/Documents/**)");
+    let own = githostd::agents_settings::no_edit(&r.home.join("settings.json"));
+    assert!(deny.contains(&own.as_str()), "{own}: {settings}");
+    assert_eq!(settings["sandbox"]["enabled"], true, "{settings}");
+    assert!(
+        settings["sandbox"]["filesystem"]["allowWrite"].is_array(),
         "{settings}"
     );
     let prompt = row["prompt"].as_str().unwrap();
     assert!(!prompt.contains("turned off"), "{prompt}");
+    // One that can't be read holds agents back, rather than letting one run without its limits.
+    std::fs::write(r.home.join("settings.json"), "{ half").unwrap();
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["cannot_start"] == "claude-missing"
+            && (c.2["conditions"].as_array().into_iter().flatten()).any(|w| {
+                w.as_str()
+                    .is_some_and(|w| w.contains("your settings for agents"))
+            })
+    });
+    fake.agent("pm2", "x");
+    fake.push_job(
+        json!({ "id": "p2", "kind": "start", "agent": { "login": "pm2" }, "session": "s-pm-2", "transcripts": false }),
+    );
+    let a = ack_of(&fake, "p2", 60);
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"]
+            .as_str()
+            .unwrap()
+            .contains("your settings for agents"),
+        "{a}"
+    );
 }
 
 /// Nobody signed in to Claude Code is said in every report, so githost can say it wherever the computer is
