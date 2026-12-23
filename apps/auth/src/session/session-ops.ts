@@ -3383,8 +3383,8 @@ async function withOnlyRepo(
       { ownerId: agent.ownerId, chain: chainOf(context) },
     );
   } catch (error) {
-    // Refused, it starts with nothing cloned; not answered, the start is tried again.
-    if (error instanceof HttpError && error.status < 500) return job;
+    // Refused, it starts with nothing cloned; not answered, or asked to wait, the start is tried again.
+    if (isFinalRefusal(error)) return job;
     throw error;
   }
   const repos = reposOf(
