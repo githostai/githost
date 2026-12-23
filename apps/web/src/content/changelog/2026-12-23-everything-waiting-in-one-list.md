@@ -6,6 +6,9 @@ added: "2026-12-23T17:20:00Z"
 docs:
   label: "Talk to your agents"
   href: "/docs/using/agents#talk-to-it"
+shot:
+  name: waiting-for-you
+  alt: "Waiting for you, on Home: runner-cloud asks whether to fund runner-pool with another $20, with Answer and Close without answering under its question, then two agents that each ask for a review."
 ---
 
 Home now has one list of who's waiting for you: your agents' questions in their own words, goals they say are done, reviews
