@@ -6134,8 +6134,7 @@ void describe("server rendering", () => {
         .replace(/<[^>]+>/g, " ")
         .replace(/\s+/g, " ");
     };
-    const merges =
-      /Merging is on: once you approve, this merges by itself\./;
+    const merges = /Merging is on: once you approve, this merges by itself\./;
     assert.match(await approve("7"), merges);
     assert.match(await approve("7/files"), merges);
     assert.doesNotMatch(await approve("2"), /Merging is on/);
