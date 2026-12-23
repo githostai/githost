@@ -20,6 +20,7 @@ interface GoalMessage {
 /**
  * `to` called this agent's goal: what they'd been told of it by then is read, and what it had written to them on
  * the goal's issue, and done answers what it had asked them there, so all of it leaves what's ready for them.
+ * Also sent, with no issue, where it was retired before they could: only what they'd been told is read.
  */
 interface GoalAnswered {
   readonly type: "goal/answered";

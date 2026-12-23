@@ -22,4 +22,12 @@ function outsiderOf(stored: string | null): Repo.Outsider | null {
 const accountOf = (a: Repo.Author): Repo.Actor =>
   a.outside === undefined ? a : { accountId: NOBODY, ownerId: null };
 
-export { accountOf, outsiderOf, storedOutside };
+/** Their git identity: GitHub's own no-reply address, which it reads as their account whatever their login is now. */
+const identityOutside = ({
+  outside: { id, login },
+}: Repo.Outsider): { readonly name: string; readonly email: string } => ({
+  name: login,
+  email: String(id) + "+" + login + "@users.noreply.github.com",
+});
+
+export { accountOf, identityOutside, outsiderOf, storedOutside };

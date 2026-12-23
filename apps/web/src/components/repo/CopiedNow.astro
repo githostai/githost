@@ -22,8 +22,8 @@ const came = cameWords(copied.came);
 {copied.state !== "done" && (
   <section class="panel panel-pad copied-now" aria-labelledby="copied-now-h">
     <div>
-      <h2 id="copied-now-h">{copied.state === "running" ? "Copying issues from GitHub" : "Copying from GitHub stopped"}</h2>
-      <p>{copied.state === "stopped" && copied.stopped !== null ? STOPPED[copied.stopped] : copied.waitUntil !== null ? <>GitHub answers only so many requests an hour. It goes on <Time at={copied.waitUntil} />.</> : `${readingWords(copied.list)} from ${copied.repository}.`}</p>
+      <h2 id="copied-now-h">{copied.state === "running" ? "Copying from GitHub" : "Copying from GitHub stopped"}</h2>
+      <p>{copied.state === "stopped" && copied.stopped !== null ? STOPPED[copied.stopped] : copied.waitUntil !== null ? <>GitHub answers only so many requests an hour. It goes on <Time at={copied.waitUntil} />.</> : `${readingWords(copied)} from ${copied.repository}.`}</p>
       {came.length > 0 && <p>{came.join(", ")} so far.</p>}
     </div>
     <Button size="sm" href={githubImportPath(name)}>{copied.state === "stopped" && admin ? "Go on" : "See how far"}</Button>

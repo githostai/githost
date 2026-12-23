@@ -102,10 +102,13 @@ type RemovalState =
       readonly letGo: number;
       readonly commentsCleared: number;
       readonly commentsUnchecked: number;
+      readonly commentsCopied?: number | undefined;
     }
   /**
    * Gone from this repository: once reclaim settled, the engine found it in none of its listed packs. Not wiped everywhere: a clone made earlier still has it, and a
    * fork that borrows a pack it was in keeps that pack, and serves it, until the fork lets go of it.
+   * `commentsCopied`: line comments copied from GitHub that still have diff text. Most are on commits that
+   * were never here, so nothing can tell whether one quotes what was removed.
    */
   | {
       readonly id: number;
@@ -114,6 +117,7 @@ type RemovalState =
       readonly letGo: number;
       readonly commentsCleared: number;
       readonly commentsUnchecked: number;
+      readonly commentsCopied?: number | undefined;
     };
 
 /** POST /refs/kept/removals's body: the commit to remove, by its full id. */
