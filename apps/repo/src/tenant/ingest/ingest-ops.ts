@@ -571,6 +571,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             exhaustedAt: v.exhaustedAt,
             own: v.own,
             ownSince: v.ownSince,
+            ...(isInt(v.usedAt) ? { usedAt: v.usedAt } : {}),
             on,
           }
         : null;
@@ -1148,6 +1149,7 @@ function applyEvent(
             exhaustedAt: e.exhaustedAt,
             own: e.own,
             ownSince: e.ownSince,
+            usedAt: e.usedAt,
             on: e.on,
           },
           e.at,

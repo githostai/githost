@@ -28,6 +28,7 @@ import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql"
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
+import listingActed0001 from "../../../migrations/listing-acted/0001-acted.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -212,6 +213,13 @@ const listingMigrations: readonly Migration[] = [
     name: "offline",
     sql: listingOffline0001,
   },
+  // When it last did something, as its Account tells: one more column, an aspect of its own.
+  {
+    aspect: "listing-acted",
+    version: 1,
+    name: "acted",
+    sql: listingActed0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -281,7 +289,7 @@ const COLUMNS =
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
   "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, " +
-  "run_offline AS runOffline, run_offline_since AS runOfflineSince";
+  "run_offline AS runOffline, run_offline_since AS runOfflineSince, acted_at AS actedAt";
 
 type Row = {
   readonly accountId: number;
@@ -356,6 +364,7 @@ type Row = {
   readonly goalIdleSince: number | null;
   readonly runOffline: string | null;
   readonly runOfflineSince: number | null;
+  readonly actedAt: number | null;
 };
 
 /** How long a change waits for others like it before a person is told of them all. */
@@ -723,13 +732,27 @@ function fromRow(r: Row): Listing.Row {
 
 /** One agent's row; undefined when it has none here. */
 function select(sql: SqlStorage, accountId: number): Listing.Row | undefined {
+  return selectActed(sql, accountId)?.row;
+}
+
+/**
+ * One agent's row, and when it last did something as far as the row knows: a turn of its beginning or ending, Claude
+ * used, or its newest status; null where it knows of none. Kept beside the row and not in it, since it's only for
+ * whoever reads the agent's statuses, and a list shows the row to others too.
+ */
+function selectActed(
+  sql: SqlStorage,
+  accountId: number,
+): { readonly row: Listing.Row; readonly actedAt: number | null } | undefined {
   const row = sql
     .exec<Row>(
       "SELECT " + COLUMNS + " FROM agent_listing WHERE account_id = ?",
       accountId,
     )
     .toArray()[0];
-  return row === undefined ? undefined : fromRow(row);
+  if (row === undefined) return undefined;
+  const at = Math.max(row.actedAt ?? 0, row.statusAt ?? 0);
+  return { row: fromRow(row), actedAt: at === 0 ? null : at };
 }
 
 /**
@@ -1020,6 +1043,39 @@ function camel(column: string): string {
   return column.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
+/** The later of two times, either of them perhaps not known. */
+const later = (a: number | null, b: number | null): number | null =>
+  a === null || (b !== null && b > a) ? b : a;
+
+/** Since when no turn of its has been under way, as its run says; null while one is, or none is known. */
+const overSince = (run: {
+  readonly state: string;
+  readonly since: number | null;
+  readonly resting: number | null;
+}): number | null =>
+  run.state === "running"
+    ? run.resting
+    : run.state === "asleep" || run.state === "none"
+      ? run.since
+      : null;
+
+/**
+ * When it last did something, now that `run` is told `at`: a turn's end is when it ended, and a turn's
+ * beginning is now. Anything else about its run (it fell asleep after a rest, or stopped
+ * taking messages) is nothing it did.
+ */
+function actedBy(held: Row, run: Listing.Run, at: number): number | null {
+  const was = {
+    state: held.runState,
+    since: held.runSince,
+    resting: held.runResting,
+  };
+  const inTurn = run.state === "running" && run.resting === null;
+  if (was.state === "running" && was.resting === null)
+    return later(held.actedAt, overSince(run));
+  return inTurn && was.state !== "unheard" ? at : held.actedAt;
+}
+
 /**
  * Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose.
  * Going between turns and back writes the row and moves no index: a list doesn't reorder on every turn.
@@ -1091,6 +1147,7 @@ function setRun(
         incident_until: stopped?.until ?? null,
         run_offline: offline?.computer ?? null,
         run_offline_since: offline?.since ?? null,
+        acted_at: actedBy(held, run, at),
         // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
         // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
         // Only when it moves: setting an indexed column, even to itself, writes its index.
@@ -1138,6 +1195,7 @@ const FIRST_HEARD_MS = 11 * 60_000;
  * "unlisted" where it has no row. A
  * row that first hears a total begun over FIRST_HEARD_MS before (it was rebuilt, or restored) counts
  * from there: what's in it was spent before today's quarter hour.
+ * Using Claude is doing something (`acted_at`), as of when it did, which can be long before it's told.
  */
 function setSpend(
   sql: SqlStorage,
@@ -1163,6 +1221,7 @@ function setSpend(
         allotted: spend.allotted,
         exhausted_at: spend.exhaustedAt,
         spend_own: own,
+        acted_at: later(held.actedAt, spend.usedAt ?? null),
         spend_pending: held.spendPending + grew,
         ...(grew === 0
           ? {}
@@ -1728,6 +1787,7 @@ export {
   recount,
   remove,
   select,
+  selectActed,
   selectBudgetsAbove,
   selectWorkingFor,
   selectAsk,

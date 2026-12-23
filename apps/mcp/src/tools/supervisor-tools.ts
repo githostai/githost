@@ -737,7 +737,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it's starting or being woken and waits for a place, because as many of its owner's agents are running as may at once (githost starts it when one finishes); `waiting_for`, there when it said it can't go on without somebody's answer: `who`, `since` when, what it asked `on` (`message`, or `mention` on an issue or pull request) and the question's page (`url`, null when you can't open it), and when its start is held on your own codespace or computer (`on` `codespace` or `computer`); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
+    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it's starting or being woken and waits for a place, because as many of its owner's agents are running as may at once (githost starts it when one finishes); `waiting_for`, there when it said it can't go on without somebody's answer: `who`, `since` when, what it asked `on` (`message`, or `mention` on an issue or pull request) and the question's page (`url`, null when you can't open it), and when its start is held on your own codespace or computer (`on` `codespace` or `computer`); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); what it last `said` it was on (`text`, its first 300 characters, `cut: true` when there's more, and `at`, when: it may be old), null when it has said nothing; `last_active_at`, when it last did something: used Claude, began or ended a turn, said a status, or did anything on githost (a push, a comment). A turn's end shows within a minute, but an agent in the middle of a turn can read about five minutes behind, so a few minutes ago isn't a stall; `goal`, the one it was given (`sentence`, its first 300 characters; `state`: `working`, `idle` when it stopped with the goal not done, or `says_done` when it says it's met and nobody has answered; `may_answer`, whether `answer_goal` is yours to call), null when it has none; `said`, `last_active_at` and `goal` are left out where `now` is; what it has spent, in `budget`; `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -816,6 +816,7 @@ const agents: Tool = {
         ),
         // Absent, never null, where it couldn't be read: null says no session is known.
         ...nowOf(now, g.key.accountId),
+        ...movingOf(now.moving.get(g.key.accountId)),
         // A stop stands until it's lifted, which start_agent doesn't do: it can't start one now.
         may_start: g.mayStart && g.stop === null,
         ...(g.stop === null
@@ -836,7 +837,7 @@ const agents: Tool = {
         ? {}
         : {
             now_unread:
-              "Where an agent stands now (`now`) is left out for " +
+              "Where an agent stands now (`now`), what it `said`, when it was last active and its `goal` are left out for " +
               String(now.unread.size) +
               " of these: its home didn't answer, or you don't read its statuses. Left out isn't idle.",
           }),
@@ -860,9 +861,16 @@ async function sessionsNow(
   readonly waiting: ReadonlySet<number>;
   /** Whom each that said it's asking waits for; none for the rest. */
   readonly asks: ReadonlyMap<number, Ask>;
+  /** What each last said, when it last did something, and its goal. */
+  readonly moving: ReadonlyMap<number, Moving>;
   readonly unread: ReadonlySet<number>;
 }> {
-  const none = { now: new Map(), waiting: new Set<number>(), asks: new Map() };
+  const none = {
+    now: new Map(),
+    waiting: new Set<number>(),
+    asks: new Map(),
+    moving: new Map(),
+  };
   if (ids.length === 0) return { ...none, unread: new Set() };
   try {
     const answer = await ctx.call(
@@ -886,6 +894,7 @@ async function sessionsNow(
           s.asks === null ? [] : [[s.agentId, s.asks] as const],
         ),
       ),
+      moving: new Map(answer.agents.map((s) => [s.agentId, s])),
       unread: new Set(ids.filter((id) => !now.has(id))),
     };
   } catch (error) {
@@ -908,6 +917,43 @@ function nowOf(
 ): { now?: ReturnType<typeof nowOut> } {
   const n = read.now.get(agentId);
   return n === undefined || read.unread.has(agentId) ? {} : { now: nowOut(n) };
+}
+
+/** Whether it's moving, as its home answers it. A home on the release before (59) sends none of it (#931). */
+type Moving = Partial<
+  Pick<
+    TenantClient.Feed.AgentsNowAnswer["agents"][number],
+    "said" | "lastActiveAt" | "goal"
+  >
+>;
+
+/** What it last said, when it last did something and its goal, as `agents` answers them; nothing where they weren't read. */
+function movingOf(m: Moving | undefined) {
+  if (
+    m?.said === undefined ||
+    m.lastActiveAt === undefined ||
+    m.goal === undefined
+  )
+    return {};
+  return {
+    said:
+      m.said === null
+        ? null
+        : {
+            text: m.said.text,
+            at: iso(m.said.at),
+            ...(m.said.cut ? { cut: true as const } : {}),
+          },
+    last_active_at: iso(m.lastActiveAt),
+    goal:
+      m.goal === null
+        ? null
+        : {
+            sentence: m.goal.sentence,
+            state: m.goal.state,
+            may_answer: m.goal.mayAnswer,
+          },
+  };
 }
 
 /** Where its newest session stands, as `agents` answers it: its run's state, and why it isn't working. */

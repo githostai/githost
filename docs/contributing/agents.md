@@ -195,6 +195,12 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for a quiet agent until something about it changes. Fill what's already stored once, with a statement run against githost.ai before anything reads the column, the way any change to stored data is carried across.
 
+**When an agent last did something is one time, everywhere it's said** (githost/githost#910). The row's `acted_at` moves
+when a turn begins or ends, and when the agent used Claude (`usedAt`, on `account/spend`): the time of the use and never the time its
+home heard, since a laptop opened in the morning reports last night's work. Falling asleep, or no longer taking messages, is nothing it did. The latest of
+that, its newest status and its newest event in the feed is `last_active_at` in REST and in MCP's `agents`. Only a reader of its statuses is given the first two;
+anyone else gets the feed's. It says when the agent moved, not how it is: two agents equally still can be waiting for a review or stuck.
+
 **An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So `GET /user/home/stops` says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.

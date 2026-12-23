@@ -256,6 +256,8 @@ interface AccountSpendEvent extends StreamEventBase {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /** When it last used Claude, however late that's told; absent where its account doesn't know. */
+  readonly usedAt?: number | undefined;
   /**
    * What it spent since it last told, by what for, the most first: an issue's `owner/name#12`, a goal's
    * words in double quotes, "" for no goal, or Spent.UNNAMED.
