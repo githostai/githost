@@ -350,11 +350,20 @@ it("is given all of another owner's repositories, where that's all its maker has
   expect(ranks).toEqual(["write", "write"]);
 });
 
-/** `by` takes the new agent out of repository 501. */
+/** `by` takes the new agent, `home`'s, out of repository 501. */
 async function takenOut(
   stub: Awaited<ReturnType<typeof tenant>>,
   by: number,
+  home: number,
 ): Promise<number> {
+  await applyDirectory(env.directory);
+  await env.directory.batch([
+    env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'fresh', 'fresh')",
+      )
+      .bind(NEW, home),
+  ]);
   const seal = await testSeal({
     iss: "auth",
     key: TEST_KEYS.authPrivate,
@@ -385,7 +394,7 @@ it("stays out of a repository it was taken out of before its maker's roles reach
     all: { [MAKER]: "write" },
   } as const;
   const { id, stub } = await world(w, "home");
-  expect(await takenOut(stub, id)).toBeLessThan(300);
+  expect(await takenOut(stub, id, id)).toBeLessThan(300);
   await runInDurableObject(
     stub,
     async (instance: TenantDomain, state: DurableObjectState) => {
@@ -404,16 +413,8 @@ it("stays out of a repository it was taken out of before its maker's roles reach
 
 it("leaves nothing behind when somebody with no role there takes out their own agent, which had none", async () => {
   const { stub } = await world({ repos: [501], names: "all" }, "elsewhere");
-  await applyDirectory(env.directory);
-  await env.directory.batch([
-    env.directory
-      .prepare(
-        "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'fresh', 'fresh')",
-      )
-      .bind(NEW, PERSON),
-  ]);
   // They may: it's theirs, whatever it held.
-  expect(await takenOut(stub, PERSON)).toBeLessThan(300);
+  expect(await takenOut(stub, PERSON, PERSON)).toBeLessThan(300);
   await runInDurableObject(
     stub,
     (_: TenantDomain, state: DurableObjectState) => {

@@ -1278,7 +1278,12 @@ describe("a Project", () => {
           "/collaborators",
           {
             collaborators: [
-              { id, login: "p" + String(id), type: "User", role },
+              {
+                id,
+                login: "p" + String(id),
+                type: isAgentId(id) ? "Bot" : "User",
+                role,
+              },
             ],
           },
         ),
@@ -1438,68 +1443,70 @@ describe("a Project", () => {
       expect(await reads()).toEqual([200, 200]);
     });
 
+    /** Whether the organization's own agent `id`, made by `chain`, administers P: only a role by name gives that. */
+    const administers = async (P: never, id: number, chain: number[]) =>
+      (
+        await call(
+          P,
+          await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: {
+              ...person(id),
+              kind: "agent",
+              login: "projorg/a" + String(id),
+              owner: ORG,
+              chain,
+              token: {
+                id: "t1",
+                scopes: { organization_projects: "write" },
+                repos: "all",
+                refs: null,
+                paths: null,
+                expiresAt: null,
+                agentsOrg: null,
+              },
+              grantVersion: 0,
+            },
+          }),
+          "PUT",
+          "/base-role",
+          { role: "none" },
+        )
+      ).status;
+    const given = { role: "write", repos: "all" };
+
     it("counts none for a leaver's own agent, and keeps an organization's own that they made", async () => {
+      const ORGS = AGENT + 3;
+      await homed(ORG, ORGS, "orgs", given);
       await join(ORG, LEAVER);
       const p = await makeProject(ORG, "projorg", OWNER, "Agents");
       const P = projectOf(p.id);
       await give(P, AGENT, "write");
-      const read = async (owner: number) =>
-        (await call(P, await agent(owner), "GET", "/")).status;
-      expect(await read(LEAVER)).toBe(200);
+      await give(P, ORGS, "admin");
+      const stand = async () => [
+        (await call(P, await agent(LEAVER), "GET", "/")).status,
+        await administers(P, ORGS, [LEAVER]),
+      ];
+      expect(await stand()).toEqual([200, 200]);
       await remove();
-      expect([await read(LEAVER), await read(ORG)]).toEqual([404, 200]);
+      expect(await stand()).toEqual([404, 200]);
     });
 
     it("counts none for an organization's own agent once one above it is taken out", async () => {
       const TOP = AGENT + 1;
       const BELOW = AGENT + 2;
-      const given = { role: "write", repos: "all" };
       await homed(ORG, TOP, "top", given);
       await homed(ORG, BELOW, "below", given);
       await org("PUT", "/reach/members/" + String(TOP), { role: "member" });
       const p = await makeProject(ORG, "projorg", OWNER, "Below");
       const P = projectOf(p.id);
-      const administers = async () =>
-        (
-          await call(
-            P,
-            await testSeal({
-              iss: "auth",
-              key: TEST_KEYS.authPrivate,
-              sub: {
-                ...person(BELOW),
-                kind: "agent",
-                login: "projorg/below",
-                owner: ORG,
-                chain: [TOP, OWNER],
-                token: {
-                  id: "t1",
-                  scopes: { organization_projects: "write" },
-                  repos: "all",
-                  refs: null,
-                  paths: null,
-                  expiresAt: null,
-                  agentsOrg: null,
-                },
-                grantVersion: 0,
-              },
-            }),
-            "PUT",
-            "/base-role",
-            { role: "none" },
-          )
-        ).status;
-      // Admin only by name, so what a member may do doesn't stand in for it.
-      await ok(
-        call(P, await sealOf(OWNER), "PUT", "/collaborators", {
-          collaborators: [
-            { id: BELOW, login: "projorg/below", type: "Bot", role: "admin" },
-          ],
-        }),
-      );
-      expect(await administers()).toBe(200);
+      await give(P, BELOW, "admin");
+      expect(await administers(P, BELOW, [TOP, OWNER])).toBe(200);
       await org("DELETE", "/reach/members/" + String(TOP));
-      expect(await administers()).toBeGreaterThanOrEqual(400);
+      expect(await administers(P, BELOW, [TOP, OWNER])).toBeGreaterThanOrEqual(
+        400,
+      );
     });
   });
 

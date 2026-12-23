@@ -215,7 +215,8 @@ function standingWith(
     cap: collaboratorCap(access, p),
     membersOnly: held === "outside" ? TenantAuth.membersOnly(access, p) : null,
     unasked: [],
-    rolesEndedAt: rolesEndedAt(access.context, p),
+    // An owner's say is theirs whatever they were given by name, so nothing of it is read for them.
+    rolesEndedAt: held === "owner" ? 0 : rolesEndedAt(access.context, p),
     // Which of the Project's teams the caller is in: a person inside an organization only. An agent
     // is never given a role through a team, and a person's Tenant has none.
     teams:
