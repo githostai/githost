@@ -3084,10 +3084,10 @@ async function fakeTenant(
               {
                 need: "unheard",
                 cause: null,
-                count: 1,
+                count: 3,
                 since: 1_700_000_100_000,
-                firstUntil: null,
-                lastUntil: null,
+                firstUntil: 1_700_001_300_000,
+                lastUntil: 4_000_000_000_000,
                 about: null,
                 lead: null,
                 runner: null,

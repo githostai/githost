@@ -207,7 +207,7 @@ describe("GET /api/v3/user/home/stops", () => {
       stuck_count: 32,
       asks_count: 2,
       waits_count: 3,
-      unheard_count: 1,
+      unheard_count: 3,
       more: false,
       groups: [
         {
@@ -227,7 +227,9 @@ describe("GET /api/v3/user/home/stops", () => {
         // The same cause from two organizations, said once.
         { need: "stuck", why: "limit", agents_count: 2, until: null },
         { need: "asks", why: null, agents_count: 2 },
-        { need: "unheard", why: null, agents_count: 1 },
+        // One hasn't been heard from for so long that it needs a restart; the others may hear again by themselves.
+        { need: "unheard", why: "recent", agents_count: 2, until: null },
+        { need: "unheard", why: "late", agents_count: 1, until: null },
       ],
       agents: [
         {

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   answerOf,
+  isWrong,
   moreWords,
   needSaid,
   troublesOf,
@@ -324,8 +325,8 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
   );
   assert.equal(limited.act, null);
   const silent = needs(
-    [group(null, 1, { need: "unheard" }), ...under],
-    [agent("harbor/shop-lead", null, { need: "unheard" }), c],
+    [group("late", 1, { need: "unheard" }), ...under],
+    [agent("harbor/shop-lead", "late", { need: "unheard" }), c],
   );
   assert.equal(
     say(silent, null),
@@ -423,16 +424,29 @@ void test("none is said to be stuck only when all of them were counted and heard
   const silent = { need: "unheard" as const };
   assert.equal(
     say(
-      needs([group(null, 1, silent)], [agent("mara/tide", null, silent)]),
+      needs([group("late", 1, silent)], [agent("mara/tide", "late", silent)]),
       null,
     ),
     "tide isn't getting messages.|",
+  );
+  // Minutes after it stopped it may well hear again by itself: news, and nothing wrong.
+  const both = troublesOf(
+    needs([group("late", 2, silent), group("recent", 4, silent)]),
+    "mara",
+    when,
+  );
+  assert.deepEqual(
+    both.map((t) => [t.title, isWrong(t), t.incident.cause]),
+    [
+      ["2 agents aren't getting messages", true, "late"],
+      ["4 agents just stopped getting messages", false, "recent"],
+    ],
   );
   assert.deepEqual(
     troublesOf(
       needs([
         group("limit", 9, { need: "waits", until: SINCE }),
-        group(null, 3, silent),
+        group("recent", 3, silent),
         group("budget", 1),
       ]),
       "mara",
@@ -440,25 +454,25 @@ void test("none is said to be stuck only when all of them were counted and heard
     ).map((t) => t.title),
     [
       "An agent is out of budget",
-      "3 agents aren't getting messages",
+      "3 agents just stopped getting messages",
       "9 agents wait until their Claude limit lifts at 5:00 AM",
     ],
   );
   assert.equal(
-    say(needs([group(null, 3, silent)]), null, waiting([])),
-    "3 agents aren't getting messages.|None of the others is stuck.",
+    say(needs([group("recent", 3, silent)]), null, waiting([])),
+    "3 agents just stopped getting messages.|None of the others is stuck.",
   );
 });
 
 void test("an entry says which need its agents have, so a page can list just those (githost#388)", () => {
   const [entry] = troublesOf(
-    needs([group(null, 3, { need: "unheard" })]),
+    needs([group("late", 3, { need: "unheard" })]),
     null,
     when,
   );
   assert.deepEqual(
     [entry?.incident.need, entry?.incident.cause],
-    ["unheard", null],
+    ["unheard", "late"],
   );
 });
 
@@ -698,14 +712,14 @@ void test("a lead that waits for a lead is one line about the one at the top", (
   const said = troublesOf(
     needs(
       [
-        group(null, 1, { need: "unheard" }),
+        group("late", 1, { need: "unheard" }),
         group("turn-refused", 1, { lead: top }),
         group("budget", 1, { lead: mid }),
       ],
       [
         agent("cloud", "turn-refused", { lead: top }),
         agent("pool", "budget", { lead: mid }),
-        agent("lead", null, { need: "unheard" }),
+        agent("lead", "late", { need: "unheard" }),
       ],
     ),
     "mara",
@@ -725,7 +739,7 @@ void test("a lead that waits for a lead is one line about the one at the top", (
 void test("what a press would show is said: the kinds of entry, and how many agents in each", () => {
   const more = troublesOf(
     needs([
-      group(null, 5, { need: "unheard" }),
+      group("recent", 5, { need: "unheard" }),
       group("limit", 2, { need: "waits" }),
       group("disk-full", 1),
     ]),
@@ -746,19 +760,19 @@ void test("a list of one need says what Home's entry says, whoever could put it 
   const unheard = { need: "unheard" as const };
   const some = needs(
     [
-      group(null, 6, { ...unheard, owner: "harbor" }),
-      group(null, 2, { ...unheard, owner: "tides" }),
+      group("late", 6, { ...unheard, owner: "harbor" }),
+      group("late", 2, { ...unheard, owner: "tides" }),
       group("budget", 3, { yours: true }),
       group("budget", 4, { lead: bot("harbor/lead") }),
       group("budget", 1, { about: bot("harbor/scout") }),
       group(null, 2, { need: "asks" }),
     ],
-    [agent("harbor/pack-upkeep", null, unheard)],
+    [agent("harbor/pack-upkeep", "late", unheard)],
   );
   const say = (need: string, why: string | null = null) =>
     needSaid(some, { need, why }, "mara", when);
   assert.deepEqual(
-    [say("unheard")?.title, say("unheard")?.count],
+    [say("unheard", "late")?.title, say("unheard", "late")?.count],
     ["8 agents aren't getting messages", 8],
   );
   assert.equal(say("stuck", "budget")?.title, "4 agents are out of budget");

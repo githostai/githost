@@ -205,6 +205,10 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   somebody acts, `asks` for somebody's word, `idle` when it stopped with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
   it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
   may well be at work. Nothing for an agent somebody stopped.
+- **An `unheard` agent is `recent` for 20 minutes, then `late`** (`packages/lib/src/unheard.ts`, githost/githost#388). Of the 48 on
+  githost.ai that heard again by themselves in a week, 46 did within 5 minutes and none after 19. So Home says "just stopped getting
+  messages" first, with nothing asked, and counts it with what's gone wrong once it's late. Going from one to the other is only time
+  passing, so nothing is told: the row carries until when (`until`), and `homeNeeds` in `@githost/rest` reads the two as two whys.
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
