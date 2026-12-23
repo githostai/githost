@@ -303,6 +303,48 @@ fn carried_within(g: &gix::Repository, change: ObjectId, old: ObjectId, new: Obj
     Ok(Some(out.tree.write()?.detach()))
 }
 
+/// Pairs one `same-change` call answers for at most.
+const SAME_PAIRS: usize = 20;
+/// The time one `same-change` call starts comparing pairs in.
+const SAME_TIME: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Whether merging `head` into `to` brings exactly the change it is on `from`, the branch it was written on:
+/// what a reviewer read there. Its own change, from where it left `from`, is carried onto `to`, and has to
+/// leave the tree that all it would bring to `to` does. So one whose base was squashed into `to` is the same,
+/// and one that would bring back something of its base's that `to` lacks isn't. None where that can't be told: either
+/// conflicts, is too much to merge for a read (`carried`), or shares no commit that can be found.
+fn same_change(g: &gix::Repository, from: ObjectId, to: ObjectId, head: ObjectId) -> Res<Option<bool>> {
+    let base = |tip| crate::code::merge_base(g, tip, head).ok().flatten();
+    let (Some(was), Some(is)) = (base(from), base(to)) else { return Ok(None) };
+    if was == is {
+        return Ok(Some(true));
+    }
+    let (Some(own), Some(all)) = (carried(g, head, was, to)?, carried(g, head, is, to)?) else { return Ok(None) };
+    Ok(Some(own == all))
+}
+
+/// `same-change`: for each of `pairs` (<= SAME_PAIRS of `{from, head}`), whether merging `head` into `to` changes
+/// what merging it into `from` did (`same_change`). Null where that can't be told, an object is gone, or
+/// SAME_TIME is spent: a caller takes that for a no.
+pub(crate) fn same_changes(g: &gix::Repository, o: &serde_json::Value) -> Res<serde_json::Value> {
+    use serde_json::{Value, json};
+    let to = crate::api::oid(o, "to")?;
+    let pairs = o.get("pairs").and_then(Value::as_array).ok_or("missing pairs")?;
+    if pairs.len() > SAME_PAIRS {
+        return Err(format!("at most {SAME_PAIRS} pairs").into());
+    }
+    let start = std::time::Instant::now();
+    let mut same = Vec::with_capacity(pairs.len());
+    for p in pairs {
+        let (from, head) = (crate::api::oid(p, "from")?, crate::api::oid(p, "head")?);
+        // Its trees are for this one answer, and never stored.
+        let g = g.clone().with_object_memory();
+        let known = start.elapsed() < SAME_TIME && [from, to, head].iter().all(|id| g.has_object(id));
+        same.push(if known { same_change(&g, from, to, head).unwrap_or(None) } else { None });
+    }
+    Ok(json!({"same": same}))
+}
+
 fn conflict(g: &gix::Repository, ours: ObjectId, theirs: ObjectId) -> Res<Outcome> {
     let opts: gix::merge::commit::Options = g.tree_merge_options()?.into();
     let out = g.merge_commits(
@@ -1004,6 +1046,60 @@ pub(crate) mod tests {
         let t = within(moved, 2, 1 << 20).expect("one rename, small");
         assert!(g.find_tree(t).unwrap().lookup_entry_by_path("moved.txt").unwrap().is_some());
         assert_eq!(within(moved, 2, 300), None);
+    }
+
+    /// A stack's upper change, once the one below it is on main: what a reviewer read of it still lands, or doesn't.
+    #[test]
+    fn a_stacked_change_is_the_same_on_main_only_when_nothing_else_comes_with_it() {
+        let r = Repo::new("same-change");
+        let body = |first: &str, middle: &str, last: &str| format!("{first}\n{0}{middle}\n{0}{last}\n", "line\n".repeat(20));
+        r.commit("a.txt", &body("1", "5", "9"), "start");
+        r.git(&["checkout", "-q", "-b", "lower"]);
+        let first = r.commit("a.txt", &body("one", "5", "9"), "lower edits the top");
+        r.git(&["checkout", "-q", "-b", "upper"]);
+        let upper = r.commit("a.txt", &body("one", "5", "nine"), "upper edits the end");
+        let from = |branch: &str, at: &str| {
+            r.git(&["checkout", "-q", "-B", branch, at]);
+        };
+        let ask = |from: ObjectId, to: ObjectId, head: ObjectId| {
+            let g = r.open();
+            same_changes(&g, &serde_json::json!({"to": to.to_string(), "pairs": [{"from": from.to_string(), "head": head.to_string()}]})).unwrap()["same"][0].clone()
+        };
+        let yes = serde_json::json!(true);
+        let no = serde_json::json!(false);
+
+        // Merged as it is, squashed, and squashed onto a main that has moved on in the same file.
+        from("merged", "main");
+        r.git(&["merge", "-q", "--no-ff", "-m", "land", "lower"]);
+        assert_eq!(ask(first, r.head(), upper), yes);
+        from("squashed", "main");
+        r.git(&["merge", "-q", "--squash", "lower"]);
+        r.git(&["commit", "-q", "-m", "squash lower"]);
+        let squashed = r.head();
+        assert_eq!(ask(first, squashed, upper), yes);
+        let moved = r.commit("a.txt", &body("one", "five", "9"), "main goes on");
+        assert_eq!(ask(first, moved, upper), yes);
+
+        // Main undid the lower change since: merging the upper one would bring it back, which nobody read there.
+        let undone = r.commit("a.txt", &body("1", "5", "9"), "undo lower");
+        assert_eq!(ask(first, undone, upper), no);
+
+        // The lower one never landed on it at all.
+        from("elsewhere", "main");
+        let elsewhere = r.commit("z.txt", "z", "something else");
+        assert_eq!(ask(first, elsewhere, upper), no);
+
+        // The lower one was rewritten after its review of the upper one, and what it was goes no further.
+        from("rewritten", "main");
+        let rewritten = r.commit("b.txt", "b", "lower, done another way");
+        assert_eq!(ask(first, rewritten, upper), no);
+
+        // It conflicts there, or the commit it was read on is gone: not told.
+        from("conflicts", "main");
+        let conflicts = r.commit("a.txt", &body("one", "5", "IX"), "main edits the end");
+        assert_eq!(ask(first, conflicts, upper), serde_json::Value::Null);
+        let gone = ObjectId::from_hex("1".repeat(40).as_bytes()).unwrap();
+        assert_eq!(ask(gone, squashed, upper), serde_json::Value::Null);
     }
 
     /// Past the merge base's caps the merge answers MergeBaseTooFar (compare's 422 body), for

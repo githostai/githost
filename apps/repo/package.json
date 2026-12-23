@@ -43,6 +43,8 @@
     "./merge-client": "./src/merge/merge-client.ts",
     "./merge-queue": "./src/merge-queue/merge-queue.ts",
     "./merge-queue-client": "./src/merge-queue/merge-queue-client.ts",
+    "./github-import": "./src/github-import/github-import.ts",
+    "./github-import-client": "./src/github-import/github-import-client.ts",
     "./mirror": "./src/mirror/mirror.ts",
     "./mirror-client": "./src/mirror/mirror-client.ts",
     "./search-client": "./src/search/search-client.ts",

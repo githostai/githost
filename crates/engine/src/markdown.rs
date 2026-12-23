@@ -77,7 +77,7 @@ pub fn render(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>) -> St
 /// What a conversation's references point at: GitHub links `#n`, `owner/repo#n`, `@login` and
 /// commit ids in issues, comments and release notes (not in repository files). The caller finds
 /// the candidates in the source and looks them up; only those found here are linked.
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Default, serde::Deserialize)]
 pub struct Refs {
     /// `owner/name` of the repository the text belongs to.
     pub full: String,
@@ -90,6 +90,10 @@ pub struct Refs {
     /// Commit id prefixes as written → the full id, for those naming a commit there.
     #[serde(default)]
     pub commits: HashMap<String, String>,
+    /// The text was written on github.com and copied here: its `@login`s and other repositories are
+    /// GitHub's, whoever has the same name here. Its own numbers and commits are the same in both.
+    #[serde(skip)]
+    pub from_github: bool,
 }
 
 /// [`render`], with a conversation's references linked (root-relative URLs).
@@ -407,6 +411,7 @@ fn push_refs<'a>(text: &str, refs: Option<&Refs>, out: &mut Vec<Event<'a>>) {
         let prev = (i > 0).then(|| b[i - 1]);
         let hit = issue_ref(text, i, prev).map(|(end, repo, n)| {
             let link = match repo {
+                Some(repo) if r.from_github => Some(format!("https://github.com/{repo}/issues/{n}")),
                 Some(repo) if !repo.eq_ignore_ascii_case(&r.full) => Some(format!("/{repo}/issues/{n}")),
                 _ => r.issues.get(&n).map(|pull| format!("/{}/{}/{n}", r.full, if *pull { "pull" } else { "issues" })),
             };
@@ -420,6 +425,16 @@ fn push_refs<'a>(text: &str, refs: Option<&Refs>, out: &mut Vec<Event<'a>>) {
         });
         let hit = hit.or_else(|| {
             mention(text, i, prev).map(|(end, login)| {
+                if r.from_github {
+                    // A team (`@org/name`) is only its organization's to see, and a login there has no `.` or `_`.
+                    let after = i + 1 + login.len();
+                    let person = login.len() <= 39 && login.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
+                    return match scoped_name(text, after) {
+                        Some((e2, _)) => (e2, None),
+                        None if person => (after, Some(format!("<a href=\"https://github.com/{login}\" class=\"user-mention\">@{login}</a>"))),
+                        None => (end, None),
+                    };
+                }
                 // `@owner/name`: an agent of that owner, when there is one.
                 if let Some((e2, name)) = scoped_name(text, i + 1 + login.len()) {
                     let full = format!("{login}/{name}");
@@ -1034,7 +1049,23 @@ mod tests {
             issues: [(12, false), (14, true)].into_iter().collect(),
             accounts: [("rhea".to_owned(), "User".to_owned()), ("acme".to_owned(), "Organization".to_owned()), ("builder".to_owned(), "Bot".to_owned())].into_iter().collect(),
             commits: [("abcdef1".to_owned(), "abcdef1234567890abcdef1234567890abcdef12".to_owned())].into_iter().collect(),
+            from_github: false,
         }
+    }
+
+    #[test]
+    fn names_in_text_copied_from_github_are_githubs() {
+        let none = |_: &str, _: Target| None;
+        let r = Refs { from_github: true, ..atlas() };
+        // rhea has an account here too. It isn't the one these words mean.
+        let html = render_with("Thanks @rhea, @some-one. #12, #99, other/repo#3, abcdef1\n", &none, Some(&r));
+        assert!(html.contains(r#"Thanks <a href="https://github.com/rhea" class="user-mention" rel="nofollow ugc noopener">@rhea</a>, <a href="https://github.com/some-one" class="user-mention" rel="nofollow ugc noopener">@some-one</a>."#), "{html}");
+        assert!(html.contains(r#"<a href="https://github.com/other/repo/issues/3" class="issue-link""#), "{html}");
+        // Its own numbers and commits are here.
+        assert!(html.contains(r#"<a href="/acme/atlas/issues/12""#) && html.contains(", #99,") && html.contains(r#"<a href="/acme/atlas/commit/abcdef1"#), "{html}");
+        // A team, a package's name, or what no login there can be: text.
+        let html = render_with("@acme/reviewers @types/node @a.b.c `@rhea` me@rhea.example\n", &none, Some(&r));
+        assert!(!html.contains("user-mention"), "{html}");
     }
 
     #[test]

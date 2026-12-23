@@ -9,7 +9,7 @@ import {
   repoApiUrl,
   repoPageUrl,
   performedVia,
-  type ActorFacts,
+  type AuthorFacts,
   type ReachFacts,
   type Shaping,
 } from "./people.ts";
@@ -51,7 +51,7 @@ export interface MilestoneFacts {
   readonly description: string | null;
   readonly dueOn: number | null;
   readonly state: "open" | "closed";
-  readonly creator: ActorFacts;
+  readonly creator: AuthorFacts;
   readonly openIssues: number;
   readonly closedIssues: number;
   readonly createdAt: number;
@@ -77,7 +77,7 @@ export interface IssueFacts {
   readonly number: number;
   readonly title: string;
   readonly body: string;
-  readonly author: ActorFacts;
+  readonly author: AuthorFacts;
   /** How its author stood to the repository when they wrote it. */
   readonly authorRelation: keyof typeof ASSOCIATION;
   readonly isPull: boolean;
@@ -99,7 +99,7 @@ export interface IssueFacts {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly closedAt: number | null;
-  readonly closedBy: ActorFacts | null;
+  readonly closedBy: AuthorFacts | null;
   /** A pull request's merge time; null for an issue and an unmerged pull request. */
   readonly mergedAt: number | null;
   /** Its parent's number (sub-issues), null for none. */
@@ -192,7 +192,7 @@ const sessionShape = (session: string | undefined) =>
 export interface CommentFacts {
   readonly commentId: number;
   readonly issue: number;
-  readonly author: ActorFacts;
+  readonly author: AuthorFacts;
   /** How its author stood to the repository when they wrote it. */
   readonly authorRelation: keyof typeof ASSOCIATION;
   readonly body: string;

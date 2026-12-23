@@ -5,7 +5,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { pathSegment as seg } from "../client-url.ts";
 import { gridParams, roadmapParams } from "./projects-params.ts";
 import * as Projects from "./projects.ts";
@@ -103,10 +103,44 @@ async function patchProject(
   ).json<Projects.ProjectSaved>();
 }
 
+/**
+ * Refuses a delete while the Project's object still runs release 57's code, which deletes for good what this
+ * code says can be restored (githost#885). That code has no GET /fields/deleted: a 404 there, from a Project
+ * that's there, is that code's. An object only moves on to newer code, so one that can restore when it's asked
+ * still can when the delete comes. One call, or two when the first is a 404. Not knowing, it deletes nothing.
+ * It goes once no object can be running that code.
+ */
+async function requireRestores(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<void> {
+  try {
+    await (
+      await callProject(access, projectId, "GET", "/fields/deleted")
+    ).text();
+    return;
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    // Any other refusal is of who's asking, and the delete says its own.
+    if (e.status !== 404) return;
+  }
+  // A Project that isn't there for the caller is its own 404, here as at the delete.
+  await (await callProject(access, projectId, "GET", "/")).text();
+  // 422 for its words: a page takes a 409 for somebody else's change.
+  throw new HttpError({
+    status: 422,
+    type: "not-restorable-yet",
+    message:
+      "githost is being updated, and what's deleted here couldn't be restored yet. Nothing was deleted: try again in a few minutes",
+  });
+}
+
+/** DELETE /: kept to be restored, so first requireRestores: 2 calls, 3 at most. */
 async function deleteProject(
   access: Projects.ProjectAccess,
   projectId: number,
 ): Promise<Projects.ProjectRemoved> {
+  await requireRestores(access, projectId);
   return (
     await callProject(access, projectId, "DELETE", "/")
   ).json<Projects.ProjectRemoved>();
@@ -248,11 +282,13 @@ async function patchOption(
   ).json<Projects.FramedField>();
 }
 
+/** DELETE /fields/:fieldId: kept to be restored, so first requireRestores: 2 calls, 3 at most. */
 async function deleteField(
   access: Projects.ProjectAccess,
   projectId: number,
   fieldId: number,
 ): Promise<Projects.FieldRemoved> {
+  await requireRestores(access, projectId);
   return (
     await callProject(access, projectId, "DELETE", "/fields/" + seg(fieldId))
   ).json<Projects.FieldRemoved>();

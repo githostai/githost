@@ -287,11 +287,12 @@ function closed(
   if (!context.state.getTags(ws).includes(PUSH) || isGone(ws)) return;
   markGone(ws);
   if (pushSockets(context, ws).length > 0) return;
-  leave(
-    context,
-    now,
-    code === 1000 && reason === SHUTDOWN_REASON ? "shutdown" : "failed",
-  );
+  const stopped = code === 1000 && reason === SHUTDOWN_REASON;
+  leave(context, now, stopped ? "shutdown" : "failed");
+  if (stopped)
+    context.storage.transactionSync(() => {
+      LinkActor.putDown(context, now);
+    });
 }
 
 /** Whether its death would leave something stranded: a session running there, or a job it holds. */

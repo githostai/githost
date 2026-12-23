@@ -113,6 +113,17 @@ function atLeast(acting: Issues.Acting, role: Role): boolean {
   return rank(acting.role) >= rank(role);
 }
 
+/**
+ * Whom an edit of `row`'s text tells: nobody where it was copied from GitHub, since the names in it are
+ * people's there, and an edit would tell whoever has them here.
+ */
+function tellable(
+  row: { readonly authorOutside: string | null },
+  mentions: readonly Repo.AccountId[],
+): readonly Repo.AccountId[] {
+  return row.authorOutside === null ? mentions : [];
+}
+
 function isAuthor(acting: Issues.Acting, author: Repo.AccountId): boolean {
   return acting.actor.accountId === author;
 }
@@ -1050,6 +1061,7 @@ function applyIssueEdit(
       mustBeAsRead("description", row.body, patch.bodyWas, body);
     const changes: { [key: string]: Events.Json } = {};
     let named: readonly Repo.AccountId[] = [];
+    const mentions = tellable(row, edit.mentions);
     if (title !== undefined && title !== row.title) {
       keep(
         access,
@@ -1092,7 +1104,7 @@ function applyIssueEdit(
         authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
-      named = IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
+      named = IssuesSql.insertMentions(context.sql, row.number, mentions);
       IssuesXref.outgoing(
         context,
         acting,
@@ -1100,6 +1112,7 @@ function applyIssueEdit(
           number: row.number,
           title: title ?? row.title,
           isPull: row.isPull !== 0,
+          copied: row.authorOutside !== null,
         },
         body,
         now,
@@ -1111,6 +1124,7 @@ function applyIssueEdit(
           number: row.number,
           title: title ?? row.title,
           isPull: row.isPull !== 0,
+          copied: row.authorOutside !== null,
         },
         row.body,
         body,
@@ -1130,8 +1144,8 @@ function applyIssueEdit(
         // `named`: whom it names that nothing here had, so notify tells each of them once.
         { changes, named: [...named] },
         now,
-        edit.mentions,
-        edit.teamMentions,
+        mentions,
+        row.authorOutside === null ? edit.teamMentions : undefined,
       );
     row = mustIssueRow(access, edit.number);
     if (patch.state !== undefined)
@@ -1447,7 +1461,7 @@ function commentOn(
       {
         commentId: comment.commentId,
         number: post.number,
-        authorId: comment.author.accountId,
+        authorId: acting.actor.accountId,
       },
       true,
       now,
@@ -1490,6 +1504,7 @@ function editComment(
       forbidden("only the comment's author or someone with triage access");
     mustBeAsRead("comment", row.body, edit.bodyWas, body);
     if (row.body !== body) {
+      const mentions = tellable(row, edit.mentions);
       const version = keep(
         access,
         acting,
@@ -1506,7 +1521,7 @@ function editComment(
         rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
-      IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
+      IssuesSql.insertMentions(context.sql, row.number, mentions);
       const issue = IssuesSql.selectRow(context.sql, row.number);
       if (issue !== undefined) {
         const source = {
@@ -1514,6 +1529,7 @@ function editComment(
           title: issue.title,
           isPull: issue.isPull !== 0,
           commentId: row.commentId,
+          copied: row.authorOutside !== null,
         };
         IssuesXref.outgoing(context, acting, source, body, now);
         IssuesXref.rewritten(context, acting, source, row.body, body, now);
@@ -1526,7 +1542,7 @@ function editComment(
         { kind: "issue-comment", id: String(row.commentId) },
         { issue: row.number, changes: { body: { version } } },
         now,
-        edit.mentions,
+        mentions,
       );
     }
     return (
@@ -1589,6 +1605,7 @@ function deleteComment(
           title: issue.title,
           isPull: issue.isPull !== 0,
           commentId,
+          copied: row.authorOutside !== null,
         },
         row.body,
         "",
