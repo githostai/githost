@@ -57,6 +57,10 @@ const BY_PERSON = 0;
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "validation", message });
 };
+/** 409, as GitHub: a list that isn't what decides who gets the secret can't be changed as though it were. */
+const conflict = (message: string): never => {
+  throw new HttpError({ status: 409, type: "conflict", message });
+};
 const notFound = (what: string): never => {
   throw new HttpError({
     status: 404,
@@ -506,6 +510,20 @@ function accountSecret(context: Context, rawName: string): string {
   return name;
 }
 
+/**
+ * An account's secret's name, when repositories are selected for it: 409 for another, as GitHub and as an
+ * organization's variables, so nobody is told a repository lost a secret it still gets.
+ */
+function selectable(context: Context, rawName: string): string {
+  const name = accountSecret(context, rawName);
+  if (CodespacesSql.selectSecret(context.sql, name)?.visibility !== "selected")
+    conflict(
+      name +
+        " is for every repository, or every private one: make its visibility selected first, then say which",
+    );
+  return name;
+}
+
 function listSelected(
   context: Context,
   rawName: string,
@@ -519,7 +537,7 @@ function listSelected(
   };
 }
 
-/** PUT …/repositories: exactly these. Only a "selected" secret's list counts, as on GitHub, but any may be set. */
+/** PUT …/repositories: exactly these, of a "selected" secret. */
 function setSelected(
   context: Context,
   rawName: string,
@@ -533,7 +551,7 @@ function setSelected(
         String(Codespaces.MAX_SELECTED) +
         " repositories",
     );
-  const name = accountSecret(context, rawName);
+  const name = selectable(context, rawName);
   countItems(repoIds.length);
   act(context, write, now, () =>
     CodespacesSql.setSelected(context.sql, name, repoIds),
@@ -547,7 +565,7 @@ function addSelected(
   write: Codespaces.Write,
   now: number,
 ): void {
-  const name = accountSecret(context, rawName);
+  const name = selectable(context, rawName);
   act(context, write, now, () => {
     if (
       CodespacesSql.countSelected(context.sql, name) >= Codespaces.MAX_SELECTED
@@ -568,7 +586,7 @@ function removeSelected(
   write: Codespaces.Write,
   now: number,
 ): void {
-  const name = accountSecret(context, rawName);
+  const name = selectable(context, rawName);
   act(context, write, now, () =>
     CodespacesSql.removeSelected(context.sql, name, repoId),
   );
@@ -727,7 +745,10 @@ function addSelectedAgent(
   });
 }
 
-/** Take it from an agent, and from each it gave it to as it made them (takeFrom): refused from its next use. */
+/**
+ * Take it from an agent, and from each it gave it to as it made them (takeFrom): refused from its next use. 409
+ * while it's for all their agents, since that one would keep it.
+ */
 function removeSelectedAgent(
   context: Context,
   rawName: string,
@@ -738,6 +759,11 @@ function removeSelectedAgent(
 ): void {
   const name = personalSecret(context, rawName, personal);
   chosenPerAgent(name);
+  if (CodespacesSql.selectSecret(context.sql, name)?.agents === "all")
+    conflict(
+      name +
+        " is for all your agents, so it can't be taken from one: choose which agents it's for first",
+    );
   act(context, write, now, () => {
     countItems(CodespacesSql.takeFrom(context.sql, name, agentId));
   });

@@ -69,6 +69,22 @@ interface StandingAnswer {
    * as a person: an agent is in none, and a person's Tenant has no teams.
    */
   readonly teams: readonly number[];
+  /**
+   * A role the Project gave the caller by name at this time or before counts no more: when they, or whoever
+   * their agent answers to, last left the organization, and ROLES_BLOCKED while they're blocked. 0: every one counts.
+   */
+  readonly rolesEndedAt: number;
+}
+
+/** `rolesEndedAt` of somebody blocked: no role given by name counts, whenever it was given. */
+const ROLES_BLOCKED = Number.MAX_SAFE_INTEGER;
+
+/** `POST /projects/roles-ended`'s answer: of the accounts asked about, those with a `rolesEndedAt`. */
+interface RolesEndedAnswer {
+  readonly ended: readonly {
+    readonly accountId: number;
+    readonly at: number;
+  }[];
 }
 
 /** The most repositories one standing call asks about. */
@@ -2326,6 +2342,7 @@ export type {
   ItemAdd,
   ItemContent,
   RepoAddress,
+  RolesEndedAnswer,
   StandingAnswer,
   OwnersChecked,
   OwnersAsk,
@@ -2425,6 +2442,7 @@ export {
   MAX_TITLE,
   ROLE_RANK,
   REPO_RANK,
+  ROLES_BLOCKED,
   MAX_COLLABORATORS,
   MAX_TEAM_COLLABORATORS,
   MAX_STANDING_REPOS,

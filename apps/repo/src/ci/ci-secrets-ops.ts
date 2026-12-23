@@ -248,9 +248,13 @@ function deleteSecret(
   now: number,
 ): void {
   const name = nameOf(rawName, "secret");
-  const gone = AuditActs.byCaller(access, { now }, () =>
-    CiSecretsSql.deleteSecret(access.context.sql, name),
-  );
+  const { sql } = access.context;
+  const gone = AuditActs.byCaller(access, { now }, () => {
+    // What let the mods send it goes too (pushhooks-secrets.ts): a value set under this name later is theirs only
+    // once an administrator grants it.
+    sql.exec("DELETE FROM push_hook_secrets WHERE name = ?", name);
+    return CiSecretsSql.deleteSecret(sql, name);
+  });
   if (!gone) notFound("secret");
 }
 

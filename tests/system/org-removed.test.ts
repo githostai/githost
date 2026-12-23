@@ -45,6 +45,8 @@ const ORG = "harbor";
 const AGENT = `${ORG}/porter`;
 /** Another, as one stands that was deleted before a deletion queued its own removal. */
 const EARLIER = "skiff";
+/** Deleted a day before the removal was built, reached by a request since, and restored. */
+const BACK = "pontoon";
 /** In everything the organization has, and in nothing anybody else has. */
 const MARK = "zyxquartz";
 const DAY_MS = 24 * 3600_000;
@@ -201,6 +203,45 @@ function asEarlier(orgId: number): void {
   for (const { db, table } of tables())
     if (table === "_cf_ALARM")
       db.prepare("DELETE FROM _cf_ALARM WHERE actor_id = ?").run(account);
+}
+
+/** A token of a githost token's form that's nobody's, naming account `id`. */
+const nobodys = (id: number): string =>
+  `ghp_${randomBytes(32).toString("base64url")}.1.${String(id)}`;
+
+/** The deleted organization `orgId`'s mark, made a day older: until when it can be restored now. */
+function dayGone(orgId: number): number {
+  for (const { db, table } of tables())
+    if (table === "OrgDeletion") {
+      const mark = db
+        .prepare(
+          "UPDATE OrgDeletion SET at = at - ?1, until = until - ?1 WHERE accountId = ?2 RETURNING until",
+        )
+        .get(DAY_MS, orgId);
+      if (mark !== undefined) return Number(mark["until"]);
+    }
+  throw new Error("it isn't deleted");
+}
+
+/** When the removal of the deleted organization `orgId` is queued for. */
+function endsAt(orgId: number): number[] {
+  let account = "";
+  for (const { db, object, table } of tables())
+    if (
+      table === "OrgDeletion" &&
+      db.prepare("SELECT 1 FROM OrgDeletion WHERE accountId = ?").get(orgId) !==
+        undefined
+    )
+      account = object;
+  for (const { db, object, table } of tables())
+    if (object === account && table === "actor_queue")
+      return db
+        .prepare(
+          "SELECT scheduled FROM actor_queue WHERE type = 'deletion/end'",
+        )
+        .all()
+        .map((q) => Number(q["scheduled"]));
+  return [];
 }
 
 /** As if `ms` had passed for what waits: every queue, the deletion's own times, and every alarm due. */
@@ -587,6 +628,28 @@ void describe("an organization removed for good", () => {
       ),
     );
     await did(bob.token, "DELETE", `/api/v3/orgs/${EARLIER}`);
+    const backId = Number(
+      field(
+        await did(bob.token, "POST", "/api/v3/admin/organizations", {
+          login: BACK,
+        }),
+        "id",
+      ),
+    );
+    await did(bob.token, "POST", `/api/v3/orgs/${BACK}/repos`, {
+      name: "planks",
+      private: true,
+      auto_init: true,
+    });
+    await did(bob.token, "POST", `/api/v3/repos/${BACK}/planks/issues`, {
+      title: "Oil the planks",
+    });
+    await did(bob.token, "POST", `/api/v3/orgs/${BACK}/agents`, {
+      name: "mate",
+      repositories: [`${BACK}/planks`],
+    });
+    await quiet();
+    await did(bob.token, "DELETE", `/api/v3/orgs/${BACK}`);
     await quiet();
     strictEqual(await status(bob.token, `/api/v3/orgs/${ORG}`), 404);
     await stop();
@@ -595,7 +658,38 @@ void describe("an organization removed for good", () => {
     ok(Object.keys(held).length > 10, "the word is in what it has");
 
     asEarlier(earlierId);
+    asEarlier(backId);
 
+    // ---- one deleted yesterday loses nothing when a request reaches it, and comes back whole ----
+    const until = dayGone(backId);
+    await start();
+    strictEqual(await status(nobodys(backId), "/api/v3/user"), 401);
+    await quiet();
+    await stop();
+    deepStrictEqual(parts(), [], "no part of any removal has begun");
+    deepStrictEqual(endsAt(backId), [until], "it's queued for its own day");
+    await start();
+    await did(bob.token, "POST", `/api/v3/orgs/${BACK}/restore`);
+    await quiet();
+    const whole = async (): Promise<void> => {
+      for (const path of [
+        `/api/v3/orgs/${BACK}`,
+        `/api/v3/repos/${BACK}/planks/contents/README.md`,
+        `/api/v3/users/${encodeURIComponent(`${BACK}/mate`)}`,
+      ])
+        strictEqual(await status(bob.token, path), 200, path);
+      strictEqual(
+        field(
+          await did(bob.token, "GET", `/api/v3/repos/${BACK}/planks/issues/1`),
+          "title",
+        ),
+        "Oil the planks",
+      );
+    };
+    await whole();
+    await stop();
+
+    // ---- and the 90 days of the others over ----
     const endOf = (id: number): string =>
       `organization ${String(id)} is removed for good`;
     const all = (): boolean =>
@@ -612,8 +706,7 @@ void describe("an organization removed for good", () => {
           "nothing wakes one deleted before: this test's own step does",
         );
         // Any request with a token of its form reaches its Account, which refuses it, and its queue begins.
-        const nobodys = `ghp_${randomBytes(32).toString("base64url")}.1.${String(earlierId)}`;
-        strictEqual(await status(nobodys, "/api/v3/user"), 401);
+        strictEqual(await status(nobodys(earlierId), "/api/v3/user"), 401);
         await quiet();
       }
       if (all()) break;
@@ -631,6 +724,7 @@ void describe("an organization removed for good", () => {
     console.log(`removed in ${String(rounds)} rounds`);
 
     // ---- what others have is as it was ----
+    await whole();
     strictEqual(await status(bob.token, `/api/v3/orgs/${ORG}`), 404);
     strictEqual(await status(cal.token, `/api/v3/repos/${ORG}/boats`), 404);
     strictEqual(

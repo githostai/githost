@@ -119,6 +119,34 @@ export default async function walk(w: Walk): Promise<void> {
   };
   await says("it's working", /Working/);
 
+  // Its turns, as its plugin reports them: the page follows each within 20 seconds, though a list hears
+  // of a rest only after 45 (githost#470).
+  const turn = async (n: number, now: "working" | "idle") => {
+    const told = await call(
+      "POST",
+      `/api/v3/user/sessions/${String(started.body.id)}/usage`,
+      its,
+      {
+        turns: [
+          {
+            turn: `turn-${String(n)}`,
+            state: now,
+            at: new Date().toISOString(),
+            usage: [],
+          },
+        ],
+      },
+    );
+    check(`turn ${String(n)} is ${now}`, told.status < 300, told.body);
+  };
+  for (const n of [1, 2, 3]) {
+    await turn(n, "idle");
+    await says(`turn ${String(n)} over, it's resting`, /Resting/);
+    if (n === 1) await four("keeps-up-0-resting");
+    await turn(n + 1, "working");
+    await says("another begun, it's working", /Working/);
+  }
+
   // As a running agent does, it looks at what's addressed to it: its Inbox learns whom it answers to.
   const looked = await call("GET", "/api/v3/notifications?wait=0", its);
   check(

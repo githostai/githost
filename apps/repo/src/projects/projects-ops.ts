@@ -164,6 +164,11 @@ interface ProjectPorts {
   readonly agentsGone: (
     ids: readonly number[],
   ) => Promise<ReadonlyMap<number, "retired" | "revoked">>;
+  /** When the roles given these accounts by name stopped counting, as the owner's Tenant says (1): those that did. */
+  readonly rolesEnded: (
+    ownerId: number,
+    ids: readonly number[],
+  ) => Promise<ReadonlyMap<number, number>>;
   /** The directory's row: title, visibility and state now. */
   readonly indexSet: (p: Projects.ProjectVal) => Promise<void>;
   /** The directory's counts: items not archived, and fields. */
@@ -281,6 +286,7 @@ async function roleOf(
           cap: null,
           membersOnly: null,
           teams: [],
+          rolesEndedAt: 0,
         }
       : await ctx.ports.standing(
           p.ownerId,
@@ -307,14 +313,19 @@ async function roleOf(
             (standing === "reader" && p.baseRole !== "none")
           ? "read"
           : "none";
-  // A collaborator's own role here, when it's higher (GitHub's project collaborators).
+  // A collaborator's own role here, when it's higher (GitHub's project collaborators), and given since they
+  // last left the organization: the Tenant says when, and that none counts while they're blocked.
   // An agent's is no more than its token gives it (organization_projects): none gives
   // nothing and read reads. Write is the most a grant gives here (there's no admin level), so it
   // leaves a named admin its role: the creator's (githost#133) or one an admin gave.
   const named =
     ctx.caller === undefined
       ? undefined
-      : ProjectsSql.selectCollaboratorRole(ctx.sql, ctx.caller.id);
+      : ProjectsSql.selectCollaboratorRole(
+          ctx.sql,
+          ctx.caller.id,
+          answer.rolesEndedAt,
+        );
   // A named role, cut to what the caller's token gives (the cap), whether it's the caller's own
   // or a team's: a fine-grained token without the Projects permission gets neither.
   const cap = answer.cap;
@@ -4172,17 +4183,21 @@ function sweepRetired(
   ctx: ProjectContext,
   project: Projects.ProjectVal,
   had: readonly Projects.Collaborator[],
-  gone: ReadonlyMap<number, "retired" | "revoked">,
+  gone: Map<number, Gone>,
 ): void {
   for (const c of had) {
-    if (gone.get(c.person.id) !== "retired") continue;
+    const why = gone.get(c.person.id);
+    if (why !== "retired" && why !== "left") continue;
     ProjectsAudit.act(
       ctx.storage,
       {
         actor: { by: null, through: null, login: null },
         ownerId: project.ownerId,
         now: ctx.now,
-        from: { act: null, why: "agent-retired" },
+        from: {
+          act: null,
+          why: why === "left" ? "member-left" : "agent-retired",
+        },
       },
       () => {
         ProjectsSql.setCollaborators(
@@ -4192,6 +4207,8 @@ function sweepRetired(
         );
       },
     );
+    // Somebody who left can be given a role again, as anyone outside can.
+    if (why === "left") gone.delete(c.person.id);
   }
 }
 
@@ -4219,24 +4236,43 @@ async function patchColumn(
   return { ...framed(ctx), view: v };
 }
 
+/** Why a collaborator's role gives nothing: an agent's end, or their leaving the organization or being blocked there. */
+type Gone = "retired" | "revoked" | "left" | "blocked";
+
 /**
- * Which of these people are agents retired or revoked, as the directory has them: one read, and none
- * when no agent is among them. Asked before a change is written, so the answer can't fail after it.
+ * Which of these people hold a role here that gives nothing: agents retired or revoked, as the directory has them
+ * (one read, and none when no agent is among them), and whoever left the organization after they were given it, or
+ * is blocked, as the owner's Tenant says (1). Asked before a change is written, so the answer can't fail after it.
  */
 async function goneAmong(
   ctx: ProjectContext,
   people: readonly Projects.ProjectPerson[],
-): Promise<ReadonlyMap<number, "retired" | "revoked">> {
+): Promise<Map<number, Gone>> {
   const agents = [
     ...new Set(people.filter((p) => p.type === "Bot").map((p) => p.id)),
   ];
-  return agents.length === 0 ? new Map() : ctx.ports.agentsGone(agents);
+  const ids = [...new Set(people.map((p) => p.id))];
+  const [ended, agentsGone] = await Promise.all([
+    ids.length === 0
+      ? new Map<number, number>()
+      : ctx.ports.rolesEnded(projectOf(ctx).ownerId, ids),
+    agents.length === 0
+      ? new Map<number, "retired" | "revoked">()
+      : ctx.ports.agentsGone(agents),
+  ]);
+  const gone = new Map<number, Gone>();
+  const given = ProjectsSql.selectRolesGiven(ctx.sql);
+  for (const [id, at] of ended)
+    if (at === Projects.ROLES_BLOCKED) gone.set(id, "blocked");
+    else if ((given.get(id) ?? Infinity) <= at) gone.set(id, "left");
+  for (const [id, how] of agentsGone) gone.set(id, how);
+  return gone;
 }
 
-/** The collaborators there are to show: every one but the agents in `gone`. */
+/** The collaborators there are to show: every one but those in `gone`. */
 const collaboratorsBut = (
   ctx: ProjectContext,
-  gone: ReadonlyMap<number, "retired" | "revoked">,
+  gone: ReadonlyMap<number, Gone>,
 ): Projects.Collaborator[] =>
   ProjectsSql.selectCollaborators(ctx.sql).filter(
     (c) => !gone.has(c.person.id),
@@ -4257,15 +4293,23 @@ async function updateCollaborators(
   // undone, so a retired agent's role is deleted as the list next changes, and that stands even when
   // the change below is refused. A revoked one's is kept and only left out of the answer: restoring
   // the agent brings it back, and the directory can go on saying revoked for a while after a restore.
-  // Every other answer that shows collaborators leaves gone agents out too (collaboratorsBut).
+  // Somebody who left the organization since has their role deleted like a retired agent's; a blocked one's is kept,
+  // and hidden, until they're unblocked. Every other answer leaves the gone out too (collaboratorsBut).
   const gone = await goneAmong(ctx, [
     ...had.map((c) => c.person),
     ...sets.map((x) => x.person),
   ]);
   for (const x of sets)
-    if (x.role !== "none" && gone.has(x.person.id))
+    if (
+      x.role !== "none" &&
+      gone.has(x.person.id) &&
+      gone.get(x.person.id) !== "left"
+    )
       invalid(
-        `${x.person.login} is ${String(gone.get(x.person.id))}, so it can't be given a role`,
+        // An admin of the Project needn't be an owner, and only owners see who is blocked.
+        gone.get(x.person.id) === "blocked"
+          ? `${x.person.login} can't be given a role here: an owner can say why`
+          : `${x.person.login} is ${String(gone.get(x.person.id))}, so it can't be given a role`,
       );
   sweepRetired(ctx, project, had, gone);
   // Counted before the change is written: a refusal leaves the collaborators as the sweep left them.
@@ -4276,13 +4320,14 @@ async function updateCollaborators(
     if (s.role === "none") after.delete(s.person.id);
     else after.set(s.person.id, s.role);
   if (after.size > Projects.MAX_COLLABORATORS) {
-    // Revoked agents count, since a restore brings them back: say so, as the list doesn't show them.
+    // Revoked agents and blocked people count, since a restore or an unblock brings them back: say so, as the
+    // list doesn't show them.
     const unseen = [...after.keys()].filter((id) => gone.has(id)).length;
     invalid(
       `a Project has at most ${String(Projects.MAX_COLLABORATORS)} collaborators` +
         (unseen === 0
           ? ""
-          : `, counting revoked agents that keep their role (${String(unseen)} here)`),
+          : `, counting revoked agents and blocked people that keep their role (${String(unseen)} here)`),
     );
   }
   ProjectsAudit.act(
