@@ -2483,6 +2483,7 @@ async function fakeTenant(
             on: [],
           },
         ],
+        agentsCount: 4,
         goals: [
           { goal: "mona/site#12", ...spent(2) },
           { goal: "", ...spent(1) },

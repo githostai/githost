@@ -191,6 +191,12 @@ export async function spent(
         goals: agent.on.map(goalShape),
       };
     }),
+    // How many agents spent something, those not named included; null where that isn't counted.
+    agents_count: r.read.reduce<number | null>(
+      (n, { a }) =>
+        n === null || a.agentsCount === null ? null : n + a.agentsCount,
+      0,
+    ),
     agents_rest_usd: rest(agents.map((a) => a.agent)),
     goals: mostOn.map(goalShape),
     goals_rest_usd: rest(mostOn),

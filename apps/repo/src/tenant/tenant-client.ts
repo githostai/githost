@@ -2214,7 +2214,7 @@ async function tenantSpent(
         bounds.join(",") +
         (of === undefined ? "" : "&of=" + String(of)),
     )
-  ).json<Spent.Val>();
+  ).json<Older<Spent.Val, "agentsCount">>();
   // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
   // was asked for: not read, rather than told as that day's.
   if (
@@ -2226,7 +2226,8 @@ async function tenantSpent(
       type: "unavailable",
       message: "One day's spend can't be read yet; try again shortly",
     });
-  return spent;
+  // Nor does it count the agents: nobody said how many.
+  return { ...spent, agentsCount: spent.agentsCount ?? null };
 }
 
 /** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */

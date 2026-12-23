@@ -4,6 +4,11 @@ import type { Walk } from "./look.ts";
 
 export default async function walk({ page, base, shot, check }: Walk) {
   await page.goto(base);
+  // "Three times the usual, about $80.10 a day", or "A usual day is about $80.10": the amount moves with nothing but midnight.
+  const usual = (text: string) => /about (\$[\d,.]+\d)/.exec(text)?.[1];
+  const onHome = usual(
+    await page.locator("section[aria-labelledby=spend-h]").innerText(),
+  );
   await page.getByRole("link", { name: "Which agents, and on what" }).click();
   await page.waitForURL("**/agents/spend");
   const dollars = (text: string): number =>
@@ -79,13 +84,20 @@ export default async function walk({ page, base, shot, check }: Walk) {
         { sum, total },
       );
     }
+    if (name === "today")
+      check(
+        "today: a usual day costs what Home says it does",
+        onHome !== undefined &&
+          usual(await page.locator(".sp-usual").innerText()) === onHome,
+        onHome,
+      );
     await shot(`spend-${name}`, true);
     await page.setViewportSize({ width: 390, height: 844 });
     const wide = Number(
       await page.evaluate("document.documentElement.scrollWidth"),
     );
     check(`${name}: fits a phone`, wide <= 390, wide);
-    if (name !== "today") {
+    {
       const days = await page.locator(".sd-day").all();
       const bars = await Promise.all(
         days.map(async (d) => ({

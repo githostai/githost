@@ -9,6 +9,7 @@
 // (./failing.ts) comes first. Those it didn't read may fail too, so it never says all is well; a read
 // that failed is said, and never read as nothing wrong.
 
+import { timesWords, usualOf } from "../account/usual-day.ts";
 import { isCause } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import { failingTitle, type Failing } from "./failing.ts";
@@ -580,50 +581,6 @@ function branchesWords(failing: readonly Failing[]): string {
   if (failing.length === 1) return failingTitle(first);
   const same = failing.every((f) => f.branch === first.branch);
   return `${String(failing.length)} ${same ? `${first.branch} branches` : "default branches"} are failing`;
-}
-
-/** A day's spend this many times the usual is worth saying first. */
-const HIGH = 2;
-/** Under this many dollars a day, no multiple of it is worth a word. */
-const SMALL_USD = 1;
-
-export interface Usual {
-  /** A usual whole day, in dollars: the middle of the seven before today. */
-  readonly usd: number;
-  /** Today so far, in usual days. */
-  readonly times: number;
-  readonly high: boolean;
-}
-
-/** What a usual day costs; null until seven whole days are counted, or where there's nothing to compare. */
-export function usualOf(spend: Spend): Usual | null {
-  const before = spend.days.slice(0, -1);
-  const first = before[0];
-  if (
-    first === undefined ||
-    before.length < 7 ||
-    spend.since === null ||
-    // The first day whole: counting had begun by the time it did. Compared as days, in the reader's zone.
-    dayIn(spend.since, spend.time_zone) >= first.date
-  )
-    return null;
-  const usd = before.map((d) => d.usd).sort((a, b) => a - b)[3] ?? 0;
-  if (usd <= 0) return null;
-  const times = spend.today_usd / usd;
-  return { usd, times, high: times >= HIGH && spend.today_usd >= SMALL_USD };
-}
-
-/** The reader's day a moment is in, as YYYY-MM-DD. */
-const dayIn = (at: string, zone: string): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(at));
-
-const NUMBERS = ["", "", "twice", "three", "four", "five", "six", "seven"];
-/** "twice the usual", "three times the usual", "over ten times the usual". */
-export function timesWords(times: number): string {
-  const n = Math.floor(times);
-  if (n === 2) return "twice the usual";
-  if (n > 10) return "over ten times the usual";
-  return `${NUMBERS[n] ?? String(n)} times the usual`;
 }
 
 export interface Answer {

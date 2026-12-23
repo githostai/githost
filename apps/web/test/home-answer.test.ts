@@ -7,8 +7,8 @@ import {
   askersOf,
   moreWords,
   troublesOf,
-  usualOf,
 } from "../src/lib/home/answer.ts";
+import { usualOf, usualWords } from "../src/lib/account/usual-day.ts";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
@@ -398,6 +398,15 @@ void test("there's no usual day until seven whole ones are counted", () => {
   // A few cents is never three times anything worth saying.
   const cents = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
   assert.equal(usualOf(spend(cents, 0.4))?.high, false);
+});
+
+void test("the usual day is said in the same words on Home and on Spend", () => {
+  const says = (today: number) => {
+    const usual = usualOf(spend(WEEK, today, "2026-12-10T09:00:00Z"));
+    return usual === null ? null : usualWords(usual);
+  };
+  assert.equal(says(14), "Three times the usual, about $4.60 a day");
+  assert.equal(says(5), "A usual day is about $4.60");
 });
 
 const failing = (

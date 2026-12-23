@@ -245,6 +245,9 @@ function readOf(
       below: sumIn(agents.get(accountId)?.below ?? {}, bounds).microUsd,
       on: goalsIn(sql, accountId, bounds, now, LOOK_ON, ON_SHOWN),
     })),
+    // Fewer than the look over the month may find is every agent there is.
+    agentsCount:
+      agents.size < LOOK.kept ? mostIn(own, bounds, agents.size).length : null,
     goals: goalsIn(sql, SpentSql.TEAM, bounds, now, LOOK, SHOWN),
   };
 }

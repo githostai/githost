@@ -319,6 +319,7 @@ describe("where the money went", () => {
         ],
       ],
     ]);
+    expect(week.agentsCount).toBe(2);
     // What the one it made spent is beside the lead's own, and in nobody's twice.
     expect(week.agents.map((a) => a.below)).toEqual([0, 5_050]);
     expect(sums(week.goals)).toEqual([
@@ -466,13 +467,15 @@ describe("where the money went", () => {
             at,
           );
     });
-    const used = await rowsOf(tenant(), () =>
-      send(
+    const used = await rowsOf(tenant(), async () => {
+      const res = await send(
         person(A.person),
         "GET",
         "/agents/spent?at=" + daysTo(now, 30).join(","),
-      ),
-    );
+      );
+      // More of them than it looks at: it doesn't say how many.
+      expect(await res.json()).toMatchObject({ agentsCount: null });
+    });
     const most = declared(TENANT_ROUTES, "GET", "/agents/spent");
     expect(most.read).toBe(SpentOps.READ_ROWS);
     expect(used.read).toBeGreaterThan(400);

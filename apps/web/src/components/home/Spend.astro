@@ -10,7 +10,7 @@
  * @example <Spend spend={totals.spend} />
  */
 import type { Spend } from "@githost/rest/home";
-import { timesWords, usualOf } from "../../lib/home/answer";
+import { usualOf, usualWords } from "../../lib/account/usual-day.ts";
 import { agentPath, plural } from "../../lib/format";
 import { usd } from "../../lib/money";
 import Time from "../Time.astro";
@@ -46,9 +46,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
         <div class="sp-top">
           <div>
             {today && <p class="sp-big">{usd(s.today_usd)} <span>today so far</span></p>}
-            {usual !== null && (usual.high
-              ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {usd(usual.usd)} a day</p>
-              : <p>A usual day is about {usd(usual.usd)}</p>)}
+            {usual !== null && <p class:list={[usual.high && "sp-high"]}>{usualWords(usual)}</p>}
           </div>
           {shows(top) && (
             <div class:list={["sp-bars", usual?.high === true && "high"]} role="img" aria-label={`Spend a day: ${week.flatMap((d, i) => (i < week.length - 1 ? `${day(d.date, "long")} ${usd(d.usd)}` : today ? `today ${usd(d.usd)}` : [])).join(", ")}`}>

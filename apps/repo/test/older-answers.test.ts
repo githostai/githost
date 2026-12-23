@@ -51,8 +51,12 @@ describe("a Tenant on the version before", () => {
         of,
       );
     await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
-    expect(await read([2], 1)).toEqual(answer([2]));
-    expect(await read([1, 2])).toEqual(answer([1, 2]));
+    // Nor does it say how many agents spent.
+    expect(await read([2], 1)).toEqual({ ...answer([2]), agentsCount: null });
+    expect(await read([1, 2])).toEqual({
+      ...answer([1, 2]),
+      agentsCount: null,
+    });
   });
 
   it("keeps what this version sends", async () => {

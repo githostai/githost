@@ -347,6 +347,7 @@ describe("GET /api/v3/user/home/stops", () => {
         },
         { agent: { login: null, html_url: null }, usd: 0.5, goals: [] },
       ],
+      agents_count: 4,
       agents_rest_usd: 1,
       goals: [
         { usd: 2 },
