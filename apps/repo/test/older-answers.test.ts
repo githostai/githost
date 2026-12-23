@@ -37,6 +37,15 @@ describe("a Tenant on the version before", () => {
     ]);
   });
 
+  it("hasn't said which keys an agent has through its repositories", async () => {
+    const uses = { accounts: [], moreAccounts: false, repos: [], next: null };
+    const read = (answer: unknown) =>
+      TenantClient.agentKeyUses(answering(answer), { tenantId: 1 }, 2);
+    expect(await read(uses)).toEqual({ ...uses, through: null });
+    const said = { ...uses, through: { keys: [], more: false } };
+    expect(await read(said)).toEqual(said);
+  });
+
   it("keeps what this version sends", async () => {
     const answer = { spend: {}, done: {}, toTry: { offers: [], more: true } };
     expect(await home(answer)).toEqual(answer);

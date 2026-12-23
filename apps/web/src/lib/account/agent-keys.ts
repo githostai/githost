@@ -173,15 +173,12 @@ async function readUses(
   return s
     .withSeal(async (on) => {
       s.budget.spend("tenant agent keys");
-      const uses = await Tenant.agentKeyUses(
+      return Tenant.agentKeyUses(
         { TenantDomain: env.TenantDomain, token: on ?? undefined },
         { tenantId: agent.ownerId },
         agent.id,
         after,
       );
-      // An object still on the version before this one, for minutes at a deploy, doesn't say what it has through a repository:
-      // left out, rather than told in part. Goes once every object answers them (githost#902).
-      return "through" in uses ? uses : null;
     })
     .catch((error: unknown) => {
       if (refused(error)) return null;

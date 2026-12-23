@@ -748,7 +748,7 @@ async function tenantAgentKeyUses(
   accountId: number,
   after: number | null = null,
 ): Promise<Reach.AgentKeyUses> {
-  return (
+  const uses = await (
     await callTenant(
       access,
       ref,
@@ -756,6 +756,11 @@ async function tenantAgentKeyUses(
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
   ).json<Reach.AgentKeyUses>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
+  const {
+    through,
+  }: { readonly through?: Reach.AgentKeysThrough | null | undefined } = uses;
+  return { ...uses, through: through ?? null };
 }
 
 /** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
