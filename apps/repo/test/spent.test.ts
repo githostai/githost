@@ -186,6 +186,26 @@ describe("where the money went", () => {
       ["", 1_000],
       ['"Save my work"', 5],
     ]);
+    // The part of the team below its maker says so too, though it lists nobody any more, and the whole team does.
+    const team = async (of: string, as: number = A.person) => {
+      const res = await send(
+        person(as),
+        "GET",
+        `/agents/listing?sort=tree&spent_since=${String(daysTo(now, 1)[0])}` +
+          of,
+      );
+      return res.status === 200 ? res.json<Listing.Page>() : res.status;
+    };
+    expect(await team("&below=lead")).toMatchObject({
+      agents: [],
+      spent: { microUsd: 5_865, own: [] },
+    });
+    // Each listed one's own amount is a part of the total: the rest is the retired one's.
+    expect(await team("")).toMatchObject({
+      agents: [{ accountId: LEAD }],
+      spent: { microUsd: 6_865, own: [1_000] },
+    });
+    expect(await team("", A.stranger)).toBe(404);
     // Home's day, and its maker's with everyone below it, say the same.
     const home = await read<Listing.Spending>("/agents/spend");
     expect(home.days).toEqual([6_865]);

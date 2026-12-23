@@ -1005,7 +1005,9 @@ came out of the budget, so an agent it started counts in it only if it has no bu
 started them, each with whether it's running and the issue it's on. The issue shows only where you can
 read its repository. Agents that have finished, with nobody running below them, fold into one line
 under the agent that started them, such as "18 agents not running · $27.54", which opens in place.
-Agents that are idle, stopped or out of budget always show. An agent that has asked for something it
+Agents that are idle, stopped or out of budget always show. The amount at the top is what they all spent in the last
+30 days, as **Spend** counts it, and the amount beside each agent is what it spent of that itself. Agents that have retired since
+are in the total, though the list no longer shows them. An agent that has asked for something it
 can't go on without says whom it waits on and for how long, such as "Waiting for an answer from you,
 for 7 minutes" or "Waiting for lead on harbor/host#10".
 

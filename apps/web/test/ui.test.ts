@@ -2304,11 +2304,19 @@ void describe("server rendering", () => {
       /href="\/agents\/tree\?under=ada%2F[^"]+"[^>]*>Show the \d+ agents? [^<]+ started</,
     );
     const below = await fetch(`${base}/agents/tree?under=ada%2Fledger-bot`, {
-      headers,
+      headers: { cookie: `${headers.cookie}; tz=UTC` },
     });
     assert.equal(below.status, 200);
     const belowPage = await below.text();
     assert.match(belowPage, /<h1[^>]*>Started by ledger-bot</);
+    // What they all spent, as Spend says it: more than those listed did, since one has retired.
+    assert.match(
+      belowPage,
+      /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // And each row is what that agent spent of it, not all it ever has.
+    assert.match(belowPage, /spent <\/span>\$96\.80</);
+    assert.match(belowPage, /spent <\/span>\$30\.40</);
     assert.match(belowPage, />csv-reader<\/a>[\s\S]*?>csv-writer<\/a>/);
     assert.equal(
       (await fetch(`${base}/agents/tree?under=ada%2Fnobody`, { headers }))
