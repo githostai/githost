@@ -7746,7 +7746,8 @@ impl Runner {
                 x.owed = owed;
             }
         });
-        if b.wake || b.history.is_some() || !b.clones.is_empty() || b.devcontainer {
+        let brings = b.history.is_some() || b.large.is_some() || !b.clones.is_empty();
+        if b.wake || brings || b.devcontainer {
             self.behind.lock().unwrap().insert(session.to_string(), b);
         }
     }
@@ -8195,15 +8196,7 @@ impl Runner {
         let Ok(url) = std::fs::read_to_string(&mark) else {
             return;
         };
-        let live = || {
-            !self.stopping.load(Ordering::Relaxed)
-                && self
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .sessions
-                    .contains_key(&s.session)
-        };
+        let live = || self.still_up(s);
         let by =
             staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join("history");
         let _ = std::fs::remove_dir_all(&by);
@@ -8237,15 +8230,7 @@ impl Runner {
     /// The files kept in Git LFS of the clone a session began in, brought while its agent works (lfs.rs). A machine that
     /// ends meanwhile leaves the note that they're to come, and the next wake brings them.
     fn large_behind(&self, s: &Session, work: &Path, env: &[(String, String)]) {
-        let live = || {
-            !self.stopping.load(Ordering::Relaxed)
-                && self
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .sessions
-                    .contains_key(&s.session)
-        };
+        let live = || self.still_up(s);
         self.large_files(work, env, &live);
     }
 
@@ -8340,6 +8325,19 @@ impl Runner {
         }
     }
 
+    /// Whether `s` is up as it was when its job began, for what's brought behind it: a sleep stops all that runs for it,
+    /// that too, and a wake since brings what's left itself.
+    fn still_up(&self, s: &Session) -> bool {
+        !self.stopping.load(Ordering::Relaxed)
+            && self
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .sessions
+                .get(&s.session)
+                .is_some_and(|x| !x.stopped_here && x.woken == s.woken)
+    }
+
     /// One clone for a running session: into githostd's own folder (`staging_dir`), which the session
     /// can't write (in its temporary folder it could change the clone's config while this git, outside
     /// its sandbox, acts on it), then moved into place whole. Tried again when it fails in a way that
@@ -8352,17 +8350,7 @@ impl Runner {
                 at => format!("{}.{at}", c.name),
             },
         );
-        let live = || {
-            !self.stopping.load(Ordering::Relaxed)
-                && self
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .sessions
-                    .get(&s.session)
-                    // Not asleep, or woken again since: its sleep stops what runs for it, this clone too.
-                    .is_some_and(|x| !x.stopped_here && x.woken == s.woken)
-        };
+        let live = || self.still_up(s);
         record(
             &self.home,
             json!({ "session": s.session, "cloning": c.url }),
