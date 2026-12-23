@@ -51,6 +51,8 @@ pub struct Limits {
     pub file_bytes: u64,
     pub total_bytes: u64,
     pub files: usize,
+    /// Ignored files and folders a [`Beside`] names.
+    pub ignored: usize,
     /// How much goes in one push.
     pub sizes: Sizes,
 }
@@ -62,6 +64,7 @@ impl Default for Limits {
             file_bytes: 90_000_000,
             total_bytes: 512 << 20,
             files: 200_000,
+            ignored: 40,
             sizes: Sizes {
                 push: 80_000_000,
                 object: 91_000_000,
@@ -103,6 +106,9 @@ pub struct Ctx<'a> {
     /// Where the folder stays and is looked at again (agent_folders.rs): when to stop noting what its clones hold.
     /// One time for all of them, since what it takes comes out of the time to push.
     pub digests_until: Option<Instant>,
+    /// Files and folders no save reads, wherever a clone has them: a codespace's sign-ins, where its person's whole
+    /// home is a clone. One they've committed is in the commit all the same.
+    pub apart: &'a [PathBuf],
 }
 
 /// What happened to one repository.
@@ -143,6 +149,9 @@ pub struct Kept {
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
+    /// Commits githost doesn't have, stashes with them.
+    #[serde(skip)]
+    pub commits: usize,
     /// What the clone held as this save began (clone_state.rs), where its answer is looked at again. Never sent.
     #[serde(skip)]
     pub holds: Option<String>,
@@ -190,6 +199,7 @@ impl Kept {
             because: None,
             left_out: Vec::new(),
             remote: None,
+            commits: 0,
             holds: None,
         }
     }
@@ -205,12 +215,9 @@ pub struct Beside {
     /// The files, by where they are in the clone (as [`name_of`] writes it), whose contents githost doesn't have.
     pub changed: Vec<String>,
     /// What git ignores there and no build or install makes again, such as `.env`: in no bundle. A folder ends
-    /// in `/`. The first [`IGNORED_NAMED`].
+    /// in `/`. The first [`Limits::ignored`].
     pub ignored: Vec<String>,
 }
-
-/// Ignored files and folders a [`Beside`] names.
-const IGNORED_NAMED: usize = 40;
 
 /// Ignored names that a build, an install or a program's run makes again: not said to be left out.
 const MADE_AGAIN: &[&str] = &[
@@ -582,7 +589,17 @@ pub fn loose(workdir: &Path, until: Instant) -> Loose {
 /// whether every folder was looked in, as one that can't be read may hold some. What's never the agent's work is passed
 /// over: githost-runner's own folder, and the Finder's `.DS_Store`. So are the bundles an end kept, which [`not_taken`]
 /// names.
-pub fn each_loose(workdir: &Path, until: Instant, mut found: impl FnMut(&Path)) -> bool {
+pub fn each_loose(workdir: &Path, until: Instant, found: impl FnMut(&Path)) -> bool {
+    each_loose_but(workdir, until, |_| false, found)
+}
+
+/// [`each_loose`], passing over the files and folders `but` says, each by its whole path.
+pub fn each_loose_but(
+    workdir: &Path,
+    until: Instant,
+    but: impl Fn(&Path) -> bool,
+    mut found: impl FnMut(&Path),
+) -> bool {
     let mut whole = true;
     let kept = workdir.join(KEPT_DIR);
     let mut opened = 0;
@@ -616,6 +633,9 @@ pub fn each_loose(workdir: &Path, until: Instant, mut found: impl FnMut(&Path)) 
                 continue;
             }
             let at = x.path();
+            if but(&at) {
+                continue;
+            }
             if x.file_type().is_ok_and(|t| t.is_dir()) {
                 next.push_back(at);
                 continue;
@@ -690,6 +710,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         because: None,
         left_out: Vec::new(),
         remote: None,
+        commits: 0,
         // Before anything is read to save: what changes meanwhile then differs from it.
         holds: ctx
             .digests_until
@@ -991,6 +1012,7 @@ fn keep_inner(
         &hidden,
         k,
     );
+    k.commits = new_commits.len();
     for c in &new_commits {
         for p in parents(&repo, c) {
             if hidden.contains(&p)
@@ -1016,13 +1038,13 @@ fn keep_inner(
     // The runner's own folder in the agent's (session_env's XDG folders) is never the agent's work,
     // though it often sits in the clone: git ignores it through the session's global config,
     // which this isolated read doesn't see.
-    let runners = runners_in(workdir, repo_dir);
+    let apart = apart_in(repo_dir, workdir, ctx.apart);
     let head_tree = head.and_then(|h| tree_of(&repo, &h));
     let was = head_tree.map(|t| files_of(&repo, t)).unwrap_or_default();
     let mut snap = snapshot(
         &repo,
         repo_dir,
-        runners.as_deref(),
+        &apart,
         ctx.limits,
         Reads::All(&was),
         &mut k.notes,
@@ -1617,10 +1639,12 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
         .collect()
 }
 
-/// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.
-fn runners_in(workdir: &Path, repo_dir: &Path) -> Option<String> {
-    let own = workdir.join(RUNNERS_OWN);
-    own.strip_prefix(repo_dir).ok().and_then(name_of)
+/// What isn't read in the clone at `repo_dir`, by where it is in it: the runner's own folder in the agent's, and `apart`.
+fn apart_in(repo_dir: &Path, workdir: &Path, apart: &[PathBuf]) -> Vec<String> {
+    std::iter::once(&workdir.join(RUNNERS_OWN))
+        .chain(apart)
+        .filter_map(|p| p.strip_prefix(repo_dir).ok().and_then(name_of))
+        .collect()
 }
 
 /// The files in the clone at `repo_dir` that are too large, or too many, for [`keep`] to save with the rest, by where
@@ -1628,7 +1652,7 @@ fn runners_in(workdir: &Path, repo_dir: &Path) -> Option<String> {
 pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<PathBuf>> {
     contained(workdir, repo_dir)?;
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated()).map_err(e)?;
-    let runners = runners_in(workdir, repo_dir);
+    let apart = apart_in(repo_dir, workdir, &[]);
     let head = repo
         .head_id()
         .ok()
@@ -1637,7 +1661,7 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
     let snap = snapshot(
         &repo,
         repo_dir,
-        runners.as_deref(),
+        &apart,
         limits,
         Reads::Names(&was),
         &mut Vec::new(),
@@ -2032,7 +2056,7 @@ fn holds(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> bool {
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
-    runners: Option<&str>,
+    apart: &[String],
     lim: Limits,
     reads: Reads,
     notes: &mut Vec<String>,
@@ -2192,6 +2216,9 @@ fn snapshot(
             } else {
                 format!("{dir}/{name}")
             };
+            if apart.contains(&rel) {
+                continue;
+            }
             let ft = match ent.file_type() {
                 Ok(ft) => ft,
                 Err(e) => {
@@ -2201,7 +2228,7 @@ fn snapshot(
             };
             let named = gix::path::into_bstr(path_of(&rel)).map_err(e)?.into_owned();
             if ft.is_dir() {
-                if gitlinks.contains_key(&rel) || runners == Some(rel.as_str()) {
+                if gitlinks.contains_key(&rel) {
                     continue;
                 }
                 let excluded = excludes
@@ -2209,7 +2236,7 @@ fn snapshot(
                     .map(|p| p.is_excluded())
                     .unwrap_or(false);
                 if excluded {
-                    if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                    if !made_again(&name) && ignored.len() < lim.ignored {
                         ignored.push(format!("{rel}/"));
                     }
                     continue;
@@ -2226,7 +2253,7 @@ fn snapshot(
                     .unwrap_or(false);
                 if !excluded {
                     read_file(&rel, &mut snap, &mut total)?;
-                } else if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                } else if !made_again(&name) && ignored.len() < lim.ignored {
                     ignored.push(rel);
                 }
             }

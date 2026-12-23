@@ -30,9 +30,9 @@ pub const NO_REPOSITORY: &str = "/files";
 /// The download of the files in no repository.
 const FILES: &str = "left-files.zip";
 /// The note in each, first in it.
-const NOTE: &str = "About these files.txt";
+pub(crate) const NOTE: &str = "About these files.txt";
 /// Where a repository's changed files are in its download.
-const CHANGED: &str = "files";
+pub(crate) const CHANGED: &str = "files";
 /// Repositories a retire makes a download for.
 const REPOSITORIES: usize = 100;
 
@@ -91,10 +91,10 @@ pub trait Out {
 }
 
 /// Each piece but the last: R2 takes them all of one size, at least 5 MiB.
-const PIECE: usize = 16 << 20;
+pub(crate) const PIECE: usize = 16 << 20;
 
 /// One object on its way: at most a piece of it in memory.
-struct Upload<'a> {
+pub(crate) struct Upload<'a> {
     out: &'a dyn Out,
     name: String,
     piece: usize,
@@ -106,7 +106,7 @@ struct Upload<'a> {
 }
 
 impl<'a> Upload<'a> {
-    fn new(out: &'a dyn Out, name: &str, piece: usize) -> Self {
+    pub(crate) fn new(out: &'a dyn Out, name: &str, piece: usize) -> Self {
         Upload {
             out,
             name: name.into(),
@@ -328,7 +328,7 @@ fn note(login: &str, r: &Refused, beside: &Beside) -> String {
 }
 
 /// A path as a ZIP names it.
-fn slashed(at: &Path) -> String {
+pub(crate) fn slashed(at: &Path) -> String {
     at.components()
         .map(|c| c.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
@@ -336,14 +336,14 @@ fn slashed(at: &Path) -> String {
 }
 
 /// A ZIP written forward only: each entry deflated as it's read, its sizes after its data.
-struct Zip<'a> {
+pub(crate) struct Zip<'a> {
     ar: rawzip::ZipArchiveWriter<Upload<'a>>,
     names: HashSet<String>,
     entries: usize,
 }
 
 impl<'a> Zip<'a> {
-    fn new(out: Upload<'a>) -> Self {
+    pub(crate) fn new(out: Upload<'a>) -> Self {
         Zip {
             ar: rawzip::ZipArchiveWriter::new(out),
             names: HashSet::new(),
@@ -351,13 +351,25 @@ impl<'a> Zip<'a> {
         }
     }
 
-    fn text(&mut self, name: &str, text: &str) -> Res<()> {
+    pub(crate) fn text(&mut self, name: &str, text: &str) -> Res<()> {
         self.add(name, 0o644, 0, &mut text.as_bytes())
     }
 
     /// The file at `path`. Not through a link put there since it was listed.
-    fn file(&mut self, name: &str, path: &Path) -> Res<()> {
-        let said = |x: std::io::Error| format!("{}: {x}", path.display());
+    pub(crate) fn file(&mut self, name: &str, path: &Path) -> Res<()> {
+        let f = Zip::open(path).map_err(|x| format!("{}: {x}", path.display()))?;
+        self.opened(name, path, f)
+    }
+
+    /// [`Zip::file`], but one that can't be opened is passed over: whether it's in.
+    pub(crate) fn file_if_read(&mut self, name: &str, path: &Path) -> Res<bool> {
+        match Zip::open(path) {
+            Ok(f) => self.opened(name, path, f).map(|()| true),
+            Err(_) => Ok(false),
+        }
+    }
+
+    fn open(path: &Path) -> std::io::Result<File> {
         let mut o = File::options();
         o.read(true);
         #[cfg(unix)]
@@ -365,7 +377,11 @@ impl<'a> Zip<'a> {
             use std::os::unix::fs::OpenOptionsExt;
             o.custom_flags(libc::O_NOFOLLOW);
         }
-        let mut f = o.open(path).map_err(said)?;
+        o.open(path)
+    }
+
+    fn opened(&mut self, name: &str, path: &Path, mut f: File) -> Res<()> {
+        let said = |x: std::io::Error| format!("{}: {x}", path.display());
         let m = f.metadata().map_err(said)?;
         #[cfg(unix)]
         let mode = {
@@ -413,7 +429,7 @@ impl<'a> Zip<'a> {
     }
 
     /// Its directory written and the upload finished: its size.
-    fn finish(self) -> Res<u64> {
+    pub(crate) fn finish(self) -> Res<u64> {
         self.ar.finish().map_err(e)?.finish()
     }
 }

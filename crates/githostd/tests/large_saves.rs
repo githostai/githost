@@ -77,6 +77,7 @@ impl Here {
             agents_own: false,
             taken: &std::sync::Mutex::default(),
             digests_until: Some(Instant::now() + Duration::from_secs(20)),
+            apart: &[],
         };
         let http: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
@@ -118,6 +119,7 @@ fn small() -> Limits {
         file_bytes: 220_000,
         total_bytes: 10_000_000,
         files: 1_000,
+        ignored: 40,
         sizes: Sizes {
             push: 200_000,
             object: 225_000,
