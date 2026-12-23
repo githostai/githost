@@ -77,7 +77,7 @@ function wroteFacet(sql: SqlStorage, event: Events.Val): NotifyChange {
   return facet(
     wroteKey(what, Number(event.subject.id)),
     "",
-    quoted(w, event.at),
+    quoted(sql, event, w, event.at),
   );
 }
 
@@ -111,13 +111,22 @@ const isWriting = (type: Events.Type): boolean =>
   type === "pulls.review_comment_created" ||
   type === "pulls.review_submitted";
 
-const quoted = (w: Words.Written, at: number): string =>
+/** Said of words somebody else changed only: `by` is still their author, who may never have written them so. */
+const quoted = (
+  sql: SqlStorage,
+  event: Events.Val,
+  w: Words.Written,
+  at: number,
+): string =>
   JSON.stringify({
     by: w.author.accountId,
     at,
     words: w.excerpt.text,
     more: w.excerpt.truncated,
     passages: w.passages,
+    ...(Words.changedByAnother(sql, event, w.author.accountId)
+      ? { changed: true }
+      : {}),
   });
 
 /**
@@ -136,7 +145,7 @@ function rewroteFacet(
   return facet(
     wroteKey(what, Number(event.subject.id)),
     "",
-    w === undefined || w.excerpt.text === "" ? "" : quoted(w, w.at),
+    w === undefined || w.excerpt.text === "" ? "" : quoted(sql, event, w, w.at),
   );
 }
 

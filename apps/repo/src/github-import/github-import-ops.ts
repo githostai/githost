@@ -1,4 +1,4 @@
-// Copying a GitHub repository's issues here (githost#605). `start` looks at the newest issue there, in the
+// Copying a GitHub repository's issues and pull requests here (githost#605). `start` looks at the newest issue there, in the
 // request, so whoever asked hears at once of a wrong name or token. Then one queued message reads a page
 // and writes it, and queues itself for the next (github-import/step): two calls a step, however large the
 // repository is.
@@ -26,12 +26,14 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
+import * as MergeOps from "../merge/merge-ops.ts";
+import * as PullsCopied from "../pulls/pulls-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { canStill } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import type * as GithubImport from "./github-import.ts";
-import { LISTS } from "./github-import.ts";
+import { LISTS, MAX_ELSEWHERE } from "./github-import.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
 import * as GithubRead from "./github-read.ts";
 
@@ -64,7 +66,7 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
   token: "GitHub doesn't accept that token. It may have ended or been revoked.",
   // Said with a token and without: GitHub refuses some addresses that send none.
   forbidden:
-    "GitHub refused to show githost that repository's issues. Give a token that may read them.",
+    "GitHub refused to show githost that repository's issues or pull requests. Give a token that may read both.",
   "not-found":
     "GitHub shows no such repository. If it's private, the token has to be one that may read it.",
   gone: "That repository has its issues turned off on GitHub.",
@@ -76,6 +78,9 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
 /** Our own JSON, written by add: read back as written. */
 const countsOf = <K extends string>(text: string): GithubImport.Counts<K> =>
   JSON.parse(text) as GithubImport.Counts<K>;
+
+const elsewhereOf = (text: string): readonly GithubImport.Elsewhere[] =>
+  JSON.parse(text) as readonly GithubImport.Elsewhere[];
 
 function add<K extends string>(
   had: string,
@@ -101,6 +106,9 @@ function view(context: Repo.Context): GithubImport.View | null {
     stopped: row.stopped,
     came: countsOf(row.came),
     missed: countsOf(row.missed),
+    pulls: row.pulls === 1,
+    reviewed: row.reviewed,
+    elsewhere: elsewhereOf(row.elsewhere),
   };
 }
 
@@ -134,11 +142,12 @@ function mustBeFree(
       type: "running",
       message: `An import from ${row.repository} is running here already.`,
     });
-  if (row.state === "done")
+  // One made before pull requests came goes on for them.
+  if (row.state === "done" && row.pulls === 1)
     throw new HttpError({
       status: 409,
       type: "done",
-      message: `This repository's issues were already copied from ${row.repository}. A copy is made once.`,
+      message: `This repository's issues and pull requests were already copied from ${row.repository}. A copy is made once.`,
     });
   if (row.repository.toLowerCase() !== asked.toLowerCase())
     throw new HttpError({
@@ -204,6 +213,7 @@ async function start(
     const [top] = newest.items;
     if (before === undefined && top !== undefined)
       IssuesCopied.reserveThrough(sql, top.number, top.isPull, now);
+    if (before?.state === "done") GithubImportSql.again(sql, FIRST);
     GithubImportSql.putRun(
       sql,
       {
@@ -257,15 +267,23 @@ function stop(context: Repo.Context): GithubImport.View {
   });
 }
 
-/** The labels a page's issues carry, a row each. */
-const labelsIn = (items: readonly object[]): number =>
+/** The labels a page's issues or pull requests carry, a row each. */
+const labelsIn = (
+  items: readonly GithubRead.Items[GithubRead.List][],
+): number =>
   countOf(items, (item) =>
-    "labels" in item && Array.isArray(item.labels) ? item.labels.length : 0,
+    "issue" in item
+      ? item.issue.labels.length
+      : "labels" in item
+        ? item.labels.length
+        : 0,
   );
 
 type Tally = {
   readonly came: number;
   readonly missed: GithubImport.Counts<GithubImport.Missed>;
+  /** Those of a page still open on GitHub that didn't come. */
+  readonly elsewhere?: readonly GithubImport.Elsewhere[];
 };
 
 const countOf = <T>(items: readonly T[], n: (item: T) => number): number =>
@@ -277,31 +295,101 @@ function writeIssues(
   now: number,
 ): Tally {
   const known = new Map<string, number>();
-  const came: GithubRead.Issue[] = [];
+  // This copy's, now or already: what didn't come of them is counted each time it's all read again.
+  const copied: GithubRead.Issue[] = [];
+  const pulls = PullsCopied.here(
+    context.sql,
+    issues.filter((i) => i.isPull).map((i) => i.number),
+  );
+  let came = 0;
   let taken = 0;
-  let pulls = 0;
   for (const issue of issues) {
     if (issue.isPull) {
+      // It came with the pull requests, or is one of those that didn't: its number is kept either way.
       IssuesCopied.reserveThrough(
         context.sql,
         issue.number,
         true,
         issue.createdAt,
       );
-      pulls += 1;
+      PullsCopied.setCloser(context.sql, issue);
       continue;
     }
     const put = IssuesCopied.putIssue(context.sql, issue, known, now);
-    if (put === "came") came.push(issue);
-    else if (put === "taken") taken += 1;
+    if (put === "taken") {
+      taken += 1;
+      continue;
+    }
+    copied.push(issue);
+    if (put === "came") came += 1;
   }
+  return {
+    came,
+    missed: {
+      taken,
+      assignees: countOf(copied, (i) => i.assignees.length),
+      // The list of pull requests doesn't say theirs.
+      reactions: countOf(
+        [...copied, ...issues.filter((i) => pulls.has(i.number))],
+        (i) => i.reactions,
+      ),
+    },
+  };
+}
+
+function writePulls(
+  context: Repo.Context,
+  pulls: readonly GithubRead.Pull[],
+  now: number,
+): Tally {
+  const known = new Map<string, number>();
+  const put = pulls.map((pull) => ({
+    issue: pull.issue,
+    base: pull.base.ref,
+    went: PullsCopied.putPull(
+      context.sql,
+      context.entity.repoId,
+      pull,
+      known,
+      now,
+    ),
+  }));
+  // Listed under its base and checked for conflicts, as one opened here is.
+  const access = { context, claims: undefined, iss: undefined };
+  for (const { issue, went, base } of put)
+    if (issue.state === "open" && (went === "came" || went === "moved"))
+      MergeOps.opened(access, issue.number, base, now);
+  const of = (went: PullsCopied.Put): GithubRead.Issue[] =>
+    put.filter((p) => p.went === went).map((p) => p.issue);
+  const moved = of("moved");
+  const came = [...of("came"), ...moved];
+  const elsewhere = of("elsewhere");
   return {
     came: came.length,
     missed: {
-      "pull-requests": pulls,
-      taken,
-      assignees: countOf(came, (i) => i.assignees.length),
-      reactions: countOf(came, (i) => i.reactions),
+      "open-pull-requests": elsewhere.length,
+      "other-commits": moved.length,
+      taken: of("taken").length,
+      assignees: countOf([...came, ...of("had")], (i) => i.assignees.length),
+    },
+    elsewhere: elsewhere.map(({ number, title }) => ({ number, title })),
+  };
+}
+
+function writeLineComments(
+  context: Repo.Context,
+  comments: readonly GithubRead.LineComment[],
+): Tally {
+  const pulls = PullsCopied.here(
+    context.sql,
+    comments.map((c) => c.number),
+  );
+  const here = comments.filter((c) => pulls.has(c.number));
+  return {
+    came: here.filter((c) => PullsCopied.putLineComment(context.sql, c)).length,
+    missed: {
+      "pull-request-comments": comments.length - here.length,
+      reactions: countOf(here, (c) => c.reactions),
     },
   };
 }
@@ -315,11 +403,16 @@ function writeComments(
   ]);
   const of = (kind: "issue" | "pull" | undefined): GithubRead.Comment[] =>
     comments.filter((c) => kinds.get(c.number) === kind);
-  const here = of("issue");
+  const pulls = PullsCopied.here(
+    context.sql,
+    of("pull").map((c) => c.number),
+  );
+  const onPulls = of("pull").filter((c) => pulls.has(c.number));
+  const here = [...of("issue"), ...onPulls];
   return {
     came: IssuesCopied.putComments(context.sql, here),
     missed: {
-      "pull-request-comments": of("pull").length,
+      "pull-request-comments": of("pull").length - onPulls.length,
       "no-issue": of(undefined).length,
       reactions: countOf(here, (c) => c.reactions),
     },
@@ -332,6 +425,8 @@ const WRITE: {
     context: Repo.Context,
     items: readonly GithubRead.Items[L][],
     now: number,
+    /** The pull request whose page it is; 0 for a page of the repository's. */
+    pull: number,
   ) => Tally;
 } = {
   labels: (context, labels, now) => {
@@ -346,6 +441,13 @@ const WRITE: {
   },
   issues: writeIssues,
   comments: writeComments,
+  pulls: writePulls,
+  "line-comments": writeLineComments,
+  reviews: (context, reviews, _now, pull) => ({
+    came: reviews.filter((r) => PullsCopied.putReview(context.sql, pull, r))
+      .length,
+    missed: {},
+  }),
 };
 
 /** One list's page, asked for and written with the place it leads to. */
@@ -358,14 +460,22 @@ async function page<L extends GithubRead.List>(
 ): Promise<void> {
   const repository = GithubRead.repositoryOf(row.repository);
   if (repository === undefined) throw new Error("not a repository's name");
-  const got = await GithubRead.readPage(
-    send,
-    list,
-    row.next ?? GithubRead.firstPage(repository, list),
-    token,
-    Date.now(),
-  );
   const { sql, storage } = context;
+  const reviewsAfter = (number: number): string | null => {
+    const next = PullsCopied.nextAfter(sql, number);
+    return next === undefined ? null : GithubRead.reviewsPage(repository, next);
+  };
+  const url =
+    row.next ??
+    (list === "reviews"
+      ? reviewsAfter(0)
+      : GithubRead.firstPage(repository, list));
+  // Reviews are the last list, and no pull request came.
+  if (url === null)
+    return storage.transactionSync(() => {
+      end(context, row.run, null);
+    });
+  const got = await GithubRead.readPage(send, list, url, token, Date.now());
   storage.transactionSync(() => {
     const now = Date.now();
     if (got.kind === "refused") return end(context, row.run, got.why);
@@ -388,15 +498,32 @@ async function page<L extends GithubRead.List>(
     )
       return;
     countItems(got.items.length + labelsIn(got.items));
-    const { came, missed } = WRITE[list](context, got.items, now);
+    const pull = GithubRead.reviewedAt(url);
+    const { came, missed, elsewhere } = WRITE[list](
+      context,
+      got.items,
+      now,
+      pull,
+    );
+    // A pull request's reviews are read; the next one's follow.
+    const reviewed = list === "reviews" && got.next === null;
+    const next = reviewed ? reviewsAfter(pull) : got.next;
     const after = LISTS[LISTS.indexOf(list) + 1];
     GithubImportSql.advance(sql, row.run, row, {
-      list: got.next === null ? (after ?? list) : list,
-      next: got.next,
+      list: next === null ? (after ?? list) : list,
+      next,
       came: add(at.came, { [list]: came }),
       missed: add(at.missed, { ...missed, unread: got.unread }),
+      pulls: at.pulls === 1 || (list === "pulls" && next === null) ? 1 : 0,
+      reviewed: at.reviewed + (reviewed ? 1 : 0),
+      elsewhere: JSON.stringify(
+        [...elsewhereOf(at.elsewhere), ...(elsewhere ?? [])].slice(
+          0,
+          MAX_ELSEWHERE,
+        ),
+      ),
     });
-    if (got.next === null && after === undefined) end(context, row.run, null);
+    if (next === null && after === undefined) end(context, row.run, null);
     else queueStep(context, row.run, now);
   });
 }

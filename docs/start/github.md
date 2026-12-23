@@ -35,27 +35,38 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
   https://git.example.com/api/v3/repos/<owner>/<name> -d '{"default_branch": "develop"}'
 ```
 
-### Its issues
+### Its issues and pull requests
 
-Bring the issues once the repository is here, and before anyone opens one in it: **Settings**, then
-**Copy from GitHub**. Its administrators name the repository on GitHub, and githost copies its issues,
-their comments, labels and milestones.
+Bring them once the repository and its branches are here, and before anyone opens one in it: **Settings**, then
+**Copy from GitHub**. Its administrators name the repository on GitHub, and githost copies its issues
+and pull requests, with their reviews, comments, labels and milestones.
 
 - **Numbers stay the same,** so `#12` in a commit message still means what it did. That's why it takes a
-  repository with no issues, pull requests or milestones of its own. You can open new issues while it
+  repository with no issues, pull requests or milestones of its own. You can open new ones while it
   copies: they're numbered after GitHub's.
 - **Who wrote what, and when, reads as it did.** People are named as "octocat on GitHub", and an `@name`
   in what they wrote leads to GitHub. githost never matches them to an account here, even one with the
   same name.
 - **Nobody is notified,** no agent wakes, and no workflow or webhook runs.
-- **A public repository needs no token.** GitHub then answers 60 requests an hour, enough for about 4,000
-  issues and comments. A larger one waits and goes on by itself, or give a token to have it done at once.
-  A private repository takes a fine-grained token for that repository with **Issues** set to read-only.
-  githost keeps the token sealed while it copies, and deletes it when the copy ends or stops.
+- **Merged and closed pull requests** come with what was said on them, who merged or closed them, and the
+  lines each comment was about. Their commits don't come with them, so they have no diff here and can't be
+  reopened. The page links to the diff on GitHub.
+- **A pull request still open on GitHub** comes open if both its branches are here, with something between them
+  to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
+  has to finish them. None is ever shown as closed.
+- **Approvals given on GitHub are shown, and don't count** toward a merge here. GitHub doesn't say which
+  comments on lines were resolved, so none of them is marked. Nor can githost tell that
+  somebody here is the person who opened one there, so they can approve it here, and that counts.
+- **A public repository needs no token, but one is worth giving for more than about 50 pull requests.**
+  githost asks GitHub once for each pull request's reviews, and without a token GitHub answers at most 60
+  requests an hour, so 1,000 pull requests take about 17 hours. With one they take well under an hour. The
+  reviews come last, after everything else, and the page says how far they are.
+- **A private repository** takes a fine-grained token for that repository with **Issues** and **Pull
+  requests** set to read-only. githost keeps the token sealed while it copies, and deletes it when the copy ends or stops.
 - **If it stops,** the page says why. What came stays, and it goes on from there.
 
-Pull requests, their reviews and releases don't come yet. The numbers of the pull requests are kept for
-them. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
+Releases don't come yet. A copy made before githost brought pull requests can go on for them from the same
+page. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
 a copy from one moment: what changes on GitHub afterward isn't brought over.
 
 ## What works

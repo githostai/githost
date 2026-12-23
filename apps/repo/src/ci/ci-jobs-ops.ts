@@ -549,7 +549,12 @@ function putJob(
     now,
   );
   // Its run goes on, and its container, if it has one, is stopped.
-  if (completed) CiPlansSql.setOver(sql, jobId, now);
+  if (completed) {
+    CiPlansSql.setOver(sql, jobId, now);
+    // What it used is charged to the payer: queued here, however it ended, and sent after.
+    if (before.status !== "completed")
+      CiChargeOps.queueCharge(context, run, jobId, now);
+  }
   // The job is its check run: its annotations are the check's, kept as far as a check keeps them.
   if (report.annotations !== undefined)
     CiSql.appendAnnotations(sql, jobId, report.annotations, now);
@@ -656,9 +661,6 @@ function settleRun(
         now,
         by,
       );
-      // The attempt finished: its minutes are charged to the payer (queued here, sent after).
-      if (state.status === "completed")
-        CiChargeOps.queueCharge(context, run, now);
       if (state.status === "completed")
         RecordEvent.event(
           context,
