@@ -373,8 +373,8 @@ pub struct Saved {
     pub changed: usize,
     /// Bytes sent, compressed, the manifest included.
     pub sent: usize,
-    /// Files and folders that couldn't be read, though they're there and nothing forbids it: kept as last
-    /// saved, so what was written since isn't.
+    /// Files and folders that couldn't be read just now, though the next try may: kept as last saved, so
+    /// what was written since isn't.
     pub unread: usize,
 }
 
@@ -571,12 +571,23 @@ fn committed(dir: &Path) -> bool {
         .is_ok_and(|o| !o.stdout.is_empty())
 }
 
+/// Whether what a read failed for passes: this process or the machine short of something. One that doesn't, such as a
+/// path too long to open, mustn't fail every save: an agent is said to be asleep only once it's saved.
+fn passes(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{Interrupted, OutOfMemory, WouldBlock};
+    #[cfg(unix)]
+    if matches!(e.raw_os_error(), Some(libc::EMFILE | libc::ENFILE)) {
+        return true;
+    }
+    matches!(e.kind(), Interrupted | OutOfMemory | WouldBlock)
+}
+
 /// What a save found and couldn't read, which it keeps as last saved: taken for gone, a folder one read failed on
 /// would lose every copy there is.
 #[derive(Default)]
 struct Unread {
     names: Vec<String>,
-    /// Those nothing forbids reading, so that another try may.
+    /// Those another try may read ([`passes`]).
     passing: usize,
     /// Why the first of those couldn't be.
     why: Option<String>,
@@ -592,7 +603,7 @@ impl Unread {
             return;
         }
         self.names.extend(name);
-        if e.kind() != std::io::ErrorKind::PermissionDenied {
+        if passes(e) {
             self.passing += 1;
             self.why.get_or_insert_with(|| e.to_string());
         }
@@ -2055,6 +2066,32 @@ mod tests {
         assert_eq!(fs::read(b.join("work/deep/plan")).unwrap(), b"a week of it");
         assert_eq!(fs::read(b.join("notes")).unwrap(), b"kept");
         assert!(!b.join("gone").exists());
+    }
+
+    #[test]
+    fn a_folder_too_deep_to_ever_read_doesnt_fail_every_save() {
+        let (a, store) = (dir("a"), Fake::default());
+        fs::write(a.join("notes"), b"kept").unwrap();
+        // Made from inside, as a path this long can't be named.
+        let made = std::process::Command::new("/bin/sh")
+            .current_dir(&*a)
+            .args(["-c", "n=$(printf '%0200d' 0); i=0; while [ $i -lt 25 ]; do mkdir $n && cd -P $n || exit 0; i=$((i+1)); done"])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut m = mem(&a, &store);
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert!(m.last.entries.contains_key("notes") && m.last.entries.len() > 3);
+        for e in [libc::EMFILE, libc::ENFILE, libc::ENOMEM] {
+            assert!(passes(&std::io::Error::from_raw_os_error(e)));
+        }
+        for e in [libc::ENAMETOOLONG, libc::EACCES, libc::ELOOP, libc::EIO] {
+            assert!(!passes(&std::io::Error::from_raw_os_error(e)));
+        }
+        let _ = std::process::Command::new("rm")
+            .arg("-rf")
+            .arg(&*a)
+            .status();
     }
 
     #[test]
