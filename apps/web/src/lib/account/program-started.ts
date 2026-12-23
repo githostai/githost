@@ -18,6 +18,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import { ApiError } from "../api-error";
 import type { IssueUpdate, IssueWrites } from "../collab-forms";
 import { bodies, onRepo } from "../repo/collab";
 import { issuePath } from "../format";
@@ -493,18 +494,19 @@ async function turnIssue(
 
 /**
  * What the person says about it, as a comment on their issue that names the lead (2 calls). Said once it's finished, it's
- * what's next, so the issue Done closed opens again first (1).
+ * what's next, so the issue Done closed opens again first (1). Pressed twice, `sendId` posts it once.
  */
 export async function tellLead(
   s: Services,
   now: NonNullable<StartedPage["now"]>,
   repoId: number,
   text: string,
+  sendId?: string,
 ): Promise<void> {
   const issue = repoIssueWrites(s, { repoId, full: now.full }, now.issue);
   if (now.goal?.state === "done" && now.issueNow?.open === false)
     await turnIssue(issue, { state: "open" });
-  await issue.comment(`@${now.lead} ${text}`);
+  await issue.comment(`@${now.lead} ${text}`, sendId);
 }
 
 /**
@@ -531,7 +533,7 @@ export async function keepAnswer(
       `answer-${String(now.agentId)}-${String(now.remarks.at(-1)?.id ?? 0)}`,
     );
   } catch (e) {
-    if (!(e instanceof HttpError)) throw e;
+    if (!(e instanceof HttpError || e instanceof ApiError)) throw e;
     kept = false;
   }
   if (verdict === "done" && doneCloses(now.issueNow))
