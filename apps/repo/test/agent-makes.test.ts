@@ -101,6 +101,34 @@ async function fromAuth(
   if (res.status >= 300) throw new Error(path + ": " + text);
 }
 
+/** What an agent gives one below it, as mcp's set_access asks it: mcp's claim, acting on the agent's own seal. */
+async function throughMcp(
+  who: Principal,
+  tenantId: number,
+  repoId: number,
+  to: Principal,
+  role: Reach.Role,
+): Promise<void> {
+  const token = await testSeal({
+    iss: "mcp",
+    key: TEST_KEYS.mcpPrivate,
+    sub: { kind: "service", purpose: "access", on: await sealOf(who) },
+  });
+  const res = await env.TenantDomain.getByName("t" + String(tenantId)).fetch(
+    `https://tenant.local/reach/access/${String(repoId)}/${String(to.id)}`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ role }),
+    },
+  );
+  const text = await res.text();
+  if (res.status !== 200) throw new Error(text);
+}
+
 /** A call to a Tenant on `who`'s own seal, which must succeed. */
 async function asPerson(
   who: Principal,
@@ -831,6 +859,52 @@ describe("a repository that's an agent's own", () => {
     expect(await roleOn(its.repoId, top)).toBe(404);
   });
 
+  /** Whom an approval by `who` counts as there. */
+  const reviewsAs = async (repoId: number, who: Principal): Promise<number> => {
+    const answer = await tenantPort(env).role(PERSON, {
+      repoId,
+      accountId: who.id,
+      homeId: who.owner,
+      chain: who.chain,
+    });
+    return answer.countsAs?.accountId ?? who.id;
+  };
+
+  it("stays its maker's when it gives a role through mcp, which counts as the maker's own tree giving it", async () => {
+    const top = await begin();
+    const below = await begin([top]);
+    const its = await create(top, "own-through-mcp");
+    for (const role of ["write", "read"] as const)
+      await throughMcp(top, PERSON, its.repoId, below, role);
+    expect(await roleOn(its.repoId, below)).toBe("read");
+    expect(await made(its.repoId)).toMatchObject({
+      own: true,
+      mayDelete: true,
+    });
+    // Its approval counts as its maker's: what a review keeps of whom its reviewer counted as.
+    expect(await reviewsAs(its.repoId, below)).toBe(top.id);
+    expect(await remove(top, its.repoId, true)).toMatchObject({ status: 204 });
+  });
+
+  it("counts one below as itself in a review once a person gives it a role through mcp", async () => {
+    const top = await begin();
+    const below = await begin([top]);
+    const its = await create(top, "own-person-mcp");
+    await throughMcp(person, PERSON, its.repoId, below, "write");
+    expect(await made(its.repoId)).toMatchObject({ own: false });
+    expect(await reviewsAs(its.repoId, below)).toBe(below.id);
+    const givers = await inTenant((sql) =>
+      sql
+        .exec(
+          "SELECT giver_root AS giver FROM access WHERE repo_id = ? AND account_id = ?",
+          its.repoId,
+          below.id,
+        )
+        .toArray(),
+    );
+    expect(givers).toEqual([{ giver: null }]);
+  });
+
   it("tells its person nothing of a role one of their agents gives or takes below it, which the audit log keeps", async () => {
     const top = await begin();
     const below = await begin([top]);
@@ -1195,7 +1269,7 @@ describe("a repository that's an agent's own", () => {
     expect((await create(boss, "own-moved-from")).status).toBe(201);
   });
 
-  it("reads an owner still on the release before as holding none an agent made", async () => {
+  it("takes no refusal of an owner's object for an answer that no agent made it", async () => {
     const answering = (status: number, type: string) =>
       tenantPort({
         ...env,
@@ -1206,11 +1280,12 @@ describe("a repository that's an agent's own", () => {
           }),
         }),
       });
-    // It has no such route. Refusing on that would stop workflows lent between any two private repositories.
-    expect(await answering(404, "not-found").madeBy(PERSON, 1)).toBeNull();
-    // Any other refusal is one: whose it is isn't known.
-    await expect(
-      answering(403, "forbidden").madeBy(PERSON, 1),
-    ).rejects.toMatchObject({ status: 403 });
+    for (const [status, type] of [
+      [404, "not-found"],
+      [403, "forbidden"],
+    ] as const)
+      await expect(
+        answering(status, type).madeBy(PERSON, 1),
+      ).rejects.toMatchObject({ status });
   });
 });

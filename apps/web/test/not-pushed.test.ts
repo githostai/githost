@@ -53,11 +53,11 @@ void test("as of when the runner last looked", () => {
 void test("ended: kept on a branch of their own, or only on that computer", () => {
   const ref = "refs/archive/ended/almanac/2026-12-20T10-00";
   assert.equal(
-    say({ at: 1, where: { kind: "saved", ref } }),
+    say({ at: 1, where: { kind: "saved", ref, leftOut: 0 } }),
     `When it ended an hour ago, 4 files weren't pushed. githost kept them on ${ref}.`,
   );
   assert.equal(
-    say({ files: 1, where: { kind: "saved", ref } }),
+    say({ files: 1, where: { kind: "saved", ref, leftOut: 0 } }),
     `When it ended, 1 file wasn't pushed. githost kept it on ${ref}.`,
   );
   assert.equal(
@@ -74,7 +74,7 @@ void test("ended: kept on a branch of their own, or only on that computer", () =
       files: 2,
       unsure: false,
       at: 5,
-      where: { kind: "saved", ref },
+      where: { kind: "saved", ref, leftOut: 0 },
     }),
     [
       "When it ended ",
@@ -106,20 +106,58 @@ void test("every clone as one count, names from the agent's folder, and a cut li
 });
 
 void test("where they are: its computer, the one branch they were kept on, or only there", () => {
-  const kept = (ref: string) => ({ ref, result: null });
-  const nothing = { ref: null, result: "nothing" as const };
+  const kept = (ref: string, leftOut = 0) => ({ ref, result: null, leftOut });
+  const nothing = { ref: null, result: "nothing" as const, leftOut: 0 };
   // Live, what an earlier stop kept says nothing of what's there now.
   assert.deepEqual(notPushedWhere(true, [kept("a")]), { kind: "computer" });
   assert.deepEqual(notPushedWhere(false, null), { kind: "computer" });
   assert.deepEqual(notPushedWhere(false, [kept("a"), nothing]), {
     kind: "saved",
     ref: "a",
+    leftOut: 0,
   });
   assert.deepEqual(
-    notPushedWhere(false, [kept("a"), { ref: "b", result: "failed" }]),
+    notPushedWhere(false, [
+      kept("a"),
+      { ref: "b", result: "failed", leftOut: 0 },
+    ]),
     { kind: "only-there" },
   );
   // All pushed by the end, or on branches the page lists one by one: the sentence would add nothing true.
   assert.equal(notPushedWhere(false, [nothing]), null);
   assert.equal(notPushedWhere(false, [kept("a"), kept("b")]), null);
+  // Files too large to save are said, whether or not anything else was (githost#237).
+  assert.deepEqual(notPushedWhere(false, [kept("a", 1), nothing]), {
+    kind: "saved",
+    ref: "a",
+    leftOut: 1,
+  });
+  assert.deepEqual(notPushedWhere(false, [{ ...nothing, leftOut: 1 }]), {
+    kind: "left-out",
+  });
+});
+
+void test("ended with files too large to save: never said to be kept (githost#237)", () => {
+  const saved = (leftOut: number) => ({
+    kind: "saved" as const,
+    ref: "ended/a",
+    leftOut,
+  });
+  assert.equal(
+    say({ where: saved(1) }),
+    "When it ended, 4 files weren't pushed. githost kept them on ended/a, except 1 that is only on its computer.",
+  );
+  assert.equal(
+    say({ where: saved(2) }),
+    "When it ended, 4 files weren't pushed. githost kept them on ended/a, except 2 that are only on its computer.",
+  );
+  // The branch has its commits, and none of these.
+  assert.equal(
+    say({ files: 1, where: saved(1) }),
+    "When it ended, 1 file wasn't pushed, and couldn't be saved: it's only on its computer.",
+  );
+  assert.equal(
+    say({ files: 2, where: { kind: "left-out" } }),
+    "When it ended, 2 files weren't pushed, and couldn't be saved: they're only on its computer.",
+  );
 });

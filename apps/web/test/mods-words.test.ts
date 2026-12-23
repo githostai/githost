@@ -8,16 +8,18 @@ import {
   linesNaming,
   modsOf,
   saidOf,
-  scheduledOf,
+  leadOf,
+  opensWith,
   whenOf,
 } from "../src/lib/repo/mods-words.ts";
+import { rulesShown, startingHooks } from "../src/lib/repo/rules-shown.ts";
 
-type Hook = NonNullable<Listing["registration"]>["hooks"][number];
+type Hook = Listing["mods"][number]["hooks"][number];
 type Run = Listing["runs"][number];
+type Listed = Listing["mods"][number];
 
 const hook = (name: string, over: Partial<Hook>): Hook => ({
-  module: "register.ts",
-  name,
+  name: `triage/${name}`,
   event: "push",
   ref: null,
   paths: null,
@@ -35,7 +37,7 @@ const run = (seq: number, name: string, over: Partial<Run> = {}): Run => ({
   ref: "",
   old: "",
   new: "",
-  hook: name,
+  hook: `triage/${name}`,
   event: "push",
   outcome: "pass",
   message: null,
@@ -46,10 +48,26 @@ const run = (seq: number, name: string, over: Partial<Run> = {}): Run => ({
   wrote: false,
   ...over,
 });
-const listing = (over: Partial<Listing>, hooks: Hook[]): Listing => ({
-  registration: { tree: "t", bundle: "b", hooks, permissions: null },
+const listed = (
+  file: string,
+  hooks: Hook[],
+  over: Partial<Listed> = {},
+): Listed => ({
+  file,
+  path: `.githost/mods/${file}`,
+  bundle: "b",
+  hooks,
   permissions: { issues: "write" },
   landed: { by: "ana", pull: null, startProblem: null, starts: [] },
+  ...over,
+});
+/** A repository with one mod, triage.ts, that has `hooks`. */
+const listing = (
+  over: Partial<Listing>,
+  hooks: Hook[],
+  mod: Partial<Listed> = {},
+): Listing => ({
+  mods: [listed("triage.ts", hooks, mod)],
   stopped: [],
   failed: [],
   registering: { count: 0, limit: 100, resets: 0 },
@@ -58,6 +76,10 @@ const listing = (over: Partial<Listing>, hooks: Hook[]): Listing => ({
   limit: 100,
   ...over,
 });
+
+/** Its hooks, as the page reads them. */
+const hooksOf = (of: Listing, words: boolean) =>
+  modsOf(of, [], words).mods.flatMap((m) => m.hooks);
 
 const SOURCE = `// About the whole file.
 
@@ -119,9 +141,107 @@ void test("a long comment ends at a sentence, or says it goes on", () => {
   );
 });
 
+void test("what a mod's file says of itself is the comment it opens with", () => {
+  assert.equal(opensWith(SOURCE), "About the whole file.");
+  assert.equal(
+    opensWith(
+      '/// <reference types="x" />\n\n/**\n * Each Monday, lists\n * what landed.\n */\nconst a = 1;\n',
+    ),
+    "Each Monday, lists what landed.",
+  );
+  assert.equal(opensWith("const a = 1; // not of the file\n"), null);
+  assert.equal(opensWith(""), null);
+});
+
+void test("each mod has its own file, words, landing and powers, and those that act alone come first", () => {
+  const all: Listing = {
+    ...listing({}, []),
+    schedules: [
+      {
+        hook: "week/brief",
+        every: "week",
+        at: "07:00",
+        next: 900,
+        last: null,
+      },
+      {
+        hook: "day/remind",
+        every: "day",
+        at: "07:00",
+        next: 500,
+        last: null,
+      },
+    ],
+    mods: [
+      listed("check.ts", [
+        { ...hook("x", { event: "pre-receive" }), name: "check/same" },
+      ]),
+      listed("fix.ts", [
+        {
+          ...hook("x", { event: "issues", start: "acme/fixer" }),
+          name: "fix/same",
+        },
+      ]),
+      listed("week.ts", [
+        {
+          ...hook("x", {
+            event: "schedule",
+            schedule: { every: "week", at: "07:00" },
+          }),
+          name: "week/brief",
+        },
+      ]),
+      listed(
+        "day.ts",
+        [
+          { ...hook("x", { event: "push" }), name: "day/seen" },
+          {
+            ...hook("x", {
+              event: "schedule",
+              schedule: { every: "day", at: "07:00" },
+            }),
+            name: "day/remind",
+          },
+        ],
+        {
+          permissions: {},
+          landed: {
+            by: "acme/lead",
+            pull: 7,
+            startProblem: null,
+            starts: [],
+          },
+          code: "// Reminds whoever is late.\nexport function register(on) {}\n",
+        },
+      ),
+    ],
+  };
+  const { mods } = modsOf(
+    all,
+    rulesShown(startingHooks(all), [], false, new Map()),
+    true,
+  );
+  assert.deepEqual(
+    mods.map((m) => [m.file, leadOf(m)?.id]),
+    [
+      ["day.ts", "day/remind"],
+      ["week.ts", "week/brief"],
+      ["fix.ts", "fix/same"],
+      ["check.ts", "check/same"],
+    ],
+  );
+  const day = mods[0];
+  assert.deepEqual(
+    [day?.path, day?.by, day?.pull, day?.says],
+    [".githost/mods/day.ts", "acme/lead", 7, "Reminds whoever is late."],
+  );
+  assert.match(day?.can ?? "", /can't comment/);
+  assert.match(mods[1]?.can ?? "", /can comment/);
+});
+
 void test("what sets a mod off, in words", () => {
   const w = (over: Partial<Hook>) => whenOf(hook("x", over));
-  // No day or hour: register.ts gives them in UTC, where a Monday is some readers' Sunday.
+  // No day or hour: a mod gives them in UTC, where a Monday is some readers' Sunday.
   assert.equal(
     w({ event: "schedule", schedule: { every: "week", at: "00:00" } }),
     "every week",
@@ -152,15 +272,15 @@ void test("what sets a mod off, in words", () => {
   );
 });
 
-void test("a schedule carries when it next runs, soonest first, and its last run", () => {
+void test("a schedule carries when it next runs, and its last run", () => {
   const every = { every: "day", at: "07:00" } as const;
-  const { mods } = modsOf(
+  const mods = hooksOf(
     listing(
       {
         schedules: [
-          { hook: "late", ...every, next: 900, last: null },
+          { hook: "triage/late", ...every, next: 900, last: null },
           {
-            hook: "soon",
+            hook: "triage/soon",
             ...every,
             next: 500,
             last: { due: 1, run: 4, at: 4000, outcome: "skipped" },
@@ -178,18 +298,16 @@ void test("a schedule carries when it next runs, soonest first, and its last run
         hook("soon", { event: "schedule", schedule: every }),
       ],
     ),
-    [],
-    null,
     true,
   );
   assert.deepEqual(
-    scheduledOf(mods).map((m) => [m.name, m.next]),
+    mods.map((m) => [m.id, m.name, m.next]),
     [
-      ["soon", 500],
-      ["late", 900],
+      ["triage/late", "late", 900],
+      ["triage/soon", "soon", 500],
     ],
   );
-  assert.deepEqual(scheduledOf(mods)[0]?.last, {
+  assert.deepEqual(mods[1]?.last, {
     at: 4000,
     word: "was skipped",
     trouble: true,
@@ -200,7 +318,7 @@ void test("a schedule carries when it next runs, soonest first, and its last run
 });
 
 void test("a run that passed but started nobody says so, and a push's hook never reached has no run", () => {
-  const { mods } = modsOf(
+  const mods = hooksOf(
     listing(
       {
         runs: [
@@ -216,8 +334,6 @@ void test("a run that passed but started nobody says so, and a push's hook never
         hook("judges", { event: "pre-receive" }),
       ],
     ),
-    [],
-    null,
     true,
   );
   assert.deepEqual(mods[0]?.last, {
@@ -241,14 +357,12 @@ void test("a run that passed but started nobody says so, and a push's hook never
 
 void test("a run that failed says what went wrong, not what it logged first, and nothing when it's withheld", () => {
   const why = (message: string | null) =>
-    modsOf(
+    hooksOf(
       listing({ runs: [run(1, "a", { outcome: "threw", message })] }, [
         hook("a", { event: "issues.opened" }),
       ]),
-      [],
-      null,
       true,
-    ).mods[0]?.last;
+    )[0]?.last;
   assert.equal(why("threw: no station named")?.why, "no station named");
   assert.equal(
     why("a: looked\na: found one; couldn't comment on #4")?.why,
@@ -267,14 +381,12 @@ void test("a run that failed says what went wrong, not what it logged first, and
 
 void test("a reader who can't write sees how a run came out and that it started nobody, not its words", () => {
   const last = (over: Partial<Run>, words = false) =>
-    modsOf(
+    hooksOf(
       listing({ runs: [run(1, "a", over)] }, [
         hook("a", { event: "issues.opened" }),
       ]),
-      [],
-      null,
       words,
-    ).mods[0]?.last;
+    )[0]?.last;
   // What GET /push-hooks gives such a reader: no message.
   assert.deepEqual(last({ outcome: "threw" }), {
     at: 1000,
@@ -312,12 +424,12 @@ void test("a reader who can't write sees how a run came out and that it started 
 void test("a start that would be refused now says why, and only on the mod it's about", () => {
   const starts = [
     {
-      hook: "a",
+      hook: "triage/a",
       agent: "acme/a",
       checked: true,
       problem: "acme/a has no budget",
     },
-    { hook: "b", agent: "acme/b", checked: true, problem: null },
+    { hook: "triage/b", agent: "acme/b", checked: true, problem: null },
   ];
   const hooks = [
     hook("a", { event: "issues", start: "acme/a" }),
@@ -325,15 +437,12 @@ void test("a start that would be refused now says why, and only on the mod it's 
     hook("c", { event: "issues" }),
   ];
   const of = (startProblem: string | null) =>
-    modsOf(
-      listing(
-        { landed: { by: "ana", pull: null, startProblem, starts } },
-        hooks,
-      ),
-      [],
-      null,
+    hooksOf(
+      listing({}, hooks, {
+        landed: { by: "ana", pull: null, startProblem, starts },
+      }),
       true,
-    ).mods.map((m) => m.wontStart?.why ?? null);
+    ).map((m) => m.wontStart?.why ?? null);
   assert.deepEqual(of(null), ["the agent has no budget", null, null]);
   assert.deepEqual(of("landed with a connector"), [
     "landed with a connector",
@@ -344,7 +453,7 @@ void test("a start that would be refused now says why, and only on the mod it's 
 
 void test("a start refused last time and now gives one reason, and a run that failed keeps its own", () => {
   const of = (over: Partial<Run>, problem: string | null) =>
-    modsOf(
+    hooksOf(
       listing(
         {
           runs: [
@@ -355,19 +464,21 @@ void test("a start refused last time and now gives one reason, and a run that fa
               ...over,
             }),
           ],
+        },
+        [hook("a", { event: "issues", start: "acme/a" })],
+        {
           landed: {
             by: "ana",
             pull: null,
             startProblem: null,
-            starts: [{ hook: "a", agent: "acme/a", checked: true, problem }],
+            starts: [
+              { hook: "triage/a", agent: "acme/a", checked: true, problem },
+            ],
           },
         },
-        [hook("a", { event: "issues", start: "acme/a" })],
       ),
-      [],
-      null,
       true,
-    ).mods[0];
+    )[0];
   // The reason that holds now, once, and the row still says last time went wrong.
   const both = of({}, "acme/a is stopped");
   assert.deepEqual(both?.wontStart, {
@@ -397,7 +508,7 @@ void test("a start refused last time and now gives one reason, and a run that fa
   assert.equal(failed.last?.why, "no station");
 });
 
-void test("what a repository's mods can do names only what they do, and never more than register.ts allows", () => {
+void test("what a mod can do names only what it does, and never more than its permissions allow", () => {
   const all = { contents: "write", issues: "write", pull_requests: "write" };
   assert.match(canOf(all), /comment on issues and pull requests/);
   assert.doesNotMatch(canOf(all), /contents|code/);
@@ -413,7 +524,6 @@ void test("what a repository's mods can do names only what they do, and never mo
  * since they say what a mod can do, and add the field.
  */
 const KNOWN: Readonly<Record<keyof Hook, true>> = {
-  module: true,
   name: true,
   event: true,
   ref: true,
@@ -434,15 +544,13 @@ void test("no hook is registered with something the page doesn't know of", () =>
 });
 
 void test("a mod that calls githost's API or addresses outside it says so, and what it can do then", () => {
-  const { mods } = modsOf(
+  const mods = hooksOf(
     listing({}, [
       hook("triage", { event: "issues.opened", fetch: ["githost"] }),
       hook("quiet", { event: "issues.opened" }),
       hook("chat", { event: "issues.opened", fetch: ["https"] }),
       hook("both", { event: "issues.opened", fetch: ["githost", "https"] }),
     ]),
-    [],
-    null,
     true,
   );
   assert.deepEqual(
@@ -456,7 +564,7 @@ void test("a mod that calls githost's API or addresses outside it says so, and w
   const both = canOf({ issues: "write", pull_requests: "write" }, true);
   assert.equal(
     both,
-    "It can comment on issues and pull requests here, and notify people. A mod that calls its API can also manage issues and pull requests here (open, close, label, assign, ask for reviews), but can't merge or change what anyone wrote.",
+    "It can comment on issues and pull requests here, and notify people. It can also manage issues and pull requests here (open, close, label, assign, ask for reviews), but can't merge or change what anyone wrote.",
   );
   assert.match(both, /ask for reviews/);
   assert.match(both, /can't merge/);
@@ -467,14 +575,12 @@ void test("a mod that calls githost's API or addresses outside it says so, and w
 
 void test("a run waiting or running, one that stopped partway, and one that failed after a write", () => {
   const of = (runs: Run[], stopped: Run[] = []) =>
-    modsOf(
+    hooksOf(
       listing({ runs, stopped }, [
         hook("a", { event: "issues.opened", fetch: ["githost"] }),
       ]),
-      [],
-      null,
       false,
-    ).mods[0];
+    )[0];
   assert.deepEqual(of([run(2, "a", { outcome: "running" })])?.last, {
     at: 2000,
     word: "was set off",
@@ -500,14 +606,12 @@ void test("a run waiting or running, one that stopped partway, and one that fail
       by: { accountId: 9, login: "ana" },
     },
   });
-  const only = modsOf(
+  const only = hooksOf(
     listing({ runs: [lost], stopped: [lost] }, [
       hook("a", { event: "issues.opened", fetch: ["githost"] }),
     ]),
-    [],
-    null,
     true,
-  ).mods[0];
+  )[0];
   assert.equal(only?.last?.trouble, true);
   assert.equal(only.last.why, null);
   assert.deepEqual(only.stopped, { at: 1000, on: subject });
@@ -518,7 +622,7 @@ void test("a run waiting or running, one that stopped partway, and one that fail
     of([run(4, "a", { outcome: "threw", wrote: true })])?.last?.why,
     "it may have changed something before it failed",
   );
-  const writer = modsOf(
+  const writer = hooksOf(
     listing(
       {
         runs: [
@@ -531,10 +635,8 @@ void test("a run waiting or running, one that stopped partway, and one that fail
       },
       [hook("a", { event: "issues.opened", fetch: ["githost"] })],
     ),
-    [],
-    null,
     true,
-  ).mods[0];
+  )[0];
   assert.equal(
     writer?.last?.why,
     "githost answered 422. It may have changed something before it failed",
@@ -557,14 +659,12 @@ void test("a failure stays on the row after later runs go well, until one fails 
     failed: Run = broke,
     over: Partial<Hook> = {},
   ) =>
-    modsOf(
+    hooksOf(
       listing({ runs, failed: [failed] }, [
         hook("a", { event: "issues.labeled", ...over }),
       ]),
-      [],
-      null,
       words,
-    ).mods[0]?.failed;
+    )[0]?.failed;
   assert.deepEqual(of([run(3, "a"), broke]), {
     at: 1000,
     on: { type: "issue", id: "8" },
@@ -606,7 +706,7 @@ void test("a failure stays on the row after later runs go well, until one fails 
   );
 });
 
-void test("a secret is named where register.ts writes its placeholder, not where a comment says its name", () => {
+void test("a secret is named where a mod writes its placeholder, not where a comment says its name", () => {
   const source = [
     "// CHAT_TOKEN goes to the chat",
     'const a = "Bearer ${{ secrets.CHAT_TOKEN }}";',

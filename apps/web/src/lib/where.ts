@@ -415,6 +415,84 @@ export function placeWords(
 }
 
 /**
+ * Where a start would go now, after "Sending this starts it" (githost#969): "on laptop", or "on laptop once it's
+ * online". Null where it has nowhere to go, which the page says in other words.
+ */
+export function startsWhere(
+  view: Place.View,
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+  whose: string,
+): string | null {
+  const next = view.next;
+  if (next === "no-computer") return null;
+  const on = placeWords(next, runners, codespaces, whose);
+  if (next.place !== "computer") return on;
+  if (
+    codespaces.some((c) =>
+      next.runner === null ? c.standingBy : c.id === next.runner,
+    )
+  )
+    return on;
+  const could = runners.filter(
+    (r) =>
+      r.kind !== "container" && (next.runner === null || r.id === next.runner),
+  );
+  if (could.length === 0 || could.some((r) => r.online)) return on;
+  return `${on} once ${could.length === 1 ? "it's" : "one is"} online`;
+}
+
+/** Where a session is or was, after "started by ada"; null where the viewer isn't told of that computer. */
+export function ranWhere(
+  session: { readonly runner: string; readonly place: string | null },
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+): string | null {
+  if (session.place === "githost") return "on githost";
+  const codespace = codespaces.find((c) => c.id === session.runner);
+  if (codespace !== undefined) return `on ${codespace.displayName}`;
+  const computer = runners.find(
+    (r) => r.id === session.runner && r.kind !== "container",
+  );
+  return computer === undefined ? null : `on ${computer.name}`;
+}
+
+/**
+ * Whether an agent waiting for its computer `lost` has anywhere else to go now, by where it runs (`held`; null: nobody
+ * has chosen, so anywhere of its owner's). `claude` null: not known here, so it may.
+ */
+export function mayGoElsewhere(
+  held: Place.Choice | null,
+  lost: string,
+  of: {
+    readonly runners: readonly WhereRunner[];
+    readonly codespaces: readonly WhereCodespace[];
+    readonly claude: ClaudeHere | null;
+  },
+): boolean {
+  const named = held?.runner ?? null;
+  const standing = of.codespaces.some(
+    (c) => c.id !== lost && (named === null ? c.standingBy : c.id === named),
+  );
+  if (held?.place === "codespaces") return standing;
+  const computer = of.runners.some(
+    (r) =>
+      r.kind !== "container" &&
+      r.id !== lost &&
+      (named === null || r.id === named) &&
+      r.online &&
+      r.cannotStart === null,
+  );
+  const state = of.claude?.credential?.state;
+  const githost =
+    of.claude === null ||
+    (of.claude.containers && state !== "none" && state !== "not-chosen");
+  if (held?.place === "githost") return githost;
+  if (held?.place === "computer") return computer || standing;
+  return computer || standing || githost;
+}
+
+/**
  * What a session's page says when it isn't where its agent now runs: a choice holds from the next start, so a session
  * asleep on a laptop still wakes there. Null where it's within the choice, and for a runner the viewer isn't shown.
  */

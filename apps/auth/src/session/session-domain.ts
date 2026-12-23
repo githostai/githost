@@ -181,16 +181,6 @@ async function postWake(access: Account.ContextAccess): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
-/** POST /session/undo. */
-async function postUndo(
-  access: Account.ContextAccess,
-  request: Request,
-): Promise<Response> {
-  const body = SessionOps.parseUndoBody(await AccountOps.readJson(request));
-  SessionOps.undoStart(access, body, Date.now());
-  return new Response(null, { status: 204 });
-}
-
 /** GET /session. */
 async function getSession(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await SessionOps.getSession(access));
@@ -619,7 +609,6 @@ export {
   postRunnerKey,
   postMoved,
   postSession,
-  postUndo,
   postWake,
   postWakeCheck,
   putGoal,

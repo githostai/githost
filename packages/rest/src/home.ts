@@ -7,6 +7,7 @@ import { accountsByIds, isAgentId, namedByIds } from "@githost/directory/read";
 import * as Ending from "@githost/auth/ending";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
+import { unheardWhy } from "@githost/lib/unheard";
 import * as Tenant from "@githost/repo/tenant";
 import { viewSources } from "@githost/repo/tenant";
 import { listedShape, namedIn } from "./agents.ts";
@@ -247,6 +248,39 @@ function askedOn({ repoId, thing }: NonNullable<Tenant.Needs.Agent["on"]>): {
 }
 
 /**
+ * Those that aren't heard from, as those late and those that may come back by themselves. The longest are named first,
+ * so the late ones are counted whole while 20 at most are late, and at least 20 are said past that.
+ */
+function unheardApart(
+  g: Tenant.Needs.Group,
+  agents: readonly Tenant.Needs.Agent[],
+  now: number,
+): Tenant.Needs.Group[] {
+  const named = agents.filter((a) => a.need === "unheard");
+  const isLate = (a: Tenant.Needs.Agent): boolean =>
+    unheardWhy(a.since, now) === "late";
+  const late =
+    g.lastUntil !== null && g.lastUntil <= now
+      ? g.count
+      : Math.min(
+          g.count,
+          // `since` is the first of them's, named or not.
+          Math.max(
+            named.filter(isLate).length,
+            unheardWhy(g.since, now) === "late" ? 1 : 0,
+          ),
+        );
+  const recent = named.find((a) => !isLate(a))?.since ?? g.since;
+  const said = { ...g, firstUntil: null, lastUntil: null };
+  return [
+    ...(late > 0 ? [{ ...said, cause: "late", count: late }] : []),
+    ...(late < g.count
+      ? [{ ...said, cause: "recent", count: g.count - late, since: recent }]
+      : []),
+  ];
+}
+
+/**
  * `GET /user/home/needs`: the person's agents that can't go on without them or wait for them, in every
  * organization they have some in (githost#157). Each owner's Tenant tells the person's own as it changes, so
  * this is two calls however many there are: the person's Tenant (1) and the names (1). The agents named are the first of
@@ -264,16 +298,20 @@ export async function homeNeeds(
   const passed = (until: number | null): boolean =>
     until !== null && until <= now;
   // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
+  // One that isn't heard from may come back by itself, until it's late (lib's unheard.ts): two whys of one need.
   const all = standings.flatMap((s) =>
     s.agents.map((a) =>
       a.need === "waits" && passed(a.until)
         ? { ...a, need: "stuck" as const }
-        : a,
+        : a.need === "unheard"
+          ? { ...a, why: unheardWhy(a.since, now), until: null }
+          : a,
     ),
   );
   const told = standings.flatMap((s) =>
     s.groups
       .flatMap((g): Tenant.Needs.Group[] => {
+        if (g.need === "unheard") return unheardApart(g, s.agents, now);
         if (g.need !== "waits" || !passed(g.firstUntil)) return [g];
         // Those that wait are named last: one past its time that isn't named still counts, once at least.
         const named = s.agents.filter(
@@ -391,6 +429,8 @@ export async function homeNeeds(
       asked_on: a.on === null ? null : askedOn(a.on),
       // Or the message it asked in, by its id in the reader's own Inbox.
       message_id: a.message,
+      // How many more questions of its own wait for the reader, in messages and comments.
+      other_questions_count: a.others ?? 0,
     })),
   };
 }

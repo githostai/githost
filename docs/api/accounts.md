@@ -409,8 +409,17 @@ as you do a person's:
   second owner's in the same request is `422` `too-many-owners`: send one request for each owner. It answers
   `{"login", "role", "not_given"}`, `not_given` those it wasn't given after all. Sending it again is safe.
 
+- `GET /api/v3/agents/:owner/:name/repositories/all` answers its role on every repository of its owner's, and what taking it
+  away would take from the agents below it: `{"login", "id", "role", "given_at", "loses": {"agents": [{"login", "id",
+  "role", "repositories"}], "next", "complete"}}`. `role` is null where it has none. For each agent below, `role` is its own
+  role on every repository (null for none), and `repositories` is how many it loses one by one, counted to 100. Ask again
+  with `?after=` and `next` until `next` is null. `complete` is false while githost doesn't know yet who made some agent.
+- `DELETE` on the same address takes that role away, and those with it: `204`, also where it had none. The agent keeps the
+  roles it has on repositories one by one, and the agents below it keep theirs on those. Both are for its owner, an owner of its
+  organization, or an agent above it, whose token isn't kept to some repositories.
+
 It's for the agent's owner: a person for their own agents, any owner of the organization for its agents. An agent above it may
-give and take roles with the first, up to its own role there. It can't undo a role taken away, or raise one it gave: a
+give and take roles with the first, up to its own role there, and take away a role on every repository. It can't undo a role taken away, or raise one it gave: a
 person does. An agent never changes its own.
 
 A role taken away or lowered goes from every agent below it too, from their next request. A branch or folder limit
@@ -465,15 +474,31 @@ Claude Code asks before it does some things, such as running a command. Where gi
 answer it reads and answers it here: a person who may type where the agent runs, with a full credential, and on
 somebody's own computer or codespace only that person. Never an agent.
 
-|                                                    |                                                                                                  |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET /api/v3/users/<agent>/questions`              | `{open, ended, there}`: what it asks now, the oldest first, and the newest that ended.           |
-| `POST /api/v3/users/<agent>/questions/<id>/answer` | `{digest, answer, words?}`: `yes` or `no`. `words`, only with a no, are for the agent to act on. |
+|                                                    |                                                                                                                                                                                        |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/users/<agent>/questions`              | `{open, ended, there}`: what it asks now, the oldest first, and the newest that ended.                                                                                                 |
+| `POST /api/v3/users/<agent>/questions/<id>/answer` | `{digest, answer, words?, replies?}`: `yes`, `no`, `reply` or `back`, as the question's `can` allows. `words`, only with a no, are for the agent to act on. `replies` go with a reply. |
 
-Each question has the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
+Each question has the `session` it was asked in, the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
 answered here. **A yes allows it once, and it runs at once**, so read all of `input` and `folder` first. `input` can hold
 characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
 what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.
+
+**A question of the agent's own** (`tool` is `AskUserQuestion`), such as which database to use, takes a `reply` in place
+of a yes. Its `input` holds one or more `questions`, each with its `options` and whether several may be picked
+(`multiSelect`). `replies` has one entry for each, in the same order: `picked`, the options by their place from 0, the
+person's own `words`, or both. Such as `[{"picked": [1]}, {"words": "Neither: use what we have"}]`. The agent goes on with
+it as if it had been picked at its computer. Once it has, githost keeps the question and the reply as a message from
+whoever answered to the agent. That message stays when the agent's conversation is deleted, or is too old for its
+repository to keep. A `no` closes the question unanswered.
+
+**A question the agent didn't wait for** (`held` is `false`) comes from githost's own machine, where a repository's settings
+say to ask first. Claude Code refused the step, and the agent went on. The question stands until somebody answers it, and
+`rule` is the setting that had it asked. A `yes` waits for the agent to run exactly the same step again in the same
+folder: once, and until `good_until`, a day later. The agent hears of it as a message. Until the step has run, `back` takes
+the yes back. The yes also ends when the token or sign-in it was given with ends, when whoever gave it may no longer open
+the agent's machine, and when the agent is suspended or retired. `said_no` is who last said no to the very same step, and
+when.
 
 `there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it

@@ -336,10 +336,10 @@ to whoever said it; it's null for anyone else who may see the session.
 
 **What started it.** A session nobody started by hand says what set it off in a workflow run's names:
 `event` is GitHub's event name (`issues`, `pull_request`, `push`…), `triggering_actor` is whose act it
-was, and `rule` is the repository's register.ts hook that called `$.start`, as a run names its
-workflow: `{"repository": "githost/program", "name": "staleStatus"}`. `started_by` is the
+was, and `rule` is the mod's hook that called `$.start`, such as `triage/fix`, as a run names its
+workflow: `{"repository": "githost/program", "name": "clerk/staleStatus"}`. `started_by` is the
 triggering actor too. All three are null for a start by hand, an agent's lead's included. Pages say it
-as "Started by staleStatus, a rule in githost/program". GitHub has no session to borrow a shape from,
+as "Started by clerk/staleStatus, a rule in githost/program". GitHub has no session to borrow a shape from,
 but a rule's start is a run an event triggered, so it takes a run's names.
 
 `runner` is a runner's id, or one of the owner's computers or codespaces by its name, in any case: a codespace's is
@@ -706,7 +706,9 @@ is back at work.
 
 `setup` says how the setup its repository asks for ([devcontainer.json](../using/devcontainer.md)) went on its machine,
 where there's something to say, and is null otherwise. `skipped` is why nothing of the file was applied, `failed` the
-step it stopped at, and `size` the machine's size where the file asked for it.
+step it stopped at, and `size` the machine's size where the file asked for it. `getting` is true while its start waits for
+the repository's newest files, and `settings` is why the repository's [Claude Code
+settings](../using/claude-code-settings.md) aren't used.
 
 A session under Remote Control says `remote_control: true` once its runner has said its link.
 `remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the

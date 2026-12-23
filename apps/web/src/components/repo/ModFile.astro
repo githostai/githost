@@ -1,0 +1,44 @@
+---
+/**
+ * One mod on a repository's Mods page (githost#573, githost#574): its file, what its author says of the whole of it,
+ * who put it in place and answers for it, and what it can do here. Then each of its hooks (ModHookRow).
+ *
+ * @example <ModFile mod={m} repo="acme/web" ref="main" allRuns={true} />
+ */
+import Who from "../Who.astro";
+import { blobPath, pullPath } from "../../lib/format";
+import type { Mod } from "../../lib/repo/mods-words";
+import ModHookRow from "./ModHookRow.astro";
+
+interface Props {
+  mod: Mod;
+  /** owner/name. */
+  repo: string;
+  /** The default branch, which its file is on. */
+  ref: string;
+  /** Every run the repository keeps was read: a hook without a run hasn't run yet. */
+  allRuns: boolean;
+}
+const { mod: m, repo, ref, allRuns } = Astro.props;
+const file = blobPath(repo, ref, m.path);
+const outside = m.hooks.some((h) => h.outside);
+---
+<section class="mod-file" aria-labelledby={`mod-${m.file}`}>
+  <div class="mod-file-top">
+    <h2 class="mod-file-name" id={`mod-${m.file}`}><a class="item-title" href={file}>{m.file}</a></h2>
+    {m.says !== null && <p class="mod-file-says">{m.says}</p>}
+    <p class="mod-file-by ink-links">
+      {m.by === null ? "githost has no record of who put it in place." : <><Who name={m.by} kind={m.by.includes("/") ? "agent" : "user"} /> put it in place{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}, and answers for what it does.</>}{` ${m.can}`}
+      {outside && <span class="mod-file-outside">It may send what it sees to any public https address.</span>}
+    </p>
+  </div>
+  <ul class="sheet">{m.hooks.map((h) => <ModHookRow hook={h} repo={repo} allRuns={allRuns} file={file} />)}</ul>
+</section>
+<style>
+  .mod-file { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .mod-file-top { display: flex; flex-direction: column; gap: var(--space-line); max-width: var(--measure); }
+  .mod-file-name { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .mod-file-says { margin: 0; overflow-wrap: anywhere; }
+  .mod-file-by { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .mod-file-outside { color: var(--fg-default); font-weight: var(--fw-medium); }
+</style>

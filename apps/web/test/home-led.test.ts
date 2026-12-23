@@ -60,7 +60,8 @@ const row = (
   ...more,
 });
 const one = (more: Partial<Listing.Listed>) =>
-  ledOf([{ agents: [row(1, 5, more)], more: false, quiet: 0 }], null).agents[0];
+  ledOf([{ agents: [row(1, 5, more)], more: false, quiet: 0, away: [] }], null)
+    .agents[0];
 
 const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
   goal: "geo/orbit#4",
@@ -79,8 +80,13 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
 void test("every owner's are one list, whoever spoke last first, and say when there are more", () => {
   const two = ledOf(
     [
-      { agents: [row(1, 10), row(2, 30)], more: false, quiet: 0 },
-      { agents: [row(3, 20, { status: null })], more: false, quiet: 0 },
+      { agents: [row(1, 10), row(2, 30)], more: false, quiet: 0, away: [] },
+      {
+        agents: [row(3, 20, { status: null })],
+        more: false,
+        quiet: 0,
+        away: [],
+      },
     ],
     null,
   );
@@ -94,11 +100,11 @@ void test("every owner's are one list, whoever spoke last first, and say when th
   );
   assert.equal(two.more, false);
   assert.equal(
-    ledOf([{ agents: [row(1, 1)], more: true, quiet: 0 }], null).more,
+    ledOf([{ agents: [row(1, 1)], more: true, quiet: 0, away: [] }], null).more,
     true,
   );
   const many = Array.from({ length: LED_SHOWN + 1 }, (_, i) => row(i + 1, i));
-  const cut = ledOf([{ agents: many, more: false, quiet: 0 }], null);
+  const cut = ledOf([{ agents: many, more: false, quiet: 0, away: [] }], null);
   assert.equal(cut.agents.length, LED_SHOWN);
   assert.equal(cut.more, true);
 });
@@ -316,6 +322,7 @@ void test("those waiting for the viewer's answer come first, the longest waiting
         ],
         more: false,
         quiet: 0,
+        away: [],
       },
     ],
     null,
@@ -369,6 +376,7 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
         ],
         more: false,
         quiet: 0,
+        away: [],
       },
     ],
     null,
@@ -441,6 +449,7 @@ void test("one that says its goal is done waits for whoever may say so, as one t
         ],
         more: false,
         quiet: 0,
+        away: [],
       },
     ],
     null,
@@ -514,6 +523,7 @@ void test("one that asked and goes on comes after those that have stopped for th
         ],
         more: false,
         quiet: 0,
+        away: [],
       },
     ],
     "ada",
@@ -529,4 +539,64 @@ void test("one that asked and goes on comes after those that have stopped for th
       [1, false],
     ],
   );
+});
+
+void test("one waiting for its computer isn't stopped, and Home asks nobody to do anything (githost#944)", () => {
+  const away = { offline: { computer: "laptop", since: 7 } };
+  const c = conditionOf(row(1, 5, away), null);
+  assert.equal(c.state, "away");
+  assert.equal(
+    c.why,
+    "its computer, laptop, is offline, and it goes on when laptop is back",
+  );
+  assert.equal(c.since, 7);
+  assert.equal(one(away)?.stopped, null);
+});
+
+void test("the agents of one computer that's been gone a day are one line, the longest gone first (githost#944)", () => {
+  const away = (accountId: number, computer: string, since: number) => ({
+    accountId,
+    computer,
+    since,
+  });
+  const page = (of: ReturnType<typeof away>[]) => ({
+    agents: [],
+    more: false,
+    quiet: 0,
+    away: of,
+  });
+  assert.deepEqual(
+    ledOf(
+      [
+        page([away(1, "laptop", 70), away(2, "studio", 40)]),
+        page([away(3, "laptop", 60)]),
+      ],
+      null,
+    ).away,
+    [
+      { name: "studio", since: 40, agents: [2] },
+      { name: "laptop", since: 60, agents: [1, 3] },
+    ],
+  );
+  // One that asked the reader something, or was stopped, doesn't go on when its computer is back.
+  const asks = {
+    account: 7,
+    at: 30,
+    on: "message",
+    repoId: null,
+    thing: null,
+    machine: null,
+    machineName: null,
+  } as const;
+  const kept = ledOf(
+    [
+      {
+        ...page([away(1, "laptop", 70), away(2, "laptop", 60)]),
+        agents: [row(1, 5, { asks }), row(2, 4)],
+      },
+    ],
+    null,
+    asks.account,
+  ).away;
+  assert.deepEqual(kept, [{ name: "laptop", since: 60, agents: [2] }]);
 });

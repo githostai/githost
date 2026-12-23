@@ -84,6 +84,8 @@ function recordedOf(v: unknown): Timeline.Recorded | undefined {
     via,
     steering,
     asks,
+    answers,
+    covers,
   } = v;
   if (
     typeof id !== "string" ||
@@ -114,6 +116,8 @@ function recordedOf(v: unknown): Timeline.Recorded | undefined {
     via: via === "" ? null : via,
     steering,
     ...(typeof asks === "boolean" ? { asks } : {}),
+    ...(typeof answers === "string" ? { answers } : {}),
+    ...(isInt(covers) ? { covers } : {}),
   };
 }
 

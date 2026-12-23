@@ -275,6 +275,8 @@ export interface HookRefChanges {
   ref: string;
   changes: HookChange[];
   cut?: number[] | undefined;
+  /** A commit of the two isn't stored here any longer, as an old push's may not be: nothing was compared. */
+  gone?: true | undefined;
 }
 export interface HookChange {
   path: string;
@@ -283,6 +285,8 @@ export interface HookChange {
   from?: string | undefined;
   old_oid?: string | undefined;
   new_oid?: string | undefined;
+  /** Bytes of the file the push leaves, whatever its size; none for a deletion or a submodule. */
+  size?: number | undefined;
   /** The matchers (by index) that cover this path. */
   m: number[];
   /** The sides' text, for content matchers. */
@@ -300,9 +304,17 @@ export interface HookGithost {
   tree?: string | undefined;
   /** Whether the push changes anything outside `.githost/` too. */
   outside: boolean;
-  register?:
-    | { oid: string; source?: string | undefined; error?: string | undefined }
+  /** The mods in `.githost/mods/`; absent: an engine older than them answered. */
+  mods?:
+    | {
+        name: string;
+        oid: string;
+        source?: string | undefined;
+        error?: string | undefined;
+      }[]
     | undefined;
+  /** `.githost/register.ts`, where mods were before (githost#573), and whether this push put it there or changed it. */
+  register?: { oid: string; changed: boolean } | undefined;
   /** `.githost/config`, parsed (config.rs); absent: no config file. */
   config?: { [k: string]: unknown } | undefined;
 }
@@ -584,8 +596,10 @@ export interface CodeEngineCommit {
 /** A commit in a list (log, history): with its tree, which REST's commit.tree names. */
 export type CodeListedCommit = CodeCommit & {
   tree: string;
-  /** With `landedIn`: the pull request that merged as that merge, if one did. */
+  /** In a log: the pull request that merged as `landedIn`, or as this commit itself. */
   landedPull?: number | undefined;
+  /** In a branch's log: it was pushed straight to that branch, and no pull request here had it. */
+  straight?: true | undefined;
   /** Asked with `whose`. */
   came?: CodeCame | undefined;
 };

@@ -8,7 +8,14 @@ type NotPushedWhere =
   /** On its computer, which is running or asleep. */
   | { readonly kind: "computer" }
   /** It ended, and githost kept them on a branch of their own (`refs/archive/ended/...`). */
-  | { readonly kind: "saved"; readonly ref: string }
+  | {
+      readonly kind: "saved";
+      readonly ref: string;
+      /** How many of them weren't, too large perhaps: they're only on its computer. */
+      readonly leftOut: number;
+    }
+  /** It ended, and none of them could be saved for what they are, as one too large. */
+  | { readonly kind: "left-out" }
   /** It ended and keeping them was refused, so they're only on that computer. */
   | { readonly kind: "only-there" }
   /** Its computer never came back to say. */
@@ -70,11 +77,14 @@ function notPushedWhere(
     | readonly {
         readonly ref: string | null;
         readonly result: "nothing" | "skipped" | "failed" | null;
+        readonly leftOut: number;
       }[]
     | null,
 ): NotPushedWhere | null {
   if (live || kept === null || kept.length === 0) return { kind: "computer" };
-  if (kept.every((k) => k.result === "nothing")) return null;
+  const leftOut = kept.reduce((n, k) => n + k.leftOut, 0);
+  if (kept.every((k) => k.result === "nothing"))
+    return leftOut === 0 ? null : { kind: "left-out" };
   if (kept.some((k) => k.result === "failed" || k.result === "skipped"))
     return { kind: "only-there" };
   const refs = [
@@ -84,7 +94,7 @@ function notPushedWhere(
   ];
   const [ref] = refs;
   if (ref === undefined) return { kind: "computer" };
-  return refs.length === 1 ? { kind: "saved", ref } : null;
+  return refs.length === 1 ? { kind: "saved", ref, leftOut } : null;
 }
 
 const counted = (n: number, unsure: boolean): string =>
@@ -119,12 +129,22 @@ function notPushedWords(f: NotPushedFacts): NotPushedPart[] {
       : ["When it ended ", { at: f.at }, ", "];
   if (none) return [...when, "everything it changed was pushed."];
   const was = `${n} ${f.files === 1 && !f.unsure ? "wasn't" : "weren't"} pushed`;
+  if (
+    f.where.kind === "left-out" ||
+    (f.where.kind === "saved" && f.where.leftOut >= f.files)
+  )
+    return [
+      ...when,
+      `${was}, and couldn't be saved: ${f.files === 1 && !f.unsure ? "it's" : "they're"} only on its computer.`,
+    ];
   if (f.where.kind === "saved")
     return [
       ...when,
       `${was}. githost kept ${f.files === 1 && !f.unsure ? "it" : "them"} on `,
       { ref: f.where.ref },
-      ".",
+      f.where.leftOut === 0
+        ? "."
+        : `, except ${f.where.leftOut.toLocaleString("en-US")} that ${f.where.leftOut === 1 ? "is" : "are"} only on its computer.`,
     ];
   return [
     ...when,

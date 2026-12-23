@@ -34,7 +34,8 @@ interface ReleaseDef extends ReleaseRef {
 }
 
 interface ReleaseVal extends ReleaseDef, Repo.Versioned {
-  readonly author: Repo.Actor;
+  /** Someone outside, for one copied from GitHub. */
+  readonly author: Repo.Author;
   /** Its uploaded assets, by id, at most LISTED_ASSETS; to a caller who may write, its uploading ones too. */
   readonly assets: readonly AssetVal[];
   readonly createdAt: Repo.Millis;
@@ -42,6 +43,8 @@ interface ReleaseVal extends ReleaseDef, Repo.Versioned {
   readonly publishedAt: Repo.Millis | null;
   /** Its writer asked that it never be the latest (make_latest "false"). */
   readonly neverLatest: boolean;
+  /** How many files are attached to it on GitHub, for one copied from there: they stay there. Absent for one made here. */
+  readonly outsideFiles?: number | undefined;
 }
 
 interface AssetRef extends Repo.Ref {
@@ -110,9 +113,9 @@ interface ReleasePatch {
   readonly removeAssets?: readonly number[] | undefined;
 }
 
-/** `GET /releases?before=&limit=`: newest first, by id. */
+/** `GET /releases?before=&limit=`: newest first, by when each was made. */
 interface ReleaseListQuery {
-  /** Releases with a smaller id than this; the first page when absent. */
+  /** Releases older than the one with this id; the first page when absent. */
   readonly before?: number | undefined;
   readonly limit?: number | undefined;
   /** Releases to pass over first; 0 when absent. */

@@ -42,6 +42,7 @@ const SAID: Readonly<Record<ReadyShape["groups"][number]["kind"], string>> = {
   approval: "A run waits for your approval",
   key: "Asks for a key",
   transcripts: "Asks to read transcripts",
+  permission: "Asks you to allow a step",
   invitation: "You're invited",
   assigned: "Assigned to you",
   mention: "Mentions you",

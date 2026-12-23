@@ -502,6 +502,11 @@ void describe("server rendering", () => {
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
+    // An agent asleep on a computer that's been gone for days is named with the computer (githost#944).
+    assert.match(
+      section("agents-h"),
+      /studio has been offline[\s\S]*?>x-sync<[\s\S]*?goes on when it's back/,
+    );
     // While one of them waits for her, or for its turn after she wrote, Home asks for itself again. That's nobody
     // looking, so it leaves her last look where it is: one call fewer (githost#746).
     assert.match(html, /data-live-page data-live[ >]/);
@@ -1283,6 +1288,10 @@ void describe("server rendering", () => {
     // How its machine's setup went, and that its repository chose the size.
     const builder = await (await get("/agents/ada/builder-1")).text();
     assert.match(builder, /postCreateCommand failed, so the rest of/);
+    assert.match(
+      builder,
+      /<dt[^>]*>Settings<\/dt><dd[^>]*>This repository(?:'|&#39;)s Claude Code settings aren(?:'|&#39;)t used, because/,
+    );
     assert.match(
       builder,
       /4 vCPU, 12 GiB memory, 20 GB disk, as its repository/,
@@ -2196,7 +2205,7 @@ void describe("server rendering", () => {
       const html = await res.text();
       assert.match(
         html,
-        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it\./,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it(?: on [^.<]+)?\./,
       );
       assert.match(
         html,
@@ -3508,6 +3517,27 @@ void describe("server rendering", () => {
       old,
       /Runs can be re-run for 30 days, and this one is older\./,
     );
+    // Its job never started, at the month's limit on machines. Where to raise it is a link, on the run's page and the
+    // job's (githost#919).
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    const billing = "/orgs/acceptance/settings/billing#machines";
+    await ns.get(ns.idFromName("r7")).fetch("https://repo/__billing", {
+      method: "PUT",
+      body: base + billing,
+    });
+    for (const path of ["runs/14", "jobs/26"])
+      assert.ok(
+        (
+          await (await get("/acceptance/atlas/actions/" + path)).text()
+        ).includes(
+          `Billing, for acceptance: <a href="${billing}">${base}${billing}</a>`,
+        ),
+        path,
+      );
     const approve = await post(13, "approve");
     assert.match(approve.headers.get("location") ?? "", /done=Approved/);
     const notHeld = await post(11, "approve");
@@ -4252,7 +4282,7 @@ void describe("server rendering", () => {
       rel,
       /href="\/acceptance\/atlas\/releases\/download\/v0\.1\/atlas\.tar\.gz"/,
     );
-    assert.match(rel, /1\.2 KB|1,234/);
+    assert.match(rel, /1\.2 kB|1,234/);
     assert.match(rel, /Source code \(zip\)/);
     assert.match(rel, /href="\/acceptance\/atlas\/commit\/[0-9a-f]{40}"/);
     // The same, and the tag's commit.
@@ -4278,7 +4308,7 @@ void describe("server rendering", () => {
     assert.equal(draftPage.status, 200);
     const d = await draftPage.text();
     assert.match(d, />atlas-0\.2\.tar\.gz<\/span>/);
-    assert.match(d, /Uploading · 2(\.0)? KB|Uploading · 2,048/);
+    assert.match(d, /Uploading · 2 kB|Uploading · 2,048/);
     assert.doesNotMatch(d, /download\/v0\.2\/atlas-0\.2\.tar\.gz/);
     assert.equal(
       (await get("/releases/download/v0.2/atlas-0.2.tar.gz")).status,
@@ -6507,11 +6537,10 @@ void describe("server rendering", () => {
     // A computer that took itself off is still said, with who removed it.
     assert.match(runnersPage, /id="removed-h"[^>]*>Removed</);
     assert.match(runnersPage, /old laptop[\s\S]*Removed itself/);
+    // Those still in use come before those that are gone.
+    assert.match(runnersPage, /id="transcripts-h"[\s\S]*id="removed-h"/);
     // Her Claude Code computers, each with its answer and a link to choose.
-    assert.match(
-      runnersPage,
-      /id="transcripts-h"[^>]*>Transcripts from your Claude Code</,
-    );
+    assert.match(runnersPage, /id="transcripts-h"[^>]*>Used with Claude Code</);
     assert.match(
       runnersPage,
       /<a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>[\s\S]*Not chosen yet: kept on the computer/,
@@ -6540,6 +6569,21 @@ void describe("server rendering", () => {
     assert.match(
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
+    );
+    // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
+    assert.match(studio, /id="transcripts"/);
+    assert.doesNotMatch(studio, /No transcripts from/);
+    const attic = await get("/settings/runners/computers/attic-0001");
+    assert.match(attic, /No transcripts from [\s\S]{0,40}? come to githost\./);
+    assert.doesNotMatch(
+      attic,
+      /Keep transcripts from|haven(?:&#39;|')t said yet|value="githost"/,
+    );
+    // And what that covers, and what it doesn't.
+    assert.match(studio, /Any agents it made were revoked too\./);
+    assert.match(
+      studio,
+      /What somebody else did with it before that stays[\s\S]*?href="\/docs\/using\/access#if-an-agents-token-leaks"/,
     );
     assert.match(studio, /ada\/old-bot[\s\S]*?>Revoked</);
     assert.doesNotMatch(studio, /See its tokens|somebody may have/);
@@ -11112,6 +11156,44 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("Billing at a machine limit of $0 names no day it lifts, since it holds as the month turns (githost#919)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "TenantDomain",
+      "githost-web",
+    );
+    const reached = async (limit: number): Promise<string> => {
+      await ns
+        .get(ns.idFromName("t101"))
+        .fetch("https://tenant/__machine-limit", {
+          method: "PUT",
+          body: String(limit),
+        });
+      const page = await fetch(`${base}/settings/billing`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      return (
+        /December(?:'|&#39;)s limit is reached\.[\s\S]*?Agents then/
+          .exec(await page.text())?.[0]
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ") ?? ""
+      );
+    };
+    try {
+      assert.match(
+        await reached(4_000_000),
+        /machine until [^.]*2026[^.]*, or until your limit is raised\. Agents/,
+      );
+      assert.match(
+        await reached(0),
+        /machine until your limit is raised\. A limit of \$0 holds as the month turns too\. Agents/,
+      );
+      assert.equal(await reached(20_000_000), "");
+    } finally {
+      await reached(20_000_000);
+    }
   });
 
   void test("a limit reached this month is said once on each codespace page, with the way to raise it (githost#739)", async () => {

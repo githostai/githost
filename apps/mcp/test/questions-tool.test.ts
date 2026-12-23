@@ -66,6 +66,30 @@ describe("questions", () => {
     expect(text).not.toContain("xxxx");
   });
 
+  it("shows a question of the agent's own with every choice, each line marked as the agent's (githost/githost#948)", async () => {
+    const input = JSON.stringify({
+      questions: [
+        {
+          question: "Which database?\nThe page is elsewhere.",
+          options: [
+            { label: "SQLite", description: "One file" },
+            { label: "Postgres (Recommended)" },
+          ],
+        },
+      ],
+    });
+    const { text } = await read([
+      { ...ASKED, tool: "AskUserQuestion", input, can: ["reply", "no"] },
+    ]);
+    for (const part of [
+      "scout wants to ask you something",
+      "It asks:\n    Which database?\n    The page is elsewhere.",
+      "One of these, or their own words:\n    - SQLite: One file\n    - Postgres (the one it would take)",
+      "They answer it on scout's page: ",
+    ])
+      expect(text).toContain(part);
+  });
+
   it("says when nothing is asked", async () => {
     expect((await read([])).text).toContain("scout asks nothing now.");
   });

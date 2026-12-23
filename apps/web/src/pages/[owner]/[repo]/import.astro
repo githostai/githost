@@ -1,6 +1,6 @@
 ---
 /**
- * A GitHub repository's issues and pull requests, copied here (githost#605). Before: its administrators say which repository, with a token
+ * A GitHub repository's issues, pull requests and releases, copied here (githost#605). Before: its administrators say which repository, with a token
  * where one is needed. While it runs: what has come. Stopped: why, and the way to go on. After: what came, then
  * what didn't and why. Whoever may read the repository sees how it went; only its administrators begin or stop it.
  *
@@ -19,7 +19,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
-import { githubImportPath, repoIssuesPath, repoPullsPath, repoParam, repoPath } from "../../../lib/format";
+import { githubImportPath, repoIssuesPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
 import { cameWords, count, missedWords, moreElsewhere, readingWords, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
@@ -55,10 +55,11 @@ const by = copied === undefined || copied.by === null ? undefined : (await peopl
 const came = copied === undefined ? [] : cameWords(copied.came);
 const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...missedWords(copied.missed)];
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
-// A copy made before pull requests came can go on for them.
+// A copy made before pull requests or releases came can go on for them.
 const lacksPulls = copied?.state === "done" && copied.pulls !== true;
+const lacks = lacksPulls || (copied?.state === "done" && copied.releases !== true);
 const elsewhere = (copied?.missed["open-pull-requests"] ?? 0) > 0 ? await stillOpenThere(s, found) : [];
-const takes = admin && copied?.state !== "running" && (copied?.state !== "done" || lacksPulls);
+const takes = admin && copied?.state !== "running" && (copied?.state !== "done" || lacks);
 const more = copied === undefined ? 0 : moreElsewhere({ missed: copied.missed, elsewhere });
 const title = copied === undefined ? "Copy from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
 const has = (found.view.openIssues ?? 0) > 0;
@@ -75,7 +76,7 @@ const has = (found.view.openIssues ?? 0) > 0;
         <PageHeader title={title}>
           <Fragment slot="description">
             {copied === undefined ? (
-              <>A repository's issues and pull requests, with their reviews, comments, labels and milestones. Numbers, authors and dates stay the same, and nobody is notified.</>
+              <>A repository's issues, pull requests and releases, with their reviews, comments, labels and milestones. Numbers, authors and dates stay the same, and nobody is notified.</>
             ) : (
               <><a href={there}>{copied.repository}</a>{by !== undefined && <>, by <Who name={by.login} kind={kindOf(by)} /></>}, <Time at={copied.startedAt} />.{copied.state === "done" && " What changed on GitHub since then isn't here."}</>
             )}
@@ -101,7 +102,7 @@ const has = (found.view.openIssues ?? 0) > 0;
             {copied.state !== "running" && (
               <section aria-labelledby="gi-came">
                 <h2 id="gi-came">What came</h2>
-                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}</span></p>
+                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}{(copied.came.releases ?? 0) > 0 && <> · <a href={releasesPath(name)}>Releases</a></>}</span></p>
                   {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">GitHub doesn't say which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
               </section>
             )}
@@ -140,13 +141,13 @@ const has = (found.view.openIssues ?? 0) > 0;
               )}
               <KeyWhy id="gi-why" why={why} />
               <div class="field">
-                <label for="gi-token">GitHub token <span class="muted">(optional for a public repository)</span></label>
+                <label for="gi-token">GitHub token</label>
                 <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">Worth giving for more than about 50 pull requests. githost asks GitHub once for each one's reviews, and without a token GitHub answers at most 60 requests an hour: 1,000 pull requests take about 17 hours. With one they take well under an hour. Either way the reviews come last, after everything else. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Issues and Pull requests set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
+                <span class="hint" id="gi-token-hint">Give one even for a public repository. Without one, GitHub answers 60 requests an hour from one address, and others may have used them up before you begin. <a href="https://github.com/settings/personal-access-tokens/new">Make a fine-grained token on GitHub</a>: for a public repository, it needs no permissions. For a private one, choose that repository, with Contents, Issues and Pull requests set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
               </div>
-              <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. One still open comes if you've pushed both its branches here first; the others are listed for you afterward. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
+              <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. One still open comes if you've pushed both its branches here first; the others are listed for you afterward. Releases come with their notes, and link to their files on GitHub. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start">{copied === undefined ? "Copy" : lacksPulls ? "Bring pull requests" : "Go on"}</Button></div>
+            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start">{copied === undefined ? "Copy" : lacksPulls ? "Bring pull requests" : lacks ? "Bring releases" : "Go on"}</Button></div>
           </form>
         ))}
       </div>

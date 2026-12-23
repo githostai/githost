@@ -984,6 +984,10 @@ const CALLS = {
     QuestionClient.listQuestions(account(f, sent), refOf(f)),
   "POST /questions": (f: Fixture<Question.OpenBody, unknown>, sent: Sent[]) =>
     QuestionClient.openQuestion(account(f, sent), refOf(f), f.body),
+  "POST /questions/use": (
+    f: Fixture<Question.UseBody, unknown>,
+    sent: Sent[],
+  ) => QuestionClient.useYes(account(f, sent), refOf(f), f.body),
   "POST /questions/:id/answer": (
     f: Fixture<Question.AnswerBody, unknown>,
     sent: Sent[],
@@ -1084,14 +1088,6 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return SessionClient.wakeSession(access, ref);
-  },
-  "POST /session/undo": (
-    f: Fixture<Session.UndoBody, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return SessionClient.undoSessionStart(access, ref, f.body);
   },
   "GET /session": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);

@@ -172,7 +172,7 @@ type ReceiveStarted =
         /** The push, as can() answered its writer: what the commit records. */
         readonly act: Acts.Def;
         /** What RepoService judges the push's updates by (pushhooks.ts). */
-        readonly hooks: PushHooks.Start;
+        readonly hooks: PushHooks.Start | PushHooks.OlderStart;
       };
     };
 
