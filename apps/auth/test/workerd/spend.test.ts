@@ -1886,6 +1886,41 @@ describe("a budget running low", () => {
     }
   });
 
+  it("asks its person no longer once its goal is called done, unless others spend from its budget (githost#895)", async () => {
+    const called = async (verdict: "done" | "not_yet"): Promise<void> => {
+      const person = await seal("person");
+      const goal = { sentence: "Ship it.", body: "All of it.", issue: null };
+      const set = await call(ACCOUNTS.agent, person, "PUT", "/goal", { goal });
+      expect(set.status, JSON.stringify(set.body)).toBeLessThan(300);
+      const said = await call(ACCOUNTS.agent, person, "POST", "/goal/calls", {
+        verdict,
+        reason: "Because.",
+      });
+      expect(said.status, JSON.stringify(said.body)).toBe(201);
+    };
+    await world();
+    await funded(10e6);
+    await spends(ACCOUNTS.agent, 7);
+    await tells(ACCOUNTS.agent);
+    await called("not_yet");
+    expect(await settled()).toEqual([]);
+    await called("done");
+    expect(await settled()).toEqual([
+      [
+        LINE,
+        "mona/scout has finished its goal, so it needs no more budget for now",
+      ],
+    ]);
+    await world();
+    await funded(20e6);
+    await child(LOW, ACCOUNTS.agent);
+    await spends(LOW, 14);
+    await tells(ACCOUNTS.agent);
+    const before = (await settled()).length;
+    await called("done");
+    expect((await settled()).slice(before)).toEqual([]);
+  });
+
   it("tells its person and itself once, and again only after it's given more", async () => {
     await world();
     await funded(10e6);

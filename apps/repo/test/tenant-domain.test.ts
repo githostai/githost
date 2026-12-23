@@ -13215,7 +13215,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       number: number,
       mentions: readonly number[],
       at: number,
-      asks = false,
+      asks?: boolean,
     ) => ({
       type: "feed/event",
       at,
@@ -13223,7 +13223,11 @@ describe("the feed and reviews, as a reader sees them", () => {
       actorId: A[actor],
       actorHome: actor === "agent" ? A.person : null,
       kind: "issues.comment_created",
-      payload: { issue: number, isPull: false, ...(asks ? { asks } : {}) },
+      payload: {
+        issue: number,
+        isPull: false,
+        ...(asks === undefined ? {} : { asks }),
+      },
       involved: mentions,
       subject: { kind: "issue-comment", id: String(seq) },
       title: null,
@@ -13331,7 +13335,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       at: number,
       sent: boolean,
       other: Account,
-      asks = false,
+      asks?: boolean,
     ) =>
       ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
         messages: [
@@ -13347,7 +13351,7 @@ describe("the feed and reviews, as a reader sees them", () => {
             text: "Which carrier first?",
             session: null,
             steering: false,
-            ...(asks ? { asks: true } : {}),
+            ...(asks === undefined ? {} : { asks }),
           },
         ],
         heard: [],
@@ -13417,10 +13421,17 @@ describe("the feed and reviews, as a reader sees them", () => {
     await say("a1", hours(0.35), true, "person", true);
     await say("a2", hours(0.3), true, "member");
     expect(asks(await answer())).toEqual([[A.person, true]]);
-    // Its next word there is its last one, and only a report.
+    // Its next word there says nothing of the question, which stands with no time to run out, until it takes it back
+    // (githost#886).
     await say("a3", hours(0.25), true, "person");
     await say("a4", hours(0.2), false, "member");
+    expect((await answer()).waiting).toMatchObject([
+      { asks: true, until: null, person: true },
+    ]);
+    await say("a4b", hours(0.19), true, "person", false);
     expect(asks(await answer())).toEqual([[A.person, false]]);
+    await say("a4c", hours(0.18), true, "person", true);
+    expect(asks(await answer())).toEqual([[A.person, true]]);
     await say("a5", hours(0.15), false, "person");
     expect(await answer()).toEqual({
       waiting: [],
@@ -13436,10 +13447,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     await tell(wrote("person", 14, [], hours(0.1)));
     expect((await answer()).lapsed).toEqual(null);
-    // A comment it said asks counts so; its next word there, a report, is its last one.
-    await tell(wrote("agent", 15, [A.person], hours(0.09), true));
+    // A comment it said asks counts so, however old; its next word there leaves it, and only taking it back ends it.
+    await tell(wrote("agent", 15, [A.person], hours(70), true));
     expect(asks(await answer())).toEqual([[A.person, true]]);
-    await tell(wrote("agent", 15, [A.person], hours(0.08)));
+    await tell(wrote("agent", 15, [A.person], hours(0.09)));
+    expect(asks(await answer())).toEqual([[A.person, true]]);
+    await tell(wrote("agent", 15, [A.person], hours(0.08), false));
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await tell(wrote("agent", 15, [A.person], hours(0.07), true));
     await tell(wrote("person", 15, [], hours(0.06)));
@@ -13484,15 +13497,16 @@ describe("the feed and reviews, as a reader sees them", () => {
     // However much there is, the whole request holds to what its route declares.
     for (let n = 20; n < 40; n++) {
       await tell(pull(n, { waitingOn: reviewers }, { queue }));
-      await tell(wrote("agent", n, [A.person], hours(1)));
-      await say("x" + String(n), hours(1), n % 2 === 0, "person");
+      await tell(wrote("agent", n, [A.person], hours(1), n % 2 === 0));
+      await tell(wrote("agent", n + 100, [A.person], hours(1)));
+      await say("x" + String(n), hours(1), n % 2 === 0, "person", n % 4 === 0);
     }
     await answer();
     const { read, written } = await rowsOf(
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 33, written: 0 });
+    expect({ read, written }).toEqual({ read: 56, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

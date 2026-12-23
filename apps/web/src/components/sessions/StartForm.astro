@@ -69,6 +69,8 @@ interface Props {
   action: string;
   /** This form's own page, which it reads again when its reader comes back from setting a way up. */
   again: string;
+  /** It has never run. */
+  unbegun: boolean;
   /** It starts by itself on what it was asked, once there's a way to run it. */
   waits: boolean;
   /** What the start that waits asked, said back so they see it was kept; null where it waits on a message or an assignment. */
@@ -79,7 +81,7 @@ interface Props {
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, waits, asked, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -94,7 +96,7 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
 const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
-const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner });
+const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, first: unbegun && place?.holds === null });
 /** What it was asked waits for one of them, so there's nothing more to say or press here. */
 const waiting = ways !== null && waits;
 // githost, once its key is set, is one of the ways above rather than somewhere to start now.

@@ -66,6 +66,8 @@ export interface LedAgent extends AgentSaid {
   readonly ask: Spoke["asks"];
   /** Whom it asked has written back, and it hasn't gone on yet, as the Agents list has it. */
   readonly wroteBack: Spoke["wroteBack"];
+  /** It's in a turn: what it asked on an issue or in a message can wait, since it goes on meanwhile (githost#157). */
+  readonly inTurn: boolean;
   /** Its session is live and not held: starting, at work, or between turns. */
   readonly working: boolean;
   /** It isn't working, and why: shown in place of its last words, which aren't current. */
@@ -87,6 +89,11 @@ export interface LedAgent extends AgentSaid {
 export const waitsSince = (
   a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
 ): number | null => (a.stopped !== null ? null : (a.asksYou ?? a.saysDone));
+
+/** Whether it asked the viewer something and goes on working, so no time is lost until they answer. */
+export const goesOn = (
+  a: Pick<LedAgent, "asksYou" | "inTurn" | "stopped">,
+): boolean => a.stopped === null && a.asksYou !== null && a.inTurn;
 
 /** What an agent waits on the viewer for, by how it stands. */
 export interface Wait {
@@ -225,6 +232,11 @@ export function ledOf(
         working:
           Listing.isLiveRun(a.run.state) &&
           (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),
+        // One with a question open in its session has stopped in the middle, until that's answered.
+        inTurn:
+          a.run.state === "running" &&
+          a.run.resting === null &&
+          (a.asks === null || !isQuestion(a.asks)),
         asleep: a.run.state === "asleep",
         unstarted:
           a.run.state === "none" &&
@@ -239,12 +251,17 @@ export function ledOf(
           (a.spend?.spent ?? 0) === 0,
       };
     })
-    // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. Then
+    // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. After those that
+    // have stopped for it, those that asked and go on. Then
     // those at work, then the rest: agents here seldom say what they're on, so when they last spoke alone
     // would put one stopped days ago before those working now (githost#157).
     .sort((a, b) =>
       waitsSince(a) !== null || waitsSince(b) !== null
-        ? (waitsSince(a) ?? Infinity) - (waitsSince(b) ?? Infinity)
+        ? waitsSince(a) !== null &&
+          waitsSince(b) !== null &&
+          goesOn(a) !== goesOn(b)
+          ? Number(goesOn(a)) - Number(goesOn(b))
+          : (waitsSince(a) ?? Infinity) - (waitsSince(b) ?? Infinity)
         : a.working !== b.working
           ? Number(b.working) - Number(a.working)
           : a.saidAt === b.saidAt

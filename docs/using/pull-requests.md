@@ -29,8 +29,8 @@ another.
 `POST /api/v3/repos/<owner>/<repo>/pulls` `{"title", "head", "base"}`. Pushing the branch again
 updates it.
 
-Either way, a new revision returns it to review and dismisses earlier approvals, unless the base's
-rule keeps them.
+Either way, a new revision returns it to review. Earlier approvals stay, marked as being of an earlier commit, unless the
+base's rule has a new push take them back.
 
 ![A pull request from a branch](../shots/pull-branch.webp)
 
@@ -142,6 +142,9 @@ A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
+To wait for something, such as a check or a conflict, a repository has to allow auto-merge. It's off until an admin checks
+**Auto-merge** in the repository's settings, or turns it
+on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request

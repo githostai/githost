@@ -1070,6 +1070,56 @@ describe("jobs", () => {
     ]);
   });
 
+  it("says whether a restarted session went on with the conversation it ended (githost#888)", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await send(start("a-1", 901, "ann"));
+    const first = await take();
+    await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-1",
+    });
+    const restart = async (
+      session: string,
+      ends: string,
+      answer: { native_id: string; resumed?: boolean },
+    ): Promise<void> => {
+      await send(
+        ofAnn({
+          kind: "fresh",
+          session,
+          ends,
+          resumes: ends,
+          native_id: "n-1",
+        }),
+      );
+      const taken = await ok(RN1, "POST", "/jobs/take", runnerSeal);
+      expect(taken).toMatchObject({
+        job: { kind: "fresh", session, ends, resumes: ends, native_id: "n-1" },
+      });
+      const id = String(
+        Reflect.get(Object(Reflect.get(Object(taken), "job")), "id"),
+      );
+      await ok(RN1, "POST", "/jobs/" + id + "/ack", runnerSeal, {
+        ok: true,
+        ...answer,
+      });
+    };
+    await restart("a-2", "a-1", { native_id: "n-1", resumed: true });
+    // A runner too old to go on with it starts a new conversation, and doesn't say why.
+    await restart("a-3", "a-2", { native_id: "n-2" });
+    await drain();
+    const running = f.sent.filter((one) => one.state === "running");
+    expect(running).toMatchObject([
+      { session: "a-1" },
+      { session: "a-2", why: "resumed" },
+      {
+        session: "a-3",
+        why: "fresh: the githost-runner there is too old to go on with a conversation it ends",
+      },
+    ]);
+  });
+
   it("stops a sleeping session whose wake waits for room, once however often it's asked", async () => {
     await buildWorld();
     const stop = {
@@ -9022,7 +9072,8 @@ describe("a container runner", () => {
         disk_free: Math.round(disk * fraction),
       });
     };
-    const told = (): number[] => f.disks.map((d) => d.free / d.total);
+    const told = (): number[] =>
+      f.disks.filter((d) => d.says !== "room").map((d) => d.free / d.total);
     await free(0.5);
     expect(f.disks).toEqual([]);
     // The send fails: told on the next report, a minute on.
@@ -9048,6 +9099,59 @@ describe("a container runner", () => {
     await free(0.3);
     await free(0.12);
     expect(told()).toEqual([0.14, 0.04, 0.04, 0.12]);
+  });
+
+  it("says its disk is still low once its agent has had 10 minutes, and when there's room again", async () => {
+    const f = await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await answered();
+    const free = async (fraction: number): Promise<void> => {
+      await ok(CN, "POST", "/report", seal, {
+        sessions: [],
+        folders: [],
+        disk_free: Math.round(8e9 * fraction),
+      });
+    };
+    const passes = (ms: number): Promise<void> =>
+      runInDurableObject(
+        env.RunnerQueueDomain.getByName(CN),
+        (_instance: RunnerQueueDomain, state: DurableObjectState) => {
+          state.storage.sql.exec(
+            "UPDATE runner SET disk_low_since = disk_low_since - ?",
+            ms,
+          );
+        },
+      );
+    const said = (): string[] =>
+      f.disks.splice(0).map((d) => d.says + " " + String(d.free / d.total));
+    // Freed within the 10 minutes, it never says it's still low.
+    await free(0.06);
+    await passes(2 * 60_000);
+    await free(0.32);
+    await passes(10 * 60_000);
+    await free(0.32);
+    expect(said()).toEqual(["low 0.06", "room 0.32"]);
+    // Not freed: once, with what's free then, counted from the first mark.
+    await free(0.14);
+    await passes(9 * 60_000);
+    await free(0.04);
+    expect(said()).toEqual(["low 0.14", "low 0.04"]);
+    await passes(60_000);
+    f.failSends = true;
+    await free(0.03);
+    f.failSends = false;
+    expect(said()).toEqual([]);
+    await free(0.03);
+    await passes(20 * 60_000);
+    await free(0.03);
+    expect(said()).toEqual(["still-low 0.03"]);
+    // Next to nothing left waits for nobody.
+    await free(0.005);
+    await passes(10 * 60_000);
+    await free(0.005);
+    await free(0.5);
+    await free(0.5);
+    expect(said()).toEqual(["full 0.005", "room 0.5"]);
   });
 
   it("measures its disk against the total githostd reads, and the size's nominal disk without one", async () => {

@@ -798,7 +798,7 @@ function selectAllFrom(sql: SqlStorage, accountId: number): number[] {
   );
 }
 
-export type { Carried, CarriedBy, Change, Marks };
+export type { Ask, Carried, CarriedBy, Change, Marks };
 export {
   usedOn,
   booksBefore,

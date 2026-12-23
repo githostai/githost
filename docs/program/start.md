@@ -54,7 +54,8 @@ nothing is made twice.
 
 ### Come back to it
 
-The page you land on says how your lead stands, with what it last said and what it has spent of your limit:
+The page you land on says how your lead stands, with what it last said and what it has spent of your limit.
+While your lead has helpers at work in its own session, the page lists what each was asked. How your lead stands is one of these:
 
 - **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.

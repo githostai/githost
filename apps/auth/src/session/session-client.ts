@@ -329,7 +329,7 @@ async function sessionMoved(
   });
 }
 
-/** `POST /session/disk`: the agent's container's disk dropped past a mark (auth `runner-queue/moved`). */
+/** `POST /session/disk`: what the agent's container's disk came to (auth `runner-queue/moved`). */
 async function runnerDisk(
   access: Client.AccountAccess,
   ref: Account.Ref,

@@ -1120,6 +1120,52 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     await settle(OWNER);
   });
 
+  it("ends its questions to people too, more than a page of them, but not where another agent waits for the same answer (githost#886)", async () => {
+    const agent = await makeAgent(await makeRepo());
+    const other = await makeAgent(await makeRepo());
+    // Issues 1 to 7 of a repository here; both asked on the last.
+    await runInDurableObject(tenantOf(OWNER), (_held: unknown, state) => {
+      for (const [asker, number] of [
+        ...[1, 2, 3, 4, 5, 6, 7].map((n) => [agent.id, n] as const),
+        [other.id, 7] as const,
+      ])
+        state.storage.sql.exec(
+          "INSERT INTO mention_asked (asker_id, repo_id, number, account_id, at, asks) VALUES (?, 7, ?, ?, ?, 1)",
+          asker,
+          number,
+          OWNER,
+          Date.now(),
+        );
+    });
+    const told = vi.spyOn(InboxClient, "judged").mockResolvedValue(undefined);
+    onTestFinished(() => told.mockRestore());
+    const open = () =>
+      runInDurableObject(tenantOf(OWNER), (_held: unknown, state) =>
+        state.storage.sql
+          .exec(
+            "SELECT asker_id AS asker, number FROM mention_asked WHERE repo_id = 7 AND asks = 1 ORDER BY number",
+          )
+          .toArray(),
+      );
+    said();
+    await stands(agent, "live", { at: 1, by: "p1" });
+    await settle(OWNER);
+    expect(await open()).toHaveLength(8);
+    await stands(agent, "ended");
+    await settle(OWNER);
+    expect(await open()).toEqual([{ asker: other.id, number: 7 }]);
+    expect(
+      told.mock.calls
+        .map(([, ref, body]) => [
+          ref.accountId,
+          body.from,
+          body.number,
+          body.gone,
+        ])
+        .toSorted((x, y) => Number(x[2]) - Number(y[2])),
+    ).toEqual([1, 2, 3, 4, 5, 6].map((n) => [OWNER, agent.id, n, true]));
+  });
+
   it("stays while its agent is only stopped, or is restored before the ask was ended", async () => {
     const agent = await makeAgent(await makeRepo());
     said();

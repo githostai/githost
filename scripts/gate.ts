@@ -340,6 +340,13 @@ const SUITES: Suite[] = [
     prebuilt: true,
     after: "runner",
   },
+  // Workflow jobs on a person's own computer, on GitHub's machines alone: a job runs as whoever runs this.
+  {
+    name: "runner-jobs",
+    cmd: [node, "tests/runner/workflows.ts"],
+    prebuilt: true,
+    after: "runner-edge",
+  },
   ...apiSuites,
   // With its real-browser pass (axe, in the platform Chrome).
   {
@@ -565,7 +572,7 @@ if (args.includes("--plan")) {
     ["web", "battery", "gh"],
     ["codespace"],
     ["runner"],
-    ["runner-edge"],
+    ["runner-edge", "runner-jobs"],
     ["serve"],
     ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
   ];

@@ -1038,11 +1038,41 @@ function moreIterations(
   };
 }
 
+/** The field deleted last under `name`, back with its values. */
+async function restoreField(
+  ctx: ToolContext,
+  projectId: number,
+  name: string,
+): Promise<ToolResult> {
+  const { deleted } = await ctx.call("repo", (token) =>
+    ProjectsClient.deletedFields(access(ctx, token), projectId),
+  );
+  const lc = name.toLowerCase();
+  // The latest deleted first.
+  const gone = deleted.find((f) => f.name.toLowerCase() === lc);
+  if (gone === undefined)
+    return notFound(
+      deleted.length === 0
+        ? "no deleted field can be restored here"
+        : `no deleted field here is called ${name}; those that can be restored: ${deleted.map((f) => f.name).join(", ")}`,
+    );
+  const back = await ctx.call("repo", (token) =>
+    ProjectsClient.restoreField(access(ctx, token), projectId, gone.fieldId),
+  );
+  return toolResult(
+    false,
+    { field: fieldBrief(back.field), url: projectPage(ctx, back.project) },
+    back.field.name === back.was
+      ? `Restored ${back.was} on ${back.project.title}, with its values.`
+      : `Restored ${back.was} on ${back.project.title}, with its values, as ${back.field.name}: another field is called ${back.was} now, and a filter that says ${back.was} means that one.`,
+  );
+}
+
 const projectChangeField: Tool = {
   name: "project_change_field",
   title: "Change a Project field",
   description:
-    'Change one of a Project\'s own fields, named as the Project shows it: `new_name` renames it; `options` gives a single or multi-select its options in order, by name, so an option kept by name keeps its color, description and the items that hold it, a new name is added and one left out is removed with its values; `add_iterations` adds that many iterations to an iteration field after its last one. `delete` true deletes the field and every item\'s value in it. Built-in fields (Title, Assignees, Labels and the rest) can\'t be changed, and Status can\'t be renamed or deleted. e.g. {"field": "Area", "options": ["Web", "API", "Docs"]}.',
+    'Change one of a Project\'s own fields, named as the Project shows it: `new_name` renames it; `options` gives a single or multi-select its options in order, by name, so an option kept by name keeps its color, description and the items that hold it, a new name is added and one left out is removed with its values; `add_iterations` adds that many iterations to an iteration field after its last one. `delete` true deletes the field with every item\'s value in it; for 90 days `restore` true brings back a deleted one of that name, values and all. Built-in fields (Title, Assignees, Labels and the rest) can\'t be changed, and Status can\'t be renamed or deleted. e.g. {"field": "Area", "options": ["Web", "API", "Docs"]}.',
   inputSchema: object(
     {
       owner: S.owner,
@@ -1063,6 +1093,11 @@ const projectChangeField: Tool = {
         description: "How many iterations to add after the last.",
       },
       delete: { type: "boolean", description: "true deletes the field." },
+      restore: {
+        type: "boolean",
+        description:
+          "true brings back the field deleted last under this name, with its values.",
+      },
     },
     ["owner", "number", "field"],
   ),
@@ -1083,13 +1118,21 @@ const projectChangeField: Tool = {
     const del = a["delete"];
     if (del !== undefined && typeof del !== "boolean")
       return badArguments("delete is true or false");
+    const restore = a["restore"];
+    if (restore !== undefined && typeof restore !== "boolean")
+      return badArguments("restore is true or false");
     const changes = [newName, options, add].filter((v) => v !== undefined);
+    if (restore === true && (del === true || changes.length > 0))
+      return badArguments("restore a field by itself, then change it");
     if (del === true && changes.length > 0)
       return badArguments("delete a field, or change it, not both");
-    if (del !== true && changes.length === 0)
-      return badArguments("give new_name, options, add_iterations or delete");
+    if (del !== true && restore !== true && changes.length === 0)
+      return badArguments(
+        "give new_name, options, add_iterations, delete or restore",
+      );
     const found = await located(ctx, a);
     if (isResult(found)) return found;
+    if (restore === true) return restoreField(ctx, found.id, named);
     const framed = await ctx.call("repo", (token) =>
       ProjectsClient.fields(access(ctx, token), found.id),
     );
@@ -1106,7 +1149,7 @@ const projectChangeField: Tool = {
           fields: gone.fields.map(fieldBrief),
           url: projectPage(ctx, gone.project),
         },
-        "Deleted " + field.name + " from " + gone.project.title + ".",
+        `Deleted ${field.name} from ${gone.project.title}. Until ${new Date(gone.restorableUntil).toISOString().slice(0, 10)}, project_change_field with restore: true brings it back with its values.`,
       );
     }
     if (add !== undefined && field.iteration === null)

@@ -43,6 +43,7 @@ import {
   restingSince,
   workingSince,
 } from "./agent-state";
+import { type TasksShown, tasksOf } from "./agent-header";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import {
   pressStart,
@@ -115,6 +116,8 @@ export interface StartedPage {
     readonly question: string | null;
     /** What it waits for besides them, in words that follow "waiting for". */
     readonly waitsOn: readonly string[];
+    /** What its helpers are on now, while it's up; null for none. */
+    readonly tasks: TasksShown | null;
     /** Null when it has none, or it can't be read. */
     readonly goal: StartedGoal | null;
     /** What it has spent, and given the agents it started, in dollars; null when that can't be read. */
@@ -247,29 +250,24 @@ async function filesPull(
 }
 
 /**
- * The lead's first session (1 call). A start that waited for something to run on kept none (`id` null), so the lead's own list says
- * whether it still waits, or has begun since.
+ * Where the lead's conversation stands now: its session at work, else its newest, and what its helpers are on (1 call).
+ * A start that waited for something to run on kept no session, so the same list says whether it still waits.
  */
-async function leadsFirst(
+async function leadsNow(
   s: Services,
   ref: { readonly accountId: number },
-  id: string | null,
 ): Promise<{
   readonly session: Session.Detail | null;
   readonly waits: boolean;
+  readonly tasks: Session.List["tasks"];
 }> {
-  if (id !== null)
-    return {
-      session: await onAccount(s, "auth session by id", (a) =>
-        SessionClient.getSessionById(a, ref, id),
-      ),
-      waits: false,
-    };
-  const { sessions, waitsToStart } = await onAccount(s, "auth sessions", (a) =>
-    SessionClient.listSessions(a, ref, { before: null, limit: 1 }),
+  const { sessions, waitsToStart, tasks } = await onAccount(
+    s,
+    "auth sessions",
+    (a) => SessionClient.listSessions(a, ref, { before: null, limit: 1 }),
   );
   const session = sessions[0] ?? null;
-  return { session, waits: session === null && waitsToStart !== null };
+  return { session, waits: session === null && waitsToStart !== null, tasks };
 }
 
 /** The ways to give a lead of `owner`'s something to run on (2 calls). */
@@ -325,7 +323,7 @@ export async function startedPage(
     onRepo(s, "repo issue page", (a) =>
       IssuesClient.page(a, repoId, issue),
     ).catch(unreadable),
-    leadsFirst(s, ref, sessionId).catch(unreadable),
+    leadsNow(s, ref).catch(unreadable),
     onAccount(s, "auth budget", (a) =>
       BudgetClient.getBudget(a, ref, { before: null, limit: 1 }),
     ).catch(unreadable),
@@ -431,7 +429,6 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
-        turnSince: session === null ? null : workingSince(session),
         wraps: wrapsUp(
           session === null ? null : workingSince(session),
           goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
@@ -441,6 +438,13 @@ export async function startedPage(
       question:
         question?.mine === true ? questionWords(question, null, null) : null,
       waitsOn: waitsOn(goal?.rest ?? null, me.id),
+      tasks:
+        state === "running" || state === "asleep"
+          ? tasksOf(first?.tasks ?? null, login, session ?? undefined, {
+              live: true,
+              state: "running",
+            })
+          : null,
       goal: goalFrom(goal, me.id),
       spent:
         money === null
