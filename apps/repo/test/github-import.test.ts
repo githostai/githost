@@ -1006,7 +1006,7 @@ describe("copying a GitHub repository's pull requests", () => {
       moved(context, "main", oid(900), ms(3));
       await copied(context);
       expect(pullAt(context, 3)).toBeUndefined();
-      expect(viewOf(context)?.elsewhere.map((x) => x.number)).toEqual([3, 4]);
+      expect(viewOf(context).elsewhere.map((x) => x.number)).toEqual([3, 4]);
     });
   });
 
