@@ -3447,7 +3447,7 @@ describe("agents' grants", () => {
             held: ReachSql.selectStanding(state.storage.sql, A.agent),
             made: state.storage.sql
               .exec<{ id: number }>(
-                "SELECT repo_id AS id FROM agent_made_repos WHERE agent_id = ?",
+                "SELECT repo_id AS id FROM agent_made_repos WHERE agent_id = ? AND ended = 0",
                 A.agent,
               )
               .toArray()
@@ -4877,7 +4877,7 @@ describe("lists", () => {
       a.groups.flatMap((g) => g.people.map((p) => p.accountId));
     const main = "&ref=refs/heads/main";
     const all = await asked("");
-    expect(all.writers).toBeNull();
+    expect(all.writers).toBeUndefined();
     expect(ids(all)).toEqual(expect.arrayContaining([LEAD, HELPER]));
     // helper has no limit of its own: its pushes to main are refused all the same, by lead's.
     const there = await asked(main);
@@ -4893,7 +4893,7 @@ describe("lists", () => {
       elsewhere: 0,
     });
     // Asked for a name, it wasn't everyone, so nothing is counted.
-    expect((await asked(main + "&find=lead")).writers).toBeNull();
+    expect((await asked(main + "&find=lead")).writers).toBeUndefined();
     // Nor does looking for helper alone hide lead's limit, which still holds it.
     expect(ids(await asked(main + "&writesRef=1&find=helper"))).toEqual([]);
     expect(ids(await asked(main + "&find=helper"))).toEqual([HELPER]);
@@ -7894,6 +7894,84 @@ describe("a writer bringing their own agent (githost#648)", () => {
     ).toEqual([
       { role: "write", refs: null, paths: null, broughtBy: A.member },
     ]);
+  });
+
+  it("taken off by its own person, comes back when they bring it; past an administrator, never (#898)", async () => {
+    await known(BROUGHT);
+    const ask = async (role: Reach.Role, checkFor = BROUGHT) =>
+      (
+        await call(
+          org(),
+          "POST",
+          "/reach/named",
+          {
+            kind: "service",
+            iss: "auth",
+            purpose: "named",
+            for: null,
+            on: "member",
+          },
+          {
+            repos: [REPOS.orgRepo],
+            role,
+            agentId: null,
+            making: false,
+            checkFor,
+          },
+        )
+      ).json();
+    const refused = (why: string) => ({
+      refused: [{ repoId: REPOS.orgRepo, why }],
+    });
+    await put("member", BROUGHT, "write").then(said);
+    // Twice, as a retry or a second tab would: it's still theirs to bring back.
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    expect(await row(BROUGHT)).toEqual([]);
+    expect(await ask("read")).toEqual({ refused: [] });
+    expect(await said(await put("member", BROUGHT, "read"))).toEqual([
+      200,
+      "ok",
+    ]);
+    expect(await row(BROUGHT)).toEqual([
+      { role: "read", refs: null, broughtBy: A.member },
+    ]);
+    // Nothing of the removal is left: an administrator's list of who's kept out doesn't name it.
+    expect(
+      await ok(
+        org(),
+        "GET",
+        "/reach/repos/" + String(REPOS.orgRepo) + "/shut-out",
+        as("person"),
+      ),
+    ).toEqual({ accountIds: [], next: null });
+    // Taken off by its person, then by an administrator too: the administrator's stands.
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    await ok(org(), "DELETE", at(BROUGHT), as("person"));
+    expect(await said(await put("member", BROUGHT, "read"))).toEqual([
+      403,
+      "agent-removed",
+    ]);
+    expect(await ask("read")).toEqual(refused("removed"));
+    // Its person taking it off again changes nothing about that.
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    expect(await ask("read")).toEqual(refused("removed"));
+    // A role an administrator set isn't traded for a wider one by taking it off and bringing it.
+    await known(BROUGHT + 1);
+    await put("member", BROUGHT + 1, "write").then(said);
+    await ok(org(), "PUT", at(BROUGHT + 1), as("person"), {
+      role: "read",
+      refs: null,
+      paths: null,
+    });
+    expect(await ask("write", BROUGHT + 1)).toEqual(refused("admin-set"));
+    await ok(org(), "DELETE", at(BROUGHT + 1), as("member"));
+    await ok(org(), "DELETE", at(BROUGHT + 1), as("member"));
+    expect(await said(await put("member", BROUGHT + 1, "write"))).toEqual([
+      403,
+      "agent-removed",
+    ]);
+    expect(await row(BROUGHT + 1)).toEqual([]);
   });
 
   it("once an administrator gives it a role, it counts as itself, and once one takes it off, only an administrator brings it back", async () => {

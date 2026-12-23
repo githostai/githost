@@ -69,6 +69,7 @@ const checking = q.get("check") === "1";
       showForm={showForm}
       refused={refused}
       repo={repoTyped(q.get("repo") ?? "")}
+      on={q.get("on")}
       secrets={secrets}
       owned={orgs.filter((o) => o.role === "owner").map((o) => o.org)}
       confirm={q.get("confirm")}

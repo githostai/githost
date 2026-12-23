@@ -1380,6 +1380,7 @@ function applyEvent(
       // Its name is read before its row goes.
       RepoStandsActor.queue(sql, e.repoId, true, e.at);
       DirectorySql.unlistRepo(sql, e.repoId);
+      ReachSql.setMadeDeleted(sql, e.repoId);
       TenantSql.bumpEpoch(sql);
       return true;
     case "repo/removed":

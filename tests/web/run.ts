@@ -15002,7 +15002,7 @@ jobs:
       const told = await b.post(minute, { body: "Only the ones that nest." });
       expect(
         told.status === 303 &&
-          told.location === minute &&
+          told.location === `${minute}?done=said` &&
           (await b.get(minute)).html.includes("Only the ones that nest."),
         `${minute}: ${told.status} ${told.location}`,
       );

@@ -117,6 +117,40 @@ async function verified(id: number, token: string): Promise<string> {
   return seal;
 }
 
+/** The token of a session agent `id` works in, on the person's runner. */
+async function sessionTokenOf(id: number): Promise<string> {
+  await within(id, (c) => {
+    SessionSql.insert(
+      c.sql,
+      {
+        accountId: id,
+        id: "s1",
+        runner: "r1",
+        runnerOwnerId: ACCOUNTS.person,
+        startedBy: ACCOUNTS.person,
+        goal: null,
+        message: null,
+        renews: null,
+        resumes: null,
+        metered: false,
+        place: "computer",
+      },
+      Date.now(),
+    );
+    c.sql.exec("UPDATE Session SET state = 'running' WHERE id = 's1'");
+  });
+  const minted = await send(
+    id,
+    await runnerSeal("r1", "person"),
+    "GET",
+    "/session/token?session=s1",
+  );
+  const token = field(minted.body, "token");
+  if (typeof token !== "string")
+    throw new Error("no session token: " + JSON.stringify(minted));
+  return token;
+}
+
 const body = (
   name: string,
   budget: number | null = null,
@@ -221,35 +255,7 @@ describe("an agent makes an agent", () => {
   it("on its session's token, as a lead on a runner does", async () => {
     await world();
     const maker = await lead();
-    await within(maker.id, (c) => {
-      SessionSql.insert(
-        c.sql,
-        {
-          accountId: maker.id,
-          id: "s1",
-          runner: "r1",
-          runnerOwnerId: ACCOUNTS.person,
-          startedBy: ACCOUNTS.person,
-          goal: null,
-          message: null,
-          renews: null,
-          resumes: null,
-          metered: false,
-          place: "computer",
-        },
-        Date.now(),
-      );
-      c.sql.exec("UPDATE Session SET state = 'running' WHERE id = 's1'");
-    });
-    const minted = await send(
-      maker.id,
-      await runnerSeal("r1", "person"),
-      "GET",
-      "/session/token?session=s1",
-    );
-    const token = field(minted.body, "token");
-    if (typeof token !== "string")
-      throw new Error("no session token: " + JSON.stringify(minted));
+    const token = await sessionTokenOf(maker.id);
     madeOf(await makes({ id: maker.id, token }, body("worker")));
   });
 
@@ -352,6 +358,29 @@ describe("an agent makes an agent", () => {
         AgentsSql.selectStanding(c.sql, worker.id),
       ),
     ).toMatchObject({ mayStart: true });
+  });
+
+  it("turned by the one above from its session too, and still never its own (#892)", async () => {
+    await world();
+    const maker = await lead();
+    const worker = madeOf(await makes(maker, body("worker")));
+    const person = await principalSeal("person", "session");
+    const session = await verified(maker.id, await sessionTokenOf(maker.id));
+    const turn = async (id: number, seal: string, mayStart: boolean) =>
+      (await send(id, seal, "PUT", "/starts", { mayStart })).status;
+    expect(await turn(worker.id, session, false)).toBe(200);
+    expect((await makes(worker, body("helper"))).status).toBe(403);
+    expect(await turn(worker.id, session, true)).toBe(200);
+    madeOf(await makes(worker, body("helper")));
+    // Never its own, on or off, nor that of one above it.
+    expect(await turn(maker.id, session, false)).toBe(403);
+    expect(await turn(maker.id, person, false)).toBe(200);
+    expect(await turn(maker.id, session, true)).toBe(403);
+    const below = await verified(worker.id, await sessionTokenOf(worker.id));
+    expect(await turn(maker.id, below, true)).toBe(403);
+    // And it gives no more from a session than from its own token.
+    expect(await turn(worker.id, session, false)).toBe(200);
+    expect(await turn(worker.id, session, true)).toBe(403);
   });
 
   it("turned on by the one above, only with the models and effort that one has (#734)", async () => {

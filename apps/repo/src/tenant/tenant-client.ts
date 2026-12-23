@@ -351,6 +351,22 @@ async function tenantStanding(
   ).json<Reach.StandingAnswer>();
 }
 
+/** `GET /reach/repos/:repoId/made` (repo `authorize`): the owner's agent that made it, or null. */
+async function tenantMadeBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<Reach.MadeAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/repos/" + seg(repoId) + "/made",
+    )
+  ).json<Reach.MadeAnswer>();
+}
+
 const keyQuery = (q: Reach.KeyQuery | Reach.AccountKeyQuery): string =>
   query({ repoId: q.repoId, accountId: q.accountId, homeId: q.homeId });
 
@@ -3105,6 +3121,7 @@ export {
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,
   tenantStanding as agentStanding,
+  tenantMadeBy as madeBy,
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,

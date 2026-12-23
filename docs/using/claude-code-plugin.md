@@ -223,7 +223,7 @@ So githost keeps each timer as well:
 
 On your computer or in your codespace, githost keeps a timer only where Claude Code says that no data rule, such as zero
 data retention, covers the conversation. Otherwise the timer stays there with
-[the rest of what's said](agents.md#set-up-a-computer-to-run-agents), and runs only while the agent is awake. The agent is
+[the rest of what's said](computers.md#where-a-data-rule-applies), and runs only while the agent is awake. The agent is
 told so as it sets one. In a session you opened yourself, githost keeps a timer set there only once you've said yes to
 sharing the conversation, and only if the agent set it after that. The ones githost had already go on.
 

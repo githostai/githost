@@ -41,7 +41,7 @@ const named = Astro.url.searchParams.get("agent");
 // Whose access ended, or that's locked, has nobody at work there, and nothing is asked of it. One's own files open whether or not the
 // list of agents could be read, and the open page asks for it again; an agent's place can't do without it.
 const shut = codespace.accessEndedAt !== null || codespace.locked !== null;
-const agents = shut ? [] : await agentsThere(services, codespace, named).catch((err: unknown) => {
+const agents = shut ? [] : await agentsThere(services, codespace, named, me.name ?? "").catch((err: unknown) => {
   if (named === null && err instanceof HttpError) return [];
   throw err;
 });

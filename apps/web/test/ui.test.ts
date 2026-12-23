@@ -6556,7 +6556,7 @@ void describe("server rendering", () => {
         `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
-    // Without Homebrew: the same code, with install.sh, run from where that puts it, and how to take it off there.
+    // First, install.sh, which needs nothing there: the same code, run from where that puts it, and how to take it off.
     assert.match(
       madeHtml,
       new RegExp(
@@ -6565,7 +6565,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       madeHtml,
-      /run <code[^>]*>~\/\.local\/bin\/githost-runner leave<\/code>, then delete that file\./,
+      /run <code[^>]*>~\/\.local\/bin\/githost-runner leave &amp;&amp; rm ~\/\.local\/bin\/githost-runner<\/code> there\./,
+    );
+    assert.ok(
+      madeHtml.indexOf("install.sh") < madeHtml.indexOf("brew install"),
+    );
+    assert.match(
+      madeHtml,
+      /run <code[^>]*>githost-runner leave &amp;&amp; brew uninstall githost-runner<\/code> there\./,
     );
     // Windows has no Homebrew: the same code, in PowerShell, with install.ps1, and how to take it off there.
     assert.match(
@@ -6599,7 +6606,7 @@ void describe("server rendering", () => {
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ");
-    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\? Unverified/);
+    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\?/);
     assert.match(
       joining,
       /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook wants to run your agents/,
@@ -6637,7 +6644,16 @@ void describe("server rendering", () => {
     assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook is added</);
     assert.match(
       addedHtml,
-      /href="\/agents"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+      /Waiting for Sam(?:'|&#39;)s MacBook to connect\. If it hasn(?:'|&#39;)t within a minute, look at the terminal there/,
+    );
+    assert.match(
+      addedHtml,
+      /href="\/settings\/agents\?new=1&(?:amp;|#38;)?on=[^"]+"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+    );
+    // They have agents already, so one of those can be started instead.
+    assert.match(
+      addedHtml,
+      /Or <a href="\/agents"[^>]*>start one you already have</,
     );
     const refused = await post(joinPath, { action: "refuse" });
     const no = await refused.text();
@@ -6876,6 +6892,18 @@ void describe("server rendering", () => {
       made.headers.get("location") ?? "",
       /^\/agents\/ada\/deployer\?tab=sessions&start=1&made=/,
     );
+    // Made for a computer just added, its start form has that computer chosen.
+    assert.match(
+      await get("/settings/agents?new=1&on=r2"),
+      /<input type="hidden" name="on" value="r2"/,
+    );
+    const madeFor = await post("/settings/agents", {
+      action: "create",
+      login: "deployer",
+      name: "",
+      on: "r2",
+    });
+    assert.match(madeFor.headers.get("location") ?? "", /&made=1&on=r2$/);
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
       action: "create",

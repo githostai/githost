@@ -738,6 +738,16 @@ class RepoDomain extends DurableObject<Env> {
             PitrOps.parseEnded(await readJson(routing.request)),
           ),
         );
+      // Deleted only as the agent that made it. A path of its own, not a word on `DELETE /`: a version of githost
+      // that doesn't know it answers 404, and would have passed over the word and deleted by role alone.
+      case "own":
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        await RepoOps.removeRepo(access, Date.now(), true);
+        return new Response(null, { status: 204 });
       case "agent-work": {
         const { route, params } = matchRoute(
           REPO_ROUTES,

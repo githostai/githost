@@ -817,10 +817,18 @@ function makingAgentOf(v: unknown): Usage.MakingAgent {
     !isInt(v.id) ||
     (v.grantVersion !== null && !isInt(v.grantVersion)) ||
     !Array.isArray(v.chain) ||
-    !v.chain.every(isInt)
+    !v.chain.every(isInt) ||
+    (v.makes !== "private" && v.makes !== "open" && v.makes !== "fork") ||
+    typeof v.moved !== "boolean"
   )
-    return contract("agent must be {id, grantVersion, chain}");
-  return { id: v.id, grantVersion: v.grantVersion, chain: v.chain };
+    return contract("agent must be {id, grantVersion, chain, makes, moved}");
+  return {
+    id: v.id,
+    grantVersion: v.grantVersion,
+    chain: v.chain,
+    makes: v.makes,
+    moved: v.moved,
+  };
 }
 
 function settleOf(body: Json): Usage.SettleBody {
@@ -2093,6 +2101,8 @@ class TenantDomain extends DurableObject<Env> {
             now,
           ),
         );
+      case "GET /reach/repos/:repoId/made":
+        return json(ReachOps.madeBy(context, param(params, "repoId")));
       case "GET /reach/repos/:repoId/makers":
         return json(
           WaitingListOps.makers(
@@ -2111,19 +2121,23 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /reach/named": {
-        const { repos, role, agentId, making } = await readObject(request);
+        const { repos, role, agentId, making, checkFor } =
+          await readObject(request);
         if (repos !== "all" && !isIds(repos))
           return contract('repos must be "all" or a list of ids');
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
         if (typeof making !== "boolean")
           return contract("making must be true or false");
+        if (checkFor !== undefined && !isIds([checkFor]))
+          return contract("checkFor must be an agent's id");
         return json(
           await ReachOps.giveNamed(access, {
             repos: repos === "all" ? repos : [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
             making,
+            checkFor: typeof checkFor === "number" ? checkFor : undefined,
           }),
         );
       }
@@ -3169,7 +3183,10 @@ class TenantDomain extends DurableObject<Env> {
                   "deleted repository " + String(r.repoId),
                 bytes: r.bytes,
               }));
-            return UsageOps.reserve(sql, body, largest, now);
+            const held = UsageOps.reserve(sql, body, largest, now);
+            if (body.agent !== undefined)
+              ReachOps.placeMade(access.context, body.agent, body.repoId, now);
+            return held;
           }),
         );
       }
