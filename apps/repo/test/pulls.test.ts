@@ -933,6 +933,62 @@ describe("pulls: reviews", () => {
     });
   });
 
+  it("whoever reviewed and then asked somebody else owes no review of their own, until the author answers them (githost#388)", async () => {
+    const out = await withCollab((access) => {
+      const n = open(access).number;
+      const waits = () =>
+        PullsSql.select(access.context.sql, 1001, n)?.waitingOn;
+      const asks = (accounts: number[], teams: number[], at: number) => {
+        PullsOps.requestReviewers(
+          access,
+          owner,
+          { number: n, accounts, teams, mode: "add" },
+          at,
+        );
+        return waits();
+      };
+      const says = (by: Issues.Acting, at: number) => {
+        PullsOps.submitReview(
+          access,
+          by,
+          n,
+          { event: "COMMENT", body: "Is that meant?" },
+          at,
+        );
+        return waits();
+      };
+      return {
+        commented: says(owner, T0 + 5),
+        asked: asks([OTHER], [], T0 + 6),
+        // Said again since: it's the author's to answer, and theirs to look at after that.
+        again: says(owner, T0 + 7),
+        answered: (() => {
+          IssuesOps.commentOn(
+            access,
+            agent,
+            { number: n, body: "Yes.", mentions: [] },
+            PullsOps.turnAt(access, n, T0 + 8),
+          );
+          PullsOps.refreshWaiting(access, n);
+          return waits();
+        })(),
+        // A team is somebody too, though it's no account.
+        team: asks([], [7], T0 + 9),
+      };
+    });
+    const author = { kind: "author", accounts: [AGENT] };
+    expect(out).toEqual({
+      commented: author,
+      asked: { kind: "reviewers", accounts: [OTHER] },
+      again: author,
+      answered: {
+        kind: "reviewers",
+        accounts: [OWNER, OTHER].sort((a, b) => a - b),
+      },
+      team: { kind: "reviewers", accounts: [OTHER] },
+    });
+  });
+
   it("orders turns in the same millisecond: a reply stamped with the review's clock still hands the turn back", async () => {
     const out = await withCollab((access) => {
       const n = open(access).number;

@@ -41,18 +41,22 @@ export async function readStuck(s: Services): Promise<Service.Stuck> {
   });
 }
 
-/** The accounts the steps are in, to name. A repository's name may be private, so it's never asked for. */
+/** The accounts the steps are in, to name. A repository's name or a Project's title may be private, so neither is asked for. */
 export function accountsIn(steps: readonly Step[]): readonly number[] {
   return [
     ...new Set(
       steps.flatMap((s) =>
-        s.kind === "repository" || s.number === null ? [] : [s.number],
+        s.kind === "repository" || s.kind === "project" || s.number === null
+          ? []
+          : [s.number],
       ),
     ),
   ];
 }
 
-const PART: Readonly<Record<Exclude<Step["kind"], "repository">, string>> = {
+const PART: Readonly<
+  Record<Exclude<Step["kind"], "repository" | "project">, string>
+> = {
   account: "account",
   tenant: "work",
   inbox: "notifications",
@@ -67,6 +71,8 @@ export function placeOf(step: Step, who: People): string {
       ? "somebody's computers"
       : "somebody's account";
   if (step.kind === "repository") return `repository ${String(step.number)}`;
+  if (step.kind === "project")
+    return `the Project with id ${String(step.number)}`;
   const { login, nobody } = who(step.number);
   if (nobody !== true) return `${login}'s ${PART[step.kind]}`;
   return step.kind === "account"

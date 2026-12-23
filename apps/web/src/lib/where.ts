@@ -81,7 +81,7 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
   return {
     value: IN_CODESPACES,
     label: IN_CODESPACES_LABEL,
-    detail: `${inCodespacesWords(now)} Never on your own computer, or in a container of githost's.`,
+    detail: `${inCodespacesWords(now)} The agent never runs anywhere else.`,
     link:
       letIn !== undefined
         ? {
@@ -316,6 +316,29 @@ export function whereChoices(of: {
     ...(inThem === null ? [] : [inThem]),
     ...of.codespaces.map(codespaceChoice),
   ];
+}
+
+/**
+ * Where a new lead would run, when nobody has said: githost when it can, else a computer that's on, else a person's own
+ * codespaces, which they may have made from this form a moment ago. A githost still without its key comes after those.
+ * Never a place that would refuse it: the form then asks.
+ */
+export function usualPlace(
+  choices: readonly WhereChoice[],
+  claude: ClaudeHere | null,
+  online: readonly string[],
+): string {
+  const githost = choices.some((c) => c.value === ON_GITHOST);
+  if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
+  const on =
+    choices.find((c) => online.includes(c.value)) ??
+    choices.find((c) => c.value === IN_CODESPACES && c.refused !== true);
+  return (
+    on?.value ??
+    (githost
+      ? ON_GITHOST
+      : (choices.find((c) => c.refused !== true)?.value ?? ""))
+  );
 }
 
 /**

@@ -35,7 +35,6 @@ import * as Keys from "./keys.ts";
 import * as KeysSql from "./keys-sql.ts";
 
 const RETRY_BASE_MS = 2_000;
-const RETRY_CAP_MS = 3_600_000;
 
 /** Where an ask stands, for its lines: a repository's, or a person's or an organization's own (`repo` null). */
 interface AskAt {
@@ -273,7 +272,10 @@ async function tellOver(
     sql,
     ask.id,
     Date.now() +
-      Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** Math.min(tries, 20)),
+      Math.min(
+        KeysAlarm.RETRY_CAP_MS,
+        RETRY_BASE_MS * 2 ** Math.min(tries, 20),
+      ),
     agent && !over.given,
   );
 }
