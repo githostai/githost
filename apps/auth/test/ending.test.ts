@@ -211,6 +211,18 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
+void it("a move is githost's to explain, so its computer is never said to have said it (githost#237)", () => {
+  const moved = endedOf(
+    "moved: its computer was offline",
+    null,
+    null,
+    "computer",
+    "moved",
+  );
+  assert.equal(moved?.why, "moved, since its computer was offline");
+  assert.equal(moved.detail, null);
+});
+
 void describe("ending: a session that ended", () => {
   for (const [why, cause, sentence, next] of ENDS)
     void it(`${why} reads as "${sentence}"`, () => {

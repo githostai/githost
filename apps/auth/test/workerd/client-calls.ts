@@ -614,6 +614,8 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.markAgentListed(access, ref, f.body);
   },
+  "GET /tree/room": (f: AnyFixture, sent: Sent[]) =>
+    AgentsClient.requireRoomBack(account(f, sent), refOf(f)),
   "POST /tree/children": (
     f: Fixture<Agents.ChildBody, unknown>,
     sent: Sent[],

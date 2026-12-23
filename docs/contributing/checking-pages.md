@@ -120,6 +120,9 @@ header has an example. It does the parts that went wrong when everybody wrote th
 **On a slow connection,** a page can do what it never does on yours. With `--slow`, the walk's `slow(700)` holds back
 everything between its browser and githost.ai by 700 ms each way, until `slow(0)`.
 
+**In Safari's engine,** add `--webkit`, as a stand-in only: what keeps a real person's unread things unread needs Chrome.
+Press with `locator.tap()`.
+
 If it says `FAIL NOT signed out`, end that browser by hand, on Settings › Sign-in methods. Look there too after a walk on a
 person's own account that was killed just as it signed in, before the script knew what to end.
 

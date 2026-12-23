@@ -617,6 +617,8 @@ class AccountDomain extends DurableObject<Env> {
         return TreeDomain.deleteMaking(access, params["id"] ?? "");
       case "PUT /agents/listed":
         return await AgentsDomain.putListed(access, request);
+      case "GET /tree/room":
+        return AgentsDomain.getRoom(access);
       case "GET /starts":
         return await AgentsDomain.getStarts(access);
       case "PUT /starts":
