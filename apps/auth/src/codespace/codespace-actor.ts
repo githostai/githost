@@ -20,7 +20,7 @@ import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
-import type * as Codespace from "./codespace.ts";
+import * as Codespace from "./codespace.ts";
 
 /** Tell of one, past `after`: a round goes over all there are. `failed`: one before it in this round did. */
 interface CodespaceTellMessage {
@@ -36,11 +36,13 @@ interface CodespaceAskMessage {
   readonly attempt?: number | undefined;
 }
 
-/** Ask keep `id`'s codespace to keep its work, or look whether it has; `attempt`: asks before it. */
+/** Ask keep `id`'s codespace to keep its work, or look whether it has; `attempt`: how many
+ * times in a row its queue couldn't be asked; `asks`: how many times it has been, with its work still not saved. */
 interface CodespaceKeepMessage {
   readonly type: "codespace/keep";
   readonly id: string;
   readonly attempt?: number | undefined;
+  readonly asks?: number | undefined;
 }
 
 /** Delete the next codespace asleep past the time it's kept, and tell of the next that's soon to be. */
@@ -99,7 +101,7 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   "codespace/keep": {
     kind: "must-not-be-lost",
     ifStuck: "unfinished",
-    why: "Queued as a person's access to a codespace's repository ends: what they hadn't pushed goes back to the repository only through this, and the codespace isn't deleted until it has. What's to keep is in CodespaceKeep, which is cleared only when it's kept. The receiver never throws: one that can't be asked queues its own successor with backoff, and each ask queues a look for when its credential runs out, which asks again if no answer came.",
+    why: "Queued as a person's access to a codespace's repository ends: what they hadn't pushed goes back to the repository only through this, and the codespace isn't deleted until it has. What's to keep is in CodespaceKeep, which is cleared only when it's kept. The receiver never throws: one that can't be asked queues its own successor with backoff, and each ask queues a look for after its credential runs out, later each time up to a day, which asks again if it still isn't kept.",
     // The codespace's queue.
     cost: 1,
     rows: { read: 10, written: 4 },
@@ -170,7 +172,7 @@ function queueKeep(
   sql: SqlStorage,
   id: string,
   scheduled: number,
-  attempt?: number,
+  so: { readonly attempt?: number; readonly asks?: number | undefined } = {},
   failing?: true,
 ): void {
   QueueSql.enqueue<CodespaceMessage>(
@@ -178,7 +180,8 @@ function queueKeep(
     {
       type: "codespace/keep",
       id,
-      ...(attempt === undefined ? {} : { attempt }),
+      ...(so.attempt === undefined ? {} : { attempt: so.attempt }),
+      ...(so.asks === undefined ? {} : { asks: so.asks }),
     },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled, failing },
   );
@@ -314,21 +317,28 @@ async function receiveCodespaceMessage(
     case "codespace/keep": {
       const attempt = message.attempt ?? 0;
       const now = Date.now();
-      let next: number;
-      let failing: true | undefined;
       try {
         const endsAt = await CodespaceKeepOps.ask(context, message.id, now);
         if (endsAt === undefined) return;
-        next = Math.max(
-          endsAt + KEEP_GRACE_MS,
-          now + Runner.removedRetryMs(attempt),
+        const asks = (message.asks ?? 0) + 1;
+        queueKeep(
+          context.sql,
+          message.id,
+          Math.max(endsAt, now + Codespace.keepAgainMs(asks - 1)) +
+            KEEP_GRACE_MS,
+          { asks },
         );
+        return;
       } catch (error) {
         console.error("codespace/keep: asking", message.id, error);
-        next = now + Runner.removedRetryMs(attempt);
-        failing = true;
+        queueKeep(
+          context.sql,
+          message.id,
+          now + Runner.removedRetryMs(attempt),
+          { attempt: attempt + 1, asks: message.asks },
+          true,
+        );
       }
-      queueKeep(context.sql, message.id, next, attempt + 1, failing);
       return;
     }
     case "codespace/save-notice": {

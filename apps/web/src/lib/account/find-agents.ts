@@ -80,7 +80,7 @@ export const NONE_FOUND: FoundAgents = {
 };
 
 /** Owners whose lists the reader may open, by id, and whether they own them. */
-async function listsOf(
+export async function listsOf(
   s: Services,
   me: string | undefined,
 ): Promise<ReadonlyMap<number, boolean>> {
@@ -124,61 +124,44 @@ const nameAlone = (a: AgentNamed): Spoke => ({
   withMe: null,
 });
 
-/** The agents `text` finds by name, nearest first, for whoever is reading, whose login is `me`. At most `most`. */
-export async function findAgents(
+/** What agents' owners said of them: whom the reader may be told of, their rows, and the owners that didn't answer. */
+interface OwnersSaid {
+  readonly told: ReadonlySet<number>;
+  readonly rows: ReadonlyMap<number, Listing.Listed>;
+  readonly unread: readonly string[];
+}
+
+/** Ask each owner's Tenant, at once, about its agents, those of one owner together: a call each. */
+export async function askOwners(
   s: Services,
-  text: string,
-  me: string | undefined,
-  most: number = MOST_FOUND,
-): Promise<FoundAgents> {
-  const typed = nameTyped(text);
-  if (typed === undefined) return NONE_FOUND;
-  const slash = typed.indexOf("/");
-  const part = typed.slice(slash + 1);
-  const mine = await listsOf(s, me);
-  s.budget.spend("directory agents named");
-  const { within, exact } = await agentsNamed(await s.directory(), {
-    owners: [...mine.keys()],
-    part,
-    whole: slash === -1 ? undefined : typed,
-    each: most + 1,
-  });
-  const inList = within.filter(
-    (a) => slash === -1 || a.owner.toLowerCase() === typed.slice(0, slash),
-  );
-  const byOwner = Map.groupBy(inList, (a) => a.ownerId);
-  const nearest = [...byOwner.keys()];
-  const own = nearest.filter((id) => id === s.viewerId);
-  const owners = [...own, ...nearest.filter((id) => !own.includes(id))];
-  const asked = owners.slice(0, MAX_OWNERS);
+  typed: string,
+  theirs: readonly (readonly AgentNamed[])[],
+): Promise<OwnersSaid> {
   const unread: string[] = [];
   const rows = new Map<number, Listing.Listed>();
   const told = new Set<number>();
   await Promise.all(
-    asked.map(async (id) => {
-      const found = byOwner.get(id) ?? [];
+    theirs.map(async (found) => {
       try {
         const answer = await tellable(s, typed, found);
         for (const a of answer.agents) told.add(a.id);
         for (const r of answer.rows) rows.set(r.accountId, r);
       } catch (e) {
-        console.error("find agents: owner", id, e);
+        console.error("find agents: owner", found[0]?.ownerId, e);
         for (const a of found.slice(0, 1)) unread.push(a.owner);
       }
     }),
   );
-  const shown = inList.filter((a) => told.has(a.id));
-  // Whole, it's found whoever's it is, and where its owner's list didn't answer.
-  const all =
-    exact === undefined || shown.some((a) => a.id === exact.id)
-      ? shown
-      : [exact, ...shown];
-  const listed = all.slice(0, most);
-  // An owner's whole count only where its list let the reader in, since a number says there's more, too.
-  const total = [...byOwner.values()].reduce((n, theirs) => {
-    const seen = theirs.filter((a) => told.has(a.id)).length;
-    return n + (seen === theirs.length ? (theirs[0]?.ofOwner ?? 0) : seen);
-  }, all.length - shown.length);
+  return { told, rows, unread };
+}
+
+/** `listed` as the lists show them, from what their owners said (3). */
+export async function agentsShown(
+  s: Services,
+  listed: readonly AgentNamed[],
+  { told, rows, unread }: OwnersSaid,
+  mine: ReadonlyMap<number, boolean>,
+): Promise<Pick<FoundAgents, "agents" | "unread" | "links">> {
   const loginOf = await makersOf(s, listed, rows);
   const spokes = listed.map((a) => {
     const row = rows.get(a.id);
@@ -209,17 +192,67 @@ export async function findAgents(
             },
           ];
     }),
+    unread,
+    links: await readStatusLinks(
+      s,
+      agents.flatMap((a) => (a.said === null ? [] : [a.said])),
+    ),
+  };
+}
+
+/** The agents `text` finds by name, nearest first, for whoever is reading, whose login is `me`. At most `most`. */
+export async function findAgents(
+  s: Services,
+  text: string,
+  me: string | undefined,
+  most: number = MOST_FOUND,
+): Promise<FoundAgents> {
+  const typed = nameTyped(text);
+  if (typed === undefined) return NONE_FOUND;
+  const slash = typed.indexOf("/");
+  const part = typed.slice(slash + 1);
+  const mine = await listsOf(s, me);
+  s.budget.spend("directory agents named");
+  const { within, exact } = await agentsNamed(await s.directory(), {
+    owners: [...mine.keys()],
+    part,
+    whole: slash === -1 ? undefined : typed,
+    each: most + 1,
+  });
+  const inList = within.filter(
+    (a) => slash === -1 || a.owner.toLowerCase() === typed.slice(0, slash),
+  );
+  const byOwner = Map.groupBy(inList, (a) => a.ownerId);
+  const nearest = [...byOwner.keys()];
+  const own = nearest.filter((id) => id === s.viewerId);
+  const owners = [...own, ...nearest.filter((id) => !own.includes(id))];
+  const asked = owners.slice(0, MAX_OWNERS);
+  const said = await askOwners(
+    s,
+    typed,
+    asked.map((id) => byOwner.get(id) ?? []),
+  );
+  const { told } = said;
+  const shown = inList.filter((a) => told.has(a.id));
+  // Whole, it's found whoever's it is, and where its owner's list didn't answer.
+  const all =
+    exact === undefined || shown.some((a) => a.id === exact.id)
+      ? shown
+      : [exact, ...shown];
+  const listed = all.slice(0, most);
+  // An owner's whole count only where its list let the reader in, since a number says there's more, too.
+  const total = [...byOwner.values()].reduce((n, theirs) => {
+    const seen = theirs.filter((a) => told.has(a.id)).length;
+    return n + (seen === theirs.length ? (theirs[0]?.ofOwner ?? 0) : seen);
+  }, all.length - shown.length);
+  return {
+    ...(await agentsShown(s, listed, said, mine)),
     more: all.length > most,
     total,
     also: owners
       .slice(MAX_OWNERS)
       .flatMap((id) => (byOwner.get(id) ?? []).slice(0, 1))
       .map((a) => a.owner),
-    unread,
-    links: await readStatusLinks(
-      s,
-      agents.flatMap((a) => (a.said === null ? [] : [a.said])),
-    ),
   };
 }
 

@@ -55,9 +55,11 @@ function skippedRules(
   rules: readonly Protection.Summary[],
   bypassed: boolean,
   admin: boolean,
+  /** It adds to the pusher's own save, as anyone's may (growRefusal): what it went past is a rule's. */
+  ownSave = false,
 ): string[] {
-  // Ended work an administrator moved (can's only bypass there): audited as that, not a rule's.
-  if (bypassed && c.ref.startsWith(ENDED) && c.old !== ZERO_OID)
+  // Ended work an administrator moved, as nobody else may: audited as that, not a rule's.
+  if (bypassed && !ownSave && c.ref.startsWith(ENDED) && c.old !== ZERO_OID)
     return ["ended_work"];
   if (bypassed && c.old === ZERO_OID) return ["creation"];
   const skipped = bypassed ? ["pull_request"] : [];
@@ -243,9 +245,34 @@ function updateRefusal(
   return null;
 }
 
+/** How long a save too big for one push may go on adding to its branch: several tries, and no more. */
+const GROW_MS = 24 * 3_600_000;
+
+/**
+ * Why a push may not add to a branch of saved work (githost#904), or null. Its runner saves what's too big for
+ * one push in several, each building on the last. Past that the branch is what somebody may have looked
+ * at, so it stays as it was: not forced, not after a day, and not once a pull request was opened from it,
+ * open or closed. `madeAt`: git-receive.ts savedAt. Fails closed: only a definite "not forced" passes.
+ */
+function growRefusal(
+  check: ProtectCheck | undefined,
+  madeAt: number | null,
+  now: number,
+): UpdateRefusal | null {
+  return check?.forced === false && madeAt !== null && now - madeAt <= GROW_MS
+    ? null
+    : {
+        error:
+          "ended work is kept as it was: a save adds to its own branch for a day, until a pull request is opened from it. Push to a new one",
+        code: "ref_reserved",
+      };
+}
+
 export type { PushFacts, UpdateRefusal };
 export {
   bypassLines,
+  GROW_MS,
+  growRefusal,
   pathRefusal,
   protectedPush,
   skippedRules,

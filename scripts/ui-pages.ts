@@ -210,6 +210,12 @@ export function shots(s: Seed): Shot[] {
       path: "/agents/find?name=bot",
     },
     {
+      id: "agents-needs",
+      title:
+        "Just the agents Home counts for one thing, such as not getting messages",
+      path: "/agents/needs?need=unheard",
+    },
+    {
       id: "agents-stopped",
       title: "Your agents that aren't running, why, and Restart",
       path: "/agents/stopped",
