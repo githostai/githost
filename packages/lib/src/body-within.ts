@@ -1,8 +1,8 @@
-// A body read up to a byte cap (engine-client.ts's code actions, plan-route.ts): refused past it, whether
+// A body read up to a byte cap (the engine's code actions and plans, a page from GitHub): refused past it, whether
 // its length is declared or only seen as it streams, before parsing. Typed by what it reads, so it
 // checks under Node's types (its test) and Workers' alike.
 
-import { HttpError } from "@githost/lib/http-error";
+import { HttpError } from "./http-error.ts";
 
 /** What jsonWithin reads of a response: its declared length and its body. */
 export interface JsonBody {
