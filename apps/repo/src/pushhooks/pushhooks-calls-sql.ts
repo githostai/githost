@@ -63,8 +63,8 @@ function beginCalls(sql: SqlStorage, d: CallsDef, now: number): number {
 }
 
 /**
- * Begin a trial's hook, which calls as a run does until `end`: the id its seal names. No run's: those count
- * up from 1, and these are drawn from far above them, so a seal kept from one trial never names another.
+ * Begin a trial's hook, which calls as a run does until `end`: the id its seal names. Never a run's, since those
+ * count up from 1 and these are drawn from far above them, and hardly ever another trial's.
  */
 function beginTrial(
   sql: SqlStorage,

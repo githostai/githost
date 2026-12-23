@@ -129,29 +129,39 @@ const wholeRef = (ref: string): string =>
 const happens = (event: HookEvent): boolean =>
   event !== "pre-receive" && event !== "schedule";
 
-/** What someone must be let read to try a mod on an event: its body says it, and a hook can repeat it. */
-function readsOf(base: string): readonly Action[] {
-  if (base.startsWith("pull_request")) return ["pulls:read"];
-  if (base.startsWith("workflow_")) return ["actions:read"];
-  if (base.startsWith("check_")) return ["checks:read"];
-  switch (base) {
-    case "issues":
-    case "sub_issues":
-    case "issue_dependencies":
-    case "label":
-    case "milestone":
-    case "budget":
-      return ["issues:read"];
-    // A conversation's comments, an issue's or a pull request's.
-    case "issue_comment":
-      return ["issues:read", "pulls:read"];
-    // Its body lists the open pull requests it's about.
-    case "push":
-      return ["contents:read", "pulls:read"];
-    default:
-      return ["contents:read"];
-  }
-}
+/**
+ * What someone must be let read to try a mod on an event: its body says it, and a hook can repeat it. Each
+ * asks what the routes that read the same thing ask, so an event new to githost has to say here.
+ */
+const READS: Readonly<Record<WebhookEventName, readonly Action[]>> = {
+  // Its body lists the open pull requests it's about.
+  push: ["contents:read", "pulls:read"],
+  create: ["contents:read"],
+  delete: ["contents:read"],
+  fork: ["contents:read"],
+  status: ["checks:read"],
+  issues: ["issues:read"],
+  sub_issues: ["issues:read"],
+  issue_dependencies: ["issues:read"],
+  // A conversation's comments, an issue's or a pull request's.
+  issue_comment: ["issues:read", "pulls:read"],
+  pull_request: ["pulls:read"],
+  pull_request_review: ["pulls:read"],
+  pull_request_review_comment: ["pulls:read"],
+  pull_request_review_thread: ["pulls:read"],
+  release: ["contents:read"],
+  repository: ["contents:read"],
+  workflow_run: ["actions:read"],
+  workflow_job: ["actions:read"],
+  check_suite: ["checks:read"],
+  check_run: ["checks:read"],
+  label: ["issues:read"],
+  milestone: ["issues:read"],
+  branch_protection_rule: ["contents:read"],
+  member: ["contents:read"],
+  provenance: ["contents:read"],
+  budget: ["issues:read"],
+};
 
 const baseOf = (event: string): WebhookEventName => {
   const base = event.split(".")[0] ?? "";
@@ -461,7 +471,7 @@ async function eventFor(
   mayRead: (actions: readonly Action[]) => Promise<void>,
 ): Promise<Tried> {
   const { context } = access;
-  if (on.event !== undefined) await mayRead(readsOf(baseOf(on.event)));
+  if (on.event !== undefined) await mayRead(READS[baseOf(on.event)]);
   const named =
     on.by === undefined ? undefined : await whoOf(context, on.by, asker);
   const found = findPast(context, on, named?.accountId);
@@ -473,7 +483,7 @@ async function eventFor(
       );
     got = await makeUp(access, on.event, on, named ?? asker);
   } else {
-    await mayRead(readsOf(found.w.event));
+    await mayRead(READS[baseOf(found.w.event)]);
     got = {
       ...found,
       body: await eventBody(

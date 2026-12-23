@@ -631,6 +631,32 @@ describe("who may try a mod", () => {
     );
   });
 
+  it("is held to what reading a commit's status takes", async () => {
+    const w = await world();
+    const mod = one(
+      "status",
+      "say",
+      ($, e) => {
+        $.log(e.event);
+      },
+      {},
+      { contents: "read" },
+    );
+    const on = { event: "status", payload: { state: "failure" } };
+    const short = await w.ask(CY, mod, { on }, { contents: "write" });
+    expect([short.status, short.text]).toEqual([
+      403,
+      expect.stringContaining("trying a mod on this event takes"),
+    ]);
+    const enough = await w.ask(
+      CY,
+      mod,
+      { on },
+      { contents: "write", checks: "read" },
+    );
+    expect(enough.status, enough.text).toBe(200);
+  });
+
   it("tries a file that couldn't be registered as a push of it would be told, and so many files a day", async () => {
     const w = await world();
     await w.send(OCTO, "POST", "/issues", { title: "One" });
