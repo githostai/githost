@@ -3130,10 +3130,24 @@ class TenantDomain extends DurableObject<Env> {
     const { sql, storage } = access.context;
     const agentId = param(params, "agentId");
     if (key === "GET /usage/agents/:agentId/time") {
-      const over = new URL(request.url).searchParams.get("over");
+      const asked = new URL(request.url).searchParams;
+      const over = asked.get("over");
       if (over !== "budget" && over !== "self")
         return contract("over must be budget or self");
-      return json(AgentTimeOps.read(sql, agentId, over, Date.now()));
+      const now = Date.now();
+      const since = asked.get("spent_since");
+      return json({
+        ...AgentTimeOps.read(sql, agentId, over, now),
+        ...(since === null
+          ? {}
+          : {
+              below: SpentOps.belowSince(
+                sql,
+                agentId,
+                SpentOps.sinceOf(since, now),
+              ),
+            }),
+      });
     }
     const { chargeKey, seconds } = await readObject(request);
     if (!isStr(chargeKey) || !isInt(seconds) || seconds < 0)

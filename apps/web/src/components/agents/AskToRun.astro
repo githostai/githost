@@ -25,7 +25,7 @@ interface Props {
   ask: AskedToRun;
   /** Why an answer given now would reach nobody: there are no buttons then. */
   away: Asked["away"];
-  /** What the person last asked of it, in their words; null for nothing to show. */
+  /** What it had last read from the person when it asked, in their words; null for nothing to show. */
   about: string | null;
   /** How many more it has open after this one. */
   more: number;
@@ -87,7 +87,7 @@ const ID = `ask-${ask.id}`;
     {runs.also.map((w) => <p>{w}</p>)}
     {runs.rest.length > 0 && <><p class="ask-label">It was also given</p><ShownWhole text={runs.rest.join("\n")} name="What else it was given" /></>}
     {ask.folder !== null && runs.kind === "command" && <p class="ask-about">In <FileName name={ask.folder} /></p>}
-    {about !== null && open && <p class="ask-about">You last asked: <q>{about}</q></p>}
+    {about !== null && open && <p class="ask-about">{short} last read from you: <q>{about}</q></p>}
   </div>}
   {open && !mayAnswer && hidden === "off" && (
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>

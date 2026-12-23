@@ -297,7 +297,14 @@ describe("what agents used besides model calls", () => {
           );
         }
       });
-      const read = await rowsOf(tenant(), () => timeOf(HELPER, "self"));
+      const read = await rowsOf(tenant(), () =>
+        send(
+          "auth",
+          "usage",
+          "GET",
+          `/usage/agents/${String(HELPER)}/time?over=self&spent_since=${String(Math.floor(Date.now() / 900_000) * 900_000)}`,
+        ),
+      );
       expect(read.read, String(n)).toBeLessThanOrEqual(reading.read);
       const added = await rowsOf(tenant(), () =>
         caused(HELPER, 60, "ci:8:run:" + String(n) + ":1"),

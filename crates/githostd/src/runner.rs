@@ -1359,7 +1359,7 @@ pub struct Runner {
     claude_wanting: Mutex<Option<String>>,
     /// When the person's Claude Code settings were last written, as `claude_stands_in_the_way` last asked: written
     /// since, they may say something else.
-    settings_asked: Mutex<Option<std::time::SystemTime>>,
+    settings_asked: Mutex<[Written; 2]>,
     /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
     claude_unlisted: AtomicU32,
     /// In a codespace, its person's login, once githost has said it since this started.
@@ -2076,11 +2076,16 @@ pub(crate) fn claude_dir() -> PathBuf {
         .unwrap_or_else(|| crate::util::person_home().join(".claude"))
 }
 
-/// When the person's own Claude Code settings were last written. None: there are none.
-fn settings_written() -> Option<std::time::SystemTime> {
-    std::fs::metadata(claude_dir().join("settings.json"))
-        .and_then(|m| m.modified())
-        .ok()
+/// When a file of settings was last written. None: there's none.
+type Written = Option<std::time::SystemTime>;
+
+/// When the person's own Claude Code settings, and theirs for agents, were last written.
+fn settings_written(home: &Path) -> [Written; 2] {
+    let at = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    [
+        at(claude_dir().join("settings.json")),
+        crate::agents_settings::file(home).and_then(at),
+    ]
 }
 
 /// Whether Claude Code settings, as their file's text, name a model of their own to fall back to.
@@ -3888,6 +3893,7 @@ impl Runner {
                 work.join("settings.local.json"),
             ]
             .into_iter()
+            .chain(crate::agents_settings::file(&self.home))
             .any(file)
     }
 
@@ -4259,6 +4265,11 @@ impl Runner {
                 crate::web_door::address(crate::web_door::PORT).into(),
             );
         }
+        // What their person set for agents alone, if anything (agents_settings.rs).
+        let theirs = match self.cfg.persons() {
+            true => crate::agents_settings::read(&self.home)?,
+            false => None,
+        };
         // The platform's settings (handover §1): no worktree isolation (E28), no auto-memory (E30),
         // a sandbox writing only the agent's folder that can reach the runner's socket. Chrome is
         // off by flag (E29); plugins are only the one passed by flag (E27).
@@ -4311,15 +4322,14 @@ impl Runner {
         // A GitHub sign-in given on purpose stands: the agent's own secret (set below), or the person's in
         // their Claude Code settings.
         let given = self.given_to(&s.session);
-        let theirs =
-            std::fs::read_to_string(claude_dir().join("settings.json")).unwrap_or_default();
+        let own = std::fs::read_to_string(claude_dir().join("settings.json")).unwrap_or_default();
         for k in crate::session_env::GITHUB_SIGN_IN {
             if env.get(*k).is_none_or(|set| set != "") {
                 continue;
             }
             if given.iter().any(|(name, _)| name == k) {
                 env.remove(*k);
-            } else if let Some(given) = crate::session_env::github_given(&theirs, k) {
+            } else if let Some(given) = crate::session_env::github_given(&own, k) {
                 env.insert((*k).into(), given.into());
             }
         }
@@ -4429,12 +4439,21 @@ impl Runner {
                 && !own(claude_dir().join("settings.json"))
                 && !own(work.join("settings.json"))
                 && !own(work.join("settings.local.json"))
+                && !theirs
+                    .as_ref()
+                    .is_some_and(|t| t.contains_key("fallbackModel"))
             {
                 settings["fallbackModel"] = json!([m]);
             }
         }
         let container = self.cfg.container.is_some();
-        let settings = crate::kit::settings(settings, &s.kit, !self.cfg.persons());
+        let settings = match theirs {
+            Some(theirs) => {
+                let closed = self.closed_settings(&dir);
+                crate::agents_settings::under(settings, theirs, &closed)
+            }
+            None => crate::kit::settings(settings, &s.kit, !self.cfg.persons()),
+        };
         let mcp = crate::kit::mcp(
             json!({
                 "type": "http",
@@ -4454,6 +4473,23 @@ impl Runner {
             return Ok((with, mp));
         }
         Ok((sp, mp))
+    }
+
+    /// The rules that keep an agent from changing what limits it, where its person set limits for agents: their
+    /// settings, what a session is given in `dir`, and the files Claude Code adds from the person's own folder
+    /// and the agent's, whose lists would add to these. Its commands' sandbox keeps to the same rules.
+    fn closed_settings(&self, dir: &Path) -> Vec<String> {
+        let mut closed: Vec<String> = [
+            crate::agents_settings::file(&self.home).unwrap_or_default(),
+            self.home.join("config.json"),
+            dir.join("settings.json"),
+            claude_dir().join("settings.json"),
+        ]
+        .iter()
+        .map(|p| crate::agents_settings::no_edit(p))
+        .collect();
+        closed.push("Edit(.claude/settings*.json)".into());
+        closed
     }
 
     /// In a container, the files in `dir` that have the agent's secrets, and which of them is the settings it's
@@ -4667,7 +4703,13 @@ impl Runner {
             mode_now: (self.cfg.codespace()
                 && self.cfg.permission_mode.is_none()
                 && self.cfg.setting_sources.is_none())
-            .then(|| crate::claude_code::mode_now(&claude_dir(), &s.workdir))
+            .then(|| {
+                crate::claude_code::mode_now(
+                    &claude_dir(),
+                    &s.workdir,
+                    crate::agents_settings::file(&self.home).as_deref(),
+                )
+            })
             .flatten(),
         })
     }
@@ -5571,6 +5613,11 @@ impl Runner {
         self.sign_in.lock().unwrap().signed_in
     }
 
+    /// Whether somebody is signed in to Claude here, as last heard. It follows Claude Code's own files (`tick`).
+    pub fn signed_in(&self) -> bool {
+        self.sign_in.lock().unwrap().signed_in == Some(true)
+    }
+
     /// Take work again: what githost was about to stop is wanted after all.
     pub fn rise(&self) {
         self.resting.store(false, Ordering::SeqCst);
@@ -6244,14 +6291,19 @@ impl Runner {
     /// every start: only as githost-runner starts, when those settings change, and of a session that ended
     /// before it began.
     fn claude_stands_in_the_way(&self) -> Option<String> {
-        *self.settings_asked.lock().unwrap() = settings_written();
+        *self.settings_asked.lock().unwrap() = settings_written(&self.home);
         if let Err(w) = self.check_claude() {
             return Some(w);
         }
         if !self.cfg.persons() {
             return None;
         }
-        crate::claude_code::wont_start(&self.cfg.claude, &self.base_env())
+        match crate::agents_settings::read(&self.home) {
+            Err(w) => Some(w),
+            Ok(theirs) => {
+                crate::claude_code::wont_start(&self.cfg.claude, &self.base_env(), theirs.as_ref())
+            }
+        }
     }
 
     /// Whether no agent can start here until Claude Code is put right, asked now and said if it's news.
@@ -7927,11 +7979,11 @@ impl Runner {
             Ok(v)
         };
         let Some(native_id) = job.native_id.clone().filter(|n| !n.is_empty()) else {
-            return fresh("no native id on the job".into());
+            return fresh("its last conversation never got going".into());
         };
         let folder = folder_for(&self.root(), &job.agent.login)?;
         let Ok(workdir) = folder.real() else {
-            return fresh("its folder was reclaimed".into());
+            return fresh("its folder had been cleared away".into());
         };
         self.check_budget(job)?;
         self.check_claude()?;
@@ -8523,6 +8575,10 @@ impl Runner {
                 }
             }
             if k["result"] == "kept" {
+                // The entry beside it says these now.
+                if let Some(saved) = k.as_object_mut() {
+                    saved.remove("left_out");
+                }
                 beside.push(left_out);
             } else {
                 *k = left_out;
@@ -10265,7 +10321,9 @@ impl Runner {
     /// the page stops saying so, as a start already would.
     fn recheck_claude(&self) {
         let Some(stood) = self.claude_wanting.lock().unwrap().clone() else {
-            if self.cfg.persons() && *self.settings_asked.lock().unwrap() != settings_written() {
+            if self.cfg.persons()
+                && *self.settings_asked.lock().unwrap() != settings_written(&self.home)
+            {
                 self.claude_refuses();
             }
             return;
@@ -12230,6 +12288,15 @@ fn saved_here(v: &serde_json::Value) -> String {
     }
     if kept.iter().any(|k| k["result"] == "failed") {
         said += " Some of its work couldn't be pushed, and is still in its folder here.";
+    }
+    match kept.iter().filter_map(|k| k["left_out"].as_u64()).sum() {
+        0u64 => {}
+        1 => said += " 1 file couldn't be saved with the rest, and is only in its folder here.",
+        n => {
+            said += &format!(
+                " {n} files couldn't be saved with the rest, and are only in its folder here."
+            )
+        }
     }
     said
 }
@@ -16907,6 +16974,12 @@ mod tests {
                  couldn't be pushed, and is still in its folder here."
             )
         );
+        let partly = json!({ "ok": true, "kept": [
+            { "repo": "atlas", "result": "kept", "ref": "ended/harbor/scout/1", "left_out": 2 },
+        ] });
+        assert!(said_of(&moved, &partly).unwrap().ends_with(
+            "in atlas. 2 files couldn't be saved with the rest, and are only in its folder here."
+        ));
         let refused = json!({ "ok": false, "error": "Claude Code isn't signed in\nmore" });
         assert_eq!(
             said_of(&job("start", goal, None), &refused).unwrap(),

@@ -44,6 +44,7 @@ import type { HeaderFacts } from "./agent-header";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
 import { restingSince } from "./agent-state";
 import { isCurrent, sessionIds } from "./page-parts";
+import { countedFrom, spentFrom } from "./team";
 import { listPlaces } from "./runners";
 import { alsoRepos, wokenFromOf, wokenOn } from "./woken-from";
 
@@ -398,7 +399,7 @@ export function sessionFrom(
  */
 export function budgetFrom(
   b: Budget.State,
-  view?: Pick<Budget.View, "lowAt" | "pace" | "spentBelow">,
+  view?: Pick<Budget.View, "lowAt" | "pace" | "spentBelow" | "below">,
 ): WebBudget {
   const usd = (n: number) => n / 1_000_000;
   return {
@@ -414,6 +415,13 @@ export function budgetFrom(
         ? null
         : { perHour: usd(view.pace.perHour) },
     spentBelow: usd(view?.spentBelow ?? 0),
+    below:
+      view?.below === undefined
+        ? null
+        : {
+            spent: usd(view.below.microUsd),
+            since: countedFrom(view.below.since, spentFrom()),
+          },
   };
 }
 
