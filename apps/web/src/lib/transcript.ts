@@ -331,8 +331,9 @@ export function picturesOf(c: unknown): readonly Picture[] {
 /** The runner's first words (crates/githostd runner.rs `prompt`): its own instructions, then the brief. */
 const BEGIN =
   /^(?:Begin\. You are |You were stopped, and you're started again)/;
-/** githost's plugin (plugins/githost/hooks/register.ts `render`, `renderGoal`). */
-const DELIVERY = /^githost delivery ([0-9a-zA-Z_-]+):[^\n]*/;
+/** githost's plugin (plugins/githost/hooks/register.ts `renderPile`, `renderGoal`). A pile names its others after the first. */
+const DELIVERY =
+  /^githost delivery ([0-9a-zA-Z_-]+)(?: \(with [^)\n]*\))?:[^\n]*/;
 const GOAL = /^githost goal \S+: /;
 /** Claude Code's wrappers: slash commands, what they print, and its caveats. */
 const MACHINE =
