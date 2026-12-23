@@ -9265,17 +9265,43 @@ void describe("server rendering", () => {
       /done=release\/\* is protected\./,
     );
     // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
-    assert.match(fresh, /name="block-creations"(?![^>]*\bchecked\b)[^>]*>/);
+    assert.match(fresh, /name="blockCreations"(?![^>]*\bchecked\b)[^>]*>/);
     assert.match(fresh, /commits nobody has reviewed/);
     assert.match(
       where(
         await post("/acceptance/atlas/settings/branches/release/*", [
           ["action", "lands"],
           ["lands", "1"],
-          ["block-creations", "on"],
+          ["dismissStale_was", "on"],
+          ["dismissStale", "on"],
+          ["lastPush_was", "off"],
+          ["codeOwners_was", "off"],
+          ["conversations_was", "off"],
+          ["blockCreations_was", "off"],
+          ["blockCreations", "on"],
+          ["refuseForce_was", "on"],
+          ["refuseForce", "on"],
+          ["refuseDelete_was", "on"],
+          ["refuseDelete", "on"],
+          ["linearHistory_was", "off"],
+          ["lock_was", "off"],
         ]),
       ),
       /done=release\/\* is protected\./,
+    );
+    // A form that lost its boxes would read as turning them all off: it changes nothing, and says so.
+    const lost = await post("/acceptance/atlas/settings/branches/release/*", [
+      ["action", "lands"],
+      ["lands", "1"],
+      ["lock", "on"],
+    ]);
+    assert.equal(lost.headers.get("location"), null);
+    assert.match(await lost.text(), /came without all its boxes/);
+    // Deleting is offered for a rule of its own, and asks first with what anyone who can write could then do.
+    assert.doesNotMatch(fresh, /Delete this rule/);
+    assert.match(
+      await get("/acceptance/atlas/settings/branches/main?confirm=delete"),
+      /Delete the rule for main\?[\s\S]*Anyone who can write here, agents included, can then /,
     );
   });
 
@@ -9917,6 +9943,14 @@ void describe("server rendering", () => {
     );
     assert.match(closed, /Nothing more happens until you go on/);
     assert.match(closed, /value="start"/);
+    // Under way: its lead's helpers, by what each was asked, each opening the lead's session where it started.
+    const going = await read(9);
+    assert.match(going, />6 helpers at work</);
+    assert.match(
+      going,
+      /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
+    );
+    assert.match(going, />and 1 more</);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
     assert.doesNotMatch(await read(2), /give-up/);

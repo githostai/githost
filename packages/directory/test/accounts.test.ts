@@ -40,6 +40,7 @@ import {
   assignable,
   assignableQuery,
   builtinBot,
+  builtinBotNamed,
   isBuiltinLogin,
   tenantsOf,
 } from "../src/read.ts";
@@ -343,6 +344,7 @@ void describe("accounts' writes", () => {
       assert.equal(accounts.get(id)?.login, login);
       assert.equal(builtinBot(id)?.login, login);
       assert.equal(isBuiltinLogin(login), true);
+      assert.equal(builtinBotNamed(login)?.id, id);
     }
     assert.equal(builtinBot(1), undefined);
     assert.equal(isBuiltinLogin("githost"), false);

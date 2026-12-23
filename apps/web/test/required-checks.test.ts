@@ -2,7 +2,11 @@
 // checksAfter): each action applies only its own change to the list as stored now.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checksAfter, type RequiredRow } from "../src/lib/protection.ts";
+import {
+  boxesOver,
+  checksAfter,
+  type RequiredRow,
+} from "../src/lib/protection.ts";
 
 // The form was loaded with build alone; lint was added from another tab since.
 const loaded: RequiredRow[] = [{ context: "build", source: "runner" }];
@@ -50,4 +54,24 @@ void test("adding a check already stored leaves the list as it is", () => {
     }),
     stored,
   );
+});
+
+void test("a rule's boxes: only one somebody changed is written, and a form that lost one writes nothing", () => {
+  const form = new FormData();
+  // Ticked here; left alone, while somebody else turned it on; and unticked here.
+  for (const [k, v] of [
+    ["lock_was", "off"],
+    ["lock", "on"],
+    ["forcePushes_was", "off"],
+    ["deletions_was", "on"],
+  ] as const)
+    form.set(k, v);
+  const stored = { lock: false, forcePushes: true, deletions: true };
+  assert.deepEqual(boxesOver(form, stored), {
+    lock: true,
+    forcePushes: true,
+    deletions: false,
+  });
+  form.delete("lock_was");
+  assert.equal(boxesOver(form, stored), null);
 });
