@@ -153,6 +153,8 @@ export interface PullWrites {
     event: Verdict;
     body?: string | undefined;
     head?: string | undefined;
+    /** The base branch the form's page showed. */
+    base?: string | undefined;
     sendId?: string | undefined;
   }): Promise<{ id: number; earlier?: Earlier | undefined }>;
   /** The viewer's pending review (`draft`), submitted with this verdict. */
@@ -161,6 +163,8 @@ export interface PullWrites {
     r: {
       event: Verdict;
       body?: string | undefined;
+      /** The base branch the form's page showed. */
+      base?: string | undefined;
       sendId?: string | undefined;
     },
   ): Promise<{
@@ -533,6 +537,7 @@ export async function pullAction(
         const r = await w.submitPending(draft, {
           event,
           ...(body !== "" ? { body } : {}),
+          base: formText(form, "base"),
           sendId: sendIdOf(form),
         });
         const sent = reviewSaid(
@@ -555,6 +560,7 @@ export async function pullAction(
         event,
         ...(body !== "" ? { body } : {}),
         head: formText(form, "head"),
+        base: formText(form, "base"),
         sendId: sendIdOf(form),
       });
       return {

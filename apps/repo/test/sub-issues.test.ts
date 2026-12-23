@@ -1,6 +1,7 @@
 // Sub-issues over real DO SQL: adding, ordering, moving to another parent, removing, the summary on
 // the parent, GitHub's limits (one parent, no loop, depth, no pull request), triage,
 // and the timeline and Repo events on both ends.
+import { accountOf } from "../src/issues/outside.ts";
 import { describe, expect, it } from "vitest";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSubs from "../src/issues/issues-subs.ts";
@@ -468,7 +469,7 @@ describe("the counts kept on the issue row (migrations/issues)", () => {
           50,
         )
           .items.filter((e) => e.data.event === "parent_issue_removed")
-          .map((e) => e.actor?.accountId ?? null),
+          .map((e) => (e.actor === null ? null : accountOf(e.actor).accountId)),
         drops: drops(access),
       };
     });

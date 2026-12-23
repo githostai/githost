@@ -30,6 +30,7 @@ import * as SwapHold from "../packs/swap-hold.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as IssuesDepsAway from "../issues/issues-deps-away.ts";
 import * as IssuesListSql from "../issues/issues-list-sql.ts";
+import * as GithubImportOps from "../github-import/github-import-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -214,6 +215,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
       : [null, false];
   const viewer = Can.subjectOf(access).accountId;
   const starting = TemplatesOps.startingOf(sql, answer.role);
+  const copied = GithubImportOps.view(access.context);
   return {
     repo: entity,
     permission: answer.role,
@@ -241,6 +243,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
     usage,
     ...sourceOf(sql, entity.parentId),
     ...(starting === undefined ? {} : { starting }),
+    ...(copied === null ? {} : { copied }),
   };
 }
 
