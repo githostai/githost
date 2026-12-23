@@ -139,7 +139,7 @@ function runnerWorld(): FakeWorld {
                         status: 200,
                         body: { token: null, why: "not-allowed", by: 9 },
                       }
-                    : s.path === "/codespaces/keep/k-1"
+                    : s.path.startsWith("/codespaces/keep/k-")
                       ? { status: 204, body: null }
                       : undefined,
     runnerQueue: (s) =>
@@ -233,6 +233,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/keep/:id",
     "/api/runner/keep/k-1",
     { clones: [{ path: "/workspaces/harbor", nothing: true }] },
+    true,
+  ],
+  [
+    "POST",
+    "/api/runner/keep/:id",
+    "/api/runner/keep/k-2",
+    { downloads: [] },
     true,
   ],
   [

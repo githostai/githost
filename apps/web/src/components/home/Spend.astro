@@ -28,8 +28,10 @@ const week = s.days.slice(-7);
 const top = Math.max(...week.map((d) => d.usd));
 /** Whether an amount shows: one that would read $0.00 doesn't, in words or as a bar. */
 const shows = (amount: number) => amount >= 0.005;
+/** Whether agents spent or have budgets; without either, only machines did, for workflows or codespaces. */
+const byAgents = shows(top) || s.left_usd !== null;
 // Nothing to show and no budgets: nothing to say, so no part for it.
-const any = shows(top) || s.left_usd !== null || Astro.props.machines.some((m) => shows(m.usd));
+const any = byAgents || Astro.props.machines.some((m) => shows(m.usd));
 /** Each links to its own Usage page. More than three organizations are read there. */
 const machines = Astro.props.machines.filter((m) => shows(m.usd)).slice(0, 4);
 const today = shows(s.today_usd);
@@ -46,7 +48,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
 ---
 {any && (
   <section class="sp" aria-labelledby="spend-h">
-    <div class="sec-head"><h2 id="spend-h">Spend</h2><a class="see-all" href="/agents/spend">Which agents, and on what</a></div>
+    <div class="sec-head"><h2 id="spend-h">Spend</h2>{byAgents && <a class="see-all" href="/agents/spend">Which agents, and on what</a>}</div>
     <div class="sheet padded sp-card">
       {(shows(top) || usual !== null) && (
         <div class="sp-top">
@@ -66,7 +68,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
       {s.unlimited_agents_count > 0 && <p class="ink-links">{plural(s.unlimited_agents_count, "agent")} {s.unlimited_agents_count === 1 ? "has" : "have"} no limit.</p>}
       {machines.length > 0 && <p class="ink-links">On cloud machines this month: {machines.map((m, i) => <>{i === 0 ? "" : i === machines.length - 1 ? " and " : ", "}<a href={m.yours ? "/settings/billing#machines" : `/orgs/${m.owner}/settings/billing#machines`}>{usd(m.usd)}{!m.yours ? ` for ${m.owner}` : machines.length > 1 && " of your own"}</a></>)}.</p>}
       {unread.length > 0 && <p>Without {unread.join(", ")}, which couldn't be read just now.</p>}
-      <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usual === null && s.since !== null && <>{" "}Counted since <Time at={Date.parse(s.since)} format="date" />.</>}</p>
+      <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{byAgents && usual === null && s.since !== null && <>{" "}Counted since <Time at={Date.parse(s.since)} format="date" />.</>}</p>
     </div>
   </section>
 )}
