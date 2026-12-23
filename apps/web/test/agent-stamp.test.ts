@@ -28,15 +28,18 @@ const row = (over: Partial<Row>): Row => ({
   ...over,
 });
 
-const { stamp, at } = nowOf(row({}));
+const { stamp, at } = nowOf(row({}), undefined);
 
 void test("the newest thing it shows is when it last moved", () => {
   assert.equal(at, 100);
 });
 
 void test("a turn's spend alone isn't a change; the page reads that in its own time", () => {
-  assert.equal(nowOf(row({})).stamp, stamp);
-  assert.notEqual(nowOf(row({ spend: { exhaustedAt: 160 } })).stamp, stamp);
+  assert.equal(nowOf(row({}), undefined).stamp, stamp);
+  assert.notEqual(
+    nowOf(row({ spend: { exhaustedAt: 160 } }), undefined).stamp,
+    stamp,
+  );
 });
 
 void test("starting, going to rest, speaking and hearing the reader each are one", () => {
@@ -65,5 +68,20 @@ void test("starting, going to rest, speaking and hearing the reader each are one
     { withMe: { last: { at: 95, heardAt: 140 }, next: null } },
     { withMe: { last: { at: 95, heardAt: null }, next: { at: 150 } } },
   ];
-  for (const over of moved) assert.notEqual(nowOf(row(over)).stamp, stamp);
+  for (const over of moved)
+    assert.notEqual(nowOf(row(over), undefined).stamp, stamp);
+});
+
+void test("a turn of its session starting or ending is one, though its home hasn't heard; its session unread isn't an error", () => {
+  const turn = (activity: "working" | "idle", activitySince: number) =>
+    nowOf(row({}), {
+      state: "running",
+      asking: null,
+      usage: { activity, activitySince },
+    });
+  const working = turn("working", 130);
+  assert.notEqual(turn("idle", 150).stamp, working.stamp);
+  assert.equal(turn("idle", 150).at, 150);
+  assert.equal(turn("working", 130).stamp, working.stamp);
+  assert.equal(nowOf(row({}), undefined).at, 100);
 });

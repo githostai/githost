@@ -17,6 +17,7 @@ import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import type * as Session from "../../src/session/session.ts";
 import * as WaitingStartActor from "../../src/waiting-start/waiting-start-actor.ts";
+import * as WaitingStartLineOps from "../../src/waiting-start/waiting-start-line-ops.ts";
 import * as WaitingStartOps from "../../src/waiting-start/waiting-start-ops.ts";
 import * as WaitingStartQueue from "../../src/waiting-start/waiting-start-queue.ts";
 import * as WaitingStartSql from "../../src/waiting-start/waiting-start-sql.ts";
@@ -25,11 +26,14 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import * as Money from "./money.ts";
 import {
+  construct,
   makeWorld,
   principalSeal,
   sentTo,
   serviceSeal,
+  setMembers,
   storeRunner,
+  stubOf,
 } from "./replay.ts";
 
 const AGENT = ACCOUNTS.agent;
@@ -904,5 +908,183 @@ describe("a start by hand with nowhere to run", () => {
     expect((await waiting()).total).toBe(1);
     expect((await end(since, "&key=asked")).status).toBe(204);
     expect(await waiting()).toEqual(NONE);
+  });
+});
+
+describe("an organization's owners, while its agents can't start", () => {
+  const ORG = ACCOUNTS.org;
+  const OWNERS = [ACCOUNTS.person, ACCOUNTS.stranger];
+
+  beforeEach(async () => {
+    expect((await construct("org")).status).toBe(201);
+    await setMembers("org", ["person", "stranger"], []);
+    for (const id of OWNERS)
+      await runInDurableObject(
+        env.InboxDomain.getByName("i" + String(id)),
+        async (_instance, state) => {
+          await state.storage.deleteAll();
+        },
+      );
+  });
+
+  /** An agent of the organization's, made as its page makes one. */
+  async function made(name: string): Promise<number> {
+    const response = await stubOf("org").fetch("https://auth/agents", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name,
+        displayName: null,
+        budget: null,
+        given: null,
+        mayStart: false,
+        secrets: [],
+        firstToken: false,
+      }),
+    });
+    expect(response.status, await response.text()).toBe(201);
+    return await Money.inAccount(
+      ORG,
+      ({ sql }) =>
+        sql
+          .exec<{ accountId: number }>(
+            "SELECT accountId FROM OwnedAgent WHERE name = ?",
+            name,
+          )
+          .one().accountId,
+    );
+  }
+
+  /** The organization's queue runs until its owners' line has nothing left to say. */
+  async function said(): Promise<void> {
+    for (let n = 0; n < 20; n++) {
+      const left =
+        (await queued(ORG, "waiting-start/say")) +
+        (await queued(ORG, "waiting-start/tell"));
+      if (left === 0) return;
+      await runDurableObjectAlarm(stubOf("org"));
+    }
+    throw new Error("The line is still being said");
+  }
+
+  /** What `owner`'s Inbox was sent of the line, in order: its words, and whether it rings, changes or settles. */
+  async function line(owner: number): Promise<(readonly [string, string])[]> {
+    await said();
+    return (await sentTo(env.InboxDomain, "i" + String(owner)))
+      .filter((s) => s.path === "/deliver")
+      .map(
+        (s) =>
+          s.body as {
+            readonly subject: { readonly id?: string; readonly title: string };
+            readonly settled?: boolean;
+            readonly quiet?: boolean;
+          },
+      )
+      .filter((b) => b.subject.id === "waiting-starts:" + String(ORG))
+      .map((b) => [
+        b.settled === true ? "settles" : b.quiet === true ? "changes" : "rings",
+        b.subject.title,
+      ]);
+  }
+
+  async function ownersTold(agent: number): Promise<boolean> {
+    const response = await call(
+      agent,
+      await principalSeal("person", "session"),
+      "GET",
+      "/session/list",
+    );
+    expect(response.status).toBe(200);
+    return (await response.json<Session.List>()).ownersTold;
+  }
+
+  /** The agent says that what waited is over, as a stop has it say. */
+  async function calledOff(agent: number): Promise<void> {
+    const over = await call(
+      ORG,
+      await serviceSeal("auth", "session", { for: agent }),
+      "DELETE",
+      "/waiting-starts/" + String(agent) + "?until=" + String(Date.now()),
+    );
+    expect(over.status).toBe(204);
+  }
+
+  const ONE =
+    "octo-org/diver can't start until it has a way to use Claude. mona wrote to octo-org/diver.";
+  const TWO =
+    "octo-org/diver and 1 more of octo-org's agents can't start until they have a way to use Claude. mona wrote to octo-org/diver.";
+  const OVER =
+    "None of octo-org's agents is waiting for a way to use Claude now.";
+
+  it("each hear once, on one line that counts further agents and settles when none waits", async () => {
+    const diver = await made("diver");
+    const reader = await made("reader");
+    await start(wrote({ agentId: diver }));
+    expect(await ownersTold(diver)).toBe(false);
+    for (const owner of OWNERS)
+      expect(await line(owner)).toEqual([["rings", ONE]]);
+    expect(await ownersTold(diver)).toBe(true);
+    expect(await ownersTold(reader)).toBe(false);
+
+    await start(wrote({ agentId: reader, key: "m2", at: WROTE_AT + 1 }));
+    for (const owner of OWNERS)
+      expect((await line(owner)).slice(1)).toEqual([["changes", TWO]]);
+
+    // Tried again with nothing changed: nothing is said.
+    await start(wrote({ agentId: diver, waited: { ownerId: ORG } }));
+    expect(await line(ACCOUNTS.person)).toHaveLength(2);
+
+    await calledOff(reader);
+    expect((await line(ACCOUNTS.person)).slice(2)).toEqual([["changes", ONE]]);
+    await calledOff(diver);
+    for (const owner of OWNERS)
+      expect((await line(owner)).slice(3)).toEqual([["settles", OVER]]);
+
+    // The next to wait is news again.
+    await start(wrote({ agentId: reader, key: "m3", at: Date.now() }));
+    expect((await line(ACCOUNTS.person)).slice(4)).toEqual([
+      ["rings", ONE.replaceAll("diver", "reader")],
+    ]);
+  });
+
+  it("hear nothing of a start that was called off before the line went out", async () => {
+    const diver = await made("diver");
+    await start(wrote({ agentId: diver }));
+    await calledOff(diver);
+    expect(await line(ACCOUNTS.person)).toEqual([]);
+  });
+
+  it("are named an issue of the organization's, and never another's", async () => {
+    const diver = await made("diver");
+    const words = (
+      repo: string,
+      tenantId: number,
+    ): Promise<string | undefined> =>
+      Money.inAccount(ORG, (context) => {
+        WaitingStartSql.put(
+          context.sql,
+          assigned({
+            agentId: diver,
+            at: Date.now(),
+            repo: { repoId: REPO, tenantId, name: repo },
+          }),
+        );
+        WaitingStartLineOps.say(context, Date.now());
+        return WaitingStartSql.selectLine(context.sql)?.title;
+      });
+    expect(await words("octo-org/site", ORG)).toContain(
+      "mona assigned octo-org/diver octo-org/site#7.",
+    );
+    const other = await words("octo-org/secret", OWNER);
+    expect(other).toContain("mona assigned octo-org/diver an issue.");
+  });
+
+  it("have no line for a person's own agent", async () => {
+    await start(wrote());
+    expect(await queued(OWNER, "waiting-start/say")).toBe(0);
+    expect((await sessions()).ownersTold).toBe(false);
   });
 });

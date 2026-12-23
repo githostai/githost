@@ -20,6 +20,15 @@ interface TimerListed {
   readonly dueAt: number;
 }
 
+/**
+ * One as the plugin says it. Without its words, it's one githost has them of, by its id or the id it had (`was`),
+ * so nothing said in the conversation is sent for it to go on.
+ */
+interface TimerSaid extends Omit<TimerListed, "words"> {
+  readonly words: string | null;
+  readonly was: string | null;
+}
+
 interface TimerVal extends TimerListed {
   readonly setAt: number;
   readonly process: string;
@@ -36,12 +45,16 @@ interface TimerSyncBody {
   /** Which process says so, by a name of its own. */
   readonly process: string;
   /**
-   * Where it runs: the session a runner started it for, or a window's generation, as begin_session gave it.
-   * Only the agent's live one is heard (githost#315).
+   * The window's generation, as begin_session gave it; null in a session a runner started, whose token says which
+   * it is. Only the agent's live one is heard (githost#315).
    */
-  readonly session: string | null;
   readonly live: number | null;
-  readonly timers: readonly TimerListed[];
+  /**
+   * On a person's computer or in their codespace, that Claude Code says no data rule covers the conversation, which
+   * the words come from: none are taken without it. githost's own machines aren't asked: the conversation is kept there anyway.
+   */
+  readonly noRule: boolean;
+  readonly timers: readonly TimerSaid[];
   /** The ones the agent deleted, and those put back under another id. */
   readonly gone: readonly string[];
 }
@@ -76,6 +89,7 @@ interface TimerSynced {
 
 export type {
   TimerListed as Listed,
+  TimerSaid as Said,
   TimerNext as Next,
   TimerVal as Val,
   TimerSyncBody as SyncBody,

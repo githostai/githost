@@ -142,5 +142,41 @@ export default async function walk(w: Walk): Promise<void> {
     pressed.includes("diver starts as soon as it can use Claude."),
     pressed.slice(0, 1200),
   );
+  // The owners hear it once (githost#870), and the member's page then says so.
+  await as(seed.session);
+  let line = "";
+  for (let i = 0; i < 30; i++) {
+    await page.goto(`${base}/notifications`);
+    line = await words();
+    if (line.includes("diver can't start")) break;
+    await page.waitForTimeout(1_000);
+  }
+  const ready = page.locator(".nt-row", { hasText: "diver can't start" });
+  check(
+    "an owner is told once, with who asked",
+    (await ready.count()) === 1 &&
+      line.includes("ines asked diver to start."),
+    line.slice(0, 900),
+  );
+  await shots("org-owner-told");
+  await ready.getByRole("link", { name: /^Set one up/ }).click();
+  await page.waitForURL(/ways=1/);
+  const opened = await words();
+  check(
+    "its button opens the ways, and what was asked for whoever may read that",
+    opened.includes("diver starts as soon as it can use Claude.") &&
+      opened.includes("Add an API key") &&
+      !opened.includes("Count the kelp beds"),
+    opened.slice(0, 1200),
+  );
+  await as(ines.session);
+  await page.goto(`${base}/agents/kelp/diver?tab=sessions&start=1`);
+  const later = await words();
+  check(
+    "the member's page says kelp's owners have been told",
+    later.includes("kelp's owners have been told that diver is waiting.") &&
+      later.includes("Count the kelp beds"),
+    later.slice(0, 1200),
+  );
   await shots("org-member-waits");
 }

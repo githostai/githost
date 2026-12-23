@@ -180,8 +180,12 @@ process.on("exit", () => {
 function open(
   name: string,
   mcp: string,
-  who: Account,
-  how: { readonly dir?: string; readonly args?: readonly string[] } = {},
+  who: Pick<Account, "token">,
+  how: {
+    readonly dir?: string;
+    readonly args?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
+  } = {},
 ): Window {
   const dir = how.dir ?? join(out, name);
   mkdirSync(dir, { recursive: true });
@@ -203,6 +207,7 @@ function open(
       ...["--permission-mode", "dontAsk", "--allowedTools"],
       ...["Bash(node wait.ts *)", "mcp__githost__send"],
       ...["mcp__githost__agents", "mcp__githost__whoami"],
+      ...["CronCreate", "CronDelete"],
       "--strict-mcp-config",
       ...["--mcp-config", JSON.stringify({ mcpServers: servers })],
       ...["--plugin-dir", resolve(flags.plugin), "--debug-file", debug],
@@ -211,7 +216,7 @@ function open(
     {
       cwd: dir,
       stdio: ["pipe", "pipe", "pipe"],
-      env: environment(who.token),
+      env: { ...environment(who.token), ...how.env },
     },
   );
   windows.add(child);
@@ -308,9 +313,13 @@ interface Report {
   readonly turns: readonly Record<string, unknown>[];
 }
 
-/** Passes everything on, except the tools in `refused`; keeps each usage report, answered or not. */
+/**
+ * Passes everything on, except the tools in `refused`; keeps each usage report, answered or not, and what the agent's
+ * timers were said and answered.
+ */
 async function front(base: string) {
   const refused = new Set<string>();
+  const timers: { readonly said: string; readonly answer: string }[] = [];
   const answered: Report[] = [];
   const unanswered: Report[] = [];
   const server = createServer((req, res) => {
@@ -359,6 +368,11 @@ async function front(base: string) {
         body: body === "" ? null : body,
       });
       const text = await r.text();
+      if (name === "keep_timers")
+        timers.push({
+          said: JSON.stringify(params["arguments"]),
+          answer: text,
+        });
       if (report !== null && r.ok) {
         const result = obj(JSON.parse(text))["result"];
         if (result !== undefined && obj(result)["isError"] !== true)
@@ -382,6 +396,7 @@ async function front(base: string) {
   return {
     url: `http://127.0.0.1:${String(port)}`,
     refused,
+    timers,
     answered,
     unanswered,
     close: () => void (server.closeAllConnections(), server.close()),
@@ -429,7 +444,7 @@ const system = await startSystem({
 });
 const pia = await system.person("pia");
 const sam = await system.person("sam");
-const as = async (who: Account) =>
+const as = async (who: Pick<Account, "token">) =>
   (await connect(system.base, who.token)).client;
 
 /** What githost has counted for an agent, in tokens. */
@@ -449,6 +464,29 @@ async function countedFor(agent: Account): Promise<number> {
       ])
         sum += num(m[k], k);
   return sum;
+}
+
+/** githost's REST API: a GET, or a POST of `body`. */
+async function api(
+  token: string,
+  path: string,
+  body?: object,
+): Promise<Record<string, unknown>> {
+  const r = await fetch(system.base + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { authorization: `Bearer ${token}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
+  return text === "" ? {} : obj(JSON.parse(text));
+}
+
+/** The runner with this credential does what it's next asked, as githost's own would. */
+async function does(token: string): Promise<void> {
+  const { job } = await api(token, "/api/runner/jobs/take", { wait: 30 });
+  const id = str(obj(job)["id"], "a job");
+  await api(token, `/api/runner/jobs/${id}/ack`, { ok: true });
 }
 
 /** A made-up model does what it's told word for word, so its prompt says the call too. */
@@ -767,37 +805,12 @@ const checks: Record<string, () => Promise<Wrong>> = {
       name: "ended",
       capacity: 1,
     });
-    const api = async (
-      token: string,
-      path: string,
-      body?: object,
-    ): Promise<Record<string, unknown>> => {
-      const r = await fetch(system.base + path, {
-        method: body === undefined ? "GET" : "POST",
-        headers: { authorization: `Bearer ${token}` },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      const text = await r.text();
-      if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
-      return text === "" ? {} : obj(JSON.parse(text));
-    };
     const at = `/api/v3/users/${encodeURIComponent(agent.login)}/sessions`;
     const live = async (): Promise<string | undefined> => {
       const s = arr((await api(pia.token, at))["sessions"])
         .map((x) => obj(x))
         .find((x) => x["state"] !== "ended");
       return s === undefined ? undefined : str(s["id"], "a session's id");
-    };
-    /** The runner does what it's next asked, as githost's own would. */
-    const does = async (): Promise<string> => {
-      const { job } = await api(runner.token, "/api/runner/jobs/take", {
-        wait: 30,
-      });
-      const { id, kind } = obj(job);
-      await api(runner.token, `/api/runner/jobs/${str(id, "a job")}/ack`, {
-        ok: true,
-      });
-      return str(kind, "a job's kind");
     };
     const w = open("ended", system.base, agent);
     await w.say("Reply with the one word HERON.");
@@ -821,11 +834,11 @@ const checks: Record<string, () => Promise<Wrong>> = {
     }, 20_000);
     if (other === undefined)
       return ["no session could be started from githost over the window's"];
-    await does();
+    await does(runner.token);
     if ((await live()) !== other)
       wrong.push("the session started from githost never took its place");
     await api(pia.token, `${at}/${other}/cancel`, {});
-    await does();
+    await does(runner.token);
     if (!(await until(async () => (await live()) === undefined, 20_000)))
       wrong.push("the session started from githost was never ended");
     await w.say("Reply with the one word EGRET.");
@@ -849,6 +862,124 @@ const checks: Record<string, () => Promise<Wrong>> = {
         wrong.push("its person was never told who ended it");
     }
     await w.end();
+    return wrong;
+  },
+
+  // A timer set in a session that a runner started, with what the runner gives it: its token names the session, and
+  // GITHOST_SESSION isn't its id (crates/githostd/tests/e2e.rs holds what it gives). So githost knows it for
+  // the live one, and the agent hears whether its timer is kept (githost/githost#861).
+  async timers() {
+    const wrong: Wrong = [];
+    const agent = await system.agentOf(pia, "timers");
+    const runner = await joinComputer(system.base, {
+      session: pia.session,
+      name: "timers",
+      capacity: 1,
+    });
+    const at = `/api/v3/users/${encodeURIComponent(agent.login)}/sessions`;
+    const started = await api(pia.token, at, { runner: runner.id });
+    const id = str(started["id"], "the started session's id");
+    await does(runner.token);
+    const its = `/api/runner/sessions/${id}`;
+    const { token } = await api(runner.token, `${its}/token`, {});
+    const f = await front(system.base);
+    try {
+      const notAnId = randomBytes(24).toString("hex");
+      const env = { GITHOST_SESSION: notAnId, GITHOST_AGENT: agent.login };
+      const its = { token: str(token, "its token") };
+      const asks = { GITHOST_DATA_RULES: join(out, "timers-rules.json") };
+      const dir = join(out, "timers-work");
+      // Its name is in its words, since the made-up model makes the same call once.
+      const set = async (
+        name: string,
+        more: Record<string, string>,
+        args: readonly string[] = [],
+      ) => {
+        const w = open(name, f.url, its, {
+          dir,
+          args,
+          env: { ...env, ...more },
+        });
+        await w.say(
+          orCall(
+            "Set yourself a one-time timer for 9:07 on January 5, to say TERN.",
+            "CronCreate",
+            {
+              cron: "7 9 5 1 *",
+              prompt: `Say TERN, ${name}.`,
+              recurring: false,
+            },
+          ),
+        );
+        if (!w.calls().some((c) => c.name === "CronCreate" && !c.isError))
+          wrong.push(`${name}: no timer was set`);
+        await w.end();
+        return w.record() + (model?.asked.join("\n") ?? "");
+      };
+      // As on githost's own machines, where nothing asks about data rules. This is a computer, so auth refuses the
+      // words: it knew the session, which it asks first.
+      const conversation = randomUUID();
+      await set("timers-unasked", {}, ["--session-id", conversation]);
+      const words = f.timers.filter((t) => t.said.includes("Say TERN,"));
+      if (words.length === 0) wrong.push("githost was never told of the timer");
+      for (const { answer } of words)
+        if (!answer.includes("data-rule-unsaid"))
+          wrong.push(`githost answered ${answer.slice(0, 300)}`);
+      if (f.timers.some((t) => t.answer.includes('"moved":true')))
+        wrong.push("githost took the runner's session for another window");
+      // As on a person's computer: with this sign-in Claude Code can't say whether a data rule applies.
+      const before = f.timers.length;
+      const heard = await set("timers-asked", asks);
+      if (f.timers.slice(before).some((t) => t.said.includes("TERN")))
+        wrong.push("the timer's words went, though Claude Code hadn't said");
+      if (!heard.includes("hasn't said whether a data rule"))
+        wrong.push("the agent never heard that its timer isn't kept");
+      // githost has the first one after all. Resumed where Claude Code still can't say, it goes on by its id alone, and
+      // the agent can end it.
+      const client = await as(its);
+      const rest = { live: undefined, gone: [] };
+      const first = arr(obj(JSON.parse(words[0]?.said ?? "{}"))["timers"]);
+      await tool(client, "keep_timers", {
+        ...rest,
+        process: "earlier",
+        timers: first,
+        no_data_rule: true,
+      });
+      const from = f.timers.length;
+      const w = open("timers-resumed", f.url, its, {
+        dir,
+        args: ["--resume", conversation],
+        env: { ...env, ...asks },
+      });
+      await w.say("Reply with the one word HERON.");
+      const goesOn = () =>
+        f.timers
+          .slice(from)
+          .flatMap((t) =>
+            t.answer.includes('"refused":[]')
+              ? arr(obj(JSON.parse(t.said))["timers"]).map((x) => obj(x))
+              : [],
+          )
+          .at(-1);
+      if (!(await until(() => goesOn() !== undefined, 20_000)))
+        wrong.push("githost's timer didn't go on in the resumed session");
+      const id = goesOn()?.["id"];
+      await w.say(orCall("End your timer.", "CronDelete", { id: String(id) }));
+      await w.end();
+      if (f.timers.slice(from).some((t) => t.said.includes("TERN")))
+        wrong.push("resumed, the timer's words went");
+      const left = await tool(client, "keep_timers", {
+        ...rest,
+        process: "later",
+        timers: [],
+      });
+      if (arr(left["restore"]).length > 0)
+        wrong.push("the agent ended its timer, and githost still has it");
+      if (f.timers.some((t) => t.said.includes(notAnId)))
+        wrong.push("GITHOST_SESSION went to githost");
+    } finally {
+      f.close();
+    }
     return wrong;
   },
 
