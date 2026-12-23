@@ -429,7 +429,7 @@ takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can
 came out, `allowed` only once the step has started, and `through` how the answer was given: a browser, a token or a
 connected app. Once a question has ended, its `input` is gone.
 
-By tool, from a chat you connected: [`questions` and `answer_question`](mcp.md#the-connectors-tools).
+A chat you connected can read them with [`questions`](mcp.md#the-connectors-tools), and links to the page to answer on.
 
 ### Stopping a session, and suspending an agent
 

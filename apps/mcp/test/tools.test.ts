@@ -7,7 +7,6 @@ import { MAX_TOOL_BOUND } from "../src/routes.ts";
 import {
   AGENT_TOOLS,
   ALL_TOOLS,
-  ANSWER_TOOLS,
   CONNECTOR_TOOLS,
   PLUGIN_TOOLS,
   SUPERVISOR_TOOLS,
@@ -209,11 +208,6 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     keep_timers: { process: "p1", timers: [] },
     carry_question: { take: "0123456789abcdef0123" },
     questions: { agent: "scout" },
-    answer_question: {
-      agent: "scout",
-      question: "0123456789abcdef0123",
-      answer: "no",
-    },
     watches: {},
     watch: { repo: "mona/kiosk", id: "agents", paths: ["**/AGENTS.md"] },
     unwatch: { repo: "mona/kiosk", id: "agents" },
@@ -713,8 +707,6 @@ function accountAnswer(s: Sent): Answer {
     return { status: 204, body: null };
   if (s.path === "/questions")
     return { status: 200, body: { open: [ASKED], ended: [], there: true } };
-  if (s.path === "/questions/0123456789abcdef0123/answer")
-    return { status: 200, body: { question: ASKED, there: true } };
   if (s.path === "/questions/0123456789abcdef0123/take")
     return { status: 200, body: { answer: null } };
   if (s.path === "/timers")
@@ -1943,8 +1935,7 @@ function codeAnswer(action: string): Answer {
 
 /** Whose token a tool runs with here: only an agent says what it's on, or has a session to read. */
 function callerOf(t: (typeof ALL_TOOLS)[number]) {
-  if ([...CONNECTOR_TOOLS, ...ANSWER_TOOLS, ...VIEW_TOOLS].includes(t))
-    return "connector";
+  if (CONNECTOR_TOOLS.includes(t) || VIEW_TOOLS.includes(t)) return "connector";
   return t.name === "status" ||
     t.name === "session" ||
     t.name === "status_since" ||
@@ -2001,7 +1992,7 @@ describe("the tool table", () => {
     }
     for (const seen of [
       [...AGENT_TOOLS, ...SUPERVISOR_TOOLS],
-      [...CONNECTOR_TOOLS, ...ANSWER_TOOLS, ...VIEW_TOOLS],
+      [...CONNECTOR_TOOLS, ...VIEW_TOOLS],
     ])
       expect(new Set(seen.map((t) => t.name)).size).toBe(seen.length);
     expect(Object.keys(VALID_ARGS).sort()).toEqual(
@@ -2065,7 +2056,7 @@ describe("the tool table", () => {
       // Some tools call elsewhere for an agent than for a person, or for a person's connection.
       const ofAgents = AGENT_TOOLS.includes(t) || SUPERVISOR_TOOLS.includes(t);
       for (const { token } of [
-        ...([...CONNECTOR_TOOLS, ...ANSWER_TOOLS, ...PLUGIN_TOOLS].includes(t)
+        ...(CONNECTOR_TOOLS.includes(t) || PLUGIN_TOOLS.includes(t)
           ? [connector]
           : []),
         ...(ofAgents ? [person, agent] : []),
@@ -2090,12 +2081,7 @@ describe("the tool table", () => {
   });
 
   it("answers every tool a person's connection has, as its person", async () => {
-    for (const t of [
-      ...CONNECTOR_TOOLS,
-      ...ANSWER_TOOLS,
-      ...VIEW_TOOLS,
-      ...PLUGIN_TOOLS,
-    ]) {
+    for (const t of [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_TOOLS]) {
       const w = fakeWorld({
         inbox: answerFor,
         reads: answerFor,
@@ -2338,16 +2324,12 @@ describe("the tool table", () => {
     expect(await names(w.accounts.agent.token)).toEqual(both);
     expect(await names(w.accounts.person.token)).toEqual(both);
     // A person's connection: its person's, as CONNECTOR_TOOLS names them (githost#583).
-    const chat = [...CONNECTOR_TOOLS, ...ANSWER_TOOLS].map((t) => t.name);
-    expect(await names(w.accounts.connector.token)).toEqual(chat);
-    // In Claude Code, where one of their agents may be what reads it, not answering what an agent asks to do
-    // (githost#841), and the plugin's few too, at the end: it refuses a plugin's call to a tool that isn't
+    expect(await names(w.accounts.connector.token)).toEqual(
+      CONNECTOR_TOOLS.map((t) => t.name),
+    );
+    // In Claude Code, the plugin's few too, at the end: it refuses a plugin's call to a tool that isn't
     // listed (githost#287). By the name it gives on each request, or, before 2026, at initialize.
-    const withPlugin = [
-      ...CONNECTOR_TOOLS.map((t) => t.name),
-      "questions",
-      ...PLUGIN_TOOLS.map((t) => t.name),
-    ];
+    const withPlugin = [...CONNECTOR_TOOLS, ...PLUGIN_TOOLS].map((t) => t.name);
     const named = async (name: string, modern: boolean) => {
       const { token } = w.accounts.connector;
       const clientInfo = { name, version: "2.1.354" };
@@ -2376,7 +2358,9 @@ describe("the tool table", () => {
     };
     for (const modern of [true, false]) {
       expect(await named("claude-code", modern)).toEqual(withPlugin);
-      expect(await named("another-app", modern)).toEqual(chat);
+      expect(await named("another-app", modern)).toEqual(
+        CONNECTOR_TOOLS.map((t) => t.name),
+      );
     }
     // An agent's own session's tools are unknown to it.
     const r = await callTool(w, w.accounts.connector.token, "turn_end", {});

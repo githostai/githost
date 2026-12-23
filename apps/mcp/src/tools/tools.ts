@@ -96,7 +96,7 @@ import {
   projectView,
   projects,
 } from "./projects-tools.ts";
-import { answerQuestion, questions, questionsToRead } from "./answer-tools.ts";
+import { questions } from "./questions-tool.ts";
 import { personSend, personStart, personStop } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
@@ -331,18 +331,9 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
     .map((t) => PERSON_VERSION.get(t) ?? t)
     .map((t) => (WRITTEN_FOR_A_PERSON.has(t) ? t : briefly(t))),
   waitingForMe,
+  questions,
   proposeProgram,
 ];
-
-/**
- * Reading and answering what an agent asks to do, for a person's connection anywhere but in Claude Code, which is
- * listed the reading alone, with the page to answer on: one of their agents
- * may be what runs there, with the person's connectors, and what it reads this with is no person's word
- * (githost#841). The client says its own name, so this keeps the tool from an agent's sight, not from a liar.
- */
-const ANSWER_TOOLS: readonly Tool[] = [questions, answerQuestion];
-/** The same reading as `questions` to a chat, so ALL_TOOLS has it once. */
-const READ_QUESTIONS: readonly Tool[] = [questionsToRead];
 
 /** The views' tool: listed only to a person's connection whose client draws views. */
 const VIEW_TOOLS: readonly Tool[] = [showOpen];
@@ -371,7 +362,6 @@ const ALL_TOOLS: readonly Tool[] = [
     ...AGENT_TOOLS,
     ...SUPERVISOR_TOOLS,
     ...CONNECTOR_TOOLS,
-    ...ANSWER_TOOLS,
     ...VIEW_TOOLS,
     ...PLUGIN_TOOLS,
   ]),
@@ -399,16 +389,15 @@ function toolsFor(client: ClientKind | undefined): readonly Tool[] {
   return [
     ...CONNECTOR_TOOLS,
     ...(client.views ? VIEW_TOOLS : []),
-    ...(client.plugin ? [...READ_QUESTIONS, ...PLUGIN_TOOLS] : ANSWER_TOOLS),
+    ...(client.plugin ? PLUGIN_TOOLS : []),
   ];
 }
 
 /** The tools a caller may call: what it sees, and any person's connection the plugin's. */
 function callableBy(client: ClientKind | undefined): readonly Tool[] {
-  const seen = toolsFor(client);
-  return client === undefined || client.plugin
-    ? seen
-    : [...seen, ...PLUGIN_TOOLS];
+  return toolsFor(
+    client === undefined ? undefined : { ...client, plugin: true },
+  );
 }
 
 /** A tool as tools/list describes it. */
@@ -445,7 +434,6 @@ function describe(t: Tool, views: boolean): ToolDescription {
 
 export type { ClientKind, ToolDescription };
 export {
-  ANSWER_TOOLS,
   AGENT_TOOLS,
   ALL_TOOLS,
   CLIENT_KINDS,
