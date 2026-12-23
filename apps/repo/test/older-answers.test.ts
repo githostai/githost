@@ -161,7 +161,7 @@ describe("a person's Inbox on the version before", () => {
     ).toEqual({ asked: [], messages: [{ ...m, answeredAt: null }] });
   });
 
-  it("doesn't say which comment asked, whether a question is over, or a message's words", async () => {
+  it("doesn't say which comment asked, whether a question is over, a message's words, or an agent's step", async () => {
     expect(
       await InboxClient.asked(
         inbox({ asked: [{ mentions: [said] }] }),
@@ -179,7 +179,9 @@ describe("a person's Inbox on the version before", () => {
         ref,
       ),
     ).toEqual({
-      groups: [{ asks: [{ mentions: [{ ...said, wrote: null }] }] }],
+      groups: [
+        { asks: [{ step: null, mentions: [{ ...said, wrote: null }] }] },
+      ],
       more: false,
     });
   });
@@ -194,7 +196,16 @@ describe("a person's Inbox on the version before", () => {
       asked,
     );
     const ready = {
-      groups: [{ asks: [{ mentions }] }],
+      groups: [
+        {
+          asks: [
+            {
+              step: { wants: "run a command", what: "make", waits: false },
+              mentions,
+            },
+          ],
+        },
+      ],
       more: true,
       mentioned: [3],
     };
