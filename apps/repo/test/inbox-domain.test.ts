@@ -5879,12 +5879,14 @@ async function openChannel(
       typeof v === "object" &&
       v !== null &&
       "kind" in v &&
-      (v.kind === "hello" || v.kind === "ready")
+      (v.kind === "hello" || v.kind === "ready" || v.kind === "answered")
     )
       frames.push(
-        v.kind === "hello"
-          ? { kind: "hello", pending: "pending" in v ? Number(v.pending) : 0 }
-          : readyOf(v),
+        v.kind === "answered"
+          ? { kind: "answered" }
+          : v.kind === "hello"
+            ? { kind: "hello", pending: "pending" in v ? Number(v.pending) : 0 }
+            : readyOf(v),
       );
   });
   ws.accept();
@@ -6816,6 +6818,129 @@ describe("taking without the channel, and a narrowed token", () => {
     await settle(name, 5 * 60_000);
     const again = await InboxClient.waitForDelivery(access, ref, 20_000);
     expect(again.delivery?.deliveryId).toBe(got.delivery?.deliveryId);
+  });
+
+  describe("word that a question the agent asked is answered (githost#841)", () => {
+    /** The agent's access, on a session of its own where one is named. */
+    const accessOf = async (name: string, session?: string) => ({
+      InboxDomain: { getByName: () => stubOf(name) },
+      token: await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("agent"),
+          ...(session === undefined ? {} : { session }),
+        },
+      }),
+    });
+    const ref = { accountId: A.agent };
+    const answered = (name: string, live?: number, sessionId = "s-1") =>
+      ok(name, "POST", "/question-answered", auth("question-answered"), {
+        sessionId,
+        ...(live === undefined ? {} : { live }),
+        until: now() + 30_000,
+      });
+
+    it("ends the wait of the window that asked, and no other's, and hands nothing over as it does", async () => {
+      const name = await fresh("agent");
+      const access = await accessOf(name);
+      // A script of the agent's waits too, in the same window: it isn't told, and doesn't count as listening.
+      const script = await openChannel(name, "/channel?live=7");
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      expect(script.frames).toEqual([{ kind: "hello", pending: 0 }]);
+      // The plugin's next wait ends at once, and the one after it waits.
+      expect(
+        await InboxClient.waitForDelivery(access, ref, 20_000, {
+          live: 7,
+          questions: true,
+        }),
+      ).toEqual({ delivery: null, answered: true });
+      const waiting = InboxClient.waitForDelivery(access, ref, 20_000, {
+        live: 7,
+        questions: true,
+      });
+      await until(async () => (await openSockets(name)) === 2);
+      expect(await answered(name, 7)).toEqual({ hears: "now" });
+      expect(await waiting).toEqual({ delivery: null, answered: true });
+      expect(script.frames).toHaveLength(1);
+      script.ws.close(1000, "bye");
+    });
+
+    it("keeps what's ready for the wait after the one an answer ended", async () => {
+      const name = await fresh("agent");
+      const { ws, frames } = await openChannel(
+        name,
+        "/channel?live=7&questions=1",
+      );
+      await answered(name, 7);
+      await deliver(name, delivery(1, { event: "q1" }));
+      await settle(name, 10_000);
+      await until(() => frames.length >= 2);
+      expect(frames).toEqual([
+        { kind: "hello", pending: 0 },
+        { kind: "answered" },
+      ]);
+      ws.close(1000, "bye");
+      await until(async () => (await openSockets(name)) === 0);
+      const next = (await ok(
+        name,
+        "POST",
+        "/deliveries/take?live=7",
+        as("agent"),
+      )) as { delivery: unknown };
+      expect(takenOf(next.delivery)?.threads).toHaveLength(1);
+    });
+
+    it("tells a runner's session by its credential, and not another session of the agent's", async () => {
+      const name = await fresh("agent");
+      const mine = await accessOf(name, "s-1");
+      const other = await accessOf(name, "s-2");
+      await InboxClient.take(mine, ref, false, { questions: true });
+      expect(await answered(name)).toEqual({ hears: "next" });
+      expect(
+        await InboxClient.take(other, ref, false, { questions: true }),
+      ).toEqual({ delivery: null });
+      // Beside a turn that starts, it isn't said: the plugin's own wait hears it.
+      expect(
+        await InboxClient.take(mine, ref, true, { questions: true }),
+      ).toEqual({ delivery: null });
+      expect(
+        await InboxClient.take(mine, ref, false, { questions: true }),
+      ).toEqual({ delivery: null, answered: true });
+      expect(
+        await InboxClient.take(mine, ref, false, { questions: true }),
+      ).toEqual({ delivery: null });
+    });
+
+    it("says nobody's there only once the plugin has gone, and forgets a word whose time has passed", async () => {
+      const name = await fresh("agent");
+      const access = await accessOf(name);
+      const take = (live: number) =>
+        InboxClient.take(access, ref, false, { live, questions: true });
+      // Nothing has ever listened.
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      await take(7);
+      // Between two waits, or after a failed call: it may be back within a minute.
+      fake.skew += 61_000;
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      fake.skew += 31_000;
+      expect(await take(7)).toEqual({ delivery: null });
+      // Quiet for longer than it ever pauses.
+      fake.skew += 76_000;
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      // The object restarted: it isn't known, so it isn't said.
+      await take(7);
+      await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      // The agent went on in another window.
+      await take(9);
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      // Its session was told gone, and a program that names no window doesn't bring it back.
+      await settle(name, 6 * 60_000);
+      await ok(name, "POST", "/deliveries/take", as("agent"));
+      await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 9)).toEqual({ hears: "nobody" });
+    });
   });
 
   it("wakes an agent that took without the channel, then stopped, while work waits", async () => {
@@ -11572,6 +11697,15 @@ describe("what each of the Inbox's uses costs", () => {
       key: "DELETE /devices/:deviceId",
       before: (n) => device(n, "d1"),
       run: (n) => ok(n, "DELETE", "/devices/d1", as("stranger")),
+    },
+    {
+      key: "POST /question-answered",
+      run: (n) =>
+        ok(n, "POST", "/question-answered", auth("question-answered"), {
+          sessionId: "s-1",
+          live: 7,
+          until: now() + 30_000,
+        }),
     },
     {
       key: "POST /let-in",
