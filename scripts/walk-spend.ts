@@ -10,11 +10,32 @@ export default async function walk({ page, base, shot, check }: Walk) {
     Number(/\$([\d,.]+)/.exec(text)?.[1]?.replaceAll(",", "") ?? 0);
   for (const [name, link] of [
     ["week", "7 days"],
-    ["month", "30 days"],
+    ["30-days", "30 days"],
+    ["month", "This month"],
+    ["day", "This month"],
     ["today", "Today"],
   ] as const) {
     await page.getByRole("link", { name: link, exact: true }).click();
     await page.waitForLoadState();
+    if (name === "day") {
+      // The day that cost most, by its bar; then the day before it and back, and the page is of the same day.
+      const most = page.locator(".sd-day.said a");
+      const cost = dollars(await most.locator(".sr-only").innerText());
+      await most.click();
+      await page.waitForURL("**day=**");
+      const at = page.url();
+      const big = await page.locator(".sp-big").innerText();
+      check(
+        "day: what its bar said is what the page says",
+        Math.abs(dollars(big) - cost) < 1,
+        { big, cost },
+      );
+      const beside = page.getByRole("navigation", { name: "Another day" });
+      await beside.getByRole("link").first().click();
+      await page.waitForURL((u) => u.href !== at);
+      await beside.getByRole("link").last().click();
+      await page.waitForURL(at);
+    }
     const total = dollars(await page.locator(".sp-big").innerText());
     check(`${name}: something was spent`, total > 0, total);
     for (const list of ["Which agents", "What it went to"]) {

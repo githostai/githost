@@ -102,7 +102,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                 {beside.after !== undefined && <a href={href(whose, period.key, beside.after)}><span class="sr-only">The day after, </span>{dayName(beside.after)}<span aria-hidden="true"> →</span></a>}
               </nav>
             )}
-            <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
+            <p class="sp-note">{period.days > 1 && day === null && "Press a day to see it alone. "}An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
           </section>
           <div class="sp-two">
             <section aria-labelledby="who-h">
