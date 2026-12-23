@@ -6,6 +6,7 @@
 // - await tenant.roles (hear): requests and the alarm may run meanwhile. After: the row and what was
 //   last heard are read again, in the transaction that deletes it.
 // - forks/with-parent's calls: the same. A step whose telling isn't the last heard does nothing more.
+import { endDay } from "@githost/lib/end-day";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -28,9 +29,6 @@ const MAX_HEARERS = MAX_PEOPLE + 20;
 const SETTLING_MS = 5_000;
 /** A fork that can't come back for want of room has at least this long for its owner to make some. */
 const ROOM_MS = 7 * 24 * 3600_000;
-
-/** How long after UTC's midnight begins a day may still end somewhere (UTC-12): the day itself, and 12 hours. */
-const ZONES_MS = 36 * 3600_000;
 
 /** What the fork heard, done and said to its people: one step a telling. */
 interface ForksWithParentMessage {
@@ -276,14 +274,8 @@ async function step(
 const FORKS_DOC =
   "/docs/using/repositories#deleting-a-repository-that-has-forks";
 
-/** A day in a notice has no reader's zone to put it in, so it's the last one over everywhere before `at`. */
-const day = (at: number): string =>
-  new Date(at - ZONES_MS).toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
+/** A notice has no reader's zone to put its day in. */
+const day = (at: number): string => endDay(at, true);
 
 export type { ForksWithParentMessage as WithParentMessage };
 export { MAX_HEARERS, hear, step };

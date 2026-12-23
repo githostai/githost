@@ -664,7 +664,7 @@ describe("a deleted organization's private repositories' forks (githost/githost#
     ).toBe(until);
     const it = `${ines.login}/harbor`;
     expect(heardBy(w, ines)).toEqual([
-      `${it} was deleted along with ${host.login}/host, the private repository it was forked from, when ${mona.login} deleted the ${host.login} organization. ${it} comes back if an owner restores ${host.login} by March 21, 2027. If you need it, ask ${mona.login}.`,
+      `${it} was deleted along with ${host.login}/host, the private repository it was forked from, when ${mona.login} deleted the ${host.login} organization. ${it} comes back if an owner restores ${host.login} by March 22, 2027. If you need it, ask ${mona.login}.`,
     ]);
     const alone = await send(w, fork, "POST", "/restore", ines);
     expect(alone.status).toBe(409);
