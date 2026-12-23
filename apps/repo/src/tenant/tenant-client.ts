@@ -351,6 +351,22 @@ async function tenantStanding(
   ).json<Reach.StandingAnswer>();
 }
 
+/** `GET /reach/repos/:repoId/made` (repo `authorize`): the owner's agent that made it, or null. */
+async function tenantMadeBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<Reach.MadeAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/repos/" + seg(repoId) + "/made",
+    )
+  ).json<Reach.MadeAnswer>();
+}
+
 const keyQuery = (q: Reach.KeyQuery | Reach.AccountKeyQuery): string =>
   query({ repoId: q.repoId, accountId: q.accountId, homeId: q.homeId });
 
@@ -2229,9 +2245,14 @@ async function tenantHome(
       "GET",
       "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
     )
-  ).json<Omit<Listing.Home, "toTry"> & Partial<Listing.Home>>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
-  return { ...home, toTry: home.toTry ?? { offers: [], more: false } };
+  ).json<Older<Listing.Home, "toTry" | "machines">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  // used is said as nothing.
+  return {
+    ...home,
+    toTry: home.toTry ?? { offers: [], more: false },
+    machines: home.machines ?? { period: "", usedMicros: 0 },
+  };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -3059,6 +3080,7 @@ export {
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,
   tenantStanding as agentStanding,
+  tenantMadeBy as madeBy,
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,

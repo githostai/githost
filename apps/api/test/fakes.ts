@@ -3183,6 +3183,7 @@ const REPO_VIEW: Repo.View = {
     archivedAt: null,
     wikiOf: null,
     wikiId: null,
+    madeBy: null,
     settings: {
       hasIssues: true,
       isTemplate: false,
@@ -3298,6 +3299,15 @@ const MACHINES_MOST: MachineTime.Most = {
     { agentId: AGENT.id, micros: 9_000_000 },
     { codespace: "harbor-3-x7", micros: 3_000_000 },
     { agentId: AGENT.id + 999, micros: 340_000 },
+    {
+      repoId: 7,
+      repo: "harbor",
+      path: ".github/workflows/push.yml",
+      name: "Push",
+      jobs: 3,
+      ms: 5_400_000,
+      micros: 100_000,
+    },
   ],
   more: false,
 };

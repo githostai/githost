@@ -108,7 +108,7 @@ Either way the bytes go from the engine Worker through `repo` and `git` to the c
 ## A CI run
 
 1. An event that can start a workflow adds a dispatch to the repository's object.
-2. Its queue asks the owner's Tenant whether there are CI minutes left, reads the workflow files at that commit, and asks `engine` which of them start and with which jobs. Planning is a Rust crate compiled to WebAssembly, with no Container. The runs and their jobs are then rows in the repository's object.
+2. Its queue asks the owner's Tenant whether there are CI minutes left and the month's limit on machines isn't reached, reads the workflow files at that commit, and asks `engine` which of them start and with which jobs. Planning is a Rust crate compiled to WebAssembly, with no Container. The runs and their jobs are then rows in the repository's object.
 3. The object decides what goes next: which jobs have what they need, who holds a concurrency group, what's cancelled. It asks the Tenant for a place for each job that's ready, since an account runs only so many at once, and hands each job that gets one to `engine`.
 4. `engine` starts a Container for that job alone. It holds the job's own files, the secrets that job names and its `GITHUB_TOKEN`, so the job can be root in there. It's destroyed when the job is over, and never used again.
 5. The job reports back through `api`. The engine Worker adds the credential to each of its calls as they leave the Container: good for a minute, for that job only, and refused once the job is over. Logs, caches and artifacts go to R2.

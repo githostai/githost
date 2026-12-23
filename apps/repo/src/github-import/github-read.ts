@@ -33,7 +33,14 @@ interface GithubRepository {
   readonly name: string;
 }
 
-type GithubList = "issues" | "comments" | "labels" | "milestones";
+type GithubList =
+  | "issues"
+  | "comments"
+  | "labels"
+  | "milestones"
+  | "pulls"
+  | "line-comments"
+  | "reviews";
 
 /** Whoever GitHub says wrote something: its id for them, which a rename keeps, and their login then. */
 interface GithubPerson {
@@ -94,7 +101,63 @@ interface GithubComment {
   readonly updatedAt: number;
 }
 
+interface GithubPull {
+  /** Its issue part. Who closed it isn't in this list. */
+  readonly issue: GithubIssue;
+  readonly draft: boolean;
+  /** `here`: the branch is the repository's own, not a fork's, nor one that's gone. */
+  readonly head: {
+    readonly ref: string;
+    readonly oid: string;
+    readonly here: boolean;
+  };
+  readonly base: { readonly ref: string; readonly oid: string };
+  readonly mergedAt: number | null;
+  readonly mergedOid: string | null;
+}
+
+type GithubSide = "LEFT" | "RIGHT";
+
+interface GithubLineComment {
+  readonly id: number;
+  /** The pull request it's on. */
+  readonly number: number;
+  /** The review it came with. */
+  readonly review: number | null;
+  readonly inReplyTo: number | null;
+  readonly author: GithubPerson | null;
+  readonly body: string;
+  readonly path: string;
+  /** Null once a later push outdated it. */
+  readonly line: number | null;
+  readonly side: GithubSide;
+  readonly startLine: number | null;
+  readonly startSide: GithubSide | null;
+  readonly commitOid: string;
+  readonly originalCommitOid: string;
+  /** Null: it's on the whole file. */
+  readonly originalLine: number | null;
+  readonly originalStartLine: number | null;
+  /** The lines of the diff around it. */
+  readonly hunk: string;
+  readonly reactions: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+interface GithubReview {
+  readonly id: number;
+  readonly author: GithubPerson | null;
+  readonly state: "COMMENTED" | "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED";
+  readonly body: string;
+  readonly commitOid: string;
+  readonly submittedAt: number;
+}
+
 interface GithubItems {
+  readonly pulls: GithubPull;
+  readonly "line-comments": GithubLineComment;
+  readonly reviews: GithubReview;
   readonly issues: GithubIssue;
   readonly comments: GithubComment;
   readonly labels: GithubLabel;
@@ -158,26 +221,46 @@ function repositoryOf(text: string): GithubRepository | undefined {
 }
 
 const LISTS: {
-  readonly [L in GithubList]: { readonly path: string; readonly query: string };
+  readonly [L in GithubList]: { readonly path: RegExp; readonly first: string };
 } = {
   // Oldest first, so what's opened meanwhile lands on a page still to come and moves nothing.
   issues: {
-    path: "issues",
-    query: "state=all&sort=created&direction=asc&",
+    path: /^issues$/,
+    first: "issues?state=all&sort=created&direction=asc&",
   },
   comments: {
-    path: "issues/comments",
-    query: "sort=created&direction=asc&",
+    path: /^issues\/comments$/,
+    first: "issues/comments?sort=created&direction=asc&",
   },
-  labels: { path: "labels", query: "" },
-  milestones: { path: "milestones", query: "state=all&" },
+  labels: { path: /^labels$/, first: "labels?" },
+  milestones: { path: /^milestones$/, first: "milestones?state=all&" },
+  pulls: {
+    path: /^pulls$/,
+    first: "pulls?state=all&sort=created&direction=asc&",
+  },
+  "line-comments": {
+    path: /^pulls\/comments$/,
+    first: "pulls/comments?sort=created&direction=asc&",
+  },
+  // One pull request's (reviewsPage): GitHub has no list of a repository's.
+  reviews: { path: /^pulls\/\d+\/reviews$/, first: "pulls/0/reviews?" },
 };
+
+const address = ({ owner, name }: GithubRepository, rest: string): string =>
+  `${API}/repos/${owner}/${name}/${rest}per_page=${String(PER_PAGE)}`;
 
 /** A list's first page. */
 function firstPage(repository: GithubRepository, list: GithubList): string {
-  const { path, query } = LISTS[list];
-  return `${API}/repos/${repository.owner}/${repository.name}/${path}?${query}per_page=${String(PER_PAGE)}`;
+  return address(repository, LISTS[list].first);
 }
+
+/** The first page of pull request `number`'s reviews. */
+const reviewsPage = (repository: GithubRepository, number: number): string =>
+  address(repository, `pulls/${String(number)}/reviews?`);
+
+/** Whose reviews `url` lists; 0 for no pull request's. */
+const reviewedAt = (url: string): number =>
+  Number(/\/pulls\/(\d+)\/reviews\?/.exec(url)?.[1] ?? 0);
 
 /** The newest issue or pull request alone, whose number is the highest: a page of `issues`. */
 const newestPage = ({ owner, name }: GithubRepository): string =>
@@ -205,8 +288,11 @@ function nextOf(
     url.origin === API &&
     url.username === "" &&
     url.password === "" &&
-    (/^\/repositories\/\d+\/(.+)$/.exec(url.pathname)?.[1] === path ||
-      /^\/repos\/[^/]+\/[^/]+\/(.+)$/.exec(url.pathname)?.[1] === path);
+    path.test(
+      /^\/(?:repositories\/\d+|repos\/[^/]+\/[^/]+)\/(.+)$/.exec(
+        url.pathname,
+      )?.[1] ?? "",
+    );
   return here ? url.href : undefined;
 }
 
@@ -312,6 +398,108 @@ function commentOf(v: unknown): GithubComment | null {
   };
 }
 
+const oidOf = (v: unknown): string | null => {
+  const text = textOf(v);
+  return text !== null && /^[0-9a-f]{40}$/.test(text) ? text : null;
+};
+
+function pullOf(v: unknown): GithubPull | null {
+  const issue = issueOf(v);
+  const head = at(v, "head");
+  const base = at(v, "base");
+  const headRef = textOf(at(head, "ref"));
+  const headOid = oidOf(at(head, "sha"));
+  const baseRef = textOf(at(base, "ref"));
+  const baseOid = oidOf(at(base, "sha"));
+  if (
+    issue === null ||
+    headRef === null ||
+    headOid === null ||
+    baseRef === null ||
+    baseOid === null
+  )
+    return null;
+  const from = idOf(at(at(head, "repo"), "id"));
+  return {
+    issue,
+    draft: at(v, "draft") === true,
+    head: {
+      ref: headRef,
+      oid: headOid,
+      here: from !== null && from === idOf(at(at(base, "repo"), "id")),
+    },
+    base: { ref: baseRef, oid: baseOid },
+    mergedAt: timeOf(at(v, "merged_at")),
+    mergedOid: oidOf(at(v, "merge_commit_sha")),
+  };
+}
+
+const sideOf = (v: unknown): GithubSide | null =>
+  v === "LEFT" || v === "RIGHT" ? v : null;
+
+function lineCommentOf(v: unknown): GithubLineComment | null {
+  const id = idOf(at(v, "id"));
+  const createdAt = timeOf(at(v, "created_at"));
+  const on = /\/pulls\/(\d+)$/.exec(textOf(at(v, "pull_request_url")) ?? "");
+  const number = idOf(Number(on?.[1]));
+  const path = textOf(at(v, "path"));
+  const originalCommitOid = oidOf(at(v, "original_commit_id"));
+  if (
+    id === null ||
+    createdAt === null ||
+    number === null ||
+    path === null ||
+    originalCommitOid === null
+  )
+    return null;
+  return {
+    id,
+    number,
+    review: idOf(at(v, "pull_request_review_id")),
+    inReplyTo: idOf(at(v, "in_reply_to_id")),
+    author: personOf(at(v, "user")),
+    body: textOf(at(v, "body")) ?? "",
+    path,
+    line: idOf(at(v, "line")),
+    side: sideOf(at(v, "side")) ?? "RIGHT",
+    startLine: idOf(at(v, "start_line")),
+    startSide: sideOf(at(v, "start_side")),
+    commitOid: oidOf(at(v, "commit_id")) ?? originalCommitOid,
+    originalCommitOid,
+    originalLine: idOf(at(v, "original_line")),
+    originalStartLine: idOf(at(v, "original_start_line")),
+    hunk: textOf(at(v, "diff_hunk")) ?? "",
+    reactions: reactionsOf(v),
+    createdAt,
+    updatedAt: timeOf(at(v, "updated_at")) ?? createdAt,
+  };
+}
+
+/** One that's still being written is its author's alone: GitHub shows it only to them, and it doesn't come. */
+function reviewOf(v: unknown): GithubReview | null {
+  const id = idOf(at(v, "id"));
+  const submittedAt = timeOf(at(v, "submitted_at"));
+  const state = textOf(at(v, "state"));
+  if (
+    id === null ||
+    submittedAt === null ||
+    (state !== "COMMENTED" &&
+      state !== "APPROVED" &&
+      state !== "CHANGES_REQUESTED" &&
+      state !== "DISMISSED")
+  )
+    return null;
+  return {
+    id,
+    author: personOf(at(v, "user")),
+    state,
+    body: textOf(at(v, "body")) ?? "",
+    // GitHub leaves it out where the commit is gone.
+    commitOid: oidOf(at(v, "commit_id")) ?? "0".repeat(40),
+    submittedAt,
+  };
+}
+
 const READERS: {
   readonly [L in GithubList]: (v: unknown) => GithubItems[L] | null;
 } = {
@@ -319,6 +507,9 @@ const READERS: {
   comments: commentOf,
   labels: labelOf,
   milestones: milestoneOf,
+  pulls: pullOf,
+  "line-comments": lineCommentOf,
+  reviews: reviewOf,
 };
 
 // ---- asking ----
@@ -429,12 +620,23 @@ export type {
   GithubIssue as Issue,
   GithubItems as Items,
   GithubLabel as Label,
+  GithubLineComment as LineComment,
   GithubList as List,
   GithubMilestone as Milestone,
   GithubPage as Page,
   GithubPerson as Person,
+  GithubPull as Pull,
   GithubRefusal as Refusal,
   GithubRepository as Repository,
+  GithubReview as Review,
   GithubSend as Send,
 };
-export { firstPage, newestPage, nextOf, readPage, repositoryOf };
+export {
+  firstPage,
+  newestPage,
+  nextOf,
+  readPage,
+  repositoryOf,
+  reviewedAt,
+  reviewsPage,
+};
