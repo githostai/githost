@@ -494,6 +494,12 @@ const MACHINERY: [&str; 7] = [
     "<local-command-caveat>",
     "<task-notification>",
 ];
+/// Claude Code's word that something it ran in the background is over: which call started that, and how it ended.
+static OVER: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"^<task-notification>[\s\S]*?<tool-use-id>([A-Za-z0-9_-]+)</tool-use-id>[\s\S]*?<status>([A-Za-z0-9_]+)</status>",
+    )
+});
 /// githost's own words in a hook's feedback.
 static HOOK_SAID: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^(?:[A-Za-z]+ hook feedback:\n)?githost:"));
@@ -515,6 +521,16 @@ const OUTPUTS: [&str; 2] = ["<bash-stdout>", "<bash-stderr>"];
 const KEPT_REMINDER: &str = "<system-reminder></system-reminder>";
 const KEPT_OUTPUT: &str = "<bash-stdout></bash-stdout>";
 
+/// What's kept of Claude Code's own words: only that something it ran is over, for the agent's page (#884).
+fn over_in(words: &str) -> String {
+    OVER.captures(words).map_or_else(String::new, |c| {
+        format!(
+            "<task-notification><tool-use-id>{}</tool-use-id><status>{}</status></task-notification>",
+            &c[1], &c[2]
+        )
+    })
+}
+
 /// Words the agent was given, without Claude Code's own; empty where they're all its own. The reminders before
 /// them go unsaid, as on the page. Further on, in what githost gave it, only a tag that starts a line is Claude
 /// Code's, since each line of someone's words is quoted. Anywhere else a tag can't be told from somebody's
@@ -532,7 +548,7 @@ fn told_in(text: &str) -> String {
     }
     let words = words.trim_matches(space);
     if MACHINERY.iter().any(|m| words.starts_with(m)) {
-        return String::new();
+        return over_in(words);
     }
     let delivered = DELIVERED.iter().any(|d| words.starts_with(d));
     let mut out = String::new();
