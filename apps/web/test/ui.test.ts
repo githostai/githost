@@ -5001,14 +5001,19 @@ void describe("server rendering", () => {
     const page = await first.text();
     assert.match(page, /Newest updates first/);
     // Branches and tags by default: the newest update heads the page, the 50th ends it, and the
-    // next page goes on below it. Pull request 3's review ref (65) waits behind "Show all refs".
+    // next page goes on below it. Pull request 3's review ref (65) waits behind "githost's own too".
     assert.match(page, /<td class="num muted"[^>]*>66<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>65<\/td>/);
     assert.match(page, /<td class="num muted"[^>]*>16<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>15<\/td>/);
     assert.match(
       page,
-      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>Show all refs</,
+      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>(?:<span[^>]*>)?githost(?:'|&#39;)s own too</,
+    );
+    // What reached the default branch is one press away, by its short name.
+    assert.match(
+      page,
+      /href="\/acceptance\/atlas\/activity\?ref=refs(?:%2F|\/)heads(?:%2F|\/)main"[^>]*>(?:<span[^>]*>)?Only main</,
     );
     assert.match(page, /topic\/000/);
     // One push came through a pull request in a repository this page can't name, so it isn't named.
@@ -5050,7 +5055,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       every,
-      /href="\/acceptance\/atlas\/activity"[^>]*>Show branches and tags only</,
+      /href="\/acceptance\/atlas\/activity"[^>]*>(?:<span[^>]*>)?Every branch and tag</,
     );
     // One branch's history: its updates only.
     const one = await (

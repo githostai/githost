@@ -111,6 +111,22 @@
   font-size: var(--text-sm);
   text-align: center;
 }
+/* A day, over what happened on it; each row says its time. */
+.fe-day-h {
+  margin: 0;
+  padding: var(--space-inline) var(--pad-inline);
+  font-size: var(--text-meta);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-muted);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-muted);
+}
+.fe-day + .fe-day {
+  border-top: 1px solid var(--border-muted);
+}
+.fe-day:first-child > .fe-day-h {
+  border-radius: calc(var(--radius-container) - 1px) calc(var(--radius-container) - 1px) 0 0;
+}
 .feed-list {
   list-style: none;
   margin: 0;
@@ -118,7 +134,7 @@
 }
 .fe {
   display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
   gap: 0 var(--space-parts);
   align-items: start;
   padding: var(--pad-row);
@@ -128,7 +144,7 @@
   border-top: 0;
 }
 .fe[data-who="self"] {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
 }
 .fe-mark {
   display: flex;
@@ -233,6 +249,11 @@
   color: var(--fg-subtle);
   white-space: nowrap;
 }
+/* At the end of the row's first line at every width, the sentence going on under it. */
+.fe-line > .fe-when {
+  float: inline-end;
+  margin-inline-start: var(--space-parts);
+}
 .fe-run {
   font-size: var(--text-meta);
 }
@@ -247,29 +268,13 @@
   align-items: baseline;
 }
 @media (max-width: 33.99rem) {
-  .fe {
-    grid-template-columns: 1.5rem minmax(0, 1fr);
-    padding: var(--pad-row);
-  }
-  .fe[data-who="self"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .fe > .fe-when {
-    grid-column: -2;
-    grid-row: 2;
-  }
   .fe .ref {
     max-width: 12rem;
   }
 }
-/* A feed in a side column, at any width: the time goes under its sentence. */
+/* A feed in a side column, at any width. */
 .feed-narrow .fe {
-  grid-template-columns: 1.5rem minmax(0, 1fr);
   padding: var(--space-parts) var(--gap-rows);
-}
-.feed-narrow .fe > .fe-when {
-  grid-column: 2;
-  grid-row: 2;
 }
 
 /* ---- Code, files, diffs */
