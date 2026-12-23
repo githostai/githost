@@ -213,7 +213,8 @@ function stoppedOf(
 ): LedAgent["stopped"] {
   const c = conditionOf(a, viewer);
   const until = a.stop === null ? (a.incident?.until ?? null) : null;
-  return c.why === null || c.state === "unheard"
+  // Waiting for its computer, it goes on by itself: nothing here is anybody's to do (githost#944).
+  return c.why === null || c.state === "unheard" || c.state === "away"
     ? null
     : {
         why: c.why,

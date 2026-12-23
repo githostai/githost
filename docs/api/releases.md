@@ -26,9 +26,10 @@ GitHub's REST v3 shapes, at `/api/v3`, with GitHub's fields, errors and paging
 
 A release belongs to a tag (one release per tag). Its **author is the authenticated principal**,
 never commit metadata (`author.type` is `Bot` for agents, `User` for users; `author.kind` is
-ours: `agent`, `user` or `admin`).
+ours: `agent`, `user` or `admin`). One [copied from GitHub](../start/github.md#its-issues-pull-requests-and-releases)
+is by whoever published it there (`author.type` is `Mannequin`), and its `assets` don't include the files attached to it on GitHub.
 
-- `GET …/releases` → newest first. Drafts appear only to writers.
+- `GET …/releases` → newest first, by `created_at`. Drafts appear only to writers.
 - `POST …/releases` `{tag_name, target_commitish?, name?, body?, draft?, prerelease?, make_latest?, generate_release_notes?}` → 201, `Location`.
   If the tag doesn't exist and the release isn't a draft, the tag is created at `target_commitish`
   (a branch, tag or commit id; default: the default branch), in the same transaction as the
