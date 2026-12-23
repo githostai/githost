@@ -128,6 +128,12 @@ fn name_default(git_dir: &Path, whole: &Path) {
     }
 }
 
+/// Whether the clone has all its history though it was made without it, as a wake brings it: from here on git goes by
+/// all of it.
+pub fn is_whole(git_dir: &Path) -> bool {
+    let_go(git_dir).unwrap_or(false)
+}
+
 /// Take `.git/shallow` away, if every commit it names has its parents now. git's own lock is held meanwhile, since a
 /// fetch rewrites the same file.
 fn let_go(git_dir: &Path) -> Res<bool> {

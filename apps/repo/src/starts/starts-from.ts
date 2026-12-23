@@ -17,6 +17,7 @@
 // organization they own, so nobody can hand a stranger's to a person.
 import { primary, repoTenantQuery } from "@githost/directory/read";
 import type { Reads } from "@githost/directory/d1";
+import type { Stranger } from "@githost/lib/devcontainer";
 
 /** A repository's account, and the repositories it was forked from (ForksOps.above); none for no fork. */
 interface StartsFrom {
@@ -45,7 +46,7 @@ async function stranger(
   from: StartsFrom,
   personId: number,
   ask: FromAsk,
-): Promise<"other" | "agent" | "fork" | null> {
+): Promise<Stranger | null> {
   const theirs = async (tenantId: number): Promise<boolean> =>
     tenantId === personId || (await ask.hasMember(tenantId, personId));
   if (!(await theirs(from.tenantId))) return "other";

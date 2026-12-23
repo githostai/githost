@@ -4,7 +4,7 @@
 import { reads } from "@githost/directory/d1";
 import { DEFAULT_RUNS_ON, FALLBACK_MODEL } from "@githost/lib/agent-model";
 import { importIssuerKeys, getAuthClaims } from "@githost/lib/claims";
-import { devcontainerStart } from "@githost/lib/devcontainer";
+import { devcontainerStart, type Stranger } from "@githost/lib/devcontainer";
 import {
   env,
   runDurableObjectAlarm,
@@ -45,8 +45,13 @@ const seal = (as: Named): Promise<string> => principalSeal(as, "session");
 /** A start on a text goal cloning `repos`, where mona/site has a devcontainer.json: the job it queued. */
 async function startCloning(
   repos: string[] | undefined,
-  /** What the agent's home says of the one repository it works in, and whether it may read mona/site. */
-  home: { readonly only: number | null; readonly hidden?: boolean } = {
+  /** What the agent's home says of the one repository it works in, and whether it may read mona/site, and whose files those are to it. */
+  home: {
+    readonly only: number | null;
+    readonly hidden?: boolean;
+    readonly stranger?: Stranger;
+    readonly older?: boolean;
+  } = {
     only: null,
   },
   goal: { readonly text: string } | null = { text: "Say who you are" },
@@ -73,7 +78,9 @@ async function startCloning(
     async (_instance, state) =>
       state.storage.put({
         devcontainer: made,
+        stranger: home.stranger ?? null,
         hidden: home.hidden === true,
+        older: home.older === true,
       }),
   );
   await runInDurableObject(
@@ -470,6 +477,42 @@ describe("a start's pick", () => {
     expect(sent).toMatchObject({
       body: { spec: { devcontainer: made.devcontainer } },
     });
+  });
+
+  it("says which clone a session begins in, and whose its settings are, where it clones one repository (#942)", async () => {
+    const begins = async (repos: string[], stranger?: Stranger) =>
+      field(
+        field(
+          field(
+            (
+              await startCloning(repos, {
+                only: null,
+                ...(stranger === undefined ? {} : { stranger }),
+              })
+            ).sent,
+            "body",
+          ),
+          "spec",
+        ),
+        "begins_in",
+      );
+    const url = expect.stringMatching(/\/mona\/site\.git$/) as string;
+    expect(await begins(["mona/site"])).toEqual({ url });
+    expect(await begins(["mona/site"], "fork")).toEqual({
+      url,
+      stranger: "fork",
+    });
+    expect(await begins(["mona/site", "mona/other"])).toBeUndefined();
+  });
+
+  it("starts with its setup, and in no clone, while the repository is still on the last release (#942)", async () => {
+    const { sent, made } = await startCloning(["mona/site"], {
+      only: null,
+      older: true,
+    });
+    const spec = field(field(sent, "body"), "spec");
+    expect(field(spec, "devcontainer")).toEqual(made.devcontainer);
+    expect(field(spec, "begins_in")).toBeUndefined();
   });
 
   it.each([
