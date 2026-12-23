@@ -354,7 +354,7 @@ export async function v3Checks(t: Helpers) {
         auth: `Bearer ${alice.token}`,
       });
       eq(
-        [r.status, r.json.message.startsWith("Not Found: ")],
+        [r.status, r.json.message?.startsWith("Not Found: ")],
         [404, true],
         "404, saying it's the address",
       );
