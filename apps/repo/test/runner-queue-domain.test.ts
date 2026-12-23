@@ -1149,15 +1149,29 @@ describe("jobs", () => {
         agentId: A.agent,
         ownerId: A.person,
       });
+    // The job whole, as its runner reads it.
+    const handed = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(RN1, "POST", "/jobs/take", runnerSeal)),
+        "job",
+      );
     await queue({ kind: "stop", session: "s-1", moved: true });
-    expect(await take()).toMatchObject({ kind: "stop", moved: true });
+    const stop = await handed();
+    expect(stop).toMatchObject({ kind: "stop", moved: true });
+    await ok(
+      RN1,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(stop), "id")) + "/ack",
+      runnerSeal,
+      { ok: true },
+    );
     const saved = [{ repo: "ann/site", ref: "ended/ann/scout/1" }];
     await queue({
       kind: "start",
       session: "s-2",
       stopped_on: { session: "s-1", saved },
     });
-    expect(await take()).toMatchObject({
+    expect(await handed()).toMatchObject({
       kind: "start",
       stopped_on: { session: "s-1", saved },
     });

@@ -2456,19 +2456,20 @@ describe("starting", () => {
     await offlineFor(lost, 15 * 60_000);
     await laptopGone(true);
     expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
-    // Its start goes to desk, and its stop to laptop.
+    // Its start goes to desk, from its own queue (session/prepare), and its stop to laptop.
+    await runDurableObjectAlarm(
+      env.AccountDomain.getByName("a" + String(AGENT)),
+    );
     const began = (await sentTo(env.RunnerQueueDomain, "rr3"))
       .filter((s) => s.method === "POST" && s.path === "/jobs")
       .map((s) => field(s.body, "spec"));
-    expect(began).toMatchObject([
-      {
-        kind: "start",
-        repos: [
-          { url: matching(/\/mona\/site\.git$/) },
-          { url: matching(/\/mona\/tools\.git$/) },
-        ],
-      },
-    ]);
+    expect(began.at(-1)).toMatchObject({
+      kind: "start",
+      repos: [
+        { url: matching(/\/mona\/site\.git$/) },
+        { url: matching(/\/mona\/tools\.git$/) },
+      ],
+    });
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: lost, moved: true },
     });
