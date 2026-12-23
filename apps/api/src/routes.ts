@@ -651,18 +651,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 11,
+    subrequests: CALLER_CALLS + 14,
     summary:
-      "GitHub's codespaces: the person's own, last used first, then their agents' machines they may open (program#474, #394), by one cursor. ?repository_id= (the directory, 1), the person's own at their Account (1) and their names (1); on a page with none of their own, the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
+      "GitHub's codespaces: the person's own, last used first, then their agents' machines they may open (program#474, #394), by one cursor. ?repository_id= (the directory, 1), the person's own at their Account (1) their name (1) and repositories (2); where they leave room on the page, the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 11,
+    subrequests: CALLER_CALLS + 14,
     summary:
-      "The caller's codespaces on this repository: their own, then their agents' machines whose latest goal is in it. The repository as the caller reads it (2), the person's own on it (1), and their names (1) or the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
+      "The caller's codespaces on this repository: their own, then their agents' machines whose latest goal is in it. The repository as the caller reads it (2), the person's own on it (1), their name (1) and repositories (2); where they leave room on the page, the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
   },
   {
     aspect: "rest",
