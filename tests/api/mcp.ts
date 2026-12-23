@@ -2007,14 +2007,13 @@ export async function run(t: Helpers): Promise<void> {
       await refused(
         rd,
         "cancel_merge",
-        { number: n2, from: "auto" },
+        { number: n2 },
         403,
         "a reader can't turn auto-merge off",
       );
       const { out: off } = await tool(w, "cancel_merge", {
         repo: pr,
         number: n2,
-        from: "auto",
       });
       expect(off.isError !== true, `auto-merge off ${off.content[0]?.text}`);
       eq(
@@ -2081,13 +2080,13 @@ export async function run(t: Helpers): Promise<void> {
       await refused(
         rd,
         "cancel_merge",
-        { number: n3, from: "queue" },
+        { number: n3 },
         403,
         "a reader can't take it out",
       );
       const { out: outq } = await tool<{
         entry: { pull_request: { number: number } };
-      }>(w, "cancel_merge", { repo: pr, number: n3, from: "queue" });
+      }>(w, "cancel_merge", { repo: pr, number: n3 });
       expect(
         outq.isError !== true,
         `out of the queue ${outq.content[0]?.text}`,
@@ -2108,7 +2107,6 @@ export async function run(t: Helpers): Promise<void> {
       const { out: outAgain } = await tool(w, "cancel_merge", {
         repo: pr,
         number: n3,
-        from: "queue",
       });
       expect(
         outAgain.isError !== true,
