@@ -1,6 +1,7 @@
 // The page's half of lib/box-draft.ts: every box marked `data-keep` is filled with what its reader
 // left in it, and kept as they type.
 import * as Box from "./box-draft";
+import { cameBack, justDone } from "./came-back";
 import { WRITTEN } from "./live-page";
 import { newSendId, SEND_ID } from "./sent";
 
@@ -8,27 +9,6 @@ type Field = HTMLTextAreaElement | HTMLInputElement;
 
 /** A browser writes line breaks as LF in a box, whatever the page sent. */
 const lf = (s: string): string => s.replace(/\r\n?/g, "\n");
-
-/**
- * Whether this page is the answer to a post that was done. Its address goes on saying so: opened
- * again by a reload or by Back, it says nothing of what was sent since.
- */
-function justDone(): boolean {
-  const [nav] = performance.getEntriesByType("navigation");
-  return (
-    new URLSearchParams(location.search).has("done") &&
-    nav instanceof PerformanceNavigationTiming &&
-    nav.type === "navigate"
-  );
-}
-
-/** Whether this page was opened by going back or forward to it, afresh. */
-function cameBack(): boolean {
-  const [nav] = performance.getEntriesByType("navigation");
-  return (
-    nav instanceof PerformanceNavigationTiming && nav.type === "back_forward"
-  );
-}
 
 /**
  * What was begun about one commit is now about another, since the page was opened again: said beside its button

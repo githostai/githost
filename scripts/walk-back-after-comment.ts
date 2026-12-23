@@ -109,23 +109,49 @@ export default async function walk(w: Walk): Promise<void> {
     await w.page.setViewportSize({ width: 390, height: 844 });
     await back(w.page, "read-again");
 
+    // The same for a message to an agent, the page kept in memory or read again, and going back two pages, as somebody
+    // does who looked at all their messages first.
     const agent = `${base}/agents/harbor/floor-schema`;
-    await remembering.goto(agent);
-    const text = remembering.locator("textarea[data-write]").first();
-    await text.fill(SENT);
-    await remembering
-      .locator("[data-write-form] button[name=action]:visible")
-      .first()
-      .click();
-    await remembering.waitForURL(/done=/);
-    await goBack(remembering);
-    await remembering.waitForTimeout(1500);
-    check(
-      "a message to an agent isn't offered again either",
-      (await text.inputValue()) === "",
-      { box: await text.inputValue(), at: remembering.url() },
-    );
-    await shot("back-agent", false, remembering);
+    for (const [page, name] of [
+      [remembering, "remembered"],
+      [w.page, "read-again"],
+    ] as const) {
+      const text = page.locator("[data-write-box] textarea[data-write]");
+      await page.goto(agent);
+      await page.evaluate("window.wasHere = true");
+      await text.fill(SENT);
+      await page
+        .locator("[data-write-form] button[name=action]:visible")
+        .first()
+        .click();
+      await page.waitForURL(/done=/);
+      await page.goto(`${base}/agents`);
+      await goBack(page);
+      await page.waitForURL(/done=/);
+      await page.waitForTimeout(1000);
+      await goBack(page);
+      await page.waitForTimeout(2000);
+      check(
+        `${name}: a message to an agent isn't offered again either`,
+        (await text.inputValue()) === "",
+        {
+          box: await text.inputValue(),
+          at: page.url(),
+          fromMemory: await page.evaluate("window.wasHere === true"),
+        },
+      );
+      await shot(`back-agent-${name}`, false, page);
+      await text.fill(UNSENT);
+      await page.goto(`${base}/agents`);
+      await goBack(page);
+      await page.waitForTimeout(2000);
+      check(
+        `${name}: a message that wasn't sent is still there`,
+        (await text.inputValue()) === UNSENT,
+        await text.inputValue(),
+      );
+      await text.fill("");
+    }
   } finally {
     chrome.kill();
     await new Promise((r) => chrome.once("exit", r));
