@@ -6,7 +6,7 @@
  *
  * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
  */
-import { beforeTakingAll, type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
+import { beforeTakingAll, type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, takenFrom, whoHas } from "../../lib/keys-held";
 import { accountPath, dateValue, longDate, plural, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
@@ -14,6 +14,7 @@ import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
 import TakeFromAll from "./TakeFromAll.astro";
+import KeyTakenFrom from "./KeyTakenFrom.astro";
 import KeyLast from "./KeyLast.astro";
 import KeyUsedIn from "./KeyUsedIn.astro";
 
@@ -45,7 +46,8 @@ const onlyThere = only === undefined || has.repositories.length > 1
 const everyAgent = has.agents.flatMap((h) => [h, ...h.passedTo]);
 /** With one that has it, its own row takes it. */
 const several = everyAgent.length + held.repositories.length > 1;
-const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !held.agents.some((h) => h.agentId === held.taken?.agent?.id) ? held.taken : null;
+const lost = held.taken === null ? null : takenFrom(held.taken);
+const taken = held.taken !== null && lost !== null && held.agents.length === 0 && lost.agents.length + lost.repositories.length > 0 ? held.taken : null;
 ---
 <section class="set-sec" aria-labelledby="who-h" id="who">
   <div class="set-head">
@@ -54,7 +56,9 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
   </div>
   {several && taking === "everyone" && <TakeFromAll here={here} name={held.name} from={[...(everyAgent.length > 0 ? [plural(everyAgent.length, "agent")] : []), ...held.repositories.map((r) => `any agent working in ${place(r)}`)]} {...beforeTakingAll(has.agents, now)} />}
   <div class="set-sheet">
-    {has.nobody && <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {taken !== null ? <>{taken.byViewer ? "You" : (taken.by ?? "Someone who's gone")} took it from {taken.agent?.login ?? "an agent that's gone"} <Time at={taken.at} />.</> : held.repositories.length > 0 ? "Nobody can use it in the repository it was given to." : has.had.length === 0 ? "Give it to an agent to put it to use." : ""}</p>}
+    {has.nobody && (taken !== null
+      ? <div class="kh-nobody"><KeyTakenFrom taken={taken}><Icon name="alert" /> <b>Nobody has it.</b></KeyTakenFrom></div>
+      : <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {held.repositories.length > 0 ? "Nobody can use it in the repository it was given to." : has.had.length === 0 ? "Give it to an agent to put it to use." : ""}</p>)}
     {(has.agents.length > 0 || held.repositories.length > 0) && (
       <ul class="set-rows" aria-labelledby="who-h">
         {has.agents.map((h) => {
