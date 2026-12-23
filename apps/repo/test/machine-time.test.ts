@@ -491,6 +491,42 @@ describe("machine time", () => {
     );
   });
 
+  it("tells people again who heard of the limit before it held workflows, and settles it if it's raised first (#919)", async () => {
+    next += 1;
+    const stub = env.RepoDomain.getByName(
+      "machine-time-" + String(next),
+    ) as DurableObjectStub<RepoDomain>;
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        applyAspectMigrations(
+          state.storage,
+          MIGRATIONS.filter(
+            (m) => m.aspect !== "machine-time" || m.version < 6,
+          ),
+        );
+        // Told in December that it's used up, and in November of nothing.
+        sql.exec(
+          "INSERT INTO machine_months (period, micros, noticed) VALUES ('2026-11', 5, 0), ('2026-12', 1000000, 100)",
+        );
+        sql.exec(
+          "INSERT INTO machine_own_limit (k, micros) VALUES (1, 1000000)",
+        );
+        applyAspectMigrations(state.storage, MIGRATIONS);
+        expect(MachineTimeOps.noticeDue(sql, RATES, T0)).toMatchObject({
+          period: "2026-12",
+          level: 100,
+        });
+        expect(MachineTimeOps.noticeDue(sql, RATES, T0)).toBeNull();
+        sql.exec("UPDATE machine_months SET noticed = 1 WHERE noticed = 100");
+        // What they were told before still stands to be settled.
+        expect(MachineTimeSql.clearNoticed(sql, "2026-12")).toBe(true);
+        expect(MachineTimeSql.clearNoticed(sql, "2026-11")).toBe(false);
+      },
+    );
+  });
+
   it("keeps one waiting that was refused again while it was being told", async () => {
     await withMachines((sql) => {
       MachineTimeSql.putWait(sql, "a");

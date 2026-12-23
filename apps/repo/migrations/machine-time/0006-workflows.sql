@@ -12,3 +12,7 @@ CREATE TABLE machine_workflows (
   PRIMARY KEY (period, repo_id, path)
 ) WITHOUT ROWID;
 CREATE INDEX machine_workflows_most ON machine_workflows (period, micros DESC);
+
+-- The limit holds workflows too from here, so what its people were told of it this month no longer says
+-- it all: 1 is told, of less than it holds now. They're told again at 80% of it, and at it.
+UPDATE machine_months SET noticed = 1 WHERE noticed > 0;

@@ -3020,6 +3020,16 @@ describe("usage notices", () => {
       },
     ]);
     expect(await admit()).toMatchObject([403, { type: "over-limit" }]);
+    expect(await noticesQueued()).toHaveLength(1);
+    // Where nothing told its people of the limit as it stands, the first run refused does.
+    await runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) =>
+      s.storage.sql.exec("UPDATE machine_months SET noticed = 1"),
+    );
+    const admitRows = declared(TENANT_ROUTES, "POST", "/usage/ci/admit");
+    const refusing = await rowsOf(tenant, admit);
+    expect(refusing.read).toBeLessThanOrEqual(admitRows.read);
+    expect(refusing.written).toBeLessThanOrEqual(admitRows.written);
+    expect(await noticesQueued()).toHaveLength(2);
     const refused = await ask(["1"], ["2"]);
     expect(refused).toMatchObject({
       granted: [],

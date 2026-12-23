@@ -209,7 +209,7 @@ function machineWords(
     " limit on machine time for " +
     month +
     share(n.used, n.included) +
-    "." +
+    ", which agents, codespaces and workflows share." +
     usingMost(context, n.agents ?? [])
   );
 }

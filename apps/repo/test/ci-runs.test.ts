@@ -4,6 +4,7 @@
 // has the real ones.
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
+import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiCancelOps from "../src/ci/ci-cancel-ops.ts";
 import * as CiPumpOps from "../src/ci/ci-pump-ops.ts";
 import * as CiChargeOps from "../src/ci/ci-charge-ops.ts";
@@ -12,6 +13,8 @@ import * as CiStepOps from "../src/ci/ci-step-ops.ts";
 import { sealValue } from "../src/ci/secret-seal.ts";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import { mintRepoSeal } from "../src/repo/mint.ts";
+import { applyAspectMigrations } from "@githost/lib/migrate";
+import { MIGRATIONS } from "../src/repo/repo-domain.ts";
 import { openClaims, importIssuerKeys } from "@githost/lib/claims";
 import {
   A,
@@ -34,7 +37,7 @@ import {
 } from "./fixtures/ci-world.ts";
 import { type FakeWorkflow, workflow } from "./fixtures/planner-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { rowsOf } from "./rows-of.ts";
+import { itemsOf, rowsIn, rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 import type * as Codespaces from "../src/codespaces/codespaces.ts";
 
@@ -148,6 +151,22 @@ const savesKey = (w: World, name: string, workflows = true) =>
     );
   });
 const startedKeys = (w: World) => w.started.map((j) => j.key);
+
+/** What the payer's account answers at its month's limit. */
+const MONTH_LIMIT = {
+  message: "acme's cloud machines have reached their limit for the month",
+  limit: {
+    code: "machine_time_limit",
+    account: "acme",
+    plan: null,
+    setBy: "account",
+    used: 5,
+    included: 5,
+    refusedAt: 5,
+    until: Date.now() + 1000,
+    page: "https://githost.test/billing",
+  },
+} as const;
 
 describe("a run's jobs, one after another", () => {
   it("starts what needs nothing, then what needed it with its outputs, and ends with the last", async () => {
@@ -804,26 +823,68 @@ describe("stopping", () => {
     ]);
   });
 
+  it("gives a job running from before it was timed its start, never earlier than its machine was asked for, off the live index (#919)", async () => {
+    const stub = env.RepoDomain.getByName("ci-ran-at");
+    await runInDurableObject(stub, (_i, { storage }: DurableObjectState) => {
+      const { sql } = storage;
+      const ran = MIGRATIONS.find((m) => m.aspect === "ci" && m.version === 45);
+      if (ran === undefined || !("sql" in ran)) throw new Error("no ci 45");
+      applyAspectMigrations(
+        storage,
+        MIGRATIONS.filter((m) => m.aspect !== "ci" || m.version < 45),
+      );
+      const [asked, heard, ahead] = [1_000, 1_500, 9_000_000];
+      const jobs = [
+        ["running", heard, heard],
+        ["running", 0, asked],
+        ["running", null, null],
+        ["running", ahead, ahead],
+        ["starting", heard, null],
+        ["over", heard, null],
+      ] as const;
+      jobs.forEach(([phase, startedAt], i) => {
+        sql.exec(
+          "INSERT INTO ci_checks (check_id, kind, suite_id, head_oid, name, status, started_at, creator_id, created_at, updated_at) " +
+            "VALUES (?, 'job', 1, 'a', 'j', 'in_progress', ?, 1, 1, 1)",
+          i + 1,
+          startedAt,
+        );
+        sql.exec(
+          "INSERT INTO ci_job_plans (job_id, run_id, file_id, matrix, strategy, phase, sent_at) VALUES (?, 1, 'j', '{}', '{}', ?, ?)",
+          i + 1,
+          phase,
+          asked,
+        );
+      });
+      applyAspectMigrations(storage, MIGRATIONS);
+      expect(
+        sql
+          .exec<{ ranAt: number | null }>(
+            "SELECT ran_at AS ranAt FROM ci_job_plans ORDER BY job_id",
+          )
+          .toArray()
+          .map((r) => r.ranAt),
+      ).toEqual(jobs.map(([, , ranAt]) => ranAt));
+      const fill = ran.sql.slice(ran.sql.indexOf("UPDATE"));
+      expect(
+        sql
+          .exec<{ detail: string }>("EXPLAIN QUERY PLAN " + fill)
+          .toArray()
+          .map((r) => r.detail)
+          .join("\n"),
+      ).toMatch(
+        /SEARCH ci_job_plans USING (?:COVERING )?INDEX ci_job_plans_live/,
+      );
+    });
+  });
+
   it("starts no job at a limit for the month, in a run that's going too: what runs finishes, and the rest say why (#919)", async () => {
     const w = await running({
       jobs: { a: {}, b: { needs: ["a"] }, own: { needs: ["a"], computer: {} } },
     });
     const a = await idOf(w, "a");
     await says(w, a, { status: "in_progress" });
-    w.refused = {
-      message: "acme's cloud machines have reached their limit for the month",
-      limit: {
-        code: "machine_time_limit",
-        account: "acme",
-        plan: null,
-        setBy: "account",
-        used: 5,
-        included: 5,
-        refusedAt: 5,
-        until: Date.now() + 1000,
-        page: "https://githost.test/billing",
-      },
-    };
+    w.refused = MONTH_LIMIT;
     await drive(w);
     expect((await conclusions(w))["a"]).toBeNull();
     await ends(w, a);
@@ -855,6 +916,46 @@ describe("stopping", () => {
           .one(),
       ),
     ).toEqual({ n: 1 });
+  });
+
+  it("ends a whole matrix refused at a limit in one pump, within the rows it declares (#919)", async () => {
+    const w = await world();
+    const jobs = Object.fromEntries(
+      Array.from({ length: 256 }, (_, i) => ["j" + String(i), {}]),
+    );
+    w.files = [workflow({ jobs })];
+    // Planned, and wanting their places: the payer's Tenant doesn't answer yet.
+    w.places = null;
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(new Set(Object.values(await phases(w)))).toEqual(new Set(["place"]));
+    w.refused = MONTH_LIMIT;
+    w.places = 20;
+    const { rows: ceiling } = CiActor.policies["ci/pump"];
+    if (ceiling?.each === undefined)
+      throw new Error("ci/pump declares no each");
+    const { read, written, each } = ceiling;
+    const { used, items } = await withAccess(w, async ({ context }) => {
+      let counted = 0;
+      const rowsUsed = await rowsIn(
+        context.sql,
+        async () => {
+          counted = await itemsOf(() =>
+            // Its next look, after the ask that wasn't answered.
+            CiPumpOps.pump(context, Date.now() + 2 * MINUTE),
+          );
+        },
+        true,
+      );
+      return { used: rowsUsed, items: counted };
+    });
+    const ended = Object.values(await conclusions(w));
+    expect(ended).toHaveLength(256);
+    expect(new Set(ended)).toEqual(new Set(["failure"]));
+    expect(w.started).toEqual([]);
+    expect(items).toBeLessThanOrEqual(each.most);
+    expect(used.read).toBeLessThanOrEqual(read + each.read * items);
+    expect(used.written).toBeLessThanOrEqual(written + each.written * items);
   });
 
   it("takes nothing more from a job that's over, and nothing from one that isn't started", async () => {

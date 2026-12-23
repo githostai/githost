@@ -363,7 +363,7 @@ describe("usage notices", () => {
     const at80 = await titles();
     expect(at80.length).toBe(before.length + 1);
     expect(at80[0]).toMatch(
-      /: \$41\.20 of the \$50\.00 limit on machine time for December \(82%\)\. Using the most: mona\/scout \(\$20\.10\)\.$/,
+      /: \$41\.20 of the \$50\.00 limit on machine time for December \(82%\), which agents, codespaces and workflows share\. Using the most: mona\/scout \(\$20\.10\)\.$/,
     );
     await usageNoticeOne(env, {
       ...message,

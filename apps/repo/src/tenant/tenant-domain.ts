@@ -3145,9 +3145,17 @@ class TenantDomain extends DurableObject<Env> {
         const body = await readObject(request);
         if (!isInt(body.repoId)) return contract("admit takes {repoId}");
         if (access.context.entity.deletion !== undefined) throw orgDeleted();
-        const refused = storage.transactionSync(() =>
-          MachineTimeActor.admitJobs(access.context, now),
-        );
+        const refused = storage.transactionSync(() => {
+          const r = MachineTimeActor.admitJobs(access.context, now);
+          // Its people hear why with the first run refused, if nothing told them yet.
+          if (r !== null)
+            MachineTimeActor.queueNotice(
+              sql,
+              MachineTimeOps.ratesOf(this.env.MACHINE_RATES),
+              now,
+            );
+          return r;
+        });
         if (refused !== null) throw refused;
         return json(UsageOps.ciAdmit(sql, { repoId: body.repoId }, now));
       }
