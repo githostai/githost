@@ -1503,6 +1503,13 @@ async function tenantRecordMessages(
   ).json<Timeline.RecordAnswer>();
 }
 
+type OlderPage = Omit<Timeline.Page, "events"> & {
+  readonly events: readonly (
+    | Exclude<Timeline.Event, Timeline.Message>
+    | Older<Timeline.Message, "question">
+  )[];
+};
+
 /** An agent's timeline read, or one account's agents' together (`creatorId`). */
 type TenantTimelineAsk = Omit<Timeline.Query, "of" | "what"> & {
   /** Acts only of these `what`s; absent or empty for every act. */
@@ -1542,7 +1549,7 @@ async function tenantAgentTimeline(
   ref: Tenant.Ref,
   q: TenantTimelineAsk,
 ): Promise<Timeline.Page> {
-  return (
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -1564,7 +1571,13 @@ async function tenantAgentTimeline(
           limit: q.limit,
         }),
     )
-  ).json<Timeline.Page>();
+  ).json<OlderPage>();
+  return {
+    ...page,
+    events: page.events.map((e) =>
+      e.kind === "message" ? { ...e, question: e.question ?? null } : e,
+    ),
+  };
 }
 
 /**
@@ -2331,14 +2344,10 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "month" | "machines">>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  ).json<Older<Listing.Home, "month">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it. Nothing
   // used is said as nothing.
-  return {
-    ...home,
-    month: home.month ?? [],
-    machines: home.machines ?? { period: "", usedMicros: 0 },
-  };
+  return { ...home, month: home.month ?? [] };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */

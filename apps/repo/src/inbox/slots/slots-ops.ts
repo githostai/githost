@@ -714,7 +714,7 @@ function judgedElsewhere(
     // Under another ask (an assignment), when that was asked says nothing of this: the newest thing there does.
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
-    now[Asks.ANSWER] = ["", question[1], question[2]];
+    now[Asks.ANSWER] = ["", question[1], by.closed ? Asks.CLOSED : question[2]];
     if (reads) wrote.add(question[1]);
     moved = true;
   }
