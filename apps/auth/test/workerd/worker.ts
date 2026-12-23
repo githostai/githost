@@ -678,12 +678,13 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json({ name, oid, protected: false });
     }
-    // What an agent used besides model calls, as a test set it (`time`); 503 for "away".
+    // What an agent used besides model calls, as a test set it (`time`); 503 for "away". `timeAsked`: the query it came with.
     if (
       request.method === "GET" &&
       /^\/usage\/agents\/\d+\/time$/.test(url.pathname)
     ) {
       const time = await this.ctx.storage.get<object | "away">("time");
+      await this.ctx.storage.put("timeAsked", url.search);
       return time === "away"
         ? Response.json({ type: "away", message: "Away" }, { status: 503 })
         : Response.json({

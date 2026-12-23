@@ -813,8 +813,10 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
-Where agents without a budget of their own spent some of that, the page says how much, such as "$58.00 of it by
-agents sharing its budget", retired ones included. What an agent spent from a budget of its own isn't in there.
+Under what an agent spent, its page says what the agents below it did, such as "The agents below it spent $328.10 in the
+last 30 days". That link opens its team, which starts with the same number: retired agents are in it, and so is what any of
+them spent from a budget of its own. How much of the agent's own budget went to agents that share it is on **Sessions**,
+under **Budget**.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 Under what it spent, its page also says how long its machine on githost was up and how many CI minutes it set

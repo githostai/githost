@@ -73,6 +73,7 @@ void test("waiting for a place among its owner's agents, it says so, and that it
       unpriced: [],
       low: null,
       spentBelow: 0,
+      below: null,
     },
     gone: null,
   });

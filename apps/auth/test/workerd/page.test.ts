@@ -417,6 +417,21 @@ describe("GET /page", () => {
     const later = Date.now() + 60_000;
     await says({ ...used, countedSince: later });
     expect(await timeOf()).toEqual({ ...used, since: later });
+    // What the agents below it spent comes with it, for the days the page asks about.
+    const below = { microUsd: 58_000_000, since: null };
+    await says({ ...used, countedSince: null, below });
+    const res = await send(
+      agent.id,
+      owner,
+      "GET",
+      "/page?spent_since=1766448000000",
+    );
+    expect(await res.json()).toMatchObject({ budget: { value: { below } } });
+    expect(
+      await runInDurableObject(home, (_, state) =>
+        state.storage.get("timeAsked"),
+      ),
+    ).toBe("?over=budget&spent_since=1766448000000");
     // Not known isn't none.
     await says("away");
     expect(await timeOf()).toBeUndefined();

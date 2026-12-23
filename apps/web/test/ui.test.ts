@@ -2314,6 +2314,16 @@ void describe("server rendering", () => {
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
     );
+    // Its own page says the same number of the same days, and leads here.
+    const lead = await (
+      await fetch(`${base}/agents/ada/ledger-bot`, {
+        headers: { cookie: `${headers.cookie}; tz=UTC` },
+      })
+    ).text();
+    assert.match(
+      lead,
+      /href="\/agents\/tree\?under=ada%2Fledger-bot"[^>]*>The agents below it<\/a> spent \$185\.20 in the last 30 days/,
+    );
     // And each row is what that agent spent of it, not all it ever has.
     assert.match(belowPage, /spent <\/span>\$96\.80</);
     assert.match(belowPage, /spent <\/span>\$30\.40</);
