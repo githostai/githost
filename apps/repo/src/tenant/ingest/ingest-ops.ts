@@ -400,9 +400,9 @@ const MAX_OFFERS = 5;
 /** Past these a comment's words, addresses or picture's description are no offer of ours. */
 const MAX_OFFER_WORDS = 400;
 
-/** What a closed issue's comments offer, or null when it isn't that: bounded here too, as it's kept. */
-function offersIn(v: unknown): Outcomes.Offered[] | null {
-  if (!Array.isArray(v) || v.length > MAX_OFFERS) return null;
+/** What a closed issue's comments offer; undefined for none said, and where it doesn't read. Bounded here too, as it's kept. */
+function offersIn(v: unknown): Outcomes.Offered[] | undefined {
+  if (!Array.isArray(v) || v.length > MAX_OFFERS) return undefined;
   const out: Outcomes.Offered[] = [];
   for (const o of v) {
     if (
@@ -413,7 +413,7 @@ function offersIn(v: unknown): Outcomes.Offered[] | null {
       o.words.length > MAX_OFFER_WORDS ||
       o.href.length > ADDRESS_MAX
     )
-      return null;
+      return undefined;
     const { image } = o;
     const picture =
       isObject(image) &&
@@ -864,32 +864,21 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
-    case "issue/offers": {
-      const offers = offersIn(v.offers);
-      return isInt(v.repoId) &&
-        isInt(v.issue) &&
-        isStr(v.title) &&
-        isInt(v.openedBy) &&
-        isInt(v.closedAt) &&
-        offers !== null
-        ? {
-            ...base,
-            type: v.type,
-            repoId: v.repoId,
-            issue: v.issue,
-            title: v.title,
-            openedBy: v.openedBy,
-            closedAt: v.closedAt,
-            offers,
-          }
-        : null;
-    }
     case "review/upsert": {
       const entry = parseReview(v.entry);
       const added = addedOf(v.added);
       const text = reviewTextOf(v.text);
       if (entry === null || added === null || text === null) return null;
-      return { ...base, type: v.type, entry, added, text };
+      // Offers that don't read are left out: the entry is what matters, and is never refused for them.
+      const offers = offersIn(v.offers);
+      return {
+        ...base,
+        type: v.type,
+        entry,
+        added,
+        text,
+        ...(offers === undefined ? {} : { offers }),
+      };
     }
     case "review/people":
       return isInt(v.repoId) &&
@@ -1037,7 +1026,6 @@ function applyEvent(
     case "repo/hooks":
     case "feed/event":
     case "feed/reworded":
-    case "issue/offers":
     case "review/people":
     case "review/blocks":
     case "review/removed":
@@ -1468,23 +1456,15 @@ function applyEvent(
           Date.now(),
         );
       return true;
-    case "issue/offers":
-      OutcomesOps.offered(context, {
-        repoId: e.repoId,
-        issue: e.issue,
-        title: e.title,
-        openedBy: e.openedBy,
-        closedAt: e.closedAt,
-        offers: e.offers,
-      });
-      RetentionOps.written(context, Date.now());
-      return true;
     case "review/upsert":
       ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
       DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
+      // In the entry's own savepoint: were this to throw, as a CHECK on `offers` could, the entry would go too.
+      if (e.offers !== undefined)
+        OutcomesOps.offered(context, e.entry, e.offers);
       RetentionOps.written(context, Date.now());
       return true;
     case "review/people":
@@ -1600,7 +1580,6 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "repo/hooks",
   "feed/event",
   "feed/reworded",
-  "issue/offers",
   "review/upsert",
   "review/people",
   "review/blocks",

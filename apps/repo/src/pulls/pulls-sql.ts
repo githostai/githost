@@ -26,7 +26,7 @@ import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as CommentOrder from "../issues/comment-order.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
-import type * as Issues from "../issues/issues.ts";
+import * as Issues from "../issues/issues.ts";
 import * as IssuesListSql from "../issues/issues-list-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -1918,6 +1918,29 @@ function selectPusher(
     : { accountId, countsAs: act.roleFrom, runPeople };
 }
 
+/**
+ * How many live comments on lines, in no review, others than `reader` wrote after `since`, among the pull's newest
+ * Issues.FRESH_MOST (ids go up with time).
+ */
+function countFreshLines(
+  sql: SqlStorage,
+  number: number,
+  since: number,
+  reader: number,
+): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM (" +
+        "SELECT review_id, author_id, created_at, deleted_at FROM review_comments WHERE number = ?1 ORDER BY comment_id DESC LIMIT ?4" +
+        ") WHERE review_id IS NULL AND deleted_at IS NULL AND created_at > ?2 AND author_id <> ?3",
+      number,
+      since,
+      reader,
+      Issues.FRESH_MOST,
+    )
+    .one().n;
+}
+
 /** How many of a pull's threads are unresolved (outdated ones too, as GitHub counts). */
 function countUnresolvedThreads(sql: SqlStorage, number: number): number {
   return sql
@@ -3423,6 +3446,7 @@ export {
   insertReviewComment,
   lineOf,
   selectReviewCommentRow,
+  countFreshLines,
   selectReviewComment,
   selectKeptReviewComment,
   selectReviewCommentsOf,

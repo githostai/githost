@@ -489,11 +489,6 @@ interface FeedRewordedEvent extends StreamEventBase {
   readonly excerpt: Excerpt;
 }
 
-/** What a closed issue offers to try, as its last comments stand; none takes away what it did (outcomes-ops.ts). */
-interface IssueOffersEvent extends StreamEventBase, Outcomes.Offering {
-  readonly type: "issue/offers";
-}
-
 interface ReviewUpsertEvent extends StreamEventBase {
   readonly type: "review/upsert";
   readonly entry: Reviews.Entry;
@@ -504,6 +499,11 @@ interface ReviewUpsertEvent extends StreamEventBase {
    * SEARCH_TEXT characters together.
    */
   readonly text: Reviews.Text;
+  /**
+   * What a closed issue's last comments offer to try, newest first and one an author; empty takes away
+   * what it offered, and absent says nothing of it (outcomes-ops.ts offered).
+   */
+  readonly offers?: readonly Outcomes.Offered[] | undefined;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
@@ -573,7 +573,6 @@ type RepoEvent =
   | RepoTagsReplacedEvent
   | FeedEvent
   | FeedRewordedEvent
-  | IssueOffersEvent
   | ReviewUpsertEvent
   | ReviewPeopleEvent
   | ReviewBlocksEvent
@@ -660,7 +659,6 @@ export type {
   RepoTagsReplacedEvent,
   FeedEvent,
   FeedRewordedEvent,
-  IssueOffersEvent,
   FeedSubject as Subject,
   ReviewUpsertEvent,
   ReviewPeopleEvent,
