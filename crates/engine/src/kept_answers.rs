@@ -8,6 +8,9 @@
 //!
 //!     GITHOST_RECORD=1 cargo test -p githost-engine kept_answers
 //!
+//! What it can't see: two branches that each raise the version to the same number, with one deployed before the other
+//! lands. The second passes, though answers kept under that number have changed. They're gone in a day.
+//!
 //! A change to the repository made here changes its commits' ids, and with them most answers: raise the version for it as
 //! for any other, which costs a day's reads their first answer. A new read, or a new file in a read of its own, is only
 //! recorded.
@@ -49,10 +52,10 @@ const FILES: &[(&str, &str)] = &[
     ("README.md", README),
 ];
 
-const README: &str = "# Title <b>x</b>\n\nA [link](docs/guide.md), a [folder](src), ![img](a.png), <https://example.invalid> and `code`.\n\n- [x] done\n- [ ] not\n  1. nested\n\n| a | b |\n|:--|--:|\n| 1 | ~~2~~ |\n\n> [!NOTE]\n> Said.\n\n```ts\nconst a = 1; // c\n```\n\nA note[^1], :tada: and $x^2$.\n\n[^1]: Here.\n\n<details><summary>More</summary>\n\n*In* **it**\n\n</details>\n\n<script>no()</script>\n";
+const README: &str = "# Title <b>x</b>\n\nA [link](docs/guide.md), a [folder](src), ![img](a.png), <https://example.invalid> and `code`.\n\n- [x] done\n- [ ] not\n  1. nested\n\n| a | b |\n|:--|--:|\n| 1 | ~~2~~ |\n\n> [!NOTE]\n> Said.\n\n```ts\nconst a = 1; // c\n```\n\n```mermaid\ngraph TD; a-->b\n```\n\n![from elsewhere](https://example.invalid/a.png)\n\n| a | words | more |\n|---|:--|---|\n| 1 | A cell with more words in it than fit across a phone, in the middle | 2 |\n| 3 | few | And one with as many words as that in it, in the last column |\n\nWrite to ada@example.invalid or see www.example.invalid.\n\nA note[^1], :tada:, $x^2$ and $\\nosuchcommand x$.\n\n$$\\frac{a}{b}$$\n\n[^1]: Here.\n\n<details><summary>More</summary>\n\n*In* **it**\n\n</details>\n\n<script>no()</script>\n";
 
-/// A comment's Markdown, with what only a comment has: somebody named, an issue, a commit.
-const COMMENT: &str = "@ada see #3, ada/notes#4 and 0123456.\nA second line, https://example.invalid/a?b=c.\n\n```suggestion\nlet a = 2;\n```\n\n```diff\n-a\n+b\n```\n";
+/// A comment's Markdown, with what only a comment has: people named, issues, a pull request, and a commit where SHA is.
+const COMMENT: &str = "@ada, @a-bot and @nobody see #3, #4, #99, ada/notes#4 and SHA.\nA second line, https://example.invalid/a?b=c.\n\n```suggestion\nlet a = 2;\n```\n\n```diff\n-a\n+b\n```\n";
 
 fn git(dir: &Path, at: u32, args: &[&str]) -> String {
     // Its own settings alone and a clock of its own, so every machine makes the same ids.
@@ -138,6 +141,8 @@ fn answers() -> BTreeMap<String, Value> {
     drop(View::of(&cfg, "r", &keys).unwrap());
 
     let links = json!({"blob": "/b/{path}", "tree": "/t/{path}", "raw": "/r/{path}"});
+    let comment = COMMENT.replace("SHA", &second[..7]);
+    let refs = json!({"issues": {"3": false, "4": true}, "accounts": {"ada": "User", "a-bot": "Bot"}, "full": "ada/r"});
     let mut reads: Vec<(String, &str, Value)> = vec![
         ("the root's files".into(), "tree", json!({"commit": tip, "path": "", "recursive": false, "limit": 10_000})),
         ("every file".into(), "tree", json!({"commit": tip, "path": "", "recursive": true, "limit": 10_000})),
@@ -161,7 +166,9 @@ fn answers() -> BTreeMap<String, Value> {
         ("a tag".into(), "tags", json!({"oids": [tag, second]})),
         ("the README".into(), "readme", json!({"commit": tip, "path": "", "file": true, "links": links})),
         ("a folder's plain README".into(), "readme", json!({"commit": tip, "path": "docs", "links": links})),
-        ("a comment".into(), "markdown", json!({"docs": [COMMENT, README]})),
+        // As code-ops.ts asks for every comment: whom and what it names, and its commits by their prefixes.
+        ("a comment".into(), "markdown", json!({"docs": [comment, README], "shas": [&second[..7]], "refs": refs})),
+        ("a comment copied from GitHub".into(), "markdown", json!({"docs": [comment, comment], "github": [0], "shas": [&second[..7]], "refs": refs})),
         ("the branches".into(), "branches", json!({"base": tip, "default": tip, "tips": [["main", tip], ["side", side]], "page": 1, "perPage": 30})),
         ("the tags".into(), "branches", json!({"base": null, "default": null, "tips": [["v1", second]], "page": 1, "perPage": 30})),
     ];
