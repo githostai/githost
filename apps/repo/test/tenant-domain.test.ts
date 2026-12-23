@@ -13772,6 +13772,24 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect((await answer()).questions).toEqual([
       { account: A.person, repoId: null, thing: null, at: hours(0.35) },
     ]);
+    // The timeline says which message asked, by the id its reader's Inbox knows it by, and none of the others.
+    const page = (await ok(
+      home,
+      "GET",
+      "/timeline?accountId=" + String(A.agent) + "&kinds=message&limit=5",
+      as("person"),
+    )) as Timeline.Page;
+    expect(
+      page.events.flatMap((e) =>
+        e.kind === "message" ? [[e.at, e.question]] : [],
+      ),
+    ).toEqual([
+      [hours(0.2), null],
+      [hours(0.25), null],
+      [hours(0.3), null],
+      [hours(0.35), "a1"],
+      [hours(0.4), null],
+    ]);
     await say("a4b", hours(0.19), true, "person", false);
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await say("a4c", hours(0.18), true, "person", true);

@@ -1148,6 +1148,8 @@ interface AskedThere extends AskedOn {
 interface AskedMessage {
   readonly id: string;
   readonly text: string;
+  /** When they answered it: they've written to its sender since, and had seen it by then. Whether the sender has read that isn't known here. */
+  readonly answeredAt: number | null;
 }
 
 /** `GET /asked`: those of the asked that hold any such words, or where a question is over, and the messages asked for. */

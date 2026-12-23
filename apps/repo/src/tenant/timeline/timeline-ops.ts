@@ -460,6 +460,7 @@ function list(
           session: m.session,
           via: m.via,
           steering: m.steering === 1,
+          question: m.question,
           heard:
             m.heardAt === null
               ? null

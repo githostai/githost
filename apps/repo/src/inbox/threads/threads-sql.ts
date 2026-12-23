@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0006 from "../../../migrations/threads/0006-tables.sql";
 import migration0007 from "../../../migrations/threads/0007-written-at.sql";
+import migration0008 from "../../../migrations/threads/0008-wrote-to.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { READY_FOR_YOU } from "@githost/github-shapes/notifications";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -24,6 +25,7 @@ import type * as Inbox from "../inbox.ts";
 const threadsMigrations: readonly Migration[] = [
   { aspect: "threads", version: 6, name: "tables", sql: migration0006 },
   { aspect: "threads", version: 7, name: "written-at", sql: migration0007 },
+  { aspect: "threads", version: 8, name: "wrote-to", sql: migration0008 },
 ];
 
 /** The most the unread count counts (countUnread): past it, the header's label says "9+". */
@@ -572,6 +574,45 @@ function selectShownFrom(
     .map((r) => r.key);
 }
 
+/** The owner wrote to an agent, on a page drawn at `shownAt` or, null, where nobody knows. Told late, or twice, it takes nothing back. */
+function putWroteTo(
+  sql: SqlStorage,
+  agentId: number,
+  at: number,
+  shownAt: number | null,
+): void {
+  if (shownAt === null)
+    sql.exec(
+      "INSERT INTO wrote_to (agent_id, at) VALUES (?, ?) " +
+        "ON CONFLICT (agent_id) DO UPDATE SET at = MAX(COALESCE(at, 0), excluded.at)",
+      agentId,
+      at,
+    );
+  else
+    sql.exec(
+      "INSERT INTO wrote_to (agent_id, shown_at, shown_wrote_at) VALUES (?, ?, ?) ON CONFLICT (agent_id) DO UPDATE SET " +
+        "shown_at = MAX(COALESCE(shown_at, 0), excluded.shown_at), " +
+        "shown_wrote_at = MAX(COALESCE(shown_wrote_at, 0), excluded.shown_wrote_at)",
+      agentId,
+      shownAt,
+      at,
+    );
+}
+
+type WroteTo = {
+  readonly shownAt: number | null;
+  readonly shownWroteAt: number | null;
+  readonly at: number | null;
+};
+
+const selectWroteTo = (sql: SqlStorage, agentId: number): WroteTo | undefined =>
+  sql
+    .exec<WroteTo>(
+      "SELECT shown_at AS shownAt, shown_wrote_at AS shownWroteAt, at FROM wrote_to WHERE agent_id = ?",
+      agentId,
+    )
+    .toArray()[0];
+
 /** `key`, where it's an unread thread whose newest word is `from`'s: one read by key. */
 function selectUnreadFrom(
   sql: SqlStorage,
@@ -947,6 +988,8 @@ export {
   insertNotice,
   settleNotice,
   listThreads as list,
+  putWroteTo,
+  selectWroteTo,
   moveMark,
   visit,
   readKeys,

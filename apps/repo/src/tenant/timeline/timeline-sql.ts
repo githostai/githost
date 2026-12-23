@@ -44,6 +44,7 @@ type MessageRow = {
   readonly session: string | null;
   readonly via: string | null;
   readonly steering: number;
+  readonly question: string | null;
   readonly heardAt: number | null;
   readonly heardIn: string | null;
   readonly heardAs: string | null;
@@ -52,7 +53,8 @@ type MessageRow = {
 
 const COLUMNS =
   "seq, at, account_id AS accountId, direction, from_id AS fromId, from_kind AS fromKind, " +
-  "to_id AS toId, to_kind AS toKind, text, session, via, steering, heard_at AS heardAt, " +
+  "to_id AS toId, to_kind AS toKind, text, session, via, steering, " +
+  "CASE WHEN direction = 'sent' AND asks = 1 THEN message_id END AS question, heard_at AS heardAt, " +
   "heard_in AS heardIn, heard_as AS heardAs, heard_again_at AS heardAgainAt";
 
 /** One message for one agent; nothing when it's already there. True when it was new. */
