@@ -1,6 +1,7 @@
 // Just the agents Home counts (githost#388): "6 agents aren't getting messages" and which 6, as mara on the made-up team.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-needs.ts
+import { UNHEARD_LATE_MS } from "../packages/lib/src/unheard.ts";
 import type { Walk } from "./look.ts";
 
 interface Needs {
@@ -49,6 +50,16 @@ export default async function walk(w: Walk): Promise<void> {
           !((need === "stuck" || need === "idle") && g.lead !== null),
       )
       .reduce((sum, g) => sum + g.agents_count, 0);
+  // Home stays quiet about an agent that may come back by itself, for twenty minutes (lib's unheard.ts), longer than the team
+  // is up. To see the late ones, walk a scratch commit with that at 75 seconds: this then waits for some.
+  const late = async (): Promise<number> =>
+    counted(await read(), "unheard", "late");
+  const seesLate = UNHEARD_LATE_MS < 5 * 60_000;
+  if (seesLate) {
+    for (let left = 80; left > 0 && (await late()) < 2; left--)
+      await page.waitForTimeout(3000);
+    check("some have gone too long without messages", (await late()) >= 2);
+  }
   const groups = await read();
   const seen = new Set<string>();
   for (const { need, why } of groups) {
@@ -78,7 +89,11 @@ export default async function walk(w: Walk): Promise<void> {
     await page.goto(base);
     const several = page.locator('main a[href^="/agents/needs"]');
     const count = await several.count();
-    check(`Home leads to the agents it counts, at ${String(width)}`, count > 0);
+    if (seesLate)
+      check(
+        `Home leads to the agents it counts, at ${String(width)}`,
+        count > 0,
+      );
     await shot(`home-${String(width)}`, true);
     for (let i = 0; i < count; i++) {
       const link = several.nth(i);
@@ -98,13 +113,8 @@ export default async function walk(w: Walk): Promise<void> {
     }
   }
 
-  // One press for all that need a restart, which takes twenty minutes of hearing nothing (lib's unheard.ts), longer than the
-  // team is up. To see it, walk a scratch commit with that at 75 seconds: some are late by now then, and some aren't.
-  const late = async (): Promise<number> =>
-    counted(await read(), "unheard", "late");
-  for (let left = 30; left > 0 && (await late()) === 1; left--)
-    await page.waitForTimeout(3000);
-  if ((await late()) < 2) {
+  // One press for all that need a restart.
+  if (!seesLate) {
     await four("none", "/agents/needs?need=stuck&why=disk-full");
     return;
   }
