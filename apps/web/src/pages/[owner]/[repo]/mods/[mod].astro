@@ -56,10 +56,12 @@ const lines = code.trimEnd().split("\n").length;
         <LateModTrial server:defer repoId={found.repoId} name={name} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
       </div>
     </section>
-    <dl class="offer-facts">
-      <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
-      <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
-    </dl>
+    <div>
+      <dl class="offer-facts">
+        <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
+        <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
+      </dl>
+    </div>
     <form method="post" action={here} class="offer-add">
       <Button variant="primary" type="submit" class="offer-go">Add this mod</Button>
       <Button type="submit" class="offer-anyway">Add it anyway</Button>
