@@ -1557,7 +1557,7 @@ describe("issues: a comment's reach", () => {
       const says = (
         who: Issues.Acting,
         mentions: readonly number[] = [],
-        asks?: true,
+        asks?: boolean,
       ): readonly number[] =>
         (
           IssuesOps.commentOn(
@@ -1572,13 +1572,17 @@ describe("issues: a comment's reach", () => {
       const answer = says(owner);
       says(bot);
       const after = says(owner);
-      // Writing there while it still waits leaves the question open; naming them without asking ends it.
+      // Writing there while it still waits leaves the question open; so does naming them (githost#886).
       says(bot, [OWNER], true);
       says(bot);
       const still = says(owner);
       says(bot, [OWNER], true);
       says(bot, [OWNER]);
-      const thanks = says(owner);
+      const added = says(owner);
+      // Taken back, nobody waits on them.
+      says(bot, [OWNER], true);
+      says(bot, [OWNER], false);
+      const taken = says(owner);
       // Someone who can't write here, asked: once a question.
       says(bot, [PERSON], true);
       const reader = [says(person), says(person)];
@@ -1606,7 +1610,17 @@ describe("issues: a comment's reach", () => {
           type: e.type,
           reach: (JSON.parse(e.payload) as { reach?: unknown }).reach,
         }));
-      return { ...first, answer, after, still, thanks, reader, acted, heard };
+      return {
+        ...first,
+        answer,
+        after,
+        still,
+        added,
+        taken,
+        reader,
+        acted,
+        heard,
+      };
     });
     expect(out).toEqual({
       other: [],
@@ -1614,7 +1628,8 @@ describe("issues: a comment's reach", () => {
       answer: [AGENT_ID],
       after: [],
       still: [AGENT_ID],
-      thanks: [],
+      added: [AGENT_ID],
+      taken: [],
       reader: [[AGENT_ID], []],
       acted: [],
       heard: [

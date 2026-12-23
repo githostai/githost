@@ -216,16 +216,17 @@ function answered(
 
 /** `POST /subjects/judged`'s body. */
 function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
-  const { repoId, number, from, at, done } = body;
+  const { repoId, number, from, at, done, gone } = body;
   if (
     !(isInt(repoId) || repoId === null) ||
     !(isInt(number) || number === null) ||
     !isInt(from) ||
     !isInt(at) ||
-    typeof done !== "boolean"
+    typeof done !== "boolean" ||
+    (gone !== undefined && gone !== true)
   )
-    return contract("judged takes {repoId, number, from, at, done}");
-  return { repoId, number, from, at, done };
+    return contract("judged takes {repoId, number, from, at, done, gone?}");
+  return { repoId, number, from, at, done, gone };
 }
 
 /** Messages about one agent's goals looked through when its goal is called, the newest first: one claim, seldom two. */
@@ -237,28 +238,30 @@ const GOAL_MESSAGES = 10;
  */
 function judged(
   context: Ctx.Context,
-  { repoId, number, from, at, done }: Inbox.JudgedBody,
+  { repoId, number, from, at, done, gone }: Inbox.JudgedBody,
   now: number,
 ): void {
   // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
   context.storage.transactionSync(() => {
-    // "It says its goal is done", and they've just said whether it is (githost#895).
-    readKeys(
-      context,
-      SlotsSql.unreadBetween(
-        context.sql,
-        SlotsOps.messageKey(goalMessageId(from, 0)),
-        SlotsOps.messageKey(goalMessageId(from, at)),
-        GOAL_MESSAGES,
-      ),
-      now,
-    );
+    // "It says its goal is done", and they've just said whether it is (githost#895). Of an agent that's gone,
+    // nobody has.
+    if (gone !== true)
+      readKeys(
+        context,
+        SlotsSql.unreadBetween(
+          context.sql,
+          SlotsOps.messageKey(goalMessageId(from, 0)),
+          SlotsOps.messageKey(goalMessageId(from, at)),
+          GOAL_MESSAGES,
+        ),
+        now,
+      );
     if (repoId === null || number === null) return;
     for (const type of ["Issue", "PullRequest"])
       SlotsOps.judgedElsewhere(
         context,
         String(repoId) + "|" + type + "|" + String(number),
-        { from, at, done },
+        { from, at, done, gone: gone === true },
         now,
       );
   });
@@ -482,7 +485,7 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
   return {
     text: body.text,
     repoId: body.repoId,
-    ...(body.asks === true ? { asks: true } : {}),
+    ...(typeof body.asks === "boolean" ? { asks: body.asks } : {}),
     ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
     ...(body.answers === undefined ? {} : { answers: body.answers }),
     ...(body.sentId === undefined

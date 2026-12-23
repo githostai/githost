@@ -854,8 +854,8 @@ interface MessageBody {
   readonly text: string;
   /** The repository it's about, if any. */
   readonly repoId: number | null;
-  /** The sender can't go on without an answer, by its own word (githost/githost#653). Absent: it didn't say. */
-  readonly asks?: true | undefined;
+  /** The sender can't go on without an answer, by its own word (githost/githost#653), or takes back the question it asked (false). Absent: it didn't say. */
+  readonly asks?: boolean | undefined;
   /**
    * When the page it was written on was drawn, for a person who wrote it where the recipient's own messages
    * to them are shown (its page): those from before then have been seen (githost#730). Absent elsewhere.
@@ -949,6 +949,9 @@ interface AnsweredBody {
  * told them of the goal by then is read (goalMessageId). So is what `from` had written to them on the goal's
  * issue or pull request, where it has one, and done answers what it had asked there. What it writes after that
  * stands, and so does what anyone else writes there.
+ *
+ * Or `from` is `gone`, retired say: what it had asked there needs no answer (githost#886), and what it had written,
+ * and what they'd been told of its goal, is still to be read.
  */
 interface JudgedBody {
   /** The goal's issue or pull request; both null where it names none. */
@@ -957,6 +960,7 @@ interface JudgedBody {
   readonly from: number;
   readonly at: number;
   readonly done: boolean;
+  readonly gone?: true | undefined;
 }
 
 /** `PUT /retired`. */
@@ -1164,7 +1168,14 @@ export type {
   StatsHour,
   WakeMessage,
 };
+/**
+ * What the `answer` facet of a delivery says where whoever wrote it takes their question back (slots/asks.ts ANSWER):
+ * it ends the one the slot holds where they asked it, and nobody else's.
+ */
+const TAKEN_BACK = "-";
+
 export {
+  TAKEN_BACK,
   MAX_ASKED,
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,

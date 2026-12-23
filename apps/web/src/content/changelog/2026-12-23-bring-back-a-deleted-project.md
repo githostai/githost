@@ -1,5 +1,5 @@
 ---
-title: "Bring back a deleted Project"
+title: "Bring back a deleted Project, or a field"
 date: "2026-12-23"
 order: 3
 added: "2026-12-23T06:08:42Z"
@@ -9,4 +9,5 @@ docs:
 ---
 
 A Project you delete can be restored for 90 days, with its views, fields, drafts and who has access. Its address shows its
-admins who deleted it, with **Restore**, and your deleted Projects are listed in **Settings**, under **Repositories**.
+admins who deleted it, with **Restore**, and your deleted Projects are listed in **Settings**, under **Repositories**. A field you
+delete from a Project can be restored too, with every item's value, from the Project's settings.

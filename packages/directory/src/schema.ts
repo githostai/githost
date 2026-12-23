@@ -13,6 +13,7 @@ export const DIRECTORY_MIGRATIONS = [
   "0025-agent-stopped.sql",
   "0026-stuck-steps.sql",
   "0027-deleted-projects.sql",
+  "0028-project-maker.sql",
 ] as const;
 export const FACTS_MIGRATIONS = [
   "0004-entry.sql",

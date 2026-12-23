@@ -14,6 +14,7 @@ import { NOBODY } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import type { Principal } from "@githost/lib/claims";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
+import makerMigration from "../migrations/projects/0037-maker.sql";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import * as ProjectsAudit from "../src/projects/projects-audit.ts";
@@ -732,5 +733,280 @@ describe("a deleted Project (githost/githost#885)", () => {
         used,
       ]);
     }
+  });
+});
+
+describe("who made a Project (githost/githost#885)", () => {
+  it("is listed for one an agent made, from the start and once told of one made before, there and deleted", async () => {
+    const { org, login } = await makeOrg();
+    await grantAgent(org);
+    const agent = await seal({
+      kind: "agent",
+      id: AGENT,
+      login: login + "/tidy",
+      owner: org,
+      chain: [OWNER],
+      token: {
+        id: "t1",
+        scopes: { organization_projects: "write" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+      grantVersion: 0,
+    });
+    const makerOf = async (id: number, table = "projects") =>
+      (
+        await env.directory
+          .prepare(`SELECT maker_id FROM ${table} WHERE id = ?`)
+          .bind(id)
+          .first<{ maker_id: number | null }>()
+      )?.maker_id;
+    const mine = await makeProject("A person's", { id: org, login });
+    const { status, body } = await post(tenantOf(org), "/projects", agent, {
+      title: "Its agent's",
+      ownerLogin: login,
+    });
+    expect(status).toBe(201);
+    const { id } = body as Projects.ProjectVal;
+    expect(await makerOf(id)).toBe(AGENT);
+    expect(await makerOf(mine.id)).toBeNull();
+    // As one made before the directory had the column, once its migration has run.
+    for (const p of [id, mine.id]) {
+      await ring(p);
+      await env.directory
+        .prepare("UPDATE projects SET maker_id = NULL WHERE id = ?")
+        .bind(p)
+        .run();
+      await runInDurableObject(projectOf(p), (o: ProjectDomain) => {
+        o.sql.exec(makerMigration);
+      });
+      await ring(p);
+    }
+    expect(await makerOf(id)).toBe(AGENT);
+    expect(await makerOf(mine.id)).toBeNull();
+    const owner = await signedIn();
+    await ok(call(projectOf(id), owner, "DELETE", "/"));
+    expect(await makerOf(id, "deleted_projects")).toBe(AGENT);
+    expect(
+      (
+        await ok<Projects.DeletedProjectVal>(
+          call(projectOf(id), owner, "GET", "/deleted"),
+        )
+      ).creator,
+    ).toMatchObject({ id: AGENT, type: "Bot" });
+    await ok(call(projectOf(id), owner, "POST", "/restore"));
+    expect(await makerOf(id)).toBe(AGENT);
+  });
+});
+
+describe("a deleted field (githost/githost#885)", () => {
+  const field = (P: DurableObjectStub, token: string, name: string) =>
+    ok<Projects.FramedField>(
+      call(P, token, "POST", "/fields", { name, dataType: "NUMBER" }),
+    ).then((f) => f.field.fieldId);
+  const listed = (P: DurableObjectStub, token: string) =>
+    ok<Projects.DeletedFields>(call(P, token, "GET", "/fields/deleted")).then(
+      (d) => d.deleted,
+    );
+  /** As though every field deleted was this long ago. */
+  const fieldsAgo = (id: number, ms: number) =>
+    runInDurableObject(projectOf(id), (o: ProjectDomain) => {
+      o.sql.exec("UPDATE deleted_fields SET deleted_at = ?", Date.now() - ms);
+      ProjectsSql.forget(o.sql);
+    });
+
+  it("comes back with its values, to whoever can edit the Project", async () => {
+    const owner = await signedIn();
+    const writer = await person(WRITER);
+    const p = await makeProject("Fields");
+    const P = projectOf(p.id);
+    await give(P, WRITER, "write");
+    const points = await field(P, owner, "Points");
+    await field(P, owner, "After");
+    const { item } = await ok<Projects.FramedItem>(
+      call(P, owner, "POST", "/drafts", { title: "Think", body: "" }),
+    );
+    const at = "/items/" + String(item.itemId);
+    await ok(
+      call(P, owner, "PATCH", at, {
+        values: [{ fieldId: points, value: { number: 5 } }],
+      }),
+    );
+    const read = () => ok<Projects.FramedItem>(call(P, owner, "GET", at));
+    const was = await read();
+    const gone = await ok<Projects.FieldRemoved>(
+      call(P, writer, "DELETE", "/fields/" + String(points)),
+    );
+    expect((await read()).item.values).toEqual([]);
+    await ring(p.id);
+    await ring(p.id);
+    expect(await listed(P, writer)).toEqual([
+      {
+        fieldId: points,
+        name: "Points",
+        dataType: "NUMBER",
+        deletedAt: gone.restorableUntil - RESTORE_WINDOW_MS,
+        deletedBy: expect.objectContaining({ id: WRITER }) as unknown,
+        restorableUntil: gone.restorableUntil,
+      },
+    ]);
+    expect(await alarmOf(p.id)).toBe(gone.restorableUntil);
+    for (const [method, path] of [
+      ["GET", "/fields/deleted"],
+      ["POST", "/fields/" + String(points) + "/restore"],
+      ["DELETE", "/fields/" + String(points) + "/deleted"],
+    ] as const)
+      expect((await call(P, await person(STRANGER), method, path)).status).toBe(
+        404,
+      );
+    const back = await ok<Projects.FieldRestored>(
+      call(P, writer, "POST", "/fields/" + String(points) + "/restore"),
+    );
+    expect([back.was, back.field.name]).toEqual(["Points", "Points"]);
+    const now = await read();
+    expect(now.item.values).toEqual(was.item.values);
+    expect(now.fields.map((f) => f.name)).toEqual(
+      was.fields.map((f) => f.name),
+    );
+    expect(await listed(P, writer)).toEqual([]);
+
+    // Its name taken meanwhile, twice.
+    for (const name of ["Points (restored)", "Points (restored 2)"]) {
+      await ok(call(P, writer, "DELETE", "/fields/" + String(points)));
+      if (name === "Points (restored)") await field(P, owner, "points");
+      else await field(P, owner, "Points (restored)");
+      await runInDurableObject(P, (o: ProjectDomain) => {
+        o.sql.exec("UPDATE deleted_fields SET name = 'Points'");
+        ProjectsSql.forget(o.sql);
+      });
+      const again = await ok<Projects.FieldRestored>(
+        call(P, writer, "POST", "/fields/" + String(points) + "/restore"),
+      );
+      expect([again.was, again.field.name]).toEqual(["Points", name]);
+    }
+
+    await ok(call(P, writer, "DELETE", "/fields/" + String(points)));
+    await ok(
+      call(P, writer, "DELETE", "/fields/" + String(points) + "/deleted"),
+    );
+    expect(await listed(P, writer)).toEqual([]);
+    expect(
+      (await call(P, writer, "POST", "/fields/" + String(points) + "/restore"))
+        .status,
+    ).toBe(404);
+  });
+
+  it("is restored by an agent that can edit the Project, which can't end it sooner", async () => {
+    const owner = await signedIn();
+    const { org, login } = await makeOrg();
+    const p = await makeProject("Its fields", { id: org, login });
+    const P = projectOf(p.id);
+    await grantAgent(org);
+    await give(P, AGENT, "write");
+    const agent = await seal({
+      kind: "agent",
+      id: AGENT,
+      login: login + "/tidy",
+      owner: org,
+      chain: [OWNER],
+      token: {
+        id: "t1",
+        scopes: { organization_projects: "write" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+      grantVersion: 0,
+    });
+    const at = "/fields/" + String(await field(P, owner, "Points"));
+    await ok(call(P, agent, "DELETE", at));
+    expect(await call(P, agent, "DELETE", at + "/deleted")).toMatchObject({
+      status: 403,
+      body: { type: "sign-in-required" },
+    });
+    await ok(call(P, agent, "POST", at + "/restore"));
+    expect(await listed(P, agent)).toEqual([]);
+  });
+
+  it("goes for good with its values once its 90 days are over, and can't be restored though the alarm is late", async () => {
+    const owner = await signedIn();
+    const p = await makeProject("Over");
+    const P = projectOf(p.id);
+    const points = await field(P, owner, "Points");
+    const { item } = await ok<Projects.FramedItem>(
+      call(P, owner, "POST", "/drafts", { title: "Think", body: "" }),
+    );
+    await ok(
+      call(P, owner, "PATCH", "/items/" + String(item.itemId), {
+        values: [{ fieldId: points, value: { number: 5 } }],
+      }),
+    );
+    await ok(call(P, owner, "DELETE", "/fields/" + String(points)));
+    const left = () =>
+      runInDurableObject(P, (o: ProjectDomain) => [
+        o.sql.exec("SELECT 1 FROM deleted_fields").toArray().length,
+        o.sql
+          .exec("SELECT 1 FROM item_values WHERE field_id = ?", points)
+          .toArray().length,
+      ]);
+    await fieldsAgo(p.id, RESTORE_WINDOW_MS - 60_000);
+    await ring(p.id);
+    expect(await left()).toEqual([1, 1]);
+    await fieldsAgo(p.id, RESTORE_WINDOW_MS);
+    expect(await listed(P, owner)).toEqual([]);
+    expect(
+      (await call(P, owner, "POST", "/fields/" + String(points) + "/restore"))
+        .status,
+    ).toBe(404);
+    await ring(p.id);
+    await ring(p.id);
+    expect(await left()).toEqual([0, 0]);
+  });
+
+  it("keeps at most 20, saying who can make room, and comes back only where there's room for a field", async () => {
+    const owner = await signedIn();
+    const p = await makeProject("Room");
+    const P = projectOf(p.id);
+    const first = await field(P, owner, "First");
+    await ok(call(P, owner, "DELETE", "/fields/" + String(first)));
+    for (let i = 1; i < 20; i++)
+      await ok(
+        call(
+          P,
+          owner,
+          "DELETE",
+          "/fields/" + String(await field(P, owner, "F" + String(i))),
+        ),
+      );
+    const more = await field(P, owner, "More");
+    const full = await call(P, owner, "DELETE", "/fields/" + String(more));
+    expect(full.status).toBe(422);
+    expect(JSON.stringify(full.body)).toContain("a person who can edit");
+    await runInDurableObject(P, (o: ProjectDomain) => {
+      for (let i = ProjectsSql.countFields(o.sql); i < 50; i++)
+        ProjectsSql.insertField(
+          o.sql,
+          {
+            name: "N" + String(i),
+            dataType: "NUMBER",
+            options: [],
+            iteration: null,
+          },
+          AT,
+        );
+    });
+    const none = await call(
+      P,
+      owner,
+      "POST",
+      "/fields/" + String(first) + "/restore",
+    );
+    expect(none.status).toBe(422);
+    expect(JSON.stringify(none.body)).toContain("at most 50 fields");
   });
 });

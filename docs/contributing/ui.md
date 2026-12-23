@@ -284,6 +284,12 @@ people would mind seeing twice should carry one too. A comment held for a pendin
   itself, the page that says the save didn't happen sends them to sign in and back to the form, filled in. Anything else a page
   keeps in the browser says whose it is, and goes with the rest when they sign out or somebody else opens a page
   (`components/AppHeader.astro`), as words to an agent do (`lib/write-draft.ts`).
+- **A page whose parts each save by themselves stops before one part's Save loses what's changed in another.** The first press waits,
+  says so beside every part with changes, and puts focus on the first one's Save. The same press again goes on.
+  `SettingsLayout` does this for every form on it. A page in another layout with several Saves calls `stopAtUnsaved()`
+  (`lib/unsaved-parts.ts`), as a Project's settings do. Give a field that a refused save sends back its `<name>_was`, so
+  it still counts as unsaved. Leaving any other way asks only where a text area changed. Where two parts are one
+  decision, give them one Save instead.
 - **People type while an answer is on its way.** When one field makes the page ask again, or a switch saves by itself, what
   the answer brings must not write over a box someone has typed in since, nor draw it anew under them. Drop the answer,
   hold it until they leave the box, or give the box `data-keep`. `scripts/walk-asks-again.ts` types through slowed answers.

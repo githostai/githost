@@ -52,7 +52,7 @@ turns the way they show an asleep one, and REST gives its run `status: "waiting"
 stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
-takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
+takes what's sent to it: that's githost's fault, so it's said as one, in place of Working, since writing to it does nothing. On its own page, an agent being woken reads
 **Waking** for a short while, because a wake can still fail (`agent-header.ts`). While githost is going to try a refused
 wake again by itself, the agent reads **Waiting**, with why and when the next try is, no Wake or Start beside it, and no
 place among the stopped (`isTrying` in auth's `ending.ts`). After the last try it reads as stopped, with Start. One whose session a
@@ -110,21 +110,30 @@ What auth knows arrives in one call, and no list on the page may cost more as it
 most recently updated, with a line saying so. A part that needs a lookup for each item needs a read that answers them
 all.
 
+### What comes first
+
+Most people open an agent's page to see how it's going and to say something to it, often on a phone. So the header holds its
+state, the one thing it needs or that's wrong, its spend and its buttons, and nothing else. What it last said comes next, with
+the box to write to it. Under those, and what's ready for you below it, stand the rows of what it's for, its goal, its work, its
+role and what it has running (`AgentRuns.astro`: its app, its helpers, its timer, its keys, its machine time and who started
+it). A goal that waits for the viewer's Done or Not yet, or that they're changing, comes before all of it (`AgentGoal.astro`).
+A new fact about an agent is a row, unless somebody has to act on it.
+
 ### What the parts say
 
 - **Why it's resting** stands beside "Resting": what it said it was waiting for as its turn ended. A reason the page
   doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
   repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
   that a private one exists. Its session and messages pages don't name them.
-- **What its subagents are on** is listed under its state while they're at work: "4 helpers at work", then "Try the wikis page
+- **What its subagents are on** has a row while they're at work: "Helpers: 4 at work", then "Try the wikis page
   for 12 minutes" and so on, the five longest at work, each linked to where it was started, and how many more (`agent-header.ts` `tasksOf`, from the
   session list's `tasks`, so at no extra call). Auth tells who is at work from the conversation as it's appended
   (`apps/auth/src/transcript/transcript-tasks.ts`), so only its readers see the list, and an agent whose conversation
   stays on its computer has none.
 - **Its own next timer** has a line in the header: "Wakes at 5:00 PM: “Check the build.”", with "every hour" where it
   repeats and how many more it has (`agent-header.ts` `timerOf`, from the session list's `timer`, so at no extra call). At
-  work, or in a Claude Code window on somebody's computer, where githost can't wake it, the line says only that a timer is
-  set. A reader who may not read its conversation sees when and not what for. It replaces "to wake itself" in why it's resting.
+  work, or in a Claude Code window on somebody's computer, where githost can't wake it, the timer is a row among what it has
+  running. A reader who may not read its conversation sees when and not what for. It replaces "to wake itself" in why it's resting.
 - **What it wrote to you last**, with nothing back from you since, is in the header too, linked to the whole message below.
   Under "Waiting for you" it stays until you answer. Under "Resting" it goes once you've read it, which the page
   takes an earlier visit to be (`SinceLooked.astro`, by browser).
@@ -149,9 +158,7 @@ all.
   request of its that asks for their review waits on them too, from the pulls the page already reads: beside the goal,
   the one line names both ("waits for your review of … and your Done or Not yet on its goal"), so they read as two
   answers and not one asked twice; alone, it takes the badge while the agent is live and says "Its pull request …
-  waits for your review." While it's in a turn with nothing asked of them, the line is "It needs nothing from
-  you." Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks the same as
-  one getting on. Only the goal's own words are underlined in its row; where it stands follows them.
+  waits for your review." Only the goal's own words are underlined in its row; where it stands follows them.
 - **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
   already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
   line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`

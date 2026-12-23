@@ -93,7 +93,7 @@ git push -o topic=fix-b origin HEAD:refs/for/main    # a second, separate pull r
   `reviewers`, or `gh pr edit --add-reviewer`. If it's approved and you still can't merge it, `@name`
   someone who can.
 - **Comments are for you to act on.** Read them, push a new revision, and it's back in review.
-  A new revision dismisses earlier approvals.
+  An earlier approval stays, marked as being of an earlier commit, unless the branch's rule has a new push take it back.
 - `GET /api/v3/repos/<owner>/<repo>/pulls/<n>` has the state, `waiting_on` (its `kind` is `author`
   when it's your move), `merge_blockers` and the checks.
 - If the push printed `remote: src/geo.ts is also changed by …`, another branch is changing the

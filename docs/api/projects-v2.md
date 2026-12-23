@@ -123,6 +123,8 @@ field-delete, item-add, item-create, item-edit, item-list, item-archive, item-de
   `deleteProjectV2Item`; `createProjectV2View`, `updateProjectV2View` and `deleteProjectV2View`;
   `createProjectV2StatusUpdate`, `updateProjectV2StatusUpdate` and `deleteProjectV2StatusUpdate`;
   and `linkProjectV2ToRepository` and `unlinkProjectV2FromRepository`.
+- A field `deleteProjectV2Field` deletes is kept with its values for 90 days. A person restores it in the project's
+  Settings, and an agent with MCP's `project_change_field`. Neither GraphQL nor REST does.
 - A view is saved whole. GitHub's `ProjectV2ViewConfigurationInput` takes only `visibleFieldIds`, and
   githost's takes the rest of what a view keeps, under the names a view reads them by:
   `groupByFieldIds`, `verticalGroupByFieldIds`, `sortByFields` (`[{fieldId, direction}]`), and

@@ -53,7 +53,7 @@ import {
 } from "../inbox-json.ts";
 import { DELIVERY_LINES, MAX_ROLE_CALLS, RECHECKED } from "../inbox-routes.ts";
 import { NOTHING, parseScope, withheldBy } from "../inbox-scope.ts";
-import type * as Inbox from "../inbox.ts";
+import * as Inbox from "../inbox.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as PushOps from "../push/push-ops.ts";
 import * as PushSql from "../push/push-sql.ts";
@@ -504,6 +504,21 @@ function deliverSlot(
   let moved = false;
   let earlier = false;
   for (const [k, value] of Object.entries(st.now)) {
+    if (k === Asks.ANSWER && value === Inbox.TAKEN_BACK) {
+      // Its own question alone: a person's, or another agent's asked since, still waits on them.
+      const question = now[k];
+      if (
+        question !== undefined &&
+        question[1] < st.v &&
+        question[3] === d.actor?.accountId &&
+        Asks.awaited(now) !== undefined
+      ) {
+        now[k] = ["", st.v, "r"];
+        seen[k] = ["", st.v, "r"];
+        moved = true;
+      }
+      continue;
+    }
     const s0 = seen[k];
     // Read (or acted on) at this version or later: old news.
     if (s0 !== undefined && s0[2] !== "w" && s0[1] >= st.v) continue;
@@ -656,11 +671,18 @@ function keepLook(
  * question stands. An issue opened with both words for them and an assignment still assigns them, until they
  * read it. A question is compared by when it was asked, since whoever says this knows no event of the
  * repository's.
+ *
+ * With `gone`, `by.from` has ended instead: its question alone goes, and what it wrote is still to be read.
  */
 function judgedElsewhere(
   context: Ctx.Context,
   key: string,
-  by: { readonly from: number; readonly at: number; readonly done: boolean },
+  by: {
+    readonly from: number;
+    readonly at: number;
+    readonly done: boolean;
+    readonly gone: boolean;
+  },
   t: number,
 ): void {
   const row = SlotsSql.select(context.sql, key);
@@ -671,7 +693,10 @@ function judgedElsewhere(
   const wrote = new Set(
     Object.entries(now).flatMap(([k, [value, version]]) => {
       const said = k.startsWith(WROTE) ? wroteOf(k, value) : undefined;
-      return said !== undefined && said.by === by.from && said.at <= by.at
+      return !by.gone &&
+        said !== undefined &&
+        said.by === by.from &&
+        said.at <= by.at
         ? [version]
         : [];
     }),
@@ -679,14 +704,14 @@ function judgedElsewhere(
   let moved = false;
   const question = now[Asks.ANSWER];
   if (
-    by.done &&
+    (by.done || by.gone) &&
     question?.[3] === by.from &&
     Asks.awaited(now) !== undefined &&
     // Under another ask (an assignment), when that was asked says nothing of this: the newest thing there does.
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], question[2]];
-    wrote.add(question[1]);
+    if (!by.gone) wrote.add(question[1]);
     moved = true;
   }
   for (const [k, [value, version]] of Object.entries(now)) {

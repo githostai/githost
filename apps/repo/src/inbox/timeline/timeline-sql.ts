@@ -113,7 +113,7 @@ function recordedOf(v: unknown): Timeline.Recorded | undefined {
     session,
     via: via === "" ? null : via,
     steering,
-    ...(asks === true ? { asks } : {}),
+    ...(typeof asks === "boolean" ? { asks } : {}),
   };
 }
 

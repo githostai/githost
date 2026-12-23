@@ -1154,6 +1154,8 @@ function applyEvent(
       ReachSql.deleteAgentKeys(sql, e.accountId);
       ReachOps.retired(context, e.accountId, Date.now());
       WaitingActor.askedGone(sql, e.accountId, e.by ?? null);
+      // For good, though its session may take a while to stop, and its standing says it has ended only then.
+      WaitingActor.askerGone(sql, e.accountId, true);
       // Revoked before: it's over already.
       retiredLeaves(context, e.accountId, e.at);
       return true;

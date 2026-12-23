@@ -191,7 +191,7 @@ function parseRestBody(body: unknown): Goal.RestBody {
 
 /** POST /goal/asked's body. */
 function parseAskedBody(body: unknown): Goal.AskedBody {
-  const { what, at } = isRecord(body) ? body : {};
+  const { what, at, asks } = isRecord(body) ? body : {};
   const all = parseWhat(what);
   const when = parseTime(at, "at: when it was written, in ms");
   const asked = all.flatMap(({ on, account, repoId, thing }) =>
@@ -199,7 +199,9 @@ function parseAskedBody(body: unknown): Goal.AskedBody {
   );
   if (when === null || asked.length === 0 || asked.length !== all.length)
     throw invalid("what: whom it asked, each with an account, and at: when");
-  return { what: asked, at: when };
+  if (typeof asks !== "boolean")
+    throw invalid("asks: true, or false for a question taken back");
+  return { what: asked, asks, at: when };
 }
 
 /** POST /goal/answered's body. */
@@ -813,7 +815,7 @@ const isOwnWork = (on: string): boolean => OWN_WORK.has(on);
 /**
  * POST /goal/asked: it asked somebody, and its turn goes on (githost#157). The question is kept beside what
  * its last turn's end said it waits on, the newest first, so whoever reads that has it from the moment it's
- * asked; the next turn's end says all of it anew.
+ * asked; the next turn's end says all of it anew. One it takes back goes from there.
  */
 function asked(
   access: Account.ContextAccess,
@@ -828,6 +830,23 @@ function asked(
     const last = restFor(context);
     const before = last !== null && last.as === "waiting" ? last : null;
     const at = Math.min(body.at, now);
+    if (!body.asks) {
+      if (before === null) return;
+      const what = before.what.filter(
+        (w) => !body.what.some((a) => SessionOps.sameWait({ ...a }, w)),
+      );
+      // The kinds it still names, and those it was never told whose they are.
+      const gone = new Set(body.what.map((a) => a.on));
+      if (what.length < before.what.length)
+        SessionOps.setRest(context, live, {
+          ...before,
+          on: before.on.filter(
+            (on) => !gone.has(on) || what.some((w) => w.on === on),
+          ),
+          what,
+        });
+      return;
+    }
     const fresh = body.what.map((a): Session.RestOn => ({
       ...a,
       asks: true,

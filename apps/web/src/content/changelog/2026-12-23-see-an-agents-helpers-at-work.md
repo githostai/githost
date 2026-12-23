@@ -10,4 +10,4 @@ docs:
 
 Claude sometimes hands parts of a job to helpers, called subagents. While they work, the agent's page lists them by name,
 with how long each has been at it. Press one to open the conversation where it was started. Whoever can read the agent's
-conversation sees the list.
+conversation sees the list. A program's page lists its lead's helpers too.
