@@ -12,6 +12,7 @@ import PageHeader from "../../../../../components/PageHeader.astro";
 import KeyGive from "../../../../../components/keys/KeyGive.astro";
 import KeyItself from "../../../../../components/keys/KeyItself.astro";
 import KeyUses from "../../../../../components/keys/KeyUses.astro";
+import TakeFromAll from "../../../../../components/keys/TakeFromAll.astro";
 import KeyWhere from "../../../../../components/keys/KeyWhere.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
 import KeyWhy from "../../../../../components/keys/KeyWhy.astro";
@@ -20,7 +21,7 @@ import { viewerCan } from "../../../../../lib/can";
 import { accountPath, dateValue, longDate, repoParam, repoSettingsPath } from "../../../../../lib/format";
 import { formText } from "../../../../../lib/form";
 import { PASTE_AGAIN, firstProblem, readKey, readTyped, readUntil, readWhere, refusal, samePlace, typedOf, type KeyProblems } from "../../../../../lib/keys-form";
-import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyPushers, keyUses, removeKey, takeKey, takeMirror, takeWorkflows, type KeyUser } from "../../../../../lib/repo/keys";
+import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyPushers, keyUses, removeKey, takeFromEveryone, takeKey, takeMirror, takeWorkflows, type KeyUser } from "../../../../../lib/repo/keys";
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { ownedBy } from "../../../../../lib/people-box/login-text";
@@ -77,6 +78,10 @@ if (posted !== undefined) {
   if (action === "remove") {
     await removeKey(services, found, number);
     return Astro.redirect(`${list}?${new URLSearchParams({ did: "removed", key: held.name })}`, 303);
+  }
+  if (action === "take-all") {
+    await takeFromEveryone(services, found, number);
+    return done("took-all", {}, "#who");
   }
   if (action === "take") {
     const id = Number(formText(posted, "agent"));
@@ -172,6 +177,7 @@ const did: { title: string; text: string } | undefined =
   posted !== undefined ? undefined
   : didOf === "saved" ? { title: "Saved.", text: key.workflows === null ? "Nothing may use it until you let it." : `Workflows in ${repo} may use it. No agent may until you let one.` }
   : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."}` }
+  : didOf === "took-all" ? { title: "Taken from everyone.", text: "The next use of it fails, wherever it is." }
   : didOf === "took" ? { title: "Taken away.", text: "The next use of it there fails." }
   : didOf === "gave-workflows" && key.workflows !== null ? { title: "Done.", text: `Workflows in ${repo} may use it, by the name ${key.name}, from their next job.` }
   : didOf === "took-workflows" ? { title: "Taken away.", text: "A workflow's next use of it fails, in a job that's running too." }
@@ -183,6 +189,11 @@ const did: { title: string; text: string } | undefined =
   : undefined;
 const taking = q.get("confirm") === "take" ? users.find((u) => String(u.agentId) === q.get("agent")) : undefined;
 const removing = q.get("confirm") === "remove";
+const counted = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+/** Everyone who has it, in words: with more than one, they can all lose it at once. */
+const everyone = [...(users.length > 0 ? [counted(users.length, "agent", "agents")] : []), ...(key.workflows !== null ? ["this repository's workflows"] : []), ...(key.mirror !== null ? ["its mirror"] : [])];
+const several = users.length > 1 || everyone.length > 1;
+const takingAll = several && q.get("confirm") === "take-all";
 // The last use that ended, said where it was (not "yet" after a take-away).
 const tookBy = (t: KeyTaken) => (t.byViewer ? "You" : (t.by ?? "Someone who's gone"));
 const agentTaken = key.taken !== null && key.taken.who === "agent" && key.taken.agent !== null && !users.some((u) => u.agentId === key.taken?.agent?.id)
@@ -196,7 +207,6 @@ const wfConfirm = q.get("confirm") === "workflows" && key.workflows === null && 
 /** Exactly as broad as Repo's rule: runs it trusts with secrets, any branch, not a fork's pull request but for pull_request_target's. */
 // Who can push here, for the confirmation: exact, or left out.
 const pushers = wfConfirm === "give" ? await keyPushers(services, found) : null;
-const counted = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 const pushersText = (p: { people: number; agents: number }) =>
   p.agents === 0 ? counted(p.people, "person", "people") : `${counted(p.people, "person", "people")} and ${counted(p.agents, "agent", "agents")}`;
 const wfReach = `Any workflow that runs in ${repo}, from any branch pushed here.`;
@@ -237,7 +247,11 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
     )}
 
     <section class="set-sec" aria-labelledby="who-h" id="who">
-      <h2 id="who-h">Who may use it</h2>
+      <div class="set-head">
+        <h2 id="who-h">Who may use it</h2>
+        {several && !takingAll && <Button size="sm" href={`${here}?confirm=take-all#take`}>Take it from everyone…</Button>}
+      </div>
+      {takingAll && <TakeFromAll here={here} name={key.name} from={everyone} />}
       <p class="set-sub">They can do anything with it that's allowed below.</p>
       <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="who-h">
