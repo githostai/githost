@@ -36,6 +36,7 @@ import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sq
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Needs from "../needs/needs.ts";
+import * as Standing from "./standing.ts";
 import type * as NeedsActor from "../needs/needs-actor.ts";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
@@ -382,7 +383,15 @@ function tellPerson(sql: SqlStorage, person: number, now: number): void {
 }
 
 /** What of a row a person may be told, or that says who's told: its agent, and whom it's for. */
-interface Needing extends Needs.Facts {
+interface Needing {
+  readonly stoppedAt: number | null;
+  readonly revokedAt: number | null;
+  readonly incidentCause: string | null;
+  readonly incidentUntil: number | null;
+  readonly runState: string;
+  readonly runAsksOn: string | null;
+  readonly runAsksThing: string | null;
+  readonly goalIdleSince: number | null;
   readonly path: string;
   readonly headId: number | null;
   readonly creatorId: number | null;
@@ -507,11 +516,51 @@ const FILLED =
 
 type FilledRow = Pick<
   Row,
-  | Exclude<keyof Needs.Facts, "goalIdleSince" | "runResting">
   | "accountId"
   | "headId"
   | "path"
+  | "stoppedAt"
+  | "revokedAt"
+  | "incidentCause"
+  | "incidentUntil"
+  | "runState"
+  | "runAsks"
+  | "runAsksOn"
+  | "runAsksThing"
+  | "goalState"
+  | "goalSetBy"
 >;
+
+/** What the fill's columns say of it: nothing of its turns, nor since when anything stands. */
+const filledStands = (r: FilledRow): Standing.Stands =>
+  Standing.ofRow({
+    revokedAt: r.revokedAt,
+    retiredAt: null,
+    run: {
+      state: runStateOf(r.runState),
+      since: null,
+      resting: null,
+      last: null,
+    },
+    asks:
+      r.runAsks === null
+        ? null
+        : { account: r.runAsks, at: 0, on: r.runAsksOn, thing: r.runAsksThing },
+    held:
+      r.goalState === null || r.goalSetBy === null
+        ? null
+        : {
+            state: r.goalState,
+            setBy: r.goalSetBy,
+            idleSince: null,
+            claim: null,
+          },
+    stop: r.stoppedAt === null ? null : { at: r.stoppedAt },
+    incident:
+      r.incidentCause === null
+        ? null
+        : { cause: r.incidentCause, since: 0, until: r.incidentUntil },
+  });
 
 /** What each row needs, for a listing kept before it was: only rows with something to say are written. */
 function fillNeeds(sql: SqlStorage, now: number): void {
@@ -524,11 +573,7 @@ function fillNeeds(sql: SqlStorage, now: number): void {
         "OR run_asks IS NOT NULL OR goal_state = 'says_done' OR run_state = 'unheard')",
     )
     .toArray()) {
-    const { need, who } = Needs.needOf({
-      ...r,
-      runResting: null,
-      goalIdleSince: null,
-    });
+    const { need, who } = filledStands(r);
     if (need === null) continue;
     sql
       .exec(
@@ -629,8 +674,20 @@ function machineOf(r: Row): Listing.Machine | null {
 const restsAt = (state: Listing.RunState, r: Row): boolean =>
   state === "asleep" || (state === "running" && r.runResting !== null);
 
+const runStateOf = (state: string): Listing.RunState =>
+  RUN_STATES.find((s) => s === state) ?? "none";
+
+/** What the agent needs, as its row says how it stands: what `needs` and `needs_who` keep, for the lists to search by. */
+function neededBy(r: Row): Pick<Standing.Stands, "need" | "who"> {
+  const row = fromRow(r);
+  // The row's own word for since when its goal is idle: `held` has it only once this has said it's what it needs.
+  const held =
+    row.held === null ? null : { ...row.held, idleSince: r.goalIdleSince };
+  return Standing.ofRow({ ...row, held });
+}
+
 function fromRow(r: Row): Listing.Row {
-  const state = RUN_STATES.find((s) => s === r.runState) ?? "none";
+  const state = runStateOf(r.runState);
   return {
     accountId: r.accountId,
     login: r.login,
@@ -988,7 +1045,7 @@ function patch(
   const set = { ...(typeof patchOf === "function" ? patchOf(held) : patchOf) };
   const current: Readonly<Record<string, unknown>> = held;
   if (Object.keys(set).every((n) => current[camel(n)] === set[n])) return;
-  const needed = Needs.needOf({ ...held, ...byName(set) });
+  const needed = neededBy({ ...held, ...byName(set) });
   if (needed.need !== held.needs) set["needs"] = needed.need;
   if (needed.who !== held.needsWho) set["needs_who"] = needed.who;
   const names = Object.keys(set);

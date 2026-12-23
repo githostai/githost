@@ -1,6 +1,6 @@
 // The needs aspect (githost#157): which of a person's agents can't go on without somebody, or wait for that
 // person, however many organizations they're in. The Tenant that lists an agent keeps what it needs on its row
-// (`needOf`), works out whose move it is when it tells a person (needs-ops.ts), and that person's own Tenant
+// (listing/standing.ts), works out whose move it is when it tells a person (needs-ops.ts), and that person's own Tenant
 // keeps the last word of each. So "none of your agents is stuck" rests on how things stand, never on a
 // notice somebody can clear.
 import { CAUSES, causeRow, isCause } from "@githost/lib/causes";
@@ -19,75 +19,11 @@ type Need = (typeof NEEDS)[number];
 
 const isNeed = (v: unknown): v is Need => NEEDS.some((n) => n === v);
 
-/** What of a listing row says what its agent needs. */
-interface NeedFacts {
-  readonly stoppedAt: number | null;
-  readonly revokedAt: number | null;
-  readonly incidentCause: string | null;
-  readonly incidentUntil: number | null;
-  readonly runState: string;
-  /** Since when it's between turns, while its session is up. */
-  readonly runResting: number | null;
-  readonly runAsks: number | null;
-  /** The reason a start is held on somebody's machine, or what it asked on. */
-  readonly runAsksOn: string | null;
-  readonly runAsksThing: string | null;
-  readonly goalState: string | null;
-  readonly goalSetBy: number | null;
-  /** Since when its goal has been idle, nobody it answers to having written to it. */
-  readonly goalIdleSince: number | null;
-}
-
-/** What it needs, and whose word it is: whom it asked for `asks`, whoever set its goal for `idle`. */
-interface Needed {
-  readonly need: Need | null;
-  readonly who: number | null;
-}
-
-const NOTHING: Needed = { need: null, who: null };
-const only = (need: Need): Needed => ({ need, who: null });
-
-/** What an agent asks its goal's setter for, as `on` says it: whether the goal is met. */
-const GOAL = "goal";
-
-/** A start held on a machine that has no room (listing.ts ROOM): it starts when another finishes. */
-const heldForRoom = (f: NeedFacts): boolean =>
-  (f.runAsksOn === "codespace" || f.runAsksOn === "computer") &&
-  f.runAsksThing === "full";
-
 /** Whether an agent is in a turn: one between turns, asleep or never started isn't. */
 const inTurn = (f: {
   readonly runState: string;
   readonly runResting: number | null;
 }): boolean => f.runState === "running" && f.runResting === null;
-
-/**
- * What an agent needs, from its row: the one place that says so. Nothing, while somebody's own stop or
- * revocation stands on it, since they chose that.
- */
-function needOf(f: NeedFacts): Needed {
-  if (f.stoppedAt !== null || f.revokedAt !== null) return NOTHING;
-  if (f.incidentCause !== null) {
-    if (!isCause(f.incidentCause)) return only("stuck");
-    if (causeRow(f.incidentCause).move !== "nobody") return only("stuck");
-    // A usage limit that doesn't say when it lifts goes on by itself as far as anybody knows: not at all.
-    return only(
-      f.incidentCause === "limit" && f.incidentUntil === null
-        ? "stuck"
-        : "waits",
-    );
-  }
-  if (f.runAsks !== null)
-    return heldForRoom(f) ? only("waits") : { need: "asks", who: f.runAsks };
-  if (f.goalState === "says_done" && f.goalSetBy !== null)
-    return { need: "asks", who: f.goalSetBy };
-  // Not getting messages comes first: a word to it wouldn't arrive.
-  if (f.runState === "unheard") return only("unheard");
-  if (f.runState === "starting" || inTurn(f)) return NOTHING;
-  return f.goalIdleSince !== null && f.goalSetBy !== null
-    ? { need: "idle", who: f.goalSetBy }
-    : NOTHING;
-}
 
 /** Whether an agent can put right what one it made needs: it's there, nobody stopped it, and it can go on itself, as one that's idle does when it's written to. */
 const canAct = (f: {
@@ -367,7 +303,6 @@ const isNone = (s: NeedsStanding): boolean => s.groups.length === 0;
 
 export type {
   Need,
-  NeedFacts as Facts,
   Needed,
   NeedsAgent as Agent,
   NeedsGroup as Group,
@@ -387,6 +322,5 @@ export {
   waitsFor,
   isNeed,
   isNone,
-  needOf,
   standingOf,
 };
