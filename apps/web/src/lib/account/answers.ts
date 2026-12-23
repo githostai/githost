@@ -67,6 +67,8 @@ export function answersUnder(
   const byKey = new Map(answers.map((a) => [keyOf(a.session, a.delivery), a]));
   const under = new Map<string, Under>();
   const shown = new Set<string>();
+  /** Whose newer messages are in which session. */
+  const newer = new Set<string>();
   for (const m of messages) {
     const key = askedKey(m);
     const a = key === null ? undefined : byKey.get(key);
@@ -81,9 +83,11 @@ export function answersUnder(
     const said = [a.first, a.last].filter((w) => w !== undefined);
     const words = said.filter((w) => once(String(w.from)));
     if (words.length > 0) under.set(m.id, { kind: "said", session, words });
-    // With no words of its own, one before another of theirs in the session leaves it to the newer.
-    else if (said.length === 0 && once("nothing"))
+    // With no words of its own, one before another of theirs in the session leaves it to the newer: taken in one
+    // after the other, both are answered there.
+    else if (said.length === 0 && !newer.has(`${String(m.fromId)} ${session}`))
       under.set(m.id, { kind: a.over ? "silent" : "working", session });
+    newer.add(`${String(m.fromId)} ${session}`);
   }
   return under;
 }

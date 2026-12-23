@@ -84,6 +84,12 @@ void test("nothing said: working on it while the turn goes on, silent once it's 
   assert.equal(one([answer("1", { over: false })])?.kind, "working");
   assert.equal(one([answer("1", {})])?.kind, "silent");
   assert.equal(one([]), undefined);
+  // Two taken in one after the other: the first's own turn ended with nothing said, and the answer is the second's.
+  const two = answersUnder(
+    [note("2"), note("1")],
+    [answer("2", { last: words("Both.", 5) }), answer("1", {})],
+  );
+  assert.deepEqual([...two.keys()], ["2"]);
 });
 
 void test("an open page asks again while the turn goes on, and a little after for its last lines", () => {
