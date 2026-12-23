@@ -1006,7 +1006,9 @@ describe("RepoService /code", () => {
       [ELSEWHERE, undefined, undefined],
     ]);
     // A tag or a commit is nowhere anybody pushes commits to.
-    expect((await read(MAIN)).some(([, , straight]) => straight)).toBe(false);
+    expect((await read(MAIN)).map(([, , straight]) => straight)).not.toContain(
+      true,
+    );
   });
 
   it("shows a squash's trailers as carried by the squash, and nobody else's", async () => {
