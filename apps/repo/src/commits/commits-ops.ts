@@ -18,6 +18,9 @@
 // reserves the content's bytes once, held as a receive, so a crash mid-try releases it and leaves
 // the pack garbage (packs/receive-expire).
 //
+// A pack that couldn't be stored (R2 answers "service unavailable" now and then) is built and stored once more,
+// under a new key, as a try of its own.
+//
 // Push hooks judge each try's commit as a push of it would be (PushHooksWrite.judgeWrite, main's
 // pushhooks/write.ts), after its pack is stored and before the transaction: a refusal is a 422 with
 // the hooks' lines, the pack garbage and the reserve released; the verdict's runs and any
@@ -524,6 +527,7 @@ async function commitFiles(
   async function tries(): Promise<Commits.Committed> {
     // Another try only while one that's judged would still fit: hooks can be added between tries.
     const most = req.few === true ? FEW_TRY_CALLS : TRY_CALLS;
+    let unstored = false;
     for (let calls = 0; calls + TRY_JUDGED <= most;) {
       const tip = tipNow();
       const parent = parentAt(
@@ -634,12 +638,27 @@ async function commitFiles(
       // The key is held before the pack is stored: a crash after the put leaves it garbage, and
       // the reservation released, when the receive expires.
       receive = hold(context, receive, reservationId, key, now);
-      await context.ports.engine.putPack(
-        await codeGrant(context, id, "push"),
-        key,
-        pack,
-        index,
-      );
+      const granted = await codeGrant(context, id, "push");
+      try {
+        await context.ports.engine.putPack(granted, key, pack, index);
+      } catch (error) {
+        if (error instanceof HttpError && error.status < 500) throw error;
+        console.warn(
+          `commits: ${key} not stored${unstored ? " either" : ""}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        calls += TRY_PLAIN;
+        // Once more, under a key of its own: what's at this one, a pack without its index say, isn't known.
+        if (!unstored && calls + TRY_JUDGED <= most) {
+          unstored = true;
+          PacksSql.insertGarbage(sql, key, "not stored", Date.now());
+          continue;
+        }
+        fail(
+          503,
+          "unavailable",
+          "githost couldn't store this just now, so nothing was committed. It's safe to send it again",
+        );
+      }
       // Judged as a push of this commit would be: the caller's role, and the
       // paths whole.
       const judged =

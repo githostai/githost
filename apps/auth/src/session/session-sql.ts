@@ -28,6 +28,7 @@ import place0001 from "../../migrations/session-place/0001-githost.sql";
 import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
 import question0001 from "../../migrations/session-question/0001-since.sql";
 import repos0001 from "../../migrations/session-repos/0001-repos.sql";
+import offline0001 from "../../migrations/session-offline/0001-offline.sql";
 import deletedWith0001 from "../../migrations/session-deleted-with/0001-deleted-with.sql";
 import left0001 from "../../migrations/session-left/0001-left.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
@@ -205,6 +206,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-question", version: 1, name: "since", sql: question0001 },
   // Which repositories its start had cloned (githost#237): a column of Session, after session-question.
   { aspect: "session-repos", version: 1, name: "repos", sql: repos0001 },
+  // When the computer it sleeps on for being offline left (githost#944): a column of Session, after session-repos.
+  { aspect: "session-offline", version: 1, name: "offline", sql: offline0001 },
 ];
 
 /**
@@ -241,7 +244,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince, failedTurn";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince, failedTurn, offlineAt";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -844,7 +847,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1915,6 +1918,23 @@ function setSetupTold(
   );
 }
 
+/** When the computer a session sleeps on for being offline left: whether that's new to it. */
+function setOfflineAt(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  leftAt: number,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE Session SET offlineAt = ? WHERE accountId = ? AND id = ? AND offlineAt IS NOT ?",
+      leftAt,
+      ref.accountId,
+      ref.id,
+      leftAt,
+    ).rowsWritten > 0
+  );
+}
+
 /** Since when a question its plugin sent waits for somebody in a session, or null: whether that's new to it. */
 function setQuestionSince(
   sql: SqlStorage,
@@ -2658,6 +2678,7 @@ export {
   setResumed,
   setHeld,
   takeUntold,
+  setOfflineAt,
   setWakeRefused,
   compactOf,
   setWaitsUntil,

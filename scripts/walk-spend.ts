@@ -53,6 +53,11 @@ export default async function walk({ page, base, shot, check }: Walk) {
     await page.waitForURL("**/agents/spend");
     await page.goto(base);
   }
+  // "Three times the usual, about $80 a day", "A usual day is about $80" or "was": it moves with nothing but midnight.
+  const usual = (text: string) => /about (\$[\d,]+(?:\.\d+)?)/.exec(text)?.[1];
+  const onHome = usual(
+    await page.locator("section[aria-labelledby=spend-h]").innerText(),
+  );
   await page.getByRole("link", { name: "Which agents, and on what" }).click();
   await page.waitForURL("**/agents/spend");
   const dollars = (text: string): number =>
@@ -88,14 +93,21 @@ export default async function walk({ page, base, shot, check }: Walk) {
         await beside.getByRole("link", { name: /^The day after/ }).click();
         await page.waitForURL(at);
       }
-      // A day nothing was spent in, as a link kept from before may name: it says so, and leads on.
-      const none = page.locator(".sd-day:not(:has(a))").last();
-      const date = await none.locator(".sr-only").innerText();
-      const empty = new URL(at);
-      empty.searchParams.set(
-        "day",
-        `${(empty.searchParams.get("day") ?? "").slice(0, 8)}${(/ (\d+):/.exec(date)?.[1] ?? "").padStart(2, "0")}`,
+      // A day nothing was spent in, as a link kept from before may name: it says so, and leads on. The made-up team
+      // spends on each of the last 26, so it's one of the 30 before them.
+      const month = new URL("/agents/spend?days=30", base);
+      await page.goto(month.href);
+      const bars = page.locator(".sd-day");
+      const linked = await Promise.all(
+        (await bars.all()).map(async (d) => (await d.locator("a").count()) > 0),
       );
+      const none = linked.lastIndexOf(false);
+      const today = new Date(
+        await page.evaluate("new Date().toLocaleDateString('en-CA')"),
+      );
+      today.setUTCDate(today.getUTCDate() - (linked.length - 1 - none));
+      const empty = month;
+      empty.searchParams.set("day", today.toISOString().slice(0, 10));
       await page.goto(empty.href);
       const says = await page.locator(".sp-big").innerText();
       check(
@@ -128,13 +140,20 @@ export default async function walk({ page, base, shot, check }: Walk) {
         { sum, total },
       );
     }
+    if (name === "today")
+      check(
+        "today: a usual day costs what Home says it does",
+        onHome !== undefined &&
+          usual(await page.locator(".sp-usual").innerText()) === onHome,
+        onHome,
+      );
     await shot(`spend-${name}`, true);
     await page.setViewportSize({ width: 390, height: 844 });
     const wide = Number(
       await page.evaluate("document.documentElement.scrollWidth"),
     );
     check(`${name}: fits a phone`, wide <= 390, wide);
-    if (name !== "today") {
+    {
       const days = await page.locator(".sd-day").all();
       const bars = await Promise.all(
         days.map(async (d) => ({
