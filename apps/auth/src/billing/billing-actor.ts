@@ -32,6 +32,7 @@ const billingPolicies: Queue.Policies<BillingMessage> = {
   },
   "billing/end": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "Queued with an organization's deletion: nothing else ends its subscription, and nobody can reach its billing page to do it. It reads what Stripe says first, so running it again ends nothing twice, and it does nothing once the organization is restored.",
     // The subscription read, and ended. 8 R and 2 W measured; more where there's another to end after it.
     cost: 2,
