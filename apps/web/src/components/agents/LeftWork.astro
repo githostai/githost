@@ -8,7 +8,7 @@
  */
 import type * as Left from "@githost/auth/left";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
-import { isLeftOut, leftLead, leftSays, leftSize, leftTitle, leftWhy } from "../../lib/account/left-words";
+import { isLeftOut, leftDeleting, leftLead, leftSays, leftSize, leftTitle, leftWhy } from "../../lib/account/left-words";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
@@ -40,7 +40,7 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
       return (
         <li>
           {l.may && confirm === String(l.id) ? (
-            <Confirm id="left-delete" title={`Delete ${l.folder === NO_REPOSITORY ? "its files in no repository" : `its work for ${title}`}?`} action={here} value="delete-left" confirm={l.folder === NO_REPOSITORY ? "Delete its files for good" : "Delete its work for good"} cancel={`${here}#left`}>
+            <Confirm id="left-delete" title={leftDeleting(l).ask} action={here} value="delete-left" confirm={leftDeleting(l).act} cancel={`${here}#left`}>
               <input slot="fields" type="hidden" name="of" value={l.id} />
               {isLeftOut(l) && `${leftWhy(l) ?? ""} `}githost has the only copy, and nobody can get it back.
             </Confirm>
