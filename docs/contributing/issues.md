@@ -113,8 +113,8 @@ numbers of its own yet (`apps/repo/src/github-import`, githost#605).
 - **Pull requests** (`pulls-copied.ts`) come before the issues, whose list alone says who closed or merged each,
   and their reviews last, a request for each pull request. A merged or closed one holds no commits:
   `let_go_at` is set, as a removal sets it, and `let_go_why` is `copied`. Whatever says so to a person reads
-  the reason (`Pulls.CommitsGone`). One still open comes only where both branches are here, and is never
-  written as closed.
+  the reason (`Pulls.CommitsGone`). One still open comes only where `openPull` would open it, and is never
+  written as closed. It's computed for conflicts as one opened here is, with its code owners marked as asked.
 - **A copied review is nobody's act** and has no row in `review_verdicts`, so it can't approve anything here.
 - **The token** is sealed for that repository and that run, and removed as the copy ends or stops.
 - **What didn't come is counted,** by kind, on the import's row, and shown with why.

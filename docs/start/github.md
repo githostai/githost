@@ -51,8 +51,8 @@ and pull requests, with their reviews, comments, labels and milestones.
 - **Merged and closed pull requests** come with what was said on them, who merged or closed them, and the
   lines each comment was about. Their commits don't come with them, so they have no diff here and can't be
   reopened. The page links to the diff on GitHub.
-- **A pull request still open on GitHub** comes open if both its branches are here, at the commits they're at
-  here. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
+- **A pull request still open on GitHub** comes open if both its branches are here, with something between them
+  to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
   has to finish them. None is ever shown as closed.
 - **Approvals given on GitHub are shown, and don't count** toward a merge here. GitHub doesn't say which
   comments on lines were resolved, so none of them is marked.

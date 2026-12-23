@@ -142,7 +142,8 @@ function here(sql: SqlStorage, numbers: readonly number[]): Set<number> {
   return new Set(
     sql
       .exec<{ number: number }>(
-        "SELECT p.number FROM pulls p JOIN issues i ON i.number = p.number " +
+        // From pulls in order, so it reads one of each and stops (planned the other way, it reads every issue).
+        "SELECT p.number FROM pulls p CROSS JOIN issues i ON i.number = p.number " +
           "WHERE p.number IN (SELECT value FROM json_each(?)) AND p.act = 0 AND i.author_id = 0",
         JSON.stringify([...new Set(numbers)]),
       )
@@ -291,7 +292,9 @@ function putLineComment(sql: SqlStorage, c: GithubRead.LineComment): boolean {
 const nextAfter = (sql: SqlStorage, number: number): number | undefined =>
   sql
     .exec<{ number: number }>(
-      "SELECT number FROM pulls WHERE number > ? AND act = 0 ORDER BY number LIMIT 1",
+      // From pulls in order, so it reads one of each and stops (planned the other way, it reads every issue).
+      "SELECT p.number FROM pulls p CROSS JOIN issues i ON i.number = p.number " +
+        "WHERE p.number > ? AND p.act = 0 AND i.author_id = 0 ORDER BY p.number LIMIT 1",
       number,
     )
     .toArray()[0]?.number;
