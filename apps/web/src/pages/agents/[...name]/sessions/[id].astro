@@ -21,7 +21,7 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
-import { wentWords } from "../../../../lib/account/left-work";
+import { leftOutWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { isWikiRepo, PUBLISH_GUIDE } from "../../../../lib/wiki";
 import { placesOf } from "../../../../lib/account/profile";
@@ -286,6 +286,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
                   : <> <span class="mono">{k.ref}</span></>)}
                 {k.sha !== null && k.repository !== null && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
                 {k.result !== null && k.result !== "nothing" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
+                {(k.result === null || k.result === "nothing") && k.leftOut > 0 && <span class="ss-left">{leftOutWords(k, s.place === "githost" ? null : runner, read.notPushed !== null)}.</span>}
               </li>
             );
           })}
@@ -378,6 +379,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-latest q { color: var(--fg-default); }
   .ss-h { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
   .ss-went, .ss-publish { margin: 0; font-size: var(--text-sm); }
+  .ss-left { display: block; color: var(--fg-muted); }
   .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   /* The machine's side, folded: its computer, folder and role are there for whoever looks. */
   .ss-details { font-size: var(--text-sm); color: var(--fg-muted); border-top: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); padding: var(--space-inline) 0; }
