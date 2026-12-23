@@ -174,6 +174,7 @@ export default async function walk(w: Walk): Promise<void> {
     ["/settings/billing", "usage"],
     ["/settings/instance/organizations", "instance-organizations"],
     ["/settings/instance/version", "instance-version"],
+    ["/settings/instance/stuck", "instance-stuck"],
     ["/settings", "settings-index"],
   ] as const) {
     await open(path);

@@ -108,6 +108,7 @@ const PORTED = new Set([
   "PUT /service/signin/settings",
   "PUT /service/signin/instance",
   "GET /service/version",
+  "GET /service/stuck",
   "PUT /service/version",
   "POST /service/signin/invites",
   "DELETE /service/signin/invites/:email",

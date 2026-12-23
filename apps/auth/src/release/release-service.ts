@@ -6,21 +6,28 @@ import {
   requireSiteAdmin,
   type SignInAccess,
 } from "../signin/signin-service.ts";
+import type * as Service from "../service/service.ts";
+import * as StuckOps from "../stuck/stuck-ops.ts";
 import * as ReleaseOps from "./release-ops.ts";
 
-/** GET /service/version: administrators (1), then the settings (1). */
+/** GET /service/version: administrators (1), then the settings (1) and whether anything is stuck (1). */
 async function getVersion(access: SignInAccess): Promise<Response> {
   await requireSiteAdmin(access);
   const { VERSION, GITHOST_COMMIT, GITHOST_RELEASE } = access.env;
   const uploaded =
     VERSION === undefined ? Number.NaN : Date.parse(VERSION.timestamp);
-  return AccountOps.json(
-    await ReleaseOps.readStanding(access.signin, {
+  const [standing, stuck] = await Promise.all([
+    ReleaseOps.readStanding(access.signin, {
       commit: codeVersionOf(VERSION, GITHOST_COMMIT).tag,
       release: GITHOST_RELEASE,
       deployedAt: Number.isFinite(uploaded) ? uploaded : null,
     }),
-  );
+    StuckOps.worst(access.directory, Date.now()),
+  ]);
+  return AccountOps.json({
+    ...standing,
+    stuck,
+  } satisfies Service.InstanceVersion);
 }
 
 /** PUT /service/version: administrators (1), then the settings read and written (2). */
