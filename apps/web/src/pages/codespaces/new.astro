@@ -79,7 +79,13 @@ let setup = form === null || form.has("setup");
 let setupFor = field("setupFor");
 /** Whose the repository is, where that's why the box starts unticked. */
 let notTheirs: string | null = null;
-const whose = (r: Found): string => `${r.detail.name} ${r.view.repo.parentId === null ? "is somebody else's" : "is a fork of somebody else's repository"}`;
+const whose = (r: Found): string => {
+  const { tenantId, parentId, madeBy } = r.view.repo;
+  // In their own account and still asked about: while it's its agent's own, or for what it's a fork of (repo's starts-from.ts).
+  const agents = tenantId === viewerRef(services).accountId && madeBy !== null;
+  if (parentId !== null) return `${r.detail.name} is a fork ${agents ? "that an agent of yours made, so its files may be somebody else's" : "of somebody else's repository"}`;
+  return agents ? `An agent of yours made ${r.detail.name}, and you haven't given anybody a role there yet` : `${r.detail.name} is somebody else's`;
+};
 let refused: string | null = null;
 let overLimit = false;
 
@@ -87,7 +93,7 @@ if (form !== null) {
   const on = repo === "" ? null : await named(repo);
   if (typeof on === "string") refused = on;
   else if (on !== null && setup && setupFor !== on.detail.name && (await asksFirst(on))) {
-    refused = `${whose(on)}, so its setup runs only if you say so. Tick it below, or create the codespace without it.`;
+    refused = `${whose(on)}. Its setup runs only if you say so. Tick it below, or create the codespace without it.`;
     setup = false;
     setupFor = on.detail.name;
   } else
@@ -165,7 +171,7 @@ const left = over || time === null || time.limitMicros === null ? null : Math.ma
       </div>
       <label class="cn-check">
         <input type="checkbox" name="setup" checked={setup} />
-        <span><span class="cn-h">Run the repository's setup</span><span class="cn-d">If it has a <code>devcontainer.json</code>, its commands run once, when the codespace is made.{notTheirs !== null && <>{" "}{notTheirs}, so they run only if you tick this.</>}</span></span>
+        <span><span class="cn-h">Run the repository's setup</span><span class="cn-d">If it has a <code>devcontainer.json</code>, its commands run once, when the codespace is made.{notTheirs !== null && <>{" "}{notTheirs}. They run only if you tick this.</>}</span></span>
       </label>
       <fieldset class="cn-size-set">
         <legend>Size</legend>

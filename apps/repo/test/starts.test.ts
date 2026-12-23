@@ -628,6 +628,8 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
       readonly tenants?: Readonly<Record<number, number>>;
       readonly root?: number;
       readonly down?: true;
+      /** The agent that made this one, and whether it's still its own. */
+      readonly made?: { readonly by: number; readonly own: boolean };
     } = {},
   ) =>
     await withCollab(async (plain) => {
@@ -655,7 +657,12 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
         ...held,
         context: {
           ...held.context,
-          entity: { ...held.context.entity, visibility: "private", parentId },
+          entity: {
+            ...held.context.entity,
+            visibility: "private",
+            parentId,
+            madeBy: world.made?.by ?? null,
+          },
           ports: {
             ...held.context.ports,
             tenant: {
@@ -666,6 +673,16 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
                   : Promise.resolve(
                       id === ownerId && (world.orgs ?? []).includes(orgId),
                     ),
+              madeBy: () =>
+                Promise.resolve(
+                  world.made === undefined
+                    ? null
+                    : {
+                        agentId: world.made.by,
+                        own: world.made.own,
+                        mayDelete: false,
+                      },
+                ),
               role: (_tenantId, q) => {
                 chains.push(q.chain);
                 return Promise.resolve({
@@ -819,6 +836,22 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
         await StartsDevcontainer.devcontainer(access, 1, null),
       ).toMatchObject({ devcontainer: { commit: A } });
     });
+  });
+
+  it("is withheld where another agent made the repository and no person has given a role there (#883)", async () => {
+    const got = async (by: number, own: boolean, chain: readonly number[]) =>
+      (await readFor(OWNER, "write", null, chain, { made: { by, own } })).got;
+    expect(await got(7, true, [])).toMatchObject({
+      devcontainer: {
+        recovery: true,
+        notes: [expect.stringContaining("another agent made this repository")],
+      },
+    });
+    const applied = { devcontainer: { postCreateCommand: "make" } };
+    // Once a person has, for its maker itself, and for one below its maker.
+    expect(await got(7, false, [])).toMatchObject(applied);
+    expect(await got(44, true, [])).toMatchObject(applied);
+    expect(await got(7, true, [7, 8])).toMatchObject(applied);
   });
 
   it("asks the Tenant for the agent with its chain, so an organization's own agent is judged as its seal would be", async () => {
