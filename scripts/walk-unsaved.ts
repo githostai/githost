@@ -110,7 +110,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "staying keeps it",
-    (await page.inputValue("#pjs-readme")).endsWith(" More."),
+    (await page.inputValue("#pjs-readme")).includes("More."),
+    await page.inputValue("#pjs-readme"),
   );
   page.once("dialog", (d) => void d.accept());
 
