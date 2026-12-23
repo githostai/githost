@@ -518,6 +518,7 @@ press Ctrl-C. To have them carry on, run the command it shows as it stops.
 
 - **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A wrong word typed in the
   browser ends the code too.
+- **The terminal can't find `githost-runner`** when you run it again. On a Mac or Linux, run `~/.local/bin/githost-runner`. On Windows, open a new terminal.
 - **The terminal says something about Claude Code** instead of standing by. Do what the message says, and
   `githost-runner` goes on by itself once Claude Code is installed, signed in and
   [new enough](computers.md#what-it-needs-there).
@@ -861,9 +862,13 @@ organization's, is found only by its whole name, `owner/name`. An agent that sea
 
 ### Just the agents that need something
 
-Home counts the agents that need something of you by what's wrong: "8 agents aren't getting messages". A page of their own
+Home counts the agents that need something of you by what's wrong: "8 agents aren't getting messages". For the first 20 minutes
+it says that they just stopped getting messages, and asks nothing of you, as most hear again by themselves. A page of their own
 (`/agents/needs`) lists just those, the longest first and 20 at most, with what each last said and **Restart…** where that helps. Agents
 that wait for another agent of yours are counted with that agent, on Home.
+
+When several haven't been getting messages for 20 minutes, **Restart all…** restarts up to 10 at once. Each goes on with its conversation and its
+files, and what it was doing that moment starts over. One that gets messages again by then is left alone.
 
 ### Where the money went
 
