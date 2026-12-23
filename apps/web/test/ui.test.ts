@@ -1346,24 +1346,21 @@ void describe("server rendering", () => {
     assert.ok(page.indexOf('class="ah-name"') < page.indexOf('id="on-h"'));
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /<dt[^>]*>Session<\/dt><dd[^>]*>started by/);
-    // What it may use: a row under its goal, then under More each key with Change (its own page),
-    // and Remote Control with Turn off, which asks first.
+    // What it may use: a row under its goal, then under What it may do each key, with its own page and
+    // Take away…; and under More, Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas</,
+      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas\. <a href="\/agents\/ada\/builder-1#may-keys"/,
     );
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/2" aria-label="Change TILE_CDN_TOKEN in acceptance\/atlas"[^>]*>Change<\/a>/,
+      /href="\/acceptance\/atlas\/settings\/keys\/2\?confirm=take&(?:amp;|#38;)?agent=\d+#take"[^>]*aria-label="Take away… TILE_CDN_TOKEN, in acceptance\/atlas, from builder-1"/,
     );
-    assert.match(
-      page,
-      /given by you<span class="ah-key-when"[^>]*> · last used/,
-    );
+    assert.match(page, /Given by you ·\s+Last used/);
     // And a way to give it another, in the repository its goal is in: Save a key, for this agent.
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…<\/a><span class="ah-key-when"[^>]*> in acceptance\/atlas</,
+      /href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…/,
     );
     assert.match(
       page,
@@ -8321,6 +8318,26 @@ void describe("server rendering", () => {
       await boxOf("ada/new-hand"),
       /name="answers" value="a5ced00000000001"/,
     );
+    // Just answered, before the list has heard of it (githost#388): it says so, and never asks her again. One sent before
+    // it asked answers nothing.
+    const sentAt = async (at: number): Promise<string> =>
+      rowOf(
+        await getAs(
+          `/agents?${new URLSearchParams({ sent: "ada/new-hand", sent_at: String(at) })}`,
+          SESSION,
+        ),
+        "/agents/ada/new-hand",
+      );
+    const justSent = await sentAt(Date.now());
+    assert.match(
+      justSent,
+      /You<\/b> <time[^>]*>[^<]*<\/time>\.[\s\S]*?Not read yet\./,
+    );
+    assert.doesNotMatch(justSent, /Waiting for you|Wrote to you|>Answer/);
+    assert.match(
+      await sentAt(Date.parse("2020-01-01")),
+      /Wrote to you<\/a>[\s\S]*?class="sr-act"[^>]*>Answer/,
+    );
     const plain = await boxOf("ada/scribe");
     assert.match(plain, /data-write-box/);
     assert.doesNotMatch(plain, /name="answers"/);
@@ -9482,7 +9499,7 @@ void describe("server rendering", () => {
     // scout's direct grant, limited to feature branches; builder-1's and hopper's invitations;
     // the core team; the org's other team offered.
     assert.match(page, /acceptance\/scout/);
-    assert.match(page, /limited to <span[^>]*>branches under feature\/</);
+    assert.match(page, /Limited to <span[^>]*>branches under feature\/</);
     // The folders and files it may change, too, and Change starts from them: saving the form sends
     // the grant whole, so a limit it didn't show would be lifted.
     assert.match(
@@ -9589,6 +9606,11 @@ void describe("server rendering", () => {
       /class="sheet-group-h"[^>]*>Write<[\s\S]*grace<\/a>[\s\S]*?Through the <a[^>]*>core<\/a> team/,
     );
     assert.doesNotMatch(page, /aria-label="Remove grace's access"/);
+    // The heading says what they can do; a row says only what's narrower than that.
+    const teamsFrom = page.indexOf('id="teams-h"');
+    assert.ok(teamsFrom > 0);
+    assert.doesNotMatch(page.slice(0, teamsFrom), /pushes to any branch/);
+    assert.match(page.slice(0, teamsFrom), />\s*Limited to </);
     // One of them, by name, and nobody else.
     const found = await get(
       "/acceptance/atlas/settings/access?find=acceptance%2Fscout",

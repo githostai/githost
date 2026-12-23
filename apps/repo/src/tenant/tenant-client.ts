@@ -515,6 +515,14 @@ const accountKeys = {
         body,
       )
     ).json<AccountKeys.View>(),
+  /** Several uses at once, or everyone's of one key; those gone already stay gone. */
+  takeUses: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    uses: readonly Keys.TakeRef[],
+  ): Promise<void> => {
+    await callTenant(access, ref, "POST", "/account-keys/take", { uses });
+  },
   takeRepo: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,

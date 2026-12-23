@@ -2499,6 +2499,83 @@ jobs:
   );
 
   await check(
+    "pinned: what was decided is under the description, on an issue and a pull request, wherever the conversation is folded",
+    async () => {
+      const v3 = "/api/v3/repos/acceptance/atlas";
+      const auth = `Bearer ${builder.token}`;
+      const issue = await api<{ number: number }>("POST", `${v3}/issues`, {
+        auth,
+        body: { title: "Decided", body: "Friday or Monday?" },
+      });
+      const n = String(issue.number);
+      const say = async (body: string): Promise<number> =>
+        (
+          await api<{ id: number }>("POST", `${v3}/issues/${n}/comments`, {
+            auth,
+            body: { body },
+          })
+        ).id;
+      const pin = (id: number) =>
+        api("PUT", `${v3}/issues/comments/${String(id)}/pin`, { auth });
+      for (let i = 0; i < 24; i++) await say(`Before ${String(i)}.`);
+      const friday = await say("Friday it is.");
+      for (let i = 0; i < 24; i++) await say(`After ${String(i)}.`);
+      const path = `/acceptance/atlas/issues/${n}`;
+      const monday = await say(
+        `Monday, changing [Friday](${path}#issuecomment-${String(friday)}).\n\nThe pass has to run over a weekend first.`,
+      );
+      expect(
+        !(await b.get(path)).html.includes('id="pinned"'),
+        "nothing's pinned, and it says so",
+      );
+      await pin(monday);
+      await pin(friday);
+      const page = await b.get(path);
+      const top = page.html.slice(
+        page.html.indexOf('id="pinned"'),
+        page.html.indexOf('<ol class="conv-list"'),
+      );
+      const [first, second] = [
+        top.indexOf(`id="pinned-${String(friday)}"`),
+        top.indexOf(`id="pinned-${String(monday)}"`),
+      ];
+      expect(first !== -1 && second > first, "they aren't oldest first");
+      expect(
+        top.slice(first, second).includes("A later pin refers to this") &&
+          top.slice(first, second).includes("“Monday, changing Friday.”") &&
+          !top.slice(second).includes("A later pin refers to this"),
+        "the changed one doesn't lead to the change, or both do",
+      );
+      expect(
+        page.html.includes("2 pinned comments") &&
+          top.includes("Monday, changing Friday."),
+        "they aren't said by their first words",
+      );
+      const href = new RegExp(
+        `href="([^"]*timeline_after[^"]*#issuecomment-${String(friday)})"`,
+      ).exec(top)?.[1];
+      expect(href !== undefined, "the folded one has no link to its place");
+      const placed = await b.get(href.split("#")[0] ?? "");
+      expect(
+        placed.html.includes(`id="issuecomment-${String(friday)}"`),
+        "its link doesn't open where it is",
+      );
+      const v = await audit(path, page.html);
+      expect(v.length === 0, v.join("\n    "));
+      // Unpinned from the page, as its menu does.
+      const down = await b.post(path, {
+        action: "unpin-comment",
+        entry: String(friday),
+      });
+      expect(down.status === 303, `unpin: ${String(down.status)}`);
+      expect(
+        !(await b.get(path)).html.includes(`id="pinned-${String(friday)}"`),
+        "it's still pinned",
+      );
+    },
+  );
+
+  await check(
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
     async () => {
       const auth = `Bearer ${ada.token}`;
@@ -2907,7 +2984,7 @@ jobs:
   const ci = {} as CiSeed;
 
   await check(
-    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean",
     async () => {
       const ada$ = { auth: `Bearer ${ada.token}` };
       const agent = await api<{ login: string; token: string }>(
@@ -3043,6 +3120,31 @@ jobs:
         ),
         `the comments: ${JSON.stringify(comments)}`,
       );
+      // The goals it has had: one that names an issue, then another in its place, on a page of their own.
+      const goal = `/api/v3/users/${agent.login}/goal`;
+      await api("PUT", goal, {
+        ...ada$,
+        body: {
+          sentence: "Every note is in the index.",
+          body: "Start with the **oldest**.",
+          issue: { repository: repo.full_name, number: made.number },
+        },
+      });
+      await api("PUT", goal, {
+        ...ada$,
+        body: { sentence: "The index is one page." },
+      });
+      const goals = await b.get(`${page}/goals`);
+      expect(
+        goals.html.includes("Every note is in the index.") &&
+          goals.html.includes(`${repo.full_name}#${String(made.number)}`) &&
+          goals.html.includes("Another goal took its place") &&
+          goals.html.includes("The index is one page.") &&
+          goals.html.includes("Its goal now"),
+        "the goals it has had aren't on their page",
+      );
+      const g = await audit(`${page}/goals`, goals.html);
+      expect(g.length === 0, g.join("\n    "));
     },
   );
 
@@ -11835,10 +11937,17 @@ jobs:
           .split('<li class="ac-row')
           .find((r) => r.includes(">ada/ada-bot<"))
           ?.split("</li>")[0] ?? "";
+      // Its role is the heading its row is under.
+      const roleOf = (html: string) =>
+        /class="sheet-group-h"[^>]*>(\w+)/.exec(
+          html
+            .split('<section class="sheet-group"')
+            .find((g) => rowOf(g) !== "") ?? "",
+        )?.[1];
       const row = rowOf(list.html);
       expect(
-        row.includes("Write") &&
-          row.includes("limited to") &&
+        roleOf(list.html) === "Write" &&
+          row.includes("Limited to") &&
           row.includes(">branches under bot/<") &&
           row.includes("refs/heads/bot/*") &&
           /changing only <code[^>]*>docs\/<\/code>/.test(row),
@@ -11875,9 +11984,10 @@ jobs:
         paths: field("paths"),
         ...was,
       });
-      const kept = rowOf((await b.get(page)).html);
+      const after = (await b.get(page)).html;
+      const kept = rowOf(after);
       expect(
-        kept.includes("Maintain") &&
+        roleOf(after) === "Maintain" &&
           kept.includes(">branches under bot/<") &&
           /changing only <code[^>]*>docs\/<\/code>/.test(kept),
         "changing the role lifted a limit",
@@ -11911,7 +12021,7 @@ jobs:
       });
       expect(ch.status === 303, `change: ${ch.status}`);
       expect(
-        rowOf((await b.get(page)).html).includes("Read"),
+        roleOf((await b.get(page)).html) === "Read",
         "the role didn't change to Read",
       );
       // The Access panel beside the files lists who is added directly.

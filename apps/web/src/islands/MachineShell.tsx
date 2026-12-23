@@ -38,6 +38,9 @@ interface Props {
   asking?: boolean | undefined;
   /** Counts the times the page asked for the agent's session in front: each brings it there. */
   toSession?: number | undefined;
+  /** A key asked for the terminal: it takes the keyboard as soon as it can, and `onTook` says it has. */
+  takeKeys?: boolean | undefined;
+  onTook?: (() => void) | undefined;
   /** Whether the agent's session is what's in front. */
   onSession?: ((inFront: boolean) => void) | undefined;
   onFill: () => void;
@@ -89,6 +92,8 @@ export default function MachineShell({
   run,
   asking = false,
   toSession = 0,
+  takeKeys = false,
+  onTook,
   onSession,
   onFill,
   onBeside,
@@ -183,6 +188,19 @@ export default function MachineShell({
   useEffect(() => {
     if (toSession > 0) toIt.current();
   }, [toSession]);
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!takeKeys || !shown) return;
+    if (onRun) {
+      // The agent's command is in front: the terminal comes forward, and takes the keyboard once it has.
+      chose.current = true;
+      setOnRun(false);
+    } else if (idle) {
+      // None is open, and opening one is on the agent's record: the button that says so is as far as a key goes.
+      opener.current?.focus();
+      onTook?.();
+    }
+  }, [takeKeys, shown, onRun, idle, onTook]);
   return (
     <section
       ref={box}
@@ -337,7 +355,9 @@ export default function MachineShell({
         >
           <div className="mc-xterm">
             <button
+              ref={opener}
               type="button"
+              data-opens-terminal
               className="btn btn-sm"
               onClick={() => open("", true)}
             >
@@ -357,6 +377,8 @@ export default function MachineShell({
           reach={reach}
           shown={shown && !(onRun && run !== undefined)}
           take={asked.take}
+          wanted={takeKeys}
+          onTook={onTook}
           end={end === "yes"}
           typeWords={
             inSession
