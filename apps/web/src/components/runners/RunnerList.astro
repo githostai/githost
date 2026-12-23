@@ -3,7 +3,8 @@
  * The computers in settings, a person's (Computers) or an organization's (Runners, as GitHub's self-hosted runners): each
  * machine's name, whether it's standing by, how many sessions it takes at once; Add a computer makes a code and
  * shows it once, in the command to run there, then the page that adds the computer that answers it. The pages own the layout
- * (SettingsLayout for a person, the org's Settings tab) and the POST (lib/sessions.ts runnersPost).
+ * (SettingsLayout for a person, the org's Settings tab) and the POST (lib/sessions.ts runnersPost). The default slot is
+ * for other computers in use, before those that were removed.
  *
  * @example <RunnerList runners={runners} here="/settings/runners" host="https://githost.ai" whose="you" />
  */
@@ -90,6 +91,9 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
   )}
 </section>
 {!listFirst && runners.length > 0 && <RunnerRows runners={runners} here={here} whose={whose} />}
+
+{/* What else the page has of computers in use: those that are gone come after it. */}
+<slot />
 
 {removed.length > 0 && (
   <section aria-labelledby="removed-h" class="set-sec">

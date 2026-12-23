@@ -28,6 +28,7 @@ import { REACH, fundedRecently, goesAlong, needsAWay, notHeard, stateWords, type
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import { keysBack } from "../../lib/account/agent-keys";
 import { addRepositories, addedWords, everywhereOf, takeEverywhereAway, takeRepositoryAway } from "../../lib/account/agents";
 import { addRole, type AddRole } from "../../lib/account/may-do";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
@@ -244,7 +245,7 @@ if (Astro.request.method === "POST") {
     try {
       const r = await addRepositories(s, name, typed, role);
       if (r.refused.length > 0) addRefused = { sent: r.refused, added: r.added, role };
-      else return backTo({ done: addedWords(r, name.slice(name.indexOf("/") + 1), role) });
+      else return backTo({ done: addedWords(r, name.slice(name.indexOf("/") + 1), role), ...(r.added.length > 0 ? { added: r.added.join(",") } : {}) });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
@@ -604,6 +605,8 @@ const limit = a !== null && (head?.state.limited === true || head?.held?.limited
 const note = head !== null && !head.revoked && Astro.url.searchParams.get("restored") === "1"
   ? { kind: "ok" as const, text: `${name} is restored, with no token. ${tokenMaker(head)}` }
   : flash(Astro.url);
+/** Just added to repositories: the saved keys that gives it back, which nobody chose again. */
+const keysToo = note?.kind === "ok" && a !== null && a.uses !== null ? keysBack(a.uses, (Astro.url.searchParams.get("added") ?? "").split(","), true) : "";
 // Right after retiring it, the Done note says so, with what its budget's left went to; later, one quiet line.
 const justRetired = retired !== null && note !== null && note.kind === "ok";
 const canAct = head?.canAct === true;
@@ -1040,7 +1043,7 @@ const haltRunner = live === undefined ? null : (() => {
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
           <StillOn server:defer agent={login} short={short} />
         </Fragment>
-        <p>Until {short} is started again, {short} does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
+        <p>{short} stops working, wherever it runs, until somebody starts it again. Its schedules don't run either, and messages wait for it. {short} keeps its memory, its access and what's left of its budget.</p>
         <p>{endsHow("stop")}</p>
       </Confirm>
     </div>
@@ -1135,7 +1138,7 @@ const haltRunner = live === undefined ? null : (() => {
     </Flash>
   )}
   </div>
-  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" ? undefined : "Done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
+  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" ? undefined : "Done."} focus class="profile-flash">{note.text}{keysToo !== "" && ` ${keysToo}`}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
@@ -1201,7 +1204,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.role !== null && <RoleLine role={a.role} />}
       {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} setup={head.live?.setup ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
       </div>
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>

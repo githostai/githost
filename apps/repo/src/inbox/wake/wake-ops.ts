@@ -239,7 +239,8 @@ function wroteOn(
   r: SlotsSql.WaitingRow,
   self: number,
 ): readonly Inbound.WakeWrote[] {
-  const number = subjectOf(parseText(r.subject))?.number;
+  const subject = subjectOf(parseText(r.subject));
+  const number = subject?.number;
   const on =
     r.repoId === null || number === undefined
       ? null
@@ -261,7 +262,12 @@ function wroteOn(
   const actor = stored(r.actor, actorOf);
   if (actor !== undefined && (r.reason === "message" || closed))
     says(actor.accountId, r.newestAt);
-  return [...last].map(([by, at]) => ({ by, at, on }));
+  return [...last].map(([by, at]) => ({
+    by,
+    at,
+    on,
+    ...Inbound.answersIn(subject),
+  }));
 }
 
 const askedIn = (v: unknown): Inbound.WakeAsked | undefined =>

@@ -291,17 +291,20 @@ function listed(names: readonly string[]): string {
     : names.slice(0, -1).join(", ") + " and " + last;
 }
 
-/** The body of POST /codespaces/keep/:id, each kept ref being `ref` or `<ref>-<folder>`. */
-function answerOf(body: unknown, ref: string): Codespace.KeepAnswer {
+/**
+ * The body of POST /codespaces/keep/:id. Each kept ref is under ended/: this save's, or an earlier one's for a clone
+ * nothing changed in since, as its access came back and ended again, or an agent saved it itself (ended.rs `send`).
+ */
+function answerOf(body: unknown): Codespace.KeepAnswer {
   const record = typeof body === "object" && body !== null ? body : {};
   const failed: unknown = Reflect.get(record, "failed");
   if (failed !== undefined && !isField(failed))
     throw invalid("failed must say why");
-  const clones = clonesOf(Reflect.get(record, "clones"), ref);
+  const clones = clonesOf(Reflect.get(record, "clones"));
   return failed === undefined ? { clones } : { clones, failed };
 }
 
-function clonesOf(clones: unknown, ref: string): readonly Clone[] {
+function clonesOf(clones: unknown): readonly Clone[] {
   if (!Array.isArray(clones) || clones.length > MAX_CLONES)
     throw invalid("clones must be a list of at most " + String(MAX_CLONES));
   return clones.map((one: unknown): Clone => {
@@ -336,14 +339,8 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
     if (typeof kept === "object" && kept !== null) {
       const at: unknown = Reflect.get(kept, "ref");
       const sha: unknown = Reflect.get(kept, "sha");
-      if (
-        !Codespace.isEndedRef(at) ||
-        !(at === ref || at.startsWith(ref + "-")) ||
-        !isField(sha)
-      )
-        throw invalid(
-          "kept must be {ref, sha}, at the keep's ref or one beginning with it and -",
-        );
+      if (!Codespace.isEndedRef(at) || !isField(sha))
+        throw invalid("kept must be {ref, sha}, the ref under ended/");
       return { path, ...where, kept: { ref: at, sha }, ...beside };
     }
     if (Reflect.get(one, "nothing") === true)
@@ -387,7 +384,7 @@ function answer(
       type: "not-found",
       message: "Not Found",
     });
-  const said = answerOf(body, keep.ref);
+  const said = answerOf(body);
   const { clones } = said;
   if (keep.keptAt !== null) return;
   const now = Date.now();

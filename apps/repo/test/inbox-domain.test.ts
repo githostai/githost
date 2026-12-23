@@ -2465,6 +2465,50 @@ describe("the Inbox's edge", () => {
     fake.recordFails = null;
   });
 
+  it("tells an agent's home which of its questions a message answers: the one it was written under, or those its writer's page showed (githost#955)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO accounts (id, login, login_lc, type, created_at) VALUES (?, ?, ?, 'Organization', 1)",
+      )
+      .bind(A.org, LOGINS.org, LOGINS.org)
+      .run();
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'octo-bot', 'octo-bot')",
+      )
+      .bind(A.orgAgent, A.org)
+      .run();
+    const bot = await fresh("orgAgent");
+    fake.recorded = [];
+    fake.recordFails = null;
+    const t = now();
+    for (const [text, says] of [
+      ["Meters.", { answers: "0123456789abcdef" }],
+      ["Go on.", { shownAt: t - 60_000 }],
+      // A page can't have been drawn after they wrote on it.
+      ["Both.", { shownAt: t + 3_600_000 }],
+      ["Hello.", {}],
+    ] as const)
+      await ok(bot, "POST", "/messages", as("person"), {
+        text,
+        repoId: null,
+        ...says,
+      });
+    await settle(bot, 2 * 60_000);
+    const kept = fake.recorded.flatMap((r) => r.body.messages);
+    expect(
+      Object.fromEntries(
+        kept.map((m) => [m.text, [m.answers, m.covers === m.at || m.covers]]),
+      ),
+    ).toEqual({
+      "Meters.": ["0123456789abcdef", undefined],
+      "Go on.": [undefined, t - 60_000],
+      "Both.": [undefined, true],
+      "Hello.": [undefined, undefined],
+    });
+  });
+
   it("keeps a message a person sent through their connector as theirs, and takes it from an organization's owner", async () => {
     await addAccount(env.directory, { id: A.person, login: LOGINS.person });
     await env.directory

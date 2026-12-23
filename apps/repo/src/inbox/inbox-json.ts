@@ -100,6 +100,9 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
   if (many === null) return undefined;
   const folded = optional(v.folded, isFolded);
   if (!folded.ok) return undefined;
+  const answers = optional(v.answers, isStr);
+  const covers = optional(v.covers, isInt);
+  if (!answers.ok || !covers.ok) return undefined;
   return {
     type: v.type,
     title: v.title,
@@ -108,6 +111,8 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
     ...(id.value === undefined ? {} : { id: id.value }),
     ...(many === undefined ? {} : { many }),
     ...(folded.value === undefined ? {} : { folded: folded.value }),
+    ...(answers.value === undefined ? {} : { answers: answers.value }),
+    ...(covers.value === undefined ? {} : { covers: covers.value }),
   };
 }
 

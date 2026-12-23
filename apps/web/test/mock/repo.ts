@@ -6448,6 +6448,7 @@ const TENANTS: Record<
             fullName: "acceptance/atlas",
             // Another owner's repository, which wasn't asked: the page still offers its box.
             mayTakeAway: null,
+            hasRole: null,
             keys: [
               {
                 key: "r7.2",

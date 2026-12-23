@@ -20,6 +20,7 @@ import * as SpentOps from "../spent/spent-ops.ts";
 import * as SpentSql from "../spent/spent-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
+import * as WaitingSql from "../waiting/waiting-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Listing from "./listing.ts";
@@ -232,6 +233,17 @@ const messageOf = (m: {
 }): Listing.Message => ({ at: m.at, text: m.text, cut: m.cut === 1 });
 
 /**
+ * What the agent asks `person` in a message: the oldest they haven't answered (githost#955). Its newest where none is
+ * open, for one that hasn't read their answer yet: their Inbox knows that it's answered (githost#953).
+ */
+function askedOf(sql: SqlStorage, accountId: number, person: number) {
+  const [message] = WaitingSql.selectQuestionsTo(sql, accountId, person, 1);
+  return message === undefined
+    ? TimelineSql.selectQuestionTo(sql, accountId, person, Listing.MAX_SAID)
+    : TimelineSql.selectSent(sql, accountId, message.id, Listing.MAX_SAID);
+}
+
+/**
  * The reader's own conversation with `accountId`: the caller's id, never one a request names, so
  * whoever lists the team reads nobody else's words. A fine-grained token has no message of anyone's,
  * as on the timeline (ViewsOps.wordsSince). Two index seeks, a third where it waits for the reader, and
@@ -251,9 +263,7 @@ function withMeOf(
       : TimelineSql.selectLastFrom(sql, accountId, p.id, Listing.MAX_SAID);
   // What it asked, where it waits for the reader: a third seek, for those rows only.
   const sent =
-    asksReader && p.token === null
-      ? TimelineSql.selectQuestionTo(sql, accountId, p.id, Listing.MAX_SAID)
-      : undefined;
+    asksReader && p.token === null ? askedOf(sql, accountId, p.id) : undefined;
   const asked = sent === undefined ? null : { ...messageOf(sent), id: sent.id };
   if (last === undefined) return { chain, last: null, next: null, asked };
   const next = TimelineSql.selectFirstTo(
