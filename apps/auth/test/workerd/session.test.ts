@@ -2204,7 +2204,7 @@ describe("starting", () => {
         .toArray()
         .map((r) => r.payload),
     );
-    expect(owed.filter((p) => p.includes("stopped with it"))).toEqual([]);
+    expect(owed.filter((p) => p.includes("went offline. "))).toEqual([]);
     expect(await wakeCheck({ authors: [ACCOUNTS.person] })).toEqual({
       wake: false,
       why: "started",
@@ -2300,7 +2300,7 @@ describe("starting", () => {
           (o) => [o.to, o.title],
         ),
       );
-      const title = "laptop went offline: mona/scout stopped with it";
+      const title = "laptop went offline. mona/scout goes on when it's back";
       expect(owed, activity + String(waits)).toEqual(
         tells
           ? [
@@ -8503,8 +8503,9 @@ describe("a session's run, for its supervisors", () => {
       computer: "studio",
       fold: {
         incident: "runner-lost:r1:1000",
-        many: "studio went offline: {n} of your agents stopped with it",
-        uncounted: "studio went offline: some of your agents stopped with it",
+        many: "studio went offline. {n} of your agents go on when it's back",
+        uncounted:
+          "studio went offline. Some of your agents go on when it's back",
       },
     });
   });

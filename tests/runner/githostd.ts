@@ -1065,7 +1065,7 @@ async function main(): Promise<void> {
         const goneIn = Math.round((Date.now() - cutAt) / 1000);
         must(
           gone.subject.title ===
-            `${name} went offline: 2 of your agents stopped with it`,
+            `${name} went offline. 2 of your agents go on when it's back`,
           `the line says ${JSON.stringify(gone)}`,
         );
         must(gone.unread, "the line is read already");

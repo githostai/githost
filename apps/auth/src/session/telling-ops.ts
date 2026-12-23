@@ -265,9 +265,9 @@ function lostFold(
     computer,
     fold: {
       incident,
-      many: computer + " went offline: {n} of your agents stopped with it",
+      many: computer + " went offline. {n} of your agents go on when it's back",
       uncounted:
-        computer + " went offline: some of your agents stopped with it",
+        computer + " went offline. Some of your agents go on when it's back",
     },
   };
 }
@@ -300,7 +300,7 @@ function oweLost(
   now: number,
 ): void {
   const title =
-    lost.computer + " went offline: " + agent.login + " stopped with it";
+    lost.computer + " went offline. " + agent.login + " goes on when it's back";
   oweMaker(context, agent, session.id, title, "lost", now, lost.fold);
   const person = computersPerson(context, agent, session.runnerOwnerId);
   if (
@@ -319,8 +319,9 @@ function oweLost(
       url: "/settings/runners/" + encodeURIComponent(session.runner),
       fold: {
         ...lost.fold,
-        many: lost.computer + " went offline: {n} agents stopped with it",
-        uncounted: lost.computer + " went offline: some agents stopped with it",
+        many: lost.computer + " went offline. {n} agents go on when it's back",
+        uncounted:
+          lost.computer + " went offline. Some agents go on when it's back",
       },
     },
     now,

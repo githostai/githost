@@ -194,12 +194,13 @@ pushed then. With nowhere else to go, it waits for its computer, and a start say
 
 **You're told when a computer goes offline and cuts an agent off,** without its `githost-runner` being stopped. Stopping
 it yourself tells nobody. Once it has been gone for five minutes, whoever made those agents gets one line in their
-notifications, naming the computer and how many agents stopped with it: "studio went offline: 2 of your agents stopped
-with it". So does the person whose computer it is. An agent that had finished its turn, with nothing it started still
-running, had nothing cut off, so nobody is told of it. When the computer connects again, the same line says it's back
-online and no longer counts as something gone wrong. A laptop closed for the evening with no agent at work tells nobody.
-Neither does a computer that's back within five minutes, such as one that restarted or changed networks. When an
-organization's computer goes offline, whoever added it hears how many agents were on it, at work or not.
+notifications, naming the computer and how many agents were cut off: "studio went offline. 2 of your agents go on when
+it's back". So does the person whose computer it is. Nobody has to do anything for that. An agent that had finished its
+turn, with nothing it started still running, had nothing cut off, so nobody is told of it. When the computer connects
+again, the same line says it's back online and no longer counts as something gone wrong. A laptop closed for the evening
+with no agent at work tells nobody. Neither does a computer that's back within five minutes, such as one that restarted
+or changed networks. When an organization's computer goes offline, whoever added it hears how many agents were on it, at
+work or not.
 
 **Settings › Computers** always says which computers are standing by: start an agent on one of those and it runs. For the
 others it says when githost last heard from them.
