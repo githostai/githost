@@ -79,7 +79,7 @@ import {
 } from "./transport.ts";
 import { leftOutNotice } from "@githost/rest/bodies";
 import { gitIdentity } from "@githost/lib/git-identity";
-import { noteCaller, noteTool } from "../request-log.ts";
+import { noteCaller, noteClient, noteTool } from "../request-log.ts";
 import { limitOn } from "@githost/lib/limits";
 
 /** The header a 2025 client sends its session id back in. */
@@ -203,11 +203,20 @@ function drawsViews(call: McpCall): boolean {
   );
 }
 
+/** The name its client gives in this message: 2026's in `_meta`, 2025's at initialize; undefined where it gives none. */
+function clientNameOf(rpc: RpcRequest): string | undefined {
+  const said =
+    rpc.meta[CLIENT_META] ??
+    (rpc.method === "initialize" ? rpc.params.clientInfo : undefined);
+  return isRecord(said) && typeof said.name === "string"
+    ? said.name
+    : undefined;
+}
+
 /** Whether githost's plugin may run in this request's client: its 2026 `_meta` names it, or its 2025 session did. */
 function runsPlugin(call: McpCall): boolean {
-  const said = call.rpc.meta[CLIENT_META];
-  const name = isRecord(said) ? said.name : call.session?.clientName;
-  return typeof name === "string" && RUNS_PLUGIN.has(name);
+  const name = clientNameOf(call.rpc) ?? call.session?.clientName;
+  return name !== undefined && RUNS_PLUGIN.has(name);
 }
 
 /** What a person's connection's client is, for what it's listed; undefined for an agent, or a person's token. */
@@ -742,7 +751,7 @@ async function postMcp(
   if (who.kind === "refused")
     return unauthorized(env, url, rpc.id, who.message);
   if (who.kind === "limited") return limited(rpc.id, who.retryAfter);
-  noteCaller(request, who.caller.principal, rpc.method);
+  noteCaller(request, who.caller.principal, rpc.method, clientNameOf(rpc));
   const base = {
     env,
     request,
@@ -756,6 +765,7 @@ async function postMcp(
   // The session, when the request names one: SessionDomain, one call.
   const session = await sessionOf(base, request);
   if (session instanceof Response) return session;
+  if (session !== undefined) noteClient(request, session.clientName);
   return await dispatch({ ...base, session });
 }
 
