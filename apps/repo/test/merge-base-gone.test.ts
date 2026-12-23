@@ -585,7 +585,13 @@ describe("a stack's pull request, as the one below it merges", () => {
           );
         asOf("main", T0 + 2);
         asOf("first", T0 + 3);
-        PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 4);
+        PullsOps.submitReview(
+          access,
+          owner,
+          n,
+          { event: "APPROVE", base: "first" },
+          T0 + 4,
+        );
         return n;
       },
     ])
