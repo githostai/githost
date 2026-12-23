@@ -76,8 +76,8 @@ function hear(context: Ctx.Kept, waiter: string, now: number): boolean {
  * Somebody answered: tell the plugin that asked, and whether it hears. `until` null only asks that. The word is kept for its next wait
  * even when it was sent, because a wait that's just ending can take a frame nobody reads. `nobody` only
  * where the Inbox knows it: the agent went on in another window, nothing has listened since its session was
- * told gone, or its plugin's last wait closed longer ago than it ever pauses. Otherwise, as after an
- * eviction, `next`, and auth withdraws the answer if it isn't taken.
+ * told gone, or its plugin's last wait closed longer ago than it ever pauses. Otherwise, as when somebody first asks
+ * after an eviction, `next`, and auth withdraws the answer if it isn't taken.
  */
 function answered(
   context: Ctx.Context,
@@ -96,10 +96,11 @@ function answered(
     if (attached(ws, "waiter") === waiter && !told(ws))
       sent = until === null || tell(ws) || sent;
   if (!sent) {
-    const { waited } = context;
+    // After an eviction when it last waited isn't known: it has as long from the first time anybody asks.
+    if (context.waited?.waiter !== waiter) context.waited = { waiter, at: now };
     if (
       !WakeSql.mayListen(WakeSql.select(context.sql), live !== undefined) ||
-      (waited?.waiter === waiter && now - waited.at > BACK_WITHIN_MS)
+      now - context.waited.at > BACK_WITHIN_MS
     )
       return { hears: "nobody" };
   }

@@ -6921,9 +6921,15 @@ describe("taking without the channel, and a narrowed token", () => {
       // Quiet for longer than it ever pauses.
       fake.skew += 76_000;
       expect(await answered(name, 7)).toEqual({ hears: "nobody" });
-      // The object restarted: it isn't known, so it isn't said.
+      // The object restarted: it isn't known, so it isn't said until the plugin has had time to come back.
       await take(7);
       await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      fake.skew += 61_000;
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      fake.skew += 15_000;
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      await take(7);
       expect(await answered(name, 7)).toEqual({ hears: "next" });
       // The agent went on in another window.
       await take(9);
