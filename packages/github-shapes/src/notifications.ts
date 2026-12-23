@@ -369,8 +369,7 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
     },
     reason: t.reason,
     /**
-     * Ours: how it asks to be heard (tierOf). A review that isn't theirs to give now, or an
-     * assignment whose issue closed, is only news, and what
+     * Ours: how it asks to be heard (tierOf). A review that isn't theirs to give now is only news, and what
      * still asks something of them is ready for them, whatever its newest reason.
      */
     tier:
