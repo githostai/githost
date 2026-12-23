@@ -14,17 +14,44 @@ const CAME: Readonly<Record<List, readonly [string, string]>> = {
   comments: ["comment", "comments"],
   labels: ["label", "labels"],
   milestones: ["milestone", "milestones"],
+  pulls: ["pull request", "pull requests"],
+  "line-comments": ["comment on lines of code", "comments on lines of code"],
+  reviews: ["review", "reviews"],
 };
 
 /** What came, the most telling first, leaving out what there was none of. */
 export const cameWords = (came: GithubImport.View["came"]): readonly string[] =>
-  (["issues", "comments", "labels", "milestones"] as const).flatMap((list) => {
+  (
+    [
+      "issues",
+      "pulls",
+      "reviews",
+      "comments",
+      "line-comments",
+      "labels",
+      "milestones",
+    ] as const
+  ).flatMap((list) => {
     const n = came[list] ?? 0;
     return n === 0 ? [] : [count(n, ...CAME[list])];
   });
 
-/** What it's reading now: "Reading comments". */
-export const readingWords = (list: List): string => `Reading ${CAME[list][1]}`;
+/** What it's reading now: "Reading comments". GitHub gives one pull request's reviews at a time, so those say how far. */
+export const readingWords = ({
+  list,
+  reviewed = 0,
+  came,
+}: Pick<GithubImport.View, "list" | "reviewed" | "came">): string =>
+  list === "reviews"
+    ? `Reading reviews: ${NUMBER.format(reviewed)} of ${count(came.pulls ?? 0, ...CAME.pulls)} done`
+    : `Reading ${CAME[list][1]}`;
+
+/** Those still open on GitHub that this copy doesn't name: it keeps the first of them. */
+export const moreElsewhere = ({
+  missed,
+  elsewhere = [],
+}: Pick<GithubImport.View, "missed" | "elsewhere">): number =>
+  Math.max(0, (missed["open-pull-requests"] ?? 0) - elsewhere.length);
 
 /** Something that didn't come: how much of it, and why. */
 export interface Missed {
@@ -38,12 +65,22 @@ const MISSED: Readonly<
   "pull-requests": [
     "pull request",
     "pull requests",
-    "githost can't copy these yet, or their reviews. Their numbers are kept for them.",
+    "This copy was made before githost could bring them. Their numbers are kept for them, and going on brings them.",
+  ],
+  "open-pull-requests": [
+    "pull request still open on GitHub",
+    "pull requests still open on GitHub",
+    "A pull request comes open only when both its branches are here, with something between them to merge. It keeps its number either way.",
+  ],
+  "other-commits": [
+    "open pull request with other commits here",
+    "open pull requests with other commits here",
+    "Each came at the commit its branch is at here, which isn't GitHub's. Push the branch again if it's behind.",
   ],
   "pull-request-comments": [
     "comment on a pull request",
     "comments on pull requests",
-    "They belong with the pull requests, which didn't come.",
+    "Each is on a pull request that didn't come.",
   ],
   "no-issue": [
     "comment without its issue",
@@ -58,7 +95,7 @@ const MISSED: Readonly<
   unread: [
     "thing githost couldn't read",
     "things githost couldn't read",
-    "GitHub's answer was missing a number, an author's id or a date.",
+    "GitHub's answer was missing a number or a date, or it was a review nobody had submitted yet.",
   ],
   assignees: [
     "assignment",
@@ -79,6 +116,8 @@ export const missedWords = (
   (
     [
       "pull-requests",
+      "open-pull-requests",
+      "other-commits",
       "pull-request-comments",
       "no-issue",
       "taken",
@@ -102,7 +141,15 @@ export const missingLine = (
 };
 
 /** The order it reads them in (GithubImport.LISTS). */
-const ORDER: readonly List[] = ["labels", "milestones", "issues", "comments"];
+const ORDER: readonly List[] = [
+  "labels",
+  "milestones",
+  "pulls",
+  "issues",
+  "comments",
+  "line-comments",
+  "reviews",
+];
 
 /** What a copy that stopped hadn't read yet: the rest of what it was reading, and what comes after. */
 export const unreadYet = (
@@ -131,7 +178,7 @@ export const STOPPED: Readonly<
   token:
     "GitHub stopped accepting the token. It may have ended or been revoked. Going on takes another.",
   forbidden:
-    "GitHub refused to show githost this repository's issues. Going on takes a token that may read them.",
+    "GitHub refused to show githost this repository's issues or pull requests. Going on takes a token that may read both.",
   "not-found":
     "GitHub no longer shows that repository. If it's private now, going on takes a token that may read it.",
   gone: "The repository's issues were turned off on GitHub.",
@@ -141,6 +188,6 @@ export const STOPPED: Readonly<
   trouble: "GitHub had trouble answering for several hours.",
   access:
     "Whoever began it no longer administers this repository. Someone who does can have it go on.",
-  full: "This repository's issues take all the room a copy may use.",
+  full: "This repository takes all the room a copy may use.",
   asked: "Someone stopped it.",
 };

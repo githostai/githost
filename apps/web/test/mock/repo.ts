@@ -838,6 +838,8 @@ function legacyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: LEGACY_PUSH,
@@ -2035,6 +2037,8 @@ async function notesRepo(request: Request): Promise<Response> {
     generation: 0,
     // Forked from atlas, whose #3 let grace push here (its /log).
     parentId: 7,
+    wikiOf: null,
+    wikiId: null,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -2125,6 +2129,8 @@ function emptyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: now - 72 * H,
@@ -3093,6 +3099,8 @@ export class RepoDomain {
           state: "live",
           generation: 0,
           parentId: null,
+          wikiOf: null,
+          wikiId: null,
           settings: {
             hasIssues: true,
             hasProjects: true,
@@ -4374,6 +4382,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/8")
         return json({
@@ -4392,6 +4401,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/7")
         return json({
@@ -5606,7 +5616,7 @@ const TENANTS: Record<
         everywhere: here.filter(isAll).length,
         writers:
           url.searchParams.get("ref") === null || find !== null
-            ? null
+            ? undefined
             : { ref: onRef.length, elsewhere: writers.length - onRef.length },
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
@@ -6466,7 +6476,7 @@ const TENANTS: Record<
           users: Array.from({ length: 21 }, (_, i) => ({
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: Array.from({ length: 5 }, (_, j) => ({
               repoId: 1000 + i * 5 + j,
               role: "read",
@@ -6496,14 +6506,14 @@ const TENANTS: Record<
           {
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "write" }],
             more: true,
           },
           {
             accountId: SCOUT,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "read" }],
             more: false,
           },

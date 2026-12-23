@@ -39,6 +39,8 @@ export interface Person {
   held?: "stopped" | "revoked" | undefined;
   /** For an agent: the login of the person or agent that made it. */
   maker?: string | undefined;
+  /** An agent that made this repository. */
+  madeIt?: boolean | undefined;
   /** Highest role first. */
   sources: PersonSource[];
   /** A direct grant's ref patterns; undefined for every ref. */

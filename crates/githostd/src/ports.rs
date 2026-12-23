@@ -39,6 +39,10 @@ pub struct Listening {
     pub program: Option<String>,
     /// When the program started, in milliseconds since the epoch; None for another user's.
     pub since: Option<u64>,
+    /// The process that listens; None for another user's.
+    pub pid: Option<u32>,
+    /// The agent it's running for there, by login; None for a person's own.
+    pub agent: Option<String>,
 }
 
 /// The ports the tunnels' sshds listen on.
@@ -412,6 +416,8 @@ fn holders(sockets: &BTreeMap<u16, Vec<u64>>) -> BTreeMap<u16, Holder> {
                         .zip(clock)
                         .map(|(s, (ticks, booted))| booted * 1000 + s.started * 1000 / ticks),
                     program: s.map(|s| name_of(&args, &s.name)),
+                    pid: pids.first().copied(),
+                    agent: None,
                 })
             };
             (*port, holder)
@@ -474,6 +480,8 @@ pub fn of_session(nonce: &str, folder: &Path) -> Vec<Listening> {
             port,
             program: Some(program).filter(|p| !p.is_empty()),
             since: None,
+            pid: u32::try_from(pid).ok(),
+            agent: None,
         });
     }
     out.into_values().collect()
@@ -548,7 +556,7 @@ pub fn is_githosts(port: u16) -> bool {
     matches!(holders(&only).get(&port), Some(Holder::Githost))
 }
 
-/// The ports as the door says them: `{ports: [{port, program, since}], stopped: [{port, program, crashed,
+/// The ports as the door says them: `{ports: [{port, program, since, agent}], stopped: [{port, program, crashed,
 /// agent}], commands: [{command, started, stopped, agent}]}`. An app that stopped is left out once anything listens on
 /// its port again, and a command that was stopped at its limit once its agent is woken (runner.rs).
 pub fn json(
@@ -576,7 +584,11 @@ pub fn json(
         .collect();
     let ports: Vec<serde_json::Value> = ports
         .into_iter()
-        .map(|l| serde_json::json!({ "port": l.port, "program": l.program, "since": l.since }))
+        .map(|l| {
+            serde_json::json!({
+                "port": l.port, "program": l.program, "since": l.since, "agent": l.agent
+            })
+        })
         .collect();
     serde_json::json!({ "ports": ports, "stopped": stopped, "commands": commands })
 }
@@ -597,6 +609,8 @@ mod tests {
             port,
             program: program.map(Into::into),
             since: Some(1),
+            pid: None,
+            agent: None,
         };
         let named = |p: &str| told(&[on(1, Some(p))])["apps"][0]["program"].clone();
         for (program, said) in [
@@ -690,6 +704,8 @@ mod tests {
             port,
             program: program.map(String::from),
             since: None,
+            pid: None,
+            agent: (port == 5174).then(|| "ada/scout".into()),
         };
         let gone = [Stopped {
             port: 5173,
@@ -699,6 +715,9 @@ mod tests {
         let whose = |g: &[Stopped]| -> Vec<(String, Stopped)> {
             g.iter().map(|s| ("ada/scout".into(), s.clone())).collect()
         };
+        let two = json(vec![app(5174, None), app(8080, None)], vec![], vec![]);
+        assert_eq!(two["ports"][0]["agent"], "ada/scout");
+        assert!(two["ports"][1]["agent"].is_null(), "a person's own");
         let said = json(vec![app(8080, Some("node"))], whose(&gone), vec![]);
         assert_eq!(
             said["stopped"],
