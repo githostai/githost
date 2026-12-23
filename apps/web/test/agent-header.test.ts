@@ -115,6 +115,7 @@ const endedSession: AgentSession = {
   endedBy: "ada",
   unheardSince: null,
   asleepWhy: null,
+  wokeUnread: null,
   queued: false,
   wokenBy: null,
   wokenAt: null,
