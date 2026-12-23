@@ -114,6 +114,8 @@ const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").
 // Asked about by someone it isn't waiting for you on: the words alone; for you with nothing to answer yet, nothing.
 const asksOther = a.asks !== null && a.asks.id !== selfId && held === null;
 const heldOther = held !== null && !asksMe;
+// It asked and works on: "working" says so, with its question beneath, and nothing has stopped for the answer (githost#157).
+const goesOn = a.working && !question && held === null;
 const by = trouble?.kind === "chosen" ? trouble : null;
 // Stopped with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
 // set the goal. They've just written to it: that's the word.
@@ -133,7 +135,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           {a.working && <span class="sr-on">{a.starting ? "starting" : "working"}</span>}
           {heldOther && <span>waiting to start</span>}
           {a.waiting && <span>waiting for a place</span>}
-          {(asksMe || inboxAsk !== undefined) && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
+          {(asksMe || inboxAsk !== undefined) && !goesOn && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
           {asksOther && <span class="sr-asks-other">waiting for an answer</span>}
           {trouble?.kind === "unavailable" && <span>not available</span>}
           {a.retired && <span>Retired</span>}

@@ -9,6 +9,7 @@ import {
   toAsk,
   unsettled,
   ARRIVES_MS,
+  type Doing,
   type Asked,
 } from "../src/lib/account/answers.ts";
 
@@ -33,6 +34,15 @@ const answer = (id: string, over: Partial<Answer>): Answer => ({
   ...over,
 });
 
+/** The session is in the turn that read the messages. */
+const IN_TURN: Doing = { session: "s1", working: true, since: 80 };
+const placed = (
+  messages: readonly Asked[],
+  answers: readonly Answer[],
+  doing: Doing | null = IN_TURN,
+  now = 200,
+) => answersUnder(messages, answers, doing, now);
+
 void test("asks about a person's messages it read in a session, and the newest of them at most", () => {
   assert.deepEqual(
     toAsk([
@@ -52,14 +62,14 @@ void test("what it said first, then the turn's last words", () => {
   const first = words("I'll look.", 10);
   const last = words("Low tide is at six.", 900);
   assert.deepEqual(
-    answersUnder([note("1")], [answer("1", { first, last })]).get("1"),
+    placed([note("1")], [answer("1", { first, last })]).get("1"),
     { kind: "said", session: "s1", words: [first, last] },
   );
 });
 
 void test("somebody's messages that share an answer have it once, under the last; another person's has it too", () => {
   const last = words("Both done.", 50);
-  const under = answersUnder(
+  const under = placed(
     [note("3"), note("2", 8), note("1")],
     ["3", "2", "1"].map((id) => answer(id, { last })),
   );
@@ -71,7 +81,7 @@ void test("somebody's messages that share an answer have it once, under the last
 void test("words of its own stay under an earlier message, and the shared ones go to the last", () => {
   const first = words("Yes.", 10);
   const last = words("All done.", 90);
-  const under = answersUnder(
+  const under = placed(
     [note("2"), note("1")],
     [answer("2", { last }), answer("1", { first, last })],
   );
@@ -83,12 +93,18 @@ void test("words of its own stay under an earlier message, and the shared ones g
 });
 
 void test("nothing said: working on it while the turn goes on, silent once it's over, and neither where auth says nothing", () => {
-  const one = (a: readonly Answer[]) => answersUnder([note("1")], a).get("1");
+  const one = (a: readonly Answer[]) => placed([note("1")], a).get("1");
   assert.equal(one([answer("1", { over: false })])?.kind, "working");
   assert.equal(one([answer("1", {})])?.kind, "silent");
-  assert.equal(one([]), undefined);
+  // Read in an earlier turn, or in a session the page knows nothing of, and with none of it here.
+  for (const doing of [
+    { ...IN_TURN, since: 1e6 },
+    { ...IN_TURN, session: "s2" },
+    null,
+  ])
+    assert.equal(placed([note("1")], [], doing).size, 0);
   // Two taken in one after the other: the first's own turn ended with nothing said, and the answer is the second's.
-  const two = answersUnder(
+  const two = placed(
     [note("2"), note("1")],
     [answer("2", { last: words("Both.", 5) }), answer("1", {})],
   );
@@ -99,14 +115,14 @@ void test("nothing said: working on it while the turn goes on, silent once it's 
     heard: { at: 90 - 3_600_000, session: "s1", delivery: "d1" },
   };
   assert.equal(
-    answersUnder(
+    placed(
       [note("2"), old],
       [answer("2", { last: words("Both.", 5) }), answer("1", {})],
     ).get("1")?.kind,
     "silent",
   );
   // Nothing said to either yet: the newer alone says so.
-  const none = answersUnder(
+  const none = placed(
     [note("2"), note("1")],
     [answer("2", { over: false }), answer("1", { over: false })],
   );
@@ -115,22 +131,44 @@ void test("nothing said: working on it while the turn goes on, silent once it's 
 
 void test("an open page asks again while the turn goes on, and a little after for its last lines", () => {
   const again = (a: readonly Answer[], now: number) =>
-    unsettled([note("1")], a, now).of;
+    unsettled([note("1")], a, IN_TURN, now).of;
   assert.deepEqual(again([answer("1", { over: false })], 1e9), ["s1.d1"]);
   const said = answer("1", { last: words("Done.", 5, 1000) });
   assert.deepEqual(again([said], 1000 + SETTLES_MS - 1), ["s1.d1"]);
   assert.deepEqual(again([said], 1000 + SETTLES_MS), []);
 });
 
+void test("before its words are here: working on it in the turn that read it, then on their way, and silent only once they'd be here", () => {
+  const rested: Doing = { session: "s1", working: false, since: 100 };
+  const at = (a: readonly Answer[], doing: Doing | null, now: number) =>
+    placed([note("1")], a, doing, now).get("1")?.kind;
+  const going = [answer("1", { over: false })];
+  for (const a of [[], going]) {
+    assert.equal(at(a, IN_TURN, 200), "working");
+    assert.equal(at(a, rested, 100 + SETTLES_MS - 1), "arriving");
+    const asked = unsettled([note("1")], a, rested, 200);
+    assert.deepEqual(asked.of, ["s1.d1"]);
+    // With no entry, nothing asked would say that the wait is over: the page reads itself again then.
+    assert.equal(asked.until, a === going ? null : 100 + SETTLES_MS);
+  }
+  assert.equal(at([], rested, 100 + SETTLES_MS), undefined);
+  // auth says when all of the turn is here: until then nobody's told that it said nothing.
+  assert.equal(at(going, rested, 1e9), "arriving");
+  assert.equal(at(going, null, 200), "yet");
+  assert.equal(at([answer("1", {})], rested, 200), "silent");
+  // Read as the turn before this one went on, its answer isn't this turn's.
+  assert.equal(at([], { ...IN_TURN, since: 1e6 }, 1e6), undefined);
+});
+
 void test("an open page asks again about a message just read, before any of its conversation is here", () => {
   const m = note("1");
   const from = m.heard?.at ?? 0;
-  const at = (now: number) => unsettled([m], [], now).of;
+  const at = (now: number) => unsettled([m], [], null, now).of;
   assert.deepEqual(at(from + ARRIVES_MS - 1), ["s1.d1"]);
   assert.deepEqual(at(from + ARRIVES_MS), []);
   // The page compares what comes with having had nothing.
   assert.notEqual(
-    unsettled([m], [], from).stamp,
+    unsettled([m], [], null, from).stamp,
     answersStamp([answer("1", { over: false })]),
   );
 });
@@ -145,7 +183,7 @@ void test("what the page compares moves when words come and when the turn ends",
   assert.equal(new Set(stamps).size, stamps.length);
   const going = answer("1", { over: false });
   assert.equal(
-    unsettled([note("1")], [going], 100).stamp,
+    unsettled([note("1")], [going], IN_TURN, 100).stamp,
     answersStamp([going]),
   );
 });

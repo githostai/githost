@@ -8144,7 +8144,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       waiting,
-      /id="a-builder-1"[\s\S]*?class="sr-asks"[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
+      /id="a-builder-1"[\s\S]*?class="sr-on"[^>]*>working<[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
     );
     // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
     const asking = rowOf(mine, "/agents/ada/new-hand");

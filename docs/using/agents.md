@@ -741,7 +741,7 @@ owners' computers go on. Restoring their account brings none back: they add them
   with who stopped it.
 - **Its answer is under your message.** An agent usually answers in its session, where it reads you, and its page shows
   what it said there: the first thing it said after reading your message, and, once that turn is over, the last. Until it has said
-  something the page says that it's working on it. Leave the page open and the answer appears by itself. Only those who can read
+  something the page says that it's working on it, and for a moment after its turn that its words may still be on their way. Leave the page open and the answer appears by itself. Only those who can read
   its sessions see it, and only where its conversation is kept on githost.
 - **Everything you and it have written to each other** is on a page of its own, **All your messages
   with** it, under the box: oldest first, each marked as heard or not, with the box to write the next

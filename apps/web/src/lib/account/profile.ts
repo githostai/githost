@@ -100,6 +100,7 @@ import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
   answersUnder,
+  doingOf,
   toAsk,
   unsettled,
   type Asked,
@@ -1458,6 +1459,12 @@ async function profileOf(
     };
   };
   const current = sessions.find(isCurrent);
+  const doing = doingOf(
+    current === undefined
+      ? undefined
+      : sessionFrom(current, agent.login, loginOf),
+  );
+  const read = Date.now();
   return {
     agent,
     name: shownName(account.name, agent.login),
@@ -1762,8 +1769,8 @@ async function profileOf(
             }),
             latest: latestRead === null ? null : statusOf(latestRead),
             unheard: streamRead.unheard ?? 0,
-            under: answersUnder(askedIt, answers),
-            unsettled: unsettled(askedIt, answers, Date.now()),
+            under: answersUnder(askedIt, answers, doing, read),
+            unsettled: unsettled(askedIt, answers, doing, read),
           },
   };
 }

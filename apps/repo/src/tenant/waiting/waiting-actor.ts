@@ -33,7 +33,7 @@ const WAITERS_PAGE = 20;
 interface AskerGoneMessage {
   readonly type: "waiting/asker-gone";
   readonly agentId: number;
-  /** Its account was deleted: nothing brings it back, whatever its standing last said. */
+  /** Retired, or its account was deleted: nothing brings it back, whatever its standing last said. */
   readonly deleted: boolean;
 }
 

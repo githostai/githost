@@ -141,9 +141,10 @@ export default async function walk(w: Walk): Promise<void> {
   await ask(
     "@mara Should the tables use feet or meters? I recommend meters. I'm going on with the harbors meanwhile.",
   );
-  // Said of it alone, or with the others: "Waiting for you: a, b, and tidewater."
+  // Its question, whether it goes on (Working) or has stopped for it (Waiting for you), or its name among the others.
   const WAITS =
-    /tidewater (?:\(agent\) )?Waiting for you|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
+    /tidewater (?:\(agent\) )?(?:Working|Waiting for you) : answer|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
+  const WORKS = /tidewater (?:\(agent\) )?Working : answer/;
 
   /** What each place says, once it says `words` or 20 seconds have passed. */
   const says = async (
@@ -173,13 +174,15 @@ export default async function walk(w: Walk): Promise<void> {
       "/notifications",
       /tidewater[^]{0,60}Feet or meters/,
     );
-    await says(`${when}: Home says it waits for her`, "/", WAITS);
+    // It goes on: Working, with its question beneath. Lists hear 45 seconds on that a turn is over.
+    await says(`${when}: Home says it asks her`, "/", over ? WAITS : WORKS);
     await four(`${when.replaceAll(" ", "-")}-home`);
     await says(
       `${when}: the Agents list says so`,
       "/agents",
-      /tidewater[^]{0,200}Waiting for you/,
+      /tidewater[^]{0,400}Asked you on/,
     );
+    await four(`${when.replaceAll(" ", "-")}-agents`);
     // While it works, its page is agent-page's to say it on (githost#157).
     if (!over) return;
     await says(
@@ -282,5 +285,6 @@ export default async function walk(w: Walk): Promise<void> {
     NEEDS,
     true,
   );
+  await four("retired-notifications");
   await says("nor Home", "/", WAITS, true);
 }
