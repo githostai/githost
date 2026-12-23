@@ -22,6 +22,8 @@
 // - Every write runs in one transactionSync.
 //
 // Unasked calls: none. Its sockets hibernate, and what a close leads to is queued.
+//
+// Access ends: a computer's socket when it's removed (link-ops.ts), and a take's with its wait.
 import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";

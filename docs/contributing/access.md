@@ -152,6 +152,17 @@ A token's end belongs to the token, never to the agent. What a token gives ends 
 
 An agent left with no token that hasn't ended is paused. So the person its chain starts from is warned a week before and again the day before, in one notice for all the agents whose tokens end together. Each agent looks at its own tokens, because a list kept by the person's token would miss agents made by agents. The person carries a group on from a page, signed in, which moves the end of the tokens they have. The code is `apps/auth/src/credential/ending-ops.ts`.
 
+## What stays open
+
+A request asks who may as it begins, so taking access away reaches the next one by itself. **A connection that stays open is asked once, when it opens, and then never again unless you make it ask.** So whoever loses access would keep a terminal, a stream or a socket for as long as they leave it open. When you add one, decide what closes it for each way access can end: a revoked token, a sign-out, a removal from the repository or the organization, a revoked account.
+
+- **Close it at once** where the object that holds it can tell from its own rows. That costs no call.
+- **Otherwise ask about once a minute, from a queued message or a timer with a limit,** and count those calls in the route's or the alarm's budget. Never wait for traffic alone: a terminal nobody types in must end too.
+- **Don't tell every open connection from the place where access ends.** The number of calls would grow with what somebody has open.
+- **It can stay** when it carries nothing of anybody's, or ends by itself within a minute.
+
+`apps/auth/src/session/shell-relay.ts` does the first two for terminals and tunnels, and is the one to copy. Each file that holds a connection open says its answer in a comment that begins `Access ends:`. `config/check.ts` fails without one, but can't tell whether what it says is true, so test it: open one, take the access away, and see it close. How long each lasts was measured in [githost#845](https://githost.ai/githost/githost/issues/845).
+
 ## The browsers a person is signed in on
 
 Each is a web session, a `Token` row of kind `s`, and ends when the row goes. Signing in writes what **Settings › Sign-in methods** shows of it: the user-agent, the city and country Cloudflare gives, and the provider with the identity's digest. The address and the region are never kept, and the rest goes with the row. The last use is written at most once an hour, as a token's is, so the list costs a page no write.

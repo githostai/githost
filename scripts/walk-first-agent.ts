@@ -303,6 +303,14 @@ export default async function walk(w: Walk): Promise<void> {
     pressed.includes("tide-keeper starts as soon as it can use Claude."),
     pressed.slice(0, 900),
   );
+  check(
+    "and shows what it was asked",
+    pressed.includes(
+      "What tide-keeper was asked Say which harbors have tide tables. List the harbors with tables.",
+    ),
+    pressed.slice(0, 900),
+  );
+  await shots("asked");
 
   // The key saved in a page beside this one, which says who starts.
   const [beside] = await Promise.all([

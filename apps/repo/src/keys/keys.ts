@@ -496,7 +496,10 @@ interface AskLine {
 /** How an ask ended. */
 interface AskOver {
   readonly at: number;
-  /** Null: nobody's answer, since the repository changed hands or went (KeysSql.closeAsks). Never on a page. */
+  /**
+   * Null: nobody's answer, since the repository changed hands or went (KeysSql.closeAsks). Never on a page.
+   * The asking agent itself: it ended before anybody answered (KeysOps.askerGone).
+   */
   readonly by: number | null;
   readonly given: boolean;
   /** A no's reason, in the words of whoever said it. */

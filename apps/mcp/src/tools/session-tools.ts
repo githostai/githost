@@ -363,12 +363,10 @@ function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-/** One model's tokens, in the Messages API's names as the plugin reports them. */
-function modelOf(v: unknown): Session.TurnTokens | string {
-  if (!isRecord(v)) return "each usage is an object";
-  const model = v.model;
-  if (typeof model !== "string" || model === "" || model.length > 100)
-    return "model is the model's id";
+/** Tokens by what they cost, in the Messages API's names as the plugin reports them. */
+function countsOf(
+  v: Readonly<Record<string, unknown>>,
+): Session.TokenCounts | string {
   const input = count(v, "input_tokens");
   const output = count(v, "output_tokens");
   const cacheCreation = count(v, "cache_creation_input_tokens");
@@ -379,14 +377,22 @@ function modelOf(v: unknown): Session.TurnTokens | string {
   if (typeof cacheCreation === "string") return cacheCreation;
   if (typeof cacheRead === "string") return cacheRead;
   if (typeof cacheCreation1h === "string") return cacheCreation1h;
-  return {
-    model,
-    input,
-    output,
-    cacheCreation,
-    cacheRead,
-    cacheCreation1h,
-  };
+  return { input, output, cacheCreation, cacheRead, cacheCreation1h };
+}
+
+/** One model's tokens in a turn, with the part its calls with a long prompt used. */
+function modelOf(v: unknown): Session.TurnUse | string {
+  if (!isRecord(v)) return "each usage is an object";
+  const model = v.model;
+  if (typeof model !== "string" || model === "" || model.length > 100)
+    return "model is the model's id";
+  const all = countsOf(v);
+  if (typeof all === "string") return all;
+  const said = v.long_prompts;
+  if (said === undefined || said === null) return { model, ...all };
+  if (!isRecord(said)) return "long_prompts is an object of counts";
+  const long = countsOf(said);
+  return typeof long === "string" ? long : { model, ...all, long };
 }
 
 /** One turn of a report, checked as the gateway checked it. */
@@ -404,7 +410,7 @@ function turnOf(v: unknown): Session.Turn | string {
   // A model may come twice: for the main conversation and for its helpers.
   if (!Array.isArray(raw) || raw.length > MAX_MODELS * 2)
     return "usage is a list of at most " + String(MAX_MODELS) + " models";
-  const usage: Session.TurnTokens[] = [];
+  const usage: Session.TurnUse[] = [];
   for (const u of raw) {
     const m = modelOf(u);
     if (typeof m === "string") return m;

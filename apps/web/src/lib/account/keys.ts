@@ -31,7 +31,7 @@ import type {
   OtherKey,
   UsedIn,
 } from "../keys-held";
-import type { AskedKey, KeyAsk } from "../keys-asked";
+import { agentGone, type AskedKey, type KeyAsk } from "../keys-asked";
 import type { KeyUses } from "../repo/keys";
 import {
   listSecrets,
@@ -78,6 +78,8 @@ async function onTenant<T>(
 /** What the answers' ids are called, to this reader. */
 interface Names {
   readonly login: (id: number) => string | undefined;
+  /** An agent that's retired, or that the directory has no more. */
+  readonly gone: (agentId: number) => boolean;
   readonly kind: (id: number) => "person" | "organization";
   /** Undefined for one that's gone, or that the reader can't open. */
   readonly repo: (id: number) => string | undefined;
@@ -106,6 +108,7 @@ async function named(
   return {
     login: (id) =>
       isAgentId(id) ? n.agents.get(id)?.login : n.accounts.get(id)?.login,
+    gone: (id) => agentGone(n.agents.get(id)),
     kind: (id) =>
       n.accounts.get(id)?.type === "Organization" ? "organization" : "person",
     repo: (id) => byId.get(id),
@@ -393,6 +396,7 @@ type Ask = Awaited<ReturnType<Client["asks"]>>["asks"][number];
 const askOf = (n: Names, x: Ask): KeyAsk => ({
   id: x.id,
   agent: n.login(x.agentId),
+  gone: n.gone(x.agentId),
   name: x.name,
   place: x.place,
   why: x.why,
@@ -450,6 +454,7 @@ export async function accountAsked(
             at: over.at,
             by: by === null ? undefined : n.login(by),
             byViewer: by !== null && by === s.viewerId,
+            unanswered: by === null || by === ask.agentId,
             given: over.given,
             because: over.because,
           },

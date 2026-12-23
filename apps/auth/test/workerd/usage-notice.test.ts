@@ -7,10 +7,12 @@ import type * as Inbound from "@githost/lib/inbound";
 import * as NoticeClient from "../../src/notice/notice-client.ts";
 import * as NoticeOps from "../../src/notice/notice-ops.ts";
 import { usageNoticeOne } from "../../src/notice/notice-queue.ts";
+import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { signService } from "../../src/sign.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import * as Money from "./money.ts";
+import { spentBy } from "./rows-spent.ts";
 import { makeWorld, principalSeal, sentTo, stubOf } from "./replay.ts";
 
 async function titles(): Promise<string[]> {
@@ -365,6 +367,37 @@ describe("usage notices", () => {
     const raised = await titles();
     expect(raised.length).toBe(before.length + 3);
     expect(raised[0]).toMatch(/\$50\.00 of the \$60\.00 limit/);
+  });
+
+  it("reads no more rows once the account has all the notices it keeps, and keeps the newest (#737)", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    await Money.inAccount(ACCOUNTS.person, async (context) => {
+      const { sql } = context;
+      const tell = (n: number) =>
+        spentBy(context, (counted) => {
+          NoticeOps.usage(
+            counted,
+            machine({ at: MID + n, level: n % 2 === 0 ? 100 : 80 }),
+            MID + n,
+          );
+        });
+      const kept = () =>
+        sql
+          .exec<{ at: number }>("SELECT at FROM Notice ORDER BY at")
+          .toArray()
+          .map((r) => r.at - MID);
+      sql.exec("DELETE FROM Notice");
+      for (let n = 1; n <= 100; n++) await tell(n);
+      expect(kept()).toHaveLength(100);
+      const { read, written } =
+        ACCOUNT_ROUTES.find((r) => r.path === "/notices/usage")?.rows ?? {};
+      for (const n of [101, 102, 103]) {
+        const spent = await tell(n);
+        expect(spent.read).toBeLessThanOrEqual(Number(read));
+        expect(spent.written).toBeLessThanOrEqual(Number(written));
+      }
+      expect(kept()).toEqual(Array.from({ length: 100 }, (_, i) => i + 4));
+    });
   });
 
   it("refuses another Tenant's crossing at this account", async () => {

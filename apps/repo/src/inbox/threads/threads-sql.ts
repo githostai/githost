@@ -72,12 +72,17 @@ type ThreadRow = {
 /**
  * A review asked for that isn't its reader's to give now: its slot says a review was asked (its `review`
  * facet) and holds no ask, since the pull request waits on its author, or they gave it, or it was
- * withdrawn or closed (asks.ts). An assignment that asks nothing now is the same: its issue closed, or it was taken
- * back, so whatever came since is only news. 0 where it has no slot, or the slot doesn't say.
+ * withdrawn or closed (asks.ts). 0 where it has no slot, or the slot doesn't say.
  */
 const WAITS =
-  "(s.ask IS NULL AND ((t.reason = 'review_requested' AND json_extract(s.now_facets, '$.review') IS NOT NULL)" +
-  " OR (t.reason = 'assign' AND json_extract(s.now_facets, '$.assigned') IS NOT NULL)))";
+  "(t.reason = 'review_requested' AND s.ask IS NULL AND json_extract(s.now_facets, '$.review') IS NOT NULL)";
+
+/**
+ * Something happened where they're assigned, and the assignment asks nothing now: they've read it or made it
+ * themselves, or its issue closed. Its reason is still `assign`, which is how soon an agent hears of it, so this
+ * says only what isn't listed as ready.
+ */
+const ONLY_ASSIGNED = "(t.reason = 'assign' AND s.ask IS NULL)";
 
 /**
  * Whose question still waits on the owner's answer, by account id, where that's what's asked (its `answer` facet, as
@@ -615,7 +620,9 @@ function listThreads(
     where.push(
       "t.reason <> 'message' AND " +
         "(t.reason = 'account' OR s.ask IS NOT NULL OR t.reason IN (SELECT value FROM json_each(?))) AND NOT " +
-        WAITS,
+        WAITS +
+        " AND NOT " +
+        ONLY_ASSIGNED,
     );
     args.push(JSON.stringify(READY_FOR_YOU));
   }

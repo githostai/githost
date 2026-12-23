@@ -420,12 +420,30 @@ function startOf(a: Side, i: number, b: Side, j: number): Start {
 }
 
 /**
- * The marks of one line. Of its indentation, only what was added or taken away is marked. `start` is
+ * How much of the spaces at word `k` of `side` stands in `other` too, between the same two words: a table's
+ * columns lined up again change how many there are, and only those added or taken away changed.
+ */
+function sameSpaces(side: Side, k: number, other: Side): number {
+  const [before, after] = [side.kept[k - 1] ?? -1, side.kept[k + 1] ?? -1];
+  if (before === -1 || after !== before + 2) return 0;
+  const textAt = (s: Side, word: number): string => {
+    const line = s.from.findLastIndex((from) => from <= word);
+    return (s.lines[line] ?? "").slice(...(s.at[word] ?? [0, 0]));
+  };
+  const [mine, theirs] = [textAt(side, k), textAt(other, before + 1)];
+  let both = 0;
+  while (both < mine.length && mine[both] === theirs[both]) both++;
+  return isSpace(theirs) ? both : 0;
+}
+
+/**
+ * The marks of one line. Of spaces, only those added or taken away are marked. `start` is
  * undefined for a line that's no pair's: it's marked only where most of it came from other lines.
  */
 function marksIn(
   side: Side,
   line: number,
+  other: Side,
   start: Start | undefined,
   spaces: "all" | "indent" | "none",
 ): Marks {
@@ -456,7 +474,10 @@ function marksIn(
             at + changed.trimEnd().length,
           ],
         ];
-      return end > both ? [[Math.max(at, both), end]] : [];
+      let word = from;
+      while (word < to - 1 && (side.at[word]?.[0] ?? at) < at) word++;
+      const stay = word === from ? both : at + sameSpaces(side, word, other);
+      return end > stay ? [[Math.max(at, stay), end]] : [];
     },
   );
 }
@@ -495,15 +516,16 @@ export function editsOf(
       const which = !spaces ? "none" : wrapped ? "indent" : "all";
       const put = (
         side: Side,
+        other: Side,
         at: readonly number[],
         of: ReadonlyMap<number, Start>,
       ) =>
         at.forEach((line, i) => {
-          const found = marksIn(side, i, of.get(i), which);
+          const found = marksIn(side, i, other, of.get(i), which);
           if (found.length > 0) marks.set(line, found);
         });
-      put(a, dels, ofA);
-      put(b, adds, ofB);
+      put(a, b, dels, ofA);
+      put(b, a, adds, ofB);
     }
     dels = [];
     adds = [];
