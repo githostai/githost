@@ -279,7 +279,9 @@ export function Running({
   showApp,
   pressed,
   showing,
+  hides,
   onShow,
+  onStarted,
 }: {
   whose: Whose;
   /** The agents here, by login, that wait since their person stopped them. */
@@ -288,11 +290,15 @@ export function Running({
   pressed: PortPressed | undefined;
   /** The port of the app shown beside the files, if one is. */
   showing: number | undefined;
+  /** The one a press on its button puts away: none where one thing shows at a time, since a press goes to it. */
+  hides: number | undefined;
   /**
    * Shows one there, or puts it away, which `stays` never does: it was asked for by its address. Undefined where it
    * can't be shown: then its box says how else to see it.
    */
   onShow: ((app: AppHere, stays?: boolean) => void) | undefined;
+  /** When the program behind the app shown started: another time, and it was started again. */
+  onStarted: (since: number) => void;
 }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
@@ -326,6 +332,11 @@ export function Running({
     return true;
   }, [whose]);
   usePaced(look, true);
+  const started =
+    seen.ports.find((p) => p.port === showing)?.since ?? undefined;
+  useEffect(() => {
+    if (started !== undefined) onStarted(started);
+  }, [started, onStarted]);
   // On a person's own computer it opens there, in a browser of theirs.
   const shows = seen.computer === null ? onShow : undefined;
   const now = useRef({ seen, shows });
@@ -380,6 +391,7 @@ export function Running({
         const what = p.program;
         const words = (
           <>
+            <span>{hides === p.port ? "Hide" : "Open"}</span>
             <span className="ws-app-what">{what}</span>
             <span className="ws-app-port">{String(p.port)}</span>
           </>
@@ -390,7 +402,7 @@ export function Running({
             type="button"
             className="ws-app"
             aria-expanded={
-              shows === undefined ? open === p.port : showing === p.port
+              shows === undefined ? open === p.port : hides === p.port
             }
             title={
               shows === undefined

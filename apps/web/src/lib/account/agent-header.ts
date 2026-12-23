@@ -27,12 +27,13 @@ import {
   needsAWay,
   offOf,
   restingSince,
+  workingSince,
   type AgentState,
   MONTHLY,
   UNAVAILABLE,
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
-import type { RestShown } from "./rest-words";
+import type { RestClause, RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
 import { wokenWhen } from "./woken-from.ts";
 
@@ -85,6 +86,15 @@ export interface HeaderFacts extends Pick<
 export interface AgentHead {
   /** Why it's resting, said beside "Resting" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
+  /**
+   * What it asked somebody in the turn it's still working on: whom, when and where. Its state goes on saying that it
+   * works. Null where it asks nobody, and between turns, when the state says it waits for them.
+   */
+  readonly asksNow: {
+    readonly login: string;
+    readonly since: number;
+    readonly asked: RestClause;
+  } | null;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
   readonly wroteBack: { readonly login: string; readonly at: number } | null;
   readonly login: string;
@@ -381,12 +391,20 @@ export function headerOf(
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
       : null;
-  if (!between) return { ...head, resting: null, wroteBack, until };
+  if (!between)
+    return {
+      ...head,
+      resting: null,
+      asksNow: asksNowOf(a.resting, head.state, live),
+      wroteBack,
+      until,
+    };
   // It said whose answer it can't go on without: that, never "Resting".
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
   return {
     ...head,
     resting: a.resting,
+    asksNow: null,
     wroteBack,
     until,
     state:
@@ -403,6 +421,31 @@ export function headerOf(
             at: a.resting?.since ?? head.state.at,
           },
   };
+}
+
+/**
+ * What it has asked in the turn it's in. Only what it asked since that turn began: whoever it asked before may have
+ * answered in the agent's own window, which githost doesn't hear of, and that answer is what began this turn.
+ */
+function asksNowOf(
+  resting: RestShown | null,
+  state: AgentState,
+  live: AgentSession | undefined,
+): AgentHead["asksNow"] {
+  const turn = live === undefined ? null : workingSince(live);
+  if (
+    turn === null ||
+    !state.live ||
+    state.state !== "running" ||
+    state.question !== undefined ||
+    resting?.kind !== "waiting" ||
+    resting.asking === null ||
+    resting.asked === null ||
+    resting.asked.since < turn
+  )
+    return null;
+  const { since, ...asked } = resting.asked;
+  return { login: resting.asking, since, asked };
 }
 
 /** What an agent's subagents are on now, as its header and its program's page say it (githost#884). */

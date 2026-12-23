@@ -286,6 +286,45 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: "Not this computer" }).click();
   await page.waitForLoadState("load");
 
+  // The ordinary form for a secret says it too, once the name typed is a Claude key's.
+  await page.goto(`${base}/settings/codespaces/secrets/new`);
+  const starts = page.getByText("tide-reader starts by itself once a key");
+  const quiet = !(await starts.isVisible());
+  await page.locator("#secret-name").pressSequentially("NPM_TOKEN");
+  const other = !(await starts.isVisible());
+  await page.locator("#secret-name").fill("");
+  await page.locator("#secret-name").pressSequentially("ANTHROPIC_API_KEY");
+  check(
+    "a secret named as Claude's key names who starts, and another doesn't",
+    quiet && other && (await starts.isVisible()),
+    [quiet, other],
+  );
+  await shot("names-typed-1440", true);
+
+  // A codespace made, and left before signing in to Claude there: the wait goes on, for whichever way comes first.
+  await page.goto(`${base}/codespaces/new?agents=1`);
+  await page
+    .getByRole("button", { name: /create codespace/i })
+    .first()
+    .click();
+  await page.waitForURL(/\/codespaces\/(?!new)/, { timeout: 60_000 });
+  await names(
+    "its page says where to sign in to Claude, and that another way will do",
+    "/agents/ines/tide-reader",
+    /tide-reader needs you to sign in to Claude in \S+\. Then it starts by itself, on what it was asked\. Your own computer or an Anthropic API key will do too\./,
+    "sign-in",
+  );
+  await page.goto(`${base}/agents/ines/tide-reader?tab=sessions&start=1`);
+  const left = await ways.getByRole("link").allInnerTexts();
+  check(
+    "and its start form offers that codespace, a computer and a key",
+    left.length === 3 &&
+      /^Open /.test(left[0] ?? "") &&
+      !left.includes("Make a codespace"),
+    left,
+  );
+  await shots("sign-in-ways");
+
   // A second one, started from the form itself before there's a way.
   await page.goto(`${base}/settings/agents?new=1`);
   await page.locator("#agent-login").fill("tide-keeper");
