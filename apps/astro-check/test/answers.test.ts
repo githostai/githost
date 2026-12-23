@@ -106,9 +106,18 @@ void test("a field that could be left out and now can't is named", () => {
 void test("an Older whose field the release sends may go", () => {
   const types = `export interface Thing { id: number; size: number }`;
   const client = `export async function get() { return (await ask()).json<Older<A.Thing, "size">>(); }`;
-  assert.deepEqual(between([types, client], [types, client]).mayGo, [
-    "apps/a/src/client.ts:3: size",
-  ]);
+  const found = between([types, client], [types, client]);
+  assert.deepEqual(names(found.mayGo), ["size"]);
+  assert.deepEqual(found.added, []);
+  // One the release doesn't know yet stays.
+  const then = [`export interface Thing { id: number }`, GET] as const;
+  assert.deepEqual(between(then, [types, client]).mayGo, []);
+});
+
+void test("an Older taken out once the release sends its field is nothing to mend", () => {
+  const types = `export interface Thing { id: number; size: number }`;
+  const older = `export async function get() { return (await ask()).json<Older<A.Thing, "size">>(); }`;
+  assert.deepEqual(between([types, older], [types, GET]).added, []);
 });
 
 void test("a field that's gone is named while the release still reads it", () => {

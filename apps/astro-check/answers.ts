@@ -12,10 +12,10 @@
 //   - a field that's new, and read as if it were always there: read the answer as Older<T, "field">
 //     (packages/lib/src/older.ts), and the compiler asks what it is without it;
 //   - a field that's gone, which the release's own code still reads: stop reading it in one release, sending it in the next.
-// Said, and not failed: a read that's new, whose route may be one the release doesn't have, and an Older that may go.
-// It sees names, not meanings. A field that means something else now, a new kind of thing in a list the older code
-// reads, a new parameter that narrows a request, and a page that promises what only new code does are for whoever
-// writes and reads the change.
+// Said, and not failed: a read that's new, whose route may be one the release doesn't have, and an Older whose field that release already sends, which may go.
+// It sees names, not meanings, and answers, not requests. A field that means something else now, a new kind of thing in
+// a list the older code reads, a parameter that's now required or that narrows a request, and a page that promises what
+// only new code does are for whoever writes and reads the change.
 //
 // It's in this package for TypeScript 6, whose compiler can be asked for types; 7's can't yet.
 import { execFileSync } from "node:child_process";
@@ -39,8 +39,8 @@ export interface Compared {
   readonly removed: readonly Field[];
   /** Reads the older version has no counterpart of. */
   readonly reads: readonly string[];
-  /** Fields an Older names that the older version sends. */
-  readonly mayGo: readonly string[];
+  /** Fields a read lets be missing, as Older does, that the older version always sends. */
+  readonly mayGo: readonly Field[];
   /** How many reads were compared. */
   readonly compared: number;
 }
@@ -61,26 +61,17 @@ interface Read {
   readonly type: ts.Type;
 }
 
-/** One `Older<T, "field">`: the file and name T is declared by. */
-interface Named {
-  readonly where: string;
-  readonly file: string;
-  readonly name: string;
-  readonly fields: readonly string[];
-}
-
-/** A field a reader takes for granted that an answer lacks. */
+/** A field a reader takes for granted that an answer lacks, or that it needn't have let be missing. */
 interface Lack {
   readonly path: string;
   readonly symbol: ts.Symbol;
+  readonly mayGo?: true | undefined;
 }
 
 interface Version {
   readonly checker: ts.TypeChecker;
   /** By file and the functions around it, in order. */
   readonly reads: ReadonlyMap<string, readonly Read[]>;
-  readonly older: readonly Named[];
-  readonly declared: (file: string, name: string) => ts.Type | undefined;
   /** Where a node is: its file from the root, and its line. */
   readonly at: (node: ts.Node) => string;
 }
@@ -169,7 +160,7 @@ function versionAt(root: string, installed: string): Version {
     .map((p) => join(p.dir, "src"))
     .filter((d) => existsSync(d))
     .flatMap(sources)
-    .filter((f) => /\.json<|\bOlder</.test(readFileSync(f, "utf8")));
+    .filter((f) => /\.json</.test(readFileSync(f, "utf8")));
   const host = ts.createCompilerHost(OPTIONS);
   host.resolveModuleNameLiterals = (names, from) =>
     names.map(({ text }) => {
@@ -198,7 +189,6 @@ function versionAt(root: string, installed: string): Version {
   const program = ts.createProgram(files, OPTIONS, host);
   const checker = program.getTypeChecker();
   const reads = new Map<string, Read[]>();
-  const older: Named[] = [];
   const at = (n: ts.Node): string => {
     const source = n.getSourceFile();
     const { line } = source.getLineAndCharacterOfPosition(n.getStart());
@@ -234,24 +224,6 @@ function versionAt(root: string, installed: string): Version {
           reads.set(key, had);
         }
       }
-      if (ts.isTypeReferenceNode(n) && n.typeName.getText() === "Older") {
-        const [whole, since] = n.typeArguments ?? [];
-        if (whole !== undefined && since !== undefined) {
-          const type = checker.getTypeFromTypeNode(whole);
-          const symbol = type.aliasSymbol ?? type.getSymbol();
-          const [declared] = symbol?.declarations ?? [];
-          const fields = partsOf(checker.getTypeFromTypeNode(since)).flatMap(
-            (t) => (t.isStringLiteral() ? [t.value] : []),
-          );
-          if (symbol !== undefined && declared !== undefined)
-            older.push({
-              where: at(n),
-              file: relative(root, declared.getSourceFile().fileName),
-              name: symbol.name,
-              fields,
-            });
-        }
-      }
       ts.forEachChild(n, (c) => {
         visit(c, within);
       });
@@ -262,16 +234,6 @@ function versionAt(root: string, installed: string): Version {
     checker,
     at,
     reads,
-    older,
-    declared: (file, name) => {
-      const source = program.getSourceFile(join(root, file));
-      const found = source?.statements.find(
-        (s) =>
-          (ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)) &&
-          s.name.text === name,
-      );
-      return found === undefined ? undefined : checker.getTypeAtLocation(found);
-    },
   };
 }
 
@@ -321,6 +283,20 @@ const isLoose = (p: ts.Symbol, t: ts.Type): boolean =>
   (p.flags & ts.SymbolFlags.Optional) !== 0 ||
   partsOf(t).some((x) => has(x, ts.TypeFlags.Undefined));
 
+/** Whether `p` is always sent as it's declared, whatever the read it's in allows (an Older lets it be missing). */
+function isSent(checker: ts.TypeChecker, p: ts.Symbol): boolean {
+  const [declared] = p.declarations ?? [];
+  return (
+    declared !== undefined &&
+    ts.isPropertySignature(declared) &&
+    declared.questionToken === undefined &&
+    declared.type !== undefined &&
+    !partsOf(checker.getTypeFromTypeNode(declared.type)).some((t) =>
+      has(t, ts.TypeFlags.Undefined),
+    )
+  );
+}
+
 /**
  * The fields `reader` takes for granted that `answer` lacks. `by`: who is newer. A newer reader has to cope with every
  * answer the older code gives, so also with a field that may be left out there. An older reader can't know a new kind
@@ -333,6 +309,8 @@ function lacking(
 ): Lack[] {
   const names = (c: ts.TypeChecker, t: ts.Type): string[] =>
     c.getPropertiesOfType(t).map((p) => p.name);
+  const missing = (lacks: readonly Lack[]): number =>
+    lacks.filter((l) => l.mayGo !== true).length;
   const either = (
     r: ts.Type,
     a: ts.Type,
@@ -353,7 +331,10 @@ function lacking(
         if (lacks === undefined) continue;
         const has = new Set(names(sentBy, sent));
         const shared = names(readBy, as).filter((n) => has.has(n)).length;
-        if (shared > most || (shared === most && lacks.length < best.length)) {
+        if (
+          shared > most ||
+          (shared === most && missing(lacks) < missing(best))
+        ) {
           best = lacks;
           most = shared;
         }
@@ -400,12 +381,24 @@ function lacking(
         continue;
       }
       const sent = sentBy.getTypeOfSymbol(its);
+      if (
+        by === "newer" &&
+        isLoose(p, type) &&
+        isSent(readBy, p) &&
+        isSent(sentBy, its)
+      )
+        out.push({ path: field, symbol: p, mayGo: true });
       if (isLiteral(type) && isLiteral(sent)) {
         const may = new Set(partsOf(type).map((t) => readBy.typeToString(t)));
         if (!partsOf(sent).some((t) => may.has(sentBy.typeToString(t))))
           return undefined;
       }
-      if (by === "newer" && !isLoose(p, type) && isLoose(its, sent))
+      if (
+        by === "newer" &&
+        !isLoose(p, type) &&
+        isLoose(its, sent) &&
+        !isSent(sentBy, its)
+      )
         out.push({ path: field, symbol: p });
       out.push(...either(type, sent, field, within));
     }
@@ -429,6 +422,7 @@ export function compared(
   if (was === undefined || is === undefined) throw new Error("two versions");
   const added = new Map<string, Field>();
   const removed = new Map<string, Field>();
+  const mayGo = new Map<string, Field>();
   const reads: string[] = [];
   let count = 0;
   const note = (
@@ -460,24 +454,27 @@ export function compared(
       count++;
       const newer = [is.checker, read.type] as const;
       const older = [was.checker, old.type] as const;
-      note(added, read.where, is, lacking(newer, older, "newer"));
+      const lacks = lacking(newer, older, "newer");
+      note(
+        added,
+        read.where,
+        is,
+        lacks.filter((l) => l.mayGo !== true),
+      );
+      note(
+        mayGo,
+        read.where,
+        is,
+        lacks.filter((l) => l.mayGo === true),
+      );
       note(removed, read.where, was, lacking(older, newer, "older"));
     }
   }
-  const mayGo = is.older.flatMap(({ where, file, name, fields }) => {
-    const type = was.declared(file, name);
-    if (type === undefined) return [];
-    const sent = fields.filter((f) => {
-      const p = was.checker.getPropertyOfType(type, f);
-      return p !== undefined && !isLoose(p, was.checker.getTypeOfSymbol(p));
-    });
-    return sent.length === 0 ? [] : [`${where}: ${sent.join(", ")}`];
-  });
   return {
     added: [...added.values()],
     removed: [...removed.values()],
     reads,
-    mayGo,
+    mayGo: [...mayGo.values()],
     compared: count,
   };
 }
@@ -555,8 +552,8 @@ function main(): number {
       found.reads.filter(counts),
     );
     say(
-      `LOOK: ${release} sends these, so once nothing older runs, the Older and what fills it in may go.`,
-      found.mayGo.filter(counts),
+      `LOOK: ${release} sends these, so once nothing older runs, the Older that lets each be missing may go, with what fills it in.`,
+      fields(found.mayGo),
     );
     const failed = added.length + removed.length;
     console.log(
