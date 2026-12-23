@@ -1348,7 +1348,6 @@ async function counted(
       caller,
       rid: "test",
       admitted: { onlyAsAdmin: false, reason: undefined },
-      asked: new Map(),
     });
   });
   return calls;
@@ -2300,6 +2299,32 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     });
   });
 
+  it("goes on past a summary of the conversation in the middle of its turn, and ends at githost's own word to go on", async () => {
+    await world();
+    await doing("working");
+    const write = writer();
+    await write(woke(0, words(1, "Build it")) + uses(1) + says(2, "Started."));
+    await write(
+      line("system", 3, { subtype: "compact_boundary" }) +
+        line("user", 3, {
+          isCompactSummary: true,
+          message: { content: "What was said so far" },
+        }),
+    );
+    expect(await brief([1])).toEqual([[1, undefined, undefined, false]]);
+    await write(says(4, "Built."));
+    await write(
+      line("user", 5, {
+        isMeta: true,
+        hookText: true,
+        message: {
+          content: "Stop hook feedback:\ngithost: say what you're on.",
+        },
+      }) + says(6, "Said."),
+    );
+    expect(await brief([1])).toEqual([[1, undefined, "Built.", true]]);
+  });
+
   it("is each message's own in one turn, and what came in the middle isn't answered by what was said before", async () => {
     await world();
     await doing("working");
@@ -2481,10 +2506,11 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     const calls = await counted(
       await principalSeal("admin", "session"),
       async (a) => {
-        const { answers } = await TranscriptOps.readAnswers(
+        const response = await TranscriptDomain.getAnswers(
           a,
-          new URLSearchParams({ of }),
+          new URL("https://auth/answers?of=" + of),
         );
+        const { answers } = await response.json<Session.Answers>();
         expect(answers).toHaveLength(10);
         expect(
           answers.every((x) => x.first !== undefined && x.last !== undefined),
