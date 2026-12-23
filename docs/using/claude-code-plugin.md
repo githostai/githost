@@ -191,10 +191,10 @@ your phone too. The page shows the whole command or change. Whoever answers firs
 Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
 too.
 
-| Where the agent runs | Answering from githost |
-| --- | --- |
+| Where the agent runs                                       | Answering from githost                                  |
+| ---------------------------------------------------------- | ------------------------------------------------------- |
 | Started by `githost-runner`, in a codespace, or on githost | On. You can already type into that session from githost |
-| In a window you opened yourself | Off, until you turn it on there |
+| In a window you opened yourself                            | Off, until you turn it on there                         |
 
 Type `/githost-answers on` or `/githost-answers off` in Claude Code's terminal, on that computer. It holds for every
 session there. `/githost-answers` by itself says which it is. An answer on githost can't change it, and neither can a
