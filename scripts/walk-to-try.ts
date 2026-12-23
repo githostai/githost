@@ -2,8 +2,15 @@
 // finish her issues as agents do, with a comment that says what she can do now; whether Home shows each in the agent's own
 // sentence with its picture and a button that opens it, leaves out what offers nothing or comes from somebody who can't
 // write there, and takes one away when its issue opens again. Only made-up people and work.
+import type { Page } from "playwright-core";
 import { session as agentSession } from "../plugins/githost/test/live.ts";
 import type { Walk } from "./look.ts";
+
+/** Read at run time: the types of tests/ aren't this script's (as scripts/walk-pictures.ts has it). */
+const captureModule = "../tests/ui/capture.ts";
+const { capture } = (await import(captureModule)) as {
+  capture: (page: Page) => Promise<Buffer>;
+};
 
 type J = Record<string, unknown>;
 
@@ -36,7 +43,7 @@ export default async function walk(w: Walk): Promise<void> {
   };
   await page.setViewportSize({ width: 800, height: 600 });
   await page.setContent(TIDES);
-  const picture = (await page.screenshot({ type: "png" })).toString("base64");
+  const picture = (await capture(page)).toString("base64");
 
   const repo = await call("POST", "/api/v3/user/repos", seed.token, {
     name: "tides",
