@@ -66,7 +66,8 @@ interface ProposalPlan {
   readonly lead: string;
   /** Micro-dollars: the lead and everything it starts can spend no more. */
   readonly budget: number;
-  readonly place: Place.Choice;
+  /** Null: nowhere yet, so the lead begins on the first way its person sets up, which may be any (githost#870). */
+  readonly place: Place.Choice | null;
 }
 
 /** What a start has made so far, each written once. */
@@ -180,7 +181,7 @@ interface ProposalLeadBody {
   readonly budget: number;
   /** The one repository it may work in. */
   readonly repoId: number;
-  readonly place: Place.Choice;
+  readonly place: Place.Choice | null;
   /** When this start first asked, in epoch ms: an agent like it made since then is its own, answered again. */
   readonly since: number;
   readonly cause: Audit.Cause;
