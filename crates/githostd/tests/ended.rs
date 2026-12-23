@@ -1221,3 +1221,27 @@ fn a_file_kept_in_git_lfs_is_work_only_once_somebody_changes_it() {
     );
     let _ = std::fs::remove_dir_all(&wd);
 }
+
+/// The commit is saved with its pointer alone, so the file on disk may be the only one there is (githost#975).
+#[test]
+fn a_file_kept_in_git_lfs_is_saved_whole_while_githost_hasnt_its_commit() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("lfs-new");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let pointer = "version https://git-lfs.github.com/spec/v1\n\
+                   oid sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\nsize 5\n";
+    std::fs::write(repo.join("a.png"), pointer).unwrap();
+    git(&repo, &["add", "a.png"]);
+    git(&repo, &["commit", "-qm", "a picture"]);
+    std::fs::write(repo.join("a.png"), "hello").unwrap();
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(
+        git(&fake.bare("lfs-new"), &["show", &format!("{branch}:a.png")]),
+        "hello"
+    );
+    let _ = std::fs::remove_dir_all(&wd);
+}
