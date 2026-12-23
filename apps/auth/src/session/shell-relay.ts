@@ -14,6 +14,8 @@
 
 // Unasked calls: none here. While a relay is open the queue asks about it each minute (relay-actor.ts), at most
 // ASKED_MOST sign-ins and tokens in an alarm, whose budget holds them. A relay's own timer and messages call nothing.
+//
+// Access ends: at once for what this Account's own rows say, and within about a minute for the rest, as above.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";

@@ -5,6 +5,8 @@
 //
 // Unasked calls: the grant again each minute while something passes, at most MAX_CHECKS times, which the route
 // declares.
+//
+// Access ends: at the next minute's asking, before anything more passes.
 import type {
   CloseEvent,
   MessageEvent,
