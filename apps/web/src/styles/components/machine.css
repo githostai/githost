@@ -1308,8 +1308,13 @@ tr.ch-del {
     white-space: nowrap;
   }
   /* The way back lists the others too, and here they'd take a third row from the files. */
-  .mc-others {
+  .mc-others,
+  .mc-others li:not(:has(.label-attention)) {
     display: none;
+  }
+  /* But for whoever waits for its person, who would otherwise find out only by going back. */
+  .mc-others:has(.label-attention) {
+    display: flex;
   }
   .mc-strip > .fl:not(:has(.fl-w:empty)),
   .mc-strip > .fl:has(> .fl-write) {
