@@ -22,7 +22,7 @@
 .wk-by > .mark { margin-right: calc(var(--space-pair) * -0.5); }
 
 /* ---- Links between pages. One not yet written is quiet, dotted: following it starts it. */
-.docs-prose a.wk-new { color: var(--fg-muted); text-decoration-style: dotted; text-decoration-color: currentColor; }
+.docs-prose a.wk-link.wk-new { color: var(--fg-muted); text-decoration-style: dotted; text-decoration-color: currentColor; }
 
 /* ---- The sidebar: _Sidebar's groups as /docs's, a nested list a section that opens. */
 .wk-nav .wk-first { margin-top: var(--space-parts); }
