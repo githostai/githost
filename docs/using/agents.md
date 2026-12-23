@@ -828,6 +828,12 @@ alike. The name you typed in full comes first, and a retired agent is marked, wi
 It looks through your own agents and those of every organization you're a member of. Another person's agent, or another
 organization's, is found only by its whole name, `owner/name`. An agent that searches finds the ones in its owner's lists.
 
+### Just the agents that need something
+
+Home counts the agents that need something of you by what's wrong: "8 agents aren't getting messages". A page of their own
+(`/agents/needs`) lists just those, the longest first and 20 at most, with what each last said and **Restart…** where that helps. Agents
+that wait for another agent of yours are counted with that agent, on Home.
+
 ### Where the money went
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls
@@ -1031,7 +1037,7 @@ until the change is in force: it never keeps its old reach in the meantime.
 ### What couldn't be saved
 
 When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused,
-a file over 50 MiB, or files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
+a file over 90 MB, or files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
 pushed, how big it is, and the day githost deletes it, 30 days after somebody who can download it was told.
 
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The

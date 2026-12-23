@@ -3521,6 +3521,41 @@ fn roster(r: &Runner) -> String {
     std::fs::read_to_string(r.home.join("claude/fake/roster.json")).unwrap()
 }
 
+/// githost/githost#938: started with only a message, and no repository githost could choose, it took its empty folder
+/// for the code and reported on that.
+#[test]
+fn an_agent_started_with_no_repository_is_told_its_folder_isnt_one() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    fake.agent("finch", "x");
+    let code = fake.repo("work");
+    let r = start_runner(&fake, json!({}), json!({}));
+    fake.push_job(
+        json!({ "id": "n1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "message": "What does this code do?" }),
+    );
+    let a = ack_of(&fake, "n1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = roster(&r);
+    assert!(
+        told.contains("This start named no repository") && told.contains("/<owner>/<name>.git"),
+        "{told}"
+    );
+    assert!(!told.contains("are cloned there"), "{told}");
+    fake.push_job(
+        json!({ "id": "n2", "kind": "start", "agent": { "login": "finch" }, "session": "s-finch-1",
+        "message": "What does this code do?", "repos": [{ "url": code }] }),
+    );
+    let a = ack_of(&fake, "n2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = roster(&r);
+    assert_eq!(
+        told.matches("This start named no repository").count(),
+        1,
+        "{told}"
+    );
+}
+
 /// githost/program#477: the wiki comes beside the code without holding the start up, the agent hears of it in its
 /// first words, and a page it never pushed is kept in the wiki's own repository, published nowhere.
 #[test]
@@ -3966,7 +4001,7 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     std::fs::create_dir_all(r.home.join("agents/cz")).unwrap();
     std::fs::write(
         r.home.join("agents/cz/.fake-claude.json"),
-        json!({ "idleMs": 800 }).to_string(),
+        json!({ "idleMs": 4_000 }).to_string(),
     )
     .unwrap();
     fake.push_job(
@@ -3976,7 +4011,8 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     assert_eq!(a["ok"], true, "{a}");
     let first = a["native_id"].as_str().unwrap().to_string();
     let asleep = |n: usize| {
-        for _ in 0..300 {
+        // A copy that says nothing and is gone before it's ever listed counts as coming up for a minute.
+        for _ in 0..900 {
             let told = fake
                 .calls("/api/runner/sessions/s-cz-1/state")
                 .iter()
@@ -5462,14 +5498,24 @@ fn what_a_revoked_agent_left_is_its_persons_to_download_once_its_retired() {
 /// person downloads it, whether anything else was saved there, and whether its session was stopped there first.
 #[test]
 fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired() {
-    for (stopped, clean) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (stopped, clean, committed) in [
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
         let fake = Fake::start();
         let mut script = if clean {
             json!({ "waitFor": ["work"], "idleMs": 500 })
         } else {
             unpushed()
         };
-        script["sh"] = json!(["dd if=/dev/zero of=work/video.raw bs=1000000 count=60"]);
+        // Past what a push takes of one file.
+        let mut sh = String::from("dd if=/dev/urandom of=work/video.raw bs=1000000 count=95");
+        if committed {
+            sh += " && git -C work add video.raw && git -C work -c user.name=ivy -c user.email=i@t commit -qm Film";
+        }
+        script["sh"] = json!([sh]);
         let person = asleep_with_its_home_saved(&fake, "ivy", once(script));
         let agent = json!({ "login": "ivy", "name": "ivy" });
         if stopped {
@@ -5481,7 +5527,10 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
         }
         fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": agent, "session": "s-ivy", "by": "owner" }));
         let a = ack_of(&fake, "j3", 60);
-        assert_eq!(a["ok"], false, "stopped {stopped}, clean {clean}: {a}");
+        assert_eq!(
+            a["ok"], false,
+            "stopped {stopped}, clean {clean}, committed {committed}: {a}"
+        );
         let k = &a["kept"][0];
         assert_eq!(
             (&k["repo"], &k["result"]),
@@ -5489,20 +5538,26 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
             "{a}"
         );
         assert!(k["notes"][0].as_str().unwrap().contains("video.raw"), "{a}");
-        assert_eq!(k["download"]["files"], 1, "{a}");
-        let name = k["download"]["name"].as_str().unwrap();
-        assert!(
-            fake.state.0.lock().unwrap().disk.contains_key(name),
-            "{name} is in its saved folder"
-        );
+        let name = k["download"]["name"].as_str().unwrap_or_default();
+        let zip = fake.state.0.lock().unwrap().disk.get(name).cloned();
+        let (zip, _) = zip.unwrap_or_else(|| panic!("{name:?} isn't there to download: {a}"));
+        let has = |what: &str| zip.windows(what.len()).any(|w| w == what.as_bytes());
+        assert!(has("video.raw"), "{a}");
+        // Where it was committed, with the commit it was in.
+        assert_eq!(has("commits.bundle"), committed, "{a}");
+        if !committed {
+            assert_eq!(k["download"]["files"], 1, "{a}");
+        }
         // The rest of it is on githost all the same, and the answer still names its branch.
         let branch = a["kept"]
             .as_array()
             .unwrap()
             .iter()
             .find(|k| k["result"] == "kept");
-        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), !clean, "{a}");
-        assert_eq!(ended_in(&fake, "work").is_empty(), clean, "{a}");
+        // A commit goes without the file.
+        let some = !clean || committed;
+        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), some, "{a}");
+        assert_eq!(ended_in(&fake, "work").is_empty(), !some, "{a}");
         drop(c);
     }
 }
