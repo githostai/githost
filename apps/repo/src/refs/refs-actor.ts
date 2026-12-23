@@ -1,9 +1,14 @@
+// refs/clear-titles: a commit was removed for good, so what every push here so far was titled goes, a page of the log
+// at a time (githost/githost#929). Every one, and not only those that held the commit: which did is a walk of history,
+// and a miss would leave words somebody asked to have gone. Older pushes show their ids again.
+//
 // refs/expire-kept: forget kept tips past the restore window, a page at a time, and schedule the next
 // pass when the oldest left expires. Only refs' own SQL in one transaction, so nothing here can throw
 // short of a broken database; the kept_expiry mark is cleared with the last kept tip, and the next
 // kept tip arms it again (RefsSql.apply).
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Repo from "../repo/repo.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as RefsSql from "./refs-sql.ts";
@@ -12,14 +17,41 @@ interface RefsExpireKeptMessage {
   readonly type: "refs/expire-kept";
 }
 
-type RefsMessage = RefsExpireKeptMessage;
+interface RefsClearTitlesMessage {
+  readonly type: "refs/clear-titles";
+  /** Below this seq of the log: what's pushed after the removal keeps its title. */
+  readonly before: number;
+}
 
-/** refs/expire-kept, the aspect's one message: no switch until there's a second. */
+type RefsMessage = RefsExpireKeptMessage | RefsClearTitlesMessage;
+
+/** Rows of the log one refs/clear-titles looks at. */
+const CLEAR_PAGE = 500;
+
+/** Every title in the log so far goes, in the caller's transaction or soon after it. */
+function clearTitles(
+  sql: SqlStorage,
+  before = RefsSql.lastLogSeq(sql) + 1,
+): void {
+  QueueSql.enqueue<RefsClearTitlesMessage>(
+    sql,
+    { type: "refs/clear-titles", before },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
+}
+
 function receiveRefsMessage(
   access: Queue.ReceiveAccess<Repo.Context>,
-  _message: RefsMessage,
+  message: RefsMessage,
 ): Promise<void> {
   const { context } = access;
+  if (message.type === "refs/clear-titles") {
+    context.storage.transactionSync(() => {
+      const next = RefsSql.clearTitles(context.sql, message.before, CLEAR_PAGE);
+      if (next !== undefined) clearTitles(context.sql, next);
+    });
+    return Promise.resolve();
+  }
   const now = Date.now();
   context.storage.transactionSync(() => {
     const armed = RefsSql.selectKeptExpiryDue(context.sql);
@@ -65,10 +97,17 @@ const refsPolicies: Queue.Policies<RefsMessage> = {
     cost: 0,
     rows: { read: 30, written: 12 },
   },
+  "refs/clear-titles": {
+    kind: "must-not-be-lost",
+    ifStuck: "stored",
+    why: "A page of the ref log after a commit was removed for good: its titles go, since any may be that commit's words. Lost, somebody's removed words would stay on the repository's Activity. Rows only, no calls.",
+    cost: 0,
+    rows: { read: 2 * CLEAR_PAGE, written: CLEAR_PAGE + 10 },
+  },
 };
 
 export type {
   RefsMessage as Message,
   RefsExpireKeptMessage as ExpireKeptMessage,
 };
-export { receiveRefsMessage as receive, refsPolicies as policies };
+export { clearTitles, receiveRefsMessage as receive, refsPolicies as policies };

@@ -1126,6 +1126,98 @@ describe("refs", () => {
     );
   });
 
+  it("titles an update with its commit's first line, hides it with the id, and forgets every one when a tip is removed for good", async () => {
+    const stub = await fresh("refs-log-titled", "public");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const by = pushBy(7, 11);
+        const move = (
+          old: string,
+          to: string,
+          at: number,
+          forced: boolean,
+          title?: string,
+        ): void => {
+          const name = "refs/heads/main";
+          RefsSql.apply(
+            sql,
+            [{ name, old, new: to, forced, title }],
+            by,
+            at,
+            true,
+          );
+        };
+        move(ZERO_OID, A, 1, false, "Show the tides");
+        move(A, B, 2, false, "Add the key");
+        move(B, C, 3, true, "Show the tides by day");
+        // More than one page of the log, with nothing known to call them.
+        for (let i = 0; i < 300; i++) {
+          move(C, D, 4, false);
+          move(D, C, 5, false);
+        }
+      },
+    );
+    const headers = await owner();
+    const titles = async (
+      init: RequestInit,
+    ): Promise<readonly (string | undefined)[]> =>
+      (
+        await (
+          await stub.fetch("https://repo/log?after=0&limit=4", init)
+        ).json<LogPage>()
+      ).items.map((u) => u.title);
+    expect(await titles({ headers })).toEqual([
+      "Show the tides",
+      "Add the key",
+      "Show the tides by day",
+      undefined,
+    ]);
+    expect(await titles({}), "B was taken back").toEqual([
+      undefined,
+      undefined,
+      "Show the tides by day",
+      undefined,
+    ]);
+    const kept = await (
+      await stub.fetch("https://repo/refs/kept", { headers })
+    ).json<KeptPage>();
+    await stub.fetch(
+      `https://repo/refs/kept/${String(kept.items[0]?.seq ?? 0)}`,
+      { method: "DELETE", headers },
+    );
+    await runInDurableObject(
+      stub,
+      async (instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        RefsSql.apply(
+          sql,
+          [
+            {
+              name: "refs/heads/main",
+              old: C,
+              new: E,
+              forced: false,
+              title: "Since then",
+            },
+          ],
+          pushBy(7, 11),
+          6,
+          true,
+        );
+        for (let i = 0; i < 4; i++) await instance.alarm();
+        expect(
+          sql
+            .exec<{ title: string }>(
+              "SELECT title FROM ref_log WHERE title IS NOT NULL",
+            )
+            .toArray(),
+        ).toEqual([{ title: "Since then" }]);
+      },
+    );
+  });
+
   it("removes a kept tip for good, named whole, or every one, by the repository's administrator, a root until what only it reached is listed", async () => {
     const stub = await fresh("refs-kept-remove", "public");
     await runInDurableObject(

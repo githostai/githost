@@ -9,6 +9,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0018 from "../../migrations/refs/0018-tables.sql";
 import migration0019 from "../../migrations/refs/0019-roots-log.sql";
 import migration0020 from "../../migrations/refs/0020-one-target-index.sql";
+import migration0021 from "../../migrations/refs/0021-title.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -21,6 +22,7 @@ const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
   { aspect: "refs", version: 19, name: "roots-log", sql: migration0019 },
   { aspect: "refs", version: 20, name: "one-target-index", sql: migration0020 },
+  { aspect: "refs", version: 21, name: "title", sql: migration0021 },
 ];
 
 /** The merge queue's own branches: rebuilt as the queue moves, never anyone's work to restore. */
@@ -600,8 +602,8 @@ function applyRefCommands(
     noteMoved(sql, c.name);
     const { seq } = sql
       .exec<{ seq: number }>(
-        "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, reason, session, at, replaced) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+        "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, reason, session, at, replaced, title) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
         c.name,
         c.old,
         c.new,
@@ -612,6 +614,7 @@ function applyRefCommands(
         write.session,
         now,
         keeps(c) ? 1 : 0,
+        c.title ?? null,
       )
       .one();
     if (keeps(c)) {
@@ -650,12 +653,13 @@ type RefLogRow = {
   readonly kept: number;
   /** 1 when it replaced its old tip, kept still or not. */
   readonly replaced: number;
+  readonly title: string | null;
 };
 
 const LOG_COLUMNS =
   "l.seq AS seq, l.ref AS ref, l.old AS old, l.new AS new, l.agent_id AS agentId, " +
   "l.agent_owner_id AS agentOwnerId, l.act AS act, l.reason AS reason, l.session AS session, " +
-  "l.at AS at, EXISTS (SELECT 1 FROM kept_tips k WHERE k.seq = l.seq) AS kept, l.replaced AS replaced";
+  "l.at AS at, EXISTS (SELECT 1 FROM kept_tips k WHERE k.seq = l.seq) AS kept, l.replaced AS replaced, l.title AS title";
 /** Branches and tags, as ranges on ref_log_ref's leading column (`0` follows `/`). */
 const WORK_REFS =
   "((l.ref >= 'refs/heads/' AND l.ref < 'refs/heads0') OR (l.ref >= 'refs/tags/' AND l.ref < 'refs/tags0'))";
@@ -681,6 +685,7 @@ function fromRefLogRow(
     at: r.at,
     kept: r.kept !== 0,
     replaced: r.replaced !== 0,
+    ...(r.title === null ? {} : { title: r.title }),
     ...Acts.throughIn(act.credential),
   };
 }
@@ -1219,6 +1224,28 @@ function askExpireKept(
   return sql.exec<{ n: number }>("SELECT count(*) AS n FROM kept_tips").one().n;
 }
 
+/**
+ * A page of the log below seq `before`, newest first: its titles go. The seq the page ended at, or undefined once the
+ * log is through. Only rows with a title are written.
+ */
+function clearTitles(
+  sql: SqlStorage,
+  before: number,
+  limit: number,
+): number | undefined {
+  const rows = sql
+    .exec<{ seq: number; titled: number }>(
+      "SELECT seq, title IS NOT NULL AS titled FROM ref_log WHERE seq < ? ORDER BY seq DESC LIMIT ?",
+      before,
+      limit,
+    )
+    .toArray();
+  for (const r of rows)
+    if (r.titled !== 0)
+      sql.exec("UPDATE ref_log SET title = NULL WHERE seq = ?", r.seq);
+  return rows.length < limit ? undefined : rows.at(-1)?.seq;
+}
+
 /** ref_log's last seq: 0 when nothing was ever logged. */
 function selectLogSeq(sql: SqlStorage): number {
   return (
@@ -1576,6 +1603,7 @@ function selectLastMove(
 }
 
 export {
+  clearTitles,
   selectForPush,
   forgetKeptRefs as forget,
   selectHeldTips,

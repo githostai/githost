@@ -36,6 +36,7 @@ import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as RefsActor from "../refs/refs-actor.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as CodeFront from "../code/code-front.ts";
@@ -741,6 +742,8 @@ function release(sql: SqlStorage, id: number, now: number): void {
   CoverOps.dropAll(sql, "a removal released", now);
   // Nor is it in what's kept of the front page, from when a branch still had it.
   CodeFront.dropAll(sql);
+  // Nor what its message began with, on the pushes that brought it or built on it.
+  RefsActor.clearTitles(sql);
   PacksSql.setRemovalState(sql, id, "removing", null);
   ReclaimOps.askReclaim(sql, now);
 }
