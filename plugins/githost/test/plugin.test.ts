@@ -1722,6 +1722,63 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(heard, 1);
   });
 
+  void test("a message that can't go in yet, as at a question to a person, keeps neither the answer nor other messages from it (githost#841)", async () => {
+    const s = await stub();
+    const line = (n: number) => ({
+      delivery: {
+        id: `${String(n).repeat(8)}beef`,
+        lines: [
+          {
+            ...issue(n),
+            thread: `m${String(n)}`,
+            reason: "message",
+            tier: "ready_for_you",
+            from: { login: "mara", kind: "user", your_person: true },
+            text: `words ${String(n)}`,
+          },
+        ],
+        more: 0,
+      },
+    });
+    const answers: unknown[] = [
+      line(1),
+      line(2),
+      { delivery: null, answered: true },
+    ];
+    let takes = 0;
+    const sent: string[] = [];
+    let goIn: () => void = () => undefined;
+    const c = new Courier({
+      ...port(host(s, new Session(), [])),
+      take: async () => {
+        takes++;
+        return answers.shift() ?? { delivery: null };
+      },
+      holds: async (text) => sent.some((t) => t.includes(text)),
+      submit: async (text) => {
+        sent.push(text);
+        if (sent.length === 1) await new Promise<void>((ok) => (goIn = ok));
+        return undefined;
+      },
+    });
+    let answered = 0;
+    c.onAnswered = () => answered++;
+    // Each second, whether or not the last has ended.
+    for (let i = 0; i < 12; i++) {
+      void c.tick();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal(answered, 1, `${String(takes)} takes`);
+    assert.equal(sent.length, 1);
+    goIn();
+    await new Promise((r) => setTimeout(r, 20));
+    await c.retry();
+    assert.equal(sent.length, 2);
+    assert.match(sent[0] ?? "", /words 1/);
+    assert.match(sent[1] ?? "", /words 2/);
+    assert.doesNotMatch(sent[1] ?? "", /words 1/);
+  });
+
   void test("a runner hears that Claude Code gave up on githost's server: after a minute where it was connected, five where it never was, and when it's over (githost#775)", async () => {
     const NOT_CONNECTED = 'no tool "take_delivery" on a server named "githost"';
     const s = await stub();
