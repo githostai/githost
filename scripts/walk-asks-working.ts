@@ -280,20 +280,24 @@ export default async function walk(w: Walk): Promise<void> {
     where: string,
     shows: RegExp,
   ): Promise<void> => {
-    await says(`${path} offers the close`, path, /Close without answering/);
+    await says(
+      `${path} offers the close`,
+      path,
+      /Close without answering tidewater/,
+    );
     await four(
       `close-${path.replaceAll("/", "-")}`,
-      "text=Close without answering",
+      'button:has-text("Close without answering tidewater")',
     );
     await page
-      .getByRole("button", { name: /Close without answering/ })
+      .getByRole("button", { name: /Close without answering tidewater/ })
       .first()
       .click();
     await page.getByText("You closed tidewater's question").waitFor();
     const main = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(
       `${path} says it's closed, and offers it no more`,
-      !main.includes("Close without answering"),
+      !main.includes("Close without answering tidewater"),
       main.slice(0, 700),
     );
     await four(`closed-${path.replaceAll("/", "-")}`);
@@ -309,7 +313,7 @@ export default async function walk(w: Walk): Promise<void> {
     const then = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(
       `${path} drops it by itself, ${String(Math.round((Date.now() - from) / 1000))} s on`,
-      gone && !then.includes("Close without answering"),
+      gone && !then.includes("Close without answering tidewater"),
       then.slice(0, 900),
     );
     let heard: unknown = null;
@@ -331,7 +335,7 @@ export default async function walk(w: Walk): Promise<void> {
     );
   };
   const onIssue = `on mara/tides#${String(issue.body.number)}`;
-  const OFFERS = /Close without answering/;
+  const OFFERS = /Close without answering tidewater/;
   await ask("@mara Should the tables have the moon's phases?");
   await closes("/", onIssue, OFFERS);
   await ask("@mara Or the sunrise?");
@@ -349,7 +353,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "the answer comes first there, and the close after it",
-    /^Answer there Close without answering /.test(acts) &&
+    /^Answer there Close without answering tidewater /.test(acts) &&
       !acts.includes("Change goal"),
     acts,
   );
