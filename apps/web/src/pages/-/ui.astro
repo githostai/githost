@@ -13,6 +13,7 @@ import CommitTable from "../../components/CommitTable.astro";
 import ChecksSummary from "../../components/ChecksSummary.astro";
 import CloneUrl from "../../components/CloneUrl.astro";
 import Confirm from "../../components/Confirm.astro";
+import TypeName from "../../components/TypeName.astro";
 import InvitationForm from "../../components/InvitationForm.astro";
 import InvitedRow from "../../components/InvitedRow.astro";
 import Counter from "../../components/Counter.astro";
@@ -444,7 +445,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
         <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete acme/atlas" cancel="#feedback" focus={false}>
           Nothing is deleted unless the name matches.
-          <div class="field" slot="fields"><label for="ui-verify">To confirm, type <strong class="mono">acme/atlas</strong></label><input id="ui-verify" name="verify" type="text" class="mono" autocomplete="off" spellcheck="false" /></div>
+          <TypeName slot="fields" id="ui-verify" name="acme/atlas" typed="atlas" nothing="Nothing was deleted." mono />
         </Confirm>
       </Specimen>
       <Specimen title="InvitationForm" note="an invitation answered in place, in AuthSheet's sheet: an agent's, answered by its person; an org's, the viewer's own" scope="inv">

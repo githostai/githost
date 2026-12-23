@@ -92,9 +92,12 @@ export default async function walk(w: Walk): Promise<void> {
   // A wrong name changes nothing.
   await page.fill("#verify", "harbour");
   await page.getByRole("button", { name: "Delete harbor" }).click();
-  await says("a wrong name is refused", "Type harbor to delete it.");
+  await says(
+    "a wrong name is refused",
+    "That isn't its name. Type harbor exactly.",
+  );
 
-  await page.goto(base + "/orgs/harbor/settings?confirm=delete#danger");
+  // The same confirmation, still open, with what was typed.
   await page.fill("#verify", "harbor");
   await page.getByRole("button", { name: "Delete harbor" }).click();
   await stranger("at once after", 404);

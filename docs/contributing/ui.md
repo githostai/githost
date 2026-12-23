@@ -87,6 +87,9 @@ what it leaves, in the title at least ("Remove books from Crew?"), since "Remove
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
+What can't be undone in one step asks for a name to be typed, always with `TypeName`. When the name is wrong, the page
+comes back to the same confirmation, with what was typed still there and the reason beside the box.
+
 Where an act would keep the work that the confirmed one loses, it goes first in the `first` slot, as the one `primary`
 button, and brings the person back to the same confirmation: removing a computer with sessions on it offers "Stop 2
 sessions first", which pushes their work, with Remove still there. The confirmation keeps one loud button: beside the
