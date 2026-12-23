@@ -165,6 +165,8 @@ In a container, the agent's home is saved to storage outside it (`memory.rs`):
 
 ## Waking
 
+**A start that names no repository clones the one its agent works in,** if there's exactly one: the only one it can write in, or, writing in none, the only one it has a role in (`withOnlyRepo` in `apps/auth/src/session/session-ops.ts`; the agent's home answers it in `GET /views/writes`). Most agents begin that way, from a message. Its repository's setup and wiki come with it, as if it had been named. With several there's no one to choose, so nothing is cloned and githostd's first words say so: before, an agent took its empty folder for the code and reported on that (githost#938). They name no repository, since its person may have lost sight of one. The choice isn't access: a start's secrets are decided apart from it.
+
 **The conversation comes back first and the clones after,** on a thread behind the session, so the agent can act within seconds. A clone is restored out of sight and renamed into place whole, and the first prompt names the ones still coming. `tests/system/walk-cold-start.ts` times it, and kills a container partway through.
 
 **Claude Code's first run on a new machine goes on in the background** (`read_claude_early`, githost#856). It took about 1.9 s on githost.ai, against 0.1 s for a later one, since its program is read from a disk nothing has read yet. An agent's launch needs that reading, so it begins at once, beside the job, the token and the secrets, and nothing before the launch waits for Claude Code. That first run has a settings folder of its own, because it writes there and so does a launch.
