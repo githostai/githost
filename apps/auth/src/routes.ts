@@ -2740,9 +2740,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
     // seldom does it: 51 R when one did, its object's waking included. One of the reads looks for an open
     // question (githost#841), which recompact does after every change to a session.
+    // Another looks for a step it asked about and went on without (githost#918).
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
     rows: {
-      read: 41,
+      read: 42,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },
