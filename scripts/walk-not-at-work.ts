@@ -152,4 +152,8 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("stop-1440");
   await page.setViewportSize({ width: 390, height: 844 });
   await shot("stop-390");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`${base}/${REPO}/issues`);
+  await page.waitForTimeout(1500);
+  await shot("list-390-dark", true);
 }

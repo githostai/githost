@@ -33,7 +33,7 @@ const more = total - named.length;
 {found === null && <p>Which open issues {short} is assigned couldn't be read just now. <a href={searchPath(typed, "issues")}>Look for them</a></p>}
 {named.length > 0 && (
   <div class="still-on ink-links">
-    <p><strong>{short} is assigned {total === 1 ? "an open issue" : `${total} open issues`}.</strong> {total === 1 ? "It stays" : "They stay"} with {short} while it's stopped. Give {total === 1 ? "it to someone else if it can't wait" : "someone else any that can't wait"}.</p>
+    <p><strong>{short} is assigned {total === 1 ? "an open issue" : `${total} open issues`}</strong>, and stays assigned while stopped. {total === 1 ? "If the issue can't wait, give it to someone else." : "If any can't wait, give them to someone else."}</p>
     <ul>
       {named.map((i) => <li><a href={issuePath(i.repository.full_name, i.number)}>{i.title}</a> <span class="still-on-where">{i.repository.full_name}#{i.number}</span></li>)}
       {more > 0 && <li><a href={searchPath(typed, "issues")}>and {more} more</a></li>}
