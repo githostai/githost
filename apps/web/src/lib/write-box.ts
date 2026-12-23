@@ -2,7 +2,7 @@
 // switch without a load, ⌘ or Ctrl + Enter sends, and what's typed is kept in the browser tab
 // (lib/write-draft.ts). A list that opens a box in a row calls it for the one it put there
 // (components/agents/AgentsSaid.astro).
-import { SEND_ID } from "./sent";
+import { newSendId, SEND_ID } from "./sent";
 import * as Draft from "./write-draft";
 
 /** Forget what was typed to `login` in a list: it was sent. */
@@ -106,7 +106,24 @@ export function bindWriteBox(box: HTMLElement): void {
         id: id?.value,
       });
     };
-    form.addEventListener("submit", keep);
+    let submitted = false;
+    form.addEventListener("submit", () => {
+      keep();
+      submitted = true;
+    });
+    // Back to this page as it was left, once what it sent is done: those words go, and the next ones are another's.
+    window.addEventListener("pageshow", (e) => {
+      if (
+        !e.persisted ||
+        !submitted ||
+        Draft.kept(sessionStorage, key, login) !== undefined
+      )
+        return;
+      submitted = false;
+      text.value = "";
+      if (title !== null) title.value = "";
+      if (id !== null) id.value = newSendId();
+    });
     // In a list, what's typed outlasts closing the box, or opening another's, until it's sent.
     if (inRow) form.addEventListener("input", keep);
   } catch {
