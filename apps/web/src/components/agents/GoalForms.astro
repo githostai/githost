@@ -54,10 +54,12 @@ interface Props {
   of?: "goal" | "program" | undefined;
   /** Where else an answer's words go, and who can read them there, said beside the box; absent where only the goal keeps them. */
   reads?: string | undefined;
+  /** Done also closes the issue the program was started on. */
+  closes?: boolean | undefined;
   /** "change": the change (or next goal) form open from the start, as a page's own ?goal=1 asks. */
   open?: "change" | undefined;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads } = Astro.props;
+const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false } = Astro.props;
 const called = acted?.called ?? null;
 const owner = login.slice(0, login.indexOf("/"));
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
@@ -69,7 +71,7 @@ const changing = open === "change" || called === "changed" || called === "no-sen
 const brief = !next && typeof g.body === "string";
 const when = session === "working" ? `${shown} reads this after the step it's on.` : session === "waiting" ? `${shown} is waiting for a place to run in, and reads this once it starts.` : session === "asleep" ? `${shown} wakes to read this.` : `${shown} starts on this when it's next started.`;
 const words = of === "program" ? {
-  each: "Done finishes the program. Not yet sends your lead back with what you say is missing.",
+  each: `Done finishes the program${closes ? " and closes its issue" : ""}. Not yet sends your lead back with what you say is missing.`,
   done: "What shows it's done? Your lead reads this, and the program is finished.",
   notYet: "What's still missing? Your lead reads this and goes on.",
   finish: "Finish the program",
