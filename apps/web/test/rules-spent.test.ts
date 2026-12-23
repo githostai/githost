@@ -47,7 +47,7 @@ const docs: RuleHook = {
   starts: { agent: "acme/reader" },
 };
 
-void test("each registered rule gets a line, in register.ts's order, with what its readable agents spent", () => {
+void test("each registered rule gets a line, in the mods' order, with what its readable agents spent", () => {
   const lines = rulesShown(
     [stale, docs],
     [
@@ -142,56 +142,57 @@ void test("a rule no longer registered, and assignment, follow with what they sp
 });
 
 void test("only hooks with start are rules, a schedule's with when it's next due", () => {
-  const listing: Pick<Listing, "registration" | "schedules"> = {
-    registration: {
-      tree: "t",
-      bundle: "b",
-      permissions: null,
-      hooks: [
-        {
-          module: "register.ts",
-          name: "noHomePaths",
-          event: "pre-receive",
-          ref: null,
-          paths: null,
-          content: true,
-          partial: false,
-          work: false,
-          catches: false,
-          from: null,
-        },
-        {
-          module: "register.ts",
-          name: "staleStatus",
-          event: "schedule",
-          ref: null,
-          paths: null,
-          content: false,
-          partial: false,
-          work: false,
-          catches: false,
-          from: null,
-          start: "acme/clerk",
-          schedule: { every: "day", at: "07:00" },
-        },
-        {
-          module: "register.ts",
-          name: "fix",
-          event: "issues.assigned",
-          ref: null,
-          paths: null,
-          content: false,
-          partial: false,
-          work: false,
-          catches: false,
-          from: null,
-          start: { assignee: ["acme/*"] },
-        },
-      ],
-    },
+  const listing: Pick<Listing, "mods" | "schedules"> = {
+    mods: [
+      {
+        file: "work.ts",
+        path: ".githost/mods/work.ts",
+        bundle: "b",
+        permissions: {},
+        landed: null,
+        hooks: [
+          {
+            name: "work/noHomePaths",
+            event: "pre-receive",
+            ref: null,
+            paths: null,
+            content: true,
+            partial: false,
+            work: false,
+            catches: false,
+            from: null,
+          },
+          {
+            name: "work/staleStatus",
+            event: "schedule",
+            ref: null,
+            paths: null,
+            content: false,
+            partial: false,
+            work: false,
+            catches: false,
+            from: null,
+            start: "acme/clerk",
+            schedule: { every: "day", at: "07:00" },
+          },
+          {
+            name: "work/fix",
+            event: "issues.assigned",
+            ref: null,
+            paths: null,
+            content: false,
+            partial: false,
+            work: false,
+            catches: false,
+            from: null,
+            start: { assignee: ["acme/*"] },
+          },
+        ],
+      },
+    ],
     schedules: [
       {
-        hook: "staleStatus",
+        hook: "work/staleStatus",
         every: "day",
         at: "07:00",
         next: 1234,
@@ -202,16 +203,16 @@ void test("only hooks with start are rules, a schedule's with when it's next due
   assert.deepEqual(startingHooks(listing), [
     {
       kind: "mod",
-      rule: "staleStatus",
-      name: "staleStatus",
+      rule: "work/staleStatus",
+      name: "work/staleStatus",
       event: "schedule",
       schedule: { every: "day", next: 1234 },
       starts: { agent: "acme/clerk" },
     },
     {
       kind: "mod",
-      rule: "fix",
-      name: "fix",
+      rule: "work/fix",
+      name: "work/fix",
       event: "issues.assigned",
       schedule: null,
       starts: { assignee: ["acme/*"] },

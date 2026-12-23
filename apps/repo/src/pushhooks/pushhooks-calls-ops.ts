@@ -1,6 +1,6 @@
 // A mod's run calling githost's API while it runs (docs/contributing/mods.md, "Calling out"): counting
 // each call before it goes on, and the line its words carry. What it may do is can()'s: it reads the
-// run's row and the register.ts on the default branch, at every call.
+// run's row and its mod's file on the default branch, at every call.
 import type { Mod } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Rate from "@githost/lib/ratelimit";
