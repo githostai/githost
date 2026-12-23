@@ -635,7 +635,11 @@ describe("copying a GitHub repository's issues", () => {
       IssuesOps.editIssue(
         access,
         acting(OWNER, "admin"),
-        { number: 3, patch: { body: "cc @member and #1, tidied" }, mentions },
+        {
+          number: 3,
+          patch: { body: "cc @member, #1 and other/repo#3, tidied" },
+          mentions,
+        },
         Date.now(),
       );
       const [{ id } = { id: 0 }] = context.sql
@@ -646,7 +650,7 @@ describe("copying a GitHub repository's issues", () => {
       IssuesOps.editComment(
         access,
         acting(OWNER, "admin"),
-        { commentId: id, body: "@member, tidied", mentions },
+        { commentId: id, body: "@member on other/repo#3, tidied", mentions },
         Date.now(),
       );
       expect(get(context, 3)?.body).toContain("tidied");
@@ -656,6 +660,11 @@ describe("copying a GitHub repository's issues", () => {
           (e) => e.mentions ?? [],
         ),
       ).toEqual([]);
+      // `other/repo` is GitHub's too: whoever has that name here hears nothing, of an edit or a delete.
+      IssuesOps.deleteComment(access, acting(OWNER, "admin"), id, Date.now());
+      expect(count(context, "actor_queue WHERE type = 'issues/xref-out'")).toBe(
+        0,
+      );
     });
   });
 

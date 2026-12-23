@@ -66,6 +66,7 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
   "not-found":
     "GitHub shows no such repository. If it's private, the token has to be one that may read it.",
   gone: "That repository has its issues turned off on GitHub.",
+  "too-large": "GitHub's newest issue is larger than githost reads at once.",
   unreadable:
     "GitHub gave an answer that githost couldn't read. If the repository was renamed there, use its new name.",
 };

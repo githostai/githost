@@ -2696,10 +2696,15 @@ function selectCommentsAfter(
   number: number,
   after: number,
   limit: number,
-): { readonly commentId: number; readonly body: string }[] {
+): {
+  readonly commentId: number;
+  readonly body: string;
+  readonly authorOutside: string | null;
+}[] {
   return sql
-    .exec<{ commentId: number; body: string }>(
-      "SELECT comment_id AS commentId, body FROM issue_comments WHERE number = ? AND comment_id > ? " +
+    .exec<{ commentId: number; body: string; authorOutside: string | null }>(
+      "SELECT comment_id AS commentId, body, author_outside AS authorOutside FROM issue_comments " +
+        "WHERE number = ? AND comment_id > ? " +
         "AND deleted_at IS NULL ORDER BY comment_id LIMIT ?",
       number,
       after,

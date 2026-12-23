@@ -90,7 +90,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               </section>
             )}
             {copied.state === "stopped" && copied.stopped !== null && (
-              <Flash variant="attention" title="It stopped before the end.">{STOPPED[copied.stopped]} What came is here, and going on starts from there.</Flash>
+              <Flash variant="attention" title="It stopped before the end.">{STOPPED[copied.stopped]} What came is here{copied.stopped !== "too-large" && ", and going on starts from there"}. It was {readingWords(copied.list).toLowerCase()}.</Flash>
             )}
             {copied.state !== "running" && missed.length > 0 && (
               <section aria-labelledby="gi-missed">
@@ -125,7 +125,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               <div class="field">
                 <label for="gi-token">GitHub token <span class="muted">(optional for a public repository)</span></label>
                 <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">Without one, GitHub answers 60 requests an hour, about 4,000 issues and comments, and a larger repository waits for the next hour. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Issues set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops.</span>
+                <span class="hint" id="gi-token-hint">Without one, GitHub answers 60 requests an hour, about 4,000 issues and comments, and a larger repository waits for the next hour. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Issues set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. Copying with a token hasn't been tried with GitHub itself yet, only with a stand-in for it. If GitHub refuses it, this page says why.</span>
               </div>
               <p class="gi-p">Pull requests and their reviews don't come yet. Their numbers are kept, so <code>#12</code> means the same here as there. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
             </div>

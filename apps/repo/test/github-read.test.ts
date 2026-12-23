@@ -309,4 +309,12 @@ describe("when GitHub gives no page", () => {
         why: "unreadable",
       });
   });
+
+  it("stops at a page too large to read, and says so", async () => {
+    const whole = new Response("[" + " ".repeat(12 << 20) + "]");
+    expect(await read("issues", () => whole)).toEqual({
+      kind: "refused",
+      why: "too-large",
+    });
+  });
 });

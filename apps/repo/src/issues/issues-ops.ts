@@ -1111,6 +1111,7 @@ function applyIssueEdit(
           number: row.number,
           title: title ?? row.title,
           isPull: row.isPull !== 0,
+          copied: row.authorOutside !== null,
         },
         body,
         now,
@@ -1122,6 +1123,7 @@ function applyIssueEdit(
           number: row.number,
           title: title ?? row.title,
           isPull: row.isPull !== 0,
+          copied: row.authorOutside !== null,
         },
         row.body,
         body,
@@ -1511,6 +1513,7 @@ function editComment(
           title: issue.title,
           isPull: issue.isPull !== 0,
           commentId: row.commentId,
+          copied: row.authorOutside !== null,
         };
         IssuesXref.outgoing(context, acting, source, body, now);
         IssuesXref.rewritten(context, acting, source, row.body, body, now);
@@ -1586,6 +1589,7 @@ function deleteComment(
           title: issue.title,
           isPull: issue.isPull !== 0,
           commentId,
+          copied: row.authorOutside !== null,
         },
         row.body,
         "",

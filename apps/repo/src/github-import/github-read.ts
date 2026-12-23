@@ -111,6 +111,8 @@ type GithubRefusal =
   | "not-found"
   /** The repository has its issues turned off. */
   | "gone"
+  /** The page is larger than is read at once: the copy can't go on past it. */
+  | "too-large"
   /** The answer isn't one this code can read. */
   | "unreadable";
 
@@ -410,7 +412,8 @@ async function readPage<L extends GithubList>(
     page = text === null ? null : JSON.parse(text);
   } catch (e) {
     // Too large, or not JSON, is the same next time; a connection that broke isn't.
-    return e instanceof HttpError || e instanceof SyntaxError
+    if (e instanceof HttpError) return { kind: "refused", why: "too-large" };
+    return e instanceof SyntaxError
       ? { kind: "refused", why: "unreadable" }
       : { kind: "wait", at: now + PAUSE_MS, limited: false };
   }

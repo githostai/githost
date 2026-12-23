@@ -103,6 +103,8 @@ export const STOPPED: Readonly<
   "not-found":
     "GitHub no longer shows that repository. If it's private now, going on takes a token that may read it.",
   gone: "The repository's issues were turned off on GitHub.",
+  "too-large":
+    "The next page from GitHub is over 12 MB, more than githost reads at once, and it can't go on past that page yet.",
   unreadable: "GitHub gave an answer that githost couldn't read.",
   trouble: "GitHub had trouble answering for several hours.",
   access:
