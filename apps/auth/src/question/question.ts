@@ -43,8 +43,10 @@ interface QuestionReply {
  * `refused_there` where the agent runs, `not_run` (allowed, and the step never started), or `only_there` (the plugin
  * couldn't go on holding it, so it's answered where the agent runs). githost's own: its session slept, ended or went on elsewhere (`left`), nobody
  * answered for OPEN_FOR_MS (`expired`), or an answer was taken and nothing was said of it since (`unknown`). For one
- * nothing holds (permission.ts), a yes nobody used in a day is `expired`, one that was taken back is `taken_back`, and
- * `left` is what ended with the agent's suspension or retirement, or as somebody else took it over.
+ * nothing holds (permission.ts), a yes nobody used in a day is `expired`, one that was taken back is `taken_back`. One
+ * may also end with the sign-in or token it was given on (`signed_out`), with its giver's way into the agent's machine
+ * (`no_access`), or as the agent was suspended (`suspended`). `left` is what went with its conversation, with the
+ * agent's retirement, or as somebody else took the agent over.
  */
 const SAID = [
   "allowed",
@@ -60,7 +62,10 @@ type QuestionEnded =
   | "left"
   | "expired"
   | "unknown"
-  | "taken_back";
+  | "taken_back"
+  | "signed_out"
+  | "no_access"
+  | "suspended";
 
 /** What a person answered through: their browser, a token by its id and name, or an app they connected. */
 interface QuestionThrough {
@@ -198,7 +203,7 @@ interface QuestionNotice {
 /** One as a person who may answer it reads it. */
 interface QuestionView extends Omit<
   QuestionVal,
-  "session" | "live" | "step" | "words" | "digest"
+  "live" | "step" | "words" | "digest"
 > {
   /** Null once it's over, but to whoever answered it; so is which token or app they answered through. */
   readonly digest: string | null;

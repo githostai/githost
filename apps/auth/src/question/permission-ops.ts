@@ -26,6 +26,7 @@ import * as PermissionSql from "./permission-sql.ts";
 import * as Question from "./question.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
 import * as QuestionOps from "./question-ops.ts";
+import * as QuestionReplyOps from "./question-reply-ops.ts";
 
 /** Tries at an agent's Inbox that doesn't take what was said, over about three hours, before it's let go. */
 const SAY_TRIES = 40;
@@ -42,6 +43,8 @@ const NOT_FOUND = (): HttpError =>
 interface SaidMessage {
   readonly type: "question/said";
   readonly said: InboxClient.PersonSaid;
+  /** The question it says yes to, where it says yes. */
+  readonly yesTo?: string | undefined;
   /** Failures before this try. */
   readonly attempt?: number | undefined;
 }
@@ -66,6 +69,18 @@ async function sameOf(
     : await QuestionOps.sha256Of(JSON.stringify([folder, step]));
 }
 
+/** `text` as a message quotes it: on one line, and at most `most` characters. */
+function codeOf(text: string, most: number): string {
+  const line = text.replace(/[\s`\u0085\u2028\u2029]+/g, " ").trim();
+  return (
+    "`" +
+    (line.length > most
+      ? line.slice(0, most).toWellFormed().trimEnd() + "…"
+      : line) +
+    "`"
+  );
+}
+
 /** The step as a message names it, on one line: "make deploy", or the file it writes. */
 function nameOf(q: Pick<Permission.Val, "tool" | "input">): string {
   const input: unknown = JSON.parse(q.input ?? "{}");
@@ -76,14 +91,7 @@ function nameOf(q: Pick<Permission.Val, "tool" | "input">): string {
         : undefined;
     return typeof v === "string" ? v : undefined;
   };
-  const line = (of("command") ?? of("file_path") ?? q.tool)
-    .replace(/[\s`\u0085\u2028\u2029]+/g, " ")
-    .trim();
-  const cut =
-    line.length > NAMED_MOST
-      ? line.slice(0, NAMED_MOST).toWellFormed().trimEnd() + "…"
-      : line;
-  return "`" + cut + "`";
+  return codeOf(of("command") ?? of("file_path") ?? q.tool, NAMED_MOST);
 }
 
 /** What a person said about `q`, to the agent. In the transaction that keeps it. */
@@ -95,10 +103,13 @@ function say(
   words: string | null,
 ): void {
   const name = nameOf(q);
+  // By the time it reads this it may be in another folder, where the same step is another one.
+  const where =
+    q.folder === null ? "" : ", in " + codeOf(q.folder, Question.MAX_REASON);
   const text = {
-    yes: `Allowed, once, until tomorrow: ${name}. If you still need it, run exactly the same command again.`,
+    yes: `Allowed, once, until tomorrow: ${name}. If you still need it, do exactly the same again${where}.`,
     no: `No to ${name}.` + (words === null ? "" : "\n\n" + words),
-    back: `The yes to ${name} was taken back. Don't run it.`,
+    back: `The yes to ${name} was taken back. Don't do it.`,
   }[what];
   QueueSql.enqueue<SaidMessage>(
     context.sql,
@@ -106,6 +117,7 @@ function say(
       type: "question/said",
       // A message's id is hex, and each of the three is said once.
       said: { id: q.id + { yes: "a", no: "b", back: "c" }[what], by, text },
+      ...(what === "yes" ? { yesTo: q.id } : {}),
     },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
   );
@@ -119,6 +131,11 @@ async function send(
   const { env, entity } = context;
   if (entity.type !== "Bot") return;
   const attempt = message.attempt ?? 0;
+  // A yes that's over or used by the time this gets through is no news, and would read as one that still stands.
+  if (message.yesTo !== undefined) {
+    const q = PermissionSql.select(context.sql, message.yesTo);
+    if (q === undefined || q.endedAt !== null || q.usedAt !== null) return;
+  }
   try {
     const token = await signService({
       keys: env.SERVICE_KEYS,
@@ -166,9 +183,13 @@ function overBy(
   )
     return "left";
   if (q.answer === null) return undefined;
-  if (stopped()) return "left";
+  // Its step has it already: how that went is the plugin's to say.
   if (q.usedAt !== null)
     return now >= q.usedAt + Question.ENDS_WITHIN_MS ? "unknown" : undefined;
+  if (stopped()) return "suspended";
+  // As much of whether they could still give it as this object knows, such as whose Claude login the agent runs on.
+  if (q.answeredBy === null || !SessionOps.mayStillOpen(context, q.answeredBy))
+    return "no_access";
   return now >= (Permission.goodUntil(q) ?? 0) ? "expired" : undefined;
 }
 
@@ -228,8 +249,17 @@ function open(
     !mayAllow(body.tool, body.input)
   )
     throw conflict("not-here", "This one can't be allowed on githost");
+  // Without it, a yes would be to the same step in any folder.
+  if (body.folder === null)
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "folder: where it would run",
+    });
   const { sql } = context;
   return context.storage.transactionSync(() => {
+    // A yes that has just run out isn't one to wait for: it's asked anew.
+    settle(context, now);
     // One whose yes has been used is over but for how it went.
     const before = PermissionSql.selectSame(sql, same).find(
       (q) => q.usedAt === null,
@@ -304,6 +334,17 @@ function answer(
               ? "Somebody has allowed this already"
               : "It has run already",
           );
+    // Said now, while they can still shorten it: a message that's too long is never taken.
+    if (
+      new TextEncoder().encode(body.words ?? "").length >
+      QuestionReplyOps.MAX_OWN
+    )
+      throw new HttpError({
+        status: 422,
+        type: "invalid",
+        message:
+          "words: at most " + String(QuestionReplyOps.MAX_OWN) + " bytes",
+      });
     const by = {
       id: principal.id,
       login: principal.login,
@@ -353,22 +394,25 @@ function atWork(
     : undefined;
 }
 
-/** Whether whoever gave this yes may still give it, on what they gave it with. At most 2 calls; throws where one fails. */
-async function stillTheirs(
+/**
+ * Why whoever gave this yes couldn't give it now, on what they gave it with; undefined where they still could. At most
+ * 2 calls; throws where one fails.
+ */
+async function goneFrom(
   access: Account.ContextAccess,
   q: Permission.Val,
-): Promise<boolean> {
-  if (q.answeredBy === null || q.openedWith === null) return false;
+): Promise<"signed_out" | "no_access" | undefined> {
+  if (q.answeredBy === null || q.openedWith === null) return "no_access";
   try {
     await SessionOps.requireMachineOpenerFor(access, q.answeredBy, false);
   } catch (error) {
-    if (SessionOps.refusedIt(error)) return false;
+    if (SessionOps.refusedIt(error)) return "no_access";
     throw error;
   }
   const on = await SessionOps.standingId(access, q.answeredBy, {
     token: q.openedWith,
   });
-  return on !== undefined;
+  return on === undefined ? "signed_out" : undefined;
 }
 
 /**
@@ -394,13 +438,19 @@ async function use(
       all.find((p) => p.usedStep === null);
     return q?.answer === "yes" &&
       now < (Permission.goodUntil(q) ?? 0) &&
-      overBy(context, q, () => isStopped(context), now) === undefined
+      !isStopped(context) &&
+      overBy(context, q, () => false, now) === undefined
       ? q
       : undefined;
   };
-  const found = stands(Date.now());
+  // What ended since anything last looked, such as with a change of whose Claude login it runs on, ends now.
+  const found = context.storage.transactionSync(() => {
+    const at = Date.now();
+    settle(context, at);
+    return stands(at);
+  });
   if (found === undefined) return NONE;
-  const theirs = await stillTheirs(access, found);
+  const gone = await goneFrom(access, found);
   const now = Date.now();
   return context.storage.transactionSync(() => {
     const q = stands(now);
@@ -410,12 +460,10 @@ async function use(
       atWork(context, session) === undefined
     )
       return NONE;
-    if (
-      !theirs ||
-      q.answeredBy === null ||
-      !SessionOps.mayStillOpen(context, q.answeredBy)
-    ) {
-      PermissionSql.end(sql, q.id, "left", now);
+    if (gone !== undefined) {
+      // The step that has it already may have run: how that went stays the plugin's to say.
+      if (q.usedStep !== null) return NONE;
+      PermissionSql.end(sql, q.id, gone, now);
       QuestionOps.wrote(context, now);
       return NONE;
     }
@@ -459,6 +507,13 @@ function over(
   QuestionOps.wrote(context, now);
 }
 
+/** The agent is suspended, by itself or with others: a yes nobody has used is over for good. In that transaction. */
+function suspended(context: Account.Context, now: number): void {
+  for (const q of PermissionSql.selectOpen(context.sql))
+    if (q.answer === "yes" && q.usedAt === null)
+      PermissionSql.end(context.sql, q.id, "suspended", now);
+}
+
 /**
  * Somebody deleted the conversation `session`: what it asked goes with it, and so does a yes nobody has used. In the
  * deletion's transaction. One that only grew too old to keep leaves both.
@@ -489,6 +544,7 @@ function viewOf(
       : undefined;
   return {
     id: q.id,
+    session: q.session,
     held: false,
     tool: q.tool,
     input: q.input,
@@ -524,6 +580,7 @@ export {
   saidPolicy,
   send,
   settle,
+  suspended,
   use,
   viewOf,
 };

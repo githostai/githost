@@ -1,5 +1,6 @@
 // What an agent on githost's own machine asked for and went on without, and the yes that waits for it
 // (githost/githost#918): it runs that very step, once, within a day, and only while whoever gave it still could.
+import * as Audit from "@githost/lib/audit";
 import * as ChainSince from "@githost/lib/chain-since";
 import { reads } from "@githost/directory/d1";
 import {
@@ -10,10 +11,13 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as AuditActs from "../../src/audit/audit-acts.ts";
 import * as PermissionSql from "../../src/question/permission-sql.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
+import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
+import * as StopOps from "../../src/stop/stop-ops.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
@@ -158,6 +162,11 @@ const lookIn = (ms: number) =>
     c.sql.exec("DELETE FROM actor_queue WHERE type = 'question/look'");
     QuestionOps.lookNow(c, Date.now() + ms);
   });
+const notices = () => inAgent((c) => QuestionSql.selectNotices(c.sql));
+const rest = (resting: boolean) =>
+  inAgent((c) => {
+    SessionSql.setResting(c.sql, AGENT, resting ? Date.now() : null);
+  });
 const looksIn = () =>
   inAgent((c) =>
     c.sql
@@ -227,10 +236,31 @@ describe("a question nothing holds", () => {
     expect((await send(await person(), "GET", "/session")).body).toMatchObject({
       asking: null,
     });
-    // Looked at for its notice, and then not again.
+    // The agent is at other work, so nobody's phone rings, and it isn't looked at again.
     expect(await looksIn()).toEqual([30]);
     await lookIn(31_000);
     expect(await looksIn()).toEqual([]);
+    expect(await notices()).toEqual([]);
+    // Its turn ends with the question still open: they're told, once, and that stands through the turns after.
+    await rest(true);
+    await lookIn(32_000);
+    await rest(false);
+    await lookIn(33_000);
+    expect(await notices()).toMatchObject([
+      {
+        title: "It asks to run a command, and went on with other work",
+        over: false,
+      },
+    ]);
+    // One that Claude Code stands still for is news of its own.
+    expect(await asks({ step: "toolu_7", held: true })).toMatchObject({
+      status: 200,
+      body: { held: true },
+    });
+    await lookIn(40_000);
+    expect(await notices()).toMatchObject([
+      { title: "It wants to run a command", sent: false, over: false },
+    ]);
     await lookIn(24 * 30 * HOUR);
     await moveTo("asleep");
     await moveTo("ended");
@@ -269,6 +299,8 @@ describe("a question nothing holds", () => {
         status: 409,
         body: { type: "not-here" },
       });
+    // Without a folder, a yes would be to the same step anywhere.
+    expect((await asks({ folder: null })).status).toBe(422);
     await inAgent((c) => c.sql.exec("UPDATE Session SET place = 'codespace'"));
     expect(await asks({ noRule: true })).toMatchObject({
       status: 409,
@@ -278,6 +310,10 @@ describe("a question nothing holds", () => {
 
   it("is closed by a no, which the agent hears with its words, and which is said when it asks again", async () => {
     const id = await asked();
+    // Longer than a message may be, in bytes: refused while they can still shorten it.
+    expect((await press(id, "no", { words: "あ".repeat(9_000) })).status).toBe(
+      422,
+    );
     expect(
       await press(id, "no", { words: "Not before Monday." }),
     ).toMatchObject({
@@ -309,7 +345,7 @@ describe("a yes that waits", () => {
   it("runs the very same step once, and the step that has it may ask again", async () => {
     const id = await allowed();
     expect(await saying()).toEqual([
-      "Allowed, once, until tomorrow: `make deploy`. If you still need it, run exactly the same command again.",
+      "Allowed, once, until tomorrow: `make deploy`. If you still need it, do exactly the same again, in `/srv/harbor`.",
     ]);
     expect(await list()).toMatchObject({
       open: [{ id, state: "allowed", can: ["back"], input: inputOf() }],
@@ -384,7 +420,7 @@ describe("a yes that waits", () => {
       body: { question: { state: "over", ended: "taken_back" } },
     });
     expect(await saying()).toContain(
-      "The yes to `make deploy` was taken back. Don't run it.",
+      "The yes to `make deploy` was taken back. Don't do it.",
     );
     expect(await use()).toBeNull();
   });
@@ -395,16 +431,19 @@ describe("a yes that waits", () => {
       c.sql.exec("DELETE FROM Token WHERE tokenId = 't-full'"),
     );
     expect(await use()).toBeNull();
-    expect(await kept(id)).toMatchObject({ ended: "left", input: null });
+    expect(await kept(id)).toMatchObject({ ended: "signed_out", input: null });
     const next = await allowed();
     await inAgent((c) => {
       SessionSql.setRemoteControl(c.sql, AGENT, {
         by: ACCOUNTS.stranger,
         at: Date.now(),
       });
+      SessionOps.recompact(c);
+      // And back: the yes is over all the same.
+      SessionSql.setRemoteControl(c.sql, AGENT, undefined);
     });
     expect(await use()).toBeNull();
-    expect(await kept(next)).toMatchObject({ ended: "left" });
+    expect(await kept(next)).toMatchObject({ ended: "no_access" });
   });
 
   it("ends for good as the agent is suspended, and lifting that doesn't bring it back", async () => {
@@ -413,7 +452,7 @@ describe("a yes that waits", () => {
       why: "Wait",
     });
     expect(stopped.status, JSON.stringify(stopped)).toBeLessThan(300);
-    expect(await kept(id)).toMatchObject({ ended: "left" });
+    expect(await kept(id)).toMatchObject({ ended: "suspended" });
     // It can still ask, and a yes waits until it's lifted.
     const next = await inAgent((c) => {
       c.sql.exec(
@@ -427,6 +466,60 @@ describe("a yes that waits", () => {
     });
     await send(await person(), "DELETE", "/stop");
     expect((await press(next, "yes")).status).toBe(200);
+  });
+
+  it("ends as the agent is suspended with the one above it, with no session open", async () => {
+    const id = await allowed();
+    await moveTo("ended");
+    expect(await kept(id)).toMatchObject({ ended: null });
+    await inAgent((c) => {
+      AuditActs.act(c, { actor: Audit.NOBODY, now: Date.now() }, () => {
+        StopOps.putTree(c, {
+          at: Date.now(),
+          by: { id: ACCOUNTS.person, login: "mona", rank: "person" },
+          why: "Wait",
+          root: { id: ACCOUNTS.person, login: "mona" },
+          resume: null,
+          outside: false,
+        });
+      });
+    });
+    expect(await kept(id)).toMatchObject({ ended: "suspended", input: null });
+  });
+
+  it("can be read and taken back by whoever may open its machine while the agent is on somebody else's computer", async () => {
+    const id = await allowed();
+    await inAgent((c) =>
+      c.sql.exec(
+        "UPDATE Session SET place = 'computer', runnerOwnerId = ?",
+        ACCOUNTS.stranger,
+      ),
+    );
+    expect(await list()).toMatchObject({ open: [{ id, can: ["back"] }] });
+    expect((await press(id, "back")).status).toBe(200);
+    // With none of those open, what it asks there is only for whose computer it is.
+    expect((await send(await person(), "GET", "/questions")).status).toBe(403);
+  });
+
+  it("asks anew where the yes has just run out, and leaves how a step went to its plugin", async () => {
+    const id = await allowed();
+    await inAgent((c) =>
+      c.sql.exec(
+        "UPDATE Permission SET answeredAt = answeredAt - ?",
+        24 * HOUR,
+      ),
+    );
+    const next = await asked();
+    expect(next).not.toBe(id);
+    expect(await kept(id)).toMatchObject({ ended: "expired" });
+    await press(next, "yes");
+    expect(await use()).toEqual({ id: next });
+    await inObject("person", (c) =>
+      c.sql.exec("DELETE FROM Token WHERE tokenId = 't-full'"),
+    );
+    // Its reply was lost, and it asks again signed out.
+    expect(await use()).toBeNull();
+    expect(await kept(next)).toMatchObject({ ended: null });
   });
 
   it("goes with its conversation where somebody deletes it, and with the agent's person where somebody takes it over", async () => {
@@ -474,6 +567,18 @@ describe("a yes that waits", () => {
     }
     await inAgent((c) => c.sql.exec("UPDATE Session SET place = 'githost'"));
     expect(await use()).toEqual({ id });
+  });
+
+  it("that was taken back before its message got through is never told as allowed", async () => {
+    const id = await allowed();
+    await press(id, "back");
+    await runDurableObjectAlarm(stubOf("agent"));
+    const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).filter(
+      (s) => s.path === "/person-said",
+    );
+    expect(told.map((s) => s.body)).toMatchObject([
+      { text: expect.stringContaining("was taken back") as unknown },
+    ]);
   });
 
   it("is told to the agent as its person's message, once", async () => {

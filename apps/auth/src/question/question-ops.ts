@@ -488,27 +488,35 @@ async function requireAnswerer(
   access: Account.ContextAccess,
 ): Promise<Answerer> {
   const { principal } = await SessionOps.requireMachineOpener(access);
-  const { context } = access;
-  const live = liveOf(context);
-  if (live === undefined || live.place === "githost")
-    return { principal, live };
+  const answerer = { principal, live: liveOf(access.context) };
+  if (!(await isTheirs(access, answerer))) throw theirComputer();
+  return answerer;
+}
+
+const theirComputer = (): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "their-computer",
+    message:
+      "It's running on somebody else's computer, so only they can read what it asks there and answer",
+  });
+
+/** Whether where the agent runs now is this person's, or nobody's in particular (1). */
+async function isTheirs(
+  { context }: Account.ContextAccess,
+  { principal, live }: Answerer,
+): Promise<boolean> {
+  if (live === undefined || live.place === "githost") return true;
   const whose = Machine.onMachine(live.runner)
     ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
         ?.askedId
     : live.runnerOwnerId;
-  if (whose === principal.id) return { principal, live };
+  if (whose === principal.id) return true;
   const owner =
     whose === undefined || Machine.onMachine(live.runner)
       ? undefined
       : (await accountsByIds(context.directory, [whose])).get(whose);
-  if (owner?.type !== "Organization")
-    throw new HttpError({
-      status: 403,
-      type: "their-computer",
-      message:
-        "It's running on somebody else's computer, so only they can read what it asks there and answer",
-    });
-  return { principal, live };
+  return owner?.type === "Organization";
 }
 
 /** What somebody answered through, for anyone but them once it's over: which token or app of theirs it was is left out. */
@@ -530,7 +538,7 @@ const viewOf = (
   now: number,
   reader: number,
 ): Question.View => {
-  const { session: _s, live: _l, step: _t, words: _w, ...shown } = q;
+  const { live: _l, step: _t, words: _w, ...shown } = q;
   const theirs = q.endedAt === null || q.answeredBy === reader;
   return {
     ...shown,
@@ -577,16 +585,26 @@ async function tellPlugin(
 /** How many that ended a page is given. */
 const ENDED_SHOWN = 20;
 
-/** GET /questions: for whoever may answer them (requireAnswerer), and with one open, whether its plugin is there (1). */
+/**
+ * GET /questions: for whoever may answer them (requireAnswerer), and with one open, whether its plugin is there (1).
+ * What it asked on githost's own machine, and went on without, is theirs to answer and a yes to take back wherever it
+ * has gone since: on somebody else's computer, those alone.
+ */
 async function list(
   access: Account.ContextAccess,
   now: number,
 ): Promise<Question.List> {
-  const { live, principal } = await requireAnswerer(access);
   const { context } = access;
-  const open = QuestionSql.selectOpen(context.sql).filter((q) =>
-    standing(context, q, live),
-  );
+  const { principal } = await SessionOps.requireMachineOpener(access);
+  const live = liveOf(context);
+  const theirs = await isTheirs(access, { principal, live });
+  if (!theirs && PermissionSql.selectOpen(context.sql).length === 0)
+    throw theirComputer();
+  const open = theirs
+    ? QuestionSql.selectOpen(context.sql).filter((q) =>
+        standing(context, q, live),
+      )
+    : [];
   const [first] = open;
   const there =
     first === undefined
@@ -604,7 +622,7 @@ async function list(
       ...PermissionSql.selectOpen(sql).map(unheld),
     ].toSorted((a, b) => a.askedAt - b.askedAt),
     ended: [
-      ...QuestionSql.selectEnded(sql, ENDED_SHOWN).map((q) =>
+      ...(theirs ? QuestionSql.selectEnded(sql, ENDED_SHOWN) : []).map((q) =>
         viewOf(q, now, principal.id),
       ),
       ...PermissionSql.selectEnded(sql, ENDED_SHOWN).map(unheld),
@@ -649,21 +667,24 @@ async function answer(
   id: string,
   body: Question.AnswerBody,
 ): Promise<Question.Answered> {
-  const { principal, live: judged } = await requireAnswerer(access);
   const { context } = access;
   const { sql } = context;
-  // After the calls: when it was pressed, as its 30 seconds count it.
-  const now = Date.now();
-  if (PermissionSql.select(sql, id) !== undefined)
+  // One nothing holds is of githost's own machine, wherever the agent is now.
+  if (PermissionSql.select(sql, id) !== undefined) {
+    const { principal } = await SessionOps.requireMachineOpener(access);
     return {
       question: PermissionOps.viewOf(
         context,
-        PermissionOps.answer(access, principal, id, body, now),
+        PermissionOps.answer(access, principal, id, body, Date.now()),
         principal.id,
       ),
       // Nothing waits there for it: the agent hears of it as a message.
       there: true,
     };
+  }
+  const { principal, live: judged } = await requireAnswerer(access);
+  // After the calls: when it was pressed, as its 30 seconds count it.
+  const now = Date.now();
   const pressed = body.answer;
   if (pressed === "back")
     throw conflict("not-here", "There's no yes to take back");
