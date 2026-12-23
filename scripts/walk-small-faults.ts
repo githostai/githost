@@ -350,7 +350,7 @@ export default async function walk(w: Walk): Promise<void> {
     if (!at.startsWith("SUMMARY") || !/Rounds|Stores/.test(at)) continue;
     reached.push(at);
     const one = folds.nth(reached.length - 1);
-    const open = () => one.evaluate<boolean>("(e) => e.open");
+    const open = () => one.evaluate((e) => e.hasAttribute("open"));
     const before = await open();
     const ring = await page.evaluate<string>(
       "(() => { const s = getComputedStyle(document.activeElement); return `${s.outlineStyle} ${s.outlineWidth} ${s.boxShadow}`; })()",
