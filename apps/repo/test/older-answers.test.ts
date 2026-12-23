@@ -47,6 +47,20 @@ describe("a Tenant on the version before", () => {
     expect(await read(said)).toEqual(said);
   });
 
+  it("hasn't said which of an agent's repositories are public, or where its role may be changed", async () => {
+    const read = (repos: readonly unknown[]) =>
+      TenantClient.agentRepos(
+        answering({ every: null, repos, next: null }),
+        { tenantId: 1 },
+        { accountId: 2, after: null, limit: 30 },
+      );
+    const said = { repoId: 2, isPublic: true, mayChange: true };
+    expect((await read([{ repoId: 1 }, said])).repos).toEqual([
+      { repoId: 1, isPublic: false, mayChange: false },
+      said,
+    ]);
+  });
+
   it("isn't read for one day's spend, which it answers for every day", async () => {
     const answer = (days: readonly number[]) => ({
       team: { microUsd: 3, days: [1, 2] },

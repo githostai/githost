@@ -1445,7 +1445,7 @@ async function tenantAgentRepos(
   ref: Tenant.Ref,
   q: Views.AgentReposQuery,
 ): Promise<Views.AgentReposAnswer> {
-  return (
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -1457,7 +1457,24 @@ async function tenantAgentRepos(
           limit: q.limit,
         }),
     )
-  ).json<Views.AgentReposAnswer>();
+  ).json<
+    Omit<Views.AgentReposAnswer, "repos"> & {
+      readonly repos: readonly Older<
+        Views.AgentRepo,
+        "isPublic" | "mayChange"
+      >[];
+    }
+  >();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them: the page
+  // doesn't offer Change…, and doesn't say that anyone can still read one that's taken away.
+  return {
+    ...page,
+    repos: page.repos.map((r) => ({
+      ...r,
+      isPublic: r.isPublic ?? false,
+      mayChange: r.mayChange ?? false,
+    })),
+  };
 }
 
 /** `POST /timeline/messages` (repo `timeline`, the Inbox's outbox), at the agents' home. */
