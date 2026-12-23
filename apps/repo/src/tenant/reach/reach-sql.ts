@@ -418,7 +418,9 @@ function pathPrefixes(column: string): string {
  * taken away leaves standing), or on every one here (0), at a prefix of the row's path and made since the row
  * was given, caps it at its role (null: nothing). One on every repository takes an "all of" row, so it
  * leaves the collaborator rows of the agent it names (its own path) and takes those below, unless that
- * agent left the organization (`excepts`), which takes its own too. NO_LIMIT where none does. Each prefix is a point
+ * agent left the organization (`excepts`), which takes its own too. Where the agent it names had a row of its own,
+ * "all of" gave it nothing, so it takes nothing from those below there either (githost#906;
+ * AccessSetSql.sparedByOwn is the same rule for the cascade). NO_LIMIT where none does. Each prefix is a point
  * read of the marks' key, and marks live only while their cascade runs.
  */
 function withdrawnCap(x: string, repoMarks: boolean): string {
@@ -427,9 +429,10 @@ function withdrawnCap(x: string, repoMarks: boolean): string {
     roleRank("w.role") +
     ") FROM withdrawals w WHERE " +
     (repoMarks
-      ? "(w.repo_id = r.repo_id OR (w.repo_id = 0 AND (w.excepts = 1 OR w.path <> " +
+      ? "(w.repo_id = r.repo_id OR (w.repo_id = 0 AND (w.excepts = 1 OR (w.path <> " +
         x +
-        ".creator_path)))"
+        ".creator_path AND NOT EXISTS (SELECT 1 FROM access wo WHERE wo.creator_path = w.path AND " +
+        "wo.repo_id = r.repo_id AND wo.given_at <= w.at)))))"
       : "(w.repo_id = 0 OR (w.repo_id = r.repo_id AND w.excepts = 1))") +
     " AND w.at >= " +
     x +
@@ -3952,3 +3955,56 @@ function selectMakers(
 }
 
 export { repoHere };
+
+/** An agent with a role on every repository here, as the owner's list has it. */
+type EverywhereRow = {
+  readonly accountId: number;
+  readonly login: string;
+  readonly rank: number;
+  readonly path: string | null;
+  readonly givenAt: number;
+};
+
+/** Where the next page of selectEverywhere starts: past this one. */
+type EverywhereKey = Pick<EverywhereRow, "rank" | "login" | "accountId">;
+
+// Every "all of" row here a mark leaves standing (allRank on no repository), under the name this Tenant has for it.
+const EVERYWHERE =
+  "(SELECT al.account_id AS accountId, ifnull(lower(ac.login), '') AS login, " +
+  allRank("al") +
+  " AS rank, al.creator_path AS path, al.given_at AS givenAt FROM agent_all al CROSS JOIN (SELECT 0 AS repo_id) r " +
+  "LEFT JOIN accounts ac ON ac.account_id = al.account_id)";
+
+/**
+ * The agents with a role on every repository here, the highest role first and then by login, after `after`. It
+ * reads each such row, since nothing keeps them in this order: as many as a person gave one.
+ */
+function selectEverywhere(
+  sql: SqlStorage,
+  after: EverywhereKey | null,
+  limit: number,
+): EverywhereRow[] {
+  return sql
+    .exec<EverywhereRow>(
+      "SELECT accountId, login, rank, path, givenAt FROM " +
+        EVERYWHERE +
+        " WHERE rank > 0" +
+        (after === null ? "" : " AND (-rank, login, accountId) > (?, ?, ?)") +
+        " ORDER BY -rank, login, accountId LIMIT ?",
+      ...(after === null ? [] : [-after.rank, after.login, after.accountId]),
+      limit,
+    )
+    .toArray();
+}
+
+/** How many there are. */
+function countEverywhere(sql: SqlStorage): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT COUNT(*) AS n FROM " + EVERYWHERE + " WHERE rank > 0",
+    )
+    .one().n;
+}
+
+export { countEverywhere, selectEverywhere };
+export type { EverywhereKey };

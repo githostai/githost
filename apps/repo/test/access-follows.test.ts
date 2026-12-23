@@ -890,6 +890,149 @@ describe("all of, taken away", () => {
   });
 });
 
+describe("a role on every repository, seen and taken away (#906)", () => {
+  const login = (id: number): string => "octo-org/a" + String(id);
+  const asAgent = (
+    id: number,
+    repos: readonly number[] | "all" | null = null,
+  ): Promise<string> =>
+    testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "agent",
+        id,
+        login: login(id),
+        owner: ORG,
+        chain: [...(CHAINS.get(id) ?? [])],
+        token:
+          repos === null
+            ? null
+            : {
+                id: "t906",
+                scopes: { administration: "write" },
+                repos,
+                refs: null,
+                paths: null,
+                expiresAt: null,
+                agentsOrg: null,
+              },
+        credential: { kind: "signed-in" },
+        session: null,
+        grantVersion: versions.get(id) ?? 0,
+      },
+    });
+  const losing = async (seal: string, id: number): Promise<unknown> =>
+    ok(seal, "GET", `/reach/agents/${String(id)}/all/losing`);
+
+  beforeEach(async () => {
+    await made(MAKER, givenOn("all", "admin"));
+    await made(CHILD, null);
+    await made(THIRD, null);
+    await made(FOURTH, null);
+  });
+
+  it("leaves those below on the repositories the agent has a role of its own on, before the cascade and after", async () => {
+    await give(MAKER, R1, "write");
+    await give(CHILD, R1, "write");
+    await give(CHILD, R2, "write");
+    await all("PUT", THIRD, "write");
+    expect(await losing(await owner(), MAKER)).toMatchObject({
+      role: "admin",
+      known: true,
+      next: null,
+      agents: [
+        { accountId: CHILD, login: login(CHILD), role: null, repositories: 1 },
+        { accountId: THIRD, login: login(THIRD), role: "write" },
+      ],
+    });
+    await all("DELETE", MAKER);
+    for (const when of ["at once", "after"]) {
+      expect(await role(MAKER, R1), when).toBe("write");
+      expect(await role(MAKER, R2), when).toBe(null);
+      expect(await role(CHILD, R1), when).toBe("write");
+      expect(await role(CHILD, R2), when).toBe(null);
+      expect(await role(THIRD, R1), when).toBe(null);
+      if (when === "at once") await drain();
+    }
+    expect(await losing(await owner(), MAKER)).toBe(null);
+  });
+
+  it("lowered, lowers nobody where the agent has a role of its own", async () => {
+    await give(MAKER, R1, "write");
+    await give(CHILD, R1, "write");
+    await give(CHILD, R2, "write");
+    await all("PUT", MAKER, "read");
+    for (const when of ["at once", "after"]) {
+      expect(await role(CHILD, R1), when).toBe("write");
+      expect(await role(CHILD, R2), when).toBe("read");
+      if (when === "at once") await drain();
+    }
+  });
+
+  it("given a role of its own after the mark, spares nobody what the mark took", async () => {
+    await give(CHILD, R1, "write");
+    await all("DELETE", MAKER);
+    await give(MAKER, R1, "write");
+    expect(await role(CHILD, R1)).toBe(null);
+    await drain();
+    expect(await role(CHILD, R1)).toBe(null);
+  });
+
+  it("is taken by the owner or an agent above, and by nobody else", async () => {
+    await all("PUT", CHILD, "write");
+    const path = `/reach/agents/${String(CHILD)}/all`;
+    await made(TWIN, givenOn("all", "write"));
+    for (const [who, seal] of [
+      ["itself", await asAgent(CHILD)],
+      ["one below", await asAgent(THIRD)],
+      ["one beside", await asAgent(TWIN)],
+      ["one above, kept to a repository", await asAgent(MAKER, [R1])],
+      ["a stranger", await member()],
+    ] as const) {
+      await expect(ok(seal, "DELETE", path), who).rejects.toThrow(/40[34]/);
+      await expect(losing(seal, CHILD), who).rejects.toThrow(/40[34]/);
+    }
+    expect(await role(CHILD, R1)).toBe("write");
+    await ok(await asAgent(MAKER), "DELETE", path);
+    expect(await role(CHILD, R1)).toBe(null);
+  });
+
+  it("lists who has one, highest first, with who made it, a page at a time", async () => {
+    await all("PUT", CHILD, "write");
+    await all("PUT", THIRD, "write");
+    await all("PUT", FOURTH, "read");
+    const read = async (query: string): Promise<Reach.EverywhereAnswer> =>
+      (await ok(
+        await owner(),
+        "GET",
+        "/reach/everywhere?" + query,
+      )) as Reach.EverywhereAnswer;
+    const whole = await read("limit=100");
+    expect(
+      whole.agents.map((a) => [a.accountId, a.role, a.maker?.accountId]),
+    ).toEqual([
+      [MAKER, "admin", PERSON],
+      [CHILD, "write", MAKER],
+      [THIRD, "write", CHILD],
+      [FOURTH, "read", THIRD],
+    ]);
+    expect(whole).toMatchObject({ total: 4, next: null });
+    const first = await read("limit=2");
+    const rest = await read(
+      "limit=2&after=" + encodeURIComponent(first.next ?? ""),
+    );
+    expect([...first.agents, ...rest.agents]).toEqual(whole.agents);
+    expect(rest.next).toBe(null);
+    // Gone from it at once, with those below.
+    await all("DELETE", CHILD);
+    expect((await read("limit=100")).total).toBe(1);
+    await expect(
+      ok(await member(), "GET", "/reach/everywhere?limit=3"),
+    ).rejects.toThrow(/40[34]/);
+  });
+});
+
 describe("branch limits set on the agent above", () => {
   const AGENT = ["refs/heads/agent/*"];
   const limitsOf = (id: number, repoId: number): Promise<unknown[]> =>

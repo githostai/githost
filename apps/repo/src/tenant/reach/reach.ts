@@ -795,6 +795,46 @@ interface PeopleAnswer {
   readonly you?: readonly Source[];
 }
 
+/** An agent that loses what it has as "all of" is taken from one above it. */
+interface Loser {
+  readonly accountId: number;
+  /** Null where this Tenant doesn't know it: another owner's agent. */
+  readonly login: string | null;
+  /** The role it has on every repository here itself, which goes; null for none. */
+  readonly role: Role | null;
+  /** The repositories it has a role on by itself that it loses, counted to 100. */
+  readonly repositories: number;
+}
+
+/** `GET /reach/agents/:accountId/all/losing`: an agent's "all of" here, and who below loses what with it. */
+interface LosingAnswer {
+  readonly role: Role;
+  readonly givenAt: number;
+  readonly agents: readonly Loser[];
+  /** The cursor after this page; null at the end. A page may be short, or empty, with more to come. */
+  readonly next: string | null;
+  /** False while some agent's makers aren't known here, so there may be one below that this doesn't name. */
+  readonly known: boolean;
+}
+
+/** `GET /reach/everywhere`: the agents with a role on every repository here, highest role first, then by login. */
+interface EverywhereAnswer {
+  readonly agents: readonly {
+    readonly accountId: number;
+    readonly login: string | null;
+    readonly role: Role;
+    /** Who made it, a person or an agent; null where this Tenant doesn't know. */
+    readonly maker: {
+      readonly accountId: number;
+      readonly login: string | null;
+    } | null;
+    readonly givenAt: number;
+  }[];
+  /** How many there are, on every page. */
+  readonly total: number;
+  readonly next: string | null;
+}
+
 /** The refusals reach's writes make, as HttpError `type`s. */
 type Refusal =
   | "last-owner"
@@ -1114,6 +1154,8 @@ const countedAs = (
 ): number => countsAs?.accountId ?? accountId;
 
 export type {
+  EverywhereAnswer,
+  LosingAnswer,
   MadeAnswer,
   MadeBy,
   AgentKey,

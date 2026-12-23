@@ -2163,8 +2163,24 @@ class TenantDomain extends DurableObject<Env> {
         );
       }
       case "DELETE /reach/agents/:accountId/all":
-        ReachOps.removeAgentAll(access, param(params, "accountId"));
+        await ReachOps.removeAgentAll(access, param(params, "accountId"));
         return noContent();
+      case "GET /reach/agents/:accountId/all/losing":
+        return json(
+          await ReachOps.losing(
+            access,
+            param(params, "accountId"),
+            url.searchParams.get("after"),
+          ),
+        );
+      case "GET /reach/everywhere":
+        return json(
+          ReachOps.everywhere(
+            access,
+            url.searchParams.get("after"),
+            limitParam(url, ReachOps.EVERYWHERE_PAGE),
+          ),
+        );
       case "GET /reach/approvers":
         return json(
           ReachOps.approvers(

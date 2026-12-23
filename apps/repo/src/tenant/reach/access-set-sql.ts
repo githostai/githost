@@ -755,3 +755,80 @@ export {
   treeRoot,
   withdrawals,
 };
+
+/**
+ * Whether a mark on every repository leaves the rows below it on `repoId`: the agent it names had a row of its own
+ * there, which decided alone, so its "all of" gave it nothing there to lose (githost#906). reach-sql.ts's
+ * withdrawnCap reads the same while the cascade runs. One look in access_below.
+ */
+function sparedByOwn(
+  sql: SqlStorage,
+  mark: Pick<WithdrawalRow, "path" | "at">,
+  repoId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM access WHERE creator_path = ? AND repo_id = ? AND given_at <= ?",
+        mark.path,
+        repoId,
+        mark.at,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** An agent below one, and what it holds here that goes with that one's "all of". */
+type LosingRow = {
+  readonly path: string;
+  /** Its own role on every repository; null for none. */
+  readonly role: Reach.Role | null;
+  /** The repositories it has a row of its own on that goes, counted to `most`. */
+  readonly repositories: number;
+};
+
+/**
+ * The next agents below `path` that hold anything here, after `after`, in path order, at most `limit`, each with
+ * what goes when "all of" is taken from the agent at `path`: nothing, for one with rows only where that agent has
+ * its own (sparedByOwn). Each step seeks the next path in both indexes, as countHoldersBelow does.
+ */
+function losingBelow(
+  sql: SqlStorage,
+  path: string,
+  after: string | null,
+  limit: number,
+  most: number,
+): LosingRow[] {
+  const next = (table: string, from: string): string =>
+    "SELECT min(creator_path) AS p FROM " +
+    table +
+    " WHERE creator_path IS NOT NULL AND creator_path > " +
+    from +
+    " AND creator_path < ?2";
+  const step = (from: string): string =>
+    "(SELECT min(p) FROM (" +
+    next("access", from) +
+    " UNION ALL " +
+    next("agent_all", from) +
+    "))";
+  return sql
+    .exec<LosingRow>(
+      "WITH RECURSIVE below(p) AS (SELECT " +
+        step("?1") +
+        " UNION ALL SELECT " +
+        step("below.p") +
+        " FROM below WHERE below.p IS NOT NULL LIMIT ?3) " +
+        "SELECT p AS path, (SELECT role FROM agent_all WHERE creator_path = p) AS role, " +
+        "(SELECT COUNT(*) FROM (SELECT 1 FROM access x WHERE x.creator_path = p AND NOT EXISTS " +
+        "(SELECT 1 FROM access o WHERE o.creator_path = ?4 AND o.repo_id = x.repo_id) LIMIT ?5)) AS repositories " +
+        "FROM below WHERE p IS NOT NULL",
+      after ?? path,
+      path + RANGE_END,
+      limit,
+      path,
+      most,
+    )
+    .toArray();
+}
+
+export { losingBelow, sparedByOwn };
