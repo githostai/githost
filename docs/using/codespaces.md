@@ -246,9 +246,12 @@ repository, for its owners, on a branch under `ended/<your login>/`, and the pag
 notification that links to the branch. It holds commits on every branch,
 changes you hadn't committed, and stashes, but not files git ignores or files outside a clone. Work in a clone githost
 can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
-says which. Given access again within 7 days, you find it as you left it: at once when you're
+says which. A file too large for one push, over about 90 MB, isn't saved either: the page and a notification name it, and
+the rest is saved without it. Given access again within 7 days, you find it as you left it: at once when you're
 given a role on the repository again, and within a day otherwise. After that it's deleted. If the save
-fails, githost keeps trying and keeps the codespace meanwhile, for up to about 30 days after your access ended.
+fails, githost keeps trying, at least once a day, and keeps the codespace meanwhile, for up to about 30 days after your
+access ended. You and the repository's owner are told why where one of you can do something about it: its owner's
+storage is used up, or the work has keys in it that push protection refuses.
 
 **An organization's owners** see the codespaces on its private and internal repositories in the same
 settings, along with any codespace given one of its secrets. For each they see whose it is, its repository,

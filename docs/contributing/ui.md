@@ -87,6 +87,9 @@ what it leaves, in the title at least ("Remove books from Crew?"), since "Remove
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
+What can't be undone in one step asks for a name to be typed, always with `TypeName`. When the name is wrong, the page
+comes back to the same confirmation, with what was typed still there and the reason beside the box.
+
 Where an act would keep the work that the confirmed one loses, it goes first in the `first` slot, as the one `primary`
 button, and brings the person back to the same confirmation: removing a computer with sessions on it offers "Stop 2
 sessions first", which pushes their work, with Remove still there. The confirmation keeps one loud button: beside the
@@ -321,7 +324,8 @@ people would mind seeing twice should carry one too. A comment held for a pendin
   stored just before it writes and shows both the same way (`staleLine`): a tab left open for hours is caught, and only a
   change in the moment between that read and the write can slip past.
 - **Focus the outcome** when the page comes back: `Flash focus`, or `data-focus-on-load` on the line that says it, where
-  the page has one (an answered goal's "You called it done").
+  the page has one (an answered goal's "You called it done"). When the address names a section and the outcome is
+  inside it but out of sight, the page scrolls to the outcome.
 
 ### Presses that take a while
 

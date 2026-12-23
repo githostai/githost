@@ -7,8 +7,9 @@
 //   RUNNER=<githost-runner for Linux> CLAUDE=<folder with Claude Code's Linux `claude`> LOOK_PHONE=1 \
 //     GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> tests/system/walk-question.ts
 //
-// With ASLEEP_S=600 the computer sleeps for ten minutes while its first question waits,
-// and its person writes to the agent meanwhile, and again as it wakes (githost#936).
+// With ASLEEP_S=600 the computer sleeps for ten minutes while its first question waits: its processes stop, and its
+// network goes; as it wakes, they run again first, and the network is back a few seconds later. Its person writes to
+// the agent meanwhile, and again as it wakes (githost#936).
 //
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
 // that sign-in Claude Code can't say whether a data rule applies, and githost's plugin then sends nothing: so the
@@ -34,6 +35,8 @@ export const minutes = 12 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 6);
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
 const COMPUTER = "studio";
+/** A computer that wakes runs again before its network is back. */
+const OFFLINE_S = 10;
 const ALLOWED = "touch allowed && echo it-ran";
 const REFUSED = "touch refused";
 const NO = "Leave the second file out.";
@@ -230,6 +233,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       };
       let wrote = false;
       docker("pause", BOX);
+      docker("network", "disconnect", "bridge", BOX);
       const wakes = Date.now() + ASLEEP_S * 1000;
       while (Date.now() < wakes) {
         await sleep(Math.min(60_000, Math.max(0, wakes - Date.now())));
@@ -240,6 +244,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
         }
       }
       docker("unpause", BOX);
+      await sleep(OFFLINE_S * 1000);
+      docker("network", "connect", "bridge", BOX);
       await write(AS_IT_WAKES);
       let now = "";
       await until("it's asked again", 180, async () => {

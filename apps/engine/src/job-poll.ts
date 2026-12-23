@@ -20,6 +20,8 @@ export interface JobRecord {
   /** The engine answered its start (202): polls may collect it. */
   readonly launched: boolean;
   readonly polls: number;
+  /** While its start isn't answered: how many looks found that the engine doesn't have it. */
+  readonly misses?: number | undefined;
   /** When the alarm next looks at it. */
   readonly due: number;
   /** A reclaim job's roots as given to the engine: its report says so (PackJobReport's `roots`). */
@@ -43,7 +45,17 @@ export const jobKey = (id: string): string => `job:${id}`;
  */
 export const jobFaultKey = (id: string): string => `job-fault:${id}`;
 
-/** A launch not answered by then (a start lost with an eviction) is reported as not started. */
+/**
+ * A start's answer can be lost: Cloudflare may reset the object that's waiting for it, or cancel what
+ * goes on after an answer. A repository runs one pack job at a time, so until the start is known to be
+ * lost, nothing of its is repacked. So the alarm asks the engine whether it has the job, this often.
+ */
+export const LAUNCH_LOOK_MS = 10_000;
+
+/** This many looks that find the engine without it, and the start is lost: repo hears, and asks again. */
+export const LAUNCH_MISSES = 3;
+
+/** A start still unanswered by then, whatever it waits for (a stop, a Container), is given up. */
 export const LAUNCH_MS = 5 * 60_000;
 
 /** The first poll's wait; each next one waits twice as long, up to POLL_MAX_MS. */

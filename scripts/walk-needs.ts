@@ -1,0 +1,101 @@
+// Just the agents Home counts (githost#388): "6 agents aren't getting messages" and which 6, as mara on the made-up team.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-needs.ts
+import type { Walk } from "./look.ts";
+
+interface Needs {
+  readonly groups: readonly {
+    readonly need: string;
+    readonly why: string | null;
+    readonly agents_count: number;
+    readonly lead: unknown;
+  }[];
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  const four = async (name: string, path: string): Promise<void> => {
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(base + path);
+        const wide = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, wide <= 0, wide);
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  const read = async (): Promise<Needs["groups"]> => {
+    const r = await fetch(`${base}/api/v3/user/home/needs`, {
+      headers: { authorization: `Bearer ${seed.token}` },
+    });
+    return ((await r.json()) as Needs).groups;
+  };
+  // Those that wait for a lead are on that lead's entry.
+  const counted = (
+    groups: Needs["groups"],
+    need: string,
+    why: string | null,
+  ): number =>
+    groups
+      .filter(
+        (g) =>
+          g.need === need &&
+          g.why === why &&
+          !((need === "stuck" || need === "idle") && g.lead !== null),
+      )
+      .reduce((sum, g) => sum + g.agents_count, 0);
+  const groups = await read();
+  const seen = new Set<string>();
+  for (const { need, why } of groups) {
+    const key = [need, ...(why === null ? [] : [why])].join("-");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // What was asked is on Agents.
+    if (need === "asks") continue;
+    const path = `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;
+    // A message counts as unheard once it has waited a while, so the number can change between two reads.
+    const before = counted(await read(), need, why);
+    await page.goto(base + path);
+    const after = counted(await read(), need, why);
+    const title = await page.locator("h1").innerText();
+    const rows = await page.locator(".said-list > li").count();
+    check(
+      `${key}: as many rows as are counted, 20 at most`,
+      [before, after].some((n) => rows === Math.min(n, 20)),
+      { title, rows, before, after },
+    );
+    if (after > 0) await four(key, path);
+  }
+  check("something needs mara", seen.size > 0, [...seen]);
+  // From Home, an entry about several agents opens just those, as many as it says.
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base);
+    const several = page.locator('main a[href^="/agents/needs"]');
+    const count = await several.count();
+    check(`Home leads to the agents it counts, at ${String(width)}`, count > 0);
+    await shot(`home-${String(width)}`, true);
+    for (let i = 0; i < count; i++) {
+      const link = several.nth(i);
+      const heading = link.locator("xpath=ancestor::li[1]//h3");
+      const entry = await (
+        (await heading.count()) > 0 ? heading : link
+      ).innerText();
+      await link.click();
+      await page.waitForURL("**/agents/needs**");
+      const title = await page.locator("h1").innerText();
+      check(
+        `"${entry}" opens a list by that name`,
+        title.includes(entry),
+        title,
+      );
+      await page.goto(base);
+    }
+  }
+  await four("none", "/agents/needs?need=stuck&why=disk-full");
+}

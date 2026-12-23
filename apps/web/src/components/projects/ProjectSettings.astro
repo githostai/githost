@@ -12,6 +12,7 @@
 import Layout from "../../layouts/Layout.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
+import TypeName from "../TypeName.astro";
 import Flash from "../Flash.astro";
 import Label from "../Label.astro";
 import PageHeader from "../PageHeader.astro";
@@ -36,6 +37,8 @@ const admin = role === "admin";
 const write = admin || role === "write";
 const closed = project.closedAt !== null;
 const confirm = url.searchParams.get("confirm");
+/** A name typed to confirm that wasn't the Project's. */
+const typed = url.searchParams.get("typed");
 const note = refused === undefined ? flash(url) : { kind: "bad" as const, text: refused.text };
 const ownerHref = project.ownerType === "Organization" ? orgPath(owner) : profilePath(owner);
 // The deleted field being asked about (`?confirm=field-end&field=<id>`): only a person deletes one for good.
@@ -259,14 +262,11 @@ const visibility = project.public ? "public" : "private";
                     {confirm !== "delete" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=delete#danger`}>Delete this Project…</Button></div>}
                   </div>
                   {confirm === "delete" && (
-                    <Confirm id="delete" title={`Delete ${project.title}?`} action={here} value="delete" confirm={`Delete ${project.title}`} cancel={`${here}#danger`}>
+                    <Confirm id="delete" title={`Delete ${project.title}?`} action={here} value="delete" confirm={`Delete ${project.title}`} cancel={`${here}#danger`} focus={typed === null}>
                       Nobody can open {project.title} once it's deleted. An admin can restore it until <Time at={Date.now() + RESTORE_WINDOW_MS} format="long" />, with its views, fields, values, drafts and access as they were. After that it's gone for good. Its issues and pull requests stay in their repositories.
                       <Fragment slot="fields">
                         <input type="hidden" name="expect" value={project.title} />
-                        <div class="field">
-                          <label for="pjs-verify">To confirm, type <strong>{project.title}</strong></label>
-                          <input id="pjs-verify" name="verify" type="text" required autocomplete="off" spellcheck="false" autocapitalize="off" />
-                        </div>
+                        <TypeName id="pjs-verify" name={project.title} typed={typed} nothing="Nothing was deleted." />
                       </Fragment>
                     </Confirm>
                   )}

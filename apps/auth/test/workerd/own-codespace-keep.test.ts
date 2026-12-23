@@ -385,7 +385,11 @@ describe("keeping its work once its person's access ended", () => {
         ],
       }),
     ).toBe(204);
-    expect((await read())?.save).toEqual({ failed: "refused", unkept: [] });
+    expect((await read())?.save).toEqual({
+      failed: "refused",
+      unkept: [],
+      left: null,
+    });
     await settle();
     const owners = await noticed("org", "codespace-save:" + ref + ":failed");
     expect(owners).toHaveLength(1);
@@ -498,6 +502,126 @@ describe("keeping its work once its person's access ended", () => {
     expect(told?.title).toContain(
       "ended, so it closed. Work you hadn't pushed in acme/harbor couldn't be saved to githost, and goes with the codespace. If",
     );
+  });
+
+  it("says why its work can't be saved and what would help, once for each reason, and nothing while it's only large (githost#904)", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const asked = await keepAsked();
+    const id = String(asked["id"]);
+    const ref = String(asked["ref"]);
+    const clone = { path: "/w", repository: "octo-org/r33", own: true };
+    const say = async (because?: string): Promise<void> => {
+      expect(
+        await kept(id, {
+          clones: [
+            {
+              ...clone,
+              failed: "unpack ok; ng " + ref,
+              ...(because === undefined ? {} : { because }),
+            },
+          ],
+        }),
+      ).toBe(204);
+      await settle();
+    };
+    const told = async (because: string): Promise<string[]> =>
+      [
+        ...(await noticed("person", "codespace-unsaved:" + id + because)),
+        ...(await noticed(
+          "org",
+          "codespace-save:" + ref + ":failed" + because,
+        )),
+      ].map((n) => n.title);
+    await say("parts");
+    expect(await told("")).toEqual([]);
+    expect((await read())?.save?.failed ?? null).toBeNull();
+    // First with no reason anybody could act on, then with two.
+    await say();
+    await say("storage");
+    await say("storage");
+    await say("secrets");
+    expect(await told("")).toHaveLength(2);
+    const [mine, theirs] = await told(":storage");
+    expect(mine).toContain("because its owner's storage is used up");
+    expect(mine).toContain(
+      "Its owner can free some storage, or give you access again",
+    );
+    expect(theirs).toContain("because octo-org's storage is used up");
+    expect(theirs).toContain(
+      "Freeing some storage, or giving mona access again, keeps it",
+    );
+    const [keys, theirKeys] = await told(":secrets");
+    expect(keys).toContain("keys in it that push protection refuses");
+    expect(theirKeys).toContain("Turning push protection off there until then");
+    for (const one of [mine, theirs, keys, theirKeys])
+      expect(one).not.toContain("unpack");
+  });
+
+  it("names the files too large to save as it's kept, and on its page (githost#904)", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const asked = await keepAsked();
+    const id = String(asked["id"]);
+    const ref = String(asked["ref"]);
+    const clone = { path: "/w", repository: "octo-org/r33", own: true };
+    for (const left of [
+      { files: 0, named: [] },
+      { files: 1, named: ["a", "b"] },
+      { files: 9, named: ["a", "b", "c", "d"] },
+      "a.bin",
+    ])
+      expect(
+        await kept(id, { clones: [{ ...clone, nothing: true, left }] }),
+      ).toBe(422);
+    expect(
+      await kept(id, {
+        clones: [
+          {
+            ...clone,
+            kept: { ref, sha: "c0ffee" },
+            left: { files: 5, named: ["model/weights.bin", "b.bin", "c.bin"] },
+          },
+        ],
+      }),
+    ).toBe(204);
+    const [told] = await noticed("person", "codespace-kept:" + id);
+    expect(told?.title).toContain(
+      "5 files were too large to save, and go with the codespace: model/weights.bin, b.bin, c.bin and 2 more.",
+    );
+    expect((await read())?.save?.left).toEqual({
+      files: 5,
+      named: ["model/weights.bin", "b.bin", "c.bin"],
+    });
+  });
+
+  it("is asked again later each time its work still isn't saved, up to a day, as each ask starts its machine (githost#904)", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const { id } = await keepAsked();
+    const waits: number[] = [];
+    for (let n = 0; n < 9; n += 1) {
+      expect(await kept(String(id), { clones: [], failed: "refused" })).toBe(
+        204,
+      );
+      const due = await sql(
+        (s) =>
+          s
+            .exec<{ scheduled: number }>(
+              "SELECT scheduled FROM actor_queue WHERE type = 'codespace/keep'",
+            )
+            .one().scheduled,
+      );
+      waits.push(Math.round((due - Date.now()) / 60_000));
+      await sql((s) => {
+        s.exec("UPDATE actor_queue SET scheduled = ?", Date.now());
+      });
+      await settle();
+    }
+    expect(waits).toEqual([31, 61, 121, 241, 481, 961, 1441, 1441, 1441]);
   });
 
   it("asks nothing once its person's access comes back, and keeps afresh when it ends again", async () => {
