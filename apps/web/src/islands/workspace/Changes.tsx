@@ -224,6 +224,17 @@ export function Changes({
         const waiting = c.commits.filter((x) => !x.pushed);
         /** More than the list has, where there are many. */
         const count = Math.max(waiting.length, c.unpushed?.commits ?? 0);
+        /** In an agent's folder, theirs to send with their own, in a press of its own that says whose they are. */
+        const together =
+          pushes || !pushesAs || waiting[0] === undefined || c.branch === null
+            ? undefined
+            : {
+                shown: { branch: c.branch, tip: waiting[0].id },
+                whose:
+                  count > waiting.length
+                    ? undefined
+                    : whoseCommits(waiting, login, short),
+              };
         const ask = askToPush !== undefined && (
           <button
             type="button"
@@ -253,21 +264,7 @@ export function Changes({
               files={going.map((f) => f.path)}
               waiting={count}
               pushes={pushes}
-              // Theirs to send with their own, in a press of its own that says whose they are.
-              together={
-                pushes ||
-                !pushesAs ||
-                waiting[0] === undefined ||
-                c.branch === null
-                  ? undefined
-                  : {
-                      shown: { branch: c.branch, tip: waiting[0].id },
-                      whose:
-                        count > waiting.length
-                          ? undefined
-                          : whoseCommits(waiting, login, short),
-                    }
-              }
+              together={together}
               instead={pushes ? undefined : ask}
               before={() => before(going.map(at))}
               onWent={setWent}
@@ -308,7 +305,7 @@ export function Changes({
                     </li>
                   ))}
                 </ul>
-                {!pushes && !pushesAs && ask}
+                {!pushes && together === undefined && ask}
               </>
             )}
             {held.length > 0 && (

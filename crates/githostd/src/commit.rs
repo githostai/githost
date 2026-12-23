@@ -179,10 +179,9 @@ impl Git<'_> {
         let mut done = Done::default();
         if let Some(shown) = &ask.shown
             && (self.ask(&["rev-parse", "HEAD"]).as_ref() != Some(&shown.tip)
-                || self
-                    .ask(&["symbolic-ref", "--short", "-q", "HEAD"])
-                    .as_ref()
-                    != Some(&shown.branch))
+                // Whole, since git says a short one another way where a tag has the same name.
+                || self.ask(&["symbolic-ref", "-q", "HEAD"])
+                    != Some(format!("refs/heads/{}", shown.branch)))
         {
             done.why = Some("moved");
             return Ok(done);
@@ -561,9 +560,9 @@ mod tests {
         t.sh("git switch -q main; git merge -q --ff-only fix");
         assert_eq!(push("fix", &tip), Some("moved"));
         assert_eq!(t.sh("git log -1 --format=%s origin/main"), "first");
-        t.sh("git switch -q fix");
+        t.sh("git switch -q fix; git tag fix");
         assert_eq!(push("fix", &tip), None);
-        assert_eq!(t.sh("git rev-parse origin/fix"), tip);
+        assert_eq!(t.sh("git rev-parse refs/remotes/origin/fix"), tip);
         assert_eq!(t.sh("git log -1 --format=%s origin/main"), "first");
     }
 
