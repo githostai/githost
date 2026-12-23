@@ -1366,6 +1366,12 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "Product status, the sidebar and the footer");
   await git(ww, "push", "-q", "origin", "HEAD");
+  // And a page an agent left unpublished: on a branch, which the wiki's readers don't see.
+  await git(ww, "checkout", "-qb", "draft");
+  writeFileSync(join(ww, "Draft.md"), "Not published yet.\n");
+  await git(ww, "add", ".");
+  await git(ww, "commit", "-qm", "A draft");
+  await git(ww, "push", "-q", "origin", "draft");
   // These checks name the mq pull requests by number, known once the queue is made: made first when
   // any page check runs.
   if (selectsSome("page /")) await seedMq().catch(() => undefined);
@@ -1420,6 +1426,10 @@ jobs:
     // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
     ["/acceptance/atlas.wiki", ["Home.md"]],
     ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
+    [
+      "/acceptance/atlas.wiki/compare?base=main&head=draft",
+      ["a wiki takes no pull requests", "How to publish a branch"],
+    ],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [
@@ -1579,7 +1589,7 @@ jobs:
       [
         "Atlas 1.0",
         "atlas-linux.tar.gz",
-        "2.0 KB",
+        "2 kB",
         "Source code (zip)",
         "<strong>Quote-aware</strong>",
         "Initial commit",
@@ -5255,6 +5265,7 @@ jobs:
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
         "/agents/needs?need=unheard",
+        "/agents/restarted?agent=ada/ada-bot",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
@@ -5522,9 +5533,10 @@ jobs:
       const none = await c.get(`${M}/mods`);
       expect(
         none.status === 200 && none.html.includes("No mods here"),
-        `with no register.ts: ${String(none.status)}`,
+        `with no mods: ${String(none.status)}`,
       );
-      const mods = `export function register(on) {
+      const mods = `// Looks after the tables.
+export function register(on) {
   // Each day, whoever watches the tables hears what's late.
   on("schedule", { every: "day", at: "07:00" }, function lateTables($, e) {});
   on("issues.opened", function whichTable($, e) {
@@ -5533,7 +5545,7 @@ jobs:
   on("pre-receive", { paths: ["data/**"] }, function wholeRows($, e, next) { return next(e); });
 }
 `;
-      await put(".githost/register.ts", mods);
+      await put(".githost/mods/tables.ts", mods);
       const listed = await api<{ schedules: { next_run_at: string }[] }>(
         "GET",
         `${V}/push-hooks`,
@@ -5544,8 +5556,10 @@ jobs:
         for (const said of [
           "lateTables",
           "whoever watches the tables hears what",
-          "On a schedule",
-          "Before a push lands",
+          "Looks after the tables.",
+          "tables.ts",
+          "Every day",
+          "Before a push",
           "can refuse it",
           `datetime="${new Date(next).toISOString()}"`,
           "and answers for what it does",
@@ -5613,7 +5627,7 @@ jobs:
         auth: asAda,
         body: { name: "modded", private: false, auto_init: true },
       });
-      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/mods/tables.ts`, {
         auth: asAda,
         body: {
           message: "Add mods",
@@ -5624,10 +5638,10 @@ jobs:
       // A mod that calls outside: everyone is told it may, and only who can write there which secrets it may send.
       const sealed = await api<{ sha: string }>(
         "GET",
-        `/api/v3/repos${P}/contents/.githost/register.ts`,
+        `/api/v3/repos${P}/contents/.githost/mods/tables.ts`,
         { auth: asAda },
       );
-      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/mods/tables.ts`, {
         auth: asAda,
         body: {
           message: "Tell the chat",
@@ -5657,12 +5671,12 @@ jobs:
       });
       await api("PUT", `/api/v3/repos${P}/mods/secrets/CHAT_TOKEN`, {
         auth: asAda,
-        body: { origins: ["https://chat.example.com"] },
+        body: { origins: ["https://chat.example.com"], mods: ["tables.ts"] },
       });
       const passing = (await browser().get(`${P}/mods`)).html;
       expect(
         passing.includes("calls addresses outside githost") &&
-          passing.includes("may send what they see to any public https"),
+          passing.includes("may send what it sees to any public https"),
         "a stranger isn't told a mod calls outside",
       );
       expect(
@@ -5675,7 +5689,7 @@ jobs:
       expect(
         granted.html.includes("CHAT_TOKEN") &&
           granted.html.includes("chat.example.com") &&
-          granted.html.includes("register.ts names it on") &&
+          granted.html.includes("tables.ts names it on") &&
           !granted.html.includes("not-for-the-page"),
         "a writer doesn't see what may go where",
       );
@@ -10759,6 +10773,20 @@ jobs:
       const pull = await api<Pull>("POST", `${R}/pulls`, {
         body: { title: "Grow a limb", head: "limb/one", base: "main" },
       });
+      await api("POST", `${R}/git/refs`, {
+        body: {
+          ref: "refs/heads/trunk",
+          sha: (
+            await api<{ object: { sha: string } }>(
+              "GET",
+              `${R}/git/ref/heads/main`,
+            )
+          ).object.sha,
+        },
+      });
+      const other = await api<Pull>("POST", `${R}/pulls`, {
+        body: { title: "Graft the limb", head: "limb/one", base: "trunk" },
+      });
       const list = await b.get(here);
       expect(
         list.html.includes("confirm=delete&amp;branch=limb%2Fone"),
@@ -10769,8 +10797,9 @@ jobs:
       expect(
         ask.html.includes("Delete limb/one?") &&
           ask.html.includes("Grow a limb") &&
-          ask.html.includes("so deleting the branch closes it"),
-        "the question doesn't name the pull request, or say that it closes",
+          ask.html.includes("Graft the limb") &&
+          ask.html.includes("so deleting the branch closes them"),
+        "the question doesn't name both pull requests, or say that they close",
       );
       v = await audit(confirm, ask.html);
       expect(v.length === 0, v.join("\n    "));
@@ -10785,11 +10814,16 @@ jobs:
         "the deleted branch isn't offered back",
       );
       // It closes as the repository works through what the push set off.
-      await until(
-        () => api<{ state: string }>("GET", `${R}/pulls/${pull.number}`),
-        (p) => p.state === "closed",
-        "its pull request closed",
-      );
+      for (const { number } of [pull, other])
+        await until(
+          () => api<{ state: string }>("GET", `${R}/pulls/${number}`),
+          (p) => p.state === "closed",
+          `its pull request #${number} closed`,
+        );
+      // Asked for again now there's a second branch and a deleted one. The list reads open pull requests only once
+      // there's a branch besides the default, and names only once one was deleted: a call or two each, however many
+      // there are, and more than MORE_TO_SHOW together.
+      expect((await b.get(form)).status === 200, `${form}, asked again`);
       // Never the default branch, whatever is posted.
       r = await b.post(here, { action: "delete", branch: "main" });
       expect(
@@ -18986,6 +19020,7 @@ jobs:
       // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
       // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
       await asked("/codespaces", 200);
+      await asked("/codespaces/downloads?of=1", 404);
       await asked("/settings/sign-in?confirm=sign-out-everywhere", 200);
       await asked("/codespaces/new", 200);
       await asked(

@@ -18,7 +18,7 @@
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
-import { ledAsLeft, type LedAgent } from "./led";
+import { ledAsLeft, type AwayComputer, type LedAgent } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
@@ -89,6 +89,8 @@ export interface Home {
     readonly more: boolean;
     /** Stopped or done and still a day or more: counted, not shown. */
     readonly quiet: number;
+    /** The computers their agents wait for, gone a day or more (./led.ts awayOf). */
+    readonly away: readonly AwayComputer[];
     /** The repositories their asks name that the viewer reads, by id: where each asked them. */
     readonly askedIn: ReadonlyMap<number, string>;
   };
@@ -106,6 +108,8 @@ export interface Home {
   readonly done: readonly Done[];
   /** More got done than these, or than each owner's Tenant shows. */
   readonly doneMore: boolean;
+  /** How much got done since, what's ready to try included, and whether there's more than was read. */
+  readonly finished: { readonly count: number; readonly more: boolean };
   /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
   readonly fix: string | null;
   /** The worst that a step stuck in this githost may mean to people, for a site administrator; null as `fix` is. */
@@ -252,6 +256,7 @@ export async function readHome(
         ...owners,
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
+        ...saying.led.away.flatMap((c) => c.agents),
       ]),
       // The repositories the work is in: those the agents' words name, then those of what's ready. One
       // read says which the viewer reads, and whether each one's default
@@ -331,6 +336,13 @@ export async function readHome(
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
     done: doneToo.slice(0, DONE_SHOWN),
+    finished: {
+      count: toTry.length + doneToo.length,
+      more:
+        totals !== null &&
+        totals !== UNREAD &&
+        (totals.done.more || totals.to_try.more),
+    },
     doneMore:
       doneToo.length > DONE_SHOWN ||
       (totals !== null && totals !== UNREAD && totals.done.more),

@@ -209,22 +209,38 @@ function tellOwners(
   );
 }
 
+/** Whether `at` is the branch this save, `ref`, made, or one of them, and not an earlier save's. */
+const isOf = (at: string, ref: string): boolean =>
+  at === ref || at.startsWith(ref + "-");
+
+/** The branches `clones` are saved on, those this save (`ref`) made first. */
+function savedAt(clones: readonly Clone[], ref: string): readonly string[] {
+  const all = [
+    ...new Set(clones.flatMap((one) => ("kept" in one ? [one.kept.ref] : []))),
+  ];
+  return [
+    ...all.filter((at) => isOf(at, ref)),
+    ...all.filter((at) => !isOf(at, ref)),
+  ];
+}
+
 /** In the caller's transaction: its repository's owner is told what was kept there, if anything was (a message). */
 function tellSaved(
   context: Account.Context,
   c: Codespace.Val,
   clones: readonly Clone[],
+  keep: Pick<CodespaceSql.Keep, "ref" | "ownersTold">,
   now: number,
 ): void {
   const { entity } = context;
   if (c.on === null || c.on.ownerId === entity.accountId) return;
   // Its own repository's alone: what was kept in another isn't theirs to hear of.
-  const [ref, ...more] = new Set(
-    clones.flatMap((one) =>
-      "kept" in one && "own" in one ? [one.kept.ref] : [],
-    ),
-  );
+  const own = clones.filter((one) => "own" in one);
+  const [ref, ...more] = savedAt(own, keep.ref);
   if (ref === undefined) return;
+  // They heard of an earlier save as it was made. Told since that this one couldn't be, they hear it wasn't needed.
+  const already = !isOf(ref, keep.ref);
+  if (already && keep.ownersTold === null) return;
   CodespaceActor.queueSaveNotice(
     context.sql,
     c.on,
@@ -234,6 +250,7 @@ function tellSaved(
       ref,
       at: now,
       ...(more.length === 0 ? {} : { more: more.length }),
+      ...(already ? { already } : {}),
     },
     now,
   );
@@ -291,17 +308,20 @@ function listed(names: readonly string[]): string {
     : names.slice(0, -1).join(", ") + " and " + last;
 }
 
-/** The body of POST /codespaces/keep/:id, each kept ref being `ref` or `<ref>-<folder>`. */
-function answerOf(body: unknown, ref: string): Codespace.KeepAnswer {
+/**
+ * The body of POST /codespaces/keep/:id. Each kept ref is under ended/: this save's, or an earlier one's for a clone
+ * nothing changed in since, as its access came back and ended again, or an agent saved it itself (ended.rs `send`).
+ */
+function answerOf(body: unknown): Codespace.KeepAnswer {
   const record = typeof body === "object" && body !== null ? body : {};
   const failed: unknown = Reflect.get(record, "failed");
   if (failed !== undefined && !isField(failed))
     throw invalid("failed must say why");
-  const clones = clonesOf(Reflect.get(record, "clones"), ref);
+  const clones = clonesOf(Reflect.get(record, "clones"));
   return failed === undefined ? { clones } : { clones, failed };
 }
 
-function clonesOf(clones: unknown, ref: string): readonly Clone[] {
+function clonesOf(clones: unknown): readonly Clone[] {
   if (!Array.isArray(clones) || clones.length > MAX_CLONES)
     throw invalid("clones must be a list of at most " + String(MAX_CLONES));
   return clones.map((one: unknown): Clone => {
@@ -338,11 +358,11 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
       const sha: unknown = Reflect.get(kept, "sha");
       if (
         !Codespace.isEndedRef(at) ||
-        !(at === ref || at.startsWith(ref + "-")) ||
+        Codespace.savedOn(at) === undefined ||
         !isField(sha)
       )
         throw invalid(
-          "kept must be {ref, sha}, at the keep's ref or one beginning with it and -",
+          "kept must be {ref, sha}, the ref under ended/ and named for its time",
         );
       return { path, ...where, kept: { ref: at, sha }, ...beside };
     }
@@ -387,7 +407,7 @@ function answer(
       type: "not-found",
       message: "Not Found",
     });
-  const said = answerOf(body, keep.ref);
+  const said = answerOf(body);
   const { clones } = said;
   if (keep.keptAt !== null) return;
   const now = Date.now();
@@ -396,8 +416,7 @@ function answer(
   const why =
     said.failed ??
     clones.flatMap((one) => ("failed" in one ? [one.failed] : []))[0];
-  const savedAs =
-    clones.flatMap((one) => ("kept" in one ? [one.kept.ref] : []))[0] ?? null;
+  const savedAs = savedAt(clones, keep.ref)[0] ?? null;
   const unkept = [
     ...new Set(clones.flatMap((one) => ("unkept" in one ? [nameOf(one)] : []))),
   ];
@@ -435,7 +454,7 @@ function answer(
     CodespaceSql.setSavedAs(sql, keep.codespaceId, savedAs);
     CodespaceSql.setExpiry(sql, keep.codespaceId);
     if (c === undefined) return;
-    tellSaved(context, c, clones, now);
+    tellSaved(context, c, clones, keep, now);
     NoticeOps.record(
       context,
       "codespace-kept:" + id,
@@ -446,7 +465,9 @@ function answer(
           ? unkept.length > 0 || left !== null
             ? ""
             : "It held nothing you hadn't pushed there."
-          : "What you hadn't pushed was saved at " +
+          : "What you hadn't pushed " +
+            (isOf(savedAs, keep.ref) ? "was" : "had already been") +
+            " saved at " +
             savedAs.slice("refs/heads/".length) +
             " in " +
             listed([

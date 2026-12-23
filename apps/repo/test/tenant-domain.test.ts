@@ -10960,10 +10960,10 @@ describe("an organization whose owners can't all act", () => {
     );
     expect((await ownersTold()).length).toBe(100);
     // Measured with the request's own rows and the alarm's: within each route's and the message's `rows`.
-    // Measured at 251 read and 34 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
+    // Measured at 251 read and 44 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
     // now (tenant-routes' and reach-actor's `rows`): the owners are read 100 at most, whatever there are.
     expect(named.read).toBeLessThanOrEqual(270);
-    expect(named.written).toBeLessThanOrEqual(42);
+    expect(named.written).toBeLessThanOrEqual(45);
     expect(queued.read).toBeLessThanOrEqual(115);
     expect(queued.written).toBeLessThanOrEqual(2);
     expect(told.read).toBeLessThanOrEqual(115);
@@ -11329,7 +11329,11 @@ describe("the audit log, read (GET /audit)", () => {
       (_d: unknown, { storage: { sql } }: DurableObjectState) => {
         const read = (
           limit: number,
-          more: { readonly before?: number; readonly what?: string } = {},
+          more: {
+            readonly before?: number;
+            readonly what?: string;
+            readonly by?: number;
+          } = {},
         ): number => {
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
           const exec = sql.exec.bind(sql);
@@ -11344,6 +11348,7 @@ describe("the audit log, read (GET /audit)", () => {
           AuditSql.selectPage(sql, {
             before: more.before,
             limit,
+            by: more.by,
             what: more.what,
             why: undefined,
           });
@@ -11362,6 +11367,8 @@ describe("the audit log, read (GET /audit)", () => {
           within: read(1, { before: within }),
           all: sql.exec("SELECT 1 FROM audit_log").toArray().length,
           none: read(100, { what: "nothing" }),
+          // Nobody's: no entry of the log is looked at.
+          nobodys: read(100, { by: 999_999 }),
         };
       },
     );
@@ -11370,9 +11377,63 @@ describe("the audit log, read (GET /audit)", () => {
     expect(rows.three).toBeLessThanOrEqual(8);
     expect(rows.within).toBeLessThanOrEqual(4);
     expect(rows.none).toBeLessThanOrEqual(rows.all + 1);
+    expect(rows.nobodys).toBeLessThanOrEqual(1);
 
     const none = await call(t(), "GET", "/audit?before=999999", as("person"));
     expect(none.status).toBe(400);
+  });
+
+  it("pages one agent's entries by when each happened, each once, and reads no others", async () => {
+    const [scribe, other] = [2 ** 40 + 1, 2 ** 40 + 2];
+    const by = (id: number | null, seq: number, at: number): object => ({
+      seq,
+      entry: JSON.stringify({
+        ...(JSON.parse(made(2000 + seq, at)) as object),
+        by:
+          id === null
+            ? null
+            : { kind: "agent", id, owner: A.person, chain: [A.person] },
+      }),
+      names: [],
+    });
+    // Three of one moment with another's between them; the oldest of all sent last.
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r905",
+      copies: [
+        by(scribe, 1, 5_000),
+        by(other, 2, 5_000),
+        by(scribe, 3, 5_000),
+        by(scribe, 4, 5_000),
+        by(null, 5, 6_000),
+        by(scribe, 6, 9_000),
+        by(scribe, 7, 1_000),
+        by(other, 8, 9_500),
+      ],
+    });
+    const asked = `/audit?by=${String(scribe)}&limit=2`;
+    const found: number[] = [];
+    let before = "";
+    for (let pages = 0; pages < 10; pages++) {
+      const page = (await ok(
+        t(),
+        "GET",
+        asked + before,
+        as("person"),
+      )) as Audit.Page;
+      found.push(...page.entries.map((e) => Number(e.entry.on.id) - 2000));
+      if (page.next === null) break;
+      before = "&before=" + String(page.next);
+    }
+    expect(found).toEqual([6, 4, 3, 1, 7]);
+    const kinds = (await ok(
+      t(),
+      "GET",
+      asked + "&what=bypass",
+      as("person"),
+    )) as Audit.Page;
+    expect(kinds).toEqual({ entries: [], next: null });
+    const refused = await call(t(), "GET", "/audit?by=scribe", as("person"));
+    expect(refused.status).toBe(400);
   });
 
   it("a page of nothing but keys stays in its rows, with each key and its repository named", async () => {
@@ -11417,6 +11478,7 @@ describe("the audit log, read (GET /audit)", () => {
         const page = AuditSql.selectPage(sql, {
           before: undefined,
           limit: n,
+          by: undefined,
           what: "key-use",
           why: undefined,
         });
@@ -13819,6 +13881,24 @@ describe("the feed and reviews, as a reader sees them", () => {
     await say("q3", hours(0.145), true, "person", true);
     await say("n3", hours(0.144), false, "person", undefined, { covers: 0 });
     expect(await things()).toEqual(["message/q1", "message/q3"]);
+    // Nor does their answer to what its Claude Code asked (githost#948), kept among its messages.
+    const answered = await call(
+      home,
+      "POST",
+      "/timeline/answers",
+      { kind: "service", iss: "auth", purpose: "answer-kept", for: "agent" },
+      {
+        id: "question-own",
+        by: A.person,
+        text: "Postgres",
+        via: null,
+        at: hours(0.1439),
+        heardAt: hours(0.1438),
+        session: "s-1",
+      },
+    );
+    expect(answered.status, await answered.text()).toBe(204);
+    expect(await things()).toEqual(["message/q1", "message/q3"]);
     await say("n4", hours(0.143), false, "person", undefined, {
       covers: hours(0.1455),
     });
@@ -13980,6 +14060,71 @@ describe("the feed and reviews, as a reader sees them", () => {
         sql.exec("SELECT 1 FROM reviews WHERE repo_id = ?", repoId).toArray(),
       ),
     ).toEqual([]);
+  });
+
+  it("keeps what a person answered to an agent's own question as their message, heard, for the agent the claim names (githost#948)", async () => {
+    const home = tenantName("person");
+    await deliver(home, { kind: "account", id: A.agent }, [
+      {
+        type: "account/chain",
+        seq: 3,
+        at: 0,
+        accountId: A.agent,
+        chain: [A.person],
+      },
+    ]);
+    const now = Date.now();
+    const kept = {
+      id: "question-q1",
+      by: A.person,
+      text: '> Which database?\n\nChose: "Postgres"',
+      via: null,
+      at: now - 60_000,
+      heardAt: now - 50_000,
+      session: "s-1",
+    };
+    const as_ = (who: Account): Caller => ({
+      kind: "service",
+      iss: "auth",
+      purpose: "answer-kept",
+      for: who,
+    });
+    const keep = async (caller: Caller, body: object): Promise<number> => {
+      const r = await call(home, "POST", "/timeline/answers", caller, body);
+      await r.text();
+      return r.status;
+    };
+    expect(await keep(as_("agent"), kept)).toBe(204);
+    // Sent again, it's kept once, and heard when it first was.
+    expect(await keep(as_("agent"), { ...kept, heardAt: now })).toBe(204);
+    const read = (await ok(
+      home,
+      "GET",
+      "/timeline?accountId=" + String(A.agent),
+      as("person"),
+    )) as Timeline.Page;
+    expect(read.unheard).toBe(0);
+    expect(read.events).toEqual([
+      expect.objectContaining({
+        kind: "message",
+        direction: "received",
+        text: kept.text,
+        steering: true,
+        heard: expect.objectContaining({
+          at: kept.heardAt,
+          session: "s-1",
+        }) as unknown,
+      }),
+    ]);
+    // For an agent homed here and no other, whatever the body says; from auth alone; and whole.
+    expect(await keep(as_("orgAgent"), { ...kept, id: "question-q2" })).toBe(
+      404,
+    );
+    expect(await keep(repoSvc("timeline"), kept)).toBe(401);
+    expect(await keep(as("person"), kept)).toBe(401);
+    expect(
+      await keep(as_("agent"), { ...kept, text: "x".repeat(16_385) }),
+    ).toBe(400);
   });
 
   it("keeps an agent's messages both ways and reads them with its statuses and pushes, newest first", async () => {

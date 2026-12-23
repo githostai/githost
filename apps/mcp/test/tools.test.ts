@@ -1177,9 +1177,7 @@ function repoAnswer(s: Sent): Answer {
     return {
       status: 200,
       body: {
-        registration: null,
-        landed: null,
-        permissions: null,
+        mods: [],
         registering: { count: 0, limit: 100, resets: 1_700_000_000_000 },
         schedules: [],
         limit: 1,
@@ -1192,7 +1190,7 @@ function repoAnswer(s: Sent): Answer {
     return {
       status: 200,
       body: {
-        file: { from: "code", permissions: {} },
+        file: { name: "mod.ts", from: "code", permissions: {} },
         answers: "mona",
         on: {
           event: "schedule",
@@ -1207,7 +1205,7 @@ function repoAnswer(s: Sent): Answer {
         payload: { event: "schedule" },
         hooks: [
           {
-            hook: "weekly",
+            hook: "mod/weekly",
             event: "schedule",
             ran: true,
             why: null,
@@ -8683,6 +8681,51 @@ describe("keep_timers", () => {
 
 describe("carry_question", () => {
   const ID = "0123456789abcdef0123";
+
+  it("asks for a yes that waits for this very step, and hears once that nothing holds a question (githost#918)", async () => {
+    const step = {
+      step: "toolu_2",
+      tool: "Bash",
+      input: '{"command":"make deploy"}',
+      folder: "/srv/harbor",
+    };
+    const w = fakeWorld({
+      account: (s) => ({
+        status: 200,
+        body:
+          s.path === "/questions/use"
+            ? { yes: { id: ID } }
+            : { moved: false, id: ID, held: false, allowed: false },
+      }),
+    });
+    const send = async (args: Record<string, unknown>): Promise<unknown> =>
+      at(
+        (await callTool(w, w.accounts.agent.token, "carry_question", args))
+          .body,
+        "result",
+      );
+    expect(await send({ use: step })).toMatchObject({
+      structuredContent: { yes: { id: ID } },
+    });
+    expect(
+      await send({
+        open: {
+          ...step,
+          digest: "ab".repeat(32),
+          held: false,
+          rule: "Bash(make deploy:*)",
+        },
+      }),
+    ).toMatchObject({ structuredContent: { held: false, allowed: false } });
+    expect(w.repoCalls().map((s) => s.body)).toMatchObject([
+      step,
+      { ...step, held: false, rule: "Bash(make deploy:*)" },
+    ]);
+    expect(await send({ use: step, take: ID })).toMatchObject({
+      isError: true,
+    });
+  });
+
   const question = {
     step: "toolu_1",
     tool: "Bash",
@@ -8727,17 +8770,26 @@ describe("carry_question", () => {
           helper: null,
           live: 7,
           noRule: true,
+          held: true,
+          rule: null,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],
       ["POST", "/questions/" + ID + "/over", { live: null, how: "refused" }],
     ]);
+    // Under a data rule, that something is asked and no more.
+    expect(
+      await send({
+        open: { ...question, tool: "", input: "", hidden: "rule" },
+      }),
+    ).toMatchObject({ structuredContent: { id: ID } });
     for (const bad of [
       {},
       { take: ID, over: ID, how: "refused" },
       { over: ID, how: "started" },
       { open: { ...question, digest: "ab" } },
       { open: { ...question, hidden: "some" } },
+      { open: { ...question, tool: "" } },
     ])
       expect(await send(bad)).toMatchObject({ isError: true });
   });
@@ -9147,6 +9199,7 @@ describe("the code tools", () => {
   it("try_mod says what a mod would do, as REST's route does, and passes on what was asked", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const asked = {
+      file: "weekly.ts",
       code: "export function register(on) {}",
       hook: "weekly",
       on: { schedule: true },
@@ -9161,13 +9214,22 @@ describe("the code tools", () => {
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       hooks: [
         {
-          hook: "weekly",
+          hook: "mod/weekly",
           ran: true,
           comments: [{ body: "Three are open.", refused: null }],
         },
       ],
-      payload: { event: "schedule" },
     });
+    // Left out, as most of the answer, until it's asked for.
+    const payloadOf = (body: unknown) =>
+      at(body, "result", "structuredContent", "payload");
+    expect(payloadOf(r.body)).toBeUndefined();
+    const whole = await callTool(w, w.accounts.agent.token, "try_mod", {
+      repo: "mona/kiosk",
+      ...asked,
+      with_payload: true,
+    });
+    expect(payloadOf(whole.body)).toMatchObject({ event: "schedule" });
   });
 
   it("compare and pull_files cut long patches at 8,000 characters and drop highlighting", async () => {
@@ -9491,7 +9553,7 @@ describe("commit_files", () => {
         },
         { path: "c.md", delete: true, base: HEAD },
       ],
-      // Its answer says which starts a register.ts names would be refused.
+      // Its answer says which starts a mod names would be refused.
       starts: true,
     });
     const out = at(r.body, "result", "structuredContent");
@@ -9710,7 +9772,7 @@ describe("commit_files' replace", () => {
         { path: "b.md", content: "new", base: OID },
         { path: "c.md", content: "whole", base: null },
       ],
-      // Its answer says which starts a register.ts names would be refused.
+      // Its answer says which starts a mod names would be refused.
       starts: true,
     });
   });

@@ -8,7 +8,12 @@ import {
 } from "node:assert/strict";
 import { test } from "node:test";
 import type * as Audit from "@githost/lib/audit";
-import { acceptedActs, rowOf } from "../src/lib/account/audit.ts";
+import {
+  acceptedActs,
+  emptyWords,
+  narrowedTo,
+  rowOf,
+} from "../src/lib/account/audit.ts";
 
 const AGENT = 2 ** 40 + 10;
 const listed = (
@@ -507,6 +512,7 @@ void test("a repository's mods say who landed them, by which commit, and what th
         ...ORBIT,
         what: "mods",
         before: {
+          name: "triage.ts",
           file: "f1",
           permissions: { contents: "read" },
           declared: false,
@@ -515,6 +521,7 @@ void test("a repository's mods say who landed them, by which commit, and what th
           pull: null,
         },
         after: {
+          name: "triage.ts",
           file: "f2",
           permissions: { contents: "write" },
           declared: true,
@@ -526,7 +533,7 @@ void test("a repository's mods say who landed them, by which commit, and what th
       { repository: "orbit" },
     ),
   );
-  strictEqual(r.sentence, "mona changed the mods in geo/orbit");
+  strictEqual(r.sentence, "mona changed the mod triage.ts in geo/orbit");
   deepStrictEqual(r.changes, [
     {
       name: "Mods may",
@@ -841,5 +848,36 @@ void test("a skipped branch rule says which branch, what was skipped and the com
   deepStrictEqual(
     changes({ skipped: ["creation"] }, { oid: "0".repeat(40) }).at(-1),
     ["Commit", "—", "bbbbbbb"],
+  );
+});
+
+void test("one agent's log says when it did nothing, and narrowing it further keeps whose it is", () => {
+  const none = { first: true, narrowed: false, more: false };
+  strictEqual(
+    emptyWords({ ...none, by: "harbor/scribe" }),
+    "harbor/scribe changed nothing that this log keeps.",
+  );
+  strictEqual(
+    emptyWords({ ...none, narrowed: true, by: "harbor/scribe" }),
+    "harbor/scribe changed nothing of this kind.",
+  );
+  strictEqual(emptyWords({ ...none, by: null }), "Nothing recorded yet.");
+  const at = "https://githost.test/settings/security-log";
+  strictEqual(
+    narrowedTo(
+      new URL(`${at}?by=harbor%2Fscribe&why=blocked&after=9`),
+      "what",
+      "role",
+    ),
+    "/settings/security-log?by=harbor%2Fscribe&what=role",
+  );
+  strictEqual(
+    narrowedTo(new URL(at), "why", "repository-made"),
+    "/settings/security-log?why=repository-made",
+  );
+  // One of two agents that had the name stays that one.
+  strictEqual(
+    narrowedTo(new URL(`${at}?by=harbor%2Fscribe&id=12`), "what", "role"),
+    "/settings/security-log?by=harbor%2Fscribe&id=12&what=role",
   );
 });

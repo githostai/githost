@@ -1,5 +1,5 @@
 // A mod's run calling its repository (the `mod` claims): what it reaches, as whom, that it ends with its
-// run, that it takes its permissions from the register.ts there now, that no route takes it unless its
+// run, that it takes its permissions from its file there now, that no route takes it unless its
 // row names it, whom its writes wake, and what its calls are counted by.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -41,30 +41,31 @@ const inSql = <T>(w: World, fn: (sql: SqlStorage) => T): Promise<T> =>
     state.storage.transactionSync(() => fn(state.storage.sql)),
   );
 
-/** register.ts on the default branch, declaring `permissions`; its hooks hear anyone's issues. */
+/** The mod triage.ts on the default branch, declaring `permissions`; its hooks hear anyone's issues. */
 const register = (sql: SqlStorage, permissions: ModsPermissions | null) => {
-  PushHooksSql.writeRegistration(
+  PushHooksSql.writeMods(
     sql,
     {
       ref: "refs/heads/main",
-      registration: {
-        tree: "d".repeat(40),
-        bundle: "e".repeat(40),
-        permissions,
-        hooks: (["issues", "issue_comment"] as const).map((event) => ({
-          module: "register.ts",
-          name: "hear_" + event,
-          event,
-          ref: null,
-          paths: null,
-          content: false,
-          partial: false,
-          work: false,
-          catches: false,
-          from: "anyone" as const,
-        })),
-      },
-      code: "export default 1;",
+      mods: [
+        {
+          file: "triage.ts",
+          bundle: "e".repeat(40),
+          permissions,
+          hooks: (["issues", "issue_comment"] as const).map((event) => ({
+            name: "triage/hear_" + event,
+            event,
+            ref: null,
+            paths: null,
+            content: false,
+            partial: false,
+            work: false,
+            catches: false,
+            from: "anyone" as const,
+          })),
+          code: "export default 1;",
+        },
+      ],
     },
     {
       act: actOf(OWNER, null, { login: "octo" }),
@@ -77,7 +78,12 @@ const register = (sql: SqlStorage, permissions: ModsPermissions | null) => {
   );
 };
 
-const begin = (sql: SqlStorage, run = RUN, hook = "greet", now = AT): number =>
+const begin = (
+  sql: SqlStorage,
+  run = RUN,
+  hook = "triage/greet",
+  now = AT,
+): number =>
   CallsSql.begin(
     sql,
     {
@@ -306,7 +312,7 @@ describe("what a mod's run writes", () => {
         .toArray(),
     );
     expect(act.map((a) => [a.hook, a.cause !== null])).toEqual([
-      ["greet", true],
+      ["triage/greet", true],
     ]);
   });
 
@@ -462,14 +468,14 @@ describe("what a trial of a mod changes (githost#880)", () => {
           ]),
       ),
     );
-  /** A trial's hook, let do what `permissions` say, whatever the register.ts here says. */
+  /** A trial's hook, let do what `permissions` say, whatever the mods here say. */
   const trial = async (w: World, permissions: ModsPermissions) =>
     seal(w, {
       run: await inSql(w, (sql) =>
         CallsSql.beginTrial(
           sql,
           {
-            hook: "greet",
+            hook: "triage/greet",
             landing: ActsSql.put(sql, actOf(OWNER, null, { login: "octo" })),
             cause: null,
             line: LINE,
@@ -517,7 +523,7 @@ describe("what a trial of a mod changes (githost#880)", () => {
 });
 
 describe("what a mod's run may do", () => {
-  it("is what register.ts declares at that moment, and nothing when it declares none or is gone", async () => {
+  it("is what its file declares at that moment, and nothing when it declares none or is gone", async () => {
     const w = await world({ issues: "read" });
     const s = await seal(w);
     const open = () => ask(w, s, "POST", "/issues", { title: "x" });
@@ -531,9 +537,7 @@ describe("what a mod's run may do", () => {
       register(sql, null);
     });
     expect((await open()).status).toBe(403);
-    await inSql(w, (sql) =>
-      sql.exec("DELETE FROM push_hook_registration").toArray(),
-    );
+    await inSql(w, (sql) => sql.exec("DELETE FROM push_hook_mods").toArray());
     expect((await open()).status).toBe(403);
   });
 
@@ -561,7 +565,7 @@ describe("what a mod's run may do", () => {
     const day = 24 * 3600_000;
     const kept = (now: number, run: number) =>
       inSql(w, (sql) => {
-        begin(sql, run, "greet", now);
+        begin(sql, run, "triage/greet", now);
         return CallsSql.select(sql, RUN, 1) !== undefined;
       });
     expect(await kept(AT + day - 1, 41)).toBe(true);

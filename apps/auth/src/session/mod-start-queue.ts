@@ -1,5 +1,5 @@
 // The session aspect's consumer of githost-mod-start (backend-queue): a repository's mod asked to
-// start an agent (register.ts's `$.start`; lib's Inbound, since repo never calls auth). Per message,
+// start an agent (a mod's `$.start`; lib's Inbound, since repo tells auth by queue). Per message,
 // 2 calls: the agent's Account starts it or says why not (POST /session/mod), and the answer goes to
 // the repository, which records it on the hook's run (POST /push-hooks/start-answer). Acked once the
 // answer has gone; a repeat is answered as the first was, so a retry starts nothing twice. Retried

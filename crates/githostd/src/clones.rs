@@ -104,6 +104,17 @@ pub const UNTRUSTED: &[&str] = &[
     "core.longpaths=true",
 ];
 
+/// [`UNTRUSTED`]'s hooks setting again, after it, for a git that runs git-lfs. git-lfs puts its own hooks wherever that
+/// setting says, and on Windows `/dev/null` is a folder it makes in the working tree. No folder can be made in a file, so
+/// there it's this program.
+pub fn no_hooks() -> [String; 2] {
+    let at = std::env::current_exe()
+        .ok()
+        .filter(|_| cfg!(windows))
+        .map_or_else(|| "/dev/null".into(), |exe| exe.display().to_string());
+    ["-c".into(), format!("core.hooksPath={at}")]
+}
+
 /// The transports githostd's git may use in an agent's clone, whatever its config says
 /// (`GIT_ALLOW_PROTOCOL` wins over every `protocol.*` setting): githost's own. Not `ext::`, which
 /// runs a command, nor ssh or a local path, which run the `uploadpack` the config names. A
@@ -154,6 +165,21 @@ pub(crate) fn git(
         ));
     }
     Ok(out.stdout)
+}
+
+/// git in `git_dir`, like [`git`], left running: to be asked one thing after another on its standard input.
+pub(crate) fn asking(git_dir: &Path, args: &[&str]) -> Res<std::process::Child> {
+    Command::new("git")
+        .args(UNTRUSTED)
+        .arg("--git-dir")
+        .arg(git_dir)
+        .args(args)
+        .env(PROTOCOLS.0, PROTOCOLS.1)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))
 }
 
 /// How long a wake gives one clone's fetch before it's stopped and the clone left readable but not

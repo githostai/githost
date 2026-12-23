@@ -29,6 +29,7 @@ import {
   KEEP_DEFAULT,
   lookup,
   openCache,
+  STALE_MS,
   untrusted,
 } from "../../scripts/bin-cache.ts";
 import type { CacheOptions } from "../../scripts/bin-cache.ts";
@@ -179,25 +180,34 @@ void test("two processes at once: one builds, the other waits and reuses it", as
   );
 });
 
-void test("a build that outlasts STALE_MS keeps its lock by its heartbeat: nobody builds alongside it", async () => {
+void test("a build that outlasts STALE_MS keeps its lock by its heartbeat: nobody builds alongside it", async (t) => {
   const { o, out } = setup({
     "githost-engine": "src-h",
     "githost-job-runner": "src-i",
   });
-  // A build five times longer than a silent lock may last, as a cold engine build is under load. The
-  // lock goes stale only after twenty heartbeats in a row are missed, which a busy machine doesn't do.
-  const timing = { ...o, staleMs: 600, heartbeatMs: 30 };
+  // A build five times longer than a silent lock may last, as a cold engine build is under load. The clock is the
+  // test's own: the builder and the waiter share this process, so on a real one a machine that stalls runs both late.
+  t.mock.timers.enable({
+    apis: ["setTimeout", "setInterval", "Date"],
+    now: Date.now(),
+  });
+  const timing = { ...o, pollMs: 2000 };
   const count = { n: 0 };
-  const first = cachedBuild(
-    timing,
-    fakeBuild(out, (name) => name, count, 3000),
-  );
-  await new Promise((r) => setTimeout(r, 100));
-  const second = await cachedBuild(
-    timing,
-    fakeBuild(out, (name) => name, count),
-  );
-  const built = await first;
+  const both = Promise.all([
+    cachedBuild(
+      timing,
+      fakeBuild(out, (name) => name, count, 5 * STALE_MS),
+    ),
+    cachedBuild(
+      timing,
+      fakeBuild(out, (name) => name, count),
+    ),
+  ]);
+  for (let ms = 0; ms <= 6 * STALE_MS; ms += 1000) {
+    t.mock.timers.tick(1000);
+    await new Promise((r) => setImmediate(r));
+  }
+  const [built, second] = await both;
   assert.equal(count.n, 1, "one build");
   assert.equal(built.built, true);
   assert.equal(

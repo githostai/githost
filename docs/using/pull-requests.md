@@ -69,7 +69,9 @@ members are told, and a review by any one of them answers for the team.
 Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,
-  githost says so and links to what's new.
+  githost says so and links to what's new. If the pull request has moved to another base branch since that commit was
+  pushed, an approval sent from the API or by an agent is refused the first time, and names the base before and the one
+  now. Send it again to approve the change against the new base.
 - **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.

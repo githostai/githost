@@ -1,10 +1,24 @@
 // `carry_question`: githost's plugin says what Claude Code asks the agent's person, takes the answer somebody gives
 // on githost, and says how it ended (githost/githost#841). auth keeps it and decides; this only carries it.
+import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
-import { HIDDEN, MAX_INPUT, SAID } from "@githost/auth/question";
+import { HIDDEN, MAX_INPUT, SAID, underRule } from "@githost/auth/question";
 import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
 
 const DIGEST = /^[0-9a-f]{64}$/;
+
+/** A step Claude Code would ask about, whole, to look for a yes that waits for it; undefined where it isn't one. */
+function stepOf(x: unknown): Question.UseBody | undefined {
+  if (typeof x !== "object" || x === null) return undefined;
+  const of = (key: string): string | undefined => {
+    const v: unknown = Reflect.get(x, key);
+    return typeof v === "string" ? v : undefined;
+  };
+  const [step, tool, input] = [of("step"), of("tool"), of("input")];
+  return step === undefined || tool === undefined || input === undefined
+    ? undefined
+    : { step, tool, input, folder: of("folder") ?? null };
+}
 
 /** What Claude Code asks, as auth takes it; undefined where it isn't. */
 function askedOf(x: unknown) {
@@ -14,15 +28,16 @@ function askedOf(x: unknown) {
     const v = of(key);
     return typeof v === "string" && v !== "" ? v : null;
   };
-  const [step, tool, digest, input] = [
-    text("step"),
-    text("tool"),
-    text("digest"),
-    of("input"),
-  ];
   const [said, hidden] = [
     of("hidden") ?? null,
     HIDDEN.find((h) => h === of("hidden")) ?? null,
+  ];
+  const [step, tool, digest, input] = [
+    text("step"),
+    // Under a data rule not even which tool it is comes.
+    text("tool") ?? (underRule(hidden) ? "" : null),
+    text("digest"),
+    of("input"),
   ];
   return step !== null &&
     tool !== null &&
@@ -39,6 +54,8 @@ function askedOf(x: unknown) {
         reason: text("reason"),
         folder: text("folder"),
         helper: text("helper"),
+        held: of("held") !== false,
+        rule: text("rule"),
       }
     : undefined;
 }
@@ -47,7 +64,7 @@ const carryQuestion: Tool = {
   name: "carry_question",
   title: "A question of Claude Code's, carried to githost",
   description:
-    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended; `here` whether the token is a runner's session's. `live` as in take_delivery.",
+    "For githost's plugin, never for you to call: what Claude Code asks your person before it goes on. `open` sends it, and answers its `id`; with `held` false you went on without waiting, and a yes waits for the same step: `use` (the step) answers it, once, or null; `take` (an id) answers what they said on githost, or null; `over` (an id) says `how` it ended; `here` whether the token is a runner's session's. `live` as in take_delivery.",
   inputSchema: object(
     {
       live: { type: "integer" },
@@ -63,8 +80,20 @@ const carryQuestion: Tool = {
           reason: { type: "string" },
           folder: { type: "string" },
           helper: { type: "string" },
+          held: { type: "boolean" },
+          rule: { type: "string" },
         },
         required: ["step", "tool", "input", "digest"],
+      },
+      use: {
+        type: "object",
+        properties: {
+          step: { type: "string" },
+          tool: { type: "string" },
+          input: { type: "string", maxLength: MAX_INPUT },
+          folder: { type: "string" },
+        },
+        required: ["step", "tool", "input"],
       },
       take: { type: "string" },
       over: { type: "string" },
@@ -100,8 +129,17 @@ const carryQuestion: Tool = {
       token,
     });
     const [take, over] = [str(a, "take"), str(a, "over")];
-    if ([a.open, take, over].filter((x) => x !== undefined).length !== 1)
-      return badArguments("one of open, take, over and here");
+    if ([a.open, a.use, take, over].filter((x) => x !== undefined).length !== 1)
+      return badArguments("one of open, use, take, over and here");
+    if (a.use !== undefined) {
+      const step = stepOf(a.use);
+      if (step === undefined)
+        return badArguments("use is {step, tool, input, folder?}");
+      const { yes } = await ctx.call("auth", (token) =>
+        QuestionClient.useYes(accessOf(token), ref, step),
+      );
+      return toolResult(false, { yes });
+    }
     if (take !== undefined) {
       const { answer } = await ctx.call("auth", (token) =>
         QuestionClient.takeAnswer(accessOf(token), ref, take, { live }),
@@ -120,7 +158,7 @@ const carryQuestion: Tool = {
     const asked = askedOf(a.open);
     if (asked === undefined)
       return badArguments(
-        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?}, digest input's SHA-256 in hex",
+        "open is {step, tool, input, digest, hidden?, reason?, folder?, helper?, held?, rule?}, digest input's SHA-256 in hex",
       );
     const opened = await ctx.call("auth", (token) =>
       QuestionClient.openQuestion(accessOf(token), ref, {

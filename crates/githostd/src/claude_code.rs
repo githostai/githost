@@ -18,12 +18,23 @@ pub fn this_program() -> PathBuf {
 /// Have this program, and all it starts, look for `claude` where Claude Code's own installer puts it too, after the
 /// person's PATH. The installer leaves adding that folder to them, and a shell opened before they did doesn't have
 /// it: Claude Code would be missing here just after they installed it (githost#639). Before any thread.
+/// `terminals_path` is still the person's own.
 pub fn look_where_its_installed() {
     let path = std::env::var_os("PATH").unwrap_or_default();
     if let Some(longer) = with_folder(&path, &crate::util::person_home().join(".local/bin")) {
+        let _ = TERMINALS_PATH.set(path);
         // SAFETY: main calls this before it starts a thread, so nothing reads the environment meanwhile.
         unsafe { std::env::set_var("PATH", longer) };
     }
+}
+
+/// The PATH this program was started with, where `look_where_its_installed` made its own longer.
+static TERMINALS_PATH: std::sync::OnceLock<OsString> = std::sync::OnceLock::new();
+
+/// The PATH of the terminal this program was started in: what the person's next command there is looked for on.
+pub fn terminals_path() -> OsString {
+    let own = || std::env::var_os("PATH").unwrap_or_default();
+    TERMINALS_PATH.get().cloned().unwrap_or_else(own)
 }
 
 /// `path` with `folder` at its end. None where it has it already, or can't hold it.

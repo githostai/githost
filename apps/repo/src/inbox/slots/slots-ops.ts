@@ -834,7 +834,8 @@ function rewriteKey(
 /**
  * Facets that are so and are no news (`quiet`): held as seen, so nothing settles or rings for them, and
  * what's ready follows (1 row read and 1 written, and slots_ask's entry where the ask comes or goes).
- * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing.
+ * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing. But an agent's
+ * step has a slot from the moment it's asked, though nobody is told while the agent goes on (githost#918).
  * A line that was only a question (its `ask`: an invitation, a budget asked for) is read once that's
  * answered or runs out: there's nothing left in it for anyone (githost#388).
  */
@@ -842,8 +843,12 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
   const sql = context.sql;
   const key = keyOf(d);
   const row = SlotsSql.select(sql, key);
-  if (row === undefined) return;
   const st = stateOf(d);
+  const step = d.subject.type === "PermissionAsk";
+  if (row === undefined) {
+    if (step && d.reason !== null) openQuietly(context, key, d, st, d.reason);
+    return;
+  }
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
   let moved = false;
@@ -861,8 +866,65 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
   if (!moved) return;
   answered(seen, now);
   // Asked when it happened, as what a delivery asks is, so the two are in one order.
-  SlotsSql.quiet(sql, key, seen, now, rowAsk(row, seen, now), d.at);
+  SlotsSql.quiet(
+    sql,
+    key,
+    // The agent's next step has a title of its own.
+    step ? JSON.stringify(d.subject) : undefined,
+    seen,
+    now,
+    rowAsk(row, seen, now),
+    d.at,
+  );
   if (now["ask"]?.[0] === "0") ThreadsSql.withdraw(sql, key);
+}
+
+/**
+ * A slot for something that waits on the owner and tells them nothing yet: every facet held as seen. Also where it's
+ * over already (`ask` "0"), so that the asking, arriving late, opens nothing.
+ */
+function openQuietly(
+  context: Ctx.Context,
+  key: string,
+  d: Inbox.Delivery,
+  st: Inbox.SlotState,
+  reason: string,
+): void {
+  const facets = Object.entries(st.now);
+  const now: Held = Object.fromEntries(
+    facets.map(([k, value]) => [k, heldBy(k, value, st.v, reason, d.actor)]),
+  );
+  const seen: Held = Object.fromEntries(
+    facets.map(([k, value]) => [k, [value, st.v, "r"]]),
+  );
+  SlotsSql.upsert(context.sql, {
+    key,
+    repoId: d.repo?.repoId ?? null,
+    repo: d.repo === null ? null : JSON.stringify(d.repo),
+    subject: JSON.stringify(d.subject),
+    reason,
+    seen,
+    now,
+    actor: d.actor === null ? null : JSON.stringify(d.actor),
+    by: [],
+    watch: null,
+    retiredMentionId: null,
+    retiredMentionAt: null,
+    admin: d.admin,
+    reach: null,
+    asked: null,
+    ask: Asks.askOf({
+      reason,
+      subjectType: d.subject.type,
+      seen,
+      now,
+      done: 0,
+    }),
+    firstAt: null,
+    due: null,
+    at: d.at,
+    updatedAt: context.ports.now(),
+  });
 }
 
 /** Whether a facet keeps what another issue's words said of this one (`referenced:<source>`). */
@@ -1413,11 +1475,7 @@ function say(c: Inbox.Change): string {
       return flatWords(c.words);
     case "said":
       return (
-        "register.ts's hook " +
-        c.hook +
-        (c.on === null ? "" : ", " + c.on) +
-        ": " +
-        c.text
+        "the mod " + c.hook + (c.on === null ? "" : ", " + c.on) + ": " + c.text
       );
     case "done":
       return doneWords(c, []);

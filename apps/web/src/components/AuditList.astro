@@ -10,7 +10,7 @@
  */
 import Time from "./Time.astro";
 import Value from "./AuditValue.astro";
-import type { AuditRow } from "../lib/account/audit";
+import { narrowedTo, type AuditRow } from "../lib/account/audit";
 import { dayHeading } from "../lib/format";
 
 interface Props {
@@ -35,8 +35,8 @@ for (const r of rows) {
   {day.rows.map((r) => (
     <li id={`entry-${r.seq}`} class="al-entry">
       <p class="al-line">
-        <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
-        <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} format="time" />{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
+        <span class="al-sentence">{r.sentence}{r.through !== null && ` ${r.through}`}{r.admin && r.what !== "site-admin" && ", as a site administrator"}{r.whyWords !== null && <>, <a href={narrowedTo(Astro.url, "why", r.why ?? "")}>{r.whyWords}</a></>}</span>
+        <span class="al-when"><a href={narrowedTo(Astro.url, "what", r.what)} class="al-what" title={`Show only ${r.whatWords} entries`} aria-label={`${r.whatWords}: show only these entries`}>{r.whatWords}</a> · <Time at={r.at} format="time" />{r.place !== null && <> · <a href={r.place.href} aria-label={`${r.place.label}, where this can be changed`}>{r.place.label}</a></>}</span>
       </p>
       {r.reason !== null && <p class="al-reason">Their reason: “{r.reason}”</p>}
       {r.changes.length > 0 && (

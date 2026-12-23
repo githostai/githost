@@ -10,6 +10,8 @@ import migration0019 from "../../migrations/agents/0019-no-retell.sql";
 import migration0020 from "../../migrations/agents/0020-walks-kept.sql";
 import migration0021 from "../../migrations/agents/0021-may-start.sql";
 import migration0022 from "../../migrations/agents/0022-standing.sql";
+import migration0023 from "../../migrations/agents/0023-live-count.sql";
+import migration0024 from "../../migrations/agents/0024-revoked-count.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -21,6 +23,8 @@ const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 20, name: "walks-kept", sql: migration0020 },
   { aspect: "agents", version: 21, name: "may-start", sql: migration0021 },
   { aspect: "agents", version: 22, name: "standing", sql: migration0022 },
+  { aspect: "agents", version: 23, name: "live-count", sql: migration0023 },
+  { aspect: "agents", version: 24, name: "revoked-count", sql: migration0024 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -202,9 +206,7 @@ function markMade(sql: SqlStorage, accountId: number): Owned | undefined {
     )
     .toArray()[0];
   if (row === undefined) return undefined;
-  sql
-    .exec("UPDATE AgentIds SET live = live + 1 WHERE id = 1 RETURNING live")
-    .one();
+  bumpCounts(sql, 1, 0);
   // Its listing: under its creator's path when the creator is one of this owner's live agents.
   sql
     .exec(
@@ -230,6 +232,23 @@ const SEGMENT = 16;
 
 /** The first id after a subtree's prefix: no hex digit sorts after "g". */
 const PATH_END = "g";
+
+/** The owner's counts, moved with the row they count: its agents not retired, and how many of those are
+ * revoked. Never below 0, which would fail a retirement. */
+function bumpCounts(
+  sql: SqlStorage,
+  live: 1 | 0 | -1,
+  revoked: 1 | 0 | -1,
+): void {
+  if (live === 0 && revoked === 0) return;
+  sql
+    .exec(
+      "UPDATE AgentIds SET live = max(live + ?, 0), revoked = max(revoked + ?, 0) WHERE id = 1 RETURNING id",
+      live,
+      revoked,
+    )
+    .one();
+}
 
 /** A creator's count of live agents it made, moved by `by` (a creator this owner doesn't hold: none). */
 function bumpCreated(sql: SqlStorage, creatorId: number, by: 1 | -1): void {
@@ -493,7 +512,16 @@ function selectCreatedCount(sql: SqlStorage, creatorId: number): number {
     .one().n;
 }
 
-/** How many live agents the owner has (kept). */
+/** How many of the owner's agents take up room at its limits: neither retired nor revoked (kept). */
+function selectWorkingCount(sql: SqlStorage): number {
+  return sql
+    .exec<{ working: number }>(
+      "SELECT live - revoked AS working FROM AgentIds WHERE id = 1",
+    )
+    .one().working;
+}
+
+/** How many agents the owner's list has: those not retired, the revoked among them (kept). */
 function selectLiveCount(sql: SqlStorage): number {
   return sql
     .exec<{ live: number }>("SELECT live FROM AgentIds WHERE id = 1")
@@ -755,6 +783,12 @@ function markListed(
       accountId,
     )
     .one();
+  // A retired one is out of both counts already, for good.
+  if (row.retiredAt === null) {
+    const was = row.revokedAt !== null;
+    const is = mark.revoked && !retiring;
+    bumpCounts(sql, retiring ? -1 : 0, was === is ? 0 : is ? 1 : -1);
+  }
   if (retiring) {
     bumpCreated(sql, row.creatorId, -1);
     return { repath: null };
@@ -953,7 +987,14 @@ function selectWalkSince(
 
 /** An agent of an organization that's gone for good, gone itself: its row here too. */
 function deleteOwned(sql: SqlStorage, accountId: number): void {
-  sql.exec("DELETE FROM OwnedAgent WHERE accountId = ?", accountId);
+  const row = sql
+    .exec<{ counted: 0 | 1; revoked: 0 | 1 }>(
+      "DELETE FROM OwnedAgent WHERE accountId = ? RETURNING " +
+        "made = 1 AND retiredAt IS NULL AS counted, revokedAt IS NOT NULL AS revoked",
+      accountId,
+    )
+    .toArray()[0];
+  if (row?.counted === 1) bumpCounts(sql, -1, row.revoked === 1 ? -1 : 0);
 }
 
 /** Up to `limit` of the agents this account owns with ids past `after`, by id (the primary key). */
@@ -1155,6 +1196,7 @@ export {
   selectLiveByName,
   selectCreatedCount,
   selectLiveCount,
+  selectWorkingCount,
   selectOwned,
   selectSince,
   selectTree,

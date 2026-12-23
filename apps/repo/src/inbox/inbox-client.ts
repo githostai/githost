@@ -300,38 +300,22 @@ async function readyInbox(
     ...answer,
     groups: answer.groups.map((g) => ({
       ...g,
-      asks: g.asks.map((a) => ({ ...a, mentions: a.mentions.map(whole) })),
+      asks: g.asks.map((a) => ({
+        ...a,
+        step: a.step ?? null,
+      })),
     })),
   };
 }
 
-type OlderMention = Older<Inbox.ReadyMention, "wrote">;
 type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
   readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
-    readonly asks: readonly (Omit<
-      Inbox.ReadyGroup["asks"][number],
-      "mentions"
-    > & {
-      readonly mentions: readonly OlderMention[];
-    })[];
+    readonly asks: readonly Older<Inbox.ReadyAsk, "step">[];
   })[];
 };
-type OlderAsked = {
-  readonly messages?:
-    | readonly Older<Inbox.AskedMessage, "answeredAt">[]
-    | undefined;
-  readonly asked: readonly (Omit<
-    Older<Inbox.AskedThere, "over">,
-    "mentions"
-  > & {
-    readonly mentions: readonly OlderMention[];
-  })[];
+type OlderAsked = Omit<Inbox.AskedAnswer, "messages"> & {
+  readonly messages: readonly Older<Inbox.AskedMessage, "answeredAt">[];
 };
-
-const whole = (m: OlderMention): Inbox.ReadyMention => ({
-  ...m,
-  wrote: m.wrote ?? null,
-});
 
 /**
  * `GET /asked` (the owner): what was written on these issues and pull requests that @mentions someone, read or
@@ -356,14 +340,10 @@ async function askedInbox(
     await callInbox(access, ref, "GET", "/asked?" + p.toString())
   ).json<OlderAsked>();
   return {
-    messages: (answer.messages ?? []).map((m) => ({
+    ...answer,
+    messages: answer.messages.map((m) => ({
       ...m,
       answeredAt: m.answeredAt ?? null,
-    })),
-    asked: answer.asked.map((a) => ({
-      ...a,
-      over: a.over ?? null,
-      mentions: a.mentions.map(whole),
     })),
   };
 }
@@ -518,6 +498,15 @@ async function inboxWakeLost(
   ref: Inbox.Ref,
 ): Promise<void> {
   await callInbox(access, ref, "POST", "/lost");
+}
+
+/** `POST /person-said` (auth `person-said`): what a person said to the agent by a press (githost#918). */
+async function inboxPersonSaid(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.PersonSaid,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/person-said", body);
 }
 
 /** `POST /question-answered` (auth `question-answered`): whether the plugin that asked hears of it (githost#841). */
@@ -904,6 +893,7 @@ export {
   inboxLeft as left,
   inboxWaits as waits,
   inboxLetIn as letIn,
+  inboxPersonSaid as personSaid,
   inboxQuestionAnswered as questionAnswered,
   inboxWakeLost as wakeLost,
   inboxStats as stats,
