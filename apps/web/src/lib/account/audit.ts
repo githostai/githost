@@ -160,6 +160,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   blocked: "as they were blocked",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",
+  "member-left": "as they left the organization",
   "agent-ended": "as the agent was revoked or retired",
   budget: "as its budget ran out",
   "supervisor-stopped": "as its supervisor was stopped",

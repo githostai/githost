@@ -140,6 +140,7 @@ import * as TenantSql from "./tenant-sql.ts";
 import * as Tenant from "./tenant.ts";
 import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
+import * as Projects from "../projects/projects.ts";
 import * as BlocksOps from "./blocks/blocks-ops.ts";
 import * as BlocksSql from "./blocks/blocks-sql.ts";
 import * as OrgStandsSql from "./org-stands/org-stands-sql.ts";
@@ -706,6 +707,18 @@ function standingAskOf(body: Json): {
   return { repos, teams };
 }
 
+/** POST /projects/roles-ended's body: {accountIds}, a Project's collaborators and those a change names. */
+function rolesEndedAskOf(body: Json): readonly number[] {
+  const { accountIds } = body;
+  if (
+    !Array.isArray(accountIds) ||
+    accountIds.length > 2 * Projects.MAX_COLLABORATORS ||
+    !accountIds.every((id) => Number.isSafeInteger(id))
+  )
+    return contract("accountIds must be a Project's collaborators' ids");
+  return accountIds;
+}
+
 /** POST /projects's body: {title, ownerLogin}. */
 function projectMakeOf(body: Json): TenantProjectsOps.ProjectMake {
   const { title, ownerLogin, template } = body;
@@ -1111,6 +1124,13 @@ class TenantDomain extends DurableObject<Env> {
             TenantProjectsOps.standingWith(
               access,
               standingAskOf(await readObject(request)),
+            ),
+          );
+        if (key === "POST /projects/roles-ended")
+          return json(
+            TenantProjectsOps.rolesEnded(
+              access.context,
+              rolesEndedAskOf(await readObject(request)),
             ),
           );
         return key === "GET /projects/standing"

@@ -1377,6 +1377,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "projects",
     method: "POST",
+    path: "/projects/roles-ended",
+    accepts: [service(["repo"], "roles-ended")],
+    subrequests: 0,
+    // For each account (≤ 200): its row, its home, and who of it and those above it left or is blocked.
+    rows: { read: 4000, written: 0 },
+    summary:
+      "{accountIds: number[] (≤ 200)} → Projects.RolesEndedAnswer: of these accounts, those whose named roles on the owner's Projects ended, and when: they, or whoever their agent answers to, last left the organization, or are blocked now.",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
     path: "/projects",
     accepts: [principal],
     subrequests: 3,

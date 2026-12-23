@@ -1252,6 +1252,171 @@ describe("a Project", () => {
     ).toBe(400);
   });
 
+  describe("on an organization's Project, once whoever holds a role there has left", () => {
+    const LEAVER = 4805;
+    const AGENT = 1_073_748_905;
+    const agent = (owner: number): Promise<string> =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...person(AGENT),
+          kind: "agent",
+          login: "p4805/helper",
+          owner,
+          chain: [LEAVER],
+          credential: { kind: "agent" },
+          grantVersion: 0,
+        } as Principal,
+      });
+    const give = async (P: never, id: number, role: string) =>
+      ok(
+        call<Projects.FramedCollaborators>(
+          P,
+          await sealOf(OWNER),
+          "PUT",
+          "/collaborators",
+          {
+            collaborators: [
+              { id, login: "p" + String(id), type: "User", role },
+            ],
+          },
+        ),
+      );
+    const listed = async (P: never) =>
+      (
+        await ok(
+          call<Projects.FramedAccess>(P, await sealOf(OWNER), "GET", "/access"),
+        )
+      ).collaborators.map((c) => c.person.id);
+    const org = async (method: string, path: string, body?: unknown) =>
+      ok(call(tenantOf(ORG), await sealOf(OWNER), method, path, body));
+    const remove = (query = "") =>
+      org("DELETE", "/reach/members/" + String(LEAVER) + query);
+
+    beforeAll(async () => {
+      await addAccount(env.directory, { id: LEAVER, login: "p4805" });
+      await fromAuth(LEAVER, "/", "construct", {
+        tenantId: LEAVER,
+        kind: "User",
+        firstOwner: null,
+      });
+    });
+
+    it("counts none it was given before, the one from making a Project included, and none again when they join again", async () => {
+      await join(ORG, LEAVER);
+      const leaver = await sealOf(LEAVER);
+      const shared = await makeProject(ORG, "projorg", OWNER, "Shared");
+      const theirs = await makeProject(ORG, "projorg", LEAVER, "Theirs");
+      const made = await ok(
+        call<{ teamId: number }>(
+          tenantOf(ORG),
+          await sealOf(OWNER),
+          "POST",
+          "/reach/teams",
+          { slug: "leavers", name: "Leavers" },
+        ),
+      );
+      await org(
+        "PUT",
+        `/reach/teams/${String(made.teamId)}/members/${String(LEAVER)}`,
+      );
+      const teams = await makeProject(ORG, "projorg", OWNER, "The team's");
+      const all = [shared, theirs, teams].map((p) => projectOf(p.id));
+      for (const P of all)
+        await ok(
+          call(P, await sealOf(OWNER), "PUT", "/base-role", { role: "none" }),
+        );
+      await ok(
+        call(
+          projectOf(teams.id),
+          await sealOf(OWNER),
+          "PUT",
+          "/collaborators/teams",
+          { teams: [{ teamId: made.teamId, role: "write" }] },
+        ),
+      );
+      await give(projectOf(shared.id), LEAVER, "write");
+      const reads = () =>
+        Promise.all(
+          all.map(async (P) => (await call(P, leaver, "GET", "/")).status),
+        );
+      expect(await reads()).toEqual([200, 200, 200]);
+
+      await remove();
+      expect(await reads()).toEqual([404, 404, 404]);
+      expect(await listed(projectOf(shared.id))).not.toContain(LEAVER);
+      expect(await listed(projectOf(theirs.id))).not.toContain(LEAVER);
+
+      await join(ORG, LEAVER);
+      expect(await reads()).toEqual([404, 404, 404]);
+      // Given one since, they have it, a member or not.
+      const again = await give(projectOf(shared.id), LEAVER, "read");
+      expect(again.collaborators.map((c) => c.person.id)).toContain(LEAVER);
+      expect(await reads()).toEqual([200, 404, 404]);
+      await remove();
+      await give(projectOf(shared.id), LEAVER, "read");
+      expect(await reads()).toEqual([200, 404, 404]);
+    });
+
+    it("keeps them for somebody kept with what they were given directly", async () => {
+      await join(ORG, LEAVER);
+      const p = await makeProject(ORG, "projorg", OWNER, "Kept");
+      await give(projectOf(p.id), LEAVER, "write");
+      await remove("?keep=1");
+      expect(
+        (await call(projectOf(p.id), await sealOf(LEAVER), "GET", "/")).status,
+      ).toBe(200);
+      expect(await listed(projectOf(p.id))).toContain(LEAVER);
+    });
+
+    it("counts none while they're blocked, for them or their agent, and says so to whoever gives one", async () => {
+      const p = await makeProject(ORG, "projorg", OWNER, "Blocked");
+      const P = projectOf(p.id);
+      await give(P, LEAVER, "write");
+      await give(P, AGENT, "write");
+      const reads = async () =>
+        Promise.all(
+          [await sealOf(LEAVER), await agent(LEAVER)].map(
+            async (seal) => (await call(P, seal, "GET", "/")).status,
+          ),
+        );
+      expect(await reads()).toEqual([200, 200]);
+      await org("PUT", "/blocks/" + String(LEAVER));
+      expect(await reads()).toEqual([404, 404]);
+      expect(await listed(P)).not.toContain(LEAVER);
+      const refused = await call<{ message: string }>(
+        P,
+        await sealOf(OWNER),
+        "PUT",
+        "/collaborators",
+        {
+          collaborators: [
+            { id: LEAVER, login: "p4805", type: "User", role: "read" },
+          ],
+        },
+      );
+      expect([refused.status, refused.body.message]).toEqual([
+        422,
+        expect.stringContaining("is blocked here"),
+      ]);
+      await org("DELETE", "/blocks/" + String(LEAVER));
+      expect(await reads()).toEqual([200, 200]);
+    });
+
+    it("counts none for a leaver's own agent, and keeps an organization's own that they made", async () => {
+      await join(ORG, LEAVER);
+      const p = await makeProject(ORG, "projorg", OWNER, "Agents");
+      const P = projectOf(p.id);
+      await give(P, AGENT, "write");
+      const read = async (owner: number) =>
+        (await call(P, await agent(owner), "GET", "/")).status;
+      expect(await read(LEAVER)).toBe(200);
+      await remove();
+      expect([await read(LEAVER), await read(ORG)]).toEqual([404, 200]);
+    });
+  });
+
   it("judges the person under mcp's claim exactly as it judges them bare, and takes no other service's", async () => {
     const through = (
       on: string,

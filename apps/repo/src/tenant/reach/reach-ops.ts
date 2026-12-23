@@ -1299,6 +1299,8 @@ async function removeMember(
     if (!keep) OrgCodespacesSql.unchoose(context.sql, [accountId]);
     // What they were given here goes with them, refused from this act on.
     AccessSetOps.left(context, accountId, path, now, keep);
+    // And what a Project of the organization's gave them by name, which the Project asks here (rolesEndedAt).
+    if (!keep) ReachSql.noteLeft(context.sql, accountId, now);
     // auth hears it: the tokens this person made for the organization's agents end (A2b).
     QueueSql.enqueue(
       context.sql,

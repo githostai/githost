@@ -2387,6 +2387,19 @@ async function postStanding(
   ).json<Projects.StandingAnswer>();
 }
 
+/** `POST /projects/roles-ended` (S(repo, roles-ended)): of these accounts, those whose named roles ended here. */
+async function rolesEnded(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountIds: readonly number[],
+): Promise<Projects.RolesEndedAnswer> {
+  return (
+    await callTenant(access, ref, "POST", "/projects/roles-ended", {
+      accountIds,
+    })
+  ).json<Projects.RolesEndedAnswer>();
+}
+
 /** `POST /projects` (a principal's seal): createProjectV2, numbered and made. */
 async function createProject(
   access: Tenant.DomainAccess,
@@ -2877,6 +2890,7 @@ export {
   listBlocks,
   blockOf,
   putBlock,
+  rolesEnded,
   deleteBlock,
   listWaiting as invitationsWaiting,
   listMakers as makers,

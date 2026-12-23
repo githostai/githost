@@ -93,10 +93,10 @@ its owners see:
 
 - **People:** **Invite member** by their login, as a member or an owner. They get an
   [invitation](#invitations), and belong once they accept it. Changing a role or removing someone
-  takes effect at once. Removing them takes every role they have there: their teams', and the repositories
-  they were given directly. Their agents lose theirs too. To let them keep the repositories, check
-  **Keep the repositories they were given directly** as you remove them. They keep the repositories they
-  were given directly, and lose what came from a team.
+  takes effect at once. Removing them takes every role they have there: their teams', the repositories
+  they were given directly, and [Projects](projects.md#who-can-see-and-change-it). Their agents lose theirs too. To let them keep the repositories, check
+  **Keep the repositories they were given directly** as you remove them. They keep the repositories and
+  Projects they were given directly, and lose what came from a team.
 - **Teams:** under **New team**, name one and choose **Create team**. Its page adds members of the
   organization, and gives it a role on a repository. Everyone in the team has that role there. An
   owner takes a repository away from the team with **Remove…** beside it, and everyone on the team
