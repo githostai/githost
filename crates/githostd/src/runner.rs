@@ -192,6 +192,10 @@ pub struct Session {
     /// given back, never begun, ended), so its process gone isn't a crash. Until it's launched again.
     #[serde(default)]
     pub stopped_here: bool,
+    /// The clones made behind it that aren't in its folder yet. It may sleep before they are, and an unfinished one
+    /// goes with its machine, so a wake makes those that are left (githost#970).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owed: Vec<crate::api::Repo>,
     /// What it was launched with, until it answers: kept awake for it, and told again at its next
     /// wake if it never did.
     #[serde(default)]
@@ -891,10 +895,15 @@ fn clone_watched(
     if status.success() {
         crate::lfs::ready(into);
         Ok(())
+    } else if status.code().is_none() {
+        Err(CUT.into())
     } else {
         Err(said.trim().to_string())
     }
 }
+
+/// What a clone that was itself stopped by a signal says, as a session's sleep stops all that runs for it.
+const CUT: &str = "it was stopped";
 
 /// `clone_watched`, from the start again when it fails in a way that may pass.
 fn clone_tried(
@@ -1457,6 +1466,15 @@ struct Coming {
     name: String,
     url: String,
     dest: PathBuf,
+}
+
+impl Coming {
+    fn repo(&self) -> crate::api::Repo {
+        crate::api::Repo {
+            url: self.url.clone(),
+            dir: Some(self.name.clone()),
+        }
+    }
 }
 
 /// What a session's job leaves to do after Claude Code is launched: a start never waits on a clone.
@@ -6067,7 +6085,7 @@ impl Runner {
         self.told(&s.session, &w.text, true);
         self.stop_and_wait(&s, env)?;
         sweep::sweep(&s.nonce, &s.workdir, &[], Duration::from_secs(5));
-        let (behind, waiting) = self.plan_behind(&s, &[])?;
+        let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
         let told = match self.begun(&s, w) {
             Begun::No => w.text.clone(),
             _ => given_again(&w.text),
@@ -7171,6 +7189,7 @@ impl Runner {
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
             stopped_here: false,
+            owed: Vec::new(),
             launched_size: 0,
             secrets_left: Vec::new(),
             turned: false,
@@ -7722,7 +7741,14 @@ impl Runner {
 
     /// Note what `plan_behind` left for the session, now that it's launched.
     fn leave_behind(&self, session: &str, b: Behind) {
-        if b.wake || b.history.is_some() || !b.clones.is_empty() || b.devcontainer {
+        let owed: Vec<_> = b.clones.iter().map(Coming::repo).collect();
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(session) {
+                x.owed = owed;
+            }
+        });
+        let brings = b.history.is_some() || b.large.is_some() || !b.clones.is_empty();
+        if b.wake || brings || b.devcontainer {
             self.behind.lock().unwrap().insert(session.to_string(), b);
         }
     }
@@ -8171,15 +8197,7 @@ impl Runner {
         let Ok(url) = std::fs::read_to_string(&mark) else {
             return;
         };
-        let live = || {
-            !self.stopping.load(Ordering::Relaxed)
-                && self
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .sessions
-                    .contains_key(&s.session)
-        };
+        let live = || self.still_up(s);
         let by =
             staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join("history");
         let _ = std::fs::remove_dir_all(&by);
@@ -8213,15 +8231,7 @@ impl Runner {
     /// The files kept in Git LFS of the clone a session began in, brought while its agent works (lfs.rs). A machine that
     /// ends meanwhile leaves the note that they're to come, and the next wake brings them.
     fn large_behind(&self, s: &Session, work: &Path, env: &[(String, String)]) {
-        let live = || {
-            !self.stopping.load(Ordering::Relaxed)
-                && self
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .sessions
-                    .contains_key(&s.session)
-        };
+        let live = || self.still_up(s);
         self.large_files(work, env, &live);
     }
 
@@ -8316,22 +8326,32 @@ impl Runner {
         }
     }
 
+    /// Whether `s` is up as it was when its job began, for what's brought behind it: a sleep stops all that runs for it,
+    /// that too, and a wake since brings what's left itself.
+    fn still_up(&self, s: &Session) -> bool {
+        !self.stopping.load(Ordering::Relaxed)
+            && self
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .sessions
+                .get(&s.session)
+                .is_some_and(|x| !x.stopped_here && x.woken == s.woken)
+    }
+
     /// One clone for a running session: into githostd's own folder (`staging_dir`), which the session
     /// can't write (in its temporary folder it could change the clone's config while this git, outside
     /// its sandbox, acts on it), then moved into place whole. Tried again when it fails in a way that
     /// may pass, or stalls.
     fn clone_behind(&self, s: &Session, c: &Coming, env: &[(String, String)]) {
-        let staging =
-            staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join(&c.name);
-        let live = || {
-            !self.stopping.load(Ordering::Relaxed)
-                && self
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .sessions
-                    .contains_key(&s.session)
-        };
+        let staging = staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join(
+            // Not where one from before a wake may still be ending.
+            match s.woken {
+                0 => c.name.clone(),
+                at => format!("{}.{at}", c.name),
+            },
+        );
+        let live = || self.still_up(s);
         record(
             &self.home,
             json!({ "session": s.session, "cloning": c.url }),
@@ -8387,6 +8407,16 @@ impl Runner {
             move_into_place(&staging, &c.dest)
         });
         let _ = std::fs::remove_dir_all(&staging);
+        // One cut off by its session's sleep, or its machine going, stays owed. One that can't be made says so beside
+        // it, below.
+        let cut = !live() || outcome.as_ref().is_err_and(|e| e == CUT);
+        if outcome.is_ok() || !cut {
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.owed.retain(|r| repo_dir(r) != c.name);
+                }
+            });
+        }
         match outcome {
             Ok(()) => record(
                 &self.home,
@@ -8397,7 +8427,7 @@ impl Runner {
                     &self.home,
                     json!({ "session": s.session, "not_cloned": c.url, "why": e }),
                 );
-                if live() {
+                if !cut {
                     // Made anew: a link the agent left there isn't written through.
                     let _ = crate::util::write_private(
                         &failed_note(&c.dest),
@@ -8497,6 +8527,7 @@ impl Runner {
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
             stopped_here: false,
+            owed: Vec::new(),
             launched_size: 0,
             secrets_left: Vec::new(),
             turned: false,
@@ -8695,7 +8726,7 @@ impl Runner {
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
         let without = self.its_clone_back(&mut s);
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
-        let (behind, waiting) = self.plan_behind(&s, &[])?;
+        let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
         let waiting = without + &waiting;
         // A copy that never took a turn (a wake with nothing to say makes one) wrote no file, and
         // Claude Code resumed by its id makes another empty one, which never takes a turn either:
@@ -11949,6 +11980,7 @@ impl Runner {
                 apps_stopped: Vec::new(),
                 commands_stopped: Vec::new(),
                 stopped_here: false,
+                owed: Vec::new(),
                 launched_size: 0,
                 secrets_left: Vec::new(),
                 turned: false,

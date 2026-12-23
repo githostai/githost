@@ -15,13 +15,18 @@ function overLimit(held: TenantPort.OverLimit): HttpError {
 
 /**
  * The refusal for someone reading plain words with no `hint` beside them (git's `remote:` lines, a
- * check's summary): where to raise the plan comes last.
+ * check's summary): where to raise the plan comes last. Whoever reads them may not be who pays, and a person's own
+ * page is at the same address for everybody, so it says whose it is.
  */
 function overLimitWords(
   held: Pick<TenantPort.OverLimit, "message" | "limit">,
 ): string {
-  const page = held.limit?.page ?? null;
-  return page === null ? held.message : held.message + " Billing: " + page;
+  const { limit } = held;
+  if (limit === undefined || limit.page === null) return held.message;
+  const at = limit.code === "machine_time_limit" ? "#machines" : "";
+  return (
+    held.message + " Billing, for " + limit.account + ": " + limit.page + at
+  );
 }
 
 /** What a workflow job that a limit for the month keeps from starting says, as its check shows it. */
