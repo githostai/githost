@@ -242,6 +242,17 @@ describe("GET /api/v3/user/home/stops", () => {
       ],
     });
     expect(calls(w.sent, "tenant")).toEqual(["GET /views/needs"]);
+    // Of one group alone, its own agents are named, and the counts stay everybody's.
+    const waits = await call(
+      w,
+      "GET",
+      "/api/v3/user/home/needs?need=stuck&why=limit",
+      { auth: "Bearer " + w.accounts.admin.token },
+    );
+    expect(waits.body).toMatchObject({
+      stuck_count: 32,
+      agents: [{ need: "stuck", why: "limit" }],
+    });
     expect(
       (
         await call(w, "GET", "/api/v3/user/home/needs", {

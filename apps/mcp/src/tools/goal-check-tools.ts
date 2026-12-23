@@ -4,7 +4,7 @@
 // these never do.
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
-import { namedByIds } from "@githost/directory/read";
+import { namedByIdsWithRepos } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
 import { HttpError, errorText } from "@githost/lib/http-error";
@@ -167,12 +167,12 @@ const waitsAt = (ctx: ToolContext, tenantId: number): Promise<Waits> =>
 const waitsElsewhere = async (
   ctx: ToolContext,
   tenantId: number,
-): Promise<Pick<Waits, "waiting" | "lapsed">> => {
+): Promise<Pick<Waits, "waiting" | "questions" | "lapsed">> => {
   try {
     return await waitsAt(ctx, tenantId);
   } catch (error) {
     if (error instanceof HttpError && error.status === 404)
-      return { waiting: [], lapsed: null };
+      return { waiting: [], questions: [], lapsed: null };
     throw error;
   }
 };
@@ -186,12 +186,12 @@ const counts = (w: Waits["waiting"][number]): boolean =>
  * waits for them (githost/githost#653). So what it waits on is kept here, as `turn_rest` keeps it with a
  * goal: 2 calls, and at most 2 more where other owners are asked, as with a goal. Its last word to someone
  * counts only where it said it was asking, at home and at another owner alike: with no goal, that's usually a
- * report that it's done. Failing, its page says less for this turn, and the turn ends as it would.
+ * report that it's done. Failing, its page says less for this turn, and the turn ends as it would. Its open questions.
  */
 async function restWithNoGoal(
   ctx: ToolContext,
   tenantId: number,
-): Promise<void> {
+): Promise<Waits["questions"]> {
   try {
     const home = await waitsAt(ctx, tenantId);
     const here = home.waiting.filter(counts);
@@ -222,18 +222,63 @@ async function restWithNoGoal(
         lookAt: null,
       }),
     );
+    return [home, ...others].flatMap((o) => o.questions);
   } catch (error) {
     console.error(
       "turn_end: what it waits on couldn't be kept: " + errorText(error),
     );
+    return [];
   }
 }
+
+/** Whoever and wherever these name, in one read (1 call, none for nothing). */
+const namesFor = (
+  ctx: ToolContext,
+  questions: Waits["questions"],
+  accounts: readonly number[],
+): Promise<Names> =>
+  questions.length === 0 && accounts.length === 0
+    ? Promise.resolve(NOBODY)
+    : namedByIdsWithRepos(
+        ctx.directory,
+        [...questions.map((q) => q.account), ...accounts],
+        questions.flatMap((q) => (q.repoId === null ? [] : [q.repoId])),
+      );
+type Names = Awaited<ReturnType<typeof namedByIdsWithRepos>>;
+const NOBODY: Names = {
+  accounts: new Map(),
+  agents: new Map(),
+  repos: new Map(),
+};
+
+/** Its open questions to people, as the plugin tells the agent of them; one whose repository isn't found is left out. */
+const questionsIn = (names: Names, questions: Waits["questions"]) =>
+  questions.flatMap((q) => {
+    const repo = q.repoId === null ? undefined : names.repos.get(q.repoId);
+    if (q.repoId !== null && repo === undefined) return [];
+    return [
+      {
+        to: loginOf(names, q.account),
+        ...(repo === undefined
+          ? {}
+          : {
+              on:
+                repo.owner +
+                "/" +
+                repo.name +
+                "#" +
+                (q.thing ?? "").split("/").at(-1),
+            }),
+        at: new Date(q.at).toISOString(),
+      },
+    ];
+  });
 
 const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
   description:
-    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message, a key you asked for, agent (one still at work on a goal you set), or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted. With `live`, the window's generation as begin_session gave it, `moved` is true when the agent isn't live in that window any more, and nothing else is said.",
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message, a key you asked for, agent (one still at work on a goal you set), or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). `questions` are yours to people that nobody has answered on githost (`to`, `on` which issue, none for a message, and `at`): one answered in your own session is yours to take back. With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted. With `live`, the window's generation as begin_session gave it, `moved` is true when the agent isn't live in that window any more, and nothing else is said.",
   inputSchema: object(
     {
       nudged: {
@@ -286,8 +331,13 @@ const turnEnd: Tool = {
       ctx.principal.kind === "agent" ? ctx.principal.owner : null;
     if (tenantId === null) return badArguments("turn_end is for an agent");
     if (goal === null) {
-      await restWithNoGoal(ctx, tenantId);
-      return toolResult(false, { goal: null, waiting: [], ready: [] });
+      const open = await restWithNoGoal(ctx, tenantId);
+      return toolResult(false, {
+        goal: null,
+        waiting: [],
+        ready: [],
+        questions: questionsIn(await namesFor(ctx, open, []), open),
+      });
     }
     // Failed here, the call fails: an empty list would read as nothing pending, and nudge it.
     const [home, watch, owed] = await Promise.all([
@@ -347,16 +397,20 @@ const turnEnd: Tool = {
         (last, l) => (last === null || l.at > last.at ? l : last),
         null,
       );
+    const open = [home, ...others].flatMap((o) => o.questions);
+    const alone = lapsed === null || waiting.length > 0 ? null : lapsed;
+    const names = await namesFor(
+      ctx,
+      open,
+      alone === null ? [] : [alone.account],
+    );
     const unanswered =
-      lapsed === null || waiting.length > 0
+      alone === null
         ? {}
         : {
             unanswered: {
-              to: loginOf(
-                await namedByIds(ctx.directory, [lapsed.account]),
-                lapsed.account,
-              ),
-              at: new Date(lapsed.at).toISOString(),
+              to: loginOf(names, alone.account),
+              at: new Date(alone.at).toISOString(),
             },
           };
     return toolResult(false, {
@@ -391,6 +445,7 @@ const turnEnd: Tool = {
         ),
       ),
       ...unanswered,
+      questions: questionsIn(names, open),
     });
   },
 };

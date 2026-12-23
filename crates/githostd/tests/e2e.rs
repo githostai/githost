@@ -3072,7 +3072,12 @@ fn a_finished_agent_gives_its_place_to_one_that_waits() {
     });
     fake.state.0.lock().unwrap().wants_room = false;
     std::thread::sleep(std::time::Duration::from_secs(12));
-    assert!(!slept("ivy") && !slept("wren"));
+    assert!(
+        !slept("ivy") && !slept("wren"),
+        "{:?}\n{}",
+        fake.calls("/api/runner/sessions/"),
+        std::fs::read_to_string(r.home.join("records.jsonl")).unwrap_or_default()
+    );
 }
 
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
@@ -3514,6 +3519,41 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
 /// What the fake Claude Code was started with, every session's, as it keeps them.
 fn roster(r: &Runner) -> String {
     std::fs::read_to_string(r.home.join("claude/fake/roster.json")).unwrap()
+}
+
+/// githost/githost#938: started with only a message, and no repository githost could choose, it took its empty folder
+/// for the code and reported on that.
+#[test]
+fn an_agent_started_with_no_repository_is_told_its_folder_isnt_one() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    fake.agent("finch", "x");
+    let code = fake.repo("work");
+    let r = start_runner(&fake, json!({}), json!({}));
+    fake.push_job(
+        json!({ "id": "n1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "message": "What does this code do?" }),
+    );
+    let a = ack_of(&fake, "n1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = roster(&r);
+    assert!(
+        told.contains("This start named no repository") && told.contains("/<owner>/<name>.git"),
+        "{told}"
+    );
+    assert!(!told.contains("are cloned there"), "{told}");
+    fake.push_job(
+        json!({ "id": "n2", "kind": "start", "agent": { "login": "finch" }, "session": "s-finch-1",
+        "message": "What does this code do?", "repos": [{ "url": code }] }),
+    );
+    let a = ack_of(&fake, "n2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = roster(&r);
+    assert_eq!(
+        told.matches("This start named no repository").count(),
+        1,
+        "{told}"
+    );
 }
 
 /// githost/program#477: the wiki comes beside the code without holding the start up, the agent hears of it in its
@@ -3961,7 +4001,7 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     std::fs::create_dir_all(r.home.join("agents/cz")).unwrap();
     std::fs::write(
         r.home.join("agents/cz/.fake-claude.json"),
-        json!({ "idleMs": 800 }).to_string(),
+        json!({ "idleMs": 4_000 }).to_string(),
     )
     .unwrap();
     fake.push_job(
@@ -3971,7 +4011,8 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     assert_eq!(a["ok"], true, "{a}");
     let first = a["native_id"].as_str().unwrap().to_string();
     let asleep = |n: usize| {
-        for _ in 0..300 {
+        // A copy that says nothing and is gone before it's ever listed counts as coming up for a minute.
+        for _ in 0..900 {
             let told = fake
                 .calls("/api/runner/sessions/s-cz-1/state")
                 .iter()

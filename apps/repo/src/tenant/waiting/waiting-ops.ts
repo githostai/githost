@@ -151,16 +151,15 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     });
   const { id } = p;
   const atHome = p.owner === entity.tenantId;
-  const read = new Map<number, boolean>();
-  const reads = (repoId: number): boolean => {
-    if (atHome) return true;
+  const read = new Map<number, number>();
+  const rankAt = (repoId: number): number => {
     const it =
       read.get(repoId) ??
-      TenantAuth.rankWithin(access, p, repoId, { public: true, direct: true }) >
-        0;
+      TenantAuth.rankWithin(access, p, repoId, { public: true, direct: true });
     read.set(repoId, it);
     return it;
   };
+  const reads = (repoId: number): boolean => atHome || rankAt(repoId) > 0;
   const since = now - PERSON_ANSWERS_MS - LAPSED_MS;
   const all = [
     ...spoken(
@@ -202,6 +201,13 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
         }),
       ),
     );
+  const questions = words
+    .filter((w) => w.asks === true && !isAgentId(w.account))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, Waiting.MAX_QUESTIONS)
+    // Checked at its home too: it may have been taken off one, and then it can't take its question back there.
+    .filter((w) => w.repoId === null || rankAt(w.repoId) > 0)
+    .map(({ account, repoId, thing, at }) => ({ account, repoId, thing, at }));
   let lapsed: Word | undefined;
   for (const w of words) {
     const until = untilOf(w);
@@ -233,6 +239,7 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   }
   return {
     waiting: Waiting.oneOfEach(facts),
+    questions,
     lapsed:
       lapsed === undefined
         ? null

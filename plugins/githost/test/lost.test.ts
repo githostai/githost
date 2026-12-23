@@ -342,6 +342,7 @@ void describe("the plugin, as its session starts", () => {
           return ((await res.json()) as { result: never }).result;
         },
       },
+      command: { register: async () => undefined },
       clock: {
         every: () => undefined,
         sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),
@@ -486,6 +487,7 @@ void describe("the plugin, as its session starts", () => {
               };
             },
           },
+          command: { register: async () => undefined },
           clock: {
             every: () => undefined,
             sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),
@@ -536,6 +538,64 @@ void describe("the plugin, as its session starts", () => {
     for (let i = 0; i < 80; i++) await c.tick();
     assert.equal(asked, before + 1);
     assert.deepEqual(stub.lost, []);
+  });
+
+  void test("back in reach, it asks after an answer githost may have given while it was away, once", async () => {
+    let down = false;
+    let asked = 0;
+    const { c } = await courier(undefined, [], {
+      take: async () => {
+        if (down) throw new Error("not connected");
+        return { delivery: null };
+      },
+    });
+    c.onBack = () => {
+      asked++;
+    };
+    for (let i = 0; i < 3; i++) await c.tick();
+    assert.equal(asked, 0, "nothing was missed");
+    down = true;
+    for (let i = 0; i < 5; i++) await c.tick();
+    assert.equal(asked, 0);
+    down = false;
+    for (let i = 0; i < 80; i++) await c.tick();
+    assert.equal(asked, 1);
+  });
+
+  void test("a runner's session githost calls asleep, as its computer wakes, takes again once githost has it running (githost#936)", async () => {
+    const { c } = await courier(undefined, []);
+    let [asleep, asks, back, awake] = [false, 0, 0, 0];
+    let now = Date.now();
+    Object.assign(c, { now: () => now });
+    Object.assign(Reflect.get(c, "port") as object, {
+      take: async () => {
+        asks++;
+        return asleep ? { delivery: null, moved: true } : { delivery: null };
+      },
+    });
+    c.onBack = () => back++;
+    c.onAwake = () => awake++;
+    const seconds = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i++, now += 1000) await c.tick();
+    };
+    await seconds(3);
+    // For a few seconds, until its runner has reported: nobody hears of it.
+    asleep = true;
+    await seconds(5);
+    assert.equal(c.moved, false);
+    asleep = false;
+    await seconds(10);
+    assert.deepEqual([back, awake], [1, 0], "what waits is asked again");
+    // For long: its person hears, and it's still asked now and then.
+    asleep = true;
+    asks = 0;
+    await seconds(600);
+    assert.equal(c.moved, true);
+    assert.ok(asks < 30, String(asks));
+    asleep = false;
+    await seconds(40);
+    assert.equal(c.moved, false);
+    assert.deepEqual([back, awake], [2, 1]);
   });
 
   void test("gives nothing again when the conversation can't be read", async () => {

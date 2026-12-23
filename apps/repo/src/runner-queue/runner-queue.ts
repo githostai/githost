@@ -279,6 +279,8 @@ interface Placement {
   readonly room: number;
   /** What stops every agent from starting on it now, whatever room it has: a start waits there. */
   readonly cannotStart: CannotStart | null;
+  /** While it isn't online: what it's called, and when it was last connected (ms). Null: it's online, or never was. */
+  readonly gone: { readonly name: string; readonly at: number } | null;
 }
 
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
@@ -387,6 +389,12 @@ interface JobMovedFrom {
    * codespace next starts. Absent where its session's end saved it.
    */
   readonly saves?: "now" | "next-start" | undefined;
+  /** Some of it couldn't be saved as that session ended, and is still in its folder there. */
+  readonly unsaved?: true | undefined;
+  /** The branches that session's end saved it on, by repository. */
+  readonly saved?:
+    | readonly { readonly repo: string; readonly ref: string }[]
+    | undefined;
   /** It was a codespace, deleted since with what the agent had only there (githost#860). */
   readonly deleted?: DeletedWith | undefined;
 }
@@ -435,6 +443,8 @@ interface Job {
     | undefined;
   /** Whose act queued it; none for a wake a delivery asked for. */
   readonly by?: string | undefined;
+  /** A stop's: nobody asked for it. Its agent went on somewhere else while this computer was offline (githost#237). */
+  readonly moved?: true | undefined;
   /** A remove's: the folder to remove, relative to the agent's folder (`<root>/<login>`), inside it. */
   readonly path?: string | undefined;
   /** A remove's: the account of whoever asked, who hears its answer. */
