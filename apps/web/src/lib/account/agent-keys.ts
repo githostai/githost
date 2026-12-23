@@ -1,32 +1,36 @@
 // What an agent may use, as its page shows it to the people it answers to: the saved keys it was given, across
-// the repositories that gave them (its home keeps which: Tenant.agentKeyUses), and whether it holds the
-// viewer's own Claude login now, for Remote Control (auth's GET /claude-login at the viewer). Each key's "Change" is its own page in its
-// repository's settings (keyPage), where taking it away already lives. Never a key's value: none is ever read here.
+// the repositories, the people and the organizations that gave them (its home keeps which: Tenant.agentKeyUses), and whether it holds the
+// viewer's own Claude login now, for Remote Control (auth's GET /claude-login at the viewer). Each key's own page, in the
+// settings of whoever keeps it, is where it's taken away. Never a key's value: none is ever read here.
 //
 // Who sees it: the agent's home answers the agent, its chain and the home's owners, on a full credential, and 404
 // to anyone else. The login is a person's, whoever the agent belongs to, so only that person is told of it. A refusal leaves that part out
 // (`keys: null`, `claudeLogin: null`), so the rest of the page stands.
 //
 // Bounds, in subrequests: readAgentKeys 2, at once (the agent's home, which asks at most KEY_REPOS repositories'
-// keys objects and the directory itself; the viewer's Account, which asks their keys object). A page past KEY_REPOS repositories is `next`.
+// and KEY_ACCOUNTS accounts' keys objects and the directory itself; the viewer's Account, which asks their keys object). A page past KEY_REPOS repositories is `next`.
 
 import type * as Claude from "@githost/auth/claude";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
+import { orgSettingsPath, repoSettingsPath, settingsPath } from "../format.ts";
 import type { Services } from "../services/request";
 
 /** One key an agent was given, for a row on its page. */
 export interface AgentKey {
-  readonly repoId: number;
+  /** Who keeps the key: a repository, or the person or organization that gave it to the agent by name. */
+  readonly at: { readonly repoId: number } | { readonly accountId: number };
   /** The key's own page, where it's changed or taken away: `/rhea/ledger/settings/keys/7`. Null for a repository
-   * the directory doesn't have now, such as one being deleted. */
+   * the directory doesn't have now, such as one being deleted, and for an account's keys the viewer can't open. */
   readonly href: string | null;
   readonly name: string;
   readonly number: number;
-  /** `rhea/ledger`; null as for `href`. */
+  /** `rhea/ledger`; null for one the directory doesn't have now, and for an account's key. */
   readonly repository: string | null;
-  /** Whether the viewer's role there lets them take it away: a hint the repository settles. Null: not known. */
+  /** The person or organization whose key it is; undefined for a repository's, null for one that's gone. */
+  readonly account?: string | null | undefined;
+  /** Whether the viewer may take it away: a hint whoever keeps it settles. Null: not known. */
   readonly mayTakeAway: boolean | null;
   /** A person's login or an agent's `owner/name`; null for one the directory doesn't have now. */
   readonly givenBy: string | null;
@@ -46,10 +50,12 @@ export interface AgentLoginLease {
 }
 
 export interface AgentKeys {
-  /** Its keys, by repository then name; null when the viewer may not see them. */
+  /** Its keys: those it has wherever it works, then each repository's, by name; null when the viewer may not see them. */
   readonly keys: readonly AgentKey[] | null;
   /** The `after` of the next page of repositories; null: that's all. */
   readonly next: number | null;
+  /** Whether more people or organizations may have given it a key than those asked. */
+  readonly moreAccounts: boolean;
   /** Null when the viewer keeps no login, or isn't a person signed in. */
   readonly claudeLogin: AgentLoginLease | null;
 }
@@ -65,26 +71,58 @@ const refused = (error: unknown): boolean =>
   error instanceof HttpError &&
   (error.status === 401 || error.status === 403 || error.status === 404);
 
-const keysOf = (uses: Tenant.Reach.AgentKeyUses): AgentKey[] =>
-  uses.repos.flatMap((repo) =>
-    [...repo.keys]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((k) => ({
-        repoId: repo.repoId,
-        href:
-          repo.fullName === null
+type Given = Tenant.Reach.AgentKeyUses["repos"][number]["keys"][number];
+const rowsOf = (
+  keys: readonly Given[],
+  of: Pick<AgentKey, "at" | "repository" | "account" | "mayTakeAway">,
+  /** The keys' list there; null where there's none to open. */
+  list: string | null,
+): AgentKey[] =>
+  [...keys]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((k) => ({
+      ...of,
+      href: list === null ? null : `${list}/${String(k.number)}`,
+      name: k.name,
+      number: k.number,
+      givenBy: k.givenByLogin,
+      givenAt: k.givenAt,
+      until: k.until,
+      lastUsedAt: k.lastUsedAt,
+    }));
+
+/** Those it has wherever it works first, then each repository's. */
+const keysOf = (uses: Tenant.Reach.AgentKeyUses): AgentKey[] => [
+  ...uses.accounts.flatMap((a) =>
+    rowsOf(
+      a.keys,
+      {
+        at: { accountId: a.accountId },
+        repository: null,
+        account: a.login,
+        mayTakeAway: a.mayTakeAway,
+      },
+      !a.mayTakeAway
+        ? null
+        : a.type === "User"
+          ? settingsPath("keys")
+          : a.login === null
             ? null
-            : "/" + repo.fullName + "/settings/keys/" + String(k.number),
-        name: k.name,
-        number: k.number,
+            : `${orgSettingsPath(a.login)}/keys`,
+    ),
+  ),
+  ...uses.repos.flatMap((repo) =>
+    rowsOf(
+      repo.keys,
+      {
+        at: { repoId: repo.repoId },
         repository: repo.fullName,
         mayTakeAway: repo.mayTakeAway,
-        givenBy: k.givenByLogin,
-        givenAt: k.givenAt,
-        until: k.until,
-        lastUsedAt: k.lastUsedAt,
-      })),
-  );
+      },
+      repo.fullName === null ? null : repoSettingsPath(repo.fullName, "keys"),
+    ),
+  ),
+];
 
 /** The agent's keys as its home says, a page of repositories from `after`; null when the viewer may not see them. */
 async function readUses(
@@ -96,12 +134,15 @@ async function readUses(
   return s
     .withSeal(async (on) => {
       s.budget.spend("tenant agent keys");
-      return Tenant.agentKeyUses(
+      const uses = await Tenant.agentKeyUses(
         { TenantDomain: env.TenantDomain, token: on ?? undefined },
         { tenantId: agent.ownerId },
         agent.id,
         after,
       );
+      // An object still on the version before this one, for minutes at a deploy, doesn't say whose keys it has by name:
+      // left out, rather than told in part. Goes once every object answers them (githost#902).
+      return "accounts" in uses ? uses : null;
     })
     .catch((error: unknown) => {
       if (refused(error)) return null;
@@ -114,11 +155,15 @@ export async function readKeysHeld(
   s: Services,
   agent: AgentRef,
   after: number | null,
-): Promise<Pick<AgentKeys, "keys" | "next">> {
+): Promise<Pick<AgentKeys, "keys" | "next" | "moreAccounts">> {
   const uses = await readUses(s, agent, after);
   return uses === null
-    ? { keys: null, next: null }
-    : { keys: keysOf(uses), next: uses.next };
+    ? { keys: null, next: null, moreAccounts: false }
+    : {
+        keys: keysOf(uses),
+        next: uses.next,
+        moreAccounts: uses.moreAccounts,
+      };
 }
 
 /**
@@ -165,6 +210,7 @@ export function shownOf(
   return {
     keys: uses === null ? null : keysOf(uses),
     next: uses === null ? null : uses.next,
+    moreAccounts: uses !== null && uses.moreAccounts,
     claudeLogin:
       login === null || !login.kept
         ? null

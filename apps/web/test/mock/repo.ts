@@ -6296,6 +6296,8 @@ const TENANTS: Record<
       url.pathname === `/reach/agent-keys/${String(BUILDER)}/uses`
     )
       return json({
+        accounts: [],
+        moreAccounts: false,
         repos: [
           {
             repoId: 7,

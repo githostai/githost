@@ -556,6 +556,10 @@ export default function CodeEditor({
                 ? "Saved. It's in the file."
                 : ""}
         </span>
+        {/* A screen reader hears it as the editor's name (lib/workspace/editor.ts). */}
+        <span className="ws-way-out" aria-hidden="true">
+          <kbd>Esc</kbd>, then <kbd>Tab</kbd>, leaves the editor
+        </span>
         {came > 0 && (
           <span className="ws-came">
             <span role="status">
