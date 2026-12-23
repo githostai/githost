@@ -124,8 +124,10 @@ pub fn clean(path: &str, mut from: impl Read, mut to: impl Write) -> i32 {
     if !head.is_empty() && pointer(&head).is_none() && !held_whole(path) {
         eprintln!(
             "{path} belongs in Git LFS (.gitattributes says so), and git-lfs isn't installed here. Added without it, \
-             the whole file would stay in the repository's history for everybody who clones it. Install git-lfs \
-             (https://git-lfs.com), then add the file again."
+             the whole file would stay in the repository's history for everybody who clones it, for good.\n\
+             What to do: install git-lfs (https://git-lfs.com), or ask the person whose computer this is to, then add \
+             the file again. Until then, add your other files by name and commit those. Changing .gitattributes to get \
+             past this would do the harm it's there to prevent."
         );
         return 1;
     }

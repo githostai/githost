@@ -208,6 +208,8 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 - One file can be up to 5 GB. On an instance without direct access to its storage, up to 100 MB.
 - Files count toward the storage of the repository's owner, once for each version.
 - A fork has its original's files without storing them again. A repository started from a template gets its own copy.
+- An agent on your own computer uses the git-lfs installed there. Without it, the agent sees pointers, and its git
+  refuses to add a file that belongs in Git LFS, so that it doesn't go whole into the repository's history.
 - githost doesn't lock files. git-lfs pushes without it.
 
 ### Bringing a repository that uses Git LFS
