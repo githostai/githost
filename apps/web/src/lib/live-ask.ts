@@ -8,6 +8,7 @@ import {
   leadToNewest,
   LIVE_MS,
   movedOn,
+  NOTHING_HELD,
   notLive,
   paceMs,
   REFUSED_MS,
@@ -105,8 +106,6 @@ const sayToo = (too: HTMLElement): void => {
 /** Away this long, the reader comes back to the list as it stands, unless they've touched the page first. */
 const AWAY_MS = 60_000;
 
-const NONE: HeldBack = { changed: 0, waiting: [] };
-
 /**
  * The button over the foot of the screen that says what a list holds back, and puts it in order when it's pressed. It
  * takes no room of its own, so it never pushes what somebody is about to press.
@@ -122,14 +121,14 @@ const pill = (
   button.className = "btn";
   button.hidden = true;
   box.append(button);
-  let now = NONE;
+  let now = NOTHING_HELD;
   button.addEventListener("click", () => {
-    const [first] = now.waiting;
+    const first = now.waiting[0]?.key ?? now.first;
     if (!order()) return;
     const row =
       first === undefined
         ? null
-        : page.querySelector(`[data-live-key="${CSS.escape(first.key)}"]`);
+        : page.querySelector(`[data-live-key="${CSS.escape(first)}"]`);
     const to = row ?? page.querySelector("[data-live-still]");
     if (!(to instanceof HTMLElement)) return;
     to.setAttribute("tabindex", "-1");
@@ -195,7 +194,7 @@ export function keepAsking(saying: (state: string) => string): void {
     update(document, latest);
     localizeAll(page);
     document.dispatchEvent(new Event(WRITTEN));
-    holdsBack(NONE);
+    holdsBack(NOTHING_HELD);
     return true;
   });
   /** Since when nobody has been looking; and whether they've come back after long enough to have lost their place. */
@@ -292,9 +291,9 @@ export function keepAsking(saying: (state: string) => string): void {
           : inOrder
             ? update(document, read)
             : update(document, read, (held) => {
-                holdsBack(writing() ? NONE : held);
+                holdsBack(writing() ? NOTHING_HELD : held);
               });
-      if (inOrder && read !== null) holdsBack(NONE);
+      if (inOrder && read !== null) holdsBack(NOTHING_HELD);
       if (moving === null) {
         wait = refusedMs(res.headers.get("retry-after"));
         if (res.status === 429) until = Date.now() + wait;

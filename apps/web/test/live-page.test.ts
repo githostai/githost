@@ -293,13 +293,13 @@ void test("a list that stays put: each row says what's so now where it was, and 
   update(d, next, hold);
   assert.deepEqual(read(d), ["You, just now", "one", "three"]);
   assert.equal(one(d, "li"), kept);
-  assert.deepEqual(held, { changed: 2, waiting: [] });
+  assert.deepEqual(held, { changed: 2, waiting: [], first: "pack" });
   assert.equal(heldWords({ changed: 2, waiting: [] }), "2 changed");
   // Pressed: in order, and nothing's held anymore.
   update(d, next);
   assert.deepEqual(read(d), ["You, just now", "three", "one"]);
   update(d, next, hold);
-  assert.deepEqual(held, { changed: 0, waiting: [] });
+  assert.deepEqual(held, { changed: 0, waiting: [], first: undefined });
 });
 
 void test("one that begins to wait for the reader is named, for as long as it's held back", () => {

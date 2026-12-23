@@ -275,9 +275,11 @@ export interface HeldBack {
   readonly changed: number;
   /** Those that wait for the reader and didn't when the list was last in order, by the name each says (`data-live-row`). */
   readonly waiting: readonly { readonly key: string; readonly name: string }[];
+  /** The row at the first place where the new order differs, to take the reader to. */
+  readonly first?: string | undefined;
 }
 
-const NOTHING_HELD: HeldBack = { changed: 0, waiting: [] };
+export const NOTHING_HELD: HeldBack = { changed: 0, waiting: [] };
 
 const rowsOf = (part: Element): readonly Element[] => [
   ...part.querySelectorAll("[data-live-row]"),
@@ -326,7 +328,9 @@ function heldBack(part: Element, next: Element): HeldBack {
     ...then.filter((k) => !now.includes(k)),
   ];
   const waited = waitedThen.get(part) ?? waitingIn(part);
+  const first = then.find((k, at) => k !== now[at]);
   return {
+    first: first === undefined ? undefined : row(first),
     changed: new Set(moving.map(row)).size + both.length - staying(both, then),
     waiting: rowsOf(next)
       .filter((r) => waits(r) && !waited.has(key(r)))
@@ -389,6 +393,7 @@ export function update(
   hold?.({
     changed: kept.reduce((n, h) => n + h.changed, 0),
     waiting: kept.flatMap((h) => h.waiting),
+    first: kept.find((h) => h.first !== undefined)?.first,
   });
   addLines(shown, from);
   return from.hasAttribute("data-live");

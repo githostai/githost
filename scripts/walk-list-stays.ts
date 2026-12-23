@@ -111,6 +111,10 @@ export default async function walk(w: Walk): Promise<void> {
           after.indexOf(quiet) < before.indexOf(quiet),
           [before.indexOf(quiet), after.indexOf(quiet)],
         );
+        const on = await page.evaluate<string | null>(
+          `document.activeElement.dataset.liveKey ?? null`,
+        );
+        check("and it's at the row that changed", on === quiet, { on, quiet });
         await shot(`pressed-${String(width)}-${colorScheme}`);
       }
       check("and the button's gone", !(await held.isVisible()));
