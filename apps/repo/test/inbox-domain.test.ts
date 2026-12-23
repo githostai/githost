@@ -174,6 +174,8 @@ interface Fake {
   forwardFails: boolean;
   /** Outside calls made, by port. */
   calls: string[];
+  /** The questions each person closed by Done, at their repository's Tenant (tenant.closeQuestions). */
+  readonly closed: object[];
   /** The timeline copies each home was sent (tenant.recordMessages). */
   recorded: { homeId: number; body: Timeline.RecordBody }[];
   /** What the Inbox told repositories their comments' mentions were heard. */
@@ -213,6 +215,7 @@ const freshFake = (): Fake => ({
   senders: new Map(),
   forwardFails: false,
   calls: [],
+  closed: [],
   recorded: [],
   mentionsHeard: [],
   starts: [],
@@ -358,6 +361,10 @@ const ports: Ctx.Ports = {
         resumedAt: null,
         retiredAt: null,
       };
+    },
+    async closeQuestions(tenantId, accountId, body) {
+      await Promise.resolve();
+      fake.closed.push({ tenantId, accountId, ...body });
     },
     async recordMessages(homeId, body) {
       if (fake.recordFails !== null)
@@ -9613,6 +9620,45 @@ describe("what's ready (GET /ready)", () => {
     const id = (await threadsOf(name, "person")).threads[0]?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await asked()).toEqual([]);
+  });
+
+  it("closes what agents asked them on an issue when they press Done on it, and nothing where nobody waits (githost#886)", async () => {
+    const name = await fresh("person");
+    for (const [number, asks] of [
+      [1, true],
+      [2, false],
+    ] as const)
+      await deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          number,
+          10 + number,
+          "mention",
+          { mention: "c-1", ...(asks ? { answer: "e-1" } : {}) },
+          { mention: "", ...(asks ? { answer: "" } : {}) },
+        ),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    await settle(name);
+    const { threads } = await threadsOf(name, "person");
+    expect(threads).toHaveLength(2);
+    for (const t of threads)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(t.threadId) + "/done",
+        as("person"),
+      );
+    await settle(name);
+    expect(fake.closed).toEqual([
+      {
+        tenantId: A.person,
+        accountId: A.person,
+        asker: null,
+        on: { repoId: REPOS.personRepo, number: 1 },
+      },
+    ]);
+    expect((await ready(name)).groups).toEqual([]);
   });
 
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {

@@ -54,6 +54,16 @@ interface WaitingQuestion {
 }
 
 /**
+ * `POST /waiting/closed`: a person closes what agents asked them, without answering (githost#886). `on` an issue at
+ * this Tenant, or null for messages, at the home of the agent `asker`.
+ */
+interface WaitingClosed {
+  /** The agent whose questions go; null: every agent's that asked them there, which only an issue takes. */
+  readonly asker: number | null;
+  readonly on: { readonly repoId: number; readonly number: number } | null;
+}
+
+/**
  * What an agent may know of whom its ask reached: the first who answers for it. That somebody else was told says a key
  * of the name is there and who saved it (Keys.Told), so that's as if nobody was.
  */
@@ -121,6 +131,7 @@ function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
 export { MAX_ELSEWHERE, MAX_QUESTIONS, keyWaitsFor, oneOfEach };
 export type {
   Waiting,
+  WaitingClosed as Closed,
   WaitingFact as Fact,
   WaitingKey as Key,
   WaitingLapsed as Lapsed,

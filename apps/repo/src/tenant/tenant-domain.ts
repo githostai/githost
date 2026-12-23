@@ -292,6 +292,35 @@ function keyWaitIn(
     : contract("on: {account, repoId, at}");
 }
 
+/** Whose questions these are to close: a person's own, or their Inbox's word for them (Done). */
+function closerOf(access: Tenant.ContextAccess): number {
+  if (!TenantAuth.isPrincipal(access)) return TenantAuth.claimedAgentId(access);
+  const p = TenantAuth.principalOf(access);
+  if (p.kind !== "user")
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Only the person asked closes a question; an agent answers it",
+    });
+  return p.id;
+}
+
+/** `POST /waiting/closed`'s body. */
+function closedIn({
+  asker,
+  on,
+}: Readonly<Record<string, unknown>>): Waiting.Closed {
+  if (asker !== null && !isId(asker))
+    return contract("asker: an agent's id, or null");
+  if (on === null)
+    return asker === null
+      ? contract("asker: whose messages, where on is null")
+      : { asker, on };
+  return isObject(on) && isId(on["repoId"]) && isId(on["number"])
+    ? { asker, on: { repoId: on["repoId"], number: on["number"] } }
+    : contract("on: {repoId, number}, or null");
+}
+
 const keyQueryOf = (url: URL): Reach.KeyQuery => ({
   repoId: requiredIntParam(url, "repoId"),
   accountId: requiredIntParam(url, "accountId"),
@@ -1237,6 +1266,15 @@ class TenantDomain extends DurableObject<Env> {
               TenantAuth.claimedAgentId(access),
               await readObject(request),
             ),
+          );
+          return noContent();
+        }
+        if (key === "POST /waiting/closed") {
+          WaitingActor.closeQuestions(
+            context,
+            closerOf(access),
+            closedIn(await readObject(request)),
+            Date.now(),
           );
           return noContent();
         }

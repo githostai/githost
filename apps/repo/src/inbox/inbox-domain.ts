@@ -1365,6 +1365,7 @@ class InboxDomain extends DurableObject<Env> {
           if (ThreadsSql.get(sql, threadId, access.scope) === undefined)
             return notFound();
           const done = ThreadsSql.done(sql, threadId) ?? notFound();
+          ThreadsOps.closeAsked(context, done);
           SlotsOps.readSubjects(context, [done], now, true);
         });
         return noContent();

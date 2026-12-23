@@ -13,6 +13,7 @@ import type { Reads, StandIn } from "@githost/directory/read";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Timeline from "../tenant/timeline/timeline.ts";
+import type * as Waiting from "../tenant/waiting/waiting.ts";
 import type * as Inbox from "./inbox.ts";
 import type * as Handed from "./slots/handed.ts";
 import type * as WakeSql from "./wake/wake-sql.ts";
@@ -72,6 +73,12 @@ interface InboxTenantPort {
    * readability and who's asking. A pair with no role is left out.
    */
   roles(tenantId: number, body: Reach.RolesBody): Promise<Reach.RolesAnswer>;
+  /** `POST /waiting/closed` at a repository's Tenant, for the person `accountId`. */
+  closeQuestions(
+    tenantId: number,
+    accountId: number,
+    body: Waiting.Closed,
+  ): Promise<void>;
   /** `POST /timeline/messages` at an agent's home: keep these in its agents' timelines. */
   recordMessages(
     homeId: number,

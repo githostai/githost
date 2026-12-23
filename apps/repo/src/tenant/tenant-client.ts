@@ -1733,6 +1733,15 @@ async function tenantWaitsForKey(
   await callTenant(access, ref, "PUT", "/waiting/key", body);
 }
 
+/** `POST /waiting/closed`: the person asked closes it, without answering. */
+async function closeQuestions(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Waiting.Closed,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/waiting/closed", body);
+}
+
 /** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
@@ -3049,6 +3058,7 @@ export {
   statusesAroundAgent as statusesAround,
   statusesBesideAgent as statusesBeside,
   waitingOfAgent as waiting,
+  closeQuestions,
   tenantWaitsForKey as waitsForKey,
   tenantReposByName as reposByName,
   shownTenantRepos as shownRepos,
