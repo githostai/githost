@@ -7,6 +7,7 @@
 import { isAgentId } from "@githost/directory/read";
 import Blankslate from "../../components/Blankslate.astro";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import CouldntRead from "../../components/CouldntRead.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import ListState from "../../components/ListState.astro";
 import PageHeader from "../../components/PageHeader.astro";
@@ -20,6 +21,7 @@ import { switches } from "../../lib/account/billing";
 import { readSpent } from "../../lib/account/spent";
 import { PERIODS, dateWords, ownerOf, periodOf, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { agentPath, agentShown } from "../../lib/format";
+import { orUnread, UNREAD } from "../../lib/home/read";
 import { usd, usdRow } from "../../lib/money";
 
 const { services, me } = Astro.locals;
@@ -40,7 +42,9 @@ const href = (whose: Record<string, string>, days: number) => {
   return `/agents/spend${at === "" ? "" : `?${at}`}`;
 };
 const whose: Record<string, string> = org !== null ? { org: org.org } : mine ? { mine: "1" } : {};
-const read = isAgent ? null : await readSpent(services, period.days, org !== null ? org.id : mine ? services.viewerId : undefined);
+const asks = isAgent ? null : await orUnread(readSpent(services, period.days, org !== null ? org.id : mine ? services.viewerId : undefined));
+/** Null for an agent, and where nobody's could be read: for a few minutes after a deploy, a Tenant can't say yet. */
+const read = asks === UNREAD ? null : asks;
 const s = read?.spent ?? null;
 const links = read?.links ?? new Map();
 const dates = s?.days.map((d) => d.date) ?? [];
@@ -66,7 +70,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
 <Layout title="Spend" section="agents">
   <Breadcrumbs items={[{ label: "Agents", href: org !== null ? `/agents?org=${encodeURIComponent(org.org)}` : "/agents" }, { label: "Spend" }]} />
   <PageHeader title="Spend" description="What your agents spent on model calls, which of them, and on what." />
-  {s === null ? (
+  {isAgent ? (
     <Blankslate icon="cpu" title="This page is a person's" level={2}>It adds up everything a person's agents spent. <a href="/agents/tree">Who started whom</a> shows what each agent you started has spent.</Blankslate>
   ) : (
     <div class="sp">
@@ -82,7 +86,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
       </div>
       {unread.length > 0 && <p class="sp-note">Without {unread.join(", ")}, which couldn't be read just now.</p>}
       {past.length > 0 && <p class="sp-note ink-links">Without {past.map((o, i) => <>{i > 0 && ", "}<a href={href({ org: o }, period.days)}>{o}</a></>)}.</p>}
-      {!shows(s.total_usd) ? (
+      {s === null ? <CouldntRead what="what your agents spent" /> : !shows(s.total_usd) ? (
         <Blankslate icon="cpu" title={period.days === 1 ? "Nothing spent today yet" : `Nothing spent since ${from}`} level={2}>What an agent spends shows here a few minutes after it spends it.{period.days < 30 && <>{" "}<a href={href(whose, 30)}>The last 30 days</a> may have more.</>}</Blankslate>
       ) : (
         <>
