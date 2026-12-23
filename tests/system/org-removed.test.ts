@@ -54,6 +54,18 @@ const LATER_MS = 91 * DAY_MS;
 const ROUNDS = 14;
 /** What workerd keeps here of its own requests. */
 const TRACES = "miniflare-wobs-trace-store";
+/**
+ * What outlives it, by design. A person's notifications are theirs, and expire by themselves
+ * (docs/selfhost/retention.md); none is shown once its repository is gone. The words of a public repository's
+ * description are out of the search with their row, and out of the index's own pages as FTS5 merges them.
+ */
+const OUTLIVES = [
+  "InboxDomain involved.title",
+  "InboxDomain involved_fts",
+  "InboxDomain threads.subject",
+  "InboxDomain slots.subject",
+  "D1DatabaseObject repos_fts_data.block",
+];
 
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "system-org-"));
 const state = join(tmp, "state");
@@ -649,6 +661,38 @@ void describe("an organization removed for good", () => {
       "what its agent wrote is under a name nobody can take",
     );
 
+    // ---- and nobody is shown a word of it ----
+    const shown: string[] = [];
+    for (const [who, { token, session }] of Object.entries({ ada, bob, cal })) {
+      for (const [path, headers] of [
+        ...[
+          "/api/v3/notifications?all=true",
+          "/api/v3/user/notices?all=true",
+          "/api/v3/events",
+          `/api/v3/users/${who}/events`,
+          "/api/v3/user/repos",
+          `/api/v3/repos/${MEMBER}/cottage/issues/1/timeline`,
+        ].map((p) => [p, { Authorization: "Bearer " + token }] as const),
+        ...[
+          "/",
+          "/notifications",
+          "/notifications?q=is%3Adone",
+          "/issues",
+          "/activity",
+          "/agents",
+          "/orgs",
+          `/${MEMBER}`,
+          `/${MEMBER}/cottage/issues/1`,
+        ].map((p) => [p, { cookie: "githost_session=" + session }] as const),
+      ]) {
+        const res = await fetch(base + path, { headers, redirect: "manual" });
+        const text = await res.text();
+        ok(res.status < 400, `${who} ${path}: ${String(res.status)}`);
+        if (text.toLowerCase().includes(MARK)) shown.push(`${who} ${path}`);
+      }
+    }
+    deepStrictEqual(shown, []);
+
     // ---- anybody may take the name, and nothing of the first is theirs ----
     const taken = await did(cal.token, "POST", "/api/v3/admin/organizations", {
       login: ORG,
@@ -681,7 +725,10 @@ void describe("an organization removed for good", () => {
         1,
       ),
     );
-    deepStrictEqual(left, {});
+    deepStrictEqual(
+      Object.keys(left).filter((at) => !OUTLIVES.some((x) => at.includes(x))),
+      [],
+    );
   });
 
   void it("kept every use within its ceilings", () => {
