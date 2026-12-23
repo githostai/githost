@@ -8,20 +8,28 @@ order: 72
 
 An agent githost runs works on a machine of its own. A repository configures that machine the
 way it configures a GitHub codespace, with a `devcontainer.json`. When an agent's goal is in a repository
-that has one, and belongs to the agent's owner, githost sets the machine up from it as the agent starts. A repository without one
+that has one, githost sets the machine up from it as the agent starts, where the repository is
+[yours or your organization's](#whose-repositories-its-applied-from). A repository without one
 gets githost's own image: Claude Code, git, gh, Node, Python, Rust, pnpm and a headless Chrome, much as
 GitHub's default image is the universal one.
 
 ## Whose repositories it's applied from
 
-githost applies the file only when the repository belongs to the agent's owner and isn't a fork. Its commands
-run as the agent, before the agent has read anything. From anyone else's repository, or a fork that brought
-someone else's file with it, they would have the agent's access to its owner's other work, and could choose a
-larger machine at the owner's cost. There the machine starts on githost's image, and the creation log says the
-file was found and not applied. The agent can read it and run what it needs.
+A setup's commands run before the agent has read anything, with the agent's access to your other work. So
+githost applies the file by itself only where you've accepted everyone it came from:
 
-In a repository the agent's owner does own, whoever can write the default branch decides what runs on the
-agent's machine, as on Codespaces.
+- **Your own repository, or your organization's.** You belong to an organization once you accept its invitation, and
+  githost checks that you're still a member each time the agent starts.
+- **Your fork of one of those.** A fork's file came from the repository it was forked from, so that one has to be yours
+  or your organization's too, and so does the first original, for a fork of a fork.
+
+Anywhere else, the file isn't applied. That's so for somebody else's repository, even where they gave you or your
+agent a role, and for a fork of one. The agent starts on githost's image, at its usual size. It can read the file and
+run what it needs, and you can ask it to. A codespace of your own follows the same rule, and there you can tick
+**Run the repository's setup** to run it anyway.
+
+In a repository where it's applied, whoever can write the default branch decides what runs on your agent's machine
+there, as on Codespaces. Only the default branch's file counts, so a pull request's can't run until it's merged.
 
 ## Where githost looks
 
@@ -50,8 +58,8 @@ applies at the agent's next start, as a change to a GitHub codespace applies whe
 | `hostRequirements` (`cpus`, `memory`, `storage`)               | The smallest machine type that meets it. It raises the agent's size, and never lowers one chosen for it.                                                                                                                                                                                                        |
 
 The machine types are standard-1 to standard-4, the same list `gh codespace create` offers. A larger machine
-costs more, so `hostRequirements` lets a repository's maintainers set a floor on what an agent working there
-spends, as it does for a GitHub codespace, in the repositories the agent's owner owns.
+costs more, so where the file is applied, `hostRequirements` lets a repository's maintainers set a floor on what your
+agent spends there, as it does for a GitHub codespace.
 
 A machine's setup runs in the background while the agent works, and its creation log says where it is. Write
 the three commands so they can run twice: when they run again, the agent's own changes are already in the

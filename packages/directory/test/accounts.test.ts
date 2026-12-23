@@ -38,6 +38,8 @@ import {
   agentsByLogins,
   agentsPage,
   assignable,
+  agentsWithin,
+  assignableLists,
   assignableQuery,
   builtinBot,
   builtinBotNamed,
@@ -561,6 +563,22 @@ void describe("accounts' writes", () => {
     assert.deepEqual(await rows("O"), ["acme/Otto:Bot", "Octo:User"]);
     assert.deepEqual(await rows("ACME/b"), ["acme/builder:Bot"]);
     assert.deepEqual(await rows("o_"), []);
+    // Any part of an agent's own name, those that start so first; a person's login by its start alone.
+    assert.deepEqual(await rows("er"), ["acme/builder:Bot"]);
+    assert.deepEqual(await rows("cto"), []);
+    // Some before the rest, in their order.
+    assert.deepEqual(
+      (
+        await assignableLists(w.reads, [
+          { ids, prefix: "", first: [first, octo, 999] },
+        ])
+      )[0]?.map((x) => x.login),
+      ["acme/Otto", "Octo", "acme", "acme/builder"],
+    );
+    assert.deepEqual(
+      (await agentsWithin(w.reads, "Acme", "T")).map((x) => x.login),
+      ["acme/Otto"],
+    );
     assert.deepEqual(await rows("", 2), [
       "acme:Organization",
       "acme/builder:Bot",
