@@ -1569,6 +1569,7 @@ function tenantAnswer(s: Sent): Answer {
       body: {
         waiting: [{ on: "check", person: false }],
         lapsed: null,
+        questions: [],
         elsewhere: [],
       },
     };
@@ -7962,7 +7963,7 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(goal, {
         status: 200,
-        body: { waiting: facts, lapsed: null, elsewhere: [] },
+        body: { waiting: facts, lapsed: null, questions: [], elsewhere: [] },
       }),
     );
     const r = await callTool(w, w.accounts.agent.token, "turn_end", {
@@ -8036,7 +8037,10 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(
         goal,
-        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        {
+          status: 200,
+          body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+        },
         null,
         { groups: [], more: false },
         true,
@@ -8070,6 +8074,7 @@ describe("turn_end and turn_rest", () => {
                     status: 200,
                     body: {
                       waiting: home,
+                      questions: [],
                       lapsed: null,
                       elsewhere: [900, 901],
                     },
@@ -8078,7 +8083,12 @@ describe("turn_end and turn_rest", () => {
     };
     const there = {
       status: 200,
-      body: { waiting: facts.slice(0, 1), lapsed: null, elsewhere: [] },
+      body: {
+        waiting: facts.slice(0, 1),
+        lapsed: null,
+        questions: [],
+        elsewhere: [],
+      },
     };
     const asked = (w: ReturnType<typeof world>) =>
       w.repoCalls().filter((s) => s.path === "/waiting").length;
@@ -8112,7 +8122,10 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(
         goal,
-        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        {
+          status: 200,
+          body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+        },
         null,
         {
           groups: [
@@ -8138,7 +8151,7 @@ describe("turn_end and turn_rest", () => {
     // Its goal's check doesn't rest on this read.
     const facts = answers(goal, {
       status: 200,
-      body: { waiting: [], lapsed: null, elsewhere: [] },
+      body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
     });
     const down = fakeWorld({
       ...facts,
@@ -8159,6 +8172,34 @@ describe("turn_end and turn_rest", () => {
     });
   });
 
+  it("names its open questions to people, with a goal or without, in one read (githost#886)", async () => {
+    const questions = [
+      { account: 101, repoId: 501, thing: "issue/7", at: until },
+      { account: 101, repoId: null, thing: null, at: until },
+      { account: 101, repoId: 404, thing: "issue/1", at: until },
+    ];
+    const said = [
+      { to: "mona", on: "mona/kiosk#7", at: "2026-12-18T09:00:00.000Z" },
+      { to: "mona", at: "2026-12-18T09:00:00.000Z" },
+    ];
+    for (const of of [goal, null]) {
+      const w = fakeWorld(
+        answers(
+          of,
+          {
+            status: 200,
+            body: { waiting: [], questions, lapsed: null, elsewhere: [] },
+          },
+          null,
+        ),
+      );
+      const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+      expect(at(r.body, "result", "structuredContent", "questions")).toEqual(
+        said,
+      );
+    }
+  });
+
   it("with nothing pending, says whose answer never came, by name", async () => {
     const person = { id: 101, login: "mona" };
     const world = (waiting: readonly object[]) => {
@@ -8166,7 +8207,10 @@ describe("turn_end and turn_rest", () => {
       const w = fakeWorld(
         answers(
           goal,
-          { status: 200, body: { waiting, lapsed, elsewhere: [] } },
+          {
+            status: 200,
+            body: { waiting, lapsed, questions: [], elsewhere: [] },
+          },
           null,
         ),
       );
@@ -8187,7 +8231,7 @@ describe("turn_end and turn_rest", () => {
   });
 
   it("with no goal, keeps what it waits on, its last word only where it asked in it, and ends the turn whatever becomes of that (githost#653)", async () => {
-    const nothing = { goal: null, waiting: [], ready: [] };
+    const nothing = { goal: null, waiting: [], ready: [], questions: [] };
     const end = async (waiting: { status: number; body: unknown }) => {
       const w = fakeWorld(answers(null, waiting));
       const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
@@ -8198,7 +8242,7 @@ describe("turn_end and turn_rest", () => {
     const kept = async (...waiting: unknown[]): Promise<unknown> => {
       const sent = await end({
         status: 200,
-        body: { waiting, lapsed: null, elsewhere: [] },
+        body: { waiting, lapsed: null, questions: [], elsewhere: [] },
       });
       expect(sent.map((s) => s.path)).toEqual([
         "/goal/turn",
@@ -8239,8 +8283,18 @@ describe("turn_end and turn_rest", () => {
         status: 200,
         body:
           s.name === "t9"
-            ? { waiting: [review, message], lapsed: null, elsewhere: [] }
-            : { waiting: [message], lapsed: null, elsewhere: [9] },
+            ? {
+                waiting: [review, message],
+                lapsed: null,
+                questions: [],
+                elsewhere: [],
+              }
+            : {
+                waiting: [message],
+                lapsed: null,
+                questions: [],
+                elsewhere: [9],
+              },
       }),
     });
     await callTool(away, away.accounts.agent.token, "turn_end", {});
