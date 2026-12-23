@@ -1029,11 +1029,27 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
             k.notes.join("; ")
         }
     };
+    // They go with the disk, which their person is told, by name.
+    let left_beside = |v: &mut serde_json::Value| {
+        if !k.left_out.is_empty() {
+            let named: Vec<String> = k
+                .left_out
+                .iter()
+                .take(ended::NAMED)
+                .map(|n| n.chars().take(200).collect())
+                .collect();
+            v["left"] = json!({ "files": k.left_out.len(), "named": named });
+        }
+    };
     match (k.result, &k.ref_name, &k.sha) {
         ("kept", Some(r), Some(sha)) => {
             v["kept"] = json!({ "ref": format!("refs/heads/{r}"), "sha": sha });
+            left_beside(&mut v);
         }
-        ("nothing", _, _) => v["nothing"] = json!(true),
+        ("nothing", _, _) => {
+            v["nothing"] = json!(true);
+            left_beside(&mut v);
+        }
         _ if k.elsewhere => {
             v["unkept"] = json!(why());
             if repository.is_none()
@@ -1042,7 +1058,12 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
                 v["url"] = json!(u);
             }
         }
-        _ => v["failed"] = json!(why()),
+        _ => {
+            v["failed"] = json!(why());
+            if let Some(because) = k.because {
+                v["because"] = json!(because);
+            }
+        }
     }
     v
 }
@@ -4332,11 +4353,12 @@ impl Runner {
         }] }] });
         if let Some(c) = &self.cfg.container {
             if !c.codespace {
-                // Everything that works on this machine or reads the web, and githost's own tools. Not
+                // Everything that works on this machine or reads the web, skills (one that names its own
+                // `allowed-tools` is refused otherwise, #918), and githost's own tools. Not
                 // Claude Code's bypass mode: that asks a person to accept a disclaimer, which isn't
                 // githost's to accept for them.
                 settings["permissions"] = json!({ "allow": [
-                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
+                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "Skill", "WebFetch", "WebSearch",
                     "mcp__githost"
                 ] });
             }
@@ -8431,8 +8453,11 @@ impl Runner {
                     .unwrap_or_default()
                     .to_string(),
             };
+            // One in a commit is in the bundle of the whole, with the files as they are now (`ended::keep`).
+            let bundled = k["bundle"].is_string();
             if let Ok(files) = found
                 && !files.is_empty()
+                && !bundled
             {
                 beyond.push(kept_zip::Beyond {
                     repo,
@@ -8440,8 +8465,13 @@ impl Runner {
                     files,
                 });
             }
-            let left_out =
+            let mut left_out =
                 json!({ "repo": k["repo"], "url": k["url"], "result": "failed", "notes": [why] });
+            if bundled {
+                for of in ["bundle", "bundle_bytes", "ref"] {
+                    left_out[of] = k[of].clone();
+                }
+            }
             if k["result"] == "kept" {
                 beside.push(left_out);
             } else {
