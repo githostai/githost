@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import type { AccountAccess } from "../src/client.ts";
 import * as CodespaceClient from "../src/codespace/codespace-client.ts";
 import * as GoalClient from "../src/goal/goal-client.ts";
+import * as MachineClient from "../src/machine/machine-client.ts";
 import * as PageClient from "../src/page/page-client.ts";
 import * as SessionClient from "../src/session/session-client.ts";
 
@@ -29,6 +30,8 @@ const answering = (answer: unknown): AccountAccess => ({
   token: undefined,
 });
 const ref = { accountId: 1 };
+/** A page part its viewer may not read. */
+const closed = { refused: 403 };
 /** A goal and a codespace as deploy 57 sent them, cut to what's asked about here. */
 const goal = { goal: { sentence: "Build it", started: true }, met: null };
 const codespace = { name: "wren", signedIn: true };
@@ -38,7 +41,7 @@ void describe("an Account on the version before", () => {
     const read = await GoalClient.getGoal(answering(goal), ref);
     assert.deepEqual(read.goal, { ...goal.goal, heard: null });
     const page = await PageClient.getPage(
-      answering({ goal: { value: goal } }),
+      answering({ goal: { value: goal }, sessions: closed }),
       ref,
       {
         sessions: 1,
@@ -56,7 +59,7 @@ void describe("an Account on the version before", () => {
     assert.deepEqual(await GoalClient.getGoal(answering(heard), ref), heard);
     const none = { goal: null, met: null };
     assert.deepEqual(await GoalClient.getGoal(answering(none), ref), none);
-    const refused = { goal: { refused: 403 } };
+    const refused = { goal: closed, sessions: closed };
     assert.deepEqual(
       await PageClient.getPage(answering(refused), ref, {
         sessions: 1,
@@ -65,6 +68,27 @@ void describe("an Account on the version before", () => {
       }),
       refused,
     );
+  });
+
+  void it("doesn't say whether its sleeping agent's computer is offline", async () => {
+    const list = { sessions: [], lost: null };
+    const whole = { ...list, offline: null };
+    const q = { before: null, limit: 1 };
+    assert.deepEqual(
+      await SessionClient.listSessions(answering(list), ref, q),
+      whole,
+    );
+    const sent = { ...list, offline: { computer: "laptop", since: 5 } };
+    assert.deepEqual(
+      await SessionClient.listSessions(answering(sent), ref, q),
+      sent,
+    );
+    const page = await PageClient.getPage(
+      answering({ goal: closed, sessions: { value: list } }),
+      ref,
+      { sessions: 1, ledger: 1, tokens: false },
+    );
+    assert.deepEqual(page.sessions, { value: whole });
   });
 
   void it("has nothing unsaved to say of its codespaces", async () => {
@@ -79,6 +103,28 @@ void describe("an Account on the version before", () => {
       { limit: 10, repoId: null, waiting: false, after: null },
     );
     assert.deepEqual(page.codespaces, [whole]);
+  });
+
+  void it("doesn't know which agents were used on a computer", async () => {
+    const older = { machineId: "one", name: "studio", answer: "unasked" };
+    const known = { ...older, used: [{ agentId: 7, at: 5 }], usedAll: true };
+    const list = await MachineClient.listMachines(
+      answering({ machines: [older, known] }),
+      ref,
+    );
+    assert.deepEqual(list.machines, [
+      { ...older, used: [], usedAll: false },
+      known,
+    ]);
+    assert.deepEqual(
+      await MachineClient.answerMachine(answering(older), ref, "one", {
+        answer: "machine",
+        earlier: false,
+        pictures: false,
+        subagents: false,
+      }),
+      { ...older, used: [], usedAll: false },
+    );
   });
 
   void it("isn't said to be unheard or to have asked, for a comment box", async () => {

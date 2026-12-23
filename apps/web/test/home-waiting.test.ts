@@ -1,0 +1,321 @@
+// Home's Waiting for you (lib/home/waiting.ts, githost/githost#388): one list of what stands still until the reader does
+// something, whoever waits, those who have stopped for it first; and what they've answered already isn't in it.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { goalSaidDone } from "@githost/lib/inbound";
+import type { Needs } from "@githost/rest/home";
+import { askInMessage, type AskedThere } from "../src/lib/account/ask-words.ts";
+import type { ReadyLine } from "../src/lib/home/ready.ts";
+import {
+  placesAsked,
+  waitingOf,
+  type WaitingFrom,
+} from "../src/lib/home/waiting.ts";
+
+type Agent = Needs["agents"][number];
+type Led = WaitingFrom["led"][number];
+const HOUR = 3_600_000;
+const T0 = Date.parse("2026-12-10T00:00:00Z");
+const at = (hours: number): string => new Date(T0 + hours * HOUR).toISOString();
+const bot = (login: string, id = 7): NonNullable<Agent["lead"]> => ({
+  login,
+  id,
+  type: "Bot",
+  html_url: null,
+});
+const asks = (login: string, over: Partial<Agent> = {}): Agent => ({
+  agent: bot(login),
+  need: "asks",
+  why: "mention",
+  since: at(0),
+  until: null,
+  lead: null,
+  working: false,
+  started_by: bot("mara/tide-lead"),
+  asked_on: { repository_id: 5, type: "Issue", number: 1 },
+  message_id: null,
+  ...over,
+});
+const needs = (...agents: Agent[]): Needs => ({
+  as_of: at(24),
+  stuck_count: 0,
+  asks_count: agents.length,
+  idle_count: 0,
+  waits_count: 0,
+  unheard_count: 0,
+  more: false,
+  groups: [],
+  agents,
+});
+const led = (login: string, over: Partial<Led> = {}): Led => ({
+  login,
+  agentId: 9,
+  said: null,
+  saidAt: 0,
+  goal: null,
+  asksYou: T0,
+  saysDone: null,
+  asleep: false,
+  unstarted: false,
+  ask: {
+    id: 1,
+    since: T0,
+    on: "mention",
+    repoId: 5,
+    thing: "issue/1",
+    machine: null,
+  },
+  wroteBack: null,
+  inTurn: false,
+  working: false,
+  stopped: null,
+  ...over,
+});
+const line = (
+  kind: ReadyLine["kind"],
+  over: Partial<ReadyLine>,
+): ReadyLine => ({
+  kind,
+  words: `${kind} words`,
+  act: "Open",
+  title: "Feet or meters",
+  who: null,
+  since: T0,
+  quote: null,
+  repo: "mara/tides",
+  repoId: 5,
+  href: "/mara/tides/issues/1",
+  ...over,
+});
+const there = (over: Partial<AskedThere> = {}): AskedThere => ({
+  repoId: 5,
+  type: "Issue",
+  number: 1,
+  mentions: [
+    {
+      by: 7,
+      passages: ["@mara feet or meters?"],
+      wrote: { what: "comment", id: 31 },
+    },
+  ],
+  over: null,
+  ...over,
+});
+const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
+  led: [],
+  needs: null,
+  ready: [],
+  asked: [],
+  messages: new Map(),
+  names: new Map([[5, "mara/tides"]]),
+  self: 1,
+  reader: "mara",
+  ...over,
+});
+const keys = (f: Partial<WaitingFrom>) => waitingOf(from(f)).map((r) => r.key);
+
+void test("those stopped until the reader answers come first, then what was asked, then a computer that may come back, then who works on", () => {
+  assert.deepEqual(
+    keys({
+      led: [
+        led("mara/lead", { asksYou: T0 + 3 * HOUR }),
+        led("mara/reef", {
+          asksYou: null,
+          ask: {
+            id: 3,
+            since: T0,
+            on: "computer",
+            repoId: null,
+            thing: "offline",
+            machine: { name: "r1", displayName: "Harbor laptop" },
+          },
+        }),
+      ],
+      needs: needs(
+        asks("mara/going", { since: at(-9), working: true }),
+        asks("mara/ebb", { since: at(1) }),
+        asks("mara/reef", { since: at(-8), why: "computer", asked_on: null }),
+      ),
+      ready: [
+        line("review", { who: "nora", href: "/r", since: T0 + 2 * HOUR }),
+        line("invitation", { href: "/i", since: null }),
+        line("mention", { who: "nora", href: "/q", since: T0 + 4 * HOUR }),
+      ],
+    }),
+    [
+      "mara/ebb",
+      "mara/lead",
+      "mention /q",
+      "review /r",
+      "invitation /i",
+      "mara/reef",
+      "mara/going",
+    ],
+  );
+});
+
+void test("a question is quoted in its asker's words, and its links open at the comment it's in", () => {
+  const [row] = waitingOf(
+    from({ needs: needs(asks("mara/ebb")), asked: [there()] }),
+  );
+  const href = "/mara/tides/issues/1#issuecomment-31";
+  assert.deepEqual(
+    [row?.quote, row?.words, row?.on, row?.act, row?.closes, row?.startedBy],
+    [
+      "Feet or meters?",
+      "On",
+      { title: "mara/tides#1", href },
+      { label: "Answer there", href },
+      "/mara/tides/issues/1",
+      "mara/tide-lead",
+    ],
+  );
+  // The Inbox's own line has the issue's title.
+  assert.equal(
+    waitingOf(
+      from({
+        needs: needs(asks("mara/ebb")),
+        ready: [line("mention", { who: "mara/ebb", href })],
+      }),
+    )[0]?.on?.title,
+    "Feet or meters",
+  );
+});
+
+void test("what the reader has answered or put away isn't waiting, until it's asked again", () => {
+  const f = (over: AskedThere["over"]) =>
+    keys({ needs: needs(asks("mara/ebb")), asked: [there({ over })] });
+  assert.deepEqual(f({ at: T0 + 1, answered: true }), []);
+  assert.deepEqual(f({ at: T0 + 1, answered: false }), []);
+  // An answer from before it asked is to an earlier question.
+  assert.deepEqual(f({ at: T0 - 1, answered: true }), ["mara/ebb"]);
+});
+
+void test("an agent has one row, from the read that knows it best, and people's questions each have theirs", () => {
+  const f = {
+    led: [led("mara/lead")],
+    needs: needs(asks("mara/lead"), asks("mara/ebb")),
+    ready: [
+      line("mention", { who: "mara/lead" }),
+      line("mention", { who: "mara/token-only", href: "/a" }),
+      line("mention", { who: "nora", href: "/b" }),
+      line("mention", { who: "nora", href: "/c" }),
+    ],
+  };
+  assert.deepEqual(keys(f).toSorted(), [
+    "mara/ebb",
+    "mara/lead",
+    "mara/token-only",
+    "mention /b",
+    "mention /c",
+  ]);
+});
+
+void test("what isn't the reader's to answer has no row", () => {
+  assert.deepEqual(
+    keys({
+      led: [led("mara/quiet", { asksYou: null, ask: null })],
+      needs: needs(
+        asks("mara/c", { lead: bot("mara/tide-lead") }),
+        asks("mara/d", { need: "stuck", why: "budget", working: null }),
+      ),
+    }),
+    [],
+  );
+});
+
+void test("what it asked by anything but a comment is answered on its page", () => {
+  const act = (why: string | null) =>
+    waitingOf(from({ needs: needs(asks("mara/ebb", { why })) }))[0]?.act?.href;
+  assert.equal(act("goal"), "/agents/mara/ebb#goal");
+  assert.equal(act("message"), "/agents/mara/ebb#write-text");
+  // One in a repository the reader can't read is never named.
+  const [hidden] = waitingOf(
+    from({ needs: needs(asks("mara/ebb")), names: new Map() }),
+  );
+  assert.deepEqual(
+    [hidden?.on, hidden?.act?.label],
+    [null, "See what it asked"],
+  );
+});
+
+void test("Home asks its reader's Inbox only of what was asked in a comment", () => {
+  assert.deepEqual(
+    placesAsked(
+      needs(asks("mara/a"), asks("mara/b", { why: "goal", asked_on: null })),
+    ),
+    [{ repoId: 5, type: "Issue", number: 1 }],
+  );
+});
+
+void test("what it asked in a message is quoted, and the goal it says is done is named, from the reader's Inbox", () => {
+  const row = (why: string, text: string) =>
+    waitingOf(
+      from({
+        needs: needs(asks("mara/ebb", { why, message_id: "m1" })),
+        messages: new Map([["m1", text]]),
+      }),
+    )[0];
+  const asked = row("message", "The pool is empty. Shall I fund it?");
+  assert.deepEqual(
+    [asked?.quote, asked?.words, asked?.act?.label, asked?.closes],
+    [
+      "The pool is empty. Shall I fund it?",
+      "In a message to you.",
+      "Answer",
+      null,
+    ],
+  );
+  const done = row(
+    "goal",
+    goalSaidDone("mara/ebb", "The tables are right") +
+      "\n\nIt named no evidence.",
+  );
+  assert.deepEqual(
+    [done?.quote, done?.words],
+    [
+      null,
+      "It says its goal is done: “The tables are right”, and waits for your Done or Not yet.",
+    ],
+  );
+});
+
+void test("a long message is quoted from where it asks", () => {
+  const long = "What happened so far. ".repeat(20).trim();
+  assert.equal(askInMessage(`${long}\n\nMay I go on?`), "May I go on?");
+  assert.equal(
+    askInMessage(`${long}\n\nMay I go on? It costs $20.\n\nThank you.`),
+    "May I go on? It costs $20.",
+  );
+  assert.equal(askInMessage(`${long}\n\nTell me which.`), long);
+});
+
+void test("an agent held on its organization's computer says which one and what it waits for", () => {
+  const login = "harbor/reef-build";
+  const held = {
+    id: 3,
+    since: T0,
+    on: "computer",
+    repoId: null,
+    thing: "offline",
+    machine: { name: "r1", displayName: "Harbor laptop" },
+  };
+  const need = asks(login, { why: "computer", asked_on: null });
+  const [row] = waitingOf(
+    from({
+      led: [led(login, { asksYou: null, ask: held })],
+      needs: needs(need),
+    }),
+  );
+  assert.match(row?.words ?? "", /^Waiting for Harbor laptop to come back\./);
+  assert.deepEqual(row?.act, {
+    label: "Open its page",
+    href: "/agents/harbor/reef-build",
+  });
+  // With no word of which, it says where that's said, and doesn't call the computer the reader's.
+  const [plain] = waitingOf(from({ needs: needs(need) }));
+  assert.equal(
+    plain?.words,
+    "It hasn't started: the computer it's to run on isn't ready for it. Its page says what to do.",
+  );
+});
