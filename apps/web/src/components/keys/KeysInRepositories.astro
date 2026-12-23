@@ -8,15 +8,13 @@
  * @example <KeysInRepositories repositories={[{ name: "ada/maps", keys: 2 }]} more={0} />
  */
 import { plural, repoSettingsPath } from "../../lib/format";
-import type { KeysElsewhere } from "../../lib/keys-held";
+import { KEEPING_SHOWN, type KeysElsewhere } from "../../lib/keys-held";
 import Icon from "../Icon.astro";
 
 type Props = KeysElsewhere;
 const { repositories, more } = Astro.props;
-/** How many show before the rest fold away. */
-const FEW = 10;
-const first = repositories.slice(0, FEW);
-const rest = repositories.slice(FEW);
+const first = repositories.slice(0, KEEPING_SHOWN);
+const rest = repositories.slice(KEEPING_SHOWN);
 ---
 <section class="set-sec" aria-labelledby="in-repos-h">
   <h2 id="in-repos-h">Saved in one repository</h2>

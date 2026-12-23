@@ -166,6 +166,9 @@ export interface AccountKeyRow extends KeyHeld {
   readonly lastUsed: KeyLastUse | null;
 }
 
+/** How many of the repositories with keys of their own show before the rest fold away. */
+export const KEEPING_SHOWN = 10;
+
 /** The repositories that keep keys of their own, which the list of an account's keys hasn't. */
 export interface KeysElsewhere {
   readonly repositories: readonly {

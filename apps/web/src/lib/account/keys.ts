@@ -21,6 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
 import { orgSettingsPath, repoSettingsPath, settingsPath } from "../format";
+import { KEEPING_SHOWN } from "../keys-held";
 import type {
   AccountKey,
   AccountKeyRow,
@@ -262,10 +263,13 @@ export async function accountKeys(
   const a = await onTenant(s, p, "tenant account keys", (on, ref) =>
     Tenant.accountKeys.list(on, ref),
   );
-  // Those with keys of their own come last: should there be more than one answer names, the keys' own go first.
+  // The first with keys of their own go before the keys' own repositories, and the rest after them: one answer names
+  // only so many, and a list that names none would read as if there were none.
+  const keeping = a.keeping.repositories.map((r) => r.repoId);
   const n = await named(s, a.keys.flatMap(idsOf), [
+    ...keeping.slice(0, KEEPING_SHOWN),
     ...a.keys.flatMap(repoIdsOf),
-    ...a.keeping.repositories.map((r) => r.repoId),
+    ...keeping.slice(KEEPING_SHOWN),
   ]);
   const now = Date.now();
   return {

@@ -355,9 +355,11 @@ class KeysDomain extends DurableObject<Env> {
       await KeysHomes.sendWords(this.env, storage, this.name());
     if (this.keysSchema.built())
       await AsksTell.sendOver(this.env, storage, this.name());
-    const home = this.home();
-    if (this.keysSchema.built() && "repoId" in home)
-      await KeysCount.sendCount(this.env, storage, home.repoId);
+    const scope = Codespaces.scopeOf(this.name());
+    if (this.keysSchema.built() && scope?.kind === "repository")
+      await KeysCount.sendCount(this.env, storage, scope.repoId, () =>
+        this.keysSchema.built(),
+      );
     await this.sayStuck();
   }
 

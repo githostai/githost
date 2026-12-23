@@ -77,10 +77,10 @@ const MAX_NAMES = 300;
 const MAX_HOMES = 5;
 /** Most repositories one answer counts the agents of. */
 const MAX_COUNTED = 100;
-/** Most repositories with keys of their own one answer names. */
+/** Most repositories with keys of their own one answer names: the first by name, of the MAX_KEEPING_READ it reads. */
 const MAX_KEEPING = 50;
-/** Most of those it reads, to count the rest. */
-const MAX_KEEPING_READ = 2_000;
+/** Most of those it reads. Past them it can't say how many more there are, nor that it named the first of all. */
+const MAX_KEEPING_READ = 500;
 
 export type {
   Answer,

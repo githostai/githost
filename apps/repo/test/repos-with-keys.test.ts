@@ -3,12 +3,14 @@
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { applyAspectMigrations } from "@githost/lib/migrate";
+import * as KeysCount from "../src/keys/keys-count.ts";
 import * as KeysSql from "../src/keys/keys-sql.ts";
 import * as AccountKeys from "../src/tenant/account-keys/account-keys.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
+import * as TenantClient from "../src/tenant/tenant-client.ts";
 import {
   asPerson,
   call,
@@ -146,6 +148,42 @@ describe("a repository's word of its keys", () => {
     expect(await stillToSay(repoId)).toMatchObject({ keys: 2 });
     await sendKeys(repoId);
     expect(await saidOf(repoId)).toBe(2);
+  });
+
+  it("writes nothing in an object that was purged while it was on its way", async () => {
+    for (const answers of [true, false]) {
+      const repoId = await makeRepo();
+      await save(repoId);
+      const { promise: purged, resolve: purge } = Promise.withResolvers<void>();
+      const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+      const slow = vi
+        .spyOn(TenantClient, "countRepoKeys")
+        .mockImplementation(async () => {
+          ask();
+          await purged;
+          if (!answers) throw new Error("nobody answered");
+        });
+      onTestFinished(() => slow.mockRestore());
+      const left = await inKeys(repoId, async ({ storage }) => {
+        let there = true;
+        const sending = KeysCount.sendCount(env, storage, repoId, () => there);
+        await asked;
+        await storage.deleteAlarm();
+        await storage.deleteAll();
+        there = false;
+        purge();
+        await sending;
+        return {
+          failed: storage.kv.get("count-failed"),
+          alarm: await storage.getAlarm(),
+          tables: storage.sql
+            .exec("SELECT name FROM sqlite_master WHERE name LIKE 'keys_%'")
+            .toArray(),
+        };
+      });
+      expect(left).toEqual({ failed: undefined, alarm: null, tables: [] });
+      slow.mockRestore();
+    }
   });
 
   it("isn't taken as heard when nobody is there: it's tried again, for about a day", async () => {

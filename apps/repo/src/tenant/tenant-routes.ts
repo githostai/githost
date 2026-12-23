@@ -1655,7 +1655,8 @@ const TENANT_ROUTES: readonly Route[] = [
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 622 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
-    rows: { read: 16_000, written: 0 },
+    // Then the repositories with keys of their own: two rows for each, at most MAX_KEEPING_READ (1,000).
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "account-keys",

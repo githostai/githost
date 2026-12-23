@@ -26,11 +26,16 @@ async function ensureSending(storage: DurableObjectStorage): Promise<void> {
   if (KeysSql.countUnsaid(storage.sql)) await KeysAlarm.soon(storage, FAILED);
 }
 
-/** The alarm: say how many keys there are now, if that's still to be said. */
+/**
+ * The alarm: say how many keys there are now, if that's still to be said. A purge doesn't wait for this, since the
+ * row at the home goes with the repository, so it can empty the object while the word is on its way. `there` says
+ * whether the object still has its tables: once it hasn't, nothing more is written in it.
+ */
 async function sendCount(
   env: Env,
   storage: DurableObjectStorage,
   repoId: number,
+  there: () => boolean,
 ): Promise<void> {
   const { kv, sql } = storage;
   const out = KeysSql.selectCountOut(sql);
@@ -48,6 +53,7 @@ async function sendCount(
       { repoId, keys: out.keys },
     );
   } catch (error) {
+    if (!there()) return;
     const failed = kv.get<number>(FAILED) ?? 0;
     const gone =
       error instanceof HttpError &&
@@ -71,6 +77,7 @@ async function sendCount(
       return;
     }
   }
+  if (!there()) return;
   storage.transactionSync(() => {
     KeysSql.ackCountOut(sql, out.marks);
     kv.delete(FAILED);
