@@ -49,14 +49,17 @@ async function answerAsked(
   if (
     typeof id !== "string" ||
     id === "" ||
-    (pressed !== "allow" && pressed !== "refuse" && pressed !== "reply")
+    (pressed !== "allow" &&
+      pressed !== "refuse" &&
+      pressed !== "reply" &&
+      pressed !== "back")
   )
     return null;
   const digest = form.get("read");
   const typed = form.get("words");
   const words = typeof typed === "string" ? typed.trim() : "";
-  const answer: Question.Answer =
-    pressed === "allow" ? "yes" : pressed === "refuse" ? "no" : "reply";
+  const answer: Question.Press =
+    pressed === "allow" ? "yes" : pressed === "refuse" ? "no" : pressed;
   const given = answer === "reply" ? repliesIn(form) : null;
   if (answer === "reply" && given === null) return null;
   if (given !== null && given.missing !== null)
@@ -86,6 +89,8 @@ async function answerAsked(
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     // Somebody's answer was first, it's over, or it asks something else now: the question itself says which.
+    if (e.type === "suspended" || e.type === "sign-in")
+      return { question: id, failed: `Nothing was allowed: ${e.message}.` };
     if (e.status === 409) return { question: id, tried: "1" };
     if (e.status === 404)
       return { failed: "That question isn't kept any more. Nothing was sent." };

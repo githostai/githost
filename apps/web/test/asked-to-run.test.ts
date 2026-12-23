@@ -65,7 +65,12 @@ void test("the oldest that waits is shown, and how many wait after it", () => {
   const shown = shownOf(list([open("a"), open("b")]), null, me, false, NOW);
   assert.equal(shown?.ask.id, "a");
   assert.equal(shown.more, 1);
-  assert.deepEqual(shown.ask.may, { allow: true, refuse: true, reply: false });
+  assert.deepEqual(shown.ask.may, {
+    allow: true,
+    refuse: true,
+    reply: false,
+    back: false,
+  });
 });
 
 void test("the one the address names stays, answered or not, while another waits", () => {
@@ -197,4 +202,94 @@ void test("what the reader wrote stands by a question only if the agent had read
   assert.equal(about(note("waits", null)), null);
   assert.equal(about(note("another's", NOW - 5, "ines")), null);
   assert.equal(about(), null);
+});
+
+const waits = (id: string, more: Partial<Question.View> = {}): Question.View =>
+  open(id, {
+    held: false,
+    state: "allowed",
+    answer: "yes",
+    answeredBy: ME,
+    answeredAt: NOW - 40_000,
+    goodUntil: NOW + 86_360_000,
+    can: ["back"],
+    ...more,
+  });
+
+void test("a yes that waits stands behind any question, and the others that wait are named beside it", () => {
+  const asks = shownOf(
+    list([waits("a"), open("b", { held: false })]),
+    null,
+    me,
+    true,
+    NOW,
+  );
+  assert.equal(asks?.ask.id, "b");
+  assert.equal(asks.more, 0);
+  assert.deepEqual(asks.kept, [{ id: "a", what: "ls" }]);
+  // Its answer is a message: nobody has to be there for it.
+  assert.equal(asks.away, null);
+  const kept = shownOf(list([waits("a"), waits("c")]), null, me, true, NOW);
+  assert.equal(kept?.ask.id, "c");
+  assert.equal(kept.ask.may.back, true);
+  assert.deepEqual(kept.ask.stands, {
+    kind: "kept",
+    at: NOW - 40_000,
+    until: NOW + 86_360_000,
+    by: { you: true, through: null },
+  });
+});
+
+void test("what became of a yes that waited: it ran, ran out, was taken back, or isn't known", () => {
+  const ended = (how: Question.Ended) =>
+    shownOf(
+      list(
+        [],
+        [
+          waits("a", {
+            state: "over",
+            ended: how,
+            endedAt: NOW - 1_000,
+            can: [],
+            goodUntil: null,
+          }),
+        ],
+      ),
+      "a",
+      me,
+      false,
+      NOW,
+    )?.ask.stands.kind;
+  assert.deepEqual(
+    (
+      [
+        "allowed",
+        "expired",
+        "left",
+        "taken_back",
+        "not_run",
+        "unknown",
+      ] as const
+    ).map(ended),
+    ["ran", "unused", "unused", "taken-back", "not-run", "unknown"],
+  );
+});
+
+void test("a yes used hours after it was given is on its way from when it was used", () => {
+  const used = shownOf(
+    list([
+      waits("a", {
+        state: "taken",
+        answeredAt: NOW - 7_200_000,
+        takenAt: NOW - 2_000,
+        can: [],
+      }),
+    ]),
+    "a",
+    me,
+    false,
+    NOW,
+  );
+  assert.ok(used !== null);
+  assert.equal(looksAgainAt(used, NOW), NOW + 2_000);
 });

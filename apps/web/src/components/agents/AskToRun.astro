@@ -7,6 +7,8 @@
  * and never with a yes: a yes runs it before they could be read.
  * A question of the agent's own is the heading in its words, with its choices under it (OwnQuestion): it's answered
  * or closed, and nothing is allowed.
+ * Where nothing holds the question (githost/githost#918), the agent has gone on: a yes waits for it, for a day, and is
+ * taken back here until it's used.
  * AskedHere keeps it the same question while the page is open.
  *
  * @example <AskToRun short="scout" on="studio" ask={ask} away={null} about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
@@ -18,6 +20,7 @@ import OwnQuestion from "./OwnQuestion.astro";
 import ShownWhole from "./ShownWhole.astro";
 import Time from "../Time.astro";
 import type { Asked, AskedToRun } from "../../lib/account/asked-to-run";
+import { gist } from "../../lib/feedrows";
 import { visibleName } from "../../lib/visible-name";
 import { askedTool } from "@githost/lib/asked-tool";
 
@@ -32,12 +35,14 @@ interface Props {
   about: string | null;
   /** How many more it has open after this one. */
   more: number;
+  /** Other yeses that wait to be used. */
+  kept: Asked["kept"];
   /** Where the agent's terminal opens on githost, for what's answered only there; null where it doesn't. */
   at: string | null;
   /** Where the answer posts. */
   action: string;
 }
-const { short, on, ask, away, about, more, at, action } = Astro.props;
+const { short, on, ask, away, about, more, kept, at, action } = Astro.props;
 const there = on ?? "its computer";
 const { stands } = ask;
 const open = stands.kind === "open" || stands.kind === "unreached";
@@ -50,12 +55,20 @@ const mayAnswer = open && (may.allow || may.reply || may.refuse);
 const [only] = runs.asks;
 const titled = only !== undefined && runs.asks.length === 1;
 const answerable = mayAnswer && away === null;
-const settled = !open && stands.kind !== "sending";
+const settled = !open && stands.kind !== "sending" && stands.kind !== "kept";
+/** What would run is read while it may still be allowed, or taken back. */
+const shows = open || stands.kind === "kept";
 const title =
   asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
   : asks && stands.kind === "refused" ? `Closed. ${short} goes on with its best guess.`
   : asks && stands.kind === "elsewhere" ? `This was ${stands.allowed ? "answered" : "closed"} on ${there}.`
   : asks && open ? (titled ? visibleName(only.question) : runs.asks.length > 1 ? `${short} asks you ${String(runs.asks.length)} things` : `${short} asks you something`)
+  : stands.kind === "kept" ? `Allowed. ${short} runs it when it gets to it.`
+  : stands.kind === "ran" ? `${short} ran it.`
+  : stands.kind === "taken-back" ? "Taken back. This won't run."
+  : stands.kind === "unused" ? `${short} never ran this.`
+  : !ask.held && stands.kind === "sending" ? `${short} is starting it…`
+  : !ask.held && stands.kind === "refused" ? `Not allowed. ${short} gets your answer as a message.`
   : stands.kind === "allowed" ? `Allowed. ${short} has started it.`
   : stands.kind === "refused" ? `Not allowed. ${short} has the answer.`
   : stands.kind === "sending" ? (stands.got ? `${short} has the answer…` : `Sending the answer to ${short}…`)
@@ -65,19 +78,24 @@ const title =
   : stands.kind === "gone" ? `${short} isn't waiting for this any more.`
   : stands.kind === "unknown" ? "githost can't tell how this ended."
   : `${short} wants to ${runs.wants}${on === null ? "" : ` on ${on}`}`;
-const by = stands.kind === "allowed" || stands.kind === "refused" ? stands.by : null;
+const by = "by" in stands ? stands.by : null;
+const whoDid = by?.you === true ? "You" : "Somebody else who may answer";
+const done = stands.kind === "allowed" || stands.kind === "ran" || stands.kind === "kept";
 const upFirst = (t: string): string => t.slice(0, 1).toUpperCase() + t.slice(1);
 const ID = `ask-${ask.id}`;
-const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks ? "comment" : runs.path === null ? "terminal" : "pencil";
+const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.path === null ? "terminal" : "pencil";
 ---
-<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${!answerable ? "" : may.reply ? "reply no" : may.allow ? "yes no" : "no"}`}>
+<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${!answerable ? "" : may.back ? "back" : may.reply ? "reply no" : may.allow ? "yes no" : "no"}`}>
   <header class="ask-head">
-    <span class:list={["ask-mark", stands.kind === "allowed" ? "is-allowed" : open && "is-open"]}><Icon name={mark} /></span>
+    <span class:list={["ask-mark", done ? "is-allowed" : open && "is-open"]}><Icon name={mark} /></span>
     <div class="ask-title">
       <h2 id={`${ID}-h`} role={open ? undefined : "status"}>{(asks && titled && open ? [title] : title.split(short)).map((t, i) => <>{i > 0 && <span class="ask-name">{short}</span>}{t}</>)}</h2>
       <p class="ask-meta">
         {open && asks && titled && `${short} asks${on === null ? "" : `, on ${on}`} · `}{open && <>Asked <Time at={ask.since} format="words" />{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
-        {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{by.you ? "You" : "Somebody else who may answer"} {asks ? (stands.kind === "allowed" ? "answered it" : "closed it") : stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`}, <Time at={stands.at} format="words" />.</>}
+        {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{whoDid} {asks ? (stands.kind === "allowed" ? "answered it" : "closed it") : stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`}, <Time at={stands.at} format="words" />.</>}
+        {(stands.kind === "kept" || stands.kind === "ran") && by !== null && <>{whoDid} allowed it{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.kind === "ran" ? stands.allowedAt : stands.at} format="words" />{stands.kind === "ran" && <>, and it started <Time at={stands.at} format="words" /></>}.{stands.kind === "kept" && <> It's good for this, once, until <Time at={stands.until} format="day-time" />.</>}</>}
+        {stands.kind === "taken-back" && <>The yes was taken back <Time at={stands.at} format="words" />, and {short} is told.</>}
+        {stands.kind === "unused" && <>It was allowed <Time at={stands.allowedAt} format="words" />{stands.late ? ", and a yes is good for a day" : ", and that yes has ended"}. If {short} still needs to, it asks again.</>}
         {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}</>}
         {stands.kind === "only-there" && "githost can't take an answer to it any more."}
         {stands.kind === "not-run" && `${short} was told it may, and the step never started.`}
@@ -90,7 +108,7 @@ const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks 
   {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken. This still waits, so you can answer it now.</span></p>}
   {asks && open && about !== null && <div class="ask-body"><p class="ask-about">{short} last read from you: <q>{about}</q></p></div>}
   {asks && open && runs.asks.length > 0 && !answerable && <div class="ask-body"><OwnQuestion short={short} asks={runs.asks} answerable={false} id={ID} titled={titled} /></div>}
-  {!asks && (runs.shown.length > 0 || open) && <div class="ask-body">
+  {!asks && (runs.shown.length > 0 || shows) && <div class="ask-body">
     {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}
     {runs.shown.map((t) => (
@@ -102,6 +120,7 @@ const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks 
     {runs.also.map((w) => <p>{w}</p>)}
     {runs.rest.length > 0 && <><p class="ask-label">It was also given</p><ShownWhole text={runs.rest.join("\n")} name="What else it was given" /></>}
     {ask.folder !== null && runs.kind === "command" && <p class="ask-about">In <FileName name={ask.folder} /></p>}
+    {ask.rule !== null && open && <p class="ask-about">Its repository says to ask first: <code>{visibleName(ask.rule)}</code></p>}
     {about !== null && open && <p class="ask-about">{short} last read from you: <q>{about}</q></p>}
   </div>}
   {open && !mayAnswer && hidden === "off" && (
@@ -142,8 +161,17 @@ const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks 
       </div>
     </div>
   )}
+  {may.back && (
+    <form class="ask-form" method="post" action={action}>
+      <input type="hidden" name="question" value={ask.id} />
+      {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
+      <div class="ask-acts"><Button type="submit" name="answer" value="back">Take it back</Button></div>
+    </form>
+  )}
   {answerable && !asks && (
     <div class="ask-form">
+      {!ask.held && <p class="ask-about">{short} went on with other work. If you allow this, {short} may run exactly this, once, within a day.</p>}
+      {ask.saidNo !== null && <p class="ask-note"><Icon name="info" /><span>{ask.saidNo.you ? "You" : "Somebody else who may answer"} said no to this <Time at={ask.saidNo.at} format="day-time" />.</span></p>}
       {!may.allow && (
         <p class="ask-note"><Icon name="lock" /><span>{hidden === "masked" ? `Part of this looks like a secret, so ${there} kept it back.` : hidden === "long" ? "This is too long to send whole." : "githost can't show all of what this would do."} To allow it, read it on {there} and answer there.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
       )}
@@ -173,6 +201,12 @@ const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks 
     <div class="ask-acts ask-form"><Button href={`${action}?question=next#question`}>Next question{more > 1 && <span class="ask-more"> · {more} left</span>}</Button></div>
   )}
   {more === 0 && (stands.kind === "gone" || stands.kind === "unknown" || stands.kind === "not-run") && <div class="ask-acts ask-form"><Button href="#write-text" icon="comment">Write to {short}</Button></div>}
+  {kept.length > 0 && (
+    <div class="ask-also">
+      <p class="ask-label">Also allowed, and not run yet</p>
+      <ul>{kept.map((k) => <li><a href={`${action}?question=${k.id}#question`}>{visibleName(gist(k.what))}</a></li>)}</ul>
+    </div>
+  )}
 </section>
 <style>
   .ask { background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
@@ -188,6 +222,10 @@ const mark = stands.kind === "allowed" ? "check-circle" : !open ? "info" : asks 
   .ask-meta { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ask-body { display: flex; flex-direction: column; gap: var(--space-parts); padding-inline: var(--pad-inline); }
   .ask-body p { margin: 0; }
+  .ask-also { padding: var(--pad-sheet); border-top: 1px solid var(--border-muted); font-size: var(--text-sm); }
+  .ask-also p, .ask-also ul { margin: 0; }
+  .ask-also ul { list-style: none; padding: 0; }
+  .ask-also a { display: inline-block; padding-block: var(--space-line); font-family: var(--font-mono); overflow-wrap: anywhere; }
   .ask-more { font-weight: var(--fw-normal); }
   .ask-about { font-size: var(--text-sm); color: var(--fg-muted); }
   .ask-note { margin: 0; display: flex; gap: var(--space-inline); align-items: baseline; font-size: var(--text-sm); }

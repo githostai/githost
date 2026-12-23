@@ -1,5 +1,6 @@
 // The question whether an agent may run something, as its person's page shows it (githost/githost#841).
 import type * as Question from "@githost/auth/question";
+import { askedTool } from "@githost/lib/asked-tool";
 
 /** Who gave an answer, for a sentence: "You allowed this", and through what where it wasn't githost's own page. */
 interface AnsweredBy {
@@ -22,6 +23,28 @@ type Stands =
       readonly kind: "allowed" | "refused";
       readonly at: number;
       readonly by: AnsweredBy;
+    }
+  /** Allowed, for the agent to use when it gets to it (githost/githost#918): nothing has run, and it can be taken back. */
+  | {
+      readonly kind: "kept";
+      readonly at: number;
+      readonly until: number;
+      readonly by: AnsweredBy;
+    }
+  /** It ran on a yes that waited, which was given at `allowedAt`. */
+  | {
+      readonly kind: "ran";
+      readonly at: number;
+      readonly allowedAt: number;
+      readonly by: AnsweredBy;
+    }
+  /** The yes that waited was taken back before it was used. */
+  | { readonly kind: "taken-back"; readonly at: number }
+  /** The yes that waited wasn't used in its day, or something ended it first (`late` false). */
+  | {
+      readonly kind: "unused";
+      readonly allowedAt: number;
+      readonly late: boolean;
     }
   /** Answered, and it didn't get there; still open. */
   | { readonly kind: "unreached" }
@@ -53,6 +76,12 @@ interface AskedToRun {
   readonly folder: string | null;
   /** Which of the agent's helpers asks; null for the agent itself. */
   readonly helper: string | null;
+  /** False: the agent was refused and went on, so nothing of it waits, and a yes is kept for it (githost/githost#918). */
+  readonly held: boolean;
+  /** Its repository's rule that had it ask; null where Claude Code named none. */
+  readonly rule: string | null;
+  /** Somebody said no to the very same step before. */
+  readonly saidNo: { readonly you: boolean; readonly at: number } | null;
   /** Why not all of it is here: a secret masked, too long to carry, or answering here is off in that window. */
   readonly hidden: Question.Hidden | null;
   readonly since: number;
@@ -62,6 +91,8 @@ interface AskedToRun {
     readonly refuse: boolean;
     /** A question of the agent's own, answered with choices and words. */
     readonly reply: boolean;
+    /** A yes that waits, taken back. */
+    readonly back: boolean;
   };
   /** The reader's own answer, just now, wasn't taken: somebody's was first, or what it asks changed. */
   readonly tried: boolean;
@@ -72,6 +103,8 @@ interface AskedToRun {
 interface Asked {
   readonly ask: AskedToRun;
   readonly more: number;
+  /** Other yeses that wait to be used: what each is for, by the question's id. */
+  readonly kept: readonly { readonly id: string; readonly what: string }[];
   /**
    * Why an answer given here now would reach nobody: the agent's computer isn't connected (`offline`), or nothing there
    * is listening for one (`unheard`). Null where one may, or where githost can't tell.
@@ -129,6 +162,9 @@ function standsOf(
     | "answer"
     | "answeredBy"
     | "answeredAt"
+    | "takenAt"
+    | "goodUntil"
+    | "held"
     | "through"
   >,
   viewerId: number | null,
@@ -143,10 +179,31 @@ function standsOf(
     case "sending":
       return { kind: "sending", got: false, at: q.answeredAt ?? at };
     case "taken":
-      return { kind: "sending", got: true, at: q.answeredAt ?? at };
+      // A yes that waited may be hours old: what's on its way began when it was used.
+      return {
+        kind: "sending",
+        got: true,
+        at: (q.held ? q.answeredAt : q.takenAt) ?? at,
+      };
+    case "allowed":
+      return {
+        kind: "kept",
+        at: q.answeredAt ?? at,
+        until: q.goodUntil ?? at,
+        by: byOf(q, viewerId),
+      };
     case "over":
   }
+  if (!q.held && q.answer === "yes" && q.answeredAt !== null) {
+    const allowedAt = q.answeredAt;
+    if (q.ended === "allowed")
+      return { kind: "ran", at, allowedAt, by: byOf(q, viewerId) };
+    if (q.ended === "expired" || q.ended === "left")
+      return { kind: "unused", allowedAt, late: q.ended === "expired" };
+  }
   switch (q.ended) {
+    case "taken_back":
+      return { kind: "taken-back", at };
     case "allowed":
     case "refused":
       return { kind: q.ended, at, by: byOf(q, viewerId) };
@@ -170,6 +227,12 @@ function standsOf(
   }
 }
 
+/** What a step does, on one line: its command, or the file it changes. */
+function whatOf(tool: string, input: string | null): string {
+  const runs = askedTool(tool, input);
+  return runs.path ?? runs.shown[0]?.text ?? runs.wants;
+}
+
 /**
  * The question to show: the one `named` in the address, for as long as it's worth reading, so that no other ever takes
  * its place under somebody's finger; else, or with NEXT, the oldest that waits. Asked for the next with none waiting,
@@ -183,7 +246,9 @@ function shownOf(
   offline: boolean,
   now: number,
 ): Asked | null {
-  const [oldest] = list.open;
+  const waiting = list.open.filter((o) => o.state !== "allowed");
+  const kept = list.open.filter((o) => o.state === "allowed");
+  const [oldest] = waiting;
   const byName =
     named === NEXT
       ? oldest === undefined
@@ -194,7 +259,7 @@ function shownOf(
     byName?.endedAt != null &&
     now - byName.endedAt > SAID_FOR_MS &&
     oldest === undefined;
-  const q = byName ?? oldest;
+  const q = byName ?? oldest ?? kept.at(-1);
   if (q === undefined || stale) return null;
   const tried = viewer.tried && q === byName;
   return {
@@ -207,17 +272,28 @@ function shownOf(
       helper: q.helper,
       hidden: q.hidden,
       since: q.askedAt,
+      held: q.held,
+      rule: q.rule,
+      saidNo:
+        q.saidNo === null
+          ? null
+          : { you: q.saidNo.by === viewer.id, at: q.saidNo.at },
       may: {
         allow: q.can.includes("yes"),
         refuse: q.can.includes("no"),
         reply: q.can.includes("reply"),
+        back: q.can.includes("back"),
       },
       tried,
       stands: standsOf(q, viewer.id, tried),
     },
-    more: list.open.filter((o) => o !== q).length,
+    more: waiting.filter((o) => o !== q).length,
+    kept: kept
+      .filter((o) => o !== q)
+      .map((o) => ({ id: o.id, what: whatOf(o.tool, o.input) })),
+    // An answer to one that nothing holds needs nobody there.
     away:
-      list.there === true
+      !q.held || list.there === true
         ? null
         : offline
           ? "offline"

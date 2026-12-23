@@ -27,7 +27,7 @@ const { asked, ...rest } = Astro.props;
 ---
 {/* However the page was opened: a press on another of its forms may have brought them here, still tapping. */}
 {asked !== null && <span hidden data-asked-at-open></span>}
-<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} away={asked.away} {...rest} />}</div>
+<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} kept={asked.kept} away={asked.away} {...rest} />}</div>
 <script>
   /** How long presses are held back after what stands here has changed by itself. */
   const HOLD_MS = 700;

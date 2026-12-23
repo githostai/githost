@@ -121,6 +121,27 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
     }),
     can: CAN_REPLY,
   },
+  // On githost's own machine, where it goes on meanwhile (githost/githost#918).
+  went: {
+    held: false,
+    rule: "Bash(make deploy:*)",
+    input: JSON.stringify({
+      command: "make deploy ENV=staging",
+      description: "Deploys to staging",
+    }),
+    saidNo: { by: 101, at: Date.now() - 7_200_000 },
+  },
+  kept: {
+    held: false,
+    rule: "Bash(make deploy:*)",
+    input: JSON.stringify({ command: "make deploy ENV=staging" }),
+    state: "allowed",
+    answer: "yes",
+    answeredBy: 101,
+    answeredAt: Date.now() - 600_000,
+    goodUntil: Date.now() + 85_800_000,
+    can: ["back"],
+  },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
