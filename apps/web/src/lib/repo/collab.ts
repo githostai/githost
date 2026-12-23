@@ -1016,7 +1016,10 @@ export function windowOf(
       ? null
       : {
           slice: w.middle?.from ?? null,
-          sliceEnd: (w.middle?.from ?? 0) + (w.middle?.items.length ?? 0),
+          sliceEnd:
+            w.middle === null
+              ? w.head.length
+              : w.middle.from + w.middle.items.length,
           tail: w.tailFrom,
           headEnd: w.head.length,
           headNext: w.headNext,

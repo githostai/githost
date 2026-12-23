@@ -2483,6 +2483,15 @@ jobs:
       );
       const v = await audit(path, back.html);
       expect(v.length === 0, v.join("\n    "));
+      // Read again, nothing's open in the middle: the count is what's between the two ends, 20 of 56 at each.
+      expect(
+        (await reached({ repoId, number, at: Date.now() })) === 204,
+        "kept",
+      );
+      expect(
+        (await b.get(path)).html.includes("16 more items"),
+        "what's folded away is miscounted",
+      );
     },
   );
 
