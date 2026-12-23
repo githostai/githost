@@ -3159,6 +3159,8 @@ export class RepoDomain {
         },
         allowed: ["merge", "squash", "rebase"],
         autoMerge: null,
+        approvalMerges: false,
+        baseSince: null,
         canMerge: false,
         canAutoMerge: false,
         suggestUpdate: false,
@@ -3277,6 +3279,8 @@ export class RepoDomain {
         allowed: ["merge", "squash", "rebase"],
         autoMerge: null,
         // Through the queue, not by this caller (the merge_queue blocker is scope "you").
+        approvalMerges: false,
+        baseSince: null,
         canMerge: !conflict && p.number !== 2,
         canAutoMerge: true,
         suggestUpdate: false,
