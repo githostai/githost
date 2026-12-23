@@ -44,7 +44,7 @@ const mayAnswer = open && (may.allow || may.refuse);
 const answerable = mayAnswer && away === null;
 const settled = !open && stands.kind !== "sending";
 const title =
-  stands.kind === "allowed" ? `Allowed. ${short} has gone on with it.`
+  stands.kind === "allowed" ? `Allowed. ${short} has started it.`
   : stands.kind === "refused" ? `Not allowed. ${short} has the answer.`
   : stands.kind === "sending" ? (stands.got ? `${short} has the answer…` : `Sending the answer to ${short}…`)
   : stands.kind === "elsewhere" ? `This was ${stands.allowed ? "allowed" : "refused"} on ${there}.`
