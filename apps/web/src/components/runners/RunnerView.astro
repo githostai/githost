@@ -101,6 +101,12 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
   )}
+  {/* Not certain, as stops is: Claude may be signed in some way githost-runner can't see. */}
+  {on && stops === null && r.claudeSignedIn === false && (
+    <div class="flash flash-attention small" role="status">
+      <p>githost-runner couldn't find a Claude Code sign-in here. If agents don't work here, run <code>claude auth login</code> on this computer. Then start again any that stopped.</p>
+    </div>
+  )}
   {(r.conditions.length > 0 || stops !== null) && (
     <div class="flash flash-attention stack small rv-says" role="status">
       {stops === "signing-in" && <p>No agent starts here until the Claude sign-in that's open in its terminal is finished, or skipped.</p>}
