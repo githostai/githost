@@ -18,6 +18,14 @@ export default async function walk(w: Walk): Promise<void> {
     const text = await main();
     check(what, re.test(text), text.slice(0, 1200));
   };
+  /** As `says`, for a role just given: its person's own list hears of it a moment after the form answers. */
+  const saysSoon = async (what: string, re: RegExp): Promise<void> => {
+    for (let i = 0; i < 20 && !re.test(await main()); i++) {
+      await page.waitForTimeout(500);
+      await page.reload();
+    }
+    await says(what, re);
+  };
   const four = async (name: string): Promise<void> => {
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
@@ -196,6 +204,13 @@ export default async function walk(w: Walk): Promise<void> {
       /kit has no role in harbor\/trials now\. Add it again/,
     );
 
+    // She changes her mind: it was she who took it off, so she may add it again (githost#898).
+    await page.getByRole("link", { name: "Add it again" }).click();
+    await page.waitForLoadState("load");
+    await page.locator('button[value="add-repos"]').click();
+    await page.waitForLoadState("load");
+    await saysSoon("she adds it to kit again", /harbor\/trials Writes/);
+
     // 6. She adds the same repository to another agent of hers, to read alone (githost#894): she has no
     // Collaborators page there.
     await page.goto(`${base}/settings/agents?new=1`);
@@ -225,11 +240,11 @@ export default async function walk(w: Walk): Promise<void> {
     await page.locator("#add-repo-1").fill("harbor/trials");
     await page.locator('button[value="add-repos"]').click();
     await page.waitForLoadState("load");
-    await says("tern reads there, and no more", /harbor\/trials Reads/);
+    await saysSoon("tern reads there, and no more", /harbor\/trials Reads/);
     await page.goto(`${base}/agents/ines/tern?add=1`);
     await page.locator("#add-repo-1").fill("harbor/trials");
     await page.locator('button[value="add-repos"]').click();
     await page.waitForLoadState("load");
-    await says("named again, its role changes", /harbor\/trials Writes/);
+    await saysSoon("named again, its role changes", /harbor\/trials Writes/);
   }
 }

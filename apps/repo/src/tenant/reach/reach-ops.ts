@@ -1959,6 +1959,7 @@ type NotBrought =
   | "admin-role"
   | "org-no"
   | "removed"
+  | "taken-off"
   | "admin-set"
   | "too-many";
 
@@ -1966,7 +1967,7 @@ type NotBrought =
  * Why the caller can't bring their own agent `agentId` here at `role` (githost#648), or null where they can:
  * a person, not an agent, holding at least write here, and at least `role`, on a credential that may write
  * its contents. Never admin, which only an administrator gives. Never while an administrator keeps the agent
- * out (shut_out) or has set its role, and never past MAX_BROUGHT of theirs. Whose the agent is, the caller has checked; read
+ * out (shut_out; one its own side took off may come back, githost#898) or has set its role, and never past MAX_BROUGHT of theirs. Whose the agent is, the caller has checked; read
  * again with each write, after any await.
  */
 function cannotBring(
@@ -1993,7 +1994,8 @@ function cannotBring(
     DirectorySql.selectRepo(sql, repoId)?.visibility !== "public"
   )
     return "org-no";
-  if (ReachSql.isShutOut(sql, repoId, agentId)) return "removed";
+  if (ReachSql.shutOutBy(sql, repoId, agentId) === "administrator")
+    return "removed";
   // A role an administrator set (or lowered) is theirs to change: only a row its person brought is the person's.
   if (
     ReachSql.selectAccess(sql, repoId, agentId) !== undefined &&
@@ -2036,7 +2038,8 @@ function mayHandDown(
       "An agent hands down only what it has itself, and your role here is less than " +
         role,
     );
-  if (ReachSql.isShutOut(sql, repoId, accountId)) refuseBringing("removed");
+  const outBy = ReachSql.shutOutBy(sql, repoId, accountId);
+  if (outBy !== null) refuseBringing(outBy === "own" ? "taken-off" : "removed");
   // What it holds here now, "all of" the owner's repositories included. 0: nothing, so this gives it one.
   const held = ReachSql.rankOn(sql, repoId, accountId, {
     public: false,
@@ -2077,6 +2080,12 @@ function refuseBringing(why: NotBrought): never {
         403,
         "agent-removed",
         "An administrator took this agent off here, so only an administrator can give it a role again",
+      );
+    case "taken-off":
+      return refuse(
+        403,
+        "agent-removed",
+        "This agent was taken off here by somebody it answers to, so only its person or an administrator gives it a role again",
       );
     case "admin-set":
       return refuse(
@@ -2312,7 +2321,7 @@ async function giveNamed(
   body: NamedBody,
 ): Promise<NamedAnswer> {
   const { context } = access;
-  const { agentId, role, repos, making } = body;
+  const { agentId, role, repos, making, checkFor } = body;
   if (repos === "all") {
     TenantAuth.requireOwner(access, "write");
     if (agentId !== null) await putAgentAll(access, agentId, role, making);
@@ -2337,7 +2346,7 @@ async function giveNamed(
       const why = TenantAuth.notAdministered(access, repoId);
       if (why !== "not-admin") return why === null ? [] : [{ repoId, why }];
       // A new agent has no removal and nothing brought yet: 0 stands for it while asking.
-      const not = cannotBring(access, repoId, agentId ?? 0, role);
+      const not = cannotBring(access, repoId, agentId ?? checkFor ?? 0, role);
       if (not === null) {
         brings.add(repoId);
         return [];
@@ -2346,7 +2355,10 @@ async function giveNamed(
         {
           repoId,
           why:
-            not === "removed" || not === "too-many" || not === "org-no"
+            not === "removed" ||
+            not === "admin-set" ||
+            not === "too-many" ||
+            not === "org-no"
               ? not
               : "not-admin",
         },
@@ -2632,7 +2644,7 @@ function writeAccess(
   why?: Audit.Why,
   /**
    * Its own person, bringing it while writing here and not administering (githost#648). Judged again here, in
-   * the write's own synchronous step: never past a removal, which only an administrator lifts.
+   * the write's own synchronous step: never past an administrator's removal, which only an administrator lifts.
    */
   broughtBy?: number,
   /** The act it's part of, begun elsewhere (a program's press): the entry joins it, and names who pressed. */
@@ -2935,8 +2947,15 @@ async function removeAccess(
         : ViewsOps.uninvited(context, accountId, invite, now);
     const from =
       ReachSql.selectAccess(context.sql, repoId, accountId)?.role ?? null;
-    const held =
-      ReachSql.removeAccess(context.sql, repoId, accountId) !== undefined;
+    const taken = ReachSql.removeAccess(context.sql, repoId, accountId);
+    const held = taken !== undefined;
+    // Its own side taking off what its person brought: they may bring it back (githost#898). A role an
+    // administrator set isn't theirs to lift by taking it off and bringing the agent at another.
+    const byOwn =
+      taken !== undefined &&
+      taken.broughtBy !== null &&
+      path !== null &&
+      idsOf(path).includes(TenantAuth.principalOf(access).id);
     ReachToldOps.queue(access, repoId, { accountId, from, to: null }, now);
     const all =
       isAgentId(accountId) &&
@@ -2949,7 +2968,7 @@ async function removeAccess(
     const keptOut =
       isAgentId(accountId) &&
       (held || all || hasRole(access, repoId)) &&
-      ReachSql.shutOut(context.sql, repoId, accountId);
+      ReachSql.shutOut(context.sql, repoId, accountId, byOwn);
     if (!held && !keptOut) return told;
     const excepts = all;
     if (isAgentId(accountId))

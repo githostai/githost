@@ -453,6 +453,7 @@ async function giveRepositories(
     entity.ownerId ?? entity.accountId,
     org,
     AgentsNamedOps.ONE_OWNER,
+    entity.accountId,
   );
   const tokenId = tokenUsed(access);
   if (tokenId !== null)
