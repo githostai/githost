@@ -354,6 +354,7 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     "/claude/runtime",
     {
       agentId: AGENT,
+      at: "anywhere",
     },
   );
   await at(
