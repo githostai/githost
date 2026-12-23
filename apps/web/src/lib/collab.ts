@@ -1,5 +1,6 @@
 // Issues and pull requests in GitHub's v3 shapes (docs/api/pulls.md, "Issues and pull requests"), as
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
+import type { ChecksState } from "./approved-words.ts";
 import type { ReachMark } from "./reach.ts";
 import type { AgentWaits } from "@githost/lib/causes";
 import {
@@ -472,6 +473,8 @@ export interface Pull {
     state: "failing" | "pending" | "passing";
     failing: { name: string; required: boolean; url: string | null }[];
   } | null;
+  /** Approved, its head's checks in a word (GET pull and its page): whether it's ready in truth. Null where it isn't approved, none reported, or the viewer may not read them. */
+  approved_checks?: ChecksState | null;
   /** The base's CODEOWNERS as read for this change (GET pull; docs/api/pulls.md "Code owners"): `error` when it couldn't be. */
   code_owners?: { file: string | null; error?: string };
   /** What stands between it and its merge under the base's protection rule, in order (open pulls only). */
