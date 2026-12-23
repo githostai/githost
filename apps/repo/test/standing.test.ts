@@ -19,6 +19,7 @@ const row = (over: Partial<Standing.Row> = {}): Standing.Row => ({
   held: { state: "working", setBy: ADA, idleSince: null, claim: null },
   stop: null,
   incident: null,
+  offline: null,
   ...over,
 });
 const run = (over: Partial<Standing.Row["run"]>): Standing.Row["run"] => ({
@@ -96,6 +97,39 @@ describe("how an agent stands, from its row", () => {
     expect(
       says({ asks: { ...full, thing: "offline" }, run: run(held) }),
     ).toEqual(["Waiting for you", "asks", 55]);
+  });
+
+  it("can't go on where only somebody else can let it start", () => {
+    const asks = {
+      account: ADA,
+      at: 55,
+      on: "codespace",
+      thing: "access-ended",
+    };
+    expect(
+      says({ asks, run: run({ state: "asleep", resting: null }) }),
+    ).toEqual(["Can't go on", "stuck", 55]);
+  });
+
+  it("waits for a computer that's offline, and for whoever it asked first", () => {
+    const away = {
+      run: run({ state: "asleep", resting: null }),
+      offline: { since: 20 },
+    };
+    expect(says(away)).toEqual(["Waiting", "waits", 20]);
+    const asks = { account: ADA, at: 55, on: null, thing: null };
+    expect(says({ ...away, asks }).slice(1)).toEqual(["asks", 55]);
+  });
+
+  it("waits for a place while its machine is queued, and a list alone says so", () => {
+    const starting = run({
+      state: "starting",
+      resting: null,
+      rests: undefined,
+    });
+    const machine = { state: "Queued", since: 30 } as const;
+    expect(says({ run: starting, machine })).toEqual(["Waiting", "waits", 30]);
+    expect(says({ run: starting })[0]).toBe("Starting");
   });
 
   it("tells a session that ended from one that never was", () => {

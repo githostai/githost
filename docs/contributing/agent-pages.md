@@ -23,27 +23,38 @@ All of it is under `apps/web/src`.
 
 ## How an agent is doing, in one set of words
 
-Every page that says how an agent is doing uses the same words, from `lib/account/agent-state.ts`. They describe the work
-and not the machine, because reaching an agent brings it back whatever its machine is doing. The first that holds is shown:
+How an agent is, and what it needs of somebody, is worked out in one function: `standsOf` in
+`packages/lib/src/standing.ts`, which also has the words (`standingWords`). It reads facts, and two readers make them: the
+agent's own account for its pages (`lib/account/stands.ts`), and the row its owner's home keeps for the lists. A fact that a
+reader doesn't have is not known (`undefined`), never "no": a page that only knew that a session was up used to say
+"Running" of an agent that had finished its turn. A page may add to the answer, and never gives another.
 
-1. **Stopped**, by whom and when. It wins over a spent budget, since funding a stopped agent doesn't start it.
-2. **Out of budget.** Never "Stopped by", even though the budget is what holds it.
-3. **Failed**, with what happened in a sentence: its newest session ended on a fault, not because someone ended it, or its
-   last turn was refused and it has to be started again. One waiting for its Claude usage to reset reads **Out of Claude
-   usage** instead, with until when.
-4. **Waiting**: its session is starting, or asked awake, while as many of its owner's agents run as may at once (auth's
-   `queued`, cause `no-place`). Its page and its session's say how many of the owner's agents are running, linked to
-   the list where one can be stopped, and that it starts by itself when one finishes or is stopped (`WaitingWhy`). The
-   count is the owner's Tenant's (`GET /places`), which answers the owner and an organization's owners: to anyone else
-   it says "as many … as may at once", with no number. Its transcript shows no box of its own while it waits, and Delete
-   is offered only once there's a transcript. Lists say it's waiting for a place too: the listing
-   holds its computer's state, and `waitsForPlace` (`packages/lib/src/machine-state.ts`) is the one rule for its page,
-   lists and REST, whose run is `status: "queued"`.
-5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
-6. **Resting**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
-7. **Waiting for you** (or for someone else, by name): between turns too, and it said it can't go on without that
-   person's answer (`asks` on what its rest waits on). Only the agent says so. githost can't tell a question from a report,
-   so a message without it never reads as waiting.
+The words describe the work and not the machine, because reaching an agent brings it back whatever its machine is doing.
+The first that holds is shown:
+
+1. **Retired**, **Revoked**, or **Not available** for a reader who isn't told what keeps it from running.
+2. **Stopped**, by whom and when. The word is the Stop button's alone. It wins over a spent budget, since funding a stopped
+   agent doesn't start it.
+3. Something is in its way. **Out of budget** and **Out of Claude usage** are named, and anything else that somebody has to
+   put right reads **Can't go on**, with why on the line under it. What goes on by itself, such as a move to another
+   computer or a place among its owner's agents running at once, reads **Waiting**. Five minutes past the time it was to
+   go on, that reads as stuck.
+4. **Waiting for you**, or for someone else by name: it said that it can't go on without that person's answer (`asks` on
+   what its rest waits on), or a question is open in its session. Only the agent says so. githost can't tell a question from
+   a report, so a message without it never reads as waiting. In a turn, it reads Working, and the line says what it asked.
+5. **Says it's done**, which reads **Waiting for you** to whoever set its goal.
+6. **Not getting messages**: its session is up, and takes nothing that's sent to it.
+7. **Starting**, or **Working**: it's in a turn. A session nobody has heard a turn's end from reads Working too.
+8. **Goal not done**: its turn ended with its goal not done and nothing in its way, and nobody has written to it since.
+9. **Running a command**, or **Waiting**, for what its turn's end said it waits for. Whether a command ever ends isn't known,
+   since a server is one too, so the line says only that it's still running.
+10. **Resting**: between turns with nothing left to do. Anything that reaches it brings it back.
+
+`agentState` (`lib/account/agent-state.ts`) has the detail that only its own page shows: why, until when, and which press
+helps. One that waits for a place says how many of its owner's agents are running, linked to the list where one can be
+stopped, and that it starts by itself when one finishes or is stopped (`WaitingWhy`). The count is the owner's Tenant's
+(`GET /places`), which answers the owner and an organization's owners: to anyone else it says "as many … as may at once",
+with no number.
 
 Lists learn a turn's end later than the agent's own page. Its home is told once the agent has been between turns for 45
 seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the short gaps of a
@@ -52,10 +63,10 @@ turns the way they show an asleep one, and REST gives its run `status: "waiting"
 stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
-takes what's sent to it: that's githost's fault, so it's said as one, in place of Working, since writing to it does nothing. On its own page, an agent being woken reads
-**Waking** for a short while, because a wake can still fail (`agent-header.ts`). While githost is going to try a refused
+takes what's sent to it: that's githost's fault, so it's said as one, in place of Working, since writing to it does nothing. An agent being woken reads **Starting**, on its own page from the moment somebody writes to it, since the page knows of that
+before any wake is recorded (`agent-header.ts`). While githost is going to try a refused
 wake again by itself, the agent reads **Waiting**, with why and when the next try is, no Wake or Start beside it, and no
-place among the stopped (`isTrying` in auth's `ending.ts`). After the last try it reads as stopped, with Start. One whose session a
+place among the stopped (`isTrying` in auth's `ending.ts`). After the last try it reads **Can't go on**, with Start. One whose session a
 person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
 starting and unreachable are never shown.
 
@@ -191,6 +202,10 @@ A new fact about an agent is a row, unless somebody has to act on it.
   askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
   **Waiting** on them, never the machine or why, which auth tells that person alone. An organization's
   computer is named to them all, as a plain **Waiting**.
+- **A wake held on a computer that's off promises no end.** Repo gives up on a start after 15 minutes, and never on a
+  wake, so where the session is asleep the line ends "It carries on by itself then." (`held-words.ts`), and the box
+  says that what's written is read once the computer is back. A computer that went offline without a word is `lost`,
+  which says instead whether the agent moves (githost#932).
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
   "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
   or its chain does that (githost#279), and Start it again beside it does the same. Taken over since its last

@@ -24,7 +24,7 @@ import AgentRuns from "../../components/agents/AgentRuns.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
-import { REACH, fundedRecently, goesAlong, needsAWay, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
+import { REACH, goesAlong, needsAWay, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
@@ -1168,7 +1168,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
-        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} keyMine={keyMine} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh} waitSaid={head?.resting?.kind === "waiting" && head.resting.clauses.some((c) => c.kind === "background")}>
+        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} keyMine={keyMine} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew || headAnswers} inCard saidHere />}
@@ -1498,7 +1498,7 @@ const haltRunner = live === undefined ? null : (() => {
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <div class="live-bit" data-live-part="sessions"><ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
-          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
+          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} stands={head !== null && x.id === st.session && st.live ? head.stands : undefined} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
         </ul></div>
       )}
     </section>

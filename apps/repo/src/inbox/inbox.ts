@@ -584,6 +584,21 @@ interface Waiter {
   readonly questions?: boolean | undefined;
 }
 
+/**
+ * `POST /person-said` (auth): what a person said to this agent on its page, by a press rather than by writing it, such
+ * as a yes to what it asked for (githost#918). It's delivered as a message from them.
+ */
+interface PersonSaid {
+  /** The message's id: said again, it lands once. */
+  readonly id: string;
+  readonly by: {
+    readonly id: number;
+    readonly login: string;
+    readonly via?: string | undefined;
+  };
+  readonly text: string;
+}
+
 /** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
 interface QuestionAnsweredBody {
   /** The session that asked, as its credential names it. */
@@ -1259,6 +1274,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   Waiter,
+  PersonSaid,
   QuestionAnsweredBody,
   QuestionAnsweredAnswer,
   AsleepBody,

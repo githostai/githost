@@ -572,6 +572,8 @@ const filledStands = (r: FilledRow): Standing.Stands<number> =>
         r.incidentCause === null
           ? null
           : { cause: r.incidentCause, since: 0, until: r.incidentUntil },
+      // The fill's columns don't have it; the row's next change does.
+      offline: null,
     },
     UNTIMED,
   );
@@ -697,7 +699,7 @@ function neededBy(r: Row): Pick<Standing.Stands<number>, "need" | "who"> {
   // The row's own word for since when its goal is idle: `held` has it only once this has said it's what it needs.
   const held =
     row.held === null ? null : { ...row.held, idleSince: r.goalIdleSince };
-  return Standing.ofRow({ ...row, held }, UNTIMED);
+  return Standing.ofRow({ ...row, held, machine: null }, UNTIMED);
 }
 
 function fromRow(r: Row): Listing.Row {

@@ -3,7 +3,8 @@
 // the agent is with it as it's shown. The agent's own account has a reader of its own; what the row doesn't have is
 // `undefined` here, not known.
 import { isCause } from "@githost/lib/causes";
-import { asksNobody } from "@githost/lib/held-words";
+import { asksNobody, saysToAll } from "@githost/lib/held-words";
+import { waitsForPlace } from "@githost/lib/machine-state";
 import {
   standsOf,
   type StandingFacts,
@@ -30,6 +31,18 @@ interface RowFacts {
   } | null;
   readonly stop: { readonly at: number } | null;
   readonly incident: Pick<Listing.Incident, "cause" | "since" | "until"> | null;
+  /** The computer it sleeps on is offline. */
+  readonly offline: { readonly since: number } | null;
+  /**
+   * Its machine, for whether its start waits for a place among those running. Absent as the home works out what the
+   * agent needs: that wait is over as another finishes, and tells nobody anything.
+   */
+  readonly machine?:
+    | Pick<Listing.Machine, "state" | "since">
+    | null
+    | undefined;
+  /** The person it worked for has left its organization, which stops it. Absent on the home's own. */
+  readonly creatorLeft?: boolean | undefined;
   /** As a listed row says it: absent on the home's own, whose reader is told everything. */
   readonly unavailable?: boolean | undefined;
   /** The reader isn't told its goal or whom it asked, so null says nothing of either. Absent on the home's own. */
@@ -59,31 +72,62 @@ const SESSION: Readonly<
 const noneTold = (r: RowFacts): null | undefined =>
   r.spendWithheld === true ? undefined : null;
 
+/** Its start is held by what its person can't give, nor time: their access to its repository has ended. */
+const barred = (asks: NonNullable<RowFacts["asks"]>): boolean =>
+  Listing.isHeldOn(asks.on) && asksNobody(asks.thing) && !saysToAll(asks.thing);
+
+function holdOf({
+  incident,
+  offline,
+  asks,
+  held,
+  run,
+  machine,
+}: RowFacts): StandingFacts["hold"] {
+  if (incident !== null)
+    return {
+      cause: isCause(incident.cause) ? incident.cause : null,
+      since: incident.since,
+      until: incident.until,
+    };
+  if (asks !== null && barred(asks))
+    return { cause: null, since: asks.at, until: null };
+  // Whoever it asked can answer meanwhile, so that comes first.
+  if (offline !== null && asks === null && held?.state !== "says_done")
+    return {
+      cause: "machine-lost",
+      since: offline.since,
+      until: null,
+      passes: true,
+    };
+  return machine != null && waitsForPlace(run.state, machine.state)
+    ? { cause: "no-place", since: machine.since, until: null }
+    : null;
+}
+
 function factsOf(r: RowFacts): StandingFacts<number> {
-  const { run, asks, held, incident } = r;
+  const { run, asks, held } = r;
   const { resting, rests } = run;
   return {
     retired: r.retiredAt === null ? null : { at: r.retiredAt },
     revoked: r.revokedAt === null ? null : { at: r.revokedAt },
     unavailable: r.unavailable === true,
-    stopped: r.stop === null ? null : { at: r.stop.at },
-    hold:
-      incident === null
-        ? null
-        : {
-            cause: isCause(incident.cause) ? incident.cause : null,
-            since: incident.since,
-            until: incident.until,
-          },
+    stopped:
+      r.stop !== null
+        ? { at: r.stop.at }
+        : r.creatorLeft === true
+          ? { at: null }
+          : null,
+    hold: holdOf(r),
     ask:
-      asks === null
+      asks === null || barred(asks)
         ? noneTold(r)
         : {
             who: asks.account,
             since: asks.at,
             holds: asks.on === IN_SESSION,
-            // A start held for a reason that's nobody's to act on, such as no room, or a codespace being set up.
-            forRoom: Listing.isHeldOn(asks.on) && asksNobody(asks.thing),
+            // Room, which comes as another agent finishes, or a codespace's setup, which ends by itself.
+            asksNobody: Listing.isHeldOn(asks.on) && saysToAll(asks.thing),
           },
     goal:
       held === null
@@ -107,7 +151,7 @@ function factsOf(r: RowFacts): StandingFacts<number> {
     // session's turns aren't told at all.
     turn:
       run.state === "running"
-        ? { in: resting === null, since: resting ?? run.since ?? 0 }
+        ? { in: resting === null, since: resting }
         : undefined,
     unheardSince: run.state === "unheard" ? (run.since ?? 0) : null,
     writtenSince: held?.state === "idle" ? held.idleSince === null : undefined,

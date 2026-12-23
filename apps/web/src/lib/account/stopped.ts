@@ -134,7 +134,9 @@ export function whyWords(
     case "exhausted":
       return "Ran out of budget";
     case "stopped":
-      return c.chosen ? `Stopped ${c.why ?? ""}` : `Stopped: ${c.why ?? ""}`;
+      return c.chosen
+        ? `Stopped ${c.why ?? ""}`
+        : `Can't go on: ${c.why ?? ""}`;
     case "away":
       return `Waiting: ${c.why ?? ""}`;
     default: {

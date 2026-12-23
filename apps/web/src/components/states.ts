@@ -89,6 +89,8 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     // The agent's line (githost#145): between turns it's resting, whatever its machine is
     // doing; reaching it brings it back, so no machine state shows.
     done: { v: "default", icon: "moon", word: "Resting" },
+    // Between turns with its goal not done and nothing in its way: a word to it is all it takes, so attention.
+    idle: { v: "attention", icon: "target", word: "Goal not done" },
     // Between turns, and it goes on by itself: something it started is still running, or its computer is offline.
     waiting: { v: "default", icon: "clock", word: "Waiting" },
     // Between turns, and it said it can't go on without someone's answer: theirs to act on, so attention.

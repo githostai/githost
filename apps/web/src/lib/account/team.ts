@@ -54,6 +54,8 @@ export interface TeamAgent {
   /** How many agents it started. */
   readonly started: number;
   readonly condition: Condition;
+  /** How it is, as every page says it (lib's standing.ts). */
+  readonly stands: Tenant.Standing.Stands<number>;
   readonly said: Said | null;
   /** The viewer may not read its newest status, so `said` null says nothing. */
   readonly wordsWithheld: boolean;
@@ -257,6 +259,7 @@ export async function readMembers(
   };
   const waitOf = (
     x: NonNullable<(typeof page.agents)[number]["asks"]>,
+    asleep: boolean,
   ): TeamWait => {
     const repo = x.repoId === null ? undefined : places.get(x.repoId);
     const href = repo === undefined ? null : askedHref(repo, x.thing);
@@ -266,12 +269,15 @@ export async function readMembers(
       held:
         heldAsk(
           {
-            id: x.account,
-            since: x.at,
-            on: x.on,
-            repoId: x.repoId,
-            thing: x.thing,
-            machine: machineOf(x),
+            asks: {
+              id: x.account,
+              since: x.at,
+              on: x.on,
+              repoId: x.repoId,
+              thing: x.thing,
+              machine: machineOf(x),
+            },
+            asleep,
           },
           s.viewerId,
           who,
@@ -285,17 +291,20 @@ export async function readMembers(
       since: x.at,
     };
   };
+  const now = Date.now();
   const agents = page.agents
     .map((a, i) => ({ a, own: page.spent?.own[i] }))
     .filter(({ a }) => a.revokedAt === null)
     .map(({ a, own }): TeamAgent => {
       const st = a.status;
+      const condition = conditionOf(a, viewer);
       return {
         id: a.accountId,
         login: `${owner.login}/${a.login}`,
         depth: a.depth,
         started: a.created,
-        condition: conditionOf(a, viewer),
+        condition,
+        stands: Tenant.Standing.ofRow(a, now),
         said:
           st === null || st.text === ""
             ? null
@@ -309,7 +318,10 @@ export async function readMembers(
               },
         wordsWithheld: a.statusWithheld,
         withheld: a.spendWithheld,
-        waits: a.asks === null || over(a.asks) ? null : waitOf(a.asks),
+        waits:
+          a.asks === null || over(a.asks)
+            ? null
+            : waitOf(a.asks, condition.state === "asleep"),
         spent: a.spend === null ? null : micro(a.spend.spent),
         recent: own === undefined ? null : micro(own),
         budget:

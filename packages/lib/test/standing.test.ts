@@ -62,7 +62,7 @@ void test("a session that's up isn't at work once its turn ended", () => {
 });
 
 void test("what it asked holds it, or is said beside its work", () => {
-  const ask = { who: ADA, since: 55, holds: false, forRoom: false };
+  const ask = { who: ADA, since: 55, holds: false, asksNobody: false };
   assert.deepEqual(is({ ask }), ["asking", "asks", 55]);
   assert.deepEqual(is({ ask, turn: IN_TURN }), ["working", "asks", 60]);
   assert.deepEqual(is({ ask: { ...ask, holds: true }, turn: IN_TURN }), [
@@ -70,7 +70,7 @@ void test("what it asked holds it, or is said beside its work", () => {
     "asks",
     55,
   ]);
-  assert.deepEqual(is({ ask: { ...ask, forRoom: true } }), [
+  assert.deepEqual(is({ ask: { ...ask, asksNobody: true } }), [
     "goes-on",
     "waits",
     55,
@@ -99,6 +99,9 @@ void test("what holds it says whether it goes on by itself; what somebody chose 
   const lost = { cause: "machine-lost", since: 70 } as const;
   assert.equal(is({ hold: { ...lost, until: 99 } })[0], "goes-on");
   assert.equal(is({ hold: { ...lost, until: null } })[0], "stuck");
+  // Its computer is offline: it goes on when that's back.
+  const offline = { ...lost, until: null, passes: true } as const;
+  assert.equal(is({ hold: offline })[0], "goes-on");
   // What was to come hasn't: somebody has to look, whatever the row still says.
   const late = facts({ hold: { ...lost, until: 99 } });
   assert.equal(standsOf(late, 98 + LATE_MS).is, "goes-on");
@@ -199,7 +202,7 @@ void test("with no session: starting, ended, or never begun", () => {
 });
 
 void test("only whoever it waits for reads that it waits for them", () => {
-  const ask = { who: ADA, since: 55, holds: true, forRoom: false };
+  const ask = { who: ADA, since: 55, holds: true, asksNobody: false };
   const asks = standsOf(facts({ ask }), NOW);
   assert.equal(standingWords(asks, ADA).label, "Waiting for you");
   assert.equal(standingWords(asks, 8).label, "Waiting for somebody");
