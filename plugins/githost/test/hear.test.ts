@@ -102,6 +102,7 @@ void test("the first message after a yes is sent, and one that entered a turn un
       waitUntil: (p: Promise<unknown>) => void waits.push(p),
     },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),

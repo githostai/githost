@@ -81,6 +81,8 @@ interface CanParams {
   readonly create?: boolean | undefined;
   /** A deleted repository's own routes (restore, purge): its `deleted` state passes the gate. */
   readonly deleted?: boolean | undefined;
+  /** An agent deleting a repository it made, while its owner's Tenant says it may: write is enough. */
+  readonly itsOwn?: boolean | undefined;
   /** The write replaces the ref's tip with one that doesn't contain it (allow_force_pushes). */
   readonly force?: boolean | undefined;
   /**
@@ -1893,13 +1895,13 @@ async function canAs(
       : null;
   if (stray && through === null)
     refuse(403, "forbidden", outside.message, outside.hint, outside.code);
-  if (rank(role) < rank(rule.min) && through === null) {
-    const readOnly =
-      rank(role) < rank("write") && rank(rule.min) >= rank("write");
+  const min = params.itsOwn === true ? "write" : rule.min;
+  if (rank(role) < rank(min) && through === null) {
+    const readOnly = rank(role) < rank("write") && rank(min) >= rank("write");
     refuse(
       403,
       "forbidden",
-      `${rule.does} needs the ${rule.min} role (you have ${role})` +
+      `${rule.does} needs the ${min} role (you have ${role})` +
         (capped === null ? "" : ": " + cappedWords(subject, capped)),
       readOnly
         ? "open a pull request or ask an admin for write access"

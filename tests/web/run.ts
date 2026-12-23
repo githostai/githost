@@ -1417,6 +1417,9 @@ jobs:
         'class="repo-owner" href="/acceptance">acceptance<',
       ],
     ],
+    // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
+    ["/acceptance/atlas.wiki", ["Home.md"]],
+    ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [
@@ -1437,7 +1440,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
-    ["/acceptance/atlas/import", ["Copy issues from GitHub"]],
+    ["/acceptance/atlas/import", ["Copy from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],
@@ -3028,10 +3031,11 @@ jobs:
         sent.status === 303 && sent.location!.includes("done=Sent"),
         `message: ${sent.status} ${sent.location}`,
       );
-      const told = await b.get(page);
-      expect(
-        told.html.includes("Which notes are oldest?"),
-        "the message isn't on the page after it was sent",
+      // A message reaches a page through its Inbox's queue, a moment after it's sent.
+      await until(
+        () => b.get(page),
+        ({ html }) => html.includes("Which notes are oldest?"),
+        "the message on the page after it was sent",
       );
       // Everything the two have written to each other has a page of its own, with the box to write
       // the next: a message written there lands on it, after the first.
@@ -3044,7 +3048,6 @@ jobs:
         again.status === 303 && again.location!.startsWith(thread),
         `message from its page: ${again.status} ${again.location}`,
       );
-      // A message reaches the page through its Inbox's queue, a moment after it's sent.
       const both = await until(
         () => b.get(thread),
         ({ html }) =>
@@ -3121,6 +3124,41 @@ jobs:
           (c) => c.body === `@${agent.login} Oldest first, please.`,
         ),
         `the comments: ${JSON.stringify(comments)}`,
+      );
+      // It asks her something there, and she closes the question without answering, from its page.
+      const asked = await fetch(`${BASE}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${agent.token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "comment",
+            arguments: {
+              repo: repo.full_name,
+              number: made.number,
+              markdown: "@ada by year, or by month?",
+              asks: true,
+            },
+          },
+        }),
+      }).then((r) => r.text());
+      expect(
+        asked.includes("Your question stands until they answer"),
+        `the question: ${asked.slice(0, 400)}`,
+      );
+      const closed = await b.post(`${page}/close`, {
+        on: `/${repo.full_name}/issues/${String(made.number)}`,
+        back: page,
+      });
+      expect(
+        closed.status === 303 && closed.location!.includes("done=You+closed"),
+        `close: ${closed.status} ${closed.location}`,
       );
       // The goals it has had: one that names an issue, then another in its place, on a page of their own.
       const goal = `/api/v3/users/${agent.login}/goal`;
@@ -6777,7 +6815,7 @@ export function register(on) {
       const drafted = await b.get("/");
       expect(
         !(
-          drafted.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+          drafted.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
         ).includes(esc),
         "Home offers a draft as ready",
       );
@@ -6837,9 +6875,9 @@ export function register(on) {
         () => b.get("/"),
         (h) =>
           !(
-            h.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+            h.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
           ).includes(r2.title),
-        "the conflicting review off Ready for you",
+        "the conflicting review off Waiting for you",
       );
       const v = await audit("/", home.html);
       expect(v.length === 0, v.join("\n    "));
@@ -6908,7 +6946,7 @@ export function register(on) {
         return last!;
       };
       const awaiting = (h: Page) =>
-        section(h.html, "ready-h").includes("Add dialect notes");
+        section(h.html, "waiting-h").includes("Add dialect notes");
       let home = await homeWhen(awaiting);
       expect(awaiting(home), "a fresh review isn't awaiting a verdict");
       const asked = await b.post(`/acceptance/atlas/pull/${r3.number}`, {
@@ -6996,7 +7034,7 @@ export function register(on) {
         };
         await status("failure");
         const blocked = (h: Page) =>
-          !section(h.html, "ready-h").includes("Turn lint on");
+          !section(h.html, "waiting-h").includes("Turn lint on");
         let home = await homeWhen(blocked);
         // The merge box, for a reviewer the rule binds (admins enforced): failing checks lead it, and
         // it never asks for an approval under them, with a review rule or without one (the approval
@@ -7046,7 +7084,7 @@ export function register(on) {
         // The check passes: the review is the reviewers' move again, so it's back.
         await status("success");
         const back = (h: Page) =>
-          section(h.html, "ready-h").includes("Turn lint on");
+          section(h.html, "waiting-h").includes("Turn lint on");
         home = await homeWhen(back);
         expect(
           back(home),
@@ -14967,7 +15005,7 @@ export function register(on) {
       const told = await b.post(minute, { body: "Only the ones that nest." });
       expect(
         told.status === 303 &&
-          told.location === minute &&
+          told.location === `${minute}?done=said` &&
           (await b.get(minute)).html.includes("Only the ones that nest."),
         `${minute}: ${told.status} ${told.location}`,
       );

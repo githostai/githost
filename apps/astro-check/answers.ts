@@ -78,6 +78,10 @@ interface Version {
   readonly at: (node: ts.Node) => string;
 }
 
+/** Whether somebody may pin, on an issue's page and a pull request's. */
+const PIN =
+  "58 sends it. Its client let it be missing for 57's sake, so 58's type of the answer doesn't promise it. Goes once 59 is the last release.";
+
 /**
  * Differences left as they are on purpose, each with why: what whoever meets one sees in those minutes, and that nothing
  * is lost or let through. Said when nothing needs an entry any more, and it goes then.
@@ -117,6 +121,16 @@ const ON_PURPOSE: readonly {
     field: "permissions",
     declared: "apps/hooks/src/types.ts",
     why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
+  },
+  {
+    field: "pin",
+    declared: "apps/repo/src/issues/issues-client.ts",
+    why: PIN,
+  },
+  {
+    field: "pin",
+    declared: "apps/repo/src/pulls/pulls-client.ts",
+    why: PIN,
   },
 ];
 

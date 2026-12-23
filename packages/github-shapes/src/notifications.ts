@@ -17,6 +17,8 @@ export interface WroteFacts {
   readonly passages: readonly string[];
   /** How its author stands to the agent told of it, where that's worth saying (Inbox.WriterStands). */
   readonly from?: "your_person" | "cannot_write" | undefined;
+  /** Somebody other than its author changed the words since. */
+  readonly changed?: true | undefined;
 }
 
 /** One change to a subject since its reader last saw it (Inbox.Change). */
@@ -751,7 +753,7 @@ export const priorityOf = (reason: string): number =>
   isReason(reason) ? REASON_NAMES.indexOf(reason) : REASON_NAMES.length;
 
 /** Where a written text is on its subject's page, as GitHub anchors it. */
-function anchorOf(w: WroteFacts): string {
+export function anchorOf(w: Pick<WroteFacts, "what" | "id">): string {
   switch (w.what) {
     case "comment":
       return "#issuecomment-" + String(w.id);
@@ -803,6 +805,7 @@ export function saidShape(
         more: passage === undefined ? w.more : passage !== w.words || w.more,
         mentions_you: passage !== undefined,
         ...(w.from === undefined ? {} : { from: w.from }),
+        ...(w.changed === true ? { changed_by_another: true } : {}),
         url: page + anchorOf(w),
         at: iso(w.at),
       };

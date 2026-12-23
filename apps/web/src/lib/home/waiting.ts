@@ -1,0 +1,338 @@
+// Home's Waiting for you (githost/githost#388): everything that stands still until the reader does something, in one
+// list. The agents that asked them something or say their goal is done, whoever started them, then the reviews,
+// invitations and people's questions their Inbox holds. From what Home has read already, so it costs no call. Pure.
+//
+// First come those who said that they can't go on without the reader, then what was asked of them that nobody says has
+// stopped anything (a review, an invitation), then a start that waits for an organization's computer, which may come back
+// by itself, and last an agent that asked and works on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
+// read the answer.
+import { goalInMessage } from "@githost/lib/inbound";
+import type { Needs } from "@githost/rest/home";
+import {
+  askInMessage,
+  askWords,
+  atWrote,
+  onOf,
+  overOn,
+  type AskedThere,
+  type On,
+} from "../account/ask-words.ts";
+import {
+  heldAsk,
+  isQuestion,
+  questionLine,
+  type HeldAsk,
+} from "../account/spoke-words.ts";
+import { accountPath, issuePath, pullPath } from "../format.ts";
+import { goesOn, waitsSince, type LedAgent } from "./led.ts";
+import type { ReadyLine } from "./ready.ts";
+
+/** As many as have a row; the rest are named, or counted, under them. */
+export const WAITING_SHOWN = 5;
+
+/** Stopped until the reader answers or acts; asked, and nobody says that anything has stopped; or its computer may come back by itself. */
+export type Stands = "until-you" | "asked" | "may-pass";
+const STANDS: readonly Stands[] = ["until-you", "asked", "may-pass"];
+
+/** One thing that waits for the reader. */
+export interface WaitingRow {
+  readonly key: string;
+  /** Who waits, by login; null where nobody is known to, as with a computer's question. */
+  readonly who: string | null;
+  /** The agent that started it, by login, where that isn't the reader; null where a person did, or for a person. */
+  readonly startedBy: string | null;
+  readonly since: number | null;
+  /** An agent that asked, and works on meanwhile. */
+  readonly going: boolean;
+  /** How surely it stands still until the reader does something: its place in the list. */
+  readonly stands: Stands;
+  /** What it asks, in its own words as it wrote them; null where they aren't here, or it asked for something with a name of its own. */
+  readonly quote: string | null;
+  /** What it waits for, before `on`; "" where that says it all. */
+  readonly words: string;
+  readonly on: { readonly title: string; readonly href: string } | null;
+  /** `owner/name`, where the reader's Inbox says whose thing it is. */
+  readonly repo: string | null;
+  /** The way to do it; null where nothing here would. */
+  readonly act: { readonly label: string; readonly href: string } | null;
+  /** The reader may close the question without answering: the issue it's on, or null for a message. Undefined for anything else. */
+  readonly closes: string | null | undefined;
+}
+
+/** What each kind in the reader's Inbox says of who asked, before its title. */
+const ASKED: Readonly<Record<ReadyLine["kind"], string>> = {
+  review: "Asks for your review of",
+  changes: "Asked for changes on your pull request",
+  approved: "Approved your pull request",
+  // Whoever set the run off may not know that it waits, so nothing says they asked.
+  approval: "Set off a run that needs your approval:",
+  key: "Asked for a key:",
+  transcripts: "",
+  invitation: "",
+  mention: "Asked you on",
+  ask: "",
+};
+
+/** What an agent waits for, by what it asked on (needs.ts why), and where on its page that's answered. */
+function onItsPage(
+  why: string | null,
+): Pick<WaitingRow, "words"> & { readonly label: string; readonly at: string } {
+  switch (why) {
+    case "goal":
+      return {
+        words: "It says its goal is done, and waits for your Done or Not yet.",
+        label: "Answer",
+        at: "#goal",
+      };
+    case "message":
+      return {
+        words: "It asked you in a message.",
+        label: "Answer",
+        at: "#write-text",
+      };
+    case "session":
+      return {
+        words: "It has a question open for you in its session.",
+        label: "Answer",
+        at: "#question",
+      };
+    case "key":
+      return { words: "It asked you for a key.", label: "See which", at: "" };
+    case "codespace":
+    case "computer":
+      return {
+        words: `It hasn't started: the ${why} it's to run on isn't ready for it. Its page says what to do.`,
+        label: "Open its page",
+        at: "",
+      };
+    default:
+      return {
+        words: "It asked you a question.",
+        label: "See what it asked",
+        at: "",
+      };
+  }
+}
+
+/** What Home has read that says who waits. */
+export interface WaitingFrom {
+  /** The agents the reader leads directly, by login. */
+  readonly led: readonly (LedAgent & { readonly login: string })[];
+  readonly needs: Needs | null;
+  readonly ready: readonly ReadyLine[];
+  /** What the reader's Inbox holds where those agents asked. */
+  readonly asked: readonly AskedThere[];
+  /** The messages those agents asked in, by id, in their words. */
+  readonly messages: ReadonlyMap<string, string>;
+  /** The repositories the reader reads, by id. */
+  readonly names: ReadonlyMap<number, string>;
+  readonly self: number | null;
+  /** The reader's login. */
+  readonly reader: string;
+}
+
+/** A question asked in a comment, in the agent's words, linked at that comment. Null where the reader can't be told where. */
+function askedIn(
+  from: WaitingFrom,
+  agent: { readonly id: number; readonly login: string },
+  on: On | null,
+): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> | null {
+  const repo = on === null ? undefined : from.names.get(on.repoId);
+  if (on === null || repo === undefined) return null;
+  const page = (on.type === "PullRequest" ? pullPath : issuePath)(
+    repo,
+    on.number,
+  );
+  const said = askWords(from.asked, agent.id, on, from.reader);
+  const href = atWrote(page, said?.wrote ?? null);
+  // The issue's title is in the Inbox's own line of the same question, where it was read.
+  const line = from.ready.find((l) => l.href.split("#")[0] === page);
+  return {
+    quote: said?.words ?? null,
+    words: said === null ? "Asked you on" : "On",
+    on: { title: line?.title ?? `${repo}#${String(on.number)}`, href },
+    act: { label: "Answer there", href },
+    closes: page,
+  };
+}
+
+/** What an agent waits for on its own page, with the question or the goal in words where the reader's Inbox has them. */
+function onIts(
+  from: WaitingFrom,
+  login: string,
+  why: string | null,
+  goal: string | null = null,
+): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
+  const { words, label, at } = onItsPage(why);
+  const id = from.needs?.agents.find(
+    (a) => a.agent.login === login && a.need === "asks" && a.why === why,
+  )?.message_id;
+  const text = id == null ? undefined : from.messages.get(id);
+  const sentence =
+    why === "goal"
+      ? (goal ?? (text === undefined ? null : goalInMessage(text)))
+      : null;
+  const quote =
+    why === "message" && text !== undefined ? askInMessage(text) : null;
+  return {
+    quote,
+    words:
+      sentence !== null
+        ? `It says its goal is done: “${sentence}”, and waits for your Done or Not yet.`
+        : quote !== null
+          ? "In a message to you."
+          : words,
+    on: null,
+    act: { label, href: accountPath(login, "agent") + at },
+    closes: why === "message" ? null : undefined,
+  };
+}
+
+/** What holds its start, in the words the Agents list has; its own page where nothing else is the reader's to open. */
+const heldRow = (
+  held: HeldAsk,
+  login: string,
+): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> => ({
+  quote: null,
+  words: held.line,
+  on: null,
+  act: held.at ?? { label: "Open its page", href: accountPath(login, "agent") },
+  closes: undefined,
+});
+
+/** One the reader leads, where it waits for them. */
+function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
+  const since = waitsSince(a);
+  if (since === null) return null;
+  const page = accountPath(a.login, "agent");
+  const row = {
+    key: a.login,
+    who: a.login,
+    startedBy: null,
+    since,
+    going: goesOn(a),
+    stands: "until-you" as const,
+    repo: null,
+  };
+  const itsPage = (why: string | null): WaitingRow => ({
+    ...row,
+    ...onIts(from, a.login, why, a.goal?.sentence ?? null),
+  });
+  if (a.asksYou === null) return itsPage("goal");
+  const { ask } = a;
+  if (ask === null) return itsPage(null);
+  const held = heldAsk(ask, ask.id);
+  if (held !== null) return { ...row, ...heldRow(held, a.login) };
+  if (isQuestion(ask))
+    return {
+      ...itsPage("session"),
+      words: questionLine(a.asleep),
+      act: {
+        label: "Answer",
+        href: page + (a.asleep ? "#write-text" : "#question"),
+      },
+    };
+  const there = askedIn(
+    from,
+    { id: a.agentId, login: a.login },
+    onOf(ask.repoId, ask.thing),
+  );
+  return there === null ? itsPage(ask.on) : { ...row, ...there };
+}
+
+/** One that somebody else started, or that Home has no other word of. */
+function needsRow(
+  from: WaitingFrom,
+  a: Needs["agents"][number],
+): WaitingRow | null {
+  const { login, id } = a.agent;
+  if (a.need !== "asks" || a.lead !== null || login === null) return null;
+  const since = Date.parse(a.since);
+  const on = onNeeds(a);
+  if (on !== null && overOn(from.asked, on, since) !== null) return null;
+  // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
+  const ask = from.led.find((l) => l.login === login)?.ask ?? null;
+  const held =
+    ask === null || ask.machine === null ? null : heldAsk(ask, from.self);
+  return {
+    key: login,
+    who: login,
+    startedBy: a.started_by?.login ?? null,
+    since,
+    going: a.working === true,
+    // Only one held on a machine that isn't the reader's own may go on without them.
+    stands: held !== null && ask?.id !== from.self ? "may-pass" : "until-you",
+    repo: null,
+    ...(held !== null
+      ? heldRow(held, login)
+      : (askedIn(from, { id, login }, on) ?? onIts(from, login, a.why))),
+  };
+}
+
+/** Where one of the reader's agents asked them in a comment; null for anywhere else. */
+function onNeeds(a: Needs["agents"][number]): On | null {
+  const on = a.asked_on;
+  return a.need !== "asks" || a.why !== "mention" || on === null
+    ? null
+    : { repoId: on.repository_id, type: on.type, number: on.number };
+}
+
+/** Everywhere they did, for Home to ask what the reader's Inbox holds there, and which of the repositories they read. */
+export const placesAsked = (needs: Needs): On[] =>
+  needs.agents.flatMap((a) => onNeeds(a) ?? []);
+
+/** What the reader's Inbox holds: a review, an invitation, a question of a person's or of an agent with no session. */
+function readyRow(l: ReadyLine): WaitingRow {
+  const quoted = l.quote !== null;
+  const on =
+    // With nobody to name, its title is where a name would be.
+    l.title === "" ? null : { title: l.title, href: l.href };
+  return {
+    key: `${l.kind} ${l.href}`,
+    who: l.who,
+    startedBy: null,
+    since: l.since,
+    going: false,
+    stands: l.kind === "mention" ? "until-you" : "asked",
+    quote: l.quote,
+    words: l.who === null ? l.words : quoted ? "On" : ASKED[l.kind],
+    on,
+    repo: l.repo,
+    act: {
+      label: l.kind === "mention" ? "Answer there" : l.act,
+      href: l.href,
+    },
+    closes:
+      l.kind === "mention" && l.who?.includes("/") === true
+        ? l.href.split("#")[0]
+        : undefined,
+  };
+}
+
+const LAST = Number.MAX_SAFE_INTEGER;
+
+/** Everything that waits for the reader, in the order Home says it. An agent has one row, however much it asked. */
+export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
+  const agents = new Map<string, WaitingRow>();
+  for (const row of [
+    ...from.led.map((a) => ledRow(from, a)),
+    ...(from.needs?.agents ?? []).map((a) => needsRow(from, a)),
+  ])
+    if (row !== null && !agents.has(row.key)) agents.set(row.key, row);
+  const things: WaitingRow[] = [];
+  for (const line of from.ready) {
+    const row = readyRow(line);
+    if (line.kind !== "mention" || row.who?.includes("/") !== true)
+      things.push(row);
+    else if (!agents.has(row.who))
+      agents.set(row.who, { ...row, key: row.who });
+  }
+  // What nobody knows the age of comes after what has waited longest.
+  const place = (r: WaitingRow): number =>
+    r.going ? STANDS.length : STANDS.indexOf(r.stands);
+  return [...agents.values(), ...things].sort((a, b) =>
+    place(a) === place(b)
+      ? (a.since ?? LAST) - (b.since ?? LAST)
+      : place(a) - place(b),
+  );
+}

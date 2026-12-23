@@ -568,6 +568,8 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // rewrite's swap plans twice (noteInsert, then noteRepack). And a rewrite's swap checks one page
     // of its roots first (ReclaimOps.wrongPage), sending itself again until the last: at most
     // COMPARE_ROWS a message, however many roots (githost/githost#651).
+    // A removal's clearing reads every review comment a few times, so those are its items: a step whose
+    // comments are more roots than MAX_ROOTS never gets this far. 3,010 read 15,567 rows (removal.test.ts).
     rows: {
       read:
         170 +
@@ -575,7 +577,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
         4 * 4 * JobsOps.MAX_MERGE +
         ReclaimOps.COMPARE_ROWS,
       written: 21 + LISTED_MOST,
-      each: { read: 6, written: 5, most: JobsOps.MAX_MERGE },
+      each: { read: 6, written: 5, most: ReclaimOps.MAX_ROOTS },
     },
   },
 };

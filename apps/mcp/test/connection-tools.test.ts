@@ -43,6 +43,7 @@ describe("what a person's connection can call", () => {
         "begin_session",
         "come_back",
         "compare",
+        "delete_repository",
         "end_session",
         "goal_done",
         "keep_timers",
@@ -93,7 +94,8 @@ describe("what a person's connection can call", () => {
     // 500 more for what create_repository starts a repository with (githost#767): four choices
     // people make in GitHub's form, each in a few words.
     // 900 more for reading what an agent asks to do (githost#841).
-    expect(listed.length).toBeLessThan(54_400);
+    // 700 more for trying a mod (githost#880), which somebody asks for in a chat before it's committed there.
+    expect(listed.length).toBeLessThan(55_100);
   });
 });
 

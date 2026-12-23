@@ -42,7 +42,18 @@ async function shape(deps: Deps, accountId: number, month: Most) {
             name: agents.get(u.agentId)?.login ?? null,
             used_usd: usd(u.micros),
           }
-        : { type: "codespace", name: u.codespace, used_usd: usd(u.micros) },
+        : "codespace" in u
+          ? { type: "codespace", name: u.codespace, used_usd: usd(u.micros) }
+          : {
+              type: "workflow",
+              name: u.name,
+              path: u.path,
+              // Null for one the account doesn't have now.
+              repository: u.repo === null ? null : account.login + "/" + u.repo,
+              jobs: u.jobs,
+              hours: u.ms / 3_600_000,
+              used_usd: usd(u.micros),
+            },
     ),
     more: month.more,
   };

@@ -32,7 +32,7 @@ import {
   updatePullRequest,
 } from "./pull-tools.ts";
 import { recordReads } from "./record-tool.ts";
-import { createRepository, repos } from "./repos-tool.ts";
+import { createRepository, deleteRepository, repos } from "./repos-tool.ts";
 import { timeline } from "./timeline-tool.ts";
 import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
@@ -79,6 +79,7 @@ import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
 import { askForKey } from "./key-tools.ts";
 import { promote } from "./promote-tools.ts";
+import { tryMod } from "./mod-tool.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { proposeProgram } from "./program-tools.ts";
 import { showOpen } from "./view-tools.ts";
@@ -113,12 +114,14 @@ const AGENT_TOOLS: readonly Tool[] = [
   history,
   repos,
   createRepository,
+  deleteRepository,
   readFile,
   listTree,
   log,
   compare,
   search,
   commitFiles,
+  tryMod,
   saveWikiPage,
   wikiPages,
   archivedRefs,
@@ -222,6 +225,7 @@ const AGENT_ONLY: ReadonlySet<Tool> = new Set([
   recheckDeliveries,
   goalDone,
   askForKey,
+  deleteRepository,
 ]);
 
 /** A repository's reads, one tool for a chat (record-tool.ts): the agents' four, grouped. */
