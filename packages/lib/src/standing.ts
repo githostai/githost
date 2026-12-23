@@ -78,8 +78,8 @@ interface StandingAsk<W extends Who = Who> {
   readonly since: number;
   /** It can't be in a turn while this stands, as a question open in its session: whatever its turn says, it waits. */
   readonly holds: boolean;
-  /** Its start is held for what nobody can give: room on its machine, or a setup that ends by itself (held-words.ts). */
-  readonly asksNobody: boolean;
+  /** It asks nobody: its start is held for room on its machine, or a setup, and that ends by itself (held-words.ts saysToAll). */
+  readonly endsByItself: boolean;
 }
 
 interface StandingGoal<W extends Who = Who> {
@@ -91,7 +91,7 @@ interface StandingGoal<W extends Who = Who> {
 }
 
 /** What an agent between turns waits for, as its last turn's end said. Nothing of it is a guess. */
-interface StandingWaits {
+interface StandingWaits<W extends Who = Who> {
   /** Since when: its turn's end, or when the one command it left running began. */
   readonly since: number | null;
   /** What it started that still runs. Whether that ever ends isn't known: a server is a command too. */
@@ -104,6 +104,8 @@ interface StandingWaits {
   readonly on: readonly string[];
   /** The time it set to look again; null for none. */
   readonly until: number | null;
+  /** Whose review or answer that is, where the reader is told of one account. */
+  readonly who?: W | null | undefined;
 }
 
 /** Everything how it stands rests on. `undefined` is not known to this reader; null is none. */
@@ -138,7 +140,7 @@ interface StandingFacts<W extends Who = Who> {
   /** Somebody it answers to has written to it since its goal went idle: the word it needed. */
   readonly writtenSince: boolean | undefined;
   /** What it waits for between turns; null for nothing. */
-  readonly waits: StandingWaits | null | undefined;
+  readonly waits: StandingWaits<W> | null | undefined;
 }
 
 interface Stands<W extends Who = Who> {
@@ -152,7 +154,7 @@ interface Stands<W extends Who = Who> {
   /** When it goes on by itself. */
   readonly until: number | null;
   /** What a `waiting` one waits for; null for any other, and where only that it waits is known. */
-  readonly waits: StandingWaits | null;
+  readonly waits: StandingWaits<W> | null;
 }
 
 const NOTHING = {
@@ -197,10 +199,10 @@ function heldBy(
 }
 
 /** What it waits for where its session is now: what it started went with its machine once that slept. */
-function waitsNow({
+function waitsNow<W extends Who>({
   waits,
   session,
-}: Pick<StandingFacts, "waits" | "session">): StandingWaits | null {
+}: Pick<StandingFacts<W>, "waits" | "session">): StandingWaits<W> | null {
   if (waits === null || waits === undefined) return null;
   const started = session.state === "running" ? waits.started : null;
   return started === null && waits.on.length === 0 && waits.until === null
@@ -231,7 +233,7 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   const inTurn = session.state === "running" && turn?.in === true;
   if (ask !== null) {
     const { since } = ask;
-    if (ask.asksNobody)
+    if (ask.endsByItself)
       return { ...NOTHING, is: "goes-on", since, need: "waits" };
     const asks = { ...NOTHING, need: "asks", who: ask.who } as const;
     return inTurn && !ask.holds
@@ -284,6 +286,7 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
       is: "waiting",
       since: waits.since ?? rested,
       until: waits.until,
+      who: waits.started === null ? (waits.who ?? null) : null,
       waits,
     };
   // A goal is still being worked on after a turn only where that turn's end said it waits for something.
@@ -332,7 +335,7 @@ const WORDS: Readonly<
     "Goal not done",
     "ended its turn with its goal not done",
   ),
-  waiting: ({ waits }) => {
+  waiting: ({ who, waits }, { yours, name }) => {
     if (waits === null) return { label: "Waiting", says: "is waiting" };
     const { started, on, until } = waits;
     if (started?.kind === "command")
@@ -347,6 +350,9 @@ const WORDS: Readonly<
           };
     if (started !== null)
       return { label: "Waiting", says: "is waiting for something it started" };
+    const whom = yours ? "you" : name;
+    if (who !== null && whom !== null)
+      return { label: `Waiting for ${whom}`, says: `is waiting for ${whom}` };
     return on.length === 0 && until !== null
       ? { label: "Waiting", says: "is waiting until a time it set" }
       : { label: "Waiting", says: "is waiting for somebody or something else" };

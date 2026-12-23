@@ -27,7 +27,7 @@ How an agent is, and what it needs of somebody, is worked out in one function: `
 `packages/lib/src/standing.ts`, which also has the words (`standingWords`). It reads facts, and two readers make them: the
 agent's own account for its pages (`lib/account/stands.ts`), and the row its owner's home keeps for the lists. A fact that a
 reader doesn't have is not known (`undefined`), never "no": a page that only knew that a session was up used to say
-"Running" of an agent that had finished its turn. A page may add to the answer, and never gives another.
+"Running" of an agent that had finished its turn. A page may add to the answer, and never gives another. A page that couldn't read how the agent is shows no word at all.
 
 The words describe the work and not the machine, because reaching an agent brings it back whatever its machine is doing.
 The first that holds is shown:
@@ -36,9 +36,10 @@ The first that holds is shown:
 2. **Stopped**, by whom and when. The word is the Stop button's alone. It wins over a spent budget, since funding a stopped
    agent doesn't start it.
 3. Something is in its way. **Out of budget** and **Out of Claude usage** are named, and anything else that somebody has to
-   put right reads **Can't go on**, with why on the line under it. What goes on by itself, such as a move to another
-   computer or a place among its owner's agents running at once, reads **Waiting**. Five minutes past the time it was to
-   go on, that reads as stuck.
+   put right reads **Can't go on**, with why on the line under it, as when its access has ended or its key was refused.
+   What goes on by itself, such as a move to another computer or a place among its owner's agents running at once, reads
+   **Waiting**. Five minutes past the time it was to go on, that reads as stuck. Amber and red are only for what needs
+   somebody, so what goes on by itself is quiet, a limit that ends at a known time too.
 4. **Waiting for you**, or for someone else by name: it said that it can't go on without that person's answer (`asks` on
    what its rest waits on), or a question is open in its session. Only the agent says so. githost can't tell a question from
    a report, so a message without it never reads as waiting. In a turn, it reads Working, and the line says what it asked.
@@ -47,7 +48,8 @@ The first that holds is shown:
 7. **Starting**, or **Working**: it's in a turn. A session nobody has heard a turn's end from reads Working too.
 8. **Goal not done**: its turn ended with its goal not done and nothing in its way, and nobody has written to it since.
 9. **Running a command**, or **Waiting**, for what its turn's end said it waits for. Whether a command ever ends isn't known,
-   since a server is one too, so the line says only that it's still running.
+   since a server is one too, so the line says only that it's still running. For one account's review or answer it
+   reads **Waiting for** that account, by name.
 10. **Resting**: between turns with nothing left to do. Anything that reaches it brings it back.
 
 `agentState` (`lib/account/agent-state.ts`) has the detail that only its own page shows: why, until when, and which press
@@ -82,6 +84,10 @@ within 15 seconds of each other while the agent is working, so "Resting" shows s
 when that has changed does the page read itself again, and write what differs into its parts marked `data-live-part`
 (`lib/live-page.ts`, as an Actions run's page does). What the question can't see, such as an agent below this one, a
 comment it took in or its steady spend, comes with a read every two minutes. A tab nobody is looking at asks nothing.
+
+A page just loaded has no earlier answer to compare, so its first ask goes by times: has anything happened since the page
+was read? A question that ended leaves no time behind, so the page also says which question its header was drawn with
+(`behind` in `lib/account/agent-stamp.ts`). Pressing an answer loads the page, and the agent may take that answer meanwhile.
 
 What the reader holds stays theirs. The box they write in is never touched (`data-live-keep`), and neither is a menu they
 have open; a part with a form they're filling in waits. A list's rows and a control that may give way to another carry a

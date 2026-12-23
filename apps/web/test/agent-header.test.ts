@@ -76,6 +76,7 @@ const seen = (over: Partial<HeaderFacts>) =>
 
 void test("says nothing of an agent whose sessions the viewer can't read, unless it's stopped", () => {
   assert.equal(seen({}).stateKnown, false);
+  assert.equal(seen({}).stands, null);
   const head = seen({ unavailable: true });
   assert.equal(head.stateKnown, true);
   assert.equal(head.state.label, "Not available");
@@ -352,7 +353,7 @@ void test("its box says when it reads what's written: working, resting, and noth
     words: { head: "Waiting", line: "" },
     yours: true,
     who: "ada",
-    nobodys: false,
+    waitsOn: "somebody" as const,
     didnt: false,
   };
   assert.equal(

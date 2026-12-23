@@ -79,7 +79,7 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
   // reads "Not getting messages" (lib/account/agent-state.ts UNHEARD), in attention: githost's to fix,
   // not the agent's fault; asleep and ended are quiet.
   session: {
-    starting: { v: "attention", icon: "clock", word: "Starting" },
+    starting: { v: "default", icon: "clock", word: "Starting" },
     running: { v: "success", icon: "dot-fill", word: "Running" },
     unheard: { v: "attention", icon: "alert", word: "Not getting messages" },
     // Its budget is spent (docs/api/runners.md "Budgets"): an expected stop that waits on someone's

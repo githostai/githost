@@ -62,7 +62,7 @@ void test("a session that's up isn't at work once its turn ended", () => {
 });
 
 void test("what it asked holds it, or is said beside its work", () => {
-  const ask = { who: ADA, since: 55, holds: false, asksNobody: false };
+  const ask = { who: ADA, since: 55, holds: false, endsByItself: false };
   assert.deepEqual(is({ ask }), ["asking", "asks", 55]);
   assert.deepEqual(is({ ask, turn: IN_TURN }), ["working", "asks", 60]);
   assert.deepEqual(is({ ask: { ...ask, holds: true }, turn: IN_TURN }), [
@@ -70,7 +70,7 @@ void test("what it asked holds it, or is said beside its work", () => {
     "asks",
     55,
   ]);
-  assert.deepEqual(is({ ask: { ...ask, asksNobody: true } }), [
+  assert.deepEqual(is({ ask: { ...ask, endsByItself: true } }), [
     "goes-on",
     "waits",
     55,
@@ -139,6 +139,13 @@ void test("what it waits for is said as far as it's known, and what it started e
   assert.deepEqual(is({ waits: command }), ["waiting", null, 66]);
   assert.equal(label({ waits: command }), "Running a command");
   assert.equal(label({ waits: { ...waits, on: ["review"] } }), "Waiting");
+  // Its review is somebody's: named where the reader is told, and never somebody it can't go on without.
+  const review = facts({ waits: { ...waits, on: ["review"], who: 8 } });
+  const reviewed = standsOf(review, NOW);
+  assert.deepEqual([reviewed.is, reviewed.need], ["waiting", null]);
+  assert.equal(standingWords(reviewed, ADA, "ines").label, "Waiting for ines");
+  assert.equal(standingWords(reviewed, 8).label, "Waiting for you");
+  assert.equal(standingWords(reviewed, ADA).label, "Waiting");
   assert.equal(is({ waits })[0], "resting");
   const session = { state: "asleep", since: 90 } as const;
   assert.equal(is({ waits: command, session })[0], "resting");
@@ -202,7 +209,7 @@ void test("with no session: starting, ended, or never begun", () => {
 });
 
 void test("only whoever it waits for reads that it waits for them", () => {
-  const ask = { who: ADA, since: 55, holds: true, asksNobody: false };
+  const ask = { who: ADA, since: 55, holds: true, endsByItself: false };
   const asks = standsOf(facts({ ask }), NOW);
   assert.equal(standingWords(asks, ADA).label, "Waiting for you");
   assert.equal(standingWords(asks, 8).label, "Waiting for somebody");

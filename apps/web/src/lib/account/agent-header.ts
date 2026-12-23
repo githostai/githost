@@ -15,6 +15,7 @@ import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
   asksNobody,
+  saysToAll,
   heldView,
   heldOnWords,
   heldWords,
@@ -99,8 +100,9 @@ export interface HeaderFacts extends Pick<
 
 /** The header's props, and what its page weighs its own acts by. */
 export interface AgentHead {
-  /** How it is and what it needs, as everywhere else (lib's standing.ts): the word in its header. */
-  readonly stands: Stands<string>;
+  /** How it is and what it needs, as everywhere else (lib's standing.ts): the word in its header. Null where the viewer isn't told: never
+   * that it has no session. */
+  readonly stands: Stands<string> | null;
   /** Why it's resting, said beside "Resting" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
   /**
@@ -352,40 +354,45 @@ export function headerOf(
           : own);
   const { goal } = a;
   const wrote = at.sentAt ?? null;
-  const stands = standsHere(
-    {
-      retired: a.retired,
-      revoked: a.revoked,
-      unavailable,
-      halt,
-      personLeft,
-      goal:
-        goal === null
-          ? a.goalKnown
-            ? null
-            : undefined
-          : {
-              state: goal.state,
-              setBy: goal.setBy,
-              since: goal.stateAt,
-            },
-      resting: a.resting,
-      sessions: sessions === null ? null : { live, newest, budget },
-      neverRan: a.neverRan || a.unbegun,
-      lost: a.lost,
-      held,
-      wakingSince:
-        state?.at ?? (fundedRecently(at.fundedAt, at.now) ? at.fundedAt : null),
-      // What the page has of it: a message to it since its turn ended with its goal not done.
-      writtenSince:
-        wrote !== null && goal !== null && wrote >= goal.stateAt
-          ? true
-          : undefined,
-      person: a.chain.at(-1) ?? a.creator,
-      viewer: viewer.login,
-    },
-    at.now,
-  );
+  const stateKnown =
+    sessions !== null || gone || halt !== null || personLeft || unavailable;
+  const stands = !stateKnown
+    ? null
+    : standsHere(
+        {
+          retired: a.retired,
+          revoked: a.revoked,
+          unavailable,
+          halt,
+          personLeft,
+          goal:
+            goal === null
+              ? a.goalKnown
+                ? null
+                : undefined
+              : {
+                  state: goal.state,
+                  setBy: goal.setBy,
+                  since: goal.stateAt,
+                },
+          resting: a.resting,
+          sessions: sessions === null ? null : { live, newest, budget },
+          neverRan: a.neverRan || a.unbegun,
+          lost: a.lost,
+          held,
+          wakingSince:
+            state?.at ??
+            (fundedRecently(at.fundedAt, at.now) ? at.fundedAt : null),
+          // What the page has of it: a message to it since its turn ended with its goal not done.
+          writtenSince:
+            wrote !== null && goal !== null && wrote >= goal.stateAt
+              ? true
+              : undefined,
+          person: a.chain.at(-1) ?? a.creator,
+          viewer: viewer.login,
+        },
+        at.now,
+      );
   const head = {
     stands,
     login,
@@ -419,8 +426,7 @@ export function headerOf(
     unavailable,
     revoked: a.revoked,
     retired,
-    stateKnown:
-      sessions !== null || gone || halt !== null || personLeft || unavailable,
+    stateKnown,
     mayRevoke: !isSelf && !gone && may.revoke,
     // Revoked too: retiring it is how its person gets what it left without letting it run again (githost#846).
     mayRetire: !isSelf && !retired && may.retire,
@@ -441,7 +447,13 @@ export function headerOf(
   // Waking or a stop): a turn under way has moved past the rest it last said.
   const rested =
     sessions?.compact.state === "asleep" || restingSince(live) !== null;
-  const between = atRest(head.state) && head.state.lost === undefined && rested;
+  // On a computer that's off, too: what it asked, or waits for, is as true there.
+  const off = head.state.state === "asleep" && head.state.next === "none";
+  const between =
+    (atRest(head.state) || (off && head.state.limited !== true)) &&
+    head.state.trying !== true &&
+    head.state.lost === undefined &&
+    rested;
   const until =
     head.state.lost !== undefined
       ? head.state.lost.movesAt
@@ -706,8 +718,11 @@ export interface HeldShown {
   readonly yours: boolean;
   /** Whom it waits for, by login: null where that's nobody the viewer is told of. */
   readonly who: string | null;
-  /** It waits for room, or for a setup to end, which is nobody's to give. */
-  readonly nobodys: boolean;
+  /**
+   * What has it start: `somebody` putting right what holds it, `itself`, for room or a setup that ends, or `access`,
+   * which its codespace's repository's owners took back and only they give.
+   */
+  readonly waitsOn: "somebody" | "itself" | "access";
   /** It gave up: no computer took it within 15 minutes. */
   readonly didnt: boolean;
   /** The codespace its line names, linked where the next step is taken: its own page, on its terminal. */
@@ -750,7 +765,7 @@ export function heldOf(
         }),
         yours: mine,
         who: r.owner,
-        nobodys: false,
+        waitsOn: "somebody",
         didnt: false,
       };
     if (r.cannotStart !== null)
@@ -763,7 +778,7 @@ export function heldOf(
         }),
         yours: mine,
         who: r.owner,
-        nobodys: false,
+        waitsOn: "somebody",
         didnt: false,
       };
     if (r.sessions.length >= r.capacity)
@@ -778,7 +793,7 @@ export function heldOf(
         }),
         yours: false,
         who: null,
-        nobodys: true,
+        waitsOn: "itself",
         didnt: false,
         ...(live.resumes === null ? {} : { elsewhere: "githost" }),
       };
@@ -807,7 +822,7 @@ export function heldOf(
     ),
     yours: false,
     who: null,
-    nobodys: false,
+    waitsOn: "somebody",
     didnt: true,
   };
 }
@@ -837,16 +852,21 @@ export function askedOf(
     asleep: live.state === "asleep",
   });
   const nobodys = asksNobody(held.reason);
+  const waitsOn = saysToAll(held.reason)
+    ? "itself"
+    : nobodys
+      ? "access"
+      : "somebody";
   // An organization's computer waits for nobody in particular, so for nobody by name.
   const who = !nobodys && (mine || machine === null) ? person : null;
   if (machine === null)
-    return { words, yours: false, who, nobodys, didnt: false };
+    return { words, yours: false, who, waitsOn, didnt: false };
   const name = machine.displayName;
   return {
     words,
     yours: mine && !nobodys,
     who,
-    nobodys,
+    waitsOn,
     didnt: false,
     ...(held.reason === "offline" && live.state === "asleep"
       ? { offOn: name }

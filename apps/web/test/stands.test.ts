@@ -104,7 +104,13 @@ void test("what it waits for: a command by its own time, or whatever else its tu
   assert.deepEqual(says(own({})), ["Waiting", 300]);
   // It only set a time to look again: nothing of its own is running.
   const timed = accountFacts(own({ wakeAt: 2_000 })).waits;
-  assert.deepEqual(timed, { since: null, started: null, on: [], until: 2_000 });
+  assert.deepEqual(timed, {
+    since: null,
+    started: null,
+    on: [],
+    until: 2_000,
+    who: null,
+  });
   const review = {
     kind: "review",
     words: "for a review",
@@ -124,6 +130,12 @@ void test("what it waits for: a command by its own time, or whatever else its tu
     wroteBack: null,
   } as const;
   assert.equal(says(read(BETWEEN, { resting }))[0], "Waiting");
+  const ines = { ...review, from: { text: "ines", href: "/ines" } };
+  const reviewed = { ...resting, clauses: [ines] };
+  assert.equal(
+    says(read(BETWEEN, { resting: reviewed }))[0],
+    "Waiting for ines",
+  );
   // It can't go on without somebody's answer, until a turn has begun since.
   const asks = { ...resting, asking: "ada" };
   assert.deepEqual(says(read(BETWEEN, { resting: asks })), [
@@ -190,12 +202,15 @@ void test("a spent budget, a question open in its session, and a start that wait
     words: { head: "", line: "" },
     yours: true,
     who: "ada",
-    nobodys: false,
+    waitsOn: "somebody" as const,
     didnt: false,
   };
   assert.equal(says(read(starting, { held }))[0], "Waiting for you");
-  const room = { ...held, yours: false, who: null, nobodys: true };
+  const room = { ...held, yours: false, who: null, waitsOn: "itself" as const };
   assert.equal(says(read(starting, { held: room }))[0], "Waiting");
+  // Access somebody else has to give back neither goes on by itself nor waits for its person.
+  const access = { ...room, waitsOn: "access" as const };
+  assert.equal(says(read(starting, { held: access }))[0], "Can't go on");
 });
 
 void test("a reader who isn't told gets what could be true, never a no", () => {

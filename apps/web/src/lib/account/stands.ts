@@ -91,6 +91,9 @@ function holdOf(a: AccountRead): StandingHold | null {
           since: live.refused.at,
           until: live.refused.until,
         };
+  // Its person lost their access to the codespace it's in: only whoever owns that can give it back.
+  if (held?.waitsOn === "access")
+    return { cause: null, since: live.since, until: null };
   if (live.queued) return { cause: "no-place", since: live.since, until: null };
   if (live.state !== "asleep") return null;
   if (lost !== null)
@@ -121,14 +124,14 @@ function askOf(a: AccountRead): StandingFacts<string>["ask"] {
       who: live.asking.for === null ? person : viewer,
       since: live.asking.since,
       holds: true,
-      asksNobody: false,
+      endsByItself: false,
     };
-  if (held !== null && !held.didnt)
+  if (held !== null && !held.didnt && held.waitsOn !== "access")
     return {
       who: held.who,
       since: live.since,
       holds: true,
-      asksNobody: held.nobodys,
+      endsByItself: held.waitsOn === "itself",
     };
   if (resting?.kind !== "waiting" || resting.asking === null) return null;
   const since = resting.asked?.since ?? resting.since;
@@ -136,11 +139,11 @@ function askOf(a: AccountRead): StandingFacts<string>["ask"] {
   const turn = workingSince(live);
   return turn !== null && since < turn
     ? null
-    : { who: resting.asking, since, holds: false, asksNobody: false };
+    : { who: resting.asking, since, holds: false, endsByItself: false };
 }
 
 /** What it waits for, as its last turn's end said. Its page has the words for the rest of it (rest-words.ts). */
-function waitsOf(a: AccountRead): StandingWaits | null | undefined {
+function waitsOf(a: AccountRead): StandingWaits<string> | null | undefined {
   const { sessions, resting } = a;
   if (sessions === null) return undefined;
   const usage = sessions.live?.usage ?? null;
@@ -149,6 +152,7 @@ function waitsOf(a: AccountRead): StandingWaits | null | undefined {
   const on = clauses.flatMap(({ kind }) =>
     kind === "background" || kind === "wake" ? [] : [kind],
   );
+  const whose = new Set(clauses.flatMap((c) => c.from?.text ?? []));
   if (own === null && clauses.length === 0) return null;
   return {
     since: own?.started?.since ?? null,
@@ -163,6 +167,7 @@ function waitsOf(a: AccountRead): StandingWaits | null | undefined {
             : null,
     on,
     until: own?.wakeAt ?? null,
+    who: whose.size === 1 ? ([...whose][0] ?? null) : null,
   };
 }
 
@@ -209,7 +214,7 @@ export function accountFacts(a: AccountRead): StandingFacts<string> {
   };
 }
 
-/** How it stands, from its own account. */
+/** How it stands, from its own account: for a reader who may read its sessions, or is told what became of it. */
 export const standsHere = (a: AccountRead, now: number): Stands<string> =>
   standsOf(accountFacts(a), now);
 
@@ -233,7 +238,7 @@ const MARKS: Readonly<Record<Standing, string>> = {
   unavailable: "unavailable",
 };
 
-/** How it stands as a StateLabel: amber where it's the reader's word it waits for, and for a budget, as ever. */
+/** How it stands as a StateLabel: amber where it needs somebody, and quiet where it goes on by itself. */
 export function standsLabel(
   s: Stands<string>,
   reader: string | null,
@@ -241,9 +246,9 @@ export function standsLabel(
   const { label } = standingWords(s, reader, s.who);
   const yours = reader !== null && s.who === reader;
   const state =
-    (s.is === "asking" || s.is === "says-done") && yours
+    yours && (s.is === "asking" || s.is === "says-done" || s.is === "waiting")
       ? "asking"
-      : s.cause === "budget" || s.cause === "limit"
+      : s.is === "stuck" && (s.cause === "budget" || s.cause === "limit")
         ? "exhausted"
         : MARKS[s.is];
   return { state, label };
