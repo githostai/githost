@@ -518,10 +518,57 @@ describe("a stack's pull request, as the one below it merges", () => {
     });
   });
 
+  it("is compared from there still when its head was pushed away and back before the approval", async () => {
+    for (const how of ["approved", "set to merge"] as const)
+      await withCollab(async (world) => {
+        const { access, asked } = comparing(world, () => [true, false]);
+        const { sql } = access.context;
+        const below = pull(access, "first", "main");
+        const n = pull(access, "second", "first");
+        const read = tipOf(access, "first");
+        const head = tipOf(access, "second") ?? "";
+        const rewound = commit();
+        write(access, "first", rewound, T0 + 1, true);
+        write(access, "second", commit(), T0 + 2, true);
+        write(access, "second", head, T0 + 3, true);
+        expect(PullsSql.selectRevision(sql, n)).toBe(3);
+        if (how === "approved")
+          PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 4);
+        else
+          MergeSql.putAutoMerge(
+            sql,
+            n,
+            {
+              method: "merge",
+              commitTitle: null,
+              commitMessage: null,
+              enabledBy: person.actor,
+            },
+            person.act,
+            T0 + 4,
+          );
+        merge(access, below, T0 + 5);
+        write(access, "first", null, T0 + 6);
+        await walkStep(access, "first", T0 + 7);
+        expect(asked[0]?.pairs).toEqual([
+          { from: rewound, head },
+          { from: read, head },
+        ]);
+        expect(became(access, n)).toMatchObject({
+          base: "main",
+          decision: "none",
+          auto: false,
+        });
+      });
+  });
+
   it("loses an approval of a commit nobody recorded, and one its base changed under by hand", async () => {
     for (const before of [
       (access: Repo.ContextAccess, n: number) => {
-        access.context.sql.exec("UPDATE reviews SET revision = 0");
+        access.context.sql.exec(
+          "UPDATE reviews SET revision = 0, commit_oid = ?",
+          "f".repeat(40),
+        );
         return n;
       },
       (access: Repo.ContextAccess, n: number) => {

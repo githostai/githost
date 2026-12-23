@@ -1280,36 +1280,39 @@ function selectHeadAct(
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
 }
 
-/** When pull `number` came to its revision `revision`, or undefined when no such one was recorded. */
-function selectRevisionAt(
+/**
+ * When pull `number` first had `head`, or undefined when that was never recorded. The first time, since a head
+ * pushed away and back is a newer revision of a commit people may have been reading all along.
+ */
+function selectHeadFirstAt(
   sql: SqlStorage,
   number: number,
-  revision: number,
-): Repo.Millis | undefined {
-  return sql
-    .exec<{ at: number }>(
-      "SELECT at FROM pull_revisions WHERE number = ? AND revision = ?",
-      number,
-      revision,
-    )
-    .toArray()[0]?.at;
-}
-
-/** When pull `number` came to the head it had at `at`, or undefined when none was recorded by then. */
-function selectHeadSince(
-  sql: SqlStorage,
-  number: number,
-  at: Repo.Millis,
+  head: Repo.Oid,
 ): Repo.Millis | undefined {
   return (
     sql
-      .exec<{ since: number | null }>(
-        "SELECT MAX(at) AS since FROM pull_revisions WHERE number = ? AND at <= ?",
+      .exec<{ at: number | null }>(
+        "SELECT MIN(at) AS at FROM pull_revisions INDEXED BY pull_revisions_head WHERE head_oid = ? AND number = ?",
+        head,
         number,
-        at,
       )
-      .one().since ?? undefined
+      .one().at ?? undefined
   );
+}
+
+/** Pull `number`'s head at `at`, or undefined when none was recorded by then. */
+function selectHeadAt(
+  sql: SqlStorage,
+  number: number,
+  at: Repo.Millis,
+): Repo.Oid | undefined {
+  return sql
+    .exec<{ head: string }>(
+      "SELECT head_oid AS head FROM pull_revisions WHERE number = ? AND at <= ? ORDER BY revision DESC LIMIT 1",
+      number,
+      at,
+    )
+    .toArray()[0]?.head;
 }
 
 /** When the author last pushed (a revision after the first), at or before `before`; 0 if never. */
@@ -3387,8 +3390,8 @@ export {
   selectLatestVerdicts,
   selectCommenters,
   selectRevision,
-  selectRevisionAt,
-  selectHeadSince,
+  selectHeadFirstAt,
+  selectHeadAt,
   pullsMigrations as migrations,
   armSweep,
   setSweepDue,

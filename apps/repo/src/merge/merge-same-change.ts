@@ -43,7 +43,7 @@ type Moves = readonly RefsSql.Move[];
 const movesOf = (access: Repo.ContextAccess, baseRef: string): Moves =>
   RefsSql.selectMoves(access.context.sql, "refs/heads/" + baseRef, MAX_MOVES);
 
-/** When something was approved or set to merge, and since when its head was the one that was read. */
+/** When something was approved or set to merge, and when its head was first the commit that was read. */
 interface Read {
   readonly since: Repo.Millis | undefined;
   readonly until: Repo.Millis;
@@ -88,29 +88,27 @@ function askOf(
     return undefined;
   const { headOid: head } = row;
   const auto = MergeSql.selectEnabledAt(sql, number);
-  const reads: Read[] = [
-    ...PullsOps.approvalsOf(sql, row).map((r) => ({
-      since: PullsSql.selectRevisionAt(sql, number, r.revision),
-      until: r.submittedAt,
-    })),
-    ...(auto === undefined
-      ? []
-      : [
-          {
-            since: PullsSql.selectHeadSince(sql, number, auto),
-            until: auto,
-          },
-        ]),
-  ];
+  const read = (commit: Repo.Oid | undefined, until: Repo.Millis): Read => ({
+    since:
+      commit === undefined
+        ? undefined
+        : PullsSql.selectHeadFirstAt(sql, number, commit),
+    until,
+  });
+  const reads: Read[] = PullsOps.approvalsOf(sql, row).map((r) =>
+    read(r.commitOid, r.submittedAt),
+  );
+  if (auto !== undefined)
+    reads.push(read(PullsSql.selectHeadAt(sql, number, auto), auto));
   const tips = new Set<Repo.Oid>();
   for (const { since, until } of reads) {
     // Read on a commit nobody recorded, or on another base, which it has left since: this base's moves don't
     // say what was there.
     if (since === undefined || PullsSql.baseChangedSince(sql, number, since))
       return { head, tips: null };
-    const read = tipsRead(moves, since, until);
-    if (read === null) return { head, tips: null };
-    for (const tip of read) tips.add(tip);
+    const seen = tipsRead(moves, since, until);
+    if (seen === null) return { head, tips: null };
+    for (const tip of seen) tips.add(tip);
   }
   return { head, tips: tips.size > MAX_TIPS ? null : [...tips] };
 }
