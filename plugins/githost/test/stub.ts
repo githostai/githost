@@ -34,12 +34,23 @@ export interface StubLine {
   said?: Record<string, unknown>[];
 }
 
+/** What a person says to one of an agent's own questions (githost#948). */
+export interface StubReply {
+  picked: number[];
+  words: string | null;
+}
+
 export interface StubQuestion {
   id: string;
   args: Record<string, unknown>;
   /** The window that asked, by its generation; undefined for a runner's session. */
   live: unknown;
-  answer?: { answer: "yes" | "no"; digest: string; words?: string };
+  answer?: {
+    answer: "yes" | "no" | "reply";
+    digest: string;
+    words?: string;
+    replies?: readonly StubReply[];
+  };
   taken: number;
   over?: string;
   /** githost has it no more, as once its session ended while the computer slept. */
@@ -101,6 +112,8 @@ export interface Stub {
     words?: string,
     digest?: string,
   ): void;
+  /** The person's reply to a question of the agent's own; undefined replies as a githost that has gone back a release. */
+  reply(question: string, replies: readonly StubReply[] | undefined): void;
   close(): Promise<void>;
 }
 
@@ -653,6 +666,19 @@ export async function startStub(
     server.listen(opts.port ?? 0, "127.0.0.1", resolve),
   );
   const port = (server.address() as AddressInfo).port;
+  /** What a person said to it: the waiting take hears that there's an answer. */
+  const said = (
+    question: string,
+    answer: (q: StubQuestion) => NonNullable<StubQuestion["answer"]>,
+  ): void => {
+    const q = questions.find((x) => x.id === question);
+    if (q === undefined) throw new Error(`no question ${question}`);
+    q.answer = answer(q);
+    answered = true;
+    const w = waiters;
+    waiters = [];
+    for (const wake of w) wake();
+  };
   return {
     url: `http://127.0.0.1:${port}/mcp`,
     settle,
@@ -685,17 +711,18 @@ export async function startStub(
     questions,
     carried,
     answer(question, allow, words, digest) {
-      const q = questions.find((x) => x.id === question);
-      if (q === undefined) throw new Error(`no question ${question}`);
-      q.answer = {
+      said(question, (q) => ({
         answer: allow ? "yes" : "no",
         digest: digest ?? String(q.args.digest),
         ...(words === undefined ? {} : { words }),
-      };
-      answered = true;
-      const w = waiters;
-      waiters = [];
-      for (const wake of w) wake();
+      }));
+    },
+    reply(question, replies) {
+      said(question, (q) => ({
+        answer: "reply",
+        digest: String(q.args.digest),
+        ...(replies === undefined ? { words: "[]" } : { replies }),
+      }));
     },
     close: () =>
       new Promise<void>((resolve) => {

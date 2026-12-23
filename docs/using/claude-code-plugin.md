@@ -207,6 +207,12 @@ your phone too. The page shows the whole command or change. Whoever answers firs
 Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
 too.
 
+**When your agent asks you something of its own,** such as which database to use, the page shows its question and the
+choices it gives. Pick one, write your own words, or both, and the agent goes on with your answer. Close the question
+instead, and the agent goes on with its best guess. githost keeps your answer, with the question, as a message from you
+to the agent. That message stays when the conversation is deleted, and when its repository keeps conversations only for
+so many days.
+
 | Where the agent runs                                          | Answering from githost                                  |
 | ------------------------------------------------------------- | ------------------------------------------------------- |
 | Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
@@ -221,12 +227,14 @@ session there. `/githost-answers` by itself says which it is. An answer on githo
 repository's settings.
 
 - **A yes counts once, for exactly what the page showed you.** If part of it was masked as a secret, or it was too long
-  to send, you can't say yes on githost.
+  to send, you can't say yes on githost. A question of the agent's own can be answered with a part masked, but not when
+  it was too long.
 - **No answer is never a yes.** The question stays open where Claude Code asked it.
 - **What's asked goes to githost only where the conversation may.** Where a data rule covers it, or in a window whose
   conversation you haven't said yes to sharing, nothing of it is sent. While answering from githost is off, githost
   hears that something is asked, and not what.
-- **Only commands, edits and new files,** for now. Claude Code's other questions are answered where it asks them.
+- **Only commands, edits, new files and the agent's own questions,** for now. Whatever else Claude Code asks is answered
+  where it asks it.
 
 ## An agent started on a runner knows its goal
 

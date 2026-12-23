@@ -16,6 +16,7 @@ import {
   Questions,
   Refused,
   register,
+  repliedTo,
 } from "../hooks/register.ts";
 import { bareHost } from "./stub.ts";
 
@@ -36,6 +37,8 @@ interface Answer {
   allow: boolean;
   digest: string;
   words?: string;
+  /** With these it's a reply, to a question of the agent's own. */
+  replies?: unknown;
 }
 
 /** A githost that keeps questions, and Claude Code's masking as `mask`. */
@@ -71,7 +74,9 @@ function githost(
         ? { answer: null }
         : {
             answer: {
-              answer: a.allow ? "yes" : "no",
+              answer:
+                a.replies !== undefined ? "reply" : a.allow ? "yes" : "no",
+              replies: a.replies ?? null,
               words: a.words ?? null,
               digest: a.digest,
             },
@@ -130,7 +135,7 @@ void test("a yes on githost allows the step, once it's exactly what was shown", 
   // Said only once Claude Code has started it.
   assert.deepEqual(g.over, []);
   g.questions.ran("t1");
-  g.questions.ended("t1");
+  g.questions.ended("t1", undefined);
   await settled();
   assert.deepEqual(g.over, [["q1", "allowed"]]);
 });
@@ -154,7 +159,7 @@ void test("a no carries the person's words, and is said to be a refusal only onc
   });
   await settled();
   assert.deepEqual(g.over, []);
-  g.questions.ended("t1");
+  g.questions.ended("t1", undefined);
   await settled();
   assert.deepEqual(g.over, [["q1", "refused"]]);
   const bare = g.step("t2", { command: "x" });
@@ -171,7 +176,7 @@ void test("an answer in the terminal ends the wait, and githost hears which it w
   const no = g.step("t2", { command: "b" });
   await settled();
   g.questions.ran("t1");
-  g.questions.ended("t2");
+  g.questions.ended("t2", undefined);
   assert.equal(await yes, undefined);
   assert.equal(await no, undefined);
   await settled();
@@ -181,7 +186,7 @@ void test("an answer in the terminal ends the wait, and githost hears which it w
   ]);
   // A no from githost that comes after a yes there is never taken for a refusal.
   g.answer("q1", { allow: false });
-  g.questions.ended("t1");
+  g.questions.ended("t1", undefined);
   await settled();
   assert.equal(g.over.length, 2);
 });
@@ -489,4 +494,105 @@ void test("turned off while a question waits, a yes from githost no longer count
   assert.equal(await held, undefined);
   await settled();
   assert.deepEqual(g.over, [["q1", "only_there"]]);
+});
+
+/** A question of the agent's own (githost/githost#948), as Claude Code gives it. */
+const DATABASE = {
+  questions: [
+    {
+      question: "Which database?",
+      header: "Database",
+      multiSelect: false,
+      options: [
+        { label: "Postgres (Recommended)", description: "key is s3cret" },
+        { label: "SQLite", description: "one file" },
+      ],
+    },
+  ],
+};
+const OWN = { tool: "AskUserQuestion" };
+const POSTGRES = { "Which database?": "Postgres (Recommended)" };
+
+void test("a reply to the agent's own question goes back as Claude Code's dialog gives it, a part masked or not", async () => {
+  const g = githost(undefined, (t) => t.replace("s3cret", "[REDACTED]"));
+  const held = g.step("t1", DATABASE, OWN);
+  await settled();
+  assert.equal(g.opened[0]?.hidden, "masked");
+  assert.doesNotMatch(JSON.stringify(g.opened), /s3cret/);
+  g.answer("q1", {
+    allow: false,
+    replies: [{ picked: [0], words: "On the small machine." }],
+  });
+  const given = {
+    ...DATABASE,
+    answers: POSTGRES,
+    annotations: { "Which database?": { notes: "On the small machine." } },
+  };
+  assert.deepEqual(await held, { behavior: "allow", updatedInput: given });
+  await settled();
+  assert.deepEqual(g.over, [], "not said before Claude Code has gone on");
+  g.questions.ended("t1", { result: given });
+  await settled();
+  assert.deepEqual(g.over, [["q1", "allowed"]]);
+});
+
+void test("answered at the terminal just as a reply was taken: what Claude Code went on with is what's said", async () => {
+  const ends: [unknown, QuestionEnd][] = [
+    [{ result: { answers: { "Which database?": "SQLite" } } }, "allowed_there"],
+    // The same choice, without the note the person wrote on githost.
+    [{ result: { answers: POSTGRES, annotations: {} } }, "allowed_there"],
+    [{ isError: true, text: "The user doesn't want to" }, "refused_there"],
+    [undefined, "refused_there"],
+  ];
+  for (const [done, how] of ends) {
+    const g = githost();
+    const held = g.step("t1", DATABASE, OWN);
+    await settled();
+    g.answer("q1", { allow: false, replies: [{ picked: [0], words: "Yes" }] });
+    await held;
+    g.questions.ended("t1", done);
+    await settled();
+    assert.deepEqual(g.over, [["q1", how]]);
+  }
+});
+
+void test("what isn't an answer to the agent's own question leaves it at the terminal", async () => {
+  const wrong: Partial<Answer>[] = [
+    { allow: true },
+    { replies: "[]" },
+    { replies: [] },
+    { replies: [{ picked: [2], words: null }] },
+    { replies: [{ picked: [], words: null }] },
+    { replies: [{ picked: [0], words: null }], digest: sha("other words") },
+  ];
+  for (const a of wrong) {
+    const g = githost();
+    const held = g.step("t1", DATABASE, OWN);
+    await settled();
+    g.answer("q1", { allow: false, ...a });
+    assert.equal(await held, undefined, JSON.stringify(a));
+    await settled();
+    assert.deepEqual(g.over, [["q1", "only_there"]], JSON.stringify(a));
+  }
+  // Nor does a reply let a command run.
+  const g = githost();
+  const held = g.step("t1", { command: "x" });
+  await settled();
+  g.answer("q1", { allow: false, replies: [{ picked: [0], words: null }] });
+  assert.equal(await held, undefined);
+});
+
+void test("several choices are joined as Claude Code joins them, and words alone are the answer", () => {
+  const q = (question: string) => ({
+    question,
+    options: [{ label: "East" }, { label: "North" }, { label: "West" }],
+  });
+  const input = { questions: [q("Where?"), q("Where else?")] };
+  assert.deepEqual(
+    repliedTo(input, [
+      { picked: [0, 2], words: undefined },
+      { picked: [], words: "Nowhere" },
+    ]),
+    { ...input, answers: { "Where?": "East, West", "Where else?": "Nowhere" } },
+  );
 });
