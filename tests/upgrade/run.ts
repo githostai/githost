@@ -15,7 +15,8 @@
 //    work, which is there once every Worker is this one's.
 // 4. On a copy each, a deploy's first minutes: every Worker is this checkout's, and some of the object classes are
 //    still the older version's, six mixes that between them have each class older while each other one is newer
-//    (mixes.ts). Each answers the same and takes new work, which is there once every object is this one's.
+//    (mixes.ts). Each answers the same, opens a person's pages (pages.ts) and takes new work, which is there once
+//    every object is this one's.
 // 5. This checkout is served on the same folder, at the same address, and the same reader reads
 //    everything again: each thing the older version answered is answered the same, and this one may add to it.
 // 6. The instance goes on being used, since some faults show only on the next write (carry-on.ts).
@@ -58,6 +59,7 @@ import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
 import { notRead, seedMore } from "./seed-more.ts";
 import { goneSince } from "./routes.ts";
+import { opens } from "./pages.ts";
 import { changedSince } from "./shipped.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -223,7 +225,7 @@ function withNewKeys(file: string): void {
  * The different errors a serve's requests ended in, a few of them: times, ids and counts aside, many lines say one
  * thing. Not a request's own line, nor what a serve says as it starts, before its engine is up.
  */
-function errorsIn(label: string): string[] {
+function errorsIn(label: string, most = ERRORS_SHOWN): string[] {
   const file = join(work, `serve-${label}.log`);
   if (!existsSync(file)) return ["(no log)"];
   const seen = new Map<string, string>();
@@ -235,9 +237,7 @@ function errorsIn(label: string): string[] {
       const kind = line.replace(/\d+|[0-9a-f]{16,}/g, "#").slice(0, 200);
       if (!seen.has(kind)) seen.set(kind, line.slice(0, 600));
     }
-  return seen.size === 0
-    ? ["(no error)"]
-    : [...seen.values()].slice(0, ERRORS_SHOWN);
+  return seen.size === 0 ? ["(no error)"] : [...seen.values()].slice(0, most);
 }
 
 const here = instances({ work, root, log, acceptance: TOKEN });
@@ -384,6 +384,14 @@ async function main(): Promise<void> {
             work: join(work, `on-${label}`),
           }),
         );
+        await part("its pages open, and its agents' reads answer", () =>
+          opens({
+            base: mid.base,
+            admin: before.admin,
+            adminSession: before.adminSession,
+            workers: label === "partway" ? "older" : "newer",
+          }),
+        );
         written = await read(`snap-${label}-on`);
       } finally {
         await mid.stop();
@@ -402,6 +410,14 @@ async function main(): Promise<void> {
       return [];
     });
     served.push(label, `${label}-whole`);
+    // A page that leaves out what it couldn't read opens all the same, and only its log says why.
+    await part("nothing its Workers logged is a fault of their code", () =>
+      Promise.resolve(
+        errorsIn(label, Infinity).filter((l) =>
+          /\b(?:Type|Range|Reference)Error\b/.test(l),
+        ),
+      ),
+    );
     if (failures.length > failed)
       failures.push(
         `what its Workers logged:\n  ${errorsIn(label).join("\n  ")}`,
@@ -430,6 +446,15 @@ async function main(): Promise<void> {
         "images load, and count against who pays for them",
         await images.after(),
       );
+    check(
+      "its pages open, and its agents' reads answer",
+      await opens({
+        base: after.base,
+        admin: before.admin,
+        adminSession: before.adminSession,
+        workers: "newer",
+      }),
+    );
     check("used on, it takes new work", [
       ...(await carryOn({
         base: after.base,

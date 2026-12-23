@@ -45,6 +45,19 @@ interface WrittenSource {
   readonly isPull: boolean;
   /** The comment that was written; absent for the issue's or pull request's own body. */
   readonly commentId?: number | undefined;
+  /**
+   * The text was copied from GitHub. An `owner/name#n` in it is a repository there (rest's bodyBy), so
+   * whoever has that name here isn't told; `#n` is still this repository's.
+   */
+  readonly copied?: boolean | undefined;
+}
+
+/** The other repositories `text` names: none where it's GitHub's. */
+function elsewhere(
+  source: WrittenSource,
+  text: string,
+): readonly IssuesRefs.CrossRef[] {
+  return source.copied === true ? [] : IssuesRefs.crossRefsOf(text);
 }
 
 interface XrefOutMessage {
@@ -100,9 +113,9 @@ function rewritten(
   const said = new Map<string, IssuesRefs.CrossRef>();
   const nameOf = (r: IssuesRefs.CrossRef): string =>
     (r.owner + "/" + r.name + "#" + String(r.number)).toLowerCase();
-  for (const r of IssuesRefs.crossRefsOf(now)) said.set(nameOf(r), r);
+  for (const r of elsewhere(source, now)) said.set(nameOf(r), r);
   // At most MAX_CROSS_REFS already (crossRefsOf).
-  const refs = IssuesRefs.crossRefsOf(was).map(
+  const refs = elsewhere(source, was).map(
     (r) => said.get(nameOf(r)) ?? { ...r, sentence: "" },
   );
   if (refs.length === 0) return;
@@ -151,7 +164,7 @@ function outgoing(
       now,
       by,
     );
-  const refs = IssuesRefs.crossRefsOf(text);
+  const refs = elsewhere(source, text);
   if (refs.length === 0) return;
   const message: XrefOutMessage = {
     type: "issues/xref-out",

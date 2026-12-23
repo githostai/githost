@@ -114,6 +114,10 @@ function insert(sql: SqlStorage, q: Asked): void {
   );
 }
 
+function remove(sql: SqlStorage, id: string): void {
+  sql.exec("DELETE FROM Question WHERE id = ?", id);
+}
+
 function setAnswer(
   sql: SqlStorage,
   id: string,
@@ -227,6 +231,7 @@ export {
   end,
   insert,
   questionMigrations as migrations,
+  remove,
   select,
   selectEnded,
   selectNotices,

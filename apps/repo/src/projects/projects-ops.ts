@@ -5,6 +5,7 @@ import type { StatusFacts } from "@githost/directory/projects";
 import { HttpError } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Issues from "../issues/issues.ts";
+import type * as Repo from "../repo/repo.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsBurnup from "./projects-burnup.ts";
 import * as ProjectsFilter from "./projects-filter.ts";
@@ -2230,7 +2231,7 @@ async function factsOf(
   const ids = [
     ...(ownerId === undefined ? [] : [ownerId]),
     ...issue.assignees,
-    ...(issue.author.accountId > 0 ? [issue.author.accountId] : []),
+    ...accountIdsOf(issue.author),
     ...extras.reviewers.map((r) => r.accountId),
   ];
   const people = ids.length === 0 ? [] : await ctx.ports.people(ids);
@@ -2243,6 +2244,10 @@ async function factsOf(
     named,
   );
 }
+
+/** An author's account, to be named; none for nobody and for someone outside. */
+const accountIdsOf = (a: Repo.Author): readonly number[] =>
+  a.outside === undefined && a.accountId > 0 ? [a.accountId] : [];
 
 /** The facts an item copies, its people named from `named` (factsOf's, or a batch's one read). */
 function factsNamed(
@@ -2262,7 +2267,9 @@ function factsNamed(
     stateReason: issue.stateReason,
     merged: issue.mergedAt !== null,
     type: issue.type?.name ?? null,
-    author: named.get(issue.author.accountId) ?? null,
+    author:
+      accountIdsOf(issue.author).flatMap((id) => named.get(id) ?? [])[0] ??
+      null,
     assignees: issue.assignees.flatMap((id) => {
       const p = named.get(id);
       return p === undefined ? [] : [p];
@@ -2479,7 +2486,7 @@ async function addBatch(
   const joining = got.joined.filter((j) => !had.has(j.issue.number));
   const accountIds = joining.flatMap((j) => [
     ...j.issue.assignees,
-    ...(j.issue.author.accountId > 0 ? [j.issue.author.accountId] : []),
+    ...accountIdsOf(j.issue.author),
   ]);
   const people =
     accountIds.length === 0 ? [] : await ctx.ports.people(accountIds);

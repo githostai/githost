@@ -11,6 +11,10 @@
  * always labeled "imported", with the plain outlined letter of a name that's nobody's: never a
  * creature, so it doesn't read as an agent that worked here.
  *
+ * Someone who wrote it on GitHub before it was copied here (`kind="outside"`) reads "octocat on GitHub",
+ * those words on every one, since `octocat` here may be somebody else. The name leads to their page there,
+ * without our links' color, so it never looks like an account here.
+ *
  * An agent reads the same everywhere on a page (lib/format.ts agentNamed, githost#388): "builder-7"
  * where its owner is unmistakable (ines's own repositories, ines or her agents reading), its login
  * "ines/builder-7" anywhere else. Whom it acts for follows ("for rhea") only when it's someone
@@ -36,7 +40,7 @@ import Login from "./Login.astro";
 import Via from "./Via.astro";
 interface Props {
   name: string;
-  kind?: Kind | "User" | "Bot" | "Organization" | "unknown" | "imported" | undefined;
+  kind?: Kind | "User" | "Bot" | "Organization" | "unknown" | "imported" | "outside" | undefined;
   /** Link the name to the identity's page. Default true. */
   link?: boolean;
   /** Show an "agent" Label after an agent's name (people and organizations get none). */
@@ -65,7 +69,9 @@ const { name, kind, link: linkProp = true, showKind = false, size = 20, forWhom:
 // githost[bot] and github-actions[bot] are names with no account: no page, and nobody's agent.
 const builtin = isBuiltinLogin(name);
 // Profiles need an account: signed out, a name is text. So is one no account answers to.
-const link = linkProp && Astro.locals.me !== null && kind !== "unknown" && !builtin;
+const link = linkProp && Astro.locals.me !== null && kind !== "unknown" && kind !== "outside" && !builtin;
+// "octocat on GitHub": the name leads to their page there, whoever reads.
+const outside = kind === "outside" ? name.replace(/ on GitHub$/, "") : undefined;
 const imported = kind === "imported";
 const agent = !builtin && (kind === "agent" || kind === "Bot");
 // One agent reads one way on a page (lib/format.ts agentNamed): "builder-1" where its owner is
@@ -83,7 +89,7 @@ const wraps = agent && !truncate;
 ---
 <span class:list={["who", agent && "who-agent", truncate && "who-truncate"]}>
   {mark && <IdentityMark name={name} kind={kind} size={size} />}
-  {link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name} aria-label={wraps && shown.includes("/") ? shown : undefined}>{wraps ? <Login name={shown} /> : shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{wraps ? <Login name={shown} /> : shown}</span>}
+  {outside !== undefined ? <span class="who-outside">{linkProp ? <a class="who-name" href={`https://github.com/${encodeURIComponent(outside)}`} rel="nofollow noopener noreferrer">{outside}</a> : outside} on GitHub</span> : link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name} aria-label={wraps && shown.includes("/") ? shown : undefined}>{wraps ? <Login name={shown} /> : shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{wraps ? <Login name={shown} /> : shown}</span>}
   {imported && <Label size="sm" class="kind-label" title="Wrote this before githost, brought in with the record.">imported</Label>}
   {agent && (showKind ? <Label size="sm" class="kind-label">agent</Label> : <span class="sr-only"> (agent)</span>)}
   {forWhom !== undefined && <span class="who-for">for {link ? <a href={profilePath(forWhom)}>{forWhom}</a> : forWhom}</span>}
@@ -92,5 +98,6 @@ const wraps = agent && !truncate;
 <style>
   /* For whom an agent acts: part of who it is, said quietly after its name. */
   .who-for { color: var(--fg-muted); font-weight: var(--fw-normal); white-space: nowrap; }
+  .who-outside, .who-outside a { color: var(--fg-default); }
   .who-for a { color: var(--fg-default); font-weight: var(--fw-medium); }
 </style>

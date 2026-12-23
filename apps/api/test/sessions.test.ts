@@ -236,6 +236,31 @@ describe("REST v3 agent sessions", () => {
     });
   });
 
+  it("refuses a field it doesn't know, before anything starts or ends", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const agent = AGENT.replace(/\/sessions$/, "");
+    const asked: readonly (readonly [string, string, object])[] = [
+      ["POST", AGENT, { message: "go", keep: true }],
+      ["POST", `${AGENT}/${SESSION}/renew`, { keep_conversation: true }],
+      ["PATCH", `${AGENT}/${SESSION}`, { goal: null, resume: true }],
+      ["POST", `${AGENT}/${SESSION}/cancel`, { push_first: true }],
+      ["POST", `${AGENT}/${SESSION}/wake`, { message: "are you there?" }],
+      ["PUT", `${agent}/suspended`, { why: "enough" }],
+      ["PUT", "/api/v3/user/suspended_agents", { everyone_below: true }],
+      ["PUT", `${agent}/budget`, { budget_usd: 5, was_usd: 1, until: "now" }],
+      ["POST", `${agent}/retire`, { hand_to: "mona/other" }],
+    ];
+    for (const [method, path, body] of asked) {
+      const r = await call(w, method, path, { auth, body });
+      expect(r.status, path).toBe(422);
+      expect(JSON.stringify(r.body), path).toMatch(
+        /unknown field|isn't a field here/,
+      );
+    }
+    expect(toAccount(w)).toEqual([]);
+  });
+
   it("acts on a named session only when it is the live one", async () => {
     const w = world();
     const other = "f".repeat(20);

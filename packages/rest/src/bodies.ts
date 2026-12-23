@@ -80,6 +80,21 @@ export interface BodyPlace {
   readonly full: string;
 }
 
+/**
+ * A body to render: its text, or `github`, the text of one written on GitHub and copied here
+ * (githost#605). An `@name` in that is somebody there, whoever has the name here.
+ */
+export type Body = string | null | undefined | { readonly github: string };
+
+/** `body` as whoever wrote it meant its names: `author` is a Repo.Author. */
+export const bodyBy = (
+  author: { readonly outside?: object | undefined },
+  body: string,
+): Body => (author.outside === undefined ? body : { github: body });
+
+const textIn = (b: Body): string =>
+  typeof b === "object" && b !== null ? b.github : (b ?? "");
+
 /** The most of the owner's teams one write tells: the Repo's MAX_MENTION_TEAMS (reach.ts). */
 export const MAX_TEAMS = 10;
 /** Names a notice lists before it counts the rest. */
@@ -211,9 +226,10 @@ async function accountKinds(
 export async function bodiesHtml(
   ports: BodyPorts,
   place: BodyPlace,
-  bodies: readonly (string | null | undefined)[],
+  bodies: readonly Body[],
 ): Promise<(string | undefined)[]> {
-  const texts = bodies.map((b) => b ?? "");
+  const texts = bodies.map(textIn);
+  const copied = bodies.map((b) => typeof b === "object" && b !== null);
   if (texts.every((t) => t.trim() === "")) return texts.map(() => "");
   const cand = texts.map((t) => candidates(t, place.full));
   const numbers = [...new Set(cand.flatMap((c) => c.numbers))].slice(
@@ -221,7 +237,11 @@ export async function bodiesHtml(
     MAX_PAGE_NUMBERS,
   );
   const logins = [
-    ...new Set(cand.flatMap((c) => c.logins.map((l) => l.toLowerCase()))),
+    ...new Set(
+      cand.flatMap((c, i) =>
+        copied[i] === true ? [] : c.logins.map((l) => l.toLowerCase()),
+      ),
+    ),
   ].slice(0, MAX_LOOKUP);
   const shas = [...new Set(cand.flatMap((c) => c.shas))].slice(
     0,
@@ -232,8 +252,12 @@ export async function bodiesHtml(
     accountKinds(ports.directory, logins),
   ]);
   const segs = texts.map(suggestionSegments);
+  const github = segs
+    .flatMap((s, i) => s.map(() => copied[i] === true))
+    .flatMap((c, i) => (c ? [i] : []));
   const out = await ports.markdown({
     docs: segs.flat(),
+    ...(github.length > 0 ? { github } : {}),
     ...(shas.length > 0 ? { shas } : {}),
     refs: {
       issues: Object.fromEntries(
