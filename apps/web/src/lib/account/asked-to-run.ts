@@ -67,18 +67,29 @@ interface AskedToRun {
 interface Asked {
   readonly ask: AskedToRun;
   readonly more: number;
-  /** Whether the agent's side is there to take an answer; null where githost couldn't tell. */
-  readonly there: boolean | null;
+  /**
+   * Why an answer given here now would reach nobody: the agent's computer isn't connected (`offline`), or nothing there
+   * is listening for one (`unheard`). Null where one may, or where githost can't tell.
+   */
+  readonly away: "offline" | "unheard" | null;
 }
 
+/** How often a page looks whether an agent that was away can take an answer again. */
+const BACK_MS = 15_000;
+
 /**
- * When a page with an answer on its way looks again by itself: soon, and less often the longer nothing comes of it.
- * Null with none on its way.
+ * When the page looks again by itself. With an answer on its way: soon, and less often the longer nothing comes of it.
+ * With nobody there to take one: until somebody is. Otherwise null, since the agent's own stamp says when to.
  */
-const looksAgainAt = (stands: Stands, now: number): number | null =>
+const looksAgainAt = (
+  { ask: { stands }, away }: Pick<Asked, "ask" | "away">,
+  now: number,
+): number | null =>
   stands.kind === "sending"
     ? now + Math.max(2_000, (now - stands.at) / 4)
-    : null;
+    : away !== null && (stands.kind === "open" || stands.kind === "unreached")
+      ? now + BACK_MS
+      : null;
 
 /** How long after it ended a question stays on the page, with nothing else waiting. */
 const SAID_FOR_MS = 10 * 60_000;
@@ -158,6 +169,8 @@ function shownOf(
   list: Question.List,
   named: string | null,
   viewer: { readonly id: number | null; readonly tried: boolean },
+  /** The agent's computer isn't connected, as the page's own list of them says: known sooner than `there`. */
+  offline: boolean,
   now: number,
 ): Asked | null {
   const [oldest] = list.open;
@@ -184,7 +197,7 @@ function shownOf(
       stands: standsOf(q, viewer.id, tried),
     },
     more: list.open.filter((o) => o !== q).length,
-    there: list.there,
+    away: offline ? "offline" : list.there === false ? "unheard" : null,
   };
 }
 

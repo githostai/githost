@@ -17,6 +17,7 @@ async function askedOf(
   s: Services,
   agent: number,
   at: URL,
+  offline: boolean,
   now: number,
 ): Promise<Asked | null> {
   const list = await onAccount(s, "auth questions", (a) =>
@@ -31,6 +32,7 @@ async function askedOf(
     list,
     named === NEXT ? null : named,
     { id: s.viewerId, tried: at.searchParams.get("tried") === "1" },
+    offline,
     now,
   );
 }

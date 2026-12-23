@@ -855,11 +855,11 @@ const spentOut = !gone && halt === null && budget !== null && budget.exhausted &
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const waits = head === null ? null : waitsFor({ ...head, state: st });
 // What it asks to run, or the question the address names (1): one that's settled is still read there.
-const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission && !st.question.asleep) || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, now) : null;
+const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission && !st.question.asleep) || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now) : null;
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
 const lastAsked = a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name);
 /** An answer on its way: the page looks again in a moment, rather than when the agent next does something. */
-const answerGoing = asked === null ? null : looksAgainAt(asked.ask.stands, now);
+const answerGoing = asked === null ? null : looksAgainAt(asked, now);
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
 // Its pull requests, open then merged (lib/account/agent-pulls.ts). What it did, below, leaves out what
 // these say.

@@ -53,31 +53,31 @@ const list = (
 ): Question.List => ({ open: waiting, ended, there: true });
 
 void test("the oldest that waits is shown, and how many wait after it", () => {
-  const shown = shownOf(list([open("a"), open("b")]), null, me, NOW);
+  const shown = shownOf(list([open("a"), open("b")]), null, me, false, NOW);
   assert.equal(shown?.ask.id, "a");
   assert.equal(shown.more, 1);
   assert.deepEqual(shown.ask.may, { allow: true, refuse: true });
 });
 
 void test("the one the address names stays, answered or not, while another waits", () => {
-  const b = shownOf(list([open("a"), open("b")]), "b", me, NOW);
+  const b = shownOf(list([open("a"), open("b")]), "b", me, false, NOW);
   assert.equal(b?.ask.id, "b");
   assert.equal(b.more, 1);
   const longAgo = over("a", "allowed", { endedAt: NOW - 3_600_000 });
-  const a = shownOf(list([open("b")], [longAgo]), "a", me, NOW);
+  const a = shownOf(list([open("b")], [longAgo]), "a", me, false, NOW);
   assert.equal(a?.ask.id, "a");
   assert.equal(a.more, 1);
 });
 
 void test("a settled one goes after a while, with nothing else waiting, and is never shown unnamed", () => {
   const longAgo = over("a", "allowed", { endedAt: NOW - 3_600_000 });
-  assert.equal(shownOf(list([], [longAgo]), "a", me, NOW), null);
-  assert.equal(shownOf(list([], [over("a", "allowed")]), null, me, NOW), null);
+  assert.equal(shownOf(list([], [longAgo]), "a", me, false, NOW), null);
+  assert.equal(shownOf(list([], [over("a", "allowed")]), null, me, false, NOW), null);
 });
 
 void test("allowed is said only once the step started, by whom and through what", () => {
   const stands = (q: Question.View) =>
-    shownOf(q.state === "over" ? list([], [q]) : list([q]), q.id, me, NOW)?.ask
+    shownOf(q.state === "over" ? list([], [q]) : list([q]), q.id, me, false, NOW)?.ask
       .stands;
   const given = {
     answer: "yes",
@@ -117,7 +117,7 @@ void test("allowed is said only once the step started, by whom and through what"
 
 void test("an answer that came after the terminal's is said to have changed nothing", () => {
   const late = (tried: boolean, q: Question.View) => {
-    const stands = shownOf(list([], [q]), "a", { id: ME, tried }, NOW)?.ask
+    const stands = shownOf(list([], [q]), "a", { id: ME, tried }, false, NOW)?.ask
       .stands;
     return stands?.kind === "elsewhere" ? stands.late : undefined;
   };
@@ -130,8 +130,17 @@ void test("an answer that came after the terminal's is said to have changed noth
 });
 
 void test("with an answer on its way the page looks again soon, then less often", () => {
-  const sent = (at: number) => ({ kind: "sending", got: false, at }) as const;
-  assert.equal(looksAgainAt(sent(NOW), NOW), NOW + 2_000);
-  assert.equal(looksAgainAt(sent(NOW - 80_000), NOW), NOW + 20_000);
-  assert.equal(looksAgainAt({ kind: "open" }, NOW), null);
+  const next = (q: Question.View, there: boolean, offline = false) => {
+    const asked = shownOf({ ...list([q]), there }, null, me, offline, NOW);
+    assert.ok(asked !== null);
+    return looksAgainAt(asked, NOW);
+  };
+  const sent = (at: number) =>
+    open("a", { state: "sending", answeredAt: at, can: [] });
+  assert.equal(next(sent(NOW), true), NOW + 2_000);
+  assert.equal(next(sent(NOW - 80_000), true), NOW + 20_000);
+  assert.equal(next(open("a"), true), null);
+  // Nobody there to take an answer: it looks until somebody is.
+  assert.equal(next(open("a"), false), NOW + 15_000);
+  assert.equal(next(open("a"), true, true), NOW + 15_000);
 });

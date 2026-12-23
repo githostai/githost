@@ -25,7 +25,7 @@ interface Env {
   readonly CODESPACES: string;
   /** The limit ada's machines have reached this month: "minutes", "cost" or "none". */
   readonly LIMIT: string;
-  /** What builder-1 asks to run: which of ASKS, or "there", settled on its computer while the page is open. */
+  /** What builder-1 asks to run: which of ASKS, "away", with nothing there to take an answer, or "there", settled on its computer while the page is open. */
   readonly ASK: string;
   readonly TOKEN: string;
   readonly OPENED: string;
@@ -136,7 +136,7 @@ function askedList(which: string): Question.List {
   return {
     open: all.filter((q) => q.state !== "over"),
     ended: all.filter((q) => q.state === "over"),
-    there: true,
+    there: which !== "away",
   };
 }
 const json = (body: string, status = 200): Response =>

@@ -25,7 +25,7 @@ interface Props {
 const { asked, named, ...rest } = Astro.props;
 ---
 {named && <span hidden data-asked-by-press></span>}
-<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} there={asked.there} {...rest} />}</div>
+<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} away={asked.away} {...rest} />}</div>
 <script>
   /** How long presses are held back after what stands here has changed by itself. */
   const HOLD_MS = 700;

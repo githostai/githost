@@ -89,6 +89,8 @@ answer again when it's sent, so the page never offers what would be refused. Wha
   one. The next one comes by a press of its own, where neither answer was.
 - **A tap on its way lands on nothing.** Presses are held back for 0.7 seconds after the page has opened at a question or
   changed one by itself, and the card keeps its height.
+- **No buttons where nobody would hear.** With the agent's computer not connected, or nothing on it listening, the card says so
+  in place of them, and looks again every 15 seconds.
 - **Nothing is said before it's known.** An answer is "sending" until the agent's side takes it, and "Allowed" once the step has
   started. While it's on its way the page looks again after 2 seconds, and then less and less often.
 

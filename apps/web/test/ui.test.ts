@@ -859,7 +859,7 @@ void describe("server rendering", () => {
       (await fetch(`${base}${at}`, { headers: { cookie } })).text();
     const page = await read();
     assert.match(
-      page,
+      page.replace(/<\/?span[^>]*>/g, ""),
       /id="question"[\s\S]*?builder-1 wants to run a command[\s\S]*?git push origin index-speed[\s\S]*?>Allow once<[\s\S]*?Don(?:'|&#39;)t allow…/,
     );
     const press = async (answer: string): Promise<string> => {
