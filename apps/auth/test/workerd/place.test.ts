@@ -946,6 +946,38 @@ describe("with nobody having chosen, the page and the start agree", () => {
     expect((await start()).body).toMatchObject({ runner: "r1" });
   });
 
+  it("that one an agent on githost starts goes beside it, though a computer was joined since, unless a person chose (githost#870)", async () => {
+    await world();
+    await keep(true);
+    const lead = { by: ACCOUNTS.agent, asked: false };
+    // Its lead isn't at work anywhere yet: the computer, which the lead isn't let start agents on.
+    expect(await pick(lead, CHILD)).toMatchObject({ picked: false });
+    const { body } = await start("githost");
+    expect(body).toMatchObject({ place: "githost" });
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO RunnerPlacement (accountId, agentId, runnerId, since) VALUES (?, ?, ?, 1)",
+        ACCOUNTS.person,
+        ACCOUNTS.agent,
+        String(field(body, "runner")),
+      );
+    });
+    expect(await pick(lead, CHILD)).toMatchObject({
+      picked: true,
+      kind: "container",
+    });
+    // Named, it's the same place.
+    expect(await pick({ ...lead, runner: "githost" }, CHILD)).toMatchObject({
+      picked: true,
+      kind: "container",
+    });
+    // Its person starts it themselves: on their computer, as before.
+    expect(await pick({}, CHILD)).toMatchObject({ id: "r1" });
+    // Chosen for the lead, a computer holds for those it starts.
+    await choose(on("computer"));
+    expect(await pick(lead, CHILD)).toMatchObject({ picked: false });
+  });
+
   it("that one that never ran, with no computer, goes to githost", async () => {
     await world();
     await keep(true);
