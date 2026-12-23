@@ -2218,6 +2218,24 @@ async function sessionRoutes(
         ),
         begun: true,
         afresh: at.name === `a${String(TIDY)}`,
+        // builder-1 has six subagents at work.
+        tasks:
+          at.name === `a${String(2 ** 40 + 1)}`
+            ? {
+                count: 6,
+                longest: [
+                  "Try the wikis page",
+                  "Try the issues page",
+                  "Try the codespaces page on a phone, in the dark",
+                  "Try the runners page",
+                  "Check every link in the docs",
+                ].map((words, i) => ({
+                  callId: `toolu_${String(i)}`,
+                  words,
+                  at: Date.now() - (14 - 2 * i) * 60_000,
+                })),
+              }
+            : null,
         // ledger-bot, asleep, comes back for a build; builder-1, at work, looks at its open work each hour.
         timer:
           at.name === `a${String(2 ** 40 + 5)}`

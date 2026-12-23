@@ -314,6 +314,14 @@
         ["<command-name>/status</command-name> STAYS", null],
         ["  <task-notification>STAYS</task-notification>", null],
         [
+          "<task-notification>\n<task-id>STAYS</task-id>\n<tool-use-id>toolu_01</tool-use-id>\n<event>STAYS</event></task-notification>",
+          null
+        ],
+        [
+          "<task-notification>\n<task-id>STAYS</task-id>\n<tool-use-id>toolu_01</tool-use-id>\n<status>completed</status>\n<summary>STAYS</summary>\n<result>STAYS</result></task-notification>",
+          "<task-notification><tool-use-id>toolu_01</tool-use-id><status>completed</status></task-notification>"
+        ],
+        [
           "<system-reminder>STAYS</system-reminder>\n<system-reminder>STAYS</system-reminder>\n  Go on. ",
           "Go on."
         ],

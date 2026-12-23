@@ -117,6 +117,7 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
+import * as TranscriptTasks from "../transcript/transcript-tasks.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as Machine from "../machine/machine.ts";
 import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
@@ -7367,6 +7368,7 @@ async function listSessions(
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     timer: TimerOps.next(access, open, Date.now()),
+    tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access),
     ownersTold: waits !== undefined && (await ownersTold(access)),

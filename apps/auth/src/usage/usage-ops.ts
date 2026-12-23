@@ -25,6 +25,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as Started from "../session/started.ts";
+import * as TasksSql from "../transcript/transcript-tasks-sql.ts";
 import * as UsageCauseOps from "./usage-cause-ops.ts";
 import { type Spend, spendOfCall, spendsOf } from "./usage.ts";
 
@@ -324,8 +325,20 @@ function noteTurn(
     if (
       written !== "not" ||
       (!turn.call && (newest === null || turn.at > newest))
-    )
+    ) {
       heard.set(context.storage, { id: ref.id, at: turn.at });
+      // The turn ended with no subagent left running: a kind is said only where all that runs is of it.
+      const { waits, started } = turn;
+      const kind = started?.kind ?? "helper";
+      if (
+        turn.state === "idle" &&
+        ((waits ?? null) === null || kind !== "helper")
+      )
+        TasksSql.dropAll(context.sql, {
+          accountId: ref.accountId,
+          session: ref.id,
+        });
+    }
     // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
     if (written === "moved")
       SessionOps.activityMoved(context, ref, turn.state, now);

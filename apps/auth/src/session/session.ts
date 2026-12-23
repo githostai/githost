@@ -790,6 +790,17 @@ interface SessionWaitsOn {
   readonly message: string | null;
 }
 
+interface SessionTasks {
+  readonly count: number;
+  /** Those at work the longest, a few of them, in the words the agent started each with. */
+  readonly longest: readonly {
+    /** The call that started it, a step of the session's conversation. */
+    readonly callId: string;
+    readonly words: string;
+    readonly at: number;
+  }[];
+}
+
 interface SessionList {
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
@@ -815,6 +826,8 @@ interface SessionList {
   readonly held: SessionListHeld | null;
   /** The next of the timers it set itself, null with none to come (githost#861). */
   readonly timer: Timer.Next | null;
+  /** The subagents at work in its session now, to those who read its conversation; null for none (githost#884). */
+  readonly tasks: SessionTasks | null;
   /**
    * It starts by itself once there's somewhere for it to run (githost#870): when what it starts on was written or
    * assigned, null when nothing waits.
@@ -2272,6 +2285,7 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   PictureTaken,
+  SessionTasks as Tasks,
   SubagentState,
   SubagentTaken,
   AnswerAsk,

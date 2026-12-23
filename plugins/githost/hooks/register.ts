@@ -5655,6 +5655,18 @@ const TOLD_MORE =
 const KEPT_REMINDER = "<system-reminder></system-reminder>";
 const KEPT_OUTPUT = "<bash-stdout></bash-stdout>";
 
+/** Claude Code's word that something it ran in the background is over: which call started that, and how it ended. */
+const OVER =
+  /^<task-notification>[\s\S]*?<tool-use-id>([\w-]+)<\/tool-use-id>[\s\S]*?<status>(\w+)<\/status>/;
+
+/** What's kept of Claude Code's own words: only that something it ran is over, for the agent's page (#884). */
+function overIn(words: string): string {
+  const [, call, status] = OVER.exec(words) ?? [];
+  return call === undefined || status === undefined
+    ? ""
+    : `<task-notification><tool-use-id>${call}</tool-use-id><status>${status}</status></task-notification>`;
+}
+
 /**
  * Words the agent was given, without Claude Code's own; empty where they're all its own. The reminders
  * before them go unsaid, as on the page. Further on, a tag is Claude Code's or in somebody's words:
@@ -5669,7 +5681,7 @@ function toldIn(text: string): string {
   let at = 0;
   while (reminder.test(text)) at = reminder.lastIndex;
   const words = text.slice(at).trim();
-  if (MACHINERY.test(words)) return "";
+  if (MACHINERY.test(words)) return overIn(words);
   const tags = DELIVERED.test(words)
     ? /(?<=\n)<(?:system-reminder|bash-stdout|bash-stderr)>/g
     : /<(?:system-reminder|bash-stdout|bash-stderr)>/g;
