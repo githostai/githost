@@ -1291,8 +1291,11 @@ pub struct Runner {
     /// Claude Code's own sign-in is open at this terminal: githost hears that, and nothing starts until it ends
     /// (`signs_in`).
     signing_in: AtomicBool,
-    /// What `check_claude` last said against Claude Code here, as the condition it stands as.
+    /// What `claude_stands_in_the_way` last said against Claude Code here, as the condition it stands as.
     claude_wanting: Mutex<Option<String>>,
+    /// When the person's Claude Code settings were last written, as `claude_stands_in_the_way` last asked: written
+    /// since, they may say something else.
+    settings_asked: Mutex<Option<std::time::SystemTime>>,
     /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
     claude_unlisted: AtomicU32,
     /// In a codespace, its person's login, once githost has said it since this started.
@@ -1997,6 +2000,13 @@ fn claude_dir() -> PathBuf {
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::util::person_home().join(".claude"))
+}
+
+/// When the person's own Claude Code settings were last written. None: there are none.
+fn settings_written() -> Option<std::time::SystemTime> {
+    std::fs::metadata(claude_dir().join("settings.json"))
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 /// Whether Claude Code settings, as their file's text, name a model of their own to fall back to.
@@ -2910,6 +2920,7 @@ impl Runner {
             sign_in: Mutex::default(),
             signing_in: AtomicBool::new(false),
             claude_wanting: Mutex::default(),
+            settings_asked: Mutex::default(),
             claude_unlisted: AtomicU32::new(0),
             persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
@@ -5388,7 +5399,7 @@ impl Runner {
         self.signing_in.load(Ordering::SeqCst)
     }
 
-    /// Whether Claude Code is missing or too old here, so no agent can start yet.
+    /// Whether Claude Code is missing, too old or refuses to start here, so no agent can start yet.
     pub fn wants_claude(&self) -> bool {
         self.claude_wanting.lock().unwrap().is_some()
     }
@@ -6113,6 +6124,34 @@ impl Runner {
             return Ok(());
         }
         crate::claude_code::claude_ready(&self.cfg.claude, &self.base_env())
+    }
+
+    /// What's in the way of every agent here: `check_claude`'s, or, on a person's machine, that Claude Code
+    /// refuses to start by their own settings (`claude_code::wont_start`). That takes a moment, so it isn't asked of
+    /// every start: only as githost-runner starts, when those settings change, and of a session that ended
+    /// before it began.
+    fn claude_stands_in_the_way(&self) -> Option<String> {
+        *self.settings_asked.lock().unwrap() = settings_written();
+        if let Err(w) = self.check_claude() {
+            return Some(w);
+        }
+        if !self.cfg.persons() {
+            return None;
+        }
+        crate::claude_code::wont_start(&self.cfg.claude, &self.base_env())
+    }
+
+    /// Whether no agent can start here until Claude Code is put right, asked now and said if it's news.
+    fn claude_refuses(&self) -> bool {
+        if self.wants_claude() {
+            return true;
+        }
+        let Some(w) = self.claude_stands_in_the_way() else {
+            return false;
+        };
+        self.tell_person(&w);
+        self.claude_is_wanting(&w);
+        true
     }
 
     // ---- jobs ----
@@ -9561,6 +9600,11 @@ impl Runner {
                     && (self.stuck(&s, w)
                         || (!alive && !launching && self.begun(&s, w) != Begun::Asked))
                 {
+                    // Claude Code ends at once where it refuses to start, whatever it's told: this one is
+                    // started again once that's put right, and nothing is until then.
+                    if !alive && self.claude_refuses() {
+                        continue;
+                    }
                     let said = json!({ "session": s.session, "agent": s.agent.login,
                         "never_began": { "after_secs": now() - w.at, "alive": alive,
                             "listed": row.and_then(|r| r.status.clone()),
@@ -10035,10 +10079,13 @@ impl Runner {
         }
     }
 
-    /// While Claude Code is missing or too old here, whether it has been put right since: then the page stops
-    /// saying so, as a start already would.
+    /// While Claude Code is missing, too old or refuses to start here, whether it has been put right since: then
+    /// the page stops saying so, as a start already would.
     fn recheck_claude(&self) {
         let Some(stood) = self.claude_wanting.lock().unwrap().clone() else {
+            if self.cfg.persons() && *self.settings_asked.lock().unwrap() != settings_written() {
+                self.claude_refuses();
+            }
             return;
         };
         {
@@ -10048,7 +10095,14 @@ impl Runner {
             }
             *at = now();
         }
-        if self.check_claude().is_ok() {
+        if let Some(w) = self.claude_stands_in_the_way() {
+            // Something else now: one just installed may refuse to start.
+            if homeless(&w) != stood {
+                self.conditions.lock().unwrap().retain(|c| *c != stood);
+                self.tell_person(&w);
+                self.claude_is_wanting(&w);
+            }
+        } else {
             // Which one it is goes with the same report, not up to a keepalive later.
             self.versions.lock().unwrap().1 = 0;
             self.read_versions();
@@ -11491,7 +11545,7 @@ impl Runner {
         // Restored and listening: what reaches it now is answered.
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
-        if let Err(w) = self.check_claude() {
+        if let Some(w) = self.claude_stands_in_the_way() {
             crate::warn!("githost-runner: {w}");
             if self.on_own_computer() {
                 crate::warn!(
@@ -14328,6 +14382,54 @@ mod tests {
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].contains("can be used here again"), "{told:?}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_code_that_refuses_to_start_is_said_until_it_would() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::util::TestDir::new("githostd-claude-refuses");
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        let (claude, refuses) = (d.join("claude"), d.join("refuses"));
+        // As Claude Code 2.1.354 ends either way: with 1, and its reason on stderr.
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\nagents) echo '[]' ;;\n-p) [ -e '{}' ] && echo 'Error: sandbox required but \
+             unavailable: bubblewrap (bwrap) not installed' >&2 || echo 'Error: Input must be provided' >&2; exit 1 ;;\n\
+             *) echo '2.9999.0 (Claude Code)' ;;\nesac\n",
+            refuses.display()
+        );
+        std::fs::write(&claude, script).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            claude: claude.display().to_string(),
+            ..Config::default()
+        };
+        let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        let heard = r.tell_me();
+        let said = || heard.try_iter().collect::<Vec<String>>();
+        assert!(!r.claude_refuses());
+        assert_eq!((r.cannot_start(), said()), (None, vec![]));
+        std::fs::write(&refuses, "").unwrap();
+        assert!(r.claude_refuses());
+        assert!(r.claude_refuses());
+        assert_eq!(r.cannot_start(), Some("claude-missing"));
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Claude Code won't start"), "{told:?}");
+        assert!(
+            told[0].contains("bubblewrap (bwrap) not installed"),
+            "{told:?}"
+        );
+        // It stands while that's so, though this Claude Code is there and new enough.
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!((r.cannot_start(), said()), (Some("claude-missing"), vec![]));
+        std::fs::remove_file(&refuses).unwrap();
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!(r.cannot_start(), None);
+        assert!(r.conditions.lock().unwrap().is_empty());
+        assert!(said()[0].contains("can be used here again"));
     }
 
     #[test]

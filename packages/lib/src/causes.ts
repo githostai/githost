@@ -229,7 +229,7 @@ const HELD_ON_PERSON = {
   "computer-offline": (on: string) =>
     `is on ${on}, which is offline: it reads this once that's back`,
   "computer-claude-missing": (on: string) =>
-    `is on ${on}, where Claude Code is missing or too old: it reads this once that's put right`,
+    `is on ${on}, where Claude Code is missing, too old or won't start: it reads this once that's put right`,
   "computer-not-trusted": (on: string) =>
     `is on ${on}, where Claude Code doesn't trust the agents' folder yet: it reads this once it does`,
   "computer-signing-in": (on: string) =>
