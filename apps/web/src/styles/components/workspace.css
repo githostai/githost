@@ -1287,6 +1287,9 @@
   display: block;
   width: 100%;
   height: 100%;
+  /* Until a picture comes at a new size, the last one keeps its shape. */
+  object-fit: cover;
+  object-position: left top;
   touch-action: none;
 }
 .ws-appv[data-width="phone"] canvas {
