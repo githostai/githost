@@ -47,6 +47,8 @@ const MAX_PICTURES = 200;
  * seen to start. Past them, a new one's isn't.
  */
 const MAX_SUBAGENTS = 200;
+/** Subagents at work in a session that are noted at once: more are at work unnamed. */
+const MAX_TASKS = 50;
 const DAY_MS = 24 * 3600_000;
 /** Transcripts one retention pass lets go of, their days past. */
 const EXPIRE_PER_PASS = 10;
@@ -277,6 +279,7 @@ export {
   MOVE_PER_PASS,
   MAX_PICTURES,
   MAX_SUBAGENTS,
+  MAX_TASKS,
   MAX_PIECE,
   OPEN_AFTER_END_MS,
   PAGE_BYTES,

@@ -35,6 +35,9 @@
   "-/read/pick.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/people.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/picture.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -62,9 +65,10 @@
   "-/read/where.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
+  "-/read/who.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "-/zone.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -796,6 +800,9 @@
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget",
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
+  "orgs/[org]/projects/[n]/deleted.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+  ],
   "orgs/[org]/projects/[n]/index.astro": [
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget",
     "projects tab: a repository's linked Projects listed and searched; Open and Closed; private ones only to the owner's people; the empty state; Link a project; each axe-clean and in budget",
@@ -888,6 +895,7 @@
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean"
   ],
   "orgs/[org]/settings/repositories.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "orgs/[org]/settings/runners/[id].astro": [
@@ -1065,6 +1073,9 @@
     "projects v2: an org's Project as a table and a board, a filter mistake named, Load more, each axe-clean and in budget"
   ],
   "users/[user]/projects/[n]/copy.astro": [
+    "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
+  ],
+  "users/[user]/projects/[n]/deleted.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
   "users/[user]/projects/[n]/index.astro": [

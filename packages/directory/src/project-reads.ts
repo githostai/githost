@@ -4,6 +4,7 @@
 // only where a Project is and what it's called, so a list shows what the Project lets the caller see
 // once the caller opens it.
 import { batch, query, type Query, type Reads } from "./d1.ts";
+import type { DeletedCursor } from "./read.ts";
 
 /** Where a Project stands, as its newest status update says (GitHub's ProjectV2StatusUpdateStatus). */
 export type ProjectStatus =
@@ -157,8 +158,8 @@ export async function projectById(
 }
 
 /**
- * An owner's Projects past number `after`, in order, whatever their state: at most `limit`, by the index of
- * their numbers. One subrequest.
+ * An owner's Projects past number `after`, in order, whatever their state, deleted ones still kept for a
+ * restore included: at most `limit`, by the indexes of their numbers. One subrequest.
  */
 export async function projectsOwnedAfter(
   r: Reads,
@@ -167,12 +168,110 @@ export async function projectsOwnedAfter(
   limit: number,
 ): Promise<readonly { readonly id: number; readonly number: number }[]> {
   return query<{ id: number; number: number }>(r, {
-    sql: "SELECT id, number FROM projects WHERE owner_id = ? AND number > ? ORDER BY number LIMIT ?",
+    sql:
+      "SELECT id, number FROM projects WHERE owner_id = ?1 AND number > ?2" +
+      " UNION ALL SELECT id, number FROM deleted_projects WHERE owner_id = ?1 AND number > ?2" +
+      " ORDER BY number LIMIT ?3",
     params: [ownerId, after, Math.min(limit, MAX_PROJECTS_PAGE)],
   });
 }
 
-/** Projects by id, at most MAX_PROJECTS_PAGE, as a query to batch: their ids and titles. */
+/** A deleted Project, still kept for a restore. */
+export interface DeletedProject {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly number: number;
+  readonly title: string;
+  readonly createdAt: number;
+  /** When it was deleted: restorable until this plus the window (lib RESTORE_WINDOW_MS). */
+  readonly deletedAt: number;
+  /** Who deleted it, and their login as it is now; null once nobody has that account. */
+  readonly deletedBy: number;
+  readonly deletedByLogin: string | null;
+}
+
+/** An owner's deleted Projects, a page. */
+export interface DeletedProjectsPage {
+  readonly items: readonly DeletedProject[];
+  readonly next: DeletedCursor | undefined;
+}
+
+/**
+ * An owner's deleted Projects, newest deletion first, before `before`, `skip` of them passed over. These
+ * titles are in no other list: whoever calls this shows them only to the owner, or an organization's
+ * owners. One subrequest.
+ */
+export async function deletedProjects(
+  r: Reads,
+  ownerId: number,
+  before: DeletedCursor | undefined,
+  limit: number,
+  skip = 0,
+): Promise<DeletedProjectsPage> {
+  const n = Math.min(limit, MAX_PROJECTS_PAGE);
+  const at = before?.at ?? Number.MAX_SAFE_INTEGER;
+  const id = before?.id ?? Number.MAX_SAFE_INTEGER;
+  const rows = await query<{
+    id: number;
+    number: number;
+    title: string;
+    created_at: number;
+    deleted_at: number;
+    deleted_by: number;
+    deleted_by_login: string | null;
+  }>(r, {
+    sql:
+      // Whoever deleted it may be an agent, which accounts never holds: its login is its owner's and its name.
+      "SELECT d.id, d.number, d.title, d.created_at, d.deleted_at, d.deleted_by," +
+      " coalesce(a.login, go.login || '/' || g.name) AS deleted_by_login" +
+      " FROM deleted_projects d LEFT JOIN accounts a ON a.id = d.deleted_by" +
+      " LEFT JOIN agents g ON g.id = d.deleted_by LEFT JOIN accounts go ON go.id = g.owner_id" +
+      " WHERE d.owner_id = ? AND (d.deleted_at < ? OR (d.deleted_at = ? AND d.id < ?))" +
+      " ORDER BY d.deleted_at DESC, d.id DESC LIMIT ? OFFSET ?",
+    params: [ownerId, at, at, id, n + 1, skip],
+  });
+  const items = rows.slice(0, n).map((x) => ({
+    id: x.id,
+    ownerId,
+    number: x.number,
+    title: x.title,
+    createdAt: x.created_at,
+    deletedAt: x.deleted_at,
+    deletedBy: x.deleted_by,
+    deletedByLogin: x.deleted_by_login,
+  }));
+  const last = items.at(-1);
+  return {
+    items,
+    next:
+      rows.length > n && last !== undefined
+        ? { at: last.deletedAt, id: last.id }
+        : undefined,
+  };
+}
+
+/**
+ * The id of the deleted Project `login`'s number `number` named, while it's kept: for the page at its old
+ * address, which asks the Project itself whether the caller may hear of it. One subrequest.
+ */
+export async function deletedProjectId(
+  r: Reads,
+  login: string,
+  number: number,
+): Promise<number | undefined> {
+  const [row] = await query<{ id: number }>(r, {
+    sql:
+      "SELECT d.id FROM accounts a JOIN deleted_projects d ON d.owner_id = a.id" +
+      " WHERE a.login_lc = ? AND d.number = ?",
+    params: [login.toLowerCase(), number],
+  });
+  return row?.id;
+}
+
+/**
+ * Projects by id, at most MAX_PROJECTS_PAGE, as a query to batch: their ids and titles, deleted ones still kept
+ * for a restore included, since an audit log names what was deleted.
+ */
 export function projectTitlesQuery(
   ids: readonly number[],
 ): Query<{ id: number; title: string }[]> {
@@ -181,7 +280,9 @@ export function projectTitlesQuery(
       "projectTitlesQuery takes at most " + String(MAX_PROJECTS_PAGE),
     );
   return {
-    sql: "SELECT id, title FROM projects WHERE id IN (SELECT value FROM json_each(?))",
+    sql:
+      "SELECT id, title FROM projects WHERE id IN (SELECT value FROM json_each(?1))" +
+      " UNION ALL SELECT id, title FROM deleted_projects WHERE id IN (SELECT value FROM json_each(?1))",
     params: [JSON.stringify(ids)],
   };
 }

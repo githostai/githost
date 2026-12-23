@@ -155,9 +155,28 @@ async function tell(
 }
 
 /**
- * `GET /-/machine/crashes?codespace=`: the times the viewer's own codespace stopped with nobody asking, that they
- * haven't put away. `POST …&seen=<at>` puts away that one and those before it. Bounds: 1.
+ * `GET /-/machine/disk?codespace=`: what the viewer's own codespace says of its disk: the times it stopped with nobody
+ * asking, that they haven't put away, and whether it can't be saved now (null: it can). Bounds: 1.
  */
+async function disk(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const c = await ownCodespace(locals.services, name);
+  if (c === undefined) return refuse(404, "Not found");
+  return Response.json(
+    { crashes: c.crashes, unsaved: c.unsaved },
+    { headers: { "cache-control": "no-store" } },
+  );
+}
+
+/** `POST /-/machine/crashes?codespace=&seen=<at>`: puts away that crash and those before it. Bounds: 1. */
 async function crashes(
   url: URL,
   request: Request,
@@ -169,11 +188,6 @@ async function crashes(
   const name = url.searchParams.get("codespace") ?? "";
   if (!isOwnName(name)) return refuse(400, "codespace is its name");
   const headers = { "cache-control": "no-store" };
-  if (request.method === "GET") {
-    const c = await ownCodespace(locals.services, name);
-    if (c === undefined) return refuse(404, "Not found");
-    return Response.json(c.crashes, { headers });
-  }
   const seen = Number(url.searchParams.get("seen") ?? "");
   if (!Number.isSafeInteger(seen) || seen <= 0)
     return refuse(400, "seen is when the newest one shown stopped");
@@ -188,28 +202,6 @@ async function crashes(
       return refuse(e.status, e.message, e.type);
     throw e;
   }
-}
-
-/**
- * `GET /-/machine/unsaved?codespace=`: whether the disk of the viewer's own codespace can't be saved now;
- * `{"unsaved": null}` where it can. Bounds: 1.
- */
-async function unsaved(
-  url: URL,
-  request: Request,
-  locals: App.Locals,
-): Promise<Response> {
-  if (!sameOrigin(request, url.origin))
-    return refuse(403, "Only githost's own pages ask this");
-  if (locals.me === null) return refuse(401, "Sign in first");
-  const name = url.searchParams.get("codespace") ?? "";
-  if (!isOwnName(name)) return refuse(400, "codespace is its name");
-  const c = await ownCodespace(locals.services, name);
-  if (c === undefined) return refuse(404, "Not found");
-  return Response.json(
-    { unsaved: c.unsaved },
-    { headers: { "cache-control": "no-store" } },
-  );
 }
 
 /**
@@ -264,10 +256,8 @@ async function settle(
 
 const handle: APIRoute = async ({ params, url, request, locals }) => {
   const op = params.op ?? "";
-  if (op === "unsaved" && request.method === "GET")
-    return await unsaved(url, request, locals);
-  if (op === "crashes" && request.method === "GET")
-    return await crashes(url, request, locals);
+  if (op === "disk" && request.method === "GET")
+    return await disk(url, request, locals);
   if (op === "limit" && request.method === "GET")
     return await limit(url, request, locals);
   if (op === "agents" && request.method === "GET")
