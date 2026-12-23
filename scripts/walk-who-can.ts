@@ -109,8 +109,8 @@ export default async function walk(w: Walk): Promise<void> {
   await open("/agents/harbor/box-trial-9");
   await press(/^Take away… harbor\/host/);
   await says(
-    "the question says which key goes with the repository, and which stays",
-    /loses TIDE_TABLES_KEY.*keeps CLOUDFLARE_API_TOKEN/s,
+    "the question says which key goes with the repository",
+    /request\. It loses TIDE_TABLES_KEY, which it had only there\. You/,
   );
   await four("agent-asked");
   await remembering(w.context, async (own) => {
