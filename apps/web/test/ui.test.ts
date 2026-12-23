@@ -2218,7 +2218,10 @@ void describe("server rendering", () => {
       /An agent that isn&#39;t listed anymore|An agent that isn't listed anymore/,
     );
     assert.match(week, /Tidy the &lt;docs/);
-    assert.match(week, /Other agents<\/span><span[^>]*>\$3\.00/);
+    assert.match(
+      week,
+      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+    );
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);

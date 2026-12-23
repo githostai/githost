@@ -87,7 +87,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
           <div class="sp-two">
             <section aria-labelledby="who-h">
               <div class="sec-head"><h2 id="who-h">Which agents</h2><a class="see-all" href={`/agents/tree${org !== null ? `?org=${encodeURIComponent(org.org)}` : ""}`}>Who started whom</a></div>
-              <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords="Other agents">
+              <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords="Other agents, which spent less each">
                 {(from: number, to: number) => agents.slice(from, to).map((a) => {
                   const when = period.days === 1 ? null : whenWords(dates, a.days);
                   const on = a.goals.filter((g) => shows(g.usd));
