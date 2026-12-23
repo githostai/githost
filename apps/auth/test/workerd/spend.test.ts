@@ -1361,6 +1361,29 @@ describe("usage", () => {
     }));
     expect((await report(models)).status).toBe(422);
   });
+
+  it("charges a turn's calls with a long prompt at their own price, and refuses a part larger than the whole (#737)", async () => {
+    await world();
+    const counts = (input: number): Session.TokenCounts => ({
+      input,
+      output: 0,
+      cacheCreation: 0,
+      cacheRead: 0,
+      cacheCreation1h: 0,
+    });
+    const of = (id: string, all: number, long: number): Session.Turn => ({
+      ...turn(id, 1, 1),
+      usage: [
+        { model: "claude-haiku-5-5", ...counts(all), long: counts(long) },
+      ],
+    });
+    const before = (await stateOf(ACCOUNTS.agent)).spent;
+    expect((await report([of("t1", 100_000, 100_001)])).status).toBe(422);
+    expect((await stateOf(ACCOUNTS.agent)).spent).toBe(before);
+    // 50,000 at $0.10 and 200,000 at $0.50.
+    expect((await report([of("t1", 250_000, 200_000)])).status).toBe(200);
+    expect((await stateOf(ACCOUNTS.agent)).spent).toBe(before + 105_000);
+  });
 });
 
 describe("the engine's count, for an agent in githost's container", () => {

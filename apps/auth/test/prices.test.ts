@@ -13,9 +13,7 @@ import {
 } from "../src/usage/prices.ts";
 import { spendsOf } from "../src/usage/usage.ts";
 
-const tokens = (
-  counts: Partial<Omit<Session.TurnTokens, "model">>,
-): Omit<Session.TurnTokens, "model"> => ({
+const tokens = (counts: Partial<Session.TokenCounts>): Session.TokenCounts => ({
   input: 0,
   output: 0,
   cacheCreation: 0,
@@ -63,15 +61,15 @@ void describe("prices", () => {
   void it("costs each kind of token at its rate, cache writes at 1.25× input", () => {
     // Opus 5.5: $4 in, $20 out, $0.20 cache read, $5 cache write.
     assert.equal(
-      costMicros(
-        "claude-opus-5-5",
-        tokens({
+      costMicros({
+        model: "claude-opus-5-5",
+        ...tokens({
           input: 1000,
           output: 100,
           cacheRead: 5000,
           cacheCreation: 300,
         }),
-      ),
+      }),
       4000 + 2000 + 1000 + 1500,
     );
   });
@@ -79,10 +77,10 @@ void describe("prices", () => {
   void it("costs the part of the cache writes kept an hour at 2× input", () => {
     // Opus 5.5: 100 at $5 and 200 at $8.
     assert.equal(
-      costMicros(
-        "claude-opus-5-5",
-        tokens({ cacheCreation: 300, cacheCreation1h: 200 }),
-      ),
+      costMicros({
+        model: "claude-opus-5-5",
+        ...tokens({ cacheCreation: 300, cacheCreation1h: 200 }),
+      }),
       500 + 1600,
     );
   });
@@ -90,10 +88,16 @@ void describe("prices", () => {
   void it("rounds a fraction of a micro-dollar up", () => {
     // Haiku 5.5: 10 × 0.1 + 5 × 0.5 = 3.5.
     assert.equal(
-      costMicros("claude-haiku-5-5", tokens({ input: 10, output: 5 })),
+      costMicros({
+        model: "claude-haiku-5-5",
+        ...tokens({ input: 10, output: 5 }),
+      }),
       4,
     );
-    assert.equal(costMicros("mystery", tokens({ output: 1 })), 50);
+    assert.equal(
+      costMicros({ model: "mystery", ...tokens({ output: 1 }) }),
+      50,
+    );
   });
 
   void it("prices a call as it ran: in fast mode, in the US alone, and for each web search (#621)", () => {
@@ -131,13 +135,57 @@ void describe("prices", () => {
     assert.equal(call(99_001), 5701);
     // A turn is calls added up, so its length says nothing of a prompt's.
     assert.equal(
-      costMicros("claude-haiku-5-5", tokens({ input: 200_000 })),
+      costMicros({
+        model: "claude-haiku-5-5",
+        ...tokens({ input: 200_000 }),
+      }),
       20_000,
     );
   });
 
+  void it("prices what a turn's calls with a long prompt used at the long prompt's price, and the rest as ever (#737)", () => {
+    const all = tokens({
+      input: 60_000,
+      output: 300,
+      cacheRead: 150_000,
+      cacheCreation: 3000,
+      cacheCreation1h: 1000,
+    });
+    const long = tokens({
+      input: 10_000,
+      output: 200,
+      cacheRead: 100_000,
+      cacheCreation: 2000,
+      cacheCreation1h: 1000,
+    });
+    // The rest: 50,000 at $0.10, 100 out at $0.50, 50,000 cached at $0.01 and 1,000 written at $0.125.
+    const rest = 5000 + 50 + 500 + 125;
+    // The long: 10,000 at $0.50, 200 out at $2.50, 100,000 cached at $0.05, 1,000 written at $0.625 and 1,000 at $1.
+    const dear = 5000 + 500 + 5000 + 625 + 1000;
+    assert.equal(
+      costMicros({ model: "claude-haiku-5-5", ...all, long }),
+      rest + dear,
+    );
+    // One call alone costs what the engine's count of it does.
+    assert.equal(
+      costMicros({ model: "claude-haiku-5-5", ...long, long }),
+      callMicros({
+        model: "claude-haiku-5-5",
+        ...long,
+        fast: false,
+        us: false,
+        searches: 0,
+      }),
+    );
+    // A model with one price for any length charges no more for them.
+    assert.equal(
+      costMicros({ model: "claude-opus-5-5", ...all, long }),
+      costMicros({ model: "claude-opus-5-5", ...all }),
+    );
+  });
+
   void it("costs nothing for no tokens", () => {
-    assert.equal(costMicros("claude-opus-5-5", tokens({})), 0);
+    assert.equal(costMicros({ model: "claude-opus-5-5", ...tokens({}) }), 0);
   });
 });
 
