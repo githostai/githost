@@ -6,7 +6,6 @@
 // Files stay as they were in their tabs while others show, so undo, the cursor and anything unsaved stay too. One
 // connection hears what changes among what's open (lib/workspace/files.ts, Watch).
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -63,8 +62,9 @@ import { Tree, treeKeys } from "./Tree.tsx";
 import { usePaced, type Looked } from "./usePaced.ts";
 import type { AgentRun } from "../MachineShell.tsx";
 import type { Reach } from "../TerminalView.tsx";
+import { late } from "../late.tsx";
 
-const MachineShell = lazy(() => import("../MachineShell.tsx"));
+const MachineShell = late(() => import("../MachineShell.tsx"));
 
 /** Whether a folder has nothing in it but what programs keep for themselves, such as `.cache`. */
 const nothingYet = (listing: MachineListing | undefined): boolean =>
