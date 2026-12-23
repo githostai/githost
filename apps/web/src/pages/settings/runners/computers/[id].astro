@@ -1,11 +1,13 @@
 ---
-// Whether transcripts from one of your computers come to githost (program's projects/design/start,
-// page 7): asked the first time one of your agents connects from it, and changed here later. The
-// facts come before the choice, and neither button leans: it asks whether something private may
-// leave the computer. On your own Account (lib/account/machines.ts); anyone else's computer is a 404.
+// One of your computers, for two questions. Is it yours? When it was used and by which agents, with what to do if it
+// isn't, and what's been done (githost/githost#916). And whether transcripts from it come to githost (program's
+// projects/design/start, page 7): asked the first time one of your agents connects from it, and changed here later.
+// There the facts come before the choice, and neither button leans: it asks whether something private may leave the
+// computer. On your own Account (lib/account/machines.ts); anyone else's computer is a 404.
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
+import PageHeader from "../../../../components/PageHeader.astro";
 import MachineAgents from "../../../../components/runners/MachineAgents.astro";
 import MachineFacts from "../../../../components/runners/MachineFacts.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -48,23 +50,39 @@ if (Astro.request.method === "POST") {
 const m = await readMachine(services, id);
 if (m === null) return Astro.rewrite("/404");
 const uses = m.used;
-const { nameOf } = await withAdders(services, { runners: [], addedBy: new Map() }, uses.map((u) => u.agentId));
-const used = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId) }));
-/** Removing the computer loses who was used on it, so the question says whose tokens to end first. */
-const named = used.flatMap((u) => (u.by === null ? [] : [u.by])).slice(0, 5);
-const unnamed = used.length - named.length;
+const { nameOf, endedOf } = await withAdders(services, { runners: [], addedBy: new Map() }, uses.map((u) => u.agentId));
+const used = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId), ended: endedOf(u.agentId) }));
+/** Those whose tokens may still work. */
+const live = used.filter((u) => u.ended === null);
+/** Removing the computer loses who was used on it, so the question says whom to revoke first. */
+const named = live.flatMap((u) => (u.by === null ? [] : [u.by])).slice(0, 5);
+const unnamed = live.length - named.length;
 const whose = new Intl.ListFormat("en").format([...named, ...(unnamed > 0 ? [plural(unnamed, named.length > 0 ? "other agent" : "agent")] : [])]);
 const note = flash(Astro.url);
 const removing = Astro.url.searchParams.get("confirm") === "remove";
 // What a yes given before the question named it doesn't cover: one button adds it, and nobody is asked again.
 const lacks = m.answer !== "githost" || (m.pictures && m.subagents) ? null : m.pictures ? "subagents" : m.subagents ? "pictures" : "both";
 const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pictures" ? "Send pictures too" : "Send pictures and subagents' work too";
-const title = `Keep transcripts from ${m.name} on githost?`;
 ---
-<SettingsLayout title={title} current="runners">
+<SettingsLayout title={m.name} current="runners">
   <div class="stack-lg tr">
-    <header class="tr-head">
-      <h1 class="tr-h">{title}</h1>
+    <PageHeader title={m.name}>
+      <Fragment slot="description">A computer your agents have worked on in Claude Code.{m.answer === "unasked" && <> You haven't said yet <a href="#transcripts">whether its transcripts come to githost</a>.</>}</Fragment>
+      <Button slot="actions" href="/settings/runners">All computers</Button>
+    </PageHeader>
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
+    <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
+      <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
+      <MachineFacts machine={m} last={used[0]} />
+      <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
+      {used.length > 0 && live.length === 0
+        ? <p><strong>{used.length === 1 ? "The agent used on it can't do anything anymore," : `None of the ${String(used.length)} agents used on it can do anything anymore,`}</strong> on this computer or anywhere else: {used.length === 1 ? "its tokens" : "their tokens"} have ended. If the computer isn't yours, you can remove it now, below.</p>
+        : <p><strong>If you don't recognize it,</strong> somebody may have {live.length === 0 ? "an agent's token" : live.length === 1 ? `the token of ${used.length === 1 ? "the agent used on it" : "the one agent below that still has access"}` : `the tokens of ${live.length === used.length ? `the ${String(live.length)} agents used on it` : `${String(live.length)} of the agents used on it`}`}. {live.length > 0 && `Revoke ${live.length === 1 ? "it" : "each one"}: that ends all its tokens and sessions, everywhere, and you can restore it later. `}Removing the computer here doesn't do that.</p>}
+      {used.length > 0 && <MachineAgents name={m.name} used={used} />}
+      {!m.usedAll && <p>{used.length === 0 ? "githost doesn't know which agents were used on it." : "Other agents may have been used on it too, longer ago."} Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</p>}
+    </section>
+    <header class="tr-head" id="transcripts">
+      <h2 class="tr-h">Keep transcripts from {m.name} on githost?</h2>
       <p class="tr-d">
         A transcript is a conversation in Claude Code: what you and Claude write, the pictures it looks at, and what its subagents do.
         {m.answer === "unasked" ? " Until you choose, they stay on the computer." : m.answer === "githost" ? (m.earlier ? " You chose to keep them on githost, earlier ones included." : " You chose to keep them on githost from when you said yes.") : " You chose to keep them on the computer, so nothing more is sent."}
@@ -72,15 +90,6 @@ const title = `Keep transcripts from ${m.name} on githost?`;
         {" "}An agent you've chosen for by itself, on its own page, follows that instead.
       </p>
     </header>
-    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
-    <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
-      <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
-      <MachineFacts machine={m} last={used[0]} />
-      <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
-      <p><strong>If you don't recognize it,</strong> somebody may have {used.length === 0 ? "an agent's token" : used.length === 1 ? "the token of the agent used on it" : `the tokens of the ${String(used.length)} agents used on it`}. {used.length === 0 ? "" : used.length === 1 ? "End that token. " : "End each one's. "}Removing the computer here doesn't do that.</p>
-      {used.length > 0 && <MachineAgents name={m.name} used={used} />}
-      {!m.usedAll && <p>{used.length === 0 ? "githost doesn't know which agents were used on it." : "Other agents may have been used on it too, longer ago."} Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</p>}
-    </section>
 
     <dl class="sheet tr-facts">
       <div>
@@ -177,7 +186,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
                 <li><strong>Stays on githost:</strong> what was sent already, until you delete it from its session's page.</li>
                 <li><strong>Goes with it:</strong> your answer for this computer, and any yes you gave for one agent alone on it.</li>
                 <li><strong>Stays:</strong> a no for one agent alone. Change that on the agent's page, under Its transcripts.</li>
-                <li><strong>Agents there keep their access,</strong> and this page's list of them goes.{used.length > 0 && <> If the computer isn't yours, first end the tokens of {whose}, <a href="#tr-known-h">listed above</a>.</>}</li>
+                <li><strong>Agents there keep their access,</strong> and this page's list of them goes.{live.length > 0 && <> If the computer isn't yours, first revoke {whose}, <a href="#tr-known-h">listed above</a>.</>}</li>
               </Fragment>
             </Confirm>
           )}
@@ -189,7 +198,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
 <style>
   .tr { max-width: 45rem; }
   .tr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
-  .tr-h { margin: 0; font-size: var(--text-title); overflow-wrap: anywhere; }
+  .tr-h { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
   .tr-d { margin: 0; color: var(--fg-muted); }
   .tr-known > p, .tr-known > h2 { margin: 0; }
   .tr-known > p + p { margin-top: var(--space-inline); }
