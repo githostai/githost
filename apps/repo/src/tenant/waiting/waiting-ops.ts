@@ -4,6 +4,7 @@
 // Tenant, so its home says which it last acted in, and the goal check asks them.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -129,7 +130,7 @@ interface Word {
 /**
  * `GET /waiting`: what the agent acting waits on here, at its home or at another owner's. There, only
  * in repositories it reads now: it may have been taken off one since, and then that one's reviews and
- * checks aren't its to hear of.
+ * checks aren't its to hear of. A word to an agent that has retired waits on nobody (githost#878).
  */
 function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const { sql, entity } = access.context;
@@ -153,7 +154,7 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     return it;
   };
   const since = now - PERSON_ANSWERS_MS - LAPSED_MS;
-  const words = [
+  const all = [
     ...spoken(WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES)),
     ...WaitingSql.selectAsked(sql, id, since, MAX_ASKED)
       .filter((a) => reads(a.repoId))
@@ -166,6 +167,10 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
         ...(a.asks === 1 ? { asks: true } : {}),
       })),
   ];
+  const retired = DirectorySql.selectRetired(sql, [
+    ...new Set(all.map((w) => w.account).filter(isAgentId)),
+  ]);
+  const words = all.filter((w) => !retired.has(w.account));
   const facts: Waiting.Fact[] = WaitingSql.selectOpenPulls(sql, id, MAX_PULLS)
     .filter((pull) => reads(pull.repoId))
     .flatMap(pending);

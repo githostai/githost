@@ -172,6 +172,20 @@ A repository recovered to an earlier moment has forgotten who joined since, so i
 recovery's higher epoch, so its older facts replace the newer ones. One it doesn't have was made after the moment: the
 item is set aside as a deleted issue's is, and comes back if the recovery is undone.
 
+A deleted Project keeps everything in its own object for 90 days, marked with when it was deleted and by whom
+(`deleted_at`, `deleted_by`). `route()` lets it answer only the routes whose entry says `whileDeleted`, and every other
+one answers as for a Project that never was, so a new route is closed to it without anybody remembering to. The open
+ones are its admins' (read what was deleted, restore it, delete it for good; 404 for anybody else, whom a 403 would tell
+that it was there), its organization's removal, and what the repositories tell it: a 404 to those would end each issue's
+membership, and a restored Project would be without what it missed. Its state is read again once the owner's Tenant has
+answered, since a delete or a restore can land in that wait.
+
+In the directory its row moves from `projects` to `deleted_projects`, and its links and teams stay, since whatever lists
+them joins `projects`. The directory is always told what the Project is now, never the change that was made (`tellAll`),
+so a delete it missed and a restore after it come out right. When the time is over, or a person deletes it for good, it's
+marked `ending`, which nothing sets back. The alarm then sends what's left of its audit log, has the directory let it go,
+and only then empties the object, trying again until each has worked (`end` in `projects-domain.ts`).
+
 A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
 read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
 before a view filters or groups, so no view reads anything more. The stored copy follows too, for what reads it with

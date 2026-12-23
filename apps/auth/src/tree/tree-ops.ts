@@ -664,7 +664,11 @@ async function retire(
       // seal's chain, not by that list.
       StreamOps.record(
         context,
-        { type: "account/retired", accountId: context.entity.accountId },
+        {
+          type: "account/retired",
+          accountId: context.entity.accountId,
+          by: by?.id ?? null,
+        },
         now,
       );
       bumped = AgentsOps.bumpVersion(context, now);

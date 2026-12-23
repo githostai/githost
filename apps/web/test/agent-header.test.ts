@@ -6,6 +6,7 @@ import { test } from "node:test";
 import * as Ending from "@githost/auth/ending";
 import { AGENT_IDS } from "@githost/directory/read";
 import {
+  tasksOf,
   timerOf,
   headerOf,
   askedOf,
@@ -46,6 +47,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   resting: null,
   machineHeld: null,
   timer: null,
+  tasks: null,
   lost: null,
   neverRan: false,
   unbegun: false,
@@ -807,6 +809,12 @@ void test("its next timer: when it wakes while it rests, and only that it's set 
     more: 2,
   });
   assert.equal(timerOf(timer, { live: true, state: "running" })?.wakes, false);
+  // Claude Code gives a schedule it has no words for as the cron, which nobody should have to read.
+  for (const every of ["40 5-23/2 * * *", "*/7 9 * * MON-FRI"])
+    assert.equal(
+      timerOf({ ...timer, every }, { live: true, state: "asleep" })?.every,
+      "repeating",
+    );
   // In a window on somebody's own computer, githost wakes nothing.
   assert.equal(
     timerOf({ ...timer, wakes: false }, { live: true, state: "asleep" })?.wakes,
@@ -821,4 +829,43 @@ void test("its next timer: when it wakes while it rests, and only that it's set 
     { at: 900, wakes: true, every: null, words: null, more: 0 },
   );
   assert.equal(timerOf(timer, { live: false, state: "ended" }), null);
+});
+
+void test("what its subagents are on: the few longest at work, each with where it began (githost#884)", () => {
+  const tasks = {
+    count: 3,
+    longest: [
+      { callId: "c1", words: "Try the wikis page", at: 100 },
+      { callId: "c2", words: "Try the issues page", at: 200 },
+    ],
+  };
+  const live = { id: "s1" };
+  const working = { live: true, state: "running" } as const;
+  assert.deepEqual(tasksOf(tasks, "ada/scout", live, working), {
+    count: 3,
+    longest: [
+      {
+        words: "Try the wikis page",
+        at: 100,
+        href: "/agents/ada/scout/sessions/s1?at=100&of=helper#tx-here",
+      },
+      {
+        words: "Try the issues page",
+        at: 200,
+        href: "/agents/ada/scout/sessions/s1?at=200&of=helper#tx-here",
+      },
+    ],
+    more: 1,
+  });
+  // Between turns they go on; stopped or asleep, nothing does.
+  assert.notEqual(
+    tasksOf(tasks, "ada/scout", live, { live: true, state: "waiting" }),
+    null,
+  );
+  assert.equal(
+    tasksOf(tasks, "ada/scout", live, { live: false, state: "ended" }),
+    null,
+  );
+  assert.equal(tasksOf(tasks, "ada/scout", undefined, working), null);
+  assert.equal(tasksOf(null, "ada/scout", live, working), null);
 });

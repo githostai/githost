@@ -25,6 +25,8 @@ const DELIVERY =
 const LINE_DIGITS = 12;
 /** The digits that name a line's ring; the others say what it said. The Inbox keeps the same with the message. */
 const RING_DIGITS = 8;
+/** Claude Code's word that something in the background is over, as githost keeps it: nothing the agent was given. */
+const OVER = "<task-notification><tool-use-id>";
 /** A person's message in a delivery. Every line of anybody's words is quoted, so none can start like this. */
 const FROM_PERSON =
   /(?:^|\n)- Message from [^\n]+ \((?:your person|a person, not yours)\)/;
@@ -127,6 +129,7 @@ function stepsOf(
   if (parts.some((p) => p["type"] === "tool_result")) return [];
   const prompt = inTurn ? attachment["prompt"] : undefined;
   const text = typeof prompt === "string" ? prompt : textIn(parts);
+  if (text.startsWith(OVER)) return [];
   return [
     {
       kind: "given",

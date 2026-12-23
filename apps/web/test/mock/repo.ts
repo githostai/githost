@@ -3087,6 +3087,7 @@ export class RepoDomain {
         suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
+        missing: null,
         notCounted: [],
       });
     }
@@ -3204,6 +3205,7 @@ export class RepoDomain {
         suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
+        missing: null,
         notCounted: [],
       });
     }

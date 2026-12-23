@@ -1,7 +1,12 @@
 // What an agent's header says (components/agents/AgentHeader.astro), the same on every page under its
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
 import type { MachineNamed } from "../machine-view";
-import { agentPath, ownCodespacePath, sessionsPath } from "../format.ts";
+import {
+  agentPath,
+  ownCodespacePath,
+  sessionAtPath,
+  sessionsPath,
+} from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
@@ -66,6 +71,8 @@ export interface HeaderFacts extends Pick<
   readonly machineHeld: Session.ListHeld | null;
   /** The next of the timers it set itself, from the same list; null for none. */
   readonly timer: Session.List["timer"];
+  /** The subagents at work in its session, from the same list, for whoever reads its conversation; null for none. */
+  readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: Session.Lost | null;
   readonly sessions: Pick<
@@ -98,6 +105,8 @@ export interface AgentHead {
   readonly held: HeldShown | null;
   /** The next of its own timers, where it can still come to it (timerOf). */
   readonly timer: TimerShown | null;
+  /** What its subagents are on now (tasksOf); null for none. */
+  readonly tasks: TasksShown | null;
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
@@ -321,6 +330,7 @@ export function headerOf(
     nextOnYourLogin: sessions?.yourLogin,
     held,
     timer: gone || halt !== null || personLeft ? null : timerOf(a.timer, shown),
+    tasks: tasksOf(a.tasks, login, live, shown),
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -395,18 +405,63 @@ export function headerOf(
   };
 }
 
+/** What an agent's subagents are on now, as its header and its program's page say it (githost#884). */
+export interface TasksShown {
+  readonly count: number;
+  /** Those at work the longest, each with where its conversation has it started. */
+  readonly longest: readonly {
+    readonly words: string;
+    readonly at: number;
+    readonly href: string;
+  }[];
+  /** How many more there are. */
+  readonly more: number;
+}
+
+/** The subagents `login`'s session has at work, while it's up and its state says nothing else is the matter. */
+export function tasksOf(
+  tasks: Session.List["tasks"],
+  login: string,
+  live: Pick<AgentSession, "id"> | undefined,
+  state: Pick<AgentState, "live" | "state">,
+): TasksShown | null {
+  if (
+    tasks === null ||
+    live === undefined ||
+    !state.live ||
+    !(state.state === "running" || atRest(state))
+  )
+    return null;
+  const { count, longest } = tasks;
+  return {
+    count,
+    longest: longest.map(({ words, at }) => ({
+      words,
+      at,
+      href: sessionAtPath(login, live.id, at, "helper"),
+    })),
+    more: count - longest.length,
+  };
+}
+
 /** An agent's own next timer, as its header says it (githost#861). */
 export interface TimerShown {
   readonly at: number;
   /** Resting, it's brought back then. Working, or in a window githost can't wake, the timer is only set. */
   readonly wakes: boolean;
-  /** "every hour"; null for one that comes once. */
+  /** "every hour", or "repeating" where nothing says it in words; null for one that comes once. */
   readonly every: string | null;
   /** What it's to do then, in its own words; null where they aren't the viewer's to read. */
   readonly words: string | null;
   /** How many more it has. */
   readonly more: number;
 }
+
+/** Claude Code says a schedule in words, or as the cron itself where it has none for it ("40 5-23/2 * * *"). */
+const inWords = (every: string): string =>
+  /^[\d*]/.test(every)
+    ? "repeating"
+    : every.charAt(0).toLowerCase() + every.slice(1);
 
 /** The timer an agent in this state shows: none once it has no session, since nothing comes of one then. */
 export function timerOf(
@@ -418,7 +473,7 @@ export function timerOf(
   return {
     at: dueAt,
     wakes: wakes && state.state !== "running" && state.state !== "starting",
-    every: repeats ? every.charAt(0).toLowerCase() + every.slice(1) : null,
+    every: repeats ? inWords(every) : null,
     words: words === null || words.trim() === "" ? null : words,
     more,
   };

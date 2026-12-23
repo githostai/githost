@@ -8352,7 +8352,7 @@ describe("what a move writes (#373)", () => {
     // An end looks for a transcript to let go only when its own has days set (#765): 12 R before.
     // Each keeps what its maker has to put right, and queues the word of it, in the same step (#821): 9 R / 5 W
     // and 11 R / 7 W before, with the word sent from the request, and lost where that failed. 1 R of each looks for
-    // a timer the agent set itself (githost#861).
+    // a timer the agent set itself (githost#861). 2 R of the end look for subagents it left at work (githost#884).
     await told();
     await delivered();
     const failed = await rowsOf(
@@ -8365,7 +8365,7 @@ describe("what a move writes (#373)", () => {
     );
     expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
       [14, 8],
-      [16, 8],
+      [18, 8],
     ]);
   });
 
@@ -8483,6 +8483,126 @@ describe("the wake check", () => {
       answered: ACCOUNTS.person,
       answeredAt: at + 9,
     });
+  });
+
+  it("says a question as it's asked in the middle of a turn, each since its own time, until it's answered or a turn starts past it (githost#157)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    // What it asks is asked of the goal it has, so after it was set.
+    await scheduler.wait(150);
+    const now = Date.now();
+    const turn = async (state: "working" | "idle", at: number) =>
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        if (live === undefined) throw new Error("no session");
+        SessionSql.setActivity(
+          c.sql,
+          live,
+          { state, at, call: false },
+          at,
+          null,
+        );
+        SessionOps.activityMoved(c, live, state, at);
+      });
+    const post = async (path: string, body: object) => {
+      const answer = await call(
+        AGENT,
+        await principalSeal("agent", "session"),
+        "POST",
+        path,
+        body,
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+    };
+    const on = (number: number) => ({
+      on: "mention",
+      account: ACCOUNTS.person,
+      repoId: 7,
+      thing: "issue/" + String(number),
+    });
+    const told = async (): Promise<unknown> => {
+      await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
+      return (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person)))
+        .flatMap((s) => {
+          const events = field(s.body, "events");
+          const list: readonly unknown[] = Array.isArray(events) ? events : [];
+          return list.filter((e) => field(e, "type") === "account/run");
+        })
+        .at(-1);
+    };
+    const rest = async () =>
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        return live === undefined ? null : GoalSql.selectRest(c.sql, live);
+      });
+    const answer = (number: number, at: number) =>
+      post("/goal/answered", {
+        wrote: [{ by: ACCOUNTS.person, at, on: { repoId: 7, number } }],
+      });
+
+    await turn("working", now - 100);
+    await post("/goal/asked", { what: [on(12)], at: now - 50 });
+    expect(await told()).toMatchObject({
+      asks: ACCOUNTS.person,
+      asksAt: now - 50,
+      asksThing: "issue/12",
+    });
+    // A second one, later: it's said since its own time, and each is answered by what's written since it alone.
+    await post("/goal/asked", { what: [on(13)], at: now - 20 });
+    expect(await told()).toMatchObject({
+      asksAt: now - 20,
+      asksThing: "issue/13",
+    });
+    await answer(13, now - 40);
+    expect(await told()).toMatchObject({ asksThing: "issue/13" });
+    await answer(12, now - 40);
+    await answer(13, now - 10);
+    expect(await told()).toMatchObject({ asks: null });
+    expect(await rest()).toMatchObject({
+      as: "waiting",
+      personOnly: true,
+      what: [
+        { ...on(13), asks: true, at: now - 20, answeredAt: now - 10 },
+        { ...on(12), asks: true, at: now - 50, answeredAt: now - 40 },
+      ],
+    });
+    // Asked again where it was answered, it's a new question. The turn's end says it with no time, and it keeps its own.
+    await post("/goal/asked", { what: [on(12)], at: now - 5 });
+    expect(await told()).toMatchObject({ asksAt: now - 5 });
+    await turn("idle", now + 10);
+    await post("/goal/rest", {
+      version: 1,
+      as: "waiting",
+      on: ["mention"],
+      what: [{ ...on(12), asks: true }],
+      personOnly: true,
+    });
+    expect(await rest()).toMatchObject({
+      what: [{ ...on(12), at: now - 5 }],
+    });
+    expect(await told()).toMatchObject({ asksAt: now - 5 });
+    // A turn that starts is past it, though it's still open: they may have answered where the agent runs.
+    await turn("working", now + 20);
+    expect(await told()).toMatchObject({ asks: null, answered: null });
+    expect(await rest()).toMatchObject({ what: [{ ...on(12), at: now - 5 }] });
+    // Nobody else says any of this for it.
+    for (const path of ["/goal/asked", "/goal/answered"])
+      expect(
+        (
+          await call(
+            AGENT,
+            await principalSeal("person", "session"),
+            "POST",
+            path,
+            {
+              what: [on(12)],
+              at: now,
+              wrote: [],
+            },
+          )
+        ).status,
+      ).toBeGreaterThanOrEqual(400);
   });
 
   it("goes on waiting for a key it asked for, whatever they write to it meanwhile (githost#757)", async () => {

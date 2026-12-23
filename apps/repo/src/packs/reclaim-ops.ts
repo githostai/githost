@@ -57,6 +57,7 @@ import * as PacksSql from "./packs-sql.ts";
 import * as ReceivesOps from "./receives-ops.ts";
 import * as RemovalOps from "./removal-ops.ts";
 import * as SearchOps from "../search/search-ops.ts";
+import { STUCK_AFTER_MS } from "@githost/lib/stuck-step";
 import * as SwapHold from "./swap-hold.ts";
 import { REPACK_MAX_BYTES, objectsOf, reclaimPick } from "./plan.ts";
 
@@ -816,23 +817,72 @@ function rootsBody(sql: SqlStorage): ReadableStream<Uint8Array> {
  * Mark reclaim due by `at`: earlier than a mark already set moves it, and sends packs/reclaim for
  * the new time (one waiting for later is brought forward).
  */
-function markReclaim(sql: SqlStorage, at: number, failing?: true): void {
+function markReclaim(sql: SqlStorage, at: number): void {
   const due = PacksSql.selectWork(sql, "reclaim");
   if (due !== undefined && due <= at) return;
   PacksSql.setWork(sql, "reclaim", at);
-  stepAt(sql, at, failing);
+  stepAt(sql, at);
 }
 
 /**
  * Have a packs/reclaim run by `at`. One waiting is brought forward, so a step can run before its mark
  * is due (the mark moved later since): it queues itself here for then, or nothing would come back.
  */
-function stepAt(sql: SqlStorage, at: number, failing?: true): void {
+function stepAt(sql: SqlStorage, at: number): void {
   QueueSql.ensure<ReclaimMessage>(
     sql,
     { type: "packs/reclaim" },
-    { priority: stepPriority(sql), scheduled: at, failing },
+    {
+      priority: stepPriority(sql),
+      scheduled: at,
+      failing: failingSince(sql),
+    },
   );
+}
+
+/**
+ * What of reclaim can keep failing: its roots (none to send, or more than a job takes), a scan or a
+ * rewrite. Apart, since one goes on working beside another that fails: scans end well while every
+ * rewrite is refused.
+ */
+type Failing = "roots" | "scan" | "rewrite";
+
+const FAILING: readonly Failing[] = ["roots", "scan", "rewrite"];
+
+/**
+ * pack_work's mark of since when one of them has failed. A job fails after the step that started it
+ * has ended, so the queue can't keep it: each step queued while one stands carries it (stepAt), and
+ * past half an hour whoever runs the instance is told (queue-ops.ts sayStuck).
+ */
+const failingMark = (what: Failing): string => `reclaim-failing-${what}`;
+
+/** Since when reclaim has been failing: the earliest of its marks, or undefined. */
+function failingSince(sql: SqlStorage): number | undefined {
+  const since = FAILING.flatMap(
+    (what) => PacksSql.selectWork(sql, failingMark(what)) ?? [],
+  );
+  return since.length === 0 ? undefined : Math.min(...since);
+}
+
+/** `what` failed: since now, unless it was failing already. */
+function failed(sql: SqlStorage, what: Failing, now: number): void {
+  if (PacksSql.selectWork(sql, failingMark(what)) === undefined)
+    PacksSql.setWork(sql, failingMark(what), now);
+  // A step due sooner than the next try carries it too.
+  const due = PacksSql.selectWork(sql, "reclaim");
+  if (due !== undefined) stepAt(sql, due);
+}
+
+/**
+ * `what` works again. One that was failing has a step run now, which says so to whoever was told.
+ */
+function works(sql: SqlStorage, what: readonly Failing[], now: number): void {
+  const over = what.filter(
+    (w) => PacksSql.selectWork(sql, failingMark(w)) !== undefined,
+  );
+  if (over.length === 0) return;
+  for (const w of over) PacksSql.clearWork(sql, failingMark(w));
+  stepAt(sql, now);
 }
 
 /**
@@ -895,7 +945,11 @@ function askReclaim(sql: SqlStorage, now: number): void {
   QueueSql.ensure<ReclaimMessage>(
     sql,
     { type: "packs/reclaim" },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    {
+      priority: Queue.PRIORITY_FOREGROUND,
+      scheduled: now,
+      failing: failingSince(sql),
+    },
   );
 }
 
@@ -959,12 +1013,7 @@ function noteReachChanged(sql: SqlStorage, key: string, now: number): boolean {
 /** After a job's swap: a reclaim waiting on it goes now (it found the job running). */
 function afterJob(sql: SqlStorage, now: number): void {
   const due = PacksSql.selectWork(sql, "reclaim");
-  if (due !== undefined)
-    QueueSql.ensure<ReclaimMessage>(
-      sql,
-      { type: "packs/reclaim" },
-      { priority: stepPriority(sql), scheduled: Math.max(now, due) },
-    );
+  if (due !== undefined) stepAt(sql, Math.max(now, due));
 }
 
 /**
@@ -1002,6 +1051,8 @@ function next(sql: SqlStorage, repoId: number, now: number): void {
   // found what they took back, and every pack it found has been rewritten. What a deletion marked
   // meanwhile is the next scan's, and waiting for it too would never end where branches go all day.
   PacksSql.clearWork(sql, ASKED);
+  // Nothing is left to rewrite, so no rewrite is failing.
+  works(sql, ["rewrite"], now);
   // A pack was marked after the last scan's roots were copied (a deletion during it): no scan can
   // have cleared that mark, so one is due, a minute on: the markings of that minute go to one scan.
   // At once, a repository force-pushed every few minutes scanned after every swap, back to back. On
@@ -1014,6 +1065,7 @@ function next(sql: SqlStorage, repoId: number, now: number): void {
   }
   // Found changed while a rewrite held the step its scan was due in.
   if (reachChanged(sql)) noteStray(sql, now);
+  else works(sql, FAILING, now);
   console.info(`packs: r${String(repoId)} reclaim settled: ${v.why}`);
 }
 
@@ -1113,10 +1165,24 @@ const newKey = (repoId: number, now: number): string =>
   `${storageKey(repoId)}/${String(now)}-${crypto.randomUUID()}.pack`;
 
 /**
- * packs/reclaim: start the step that's due as a Container job, one engine call. Never throws: a
- * start that fails ends its job refused, and reclaim is tried again after RECLAIM_RETRY_MS.
+ * packs/reclaim: start the step that's due (startStep). While reclaim is failing, a step always
+ * waits, a job under way or not: what's stuck is read from the queue, and between a job's start and
+ * its end nothing else there would say so. It starts nothing that isn't due.
  */
 async function reclaim(context: Repo.Context): Promise<void> {
+  await startStep(context);
+  const { sql } = context;
+  if (context.entity.state !== "live")
+    for (const what of FAILING) PacksSql.clearWork(sql, failingMark(what));
+  else if (failingSince(sql) !== undefined)
+    stepAt(sql, Date.now() + STUCK_AFTER_MS);
+}
+
+/**
+ * Start the step that's due as a Container job, one engine call. Never throws: a start that fails
+ * ends its job refused, and reclaim is tried again after RECLAIM_RETRY_MS.
+ */
+async function startStep(context: Repo.Context): Promise<void> {
   const { sql } = context;
   const wanted = PacksSql.selectWork(sql, "reclaim");
   if (wanted === undefined) return;
@@ -1167,6 +1233,7 @@ async function reclaim(context: Repo.Context): Promise<void> {
     // The roots object in force and the change since (syncRoots): what the engine walks from.
     const roots = jobRoots(sql, context.entity.repoId);
     if (roots === undefined) {
+      failed(sql, "roots", now);
       markReclaim(sql, now + RECLAIM_RETRY_MS);
       return undefined;
     }
@@ -1175,8 +1242,10 @@ async function reclaim(context: Repo.Context): Promise<void> {
       console.warn(
         `packs: r${String(context.entity.repoId)} has ${String(count)} roots, more than a job takes (${String(MAX_ROOTS)}): not reclaimed`,
       );
+      failed(sql, "roots", now);
       return undefined;
     }
+    works(sql, ["roots"], now);
     const packs = PacksSql.select(sql);
     // Grown with what the job reads, as the Engine DO works it out from the same Sizing (startJob's
     // bytes): a flat 30 minutes refused every scan of githost/githost just before it ended.
@@ -1304,7 +1373,8 @@ async function reclaim(context: Repo.Context): Promise<void> {
         `packs: ${def.kind} ${def.jobId} of r${String(context.entity.repoId)} not started: ${message}`,
       );
       PacksSql.endJob(sql, def.jobId, "refused", "not started: " + message);
-      markReclaim(sql, at + RECLAIM_RETRY_MS, true);
+      failed(sql, job.kind, at);
+      markReclaim(sql, at + RECLAIM_RETRY_MS);
       // A build or a removal's look that found this job running goes now.
       SearchOps.afterJob(sql, at);
       RemovalOps.afterJob(sql, at);
@@ -1340,6 +1410,7 @@ function swapScan(
   adoptReach(sql, job, value, now);
   if (askedOf(sql) === job.jobId) PacksSql.setWorkCursor(sql, ASKED, SCANNED);
   PacksSql.endJob(sql, job.jobId, "swapped", null);
+  works(sql, ["scan"], now);
   next(sql, repoId, now);
 }
 
@@ -1423,6 +1494,7 @@ function swapRewrite(
     for (const k of stored) PacksSql.insertGarbage(sql, k, why, now);
     PacksSql.setCollect(sql, undefined);
     PacksSql.endJob(sql, job.jobId, "refused", why);
+    works(sql, ["rewrite"], now);
     markReclaim(sql, now);
     return false;
   }
@@ -1435,6 +1507,7 @@ function swapRewrite(
       "refused",
       "the engine stored " + value.key,
     );
+    failed(sql, "rewrite", now);
     markReclaim(sql, now + RECLAIM_RETRY_MS);
     return false;
   }
@@ -1465,7 +1538,10 @@ function swapRewrite(
         `packs: r${String(repoId)}'s list of roots was wrong before a rewrite of ${pick} (${String(wrong.length)} or more, ${wrong.slice(0, 3).join(", ")}): nothing was dropped, and the list is built again`,
       );
       PacksSql.dropRootsBase(sql, now);
+      failed(sql, "rewrite", now);
     }
+    // The engine did its part, and the refs moved on: that's a busy repository, not a failure.
+    else works(sql, ["rewrite"], now);
     // A list wrong again at once would be a fault of the queries' own: not a job a minute for it.
     // While a person waits, at once up to the first hold, and within one: the less has moved since
     // the last collect, the sooner the next ends. After a hold that ran out, a minute on, as ever.
@@ -1535,6 +1611,7 @@ function swapRewrite(
   PacksSql.bumpCacheEpoch(sql);
   PacksSql.setCollect(sql, undefined);
   PacksSql.endJob(sql, job.jobId, "swapped", null);
+  works(sql, ["rewrite"], now);
   next(sql, repoId, now);
   return true;
 }
@@ -1593,7 +1670,8 @@ function state(sql: SqlStorage, repoId: number): Packs.ReclaimState {
  * A reclaim job refused (its engine failed, or its deadline passed): tried again later, from a roots
  * object stored anew, which reads every root once: at most every RECLAIM_RETRY_MS, while jobs fail.
  */
-function refused(sql: SqlStorage, now: number): void {
+function refused(sql: SqlStorage, what: "scan" | "rewrite", now: number): void {
+  failed(sql, what, now);
   PacksSql.distrustRootsBase(sql, now);
   markReclaim(sql, now + RECLAIM_RETRY_MS);
 }

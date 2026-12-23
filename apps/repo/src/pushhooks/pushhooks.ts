@@ -8,6 +8,7 @@
 // calls the leaf between the engine's answer and commit (≤ 1 register and 1 judge call), and
 // commit applies the verdict (`Verdict`) in its one transaction, with no call.
 import type {
+  DoorCall,
   Every,
   ModsPermissions,
   Registration,
@@ -36,6 +37,11 @@ const RUNS_PER_PUSH = 21 * 64;
  * without end. An admin's ways out (removing register.ts, `-o githost.hooks=skip`) register nothing.
  */
 const REGISTERING_PER_DAY = 100;
+/**
+ * Different register.ts files a repository may try a UTC day (pushhooks-try.ts), counted apart from
+ * those it registers, so trying one never keeps a push out. Bounded for the same reason.
+ */
+const TRIED_PER_DAY = 100;
 
 /** Notices and comments one hook may make about one event, or about one commit's builds, at most. */
 const EFFECTS_PER_CAUSE = 50;
@@ -220,7 +226,98 @@ interface ModSecretGrant {
   readonly updatedAt: number;
 }
 
+/** What one hook would have done. */
+interface TriedHook {
+  readonly hook: string;
+  readonly event: string;
+  /** Whether it ran; `why` says why not. */
+  readonly ran: boolean;
+  readonly why: string | null;
+  /** `stopped`: it went as far as its first call that isn't a read. Null: it didn't run. */
+  readonly outcome: Run["outcome"] | null;
+  /** What it threw, or why it didn't finish. */
+  readonly message: string | null;
+  readonly logs: readonly string[];
+  readonly ms: number;
+  readonly comments: readonly {
+    readonly on: { readonly pull: number } | { readonly issue: number };
+    /** Whole, under the line that says which mod wrote it. */
+    readonly body: string;
+    /** Why githost wouldn't make it; null: it would. */
+    readonly refused: string | null;
+  }[];
+  readonly notices: readonly {
+    readonly to: readonly string[];
+    readonly text: string;
+    readonly key: string;
+    /** Those of `to` who wouldn't hear: no such account, or they can't read this repository. */
+    readonly unheard: readonly string[];
+    /** Those a trial didn't look up, past the first 64. */
+    readonly unchecked: readonly string[];
+  }[];
+  readonly start: {
+    /** Null: the event names none that the matcher takes. */
+    readonly agent: string | null;
+    readonly goal: number | null;
+    readonly message: string;
+    /** Why it wouldn't start now. Null with `checked`: it would. */
+    readonly refused: string | null;
+    readonly checked: boolean;
+  } | null;
+  /** Each call it made through $.fetch, the last maybe stopped. */
+  readonly calls: readonly DoorCall[];
+}
+
+/** What a trial on the past answers: a few of its events, newest first, and where to go on from. */
+interface PastTrial extends Pick<Trial, "file" | "answers"> {
+  /** Each hook, and why it isn't tried on the past; null: it is. */
+  readonly hooks: readonly {
+    readonly hook: string;
+    readonly event: string;
+    readonly why: string | null;
+  }[];
+  /** The events some hook ran on, each with the hooks that did. */
+  readonly events: readonly {
+    readonly on: Trial["on"];
+    readonly hooks: readonly TriedHook[];
+  }[];
+  /** Events whose issue, pull request or comment is no longer here. */
+  readonly gone: number;
+  /** `on.past.before` for the next few; null: that's all of them. */
+  readonly next: number | null;
+  /** How far back this answer and those before it have looked. */
+  readonly through: number;
+}
+
+/** What a trial answers. */
+interface Trial {
+  readonly file: {
+    readonly from: "code" | "ref" | "registered";
+    readonly permissions: ModsPermissions;
+  };
+  /** Who'd answer for it: whoever landed it, or tries it. */
+  readonly answers: string | null;
+  readonly on: {
+    readonly event: string;
+    /** Its id in the log, for a trial of the same one; null: made up, or a schedule. */
+    readonly id: number | null;
+    readonly from: "past" | "made-up" | "schedule";
+    readonly at: number;
+    readonly by: string | null;
+    /** Whether they can write here now, which is what's known of them. Null: a schedule, which nobody is. */
+    readonly writes: boolean | null;
+    readonly number: number | null;
+    readonly title: string | null;
+  };
+  /** What the hooks were given. */
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly hooks: readonly TriedHook[];
+}
+
 export type {
+  PastTrial,
+  Trial,
+  TriedHook,
   ModSecretGrant,
   RunMessage,
   RunOf,
@@ -247,4 +344,5 @@ export {
   RUNS_MAX,
   RUNS_PER_PUSH,
   SKIP_OPTION,
+  TRIED_PER_DAY,
 };

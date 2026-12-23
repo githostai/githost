@@ -1994,6 +1994,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "goal",
     method: "POST",
+    path: "/goal/asked",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    summary:
+      "{what: [{on, account, repoId, thing}], at}: the agent itself, as it asks somebody with its turn going on: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "goal",
+    method: "POST",
+    path: "/goal/answered",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    summary:
+      "{wrote: [{by, at, on: {repoId, number} | null}]}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). Written only where one of them was asked. 204.",
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "goal",
+    method: "POST",
     path: "/goal/calls",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,
@@ -2623,7 +2643,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The first turn after its home was told it rests also tells its home it's at work again, with
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
     // seldom does it: 47 R and 21 W when one did, its object's waking included.
-    rows: { read: 40, written: 33 },
+    // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
+    rows: {
+      read: 40,
+      written: 33,
+      each: { read: 3, written: 1, most: 50 },
+    },
   },
   {
     aspect: "usage",
@@ -2817,7 +2842,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // rows and 128 R2 puts, about $0.0012 (transcript.test.ts, "an hour somebody watches"). It's
     // bounded by the clock, not by what the agent says. Holding pieces in memory until the turn ends
     // would save little and lose the reader's place whenever the object restarts.
-    rows: { read: 40, written: 15 },
+    // Beside that, each subagent at work: read, and written as it starts, goes to the background and ends
+    // (transcript-tasks.ts, at most Transcript.MAX_TASKS).
+    rows: {
+      read: 40,
+      written: 15,
+      each: { read: 2, written: 2, most: 50 },
+    },
   },
   {
     aspect: "budget",

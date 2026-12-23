@@ -5,7 +5,12 @@
 //
 // Additive only across deploys: a field is added, never
 // renamed or retyped, and a reader ignores what it doesn't know.
-import type { FetchTarget, SandboxInput, SandboxEventInput } from "./types.ts";
+import type {
+  DoorCall,
+  FetchTarget,
+  SandboxInput,
+  SandboxEventInput,
+} from "./types.ts";
 
 /** Which repository's register.ts, and its code: the Loader caches by key, bundle and runtime. */
 export interface HooksBundle {
@@ -35,6 +40,11 @@ export interface CallRequest extends EventRequest {
   readonly to: readonly FetchTarget[];
   /** What it may send outside, for a hook that may call there: never entering the isolate. */
   readonly secrets: readonly ModSecret[];
+  /**
+   * A trial: its reads are made, a write is asked for and goes no further, and nothing is sent outside.
+   * The run ends at the first of either, and the answer says each call it made.
+   */
+  readonly trial?: true | undefined;
 }
 
 /** An Actions secret an administrator let the mods send, and the origins it may go to. */
@@ -55,12 +65,15 @@ export type HooksAnswer =
       readonly result: unknown;
       /** The call, isolate start included, timed in this Worker (the isolate's clock stands still). */
       readonly ms: number;
+      /** A trial's calls, in order. */
+      readonly calls?: readonly DoorCall[] | undefined;
     }
   | {
       readonly ran: false;
       readonly why: NotRun;
       readonly message: string;
       readonly ms: number;
+      readonly calls?: readonly DoorCall[] | undefined;
     };
 
 /** The routes, by path. */

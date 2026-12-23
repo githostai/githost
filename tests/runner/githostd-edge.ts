@@ -13,7 +13,7 @@
 //   agent wakes it;
 // - a turn that ended on a usage limit sleeps at once, and githost wakes it when the limit resets,
 //   or a minute later if that has already passed;
-// - a renewal its computer refuses (its Claude Code is too old) leaves the old session running;
+// - a renewal its computer refuses (its Claude Code is too old) leaves the old session running, its turn going on;
 // - a renewal githostd hasn't answered doesn't end the old session; once answered, the old one has
 //   ended and the new one runs;
 // - a turn the computer stopped under (githostd and Claude Code killed at once) carries on in the same
@@ -761,15 +761,21 @@ async function main(): Promise<void> {
   await check(
     "a renewal its computer refuses leaves the old session running, and githost says so",
     async () => {
-      setScript({ stayAlive: true });
+      // In the middle of a turn, which is what a refused renewal could cost its person.
+      setScript({ busyMs: 45_000, busyLines: 8, stayAlive: true });
+      const woke = (): number =>
+        readFileSync(join(tmp, "githostd.log"), "utf8").split(" woke\n").length;
+      const before = woke();
       const w = await call(
         "POST",
         `${sessionsPath}/${session}/wake`,
         person.token,
       );
       must(w.status === 202, `wake → ${w.status} ${w.text}`);
-      await until("running", 60, async () =>
-        mine(await state())?.state === "running" ? true : undefined,
+      // By its computer's word: githost calls it running as it hands the wake over, before the computer has looked at
+      // its Claude Code.
+      await until("awake on its computer", 60, async () =>
+        woke() > before ? true : undefined,
       );
       // A Claude Code too old to keep an agent to its own files: no agent starts with it.
       const version = join(home, "claude", "fake", "version");
@@ -801,6 +807,16 @@ async function main(): Promise<void> {
         must(
           old?.state === "running",
           `the old session is ${String(old?.state)} (${String(old?.ended_why)})`,
+        );
+        await until(
+          "the old one's turn done, to its last line",
+          60,
+          async () => {
+            const r = await transcript();
+            return r.status === 200 && r.text.includes("step 8")
+              ? true
+              : undefined;
+          },
         );
       } finally {
         rmSync(version, { force: true });

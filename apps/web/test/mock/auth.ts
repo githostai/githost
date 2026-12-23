@@ -1940,10 +1940,6 @@ const VERSION = {
   ],
 };
 
-const UNSEEN: Service.Stuck["unseen"] = [
-  { step: "packs/reclaim", means: "stored" },
-];
-
 /** What's stuck: a cut that hasn't reached six accounts' work and a private repository, and a list that's behind. */
 const STUCK: Service.Stuck["steps"] = [
   {
@@ -2040,7 +2036,7 @@ export default {
         }),
       );
     if (request.method === "GET" && path === "/service/stuck")
-      return json(JSON.stringify({ steps: STUCK, unseen: UNSEEN }));
+      return json(JSON.stringify({ steps: STUCK }));
     if (request.method === "PUT" && path === "/service/version") {
       const { reading } = (await request.json()) as { reading: boolean };
       VERSION.reading = reading;
@@ -2218,6 +2214,24 @@ async function sessionRoutes(
         ),
         begun: true,
         afresh: at.name === `a${String(TIDY)}`,
+        // builder-1 has six subagents at work.
+        tasks:
+          at.name === `a${String(2 ** 40 + 1)}`
+            ? {
+                count: 6,
+                longest: [
+                  "Try the wikis page",
+                  "Try the issues page",
+                  "Try the codespaces page on a phone, in the dark",
+                  "Try the runners page",
+                  "Check every link in the docs",
+                ].map((words, i) => ({
+                  callId: `toolu_${String(i)}`,
+                  words,
+                  at: Date.now() - (14 - 2 * i) * 60_000,
+                })),
+              }
+            : null,
         // ledger-bot, asleep, comes back for a build; builder-1, at work, looks at its open work each hour.
         timer:
           at.name === `a${String(2 ** 40 + 5)}`
