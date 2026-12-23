@@ -347,12 +347,15 @@ function someOf(named: Needs["agents"], n: number): string {
   return `${names.length === 0 ? "" : `${names.join(", ")} and `}${last ?? ""}. `;
 }
 
-/** What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. */
+/**
+ * What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. Its
+ * computer isn't why: one that goes offline puts its agents to sleep within minutes, and they wait for it (githost#944).
+ */
 function noMessages(n: number, login: string | null): string {
   if (n > 1)
-    return "The agents are running, but take nothing that's sent to them. Their computers may have stopped answering, or githost's plugin there.";
+    return "The agents are running, but take nothing that's sent to them. githost's plugin may have stopped there.";
   const who = login === null ? "The agent" : shortOf(login);
-  return `${who} is running, but takes nothing that's sent. ${login === null ? "Its" : `${who}'s`} computer may have stopped answering, or githost's plugin there.${login === null ? "" : ` Restarted, ${who} goes on with the same conversation and reads what was sent.`}`;
+  return `${who} is running, but takes nothing that's sent. githost's plugin may have stopped there.${login === null ? "" : ` Restarted, ${who} goes on with the same conversation and reads what was sent.`}`;
 }
 
 /** Of those that stopped hearing minutes ago (lib's unheard.ts): most hear again, so nothing is asked of anybody yet. */

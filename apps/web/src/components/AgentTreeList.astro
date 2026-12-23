@@ -62,6 +62,7 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
     case "running": return { mark: "working", word: null, alarm: false };
     case "starting": return { mark: "working", word: "starting", alarm: false };
     case "waiting": return { mark: "idle", word: (a.waits?.held ?? null) !== null ? "waiting" : "waiting for a place", alarm: false };
+    case "away": return { mark: "idle", word: "waiting", alarm: false };
     case "asleep": return { mark: "idle", word: "resting", alarm: false };
     case "stopping": return { mark: "idle", word: "stopping", alarm: false };
     case "none": return { mark: s.why !== null ? "stopped" : "idle", word: s.why !== null ? "stopped" : "not running", alarm: s.why !== null };
@@ -127,7 +128,7 @@ const foldSpent = spentIn(folded);
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
           <div class="at-on">
-            {why(a) === null && a.waits !== null && (() => {
+            {(why(a) === null || a.condition.state === "away") && a.waits !== null && (() => {
               const w = a.waits;
               if (w.held !== null) return <p class="at-wait">{w.held}</p>;
               const who = w.you ? <strong>you</strong> : w.who !== null ? <a href={accountPath(w.who, w.who.includes("/") ? "agent" : null)}>{agentShown(w.who, owner)}</a> : null;
@@ -137,7 +138,7 @@ const foldSpent = spentIn(folded);
             })()}
             {why(a) !== null ? (
               <>
-                <span class:list={["at-why", { "at-chosen": a.condition.chosen }]}>{capital(why(a)!)}{a.condition.chosen && a.condition.since !== null && <> · <Time at={a.condition.since} format="words" /></>}</span>
+                <span class:list={["at-why", { "at-chosen": a.condition.chosen || a.condition.state === "away" }]}>{capital(why(a)!)}{a.condition.chosen && a.condition.since !== null && <> · <Time at={a.condition.since} format="words" /></>}</span>
                 {a.said !== null && <> · last said <Time at={a.said.at} format="words" />: {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</>}
               </>
             ) : a.said !== null && live(a) ? (
