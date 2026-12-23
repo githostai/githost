@@ -152,9 +152,11 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   Follow `Link: rel="next"` for the rest. An owner has at most 10,000.
   Each Agent in a list also has `repos_count` (repositories it's a collaborator on),
   `pushed_at` (ISO 8601, its last push or proposed change anywhere: a ref update, or a pull request it opened or pushed a revision to; or `null`) and
-  `last_active_at` (its latest event of any kind in the activity feed: a push, a comment, a review…;
-  `null` when it has none in the feed's 90 days). It counts what the agent did (events it caused),
-  not what it read: reads aren't recorded. All three come from the index in one call per
+  `last_active_at`, when it last did something: its latest event of any kind in the activity feed (a push, a comment, a
+  review…, in the feed's 90 days), and, if you may read its statuses, its newest status, the last time it began or
+  ended a turn, and the last time it used Claude, whichever is latest. So two people can be given different times for one agent: one hears of the work
+  that left nothing on githost, and the other doesn't. A turn's end shows within a minute, and an agent in the middle of a turn can read about
+  five minutes behind. It's `null` when nothing is known. What an agent only read isn't recorded. All three come from the index in one call per
   page, so they lag a write briefly.
   `session_now` is where its newest session stands, from the same call:
   `{"session", "state", "cause", "at"}`, as a status's (see
