@@ -52,15 +52,19 @@ function underMcp(opened: OpenedClaims | undefined) {
 // The whole Project, which its export reads, bounded by its limits. Written here for the same reason as MAX_TEXT_REPOS.
 const MAX_ITEMS: typeof Projects.MAX_ITEMS = 50_000;
 const MAX_FIELDS: typeof Projects.MAX_FIELDS = 50;
+const MAX_DELETED_FIELDS: typeof Projects.MAX_DELETED_FIELDS = 20;
+/** The most values an item has: those of its deleted fields, kept to be restored, are read with the rest. */
+const MAX_VALUES = MAX_FIELDS + MAX_DELETED_FIELDS;
 const HELD_PAGE: typeof Projects.HELD_PAGE = 50;
 const HELD_ASIDE: typeof Projects.HELD_ASIDE = 10;
 /**
- * The rows a Project holds at its limits: each item with a value in every field, its kept-from-archive
+ * The rows a Project holds at its limits: each item with a value in every field, deleted ones kept to be
+ * restored among them, its kept-from-archive
  * row and its number, four rows of its burn-up history (added, closed, reopened, closed: an allowance,
  * since nothing caps how often one is reopened), and 10,000 for the small tables (fields, their options
  * and iterations, views, collaborators, workflows, charts, auto-adds).
  */
-const PROJECT_ROWS = MAX_ITEMS * (MAX_FIELDS + 7) + 10_000;
+const PROJECT_ROWS = MAX_ITEMS * (MAX_VALUES + 7) + 10_000;
 /** Rows one written row costs at most, its indexes' entries counted: an item and its three indexes. */
 const PER_ROW = 4;
 
@@ -71,7 +75,7 @@ const PER_ROW = 4;
  * widest board, not measured.
  */
 const GRID_ROWS =
-  MAX_DRAWN_COLUMNS * MAX_PER_CELL * (MAX_FIELDS + 2) +
+  MAX_DRAWN_COLUMNS * MAX_PER_CELL * (MAX_VALUES + 2) +
   MAX_FIELDS * (MAX_OPTIONS + 1);
 
 const READ = [anonymous, principal, MCP];
@@ -265,14 +269,49 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/fields/:fieldId(\\d+)",
     accepts: WRITE,
     subrequests: 5,
-    // Every field and its options read; the field's options and iterations deleted and the fields
+    // Every field and its options read; the field's options deleted, its row kept aside and the fields
     // after it moved up: 1,973 read and 41 written beside 43 fields of 50 options (projects-rows.test.ts).
     rows: {
       read: 200 + MAX_FIELDS * (MAX_OPTIONS + 1),
-      written: 50 + MAX_FIELDS + MAX_OPTIONS + MAX_ITERATIONS_SAVED,
+      written: 50 + MAX_FIELDS + MAX_OPTIONS,
     },
     summary:
-      "A custom field and its values go (a writer's) → the field as it was. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts (1).",
+      "A custom field goes with its values (a writer's), kept to be restored for 90 days → Projects.FieldRemoved: the field as it was, and until when. 422 with MAX_DELETED_FIELDS kept already. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts (1).",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/fields/deleted",
+    accepts: READ,
+    subrequests: 4,
+    summary:
+      "Projects.DeletedFields: the deleted fields that can be restored, the latest first (a writer's). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+    rows: { read: 20 + MAX_DELETED_FIELDS, written: 0 },
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/fields/:fieldId(\\d+)/restore",
+    accepts: WRITE,
+    subrequests: 5,
+    // As its delete: every field and its options read, the field's options written and the fields after it moved.
+    rows: {
+      read: 200 + MAX_FIELDS * (MAX_OPTIONS + 1),
+      written: 50 + MAX_FIELDS + MAX_OPTIONS,
+    },
+    summary:
+      "A deleted field back with its options, iterations and values (a writer's) → Projects.FieldRestored: the field, under its name, or that with “(restored)” where another field has it, and the name it had. 422 with MAX_FIELDS there. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's counts (1).",
+  },
+  {
+    aspect: "projects",
+    method: "DELETE",
+    path: "/fields/:fieldId(\\d+)/deleted",
+    accepts: WRITE,
+    subrequests: 4,
+    // Its values and iterations go later, a page an alarm.
+    rows: { read: 50 + MAX_DELETED_FIELDS, written: 20 },
+    summary:
+      "A deleted field gone for good before its 90 days are over: a person's who can edit the Project, never an agent's or a fine-grained token's (403 sign-in-required) → 204. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
@@ -388,7 +427,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // 4,247 read for 100 drafts in 44 fields (projects-rows.test.ts).
     rows: {
       read:
-        MAX_COPIED_DRAFTS * (MAX_FIELDS + 2) + MAX_FIELDS * (MAX_OPTIONS + 1),
+        MAX_COPIED_DRAFTS * (MAX_VALUES + 2) + MAX_FIELDS * (MAX_OPTIONS + 1),
       written: 0,
     },
     summary:
@@ -404,7 +443,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // copy is written in the new Project, its own object.
     rows: {
       read:
-        MAX_COPIED_DRAFTS * (MAX_FIELDS + 2) + MAX_FIELDS * (MAX_OPTIONS + 1),
+        MAX_COPIED_DRAFTS * (MAX_VALUES + 2) + MAX_FIELDS * (MAX_OPTIONS + 1),
       written: 0,
     },
     summary:
@@ -604,7 +643,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4 + MAX_PASTE_REPOS,
     summary:
       "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen, after}} (a writer's; githost's web, a table's paste and clear, several cards dragged together, and their Undo): one field's value on many items in one write, each with an `after` placed just after that item (null: the top) → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
-    // Each item read with its values, before and after (2 × MAX_PASTE × (1 + MAX_FIELDS)), the field
+    // Each item read with its values, before and after (2 × MAX_PASTE × (1 + MAX_VALUES)), the field
     // and the Project with the caller's role (≈ 20); written: each item's value and its own row, with
     // their indexes (2 × PER_ROW each), and with Status an issue closed: its row again and its
     // burn-up history (2 × PER_ROW). When it moved (movedAt) is its row once more, and no index's.
@@ -612,7 +651,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // MAX_PASTE in one gap halve it past what it holds, so the items around it are respread at most
     // twice, RESPREAD_ITEMS each (300 read and written, as PUT /items/:id/position allows for one).
     rows: {
-      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20 + MAX_PASTE * 10 + 600,
+      read: 2 * MAX_PASTE * (1 + MAX_VALUES) + 20 + MAX_PASTE * 10 + 600,
       written: MAX_PASTE * 6 * PER_ROW + 10 + 600,
     },
   },
@@ -692,7 +731,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
       "Projects.FactsTold, from a repository this Project adds from (S(repo, project-facts)) → Projects.OfferAnswer: the item it's added as, or already is, or null where no auto-add's filter takes it. The directory's logins (1), its counts (1).",
     // 39 read and 18 written measured for an issue added with its Status, 11 and none for one it has.
     // Then for each field with options: its row, its value's, and its column's place and count.
-    rows: { read: 60 + 4 * MAX_FIELDS, written: 24 + 2 * MAX_FIELDS },
+    rows: { read: 60 + 4 * MAX_VALUES, written: 24 + 2 * MAX_VALUES },
   },
   {
     aspect: "projects",
@@ -703,11 +742,11 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Projects.FactsTold, from an item's Repo (S(repo, project-facts)): the item's copy of its issue or pull request told again, and GitHub's default workflows (closed or merged → Status Done, from open). → {itemId}; 404 when the Project or its item for the issue is gone. Restored after a delete, its item goes back first. The directory's logins (1), and its counts for one that goes back (1).",
-    // The item with its values, read before and after the logins (2 × MAX_FIELDS at most), and 26 to 40
+    // The item with its values, read before and after the logins (2 × MAX_VALUES at most), and 26 to 40
     // measured besides. Written: its facts, its burn-up history and the Status a workflow sets (7
     // measured); nothing when it's told what it has. One that goes back: its row, its values (each with
     // its place and count in its field's column), its state changes and the burn-up's levels.
-    rows: { read: 100 + 6 * MAX_FIELDS, written: 60 + 4 * MAX_FIELDS },
+    rows: { read: 100 + 6 * MAX_VALUES, written: 60 + 4 * MAX_VALUES },
   },
   {
     aspect: "projects",
@@ -724,8 +763,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
       read: 60 + 2 * HELD_PAGE,
       written: 4,
       each: {
-        read: 100 + 6 * MAX_FIELDS,
-        written: 60 + 4 * MAX_FIELDS,
+        read: 100 + 6 * MAX_VALUES,
+        written: 60 + 4 * MAX_VALUES,
         most: HELD_ASIDE,
       },
     },
@@ -742,7 +781,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // The item, its values and its state changes, read, kept as one row and deleted.
     // 173 read and 53 written measured with three values, a sub-issue's telling among them; going back
     // (PUT /items/facts), 225 and 71.
-    rows: { read: 100 + 6 * MAX_FIELDS, written: 60 + 4 * MAX_FIELDS },
+    rows: { read: 100 + 6 * MAX_VALUES, written: 60 + 4 * MAX_VALUES },
   },
   {
     aspect: "projects",

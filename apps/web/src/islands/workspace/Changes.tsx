@@ -137,7 +137,13 @@ export function Changes({
             {went.text}{" "}
             {went.commit !== null &&
               (went.pushed && repo !== undefined && went.clone === "" ? (
-                <a className="link" href={commitPath(repo, went.commit)}>
+                <a
+                  className="link"
+                  href={commitPath(repo, went.commit)}
+                  target="_blank"
+                  rel="noopener"
+                  title="Opens in a new tab"
+                >
                   See commit {went.commit.slice(0, 7)}
                 </a>
               ) : (
@@ -216,7 +222,10 @@ export function Changes({
               files={loose}
               current={current}
               ticked={ticked}
-              yours={(path) => mine.has(path)}
+              // Said only where some aren't: with nobody else's there, it says nothing.
+              yours={(path) =>
+                mine.has(path) && !loose.every((f) => mine.has(at(f)))
+              }
               onTick={(path, on) =>
                 setPicked((had) => new Map(had).set(path, on))
               }

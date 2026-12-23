@@ -1313,6 +1313,35 @@ interface DeletedProjectVal {
   readonly restorableUntil: number;
 }
 
+/** A field deleted from a Project, kept with its values. */
+interface DeletedField {
+  readonly fieldId: number;
+  readonly name: string;
+  readonly dataType: FieldType;
+  readonly deletedAt: number;
+  readonly deletedBy: ProjectPerson;
+}
+
+/** One as it's listed: with until when it can be restored; then it's gone for good. */
+interface DeletedFieldVal extends DeletedField {
+  readonly restorableUntil: number;
+}
+
+/** GET /fields/deleted: the fields that can be restored, the latest deleted first. */
+interface DeletedFields {
+  readonly deleted: readonly DeletedFieldVal[];
+}
+
+/** DELETE /fields/:fieldId: the field as it was, and until when it can be restored. */
+interface FieldRemoved extends FramedField {
+  readonly restorableUntil: number;
+}
+
+/** POST /fields/:fieldId/restore: the field as it is, and the name it had, which another may have taken since. */
+interface FieldRestored extends FramedField {
+  readonly was: string;
+}
+
 /** DELETE /: the Project as it was, and until when it can be restored. */
 interface ProjectRemoved extends ProjectView {
   readonly restorableUntil: number;
@@ -2152,6 +2181,11 @@ const MAX_PAGE = 100;
 /** The most fields a Project has (GitHub's 50). */
 const MAX_FIELDS = 50;
 /**
+ * The most deleted fields kept to be restored. An item's values are read with those of its deleted fields among
+ * them, so this bounds what a read of every item costs beyond its fields' own.
+ */
+const MAX_DELETED_FIELDS = 20;
+/**
  * The most iterations one save of an iteration field gives: the window a writer sees (the active
  * one, KEPT_UPCOMING upcoming and the last completed) with room to add, so a save writes a bounded
  * number of rows. Older ones aren't given and stay.
@@ -2241,6 +2275,11 @@ export type {
   ProjectDeletion,
   DeletedProjectVal,
   ProjectRemoved,
+  DeletedField,
+  DeletedFieldVal,
+  DeletedFields,
+  FieldRemoved,
+  FieldRestored,
   AutoClose,
   StatusTold,
   IssueState,
@@ -2457,6 +2496,7 @@ export {
   CUSTOM_TYPES,
   MAX_BODY,
   MAX_FIELDS,
+  MAX_DELETED_FIELDS,
   MAX_ITERATIONS_SAVED,
   HELD_PAGE,
   HELD_ASIDE,
