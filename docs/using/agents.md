@@ -752,8 +752,8 @@ owners' computers go on. Restoring their account brings none back: they add them
   to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
-  **Restart** there stops the step the agent is on and starts the agent again in the same folder, with its files as
-  they were and the same conversation. What it hadn't pushed is also put on an `ended/<agent>/<time>` branch of its
+  **Restart** there stops the step the agent is on and anything it left running, such as a server, and starts the agent
+  again in the same folder, with its files as they were and the same conversation. What it hadn't pushed is also put on an `ended/<agent>/<time>` branch of its
   repository. If the agent couldn't go on with its conversation, its page says so for a day, and why.
   If it can't start yet because as many of its owner's agents are running as may at once, it says
   **Waiting**, and why: it starts by itself when one of the others finishes or is stopped.

@@ -677,7 +677,7 @@ void test("a refused key is told from its other failures, asleep or ended, so it
 void test("Restart says what it keeps, and a session that couldn't go on with its conversation says so for a day", () => {
   assert.equal(
     restartWords("tern", false),
-    "Restart stops the step tern is on. Its files stay, and it goes on with the same conversation.",
+    "Restart stops the step tern is on and anything it left running. Its files stay, and it goes on with the same conversation.",
   );
   assert.match(restartWords("tern", true), /begins a fresh conversation/);
   const s = { resumes: "s1", resumed: false, freshWhy: null, startedAt: 1_000 };

@@ -308,7 +308,7 @@ export const needsAWay = (short: string): string =>
  * `afresh`: somebody took it over since its conversation began, so its next one is new.
  */
 export const restartWords = (short: string, afresh: boolean): string =>
-  `Restart stops the step ${short} is on. Its files stay, and it ${afresh ? "begins a fresh conversation, on the same goal" : "goes on with the same conversation"}.`;
+  `Restart stops the step ${short} is on and anything it left running. Its files stay, and it ${afresh ? "begins a fresh conversation, on the same goal" : "goes on with the same conversation"}.`;
 
 const FRESH_SAID_MS = 86_400_000;
 
