@@ -382,7 +382,12 @@ export function headerOf(
           held,
           wakingSince:
             state?.at ??
-            (fundedRecently(at.fundedAt, at.now) ? at.fundedAt : null),
+            // Funded, it's on its way up until a turn has begun since.
+            (fundedRecently(at.fundedAt, at.now) &&
+            ((live === undefined ? null : workingSince(live)) ?? 0) <
+              (at.fundedAt ?? 0)
+              ? at.fundedAt
+              : null),
           // What the page has of it: a message to it since its turn ended with its goal not done.
           writtenSince:
             wrote !== null && goal !== null && wrote >= goal.stateAt
