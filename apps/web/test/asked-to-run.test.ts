@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type * as Question from "@githost/auth/question";
 import {
   NEXT,
+  goesWith,
   looksAgainAt,
   readBefore,
   shownOf,
@@ -306,4 +307,30 @@ void test("a yes used hours after it was given is on its way from when it was us
   );
   assert.ok(used !== null);
   assert.equal(looksAgainAt(used, NOW), NOW + 2_000);
+});
+
+void test("deleting a conversation says which of its questions and yeses go with it", () => {
+  const says = (...qs: readonly Question.View[]) =>
+    goesWith(qs, "s1", ME, "scout");
+  const at = { session: "s1" };
+  const ask = open("a", { held: false, ...at });
+  assert.equal(
+    says(ask, waits("b", at)),
+    "scout's open question and the yes you gave go with it.",
+  );
+  assert.equal(says(ask), "scout's open question goes with it.");
+  assert.equal(says(waits("b", at)), "The yes you gave goes with it.");
+  assert.equal(
+    says(
+      ask,
+      open("c", { held: false, ...at }),
+      waits("b", { ...at, answeredBy: 7 }),
+    ),
+    "scout's 2 open questions and the yes it was given go with it.",
+  );
+  // One asked in another conversation stays, and one Claude Code waits on isn't kept past its session anyway.
+  assert.equal(
+    says(waits("b", { session: "s2" }), open("a", { ...at, held: true })),
+    null,
+  );
 });

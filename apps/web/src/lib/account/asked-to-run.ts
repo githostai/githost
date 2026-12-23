@@ -337,6 +337,39 @@ function shownOf(
   };
 }
 
+/**
+ * What goes with the conversation `session` when somebody deletes it, as a sentence for its confirmation: what the
+ * agent asked there and went on without, and yeses it hasn't used (githost/githost#918). Null for neither.
+ */
+function goesWith(
+  open: Question.List["open"],
+  session: string,
+  viewerId: number | null,
+  short: string,
+): string | null {
+  const its = open.filter((q) => !q.held && q.session === session);
+  const yeses = its.filter((q) => q.state === "allowed");
+  const asks = its.filter((q) => q.state === "open").length;
+  const yours = yeses.every((q) => q.answeredBy === viewerId);
+  const parts = [
+    ...(asks === 0
+      ? []
+      : [asks === 1 ? "open question" : `${String(asks)} open questions`]),
+    ...(yeses.length === 0
+      ? []
+      : [
+          `${yeses.length === 1 ? "the yes" : `the ${String(yeses.length)} yeses`} ${yours ? "you gave" : "it was given"}`,
+        ]),
+  ];
+  const [first] = parts;
+  if (first === undefined) return null;
+  const all =
+    asks === 0
+      ? first.slice(0, 1).toUpperCase() + first.slice(1)
+      : `${short}'s ${parts.join(" and ")}`;
+  return `${all} ${asks + yeses.length === 1 ? "goes" : "go"} with it.`;
+}
+
 /** Something written to the agent, as its page's stream has it (profile.ts StreamEntry). */
 interface Written {
   readonly from: string;
@@ -365,5 +398,13 @@ function readBefore(
   return last === null ? null : last.text;
 }
 
-export { NEXT, looksAgainAt, readBefore, shownOf, standsOf, unusedWhy };
+export {
+  NEXT,
+  goesWith,
+  looksAgainAt,
+  readBefore,
+  shownOf,
+  standsOf,
+  unusedWhy,
+};
 export type { Asked, AskedToRun, AnsweredBy, Stands };

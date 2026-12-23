@@ -4,12 +4,32 @@ import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
-import { shownOf, type Asked } from "./asked-to-run";
+import { goesWith, shownOf, type Asked } from "./asked-to-run";
 import { repliesIn } from "./own-question";
 import { agentNamed, onAccount } from "./sessions";
 
 /** An answer's words run to this many characters (auth's MAX_WORDS). */
 const WORDS_MAX = 10_000;
+
+/** Its questions (1 call); null for a reader who may not answer them. */
+const listOf = (s: Services, agent: number): Promise<Question.List | null> =>
+  onAccount(s, "auth questions", (a) =>
+    QuestionClient.listQuestions(a, { accountId: agent }),
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError && e.status < 500) return null;
+    throw e;
+  });
+
+/** What it asked in the conversation that goes with it when it's deleted, said (1 call); null for nothing. */
+async function askedThere(
+  s: Services,
+  agent: number,
+  session: string,
+  short: string,
+): Promise<string | null> {
+  const list = await listOf(s, agent);
+  return list === null ? null : goesWith(list.open, session, s.viewerId, short);
+}
 
 /** The question its page shows (1 call); null for none, or none for this reader. */
 async function askedOf(
@@ -19,12 +39,7 @@ async function askedOf(
   offline: boolean,
   now: number,
 ): Promise<Asked | null> {
-  const list = await onAccount(s, "auth questions", (a) =>
-    QuestionClient.listQuestions(a, { accountId: agent }),
-  ).catch((e: unknown) => {
-    if (e instanceof HttpError && e.status < 500) return null;
-    throw e;
-  });
+  const list = await listOf(s, agent);
   if (list === null) return null;
   return shownOf(
     list,
@@ -100,4 +115,4 @@ async function answerAsked(
   }
 }
 
-export { answerAsked, askedOf };
+export { answerAsked, askedOf, askedThere };
