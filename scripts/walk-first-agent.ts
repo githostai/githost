@@ -98,7 +98,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shots("first-agent");
   await page
-    .getByRole("link", { name: "Say what it should do: tide-reader" })
+    .getByRole("link", { name: /^Say what it should do\s*: tide-reader/ })
     .click();
   await page.waitForURL(/start=1/);
   check(
