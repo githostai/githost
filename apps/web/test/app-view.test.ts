@@ -156,7 +156,14 @@ void describe("an app's picture", () => {
     const [later, on] = run(pace, at, 60_000);
     assert.ok(later >= 110 && later <= 130, String(later));
     pace.acted(on);
-    assert.equal(run(pace, on, 2000)[0], 100);
+    const [smooth, then] = run(pace, on, 2000);
+    assert.equal(smooth, 100);
+    const [, slow] = run(pace, then, 10_000);
+    pace.smooth(slow);
+    const [asked, after] = run(pace, slow, 60_000);
+    assert.ok(asked >= 2990, String(asked));
+    const [ended] = run(pace, after + 5000, 60_000);
+    assert.ok(ended < 280, String(ended));
   });
 
   void it("never waits for a page that changes now and then", () => {

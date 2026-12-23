@@ -4,6 +4,7 @@
 // the repository's queue, and what its readers see.
 import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,9 +19,16 @@ import { after, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { servePort } from "../port.ts";
+import {
+  claimFirstAdminSession,
+  claimIdp,
+  signInByLink,
+} from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const TOKEN = "t";
+/** What the first administrator claims the instance with. */
+const CODE = randomBytes(32).toString("base64url");
 const MAIN = "refs/heads/main";
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "system-hooks-"));
 let serve: ChildProcess | undefined;
@@ -36,6 +44,10 @@ interface Agent {
 let ana: Agent;
 let cy: Agent;
 let bo: Agent;
+/** Two people: ada, with a public repository, and max, who is somebody from outside there. */
+let ada: Agent;
+let max: Agent;
+let idp: Awaited<ReturnType<typeof claimIdp>> | undefined;
 
 const field = (v: unknown, ...path: string[]): unknown =>
   path.reduce<unknown>(
@@ -57,6 +69,23 @@ function example(text: string): string {
   const found = EXAMPLES.filter((e) => e.includes(text));
   strictEqual(found.length, 1, `examples on the page with ${text}`);
   return found[0] ?? "";
+}
+
+/** The register.ts of a mod a repository is offered (apps/web/src/content/mods). */
+function offered(name: string): string {
+  const page = readFileSync(
+    join(ROOT, "apps/web/src/content/mods", `${name}.md`),
+    "utf8",
+  );
+  const code = /^```ts\n([\s\S]*?)^```$/m.exec(page)?.[1];
+  ok(code !== undefined, name);
+  return code;
+}
+
+/** `code` with `from` as `to`, which has to be there. */
+function swapped(code: string, from: string, to: string): string {
+  ok(code.includes(from), from);
+  return code.replaceAll(from, to);
 }
 
 /** One call a mod makes, under `/repos/{owner}/{repo}`. */
@@ -204,9 +233,13 @@ async function git(
 }
 
 /** A clone of `repo` as `who`. */
-async function clone(repo: string, who: Agent): Promise<string> {
+async function clone(
+  repo: string,
+  who: Agent,
+  owner = "acceptance",
+): Promise<string> {
   const dir = join(tmp, `${repo}-${who.name}`);
-  const url = `${base.replace("//", `//${who.name}:${who.token}@`)}/acceptance/${repo}.git`;
+  const url = `${base.replace("//", `//${who.name}:${who.token}@`)}/${owner}/${repo}.git`;
   const r = await git(tmp, "clone", "-q", url, dir);
   ok(r.ok, r.said);
   return dir;
@@ -231,8 +264,12 @@ async function push(
   return git(dir, "push", "origin", `HEAD:refs/heads/${branch}`);
 }
 
-const runsOf = (repo: string) =>
-  call(ana.token, "GET", `/api/v3/repos/acceptance/${repo}/push-hooks`);
+const runsOf = (repo: string, owner = "acceptance") =>
+  call(
+    owner === "ada" ? ada.token : ana.token,
+    "GET",
+    `/api/v3/repos/${owner}/${repo}/push-hooks`,
+  );
 
 /** The comment on `number` that says what `says` matches. */
 const commentOn = (repo: string, number: unknown, says: RegExp) =>
@@ -252,9 +289,16 @@ const commentOn = (repo: string, number: unknown, says: RegExp) =>
 before(async () => {
   const port = await servePort("");
   base = `http://127.0.0.1:${String(port)}`;
+  idp = await claimIdp(base, ["ada", "max"]);
   const child = spawn(process.execPath, ["scripts/serve-system.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(port), ACCEPTANCE_TOKEN: TOKEN },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      ACCEPTANCE_TOKEN: TOKEN,
+      ADMIN_CLAIM: CODE,
+      ...idp.env,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   serve = child;
@@ -289,9 +333,29 @@ before(async () => {
       writers: ["ana", "cy"],
       readers: ["bo"],
     });
+  const admin = await claimFirstAdminSession(base, CODE, "ada");
+  ada = { name: "ada", token: admin.token };
+  await call(ada.token, "POST", "/api/v3/admin/users", { login: "max" });
+  // A sign-in link is made in a session the administrator signed in to, never with a token.
+  const url = field(
+    await call(admin.session, "POST", "/api/admin/signin/links", {
+      login: "max",
+    }),
+    "url",
+  );
+  ok(typeof url === "string");
+  max = {
+    name: "max",
+    token: (await signInByLink(base, url, "max", "max")).token,
+  };
+  await call(ada.token, "POST", "/api/v3/user/repos", {
+    name: "offered",
+    private: false,
+  });
 });
 
 after(async () => {
+  await idp?.close();
   const child = serve;
   if (child !== undefined && child.exitCode === null) {
     const exited = new Promise((r) => child.on("exit", r));
@@ -571,6 +635,131 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     const issue = await call(ana.token, "GET", `${V3}/issues/1`);
     deepStrictEqual(list(field(issue, "labels")), []);
     deepStrictEqual(list(field(await runsOf("trials"), "runs")), []);
+  });
+
+  void it("runs the mods a repository is offered, as they say on their cards (githost#881)", async () => {
+    const V3 = "/api/v3/repos/ada/offered";
+    const adas = await clone("offered", ada, "ada");
+    const first = await push(adas, "main", { "README.md": "# Offered\n" });
+    ok(first.ok, first.said);
+    const hookOf = async (code: string): Promise<unknown> =>
+      list(
+        field(
+          await call(ada.token, "POST", `${V3}/mods/try`, {
+            code,
+            on: { schedule: true },
+          }),
+          "hooks",
+        ),
+      )[0];
+
+    // A week when nothing landed, and a day with nothing waiting: neither says a word.
+    const landed = offered("what-landed");
+    const waiting = swapped(
+      swapped(offered("unanswered-issues"), "your-login", "ada"),
+      "DAYS = 3",
+      "DAYS = 0",
+    );
+    const quiet = await hookOf(landed);
+    strictEqual(field(quiet, "outcome"), "pass", JSON.stringify(quiet));
+    strictEqual(list(field(quiet, "calls")).length, 1);
+    const none = await hookOf(waiting);
+    strictEqual(field(none, "outcome"), "pass", JSON.stringify(none));
+    deepStrictEqual(field(none, "notices"), []);
+
+    // An issue from somebody outside, one by somebody who works here, and one that's answered.
+    await call(max.token, "POST", `${V3}/issues`, { title: "It stops" });
+    await call(ada.token, "POST", `${V3}/issues`, { title: "Our own" });
+    await call(max.token, "POST", `${V3}/issues`, { title: "Answered" });
+    await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
+    const told = await hookOf(waiting);
+    deepStrictEqual(
+      list(field(told, "notices")).map((n) => [
+        field(n, "to"),
+        field(n, "text"),
+      ]),
+      [[["ada"], "No answer in 0 days: #1 It stops"]],
+      JSON.stringify(told),
+    );
+    deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);
+
+    // Something finished, something given up, and something merged, whose title names somebody.
+    await call(ada.token, "PATCH", `${V3}/issues/1`, {
+      state: "closed",
+      state_reason: "completed",
+    });
+    await call(ada.token, "PATCH", `${V3}/issues/2`, {
+      state: "closed",
+      state_reason: "not_planned",
+    });
+    const topic = await push(adas, "topic", { "topic.md": "a topic\n" });
+    ok(topic.ok, topic.said);
+    const title = `[A *topic*](x) for @${login("cy")}`;
+    await call(ada.token, "POST", `${V3}/pulls`, {
+      title,
+      head: "topic",
+      base: "main",
+    });
+    await call(ada.token, "PUT", `${V3}/pulls/4/merge`, {});
+    const wrote = await hookOf(landed);
+    strictEqual(field(wrote, "outcome"), "stopped", JSON.stringify(wrote));
+    deepStrictEqual(
+      list(field(wrote, "calls")).map((c) => field(c, "status")),
+      [200, 200, 409],
+      JSON.stringify(wrote),
+    );
+
+    // For real, twice, set off by a label in place of Monday: the second closes the first.
+    const now = swapped(
+      swapped(
+        landed,
+        'on("schedule", { every: "week", at: "07:00", ',
+        'on("issues.labeled", { ',
+      ),
+      "e.due_at",
+      "new Date().toISOString()",
+    );
+    const put = await push(adas, "main", { ".githost/register.ts": now });
+    ok(put.ok, put.said);
+    const written = async (label: string, n: number): Promise<unknown[]> => {
+      await call(ada.token, "POST", `${V3}/issues/3/labels`, {
+        labels: [label],
+      });
+      await until(
+        `end of run ${String(n)}`,
+        async () => {
+          const runs = list(field(await runsOf("offered", "ada"), "runs"));
+          return runs.length === n &&
+            runs.every((r) => field(r, "outcome") !== "running")
+            ? runs
+            : undefined;
+        },
+        () => runsOf("offered", "ada"),
+      );
+      return list(
+        await call(
+          ada.token,
+          "GET",
+          `${V3}/issues?state=all&sort=created&direction=asc`,
+        ),
+      ).filter((i) => String(field(i, "title")).startsWith("What landed"));
+    };
+    const [one] = await written("one", 1);
+    strictEqual(
+      field(one, "state"),
+      "open",
+      JSON.stringify(await runsOf("offered", "ada")),
+    );
+    const body = String(field(one, "body"));
+    match(body, /### Merged\n\n- #4 \\\[A \\\*topic\\\*\\\]\(x\) for @\u200b/);
+    match(body, /### Finished\n\n- #1 It stops\n/);
+    ok(!body.includes("#2"), body);
+    const both = await written("two", 2);
+    deepStrictEqual(
+      both.map((i) => field(i, "state")),
+      ["closed", "open"],
+      JSON.stringify(await runsOf("offered", "ada")),
+    );
   });
 
   void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {
