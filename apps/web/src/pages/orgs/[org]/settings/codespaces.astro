@@ -16,6 +16,7 @@ import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import Follow from "../../../../components/Follow.astro";
+import LoginBox from "../../../../components/LoginBox.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
@@ -155,7 +156,7 @@ function unpushed(c: OrgCodespace): string | null {
             <form method="post" action={here} class="set-add">
               <div class="field">
                 <label for="oc-login">Add a person</label>
-                <input id="oc-login" name="login" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="oc-login-hint" />
+                <LoginBox id="oc-login" required describedby="oc-login-hint" org={o} />
               </div>
               <Button type="submit" name="action" value="add">Add</Button>
               <p class="hint" id="oc-login-hint">Their username. They have to be a member, or a collaborator on one of {o.login}'s repositories.</p>

@@ -10,6 +10,7 @@
 import { sentBefore } from "./sent.ts";
 import { issueOf } from "@githost/github-shapes/ids";
 import {
+  builtinBotNamed,
   repoByName,
   reposByNamesAndIds,
   type DirectoryRepo,
@@ -532,12 +533,14 @@ export async function listIssues(
   // An app's login as gh writes it (`app/owner/name`) is the agent's.
   const assignee = q.assignee === null ? null : accountLogin(q.assignee);
   const creator = q.creator === null ? null : accountLogin(q.creator);
+  // What a job, a mod or githost itself opened, as GitHub lists an app's: a bot has no account to find.
+  const bot = creator === null ? undefined : builtinBotNamed(creator);
   const mentioned = q.mentioned === null ? null : accountLogin(q.mentioned);
   const people = [
     ...(assignee === null || assignee === "none" || assignee === "*"
       ? []
       : [assignee]),
-    ...(creator === null ? [] : [creator]),
+    ...(creator === null || bot !== undefined ? [] : [creator]),
     ...(mentioned === null ? [] : [mentioned]),
   ];
   const { repo, ids } = await writeNames(deps, owner, name, people);
@@ -568,7 +571,7 @@ export async function listIssues(
           : assignee === "*"
             ? "any"
             : idOf(assignee),
-    author: creator === null ? undefined : idOf(creator),
+    author: creator === null ? undefined : (bot?.id ?? idOf(creator)),
     mentioned: mentioned === null ? undefined : idOf(mentioned),
     milestone,
     type: q.type === null ? undefined : q.type,

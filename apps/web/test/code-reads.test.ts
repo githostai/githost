@@ -719,6 +719,34 @@ void describe("joins", () => {
     );
   });
 
+  void test("a search that leaves one branch still finds its pull request", async () => {
+    const row = {
+      oid: "2",
+      author: sig("x@example.com"),
+      committedAt: 1,
+      ahead: 1,
+      behind: 0,
+      countsCapped: false,
+      aheadCapped: false,
+      behindCapped: false,
+      protected: false,
+    };
+    const pull = { number: 9, title: "t", state: "open", draft: false };
+    const r = reads(
+      () =>
+        json<"branches">({
+          default: "main",
+          total: 1,
+          page: 1,
+          perPage: 30,
+          branches: [{ ...row, name: "dev" }],
+        }),
+      fakeJoins({ pulls: [{ head: "dev", ...pull }] }),
+    );
+    const b = await r.code.branches("a/b", { q: "dev" });
+    assert.deepEqual(b.branches[0]?.pull, pull);
+  });
+
   void test("one branch asks no pull requests", async () => {
     const joins = fakeJoins();
     const r = reads(
