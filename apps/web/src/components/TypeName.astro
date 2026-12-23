@@ -23,13 +23,15 @@ interface Props {
   nothing: string;
   /** A login or a repository, set as code; a Project's title isn't. */
   mono?: boolean;
+  /** False where it's only shown, as on the components page: a refused name otherwise takes the focus as the page opens. */
+  focus?: boolean;
 }
-const { id, name, typed, nothing, mono = false } = Astro.props;
+const { id, name, typed, nothing, mono = false, focus = true } = Astro.props;
 const wrong = typed !== null;
 ---
 <div class="field type-name">
   <label for={id}>To confirm, type <strong class={mono ? "mono" : undefined}>{name}</strong></label>
-  <input id={id} name="verify" type="text" class={mono ? "mono" : undefined} required autocomplete="off" spellcheck="false" autocapitalize="off" value={typed ?? undefined} {...(wrong ? { "aria-invalid": "true" as const, "aria-describedby": `${id}-wrong`, "data-focus-on-load": "" } : {})} />
+  <input id={id} name="verify" type="text" class={mono ? "mono" : undefined} required autocomplete="off" spellcheck="false" autocapitalize="off" value={typed ?? undefined} {...(wrong ? { "aria-invalid": "true" as const, "aria-describedby": `${id}-wrong`, ...(focus ? { "data-focus-on-load": "" } : {}) } : {})} />
   {wrong && <p id={`${id}-wrong`} class="type-name-wrong">That isn't its name. Type <span class={mono ? "mono" : undefined}>{name}</span> exactly. {nothing}</p>}
 </div>
 <style>
