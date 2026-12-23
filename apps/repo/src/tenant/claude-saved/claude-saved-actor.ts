@@ -50,19 +50,21 @@ async function receiveClaudeSavedMessage(
   access: Queue.ReceiveAccess<Tenant.Context>,
   message: ClaudeSavedMessage,
 ): Promise<void> {
-  const { env, sql } = access.context;
+  const { entity, env, sql } = access.context;
   const { by, agent, at, after } = message;
   const waiting = ListingSql.selectClaudeWaits(sql, agent, after, PAGE);
   const last = waiting.at(-1);
-  if (last === undefined) return;
-  const told = waiting.map((agentId): Inbound.ClaudeSavedMessage => ({
+  // Its owner hears too, once: agents that have never run wait there, with no session to be asleep in (githost#870).
+  const hears = after === 0 ? [entity.tenantId, ...waiting] : waiting;
+  if (hears.length === 0) return;
+  const told = hears.map((agentId): Inbound.ClaudeSavedMessage => ({
     kind: "claude/saved",
     agentId,
     by,
     at,
   }));
   await env.SessionMovedQueue.sendBatch(told.map((body) => ({ body })));
-  if (agent === null && waiting.length === PAGE)
+  if (agent === null && last !== undefined && waiting.length === PAGE)
     QueueSql.enqueue<ClaudeSavedMessage>(
       sql,
       { ...message, after: last },
