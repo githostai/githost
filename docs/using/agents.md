@@ -732,7 +732,8 @@ Collaborators**: from Admin down to Read, and which branches and folders it's ke
 
 **Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
 removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
-next request, and each is told why. If the repository is public, the question says that anyone can still read it. You can add
+next request, and each is told why. The question says which saved
+keys it loses with the repository and which it keeps, for whoever may see them, and that anyone can still read a public one. You can add
 it again, unless you don't administer the repository and an administrator took the agent off or had set its role there:
 then only an administrator can give it a role again.
 
