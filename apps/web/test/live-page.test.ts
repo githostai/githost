@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import {
+  type HeldBack,
+  heldWords,
   leadToNewest,
   LIVE_MS,
   movedOn,
@@ -263,4 +265,85 @@ void test("signed out since the page was read is told from a page they may not r
   assert.equal(signedOutSince(mine, none), false);
   assert.equal(signedOutSince(stranger, stranger), false);
   assert.equal(signedOutSince(stranger, mine), false);
+});
+
+const row = (name: string, says: string, waits = false): string =>
+  `<li data-live-key="${name}" data-live-row="${name}"${waits ? " data-live-waits" : ""}>${says}</li>`;
+const list = (asking: string, today: string): string =>
+  `<div data-live-page data-live><div data-live-part="agents" data-live-still>${asking === "" ? "" : `<section data-live-key="asking"><ol>${asking}</ol></section>`}<section data-live-key="today"><ol>${today}</ol></section></div></div>`;
+const read = (d: Document): string[] =>
+  [...d.querySelectorAll("li")].map((r) => r.textContent);
+
+void test("a list that stays put: each row says what's so now where it was, and what moved is counted", () => {
+  const d = doc(
+    list(row("pack", "asked", true), row("a", "one") + row("b", "two")),
+  );
+  let held: HeldBack | undefined;
+  const hold = (h: HeldBack): void => {
+    held = h;
+  };
+  const kept = one(d, "li");
+  // Answered, it belongs under Today now; and b has spoken since, so it's before a.
+  const next = doc(
+    list(
+      "",
+      row("pack", "You, just now") + row("b", "three") + row("a", "one"),
+    ),
+  );
+  update(d, next, hold);
+  assert.deepEqual(read(d), ["You, just now", "one", "three"]);
+  assert.equal(one(d, "li"), kept);
+  assert.deepEqual(held, { changed: 2, waiting: [] });
+  assert.equal(heldWords({ changed: 2, waiting: [] }), "2 changed");
+  // Pressed: in order, and nothing's held anymore.
+  update(d, next);
+  assert.deepEqual(read(d), ["You, just now", "three", "one"]);
+  update(d, next, hold);
+  assert.deepEqual(held, { changed: 0, waiting: [] });
+});
+
+void test("one that begins to wait for the reader is named, for as long as it's held back", () => {
+  const d = doc(
+    list(row("pack", "asked", true), row("a", "one") + row("b", "two")),
+  );
+  const next = doc(
+    list(row("a", "asks", true) + row("pack", "asked", true), row("b", "two")),
+  );
+  const said: string[] = [];
+  const hold = (h: HeldBack): void => {
+    said.push(heldWords(h));
+  };
+  update(d, next, hold);
+  update(d, next, hold);
+  assert.deepEqual(said, ["a is waiting for you", "a is waiting for you"]);
+  assert.deepEqual(read(d), ["asked", "asks", "two"]);
+  update(
+    d,
+    doc(
+      list(
+        row("b", "asks", true) +
+          row("a", "asks", true) +
+          row("new", "asks", true),
+        "",
+      ),
+    ),
+    hold,
+  );
+  assert.equal(said.at(-1), "3 more are waiting for you");
+});
+
+void test("a row somebody writes in is left, and the others still say what's so", () => {
+  const d = doc(
+    list(
+      "",
+      row("a", "<textarea data-live-hold></textarea>") + row("b", "two"),
+    ),
+  );
+  update(
+    d,
+    doc(list("", row("b", "three") + row("a", "one"))),
+    () => undefined,
+  );
+  assert.ok(d.querySelector("textarea") !== null);
+  assert.deepEqual(read(d), ["", "three"]);
 });

@@ -2,6 +2,9 @@
 // it's done. A background tab doesn't ask; it catches up as soon as it's looked at. While nothing changes it
 // asks less and less often (paceMs), and often again once something does or its reader does something there.
 import {
+  filling,
+  type HeldBack,
+  heldWords,
   leadToNewest,
   LIVE_MS,
   movedOn,
@@ -99,6 +102,51 @@ const sayToo = (too: HTMLElement): void => {
   too.hidden = false;
 };
 
+/** Away this long, the reader comes back to the list as it stands, unless they've touched the page first. */
+const AWAY_MS = 60_000;
+
+const NONE: HeldBack = { changed: 0, waiting: [] };
+
+/**
+ * The button over the foot of the screen that says what a list holds back, and puts it in order when it's pressed. It
+ * takes no room of its own, so it never pushes what somebody is about to press.
+ */
+const pill = (
+  page: HTMLElement,
+  order: () => boolean,
+): ((held: HeldBack) => void) => {
+  const box = document.createElement("div");
+  box.className = "live-held";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn";
+  button.hidden = true;
+  box.append(button);
+  let now = NONE;
+  button.addEventListener("click", () => {
+    const [first] = now.waiting;
+    if (!order()) return;
+    const row =
+      first === undefined
+        ? null
+        : page.querySelector(`[data-live-key="${CSS.escape(first.key)}"]`);
+    const to = row ?? page.querySelector("[data-live-still]");
+    if (!(to instanceof HTMLElement)) return;
+    to.setAttribute("tabindex", "-1");
+    to.focus({ preventScroll: true });
+    to.scrollIntoView({ block: row === null ? "start" : "center" });
+  });
+  return (held) => {
+    now = held;
+    const words = heldWords(held);
+    // Read out only where somebody waits: in a busy team the count changes every few seconds.
+    box.setAttribute("aria-live", held.waiting.length > 0 ? "polite" : "off");
+    if (words !== "" && !box.isConnected) page.append(box);
+    if (button.textContent !== words) button.textContent = words;
+    button.hidden = words === "";
+  };
+};
+
 /** Keep `[data-live-page][data-live]` current, saying its `data-state` in `[data-live-say]` as it changes. */
 export function keepAsking(saying: (state: string) => string): void {
   const page = document.querySelector<HTMLElement>(
@@ -137,6 +185,22 @@ export function keepAsking(saying: (state: string) => string): void {
     }
     if (off.textContent !== words) off.textContent = words;
   };
+  /** The page as last read, for a list to be put in order from without asking again. */
+  let latest: Document | undefined;
+  /** While they write in one of its rows, nothing asks them to look elsewhere. */
+  const writing = (): boolean =>
+    [...page.querySelectorAll("[data-live-still]")].some(filling);
+  const holdsBack = pill(page, () => {
+    if (latest === undefined || writing()) return false;
+    update(document, latest);
+    localizeAll(page);
+    document.dispatchEvent(new Event(WRITTEN));
+    holdsBack(NONE);
+    return true;
+  });
+  /** Since when nobody has been looking; and whether they've come back after long enough to have lost their place. */
+  let left = 0;
+  let back = false;
   const askIn = (wait: number): void => {
     window.clearTimeout(timer);
     due = Date.now() + wait;
@@ -219,7 +283,18 @@ export function keepAsking(saying: (state: string) => string): void {
         askIn(LIVE_MS);
         return;
       }
-      const moving = read === null ? null : update(document, read);
+      latest = read ?? latest;
+      const inOrder = back;
+      back = false;
+      const moving =
+        read === null
+          ? null
+          : inOrder
+            ? update(document, read)
+            : update(document, read, (held) => {
+                holdsBack(writing() ? NONE : held);
+              });
+      if (inOrder && read !== null) holdsBack(NONE);
       if (moving === null) {
         wait = refusedMs(res.headers.get("retry-after"));
         if (res.status === 429) until = Date.now() + wait;
@@ -262,6 +337,7 @@ export function keepAsking(saying: (state: string) => string): void {
   // What they do here may be what it's waiting for, such as a code pasted into a terminal.
   const touched = (): void => {
     moved = Date.now();
+    back = false;
     if (
       page.hasAttribute("data-live") &&
       !asking &&
@@ -271,6 +347,14 @@ export function keepAsking(saying: (state: string) => string): void {
       askIn(LIVE_MS);
   };
   document.addEventListener("pointerdown", touched, { capture: true });
+  // Reading on is being here too, though nothing's pressed.
+  document.addEventListener(
+    "scroll",
+    () => {
+      back = false;
+    },
+    { capture: true, passive: true },
+  );
   // Enter, not every key: somebody typing all afternoon would keep it asking at its quickest.
   document.addEventListener(
     "keydown",
@@ -280,8 +364,10 @@ export function keepAsking(saying: (state: string) => string): void {
     { capture: true },
   );
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) left = Date.now();
     if (document.hidden || !page.hasAttribute("data-live")) return;
     moved = Date.now();
+    back = moved - left >= AWAY_MS;
     // A timer that ran out while it was hidden asked nothing, so it's set again here.
     if (moved < until) {
       askIn(until - moved);

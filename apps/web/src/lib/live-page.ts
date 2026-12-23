@@ -10,6 +10,16 @@
 // but for a part of its own inside it; and a part whose form the reader is filling in, or that holds a box
 // marked `data-live-hold`, waits.
 
+/** What a list that stays put says it holds back: who waits for the reader first, since that's what they came for. */
+export const heldWords = (held: HeldBack): string => {
+  const [first, ...others] = held.waiting;
+  if (first === undefined)
+    return held.changed === 0 ? "" : `${String(held.changed)} changed`;
+  return others.length === 0
+    ? `${first.name} is waiting for you`
+    : `${String(held.waiting.length)} more are waiting for you`;
+};
+
 /** What the document hears each time a page that keeps up by itself has been written afresh. */
 export const WRITTEN = "githost:written";
 
@@ -259,21 +269,127 @@ function addLines(shown: Document, from: Element): void {
   }
 }
 
+/** What a list that stays put holds back from its reader (`data-live-still`). */
+export interface HeldBack {
+  /** Rows that came, went, or belong somewhere else in it now. */
+  readonly changed: number;
+  /** Those that wait for the reader and didn't when the list was last in order, by the name each says (`data-live-row`). */
+  readonly waiting: readonly { readonly key: string; readonly name: string }[];
+}
+
+const NOTHING_HELD: HeldBack = { changed: 0, waiting: [] };
+
+const rowsOf = (part: Element): readonly Element[] => [
+  ...part.querySelectorAll("[data-live-row]"),
+];
+const waits = (row: Element): boolean => row.hasAttribute("data-live-waits");
+const waitingIn = (part: Element): ReadonlySet<string | null> =>
+  new Set(rowsOf(part).filter(waits).map(key));
+
+/** Which rows waited for the reader when each list was last in order: its rows' own words are kept true since. */
+const waitedThen = new WeakMap<Element, ReadonlySet<string | null>>();
+
+/** How many of `now` can stay where they are as the rest move to stand in `next`'s order. */
+const staying = (now: readonly string[], next: readonly string[]): number => {
+  const places = now.map((k) => next.indexOf(k));
+  const longest: number[] = [];
+  for (const at of places)
+    longest.push(
+      1 +
+        Math.max(
+          0,
+          ...longest.filter((_, before) => (places[before] ?? 0) < at),
+        ),
+    );
+  return Math.max(0, ...longest);
+};
+
+/** Each row's key with the section it's under, so that one that goes from "Waiting for you" to "Today" has moved. */
+const placed = (part: Element): readonly string[] =>
+  rowsOf(part).map((r) => {
+    const under = r.parentElement?.closest("[data-live-key]");
+    const section =
+      under === null || under === undefined || !part.contains(under)
+        ? ""
+        : (key(under) ?? "");
+    return `${section}\n${key(r) ?? ""}`;
+  });
+
+/** What putting `part` in the order of `next` would do to its rows. */
+function heldBack(part: Element, next: Element): HeldBack {
+  const now = placed(part);
+  const then = placed(next);
+  const both = now.filter((k) => then.includes(k));
+  const row = (k: string): string => k.slice(k.indexOf("\n") + 1);
+  const moving = [
+    ...now.filter((k) => !then.includes(k)),
+    ...then.filter((k) => !now.includes(k)),
+  ];
+  const waited = waitedThen.get(part) ?? waitingIn(part);
+  return {
+    changed: new Set(moving.map(row)).size + both.length - staying(both, then),
+    waiting: rowsOf(next)
+      .filter((r) => waits(r) && !waited.has(key(r)))
+      .map((r) => ({
+        key: key(r) ?? "",
+        name: r.getAttribute("data-live-row") ?? "",
+      })),
+  };
+}
+
+/**
+ * A list of things to press, while its reader is on it: each row says what's so now, in the place it had. Where that
+ * leaves the order as it should be, the rest of the part is written too.
+ */
+function keepStill(part: Element, next: Element): HeldBack {
+  if (!waitedThen.has(part)) waitedThen.set(part, waitingIn(part));
+  const held = heldBack(part, next);
+  if (held.changed === 0) {
+    if (!filling(part)) become(part, next);
+    waitedThen.set(part, waitingIn(next));
+    return NOTHING_HELD;
+  }
+  const news = new Map(rowsOf(next).map((r) => [key(r), r]));
+  for (const row of rowsOf(part)) {
+    const now = news.get(key(row));
+    if (now !== undefined && !filling(row)) become(row, now);
+  }
+  return held;
+}
+
 /**
  * The page as just read, written into the one shown. A part only one of them has is left for the
  * next load. Returns whether the page is still moving (`data-live` on it), or null when what came
  * back isn't this page (signed out meanwhile, gone): nothing is written then.
+ *
+ * With `hold`, a part marked `data-live-still` keeps its rows where they are, and `hold` hears what that holds back.
+ * Without, it's put in its new order.
  */
-export function update(shown: Document, read: Document): boolean | null {
+export function update(
+  shown: Document,
+  read: Document,
+  hold?: (held: HeldBack) => void,
+): boolean | null {
   const from = read.querySelector("[data-live-page]");
   if (from === null) return null;
+  const kept: HeldBack[] = [];
   for (const part of shown.querySelectorAll("[data-live-part]")) {
     const name = part.getAttribute("data-live-part") ?? "";
     const next = [...from.querySelectorAll("[data-live-part]")].find(
       (p) => p.getAttribute("data-live-part") === name,
     );
-    if (next !== undefined && !filling(part)) become(part, next);
+    if (next === undefined) continue;
+    const still = part.hasAttribute("data-live-still");
+    if (still && hold !== undefined) kept.push(keepStill(part, next));
+    else if (!filling(part)) {
+      become(part, next);
+      if (still) waitedThen.set(part, waitingIn(next));
+    }
   }
+  hold?.({
+    changed: kept.reduce((n, h) => n + h.changed, 0),
+    waiting: kept.flatMap((h) => h.waiting),
+  });
   addLines(shown, from);
   return from.hasAttribute("data-live");
 }
