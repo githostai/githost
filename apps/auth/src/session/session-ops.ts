@@ -1451,6 +1451,17 @@ function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   };
 }
 
+/** Whether the session is in a turn, as far as its plugin has said: not once it isn't up, nor before it said. */
+function isWorking(context: Account.Context, ref: Session.Ref): boolean {
+  const session = SessionSql.select(context.sql, ref);
+  return (
+    session !== undefined &&
+    (session.state === "running" || session.state === "starting") &&
+    // Nothing heard: its turn is what its conversation says it is.
+    session.doing?.activity !== "idle"
+  );
+}
+
 /** The agent's compact state, read from its sessions. */
 function compactOf(context: Account.Context): Session.Compact {
   return compactNow(context);
@@ -10648,6 +10659,7 @@ export {
   turnUnheard,
   pluginHeard,
   heardSinceUp,
+  isWorking,
   tellListed,
   tellListing,
   undoStart,

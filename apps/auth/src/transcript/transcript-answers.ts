@@ -1,0 +1,235 @@
+// What an agent answered to a message a person sent it (githost/githost#874). It answers where it was spoken to,
+// in its session, so the page the message was written on finds the answer here.
+//
+// As a part of the conversation is stored, the messages it gave the agent are noted, with where the agent's
+// words after each are: the first it said before using a tool, and the last of that turn. Only places are kept.
+// The words are read from the transcript when they're asked for, so what may be read, what was written over and
+// what's gone are the transcript's own to say.
+import type { R2Bucket, SqlStorage } from "@cloudflare/workers-types";
+import type * as Session from "../session/session.ts";
+import type * as Transcript from "./transcript.ts";
+import * as AnswersSql from "./transcript-answers-sql.ts";
+import * as TranscriptSql from "./transcript-sql.ts";
+
+const NEWLINE = 0x0a;
+/** Most messages one append notes: a turn is given a few, and what's past this keeps only its link. */
+const MAX_GIVEN = 20;
+/** The longest line an answer is read back from. An agent's words are a few KB. */
+const MAX_LINE = 256 << 10;
+/** An answer's words as they're given, in characters: the rest is in the session. */
+const MAX_WORDS = 1200;
+
+/** What githost's plugin puts at the start of a delivery: the ids it carries, 12 digits a line of it. */
+const DELIVERY =
+  /(?:^|\n)githost delivery ([0-9a-f]{12,}(?: \(with [0-9a-f]{12,}(?:, [0-9a-f]{12,})*\))?)/g;
+const LINE_DIGITS = 12;
+/** The digits that name a line's ring; the others say what it said. The Inbox keeps the same with the message. */
+const RING_DIGITS = 8;
+/** A person's message in a delivery. Every line of anybody's words is quoted, so none can start like this. */
+const FROM_PERSON =
+  /(?:^|\n)- Message from [^\n]+ \((?:your person|a person, not yours)\)/;
+/** Claude Code's own line where it goes on with a conversation cut off mid-turn, and not the agent's. */
+const NOTHING_ASKED = "No response requested.";
+
+/** What a line of the conversation means for what's waiting for an answer. */
+type Step =
+  | {
+      readonly kind: "given";
+      /** The rings of every delivery in it. */
+      readonly rings: readonly string[];
+      readonly byPerson: boolean;
+      /** It began a turn; else it came in the middle of one. */
+      readonly turn: boolean;
+      readonly at: number | null;
+    }
+  | { readonly kind: "said"; readonly place: AnswersSql.Place }
+  | { readonly kind: "worked" };
+
+const isObj = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+function parsed(line: string): Readonly<Record<string, unknown>> | undefined {
+  try {
+    const value: unknown = JSON.parse(line);
+    return isObj(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A message's parts, its words alone counted as one. */
+function partsOf(
+  message: unknown,
+): readonly Readonly<Record<string, unknown>>[] {
+  const content = isObj(message) ? message["content"] : undefined;
+  if (typeof content === "string") return [{ type: "text", text: content }];
+  return Array.isArray(content) ? content.filter(isObj) : [];
+}
+
+const textIn = (parts: readonly Readonly<Record<string, unknown>>[]): string =>
+  parts
+    .flatMap((p) =>
+      p["type"] === "text" && typeof p["text"] === "string" ? [p["text"]] : [],
+    )
+    .join("\n\n")
+    .trim();
+
+/** The agent's words in a line; "" for none. */
+function wordsIn(line: Readonly<Record<string, unknown>>): string {
+  if (line["type"] !== "assistant") return "";
+  const text = textIn(partsOf(line["message"]));
+  return text === NOTHING_ASKED ? "" : text;
+}
+
+const ringsIn = (text: string): string[] => [
+  ...new Set(
+    [...text.matchAll(DELIVERY)].flatMap((m) =>
+      (m[1] ?? "")
+        .split(/[^0-9a-f]+/)
+        .flatMap((id) =>
+          Array.from({ length: Math.floor(id.length / LINE_DIGITS) }, (_, i) =>
+            id.slice(i * LINE_DIGITS, i * LINE_DIGITS + RING_DIGITS),
+          ),
+        ),
+    ),
+  ),
+];
+
+function stepsOf(
+  line: Readonly<Record<string, unknown>>,
+  start: number,
+  length: number,
+): readonly Step[] {
+  const { type, timestamp } = line;
+  const written =
+    typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
+  const at = Number.isNaN(written) ? null : written;
+  if (type === "assistant") {
+    const said: Step[] =
+      wordsIn(line) === ""
+        ? []
+        : [{ kind: "said", place: { at, start, length } }];
+    return partsOf(line["message"]).some((p) => p["type"] === "tool_use")
+      ? [...said, { kind: "worked" }]
+      : said;
+  }
+  const { attachment } = line;
+  const inTurn = type === "attachment" && isObj(attachment);
+  if (type !== "user" && !inTurn) return [];
+  const parts = partsOf(line["message"]);
+  // A tool's answer goes on with the turn, and may quote anything.
+  if (parts.some((p) => p["type"] === "tool_result")) return [];
+  const prompt = inTurn ? attachment["prompt"] : undefined;
+  const text = typeof prompt === "string" ? prompt : textIn(parts);
+  return [
+    {
+      kind: "given",
+      rings: ringsIn(text),
+      byPerson: FROM_PERSON.test(text),
+      turn: !inTurn,
+      at,
+    },
+  ];
+}
+
+/**
+ * Note what `stored`, just appended at `start`, says of the messages the agent was given and what it answered.
+ * Call it in the append's transaction. Whole lines only: one cut across two appends holds nothing (transcript-leaks.ts).
+ */
+function note(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+  start: number,
+  stored: Uint8Array,
+): void {
+  const text = new TextDecoder().decode(stored);
+  const before = AnswersSql.selectOpen(sql, ref);
+  // Most appends are of a turn no person's message is in.
+  if (before.length === 0 && !text.includes("githost delivery ")) return;
+  const open = new Map(before.map((a) => [a.delivery, a]));
+  const changed = new Map<string, AnswersSql.Answer>();
+  const put = (a: AnswersSql.Answer): void => {
+    changed.set(a.delivery, a);
+    if (a.open) open.set(a.delivery, a);
+    else open.delete(a.delivery);
+  };
+  /** Rings met: a delivery that came mid-turn may be logged again once it's taken, which begins no turn. */
+  const met = new Set(open.keys());
+  let noted = 0;
+  const take = (step: Step): void => {
+    if (step.kind === "worked") {
+      for (const a of open.values()) if (!a.worked) put({ ...a, worked: true });
+      return;
+    }
+    if (step.kind === "said") {
+      for (const a of open.values())
+        put({
+          ...a,
+          first: a.first ?? (a.worked ? null : step.place),
+          last: step.place,
+        });
+      return;
+    }
+    const fresh = step.rings.filter((r) => !met.has(r));
+    for (const r of fresh) met.add(r);
+    if (step.rings.length > 0 && fresh.length === 0) return;
+    if (step.turn) for (const a of open.values()) put({ ...a, open: false });
+    if (!step.byPerson) return;
+    for (const delivery of fresh) {
+      if (noted === MAX_GIVEN) return;
+      noted++;
+      put({
+        delivery,
+        givenAt: step.at,
+        first: null,
+        last: null,
+        worked: false,
+        open: true,
+      });
+    }
+  };
+  let from = 0;
+  for (;;) {
+    const end = stored.indexOf(NEWLINE, from);
+    if (end === -1) break;
+    const line = parsed(new TextDecoder().decode(stored.subarray(from, end)));
+    if (line !== undefined)
+      for (const step of stepsOf(line, start + from, end - from)) take(step);
+    from = end + 1;
+  }
+  for (const a of changed.values()) AnswersSql.put(sql, ref, a);
+}
+
+/** Its first `MAX_WORDS` characters, never half of one. */
+function cutTo(text: string): { readonly text: string; readonly cut: boolean } {
+  if (text.length <= MAX_WORDS) return { text, cut: false };
+  const cut = text.slice(0, MAX_WORDS);
+  return { text: cut.replace(/[\uD800-\uDBFF]$/, ""), cut: true };
+}
+
+/** The words at a place of a transcript that's kept: undefined where they aren't any more. One R2 read. */
+async function wordsAt(
+  sql: SqlStorage,
+  bucket: R2Bucket,
+  t: Transcript.Val,
+  place: AnswersSql.Place,
+): Promise<Session.AnswerWords | undefined> {
+  const { at, start, length } = place;
+  if (start < t.keptFrom || length > MAX_LINE) return undefined;
+  const part = TranscriptSql.selectPartAt(sql, t, start);
+  // A line is whole in one part: it came in one append, and merging only joins parts.
+  if (
+    part === undefined ||
+    start < part.start ||
+    start + length > part.start + part.length
+  )
+    return undefined;
+  const object = await bucket.get(part.objectKey, {
+    range: { offset: start - part.start, length },
+  });
+  const line = object === null ? undefined : parsed(await object.text());
+  const words = line === undefined ? "" : wordsIn(line);
+  return words === "" ? undefined : { ...cutTo(words), at, from: start };
+}
+
+export { MAX_WORDS, note, wordsAt };

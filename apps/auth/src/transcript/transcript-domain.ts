@@ -26,6 +26,16 @@ async function getTranscript(
   );
 }
 
+/** GET /answers?of=<session>.<delivery>,…. */
+async function getAnswers(
+  access: Account.ContextAccess,
+  url: URL,
+): Promise<Response> {
+  return AccountOps.json(
+    await TranscriptOps.readAnswers(access, url.searchParams),
+  );
+}
+
 /**
  * GET /transcripts/:session/whole: the whole transcript, streamed from its one R2 object (1), with
  * where its bytes start and end, where the transcript ends now and whether the session closed; 202 with how far it's assembled
@@ -282,6 +292,7 @@ export {
   getChanges,
   putChanges,
   deleteTranscript,
+  getAnswers,
   getTranscript,
   getWhole,
   postTranscript,

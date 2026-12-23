@@ -975,6 +975,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.putMachineAsk(access, request);
       case "PUT /session/listed":
         return await SessionDomain.putListed(access, request);
+      case "GET /answers":
+        return await TranscriptDomain.getAnswers(access, url);
       case "GET /transcripts/:session":
         return await TranscriptDomain.getTranscript(
           access,
