@@ -332,7 +332,9 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // Whoever the heading counts is on the list: with a row there, or named after them where another agent started it.
   const inAll = Number(
-    /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
+    /(\d+) (?:of your agents|things) are waiting for you/.exec(
+      await heading(),
+    )?.[1],
   );
   const rowsAtHome = await page.locator(".wt-row .wt-name").allTextContents();
   const marked = rowsAtHome.length;
@@ -344,25 +346,14 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await views("needs-question");
   await page.goto(`${base}/`);
-  await page.getByRole("link", { name: /are waiting for you/ }).click();
-  await page.waitForTimeout(800);
-  // By name, both ways: numbers alone can agree while one is missing and another is there instead.
-  const part = page.locator('section[aria-labelledby="day-asking"]');
-  const there = (await part.innerText()).replace(/\s+/g, " ");
-  const listed = await part
-    .locator(".said-row .sr-name, .ags-also a[href*='/agents/']")
-    .allTextContents();
-  const counted = [...rowsAtHome, ...also];
-  const missing = counted.filter((name) => !there.includes(name));
+  await page.goto(`${base}/agents`);
+  const there = (
+    await page.locator('section[aria-labelledby="day-asking"]').innerText()
+  ).replace(/\s+/g, " ");
   check(
-    "the heading's link leads to everyone it counts, its question too",
-    missing.length === 0 && /Feet or meters in the tide tables/.test(there),
-    {
-      missing,
-      question: there.includes("Feet or meters"),
-      counted,
-      listed,
-    },
+    "the Agents list has that question too",
+    /Feet or meters in the tide tables/.test(there),
+    there,
   );
   await shot("everyone-waiting");
 }

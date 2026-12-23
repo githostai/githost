@@ -99,17 +99,19 @@ export default async function walk(w: Walk): Promise<void> {
     return `${String(r.status)} ${(await r.text()).slice(0, 300)}`;
   };
   const DONE = "waits for your Done or Not yet";
-  const leadRow = page.locator(".hl-agent, .wt-row", {
-    has: page.locator(`.hl-name[title="${LEAD}"], .wt-name[title="${LEAD}"]`),
-  });
+  // The newest to wait, so with this many others it may be named under the rows.
+  const leadWaits = page
+    .locator(".wt-row", { has: page.locator(`.wt-name[title="${LEAD}"]`) })
+    .filter({ hasText: DONE })
+    .or(page.locator(`.wt-also a[href="/agents/${LEAD}"]`));
   const setIt = await goal("PUT", "", seed.token, {
     sentence: "The agents pages say what needs mara, first",
   });
   const claimed = await goal("POST", "/claim", seed.agents[LEAD] ?? "", {});
   await page.waitForTimeout(5_000);
   await words("/");
-  const leads = (await leadRow.innerText()).replace(/\s+/g, " ");
-  check("Home asks for her word on lead's goal", leads.includes(DONE), {
+  const leads = await leadWaits.allInnerTexts();
+  check("Home asks for her word on lead's goal", leads.length === 1, {
     leads,
     setIt,
     claimed,
@@ -120,9 +122,8 @@ export default async function walk(w: Walk): Promise<void> {
     verdict: "done",
     reason: "They do.",
   });
-  const gone = await leadRow
-    .filter({ hasNotText: DONE })
-    .waitFor({ timeout: 60_000 })
+  const gone = await leadWaits
+    .waitFor({ state: "detached", timeout: 60_000 })
     .then(
       () => true,
       () => false,
@@ -240,7 +241,10 @@ export default async function walk(w: Walk): Promise<void> {
     heading: await heading(),
     asked: asked.slice(0, 300),
   });
-  const line = page.locator(".wt-row", { hasText: WHICH });
+  // The newest to wait, so it may be named under the rows, as the lead was.
+  const line = page
+    .locator(".wt-row", { hasText: WHICH })
+    .or(page.locator('.wt-also a[href="/agents/mara/elsewhere"]'));
   check("and it's in what waits for her", await line.isVisible());
   await views("home-elsewhere", "/");
   await words("/");

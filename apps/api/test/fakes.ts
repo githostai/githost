@@ -2960,6 +2960,7 @@ async function fakeTenant(
                 working: null,
                 startedBy: null,
                 on: null,
+                message: null,
               },
             ],
             groups: [
@@ -2989,6 +2990,7 @@ async function fakeTenant(
                 working: null,
                 startedBy: null,
                 on: null,
+                message: null,
               },
             ],
             // One of the four that wait is past its time, and isn't among those named.
