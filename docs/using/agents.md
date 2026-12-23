@@ -169,6 +169,10 @@ when and why; and, once it's done, the goal that was met and who called it done.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
+Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
+agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
+nothing, and nothing is said when the agent has nothing left or has another goal.
+
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next

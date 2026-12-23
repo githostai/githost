@@ -2406,6 +2406,15 @@ void describe("server rendering", () => {
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
     );
+    // Once they've all retired there's no row left, and what they spent is still said (program#191).
+    const retired = await (
+      await fetch(`${base}/agents/tree?under=ada%2Fold-scribe`, { headers })
+    ).text();
+    assert.match(retired, /old-scribe has no agents now/);
+    assert.match(
+      retired,
+      /Those that worked here have retired\. They spent \$0\.33 in the last 30 days\./,
+    );
     // Its own page says the same number of the same days, and leads here.
     const lead = await (
       await fetch(`${base}/agents/ada/ledger-bot`, {

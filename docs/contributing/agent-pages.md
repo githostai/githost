@@ -358,7 +358,9 @@ suggested over the other.
 
 **An agent's goal** is one quiet line under its words in a list, and nothing goes in front of the words. An agent never
 changes its own goal. When it says the goal is done, the question opens on its line, **Done** or **Not yet** with a reason,
-which goes to the agent as words it can act on.
+which goes to the agent as words it can act on. Once Done has counted,
+`StillHolds.astro` says under it what the agent still has and offers **Retire…**. It's a server island, so Done waits for none of
+its reads, and it stays as it was read while the page keeps up.
 
 ## Checking a change
 

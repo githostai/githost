@@ -285,6 +285,15 @@ function filled(
   if (owner !== undefined) out["owner"] = owner;
   return { ...out, action: "start", ...typed };
 }
+/** All a page says, without its markup. */
+const plain = (html: string): string =>
+  unescape(
+    html
+      .replace(/<(script|style)[\s\S]*?<\/\1>/g, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " "),
+  );
+
 const said = (html: string): string =>
   unescape(
     [
@@ -362,6 +371,14 @@ const shoot = async (
             r.fulfill({ status: 200, contentType: "text/html", body: html }),
           );
         await p.goto(BASE + path, { waitUntil: "load" });
+        // What a page asks for by itself after it's there is part of the picture.
+        await p
+          .waitForFunction(
+            "document.querySelector('script[data-island-id]') === null",
+            undefined,
+            { timeout: 15_000 },
+          )
+          .catch(() => say(`  ${name}: an island never came`));
         // Typed as a person does, so the name it suggests is the page's own script's.
         if (typed !== undefined) await p.fill("#sp-words", typed);
         const height = await p.evaluate<number>(
@@ -726,7 +743,34 @@ try {
       /What('|&#39;)s next/.test(finished),
       "one more thing is said right there",
     );
+    // What the lead still has is said by itself, with the way to retire it (githost#908).
+    const island = /fetch\("(\/_server-islands\/StillHolds\?[^"]+)"/.exec(
+      finished,
+    )?.[1];
+    ok(island !== undefined, "the finished page asks what its lead still has");
+    const holds = await page(island);
+    const held = plain(holds.html);
+    say(`still has: ${held} (${String(holds.spent)} subrequests)`);
+    ok(/Your lead still has .*a role in 1 repository/.test(held), held);
+    ok(
+      holds.html.includes(`${PERSON}/lead?confirm=retire#retire`),
+      "it leads to the question that retires it",
+    );
     await shoot("5-finished", started);
+    // Retired from there, the page stays finished: it offers no box to write to nobody.
+    const retired = await page(`/agents/${PERSON}/lead`, { action: "retire" });
+    strictEqual(retired.status, 303, said(retired.html));
+    ok(retired.to?.includes("is+retired") === true, String(retired.to));
+    const over = await page(started);
+    const left = plain(over.html);
+    ok(/Finished .*your lead is retired/.test(left), left);
+    ok(
+      !left.includes("Your lead has stopped"),
+      "it isn't said to have stopped",
+    );
+    ok(!over.html.includes("Tell your lead</button>"), "nobody to tell");
+    ok(!over.html.includes("StillHolds"), "nothing left to say it has");
+    await shoot("5-retired", started);
   }
 
   // ---- a repository they have, with an AGENTS.md of its own, whose main takes no direct commits ----
