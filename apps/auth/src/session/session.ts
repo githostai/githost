@@ -904,6 +904,8 @@ interface SessionStartOf {
   readonly chain: readonly number[];
   /** The repository its open session's goal names, `owner/name`; null for words alone. */
   readonly repo: string | null;
+  /** The repository its goal has it work in, for an organization's Claude credential (repo's works-in.ts); null: none. */
+  readonly worksFor: string | null;
   readonly remoteControl: boolean;
   readonly remoteControlBy: number | null;
 }
@@ -1665,6 +1667,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     return undefined;
   const lines = notes.filter((n): n is string => typeof n === "string");
   if (lines.length !== notes.length) return undefined;
+  const leftOut = Inbound.leftOutCountOf(value["leftOut"]);
   return {
     repo,
     repository: repository ?? null,
@@ -1672,6 +1675,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     sha,
     result,
     notes: lines,
+    ...(leftOut === undefined ? {} : { leftOut }),
   };
 }
 
