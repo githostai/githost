@@ -1,6 +1,7 @@
 // Path grants on a write. can() answers the caller's PathGate; a write
 // whose changed paths it reads (a merge's, a server-side commit's, a push's) checks them with it.
 // Pure: no I/O.
+import { MODS_DIR } from "@githost/hooks/types";
 import { inside } from "./paths.ts";
 
 /** A limit on the folders and files a caller may change, and whose it is (for the refusal). */
@@ -30,18 +31,20 @@ interface PathNeeds {
   readonly code: "token_limit";
 }
 
-/** A repository's hooks, which judge its pushes. */
-const HOOKS_PATH = ".githost/register.ts";
+/** A repository's mods, which judge its pushes: the whole folder, whatever else is kept in it. */
+const MODS_PATH = `${MODS_DIR}/`;
 
 /**
- * What runs with a repository's secrets: workflows, in GitHub's folder and ours, and the hooks.
+ * What runs with a repository's secrets: workflows, in GitHub's folder and ours, and the mods.
  * Changing one takes `workflows: write` on a fine-grained token (GitHub's rule for workflows; ours
- * for the hooks), and a CI job's token can't at all. Without one, a person's role or an agent's decides.
+ * for the mods), and a CI job's token can't at all. Without one, a person's role or an agent's decides.
  */
 const WORKFLOW_PATHS: readonly string[] = [
   ".github/workflows/",
   ".githost/workflows/",
-  HOOKS_PATH,
+  MODS_PATH,
+  // Where they were (githost#573): deleting it there ends the mod kept from it, until every one has moved.
+  ".githost/register.ts",
 ];
 
 /**
@@ -53,7 +56,7 @@ const CONFIG_PATH = ".githost/config";
 
 /**
  * A job's limit: as GitHub's GITHUB_TOKEN, it can't create or change a workflow, whatever its
- * `permissions`, so a run can't leave behind a workflow that outlives it. Nor, ours, the hooks that
+ * `permissions`, so a run can't leave behind a workflow that outlives it. Nor, ours, the mods that
  * judge pushes, on any branch, nor the repository's settings: a job's token never
  * carries `administration`, as GitHub's can't change them.
  */
@@ -209,7 +212,7 @@ function pathGate(scopes: readonly PathScope[]): PathGate {
 export type { HeldBy, PathNeeds, PathScope, PathRefusal, PathAnswer, PathGate };
 export {
   CONFIG_PATH,
-  HOOKS_PATH,
+  MODS_PATH,
   JOB_SCOPE,
   MODS_SCOPE,
   WORKFLOW_PATHS,

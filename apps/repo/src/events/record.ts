@@ -165,7 +165,7 @@ function recordEvent(
   CiDefaultOps.recorded(context, repo, { ...event, seq }, now, by);
   // Webhooks: a fan-out queued when an active hook subscribes to what it is on GitHub.
   WebhooksOps.recorded(context, seq, event, now);
-  // register.ts's hooks: a reaction queued for each of GitHub's events it is that one reacts to.
+  // The mods: a reaction queued for each of GitHub's events it is, in each mod that reacts to it.
   PushHooksOps.recorded(context, seq, event, by, now);
   // Watches that answer once: whoever waits on what this finished is told (watches/done).
   WatchesOnceArm.eventRecorded(

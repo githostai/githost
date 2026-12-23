@@ -18,21 +18,29 @@ const tryMod: Tool = {
   name: "try_mod",
   title: "Try a mod",
   description:
-    "What a repository's mod (`.githost/register.ts`) would do, with nothing done: send its `code` before you commit it, or a branch that has it (`ref`), or neither for the one that runs now. Answers each hook's outcome, comments, notices, start and calls, or why it wouldn't run; `payload` is what the hook saw as `e`, with what others wrote as they wrote it. The guide is docs/using/mods on githost.",
+    "What a repository's mod (a file in `.githost/mods/`) would do, with nothing done: send its `code` before you commit it, a branch (`ref`) with `file`, or `file` alone for the one running. Answers each hook's outcome, comments, notices, refusal and calls, or why it wouldn't run. Guide: docs/using/mods.",
   inputSchema: object(
     {
       repo: S.repo,
+      file: {
+        type: "string",
+        description: "As triage.ts.",
+      },
       code: { type: "string" },
       ref: { type: "string" },
       hook: {
         type: "string",
+        description: "Only this hook. Needed for one with `fetch`.",
+      },
+      with_payload: {
+        type: "boolean",
         description:
-          "Only this hook, by its name. Needed for one with `fetch`.",
+          "Add `payload`: `e` as the hook saw it, others' words unchanged.",
       },
       on: {
         type: "object",
         description:
-          '`{"event": "issues.labeled", "number": 12, "by": "ana", "payload": {"label": {"name": "bug"}}}`, all but `event` optional: the newest such event, or one made up, `by` whoever you say. `{"schedule": true}`. `{"past": {"days": 30}}`: what it would have done; go on with `before`, the last `next`.',
+          '`{"event": "issues.labeled", "number": 12, "by": "ana", "payload": {"label": {"name": "bug"}}}`, all but `event` optional: the newest such event, or a made-up one, `by` anyone. `{"head": "my-branch", "ref": "main"}`: that push, for a mod that refuses pushes too. `{"schedule": true}`. `{"past": {"days": 30}}`: what it would have done; go on with `before`, the last `next`.',
       },
     },
     ["repo", "on"],
@@ -49,16 +57,19 @@ const tryMod: Tool = {
     const names = await resolve(ctx, r.owner, r.name, []);
     if (isResult(names)) return names;
     const asked = {
+      file: str(a, "file"),
       code: str(a, "code"),
       ref: str(a, "ref"),
       hook: str(a, "hook"),
       on: a.on,
     };
+    const { payload, ...said } = await ctx.call("repo", (token) =>
+      tryModIn(collab(ctx, token), names.repo.id, asked),
+    );
+    // Most of the answer, and seldom what was asked: a caller pays for each word of it.
     return toolResult(
       false,
-      await ctx.call("repo", (token) =>
-        tryModIn(collab(ctx, token), names.repo.id, asked),
-      ),
+      a.with_payload === true ? { ...said, payload } : said,
     );
   },
 };

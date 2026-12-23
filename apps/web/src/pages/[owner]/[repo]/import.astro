@@ -141,9 +141,9 @@ const has = (found.view.openIssues ?? 0) > 0;
               )}
               <KeyWhy id="gi-why" why={why} />
               <div class="field">
-                <label for="gi-token">GitHub token <span class="muted">(optional for a public repository)</span></label>
+                <label for="gi-token">GitHub token</label>
                 <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">Worth giving for more than about 50 pull requests. githost asks GitHub once for each one's reviews, and without a token GitHub answers at most 60 requests an hour: 1,000 pull requests take about 17 hours. With one they take well under an hour. Either way the reviews come last, after everything else. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Contents, Issues and Pull requests set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
+                <span class="hint" id="gi-token-hint">Give one even for a public repository. Without one, GitHub answers 60 requests an hour from one address, and others may have used them up before you begin. <a href="https://github.com/settings/personal-access-tokens/new">Make a fine-grained token on GitHub</a>: for a public repository, it needs no permissions. For a private one, choose that repository, with Contents, Issues and Pull requests set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
               </div>
               <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. One still open comes if you've pushed both its branches here first; the others are listed for you afterward. Releases come with their notes, and link to their files on GitHub. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
             </div>
