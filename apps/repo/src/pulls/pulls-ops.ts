@@ -1608,6 +1608,15 @@ const OWN_VERDICT =
 const isAuthor = (acting: Issues.Acting, author: Counted): boolean =>
   acting.actor.accountId === author.accountId;
 
+/** Whether `acting` may approve the pull, as submitReview decides: not their own, and their credential reaches its base. */
+const mayApprove = (
+  sql: SqlStorage,
+  acting: Issues.Acting,
+  issue: IssuesSql.IssueRow,
+  row: PullsSql.PullRow,
+): boolean =>
+  mayJudge(acting, row.baseRef) && !isAuthor(acting, authorOf(sql, issue, row));
+
 function stateOfVerdict(
   v: Pulls.ReviewVerdict,
 ): "COMMENTED" | "APPROVED" | "CHANGES_REQUESTED" {
@@ -3580,6 +3589,7 @@ export {
   baseDeleted,
   branchDeleted,
   mayJudge,
+  mayApprove,
   moveHead,
   recordFacts,
   turnAt,

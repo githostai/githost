@@ -685,7 +685,7 @@ const compare: Tool = {
   name: "compare",
   title: "Compare",
   description:
-    "What `head` has that `base` doesn't: its commits (oldest first) and the changed files, `files_per_page` files at a time from `files_page` (long patches are cut). Every file has its counts; a file without a patch says why. With `path`, that one changed file. Use it to read a branch's changes: base = the default branch, head = the branch. A fork's branch is a head too: `owner:branch`, or `owner:repo:branch` where the fork has another name. To see what changed in a pull request since you read it, base = the head you read, head = its head now, and `onto` = the branch it goes into: rebased or not, you get its own changes, without what that branch gained. `since` says what became of it, and is null for a plain push.",
+    "What `head` has that `base` doesn't: its commits (oldest first) and the changed files, `files_per_page` files at a time from `files_page` (long patches are cut). Every file has its counts; a file without a patch says why. With `path`, that one changed file. Use it to read a branch's changes: base = the default branch, head = the branch. A fork's branch is a head too: `owner:branch`, or `owner:repo:branch` where the fork has another name. To see what changed in a pull request since you read it, base = the head you read, head = its head now, and `onto` = the branch it goes into: rebased or not, you get its own changes, without what that branch gained. `since` says what became of it, and is null for a plain push. When the pull request went into another branch as you read it (pull_request's `base_since`), add `was_onto`: `files` are then what merging it does now that it didn't. `since.fromStart` means it conflicts with its branch now, so some of them may be there already; `since.carried` false means it can't be told (`since.why`), and `files` is null: read the whole change.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -695,6 +695,11 @@ const compare: Tool = {
         ...P.ref,
         description:
           "The branch a pull request goes into, where base and head are two heads it has had.",
+      },
+      was_onto: {
+        ...P.ref,
+        description:
+          "With onto: the commit of the branch it went into as you read base, which may be head too (pull_request's base_since.base.sha).",
       },
       page: { type: "integer", minimum: 1, maximum: 1000 },
       per_page: {
@@ -737,6 +742,11 @@ const compare: Tool = {
     const fper = int(a, "files_per_page", 1, 100);
     if (typeof fper === "string") return badArguments(fper);
     const onto = str(a, "onto");
+    const wasOnto = str(a, "was_onto");
+    if (wasOnto !== undefined && onto === undefined)
+      return badArguments(
+        "was_onto needs onto, the branch the pull request goes into now",
+      );
     const from = headIn(head, r);
     const c = await readCode(
       ctx,
@@ -746,6 +756,7 @@ const compare: Tool = {
         base,
         head: from.ref,
         ...(onto === undefined ? {} : { onto }),
+        ...(wasOnto === undefined ? {} : { wasOnto }),
         page: page ?? 1,
         perPage: per ?? 30,
         files: true,
@@ -764,7 +775,8 @@ const compare: Tool = {
       .map(fileOf);
     return toolResult(false, {
       ...c,
-      files,
+      // Not told: null, which no reader takes for "nothing differs".
+      files: c.files === null ? null : files,
       files_page: filesPage,
       ...(filesPage * filesPer < all.length
         ? { files_next_page: filesPage + 1 }
