@@ -127,10 +127,12 @@ async function receiveAccountMessage(
     case "machine/ask":
       return await MachineActor.receive(access, message);
     case "notice/page":
+    case "notice/over":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
     case "runner/ends":
     case "runner/added-by":
+    case "runner/org-gone":
     case "runner/adder-gone":
     case "runner/adder-gone-org":
       return await RunnerActor.receive(access, message);
@@ -184,6 +186,7 @@ async function receiveAccountMessage(
       return await StreamActor.receive(access, message);
     case "tree/step":
     case "tree/notice":
+    case "tree/below":
       return await TreeActor.receive(access, message);
     case "usage/goal":
     case "usage/cause":

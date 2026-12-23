@@ -19,6 +19,7 @@ import {
   sections,
   type Span,
 } from "../lib/joblog";
+import { readPartsAgain } from "../lib/live-once";
 
 interface Props {
   /** The job's page, `/<owner>/<name>/actions/jobs/<id>`: its live log and raw log are under it. */
@@ -331,6 +332,14 @@ export default function JobLog({
       clearTimeout(timer);
     };
   }, [page, initialComplete]);
+
+  // The page's top says how the job stands too: it's read again when the job starts, when it ends, and
+  // when its log is whole.
+  const { status } = job;
+  useEffect(() => {
+    if (status === initialJob.status && complete === initialComplete) return;
+    return readPartsAgain();
+  }, [status, complete, initialJob.status, initialComplete]);
 
   return (
     <div className="job-log stack" ref={root}>

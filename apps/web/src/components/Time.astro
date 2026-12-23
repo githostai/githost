@@ -8,7 +8,7 @@
  *
  * @example <Time at={c.author.at} />
  */
-import { clock, dayAndTime, iso, lasting, longDate, moment, momentDay, relative, relativeWords, timeOfDay } from "../lib/format";
+import { clock, dayAndTime, iso, lasting, longDate, moment, momentDay, relative, relativeWords, running, timeOfDay } from "../lib/format";
 interface Props {
   /** Milliseconds since the epoch. */
   at: number;
@@ -21,7 +21,8 @@ interface Props {
   /** "time": the time of day alone ("10:02 AM"), under a heading that says its day; the zone is in its title. */
   /** "day-time": the day and the time of day ("Dec 31 at 4:00 PM"), for a moment days off that a sentence turns on. */
   /** "lasting": how long it has gone on ("for 14 hours"), for a state that still holds. */
-  format?: "relative" | "lasting" | "long" | "words" | "date" | "moment" | "clock" | "time" | "day-time";
+  /** "running": how long it has run so far ("1 m 05 s"), counting each second, only where the page hears that it ended. */
+  format?: "relative" | "lasting" | "running" | "long" | "words" | "date" | "moment" | "clock" | "time" | "day-time";
 }
 const { at, verb, format = "relative" } = Astro.props;
 const text =
@@ -30,6 +31,7 @@ const text =
   : format === "time" ? timeOfDay(at)
   : format === "long" ? longDate(at)
   : format === "lasting" ? lasting(at)
+  : format === "running" ? running(at)
   : format === "words" ? relativeWords(at)
   : format === "date" ? momentDay(at)
   : format === "day-time" ? dayAndTime(at)

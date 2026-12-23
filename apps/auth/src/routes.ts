@@ -760,6 +760,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "tree",
+    method: "POST",
+    path: "/tree/below",
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    rows: { read: 10, written: 6 },
+    summary:
+      "At an agent somebody took over: the one auth acts for, below it, says its session stopped or its Remote Control went off as its chain came to be headed by another person ({to, login, stopped, remote, at}). Kept until `to`, who headed it before, is told of them all in one notice (204).",
+  },
+  {
+    aspect: "tree",
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
@@ -3021,7 +3031,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 3 read and 5 written past the floor.
     rows: { read: 20, written: 9 },
     summary:
-      "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
+      "At the payer: it crossed 80% or 100% of its plan's storage or CI minutes, or of its limit on machine time, or what was said of one is no longer true (the githost-usage-notice consumer). Recorded once, unless something newer was said of that metric; its queue delivers it to the account's people, on one line a metric.",
   },
   {
     aspect: "notice",
@@ -3263,7 +3273,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A payer crossed 80% or 100% of its plan's CI minutes: its Account records the notice once and queues it to its people.",
+      "A payer crossed 80% or 100% of a limit, or is under it again: its Account records the notice once and queues it to its people.",
   },
 ];
 

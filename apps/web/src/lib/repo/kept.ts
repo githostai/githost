@@ -5,7 +5,7 @@
 // the suffix says which.
 //
 // Bounds, in subrequests: readDeleted 2 (one page of deleted branches, then the people it names);
-// removing 1; restoring 1, and 1 more to suggest a free name after "already exists".
+// removing 1; restoring 1, and 1 more to suggest a free name after "already exists"; nameInUse 1.
 
 import { HttpError } from "@githost/lib/http-error";
 import * as RefsClient from "@githost/repo/refs-client";
@@ -75,6 +75,18 @@ export async function removeKeptTip(
     if (e instanceof HttpError && e.status === 404) return false;
     throw e;
   }
+}
+
+/** Whether a branch or tag named `ref`, in full, exists now: the first ref from its own name on is it. */
+export async function nameInUse(
+  s: Services,
+  repoId: number,
+  ref: string,
+): Promise<boolean> {
+  const page = await onRepo(s, "repo ref in use", (a) =>
+    RefsClient.list(a, repoId, { prefix: ref, after: "", limit: 1 }),
+  );
+  return page.items[0]?.name === ref;
 }
 
 /** lib/restore.ts's two calls on repo: a restore by seq, and whether a branch exists. */

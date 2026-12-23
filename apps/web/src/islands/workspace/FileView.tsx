@@ -141,7 +141,8 @@ function TextFile({
   const view = chosen === "changes" && change === undefined ? "edit" : chosen;
   const reading = view === "read";
   const [state, setState] = useState<FileState | undefined>();
-  const [text, setText] = useState("");
+  /** As the editor has it, once that's there: until then it reads as the file does. */
+  const [text, setText] = useState<string>();
   const editor = useRef<OpenFile>(null);
   /** The newest the machine has said of it while there was no editor to tell. */
   const heard = useRef<string | null | undefined>(undefined);
@@ -300,7 +301,9 @@ function TextFile({
       )}
       {read?.kind === "text" && (
         <>
-          {reading && <Drawn whose={whose} path={path} text={text} />}
+          {reading && (
+            <Drawn whose={whose} path={path} text={text ?? read.text} />
+          )}
           <Suspense
             fallback={
               view === "edit" ? (
