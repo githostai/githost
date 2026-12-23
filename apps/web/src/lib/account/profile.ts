@@ -468,6 +468,8 @@ export interface ProfileSessions {
   readonly chosen: ModelChoice;
   /** Whether its next start runs on the viewer's own Claude login: they turned its Remote Control on. */
   readonly yourLogin: boolean;
+  /** It starts by itself once it has somewhere to run (githost#870): when what it starts on was written; null otherwise. */
+  readonly waitsToStart: number | null;
   /** A session's id, to who renewed it, by login. */
   readonly renewedBy: ReadonlyMap<string, string>;
 }
@@ -1583,6 +1585,7 @@ async function profileOf(
                 : [],
             chosen: list.chosen,
             yourLogin: list.yourLogin,
+            waitsToStart: list.waitsToStart,
             renewedBy: new Map(
               sessions.flatMap((d) =>
                 d.renewedBy === null

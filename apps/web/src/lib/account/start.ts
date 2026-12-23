@@ -35,6 +35,7 @@ import {
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
+import { writeToAgent } from "./write-to";
 
 export { amountWords, dollars };
 
@@ -159,6 +160,70 @@ function beganWords(
     return heldWords({ on: "computer", name: "its computer", waits: r.waits })
       .line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
+}
+
+/**
+ * Start, pressed before there's anything to run it on (githost#870): the budget, then what it should do as a message, which
+ * starts it by itself once there's a way. At most 6 calls: the budget 2, the message's own.
+ */
+export async function startLater(
+  s: Services,
+  to: StartFor,
+  form: FormData,
+): Promise<StartOutcome | "waits"> {
+  const field = (k: string) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v.trim() : "";
+  };
+  const refuse = (why: string, at: StartRefusal["at"]): StartOutcome => ({
+    started: false,
+    values: {
+      what: field("message"),
+      goal: "",
+      where: "",
+      amount: field("amount"),
+      model: "",
+      effort: "",
+      modelName: "",
+      role: "",
+      program: "",
+    },
+    refused: { why, at },
+    roles: undefined,
+    status: 422,
+  });
+  const amount = dollars(field("amount"));
+  if (!Number.isFinite(amount) || amount <= 0)
+    return refuse(
+      "A budget is a number of dollars above zero, as 20 or 12.50.",
+      "amount",
+    );
+  if (field("message") === "")
+    return refuse("Say what it should do, then press Start.", "form");
+  try {
+    const more = to.left === null ? amount : amount - centsUp(to.left);
+    if (more > 0)
+      await agentAct(s, to.agent, {
+        kind: "fund",
+        dollars: Math.round(more * 100) / 100,
+        was: to.was,
+      });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return refuse(
+      e.status === 409 && e.type === "changed"
+        ? `${to.agent}'s budget changed since you opened this, so nothing was added and nothing was sent. Check its budget, then press Start.`
+        : `Nothing was sent: ${e.message.replace(/\.$/, "")}.`,
+      "form",
+    );
+  }
+  const words = new FormData();
+  words.set("action", "message");
+  words.set("text", field("message"));
+  const sent = await writeToAgent(s, to.agent, words);
+  return sent !== null && "failed" in sent
+    ? refuse(sent.failed, "form")
+    : "waits";
 }
 
 /**

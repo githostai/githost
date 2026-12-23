@@ -4,7 +4,7 @@
  * reader (lib/ways.ts), the likeliest first, each a button. They open beside the page, so what's typed
  * there stays.
  *
- * @example <WaysToRun ways={ways} short="tide-reader" />
+ * @example <WaysToRun ways={ways} short="tide-reader" waits={false} />
  */
 import Icon from "../Icon.astro";
 import { needsAWay } from "../../lib/account/agent-state";
@@ -13,11 +13,13 @@ import type { Way } from "../../lib/ways";
 interface Props {
   ways: readonly Way[];
   short: string;
+  /** It starts by itself after that, on what it was sent. */
+  waits: boolean;
 }
-const { ways, short } = Astro.props;
+const { ways, short, waits } = Astro.props;
 ---
 <div class="ways" data-sf-ways>
-  <p class="ways-h">{needsAWay(short)}</p>
+  <p class="ways-h">{waits ? `${short} starts on what it was sent as soon as it can use Claude.` : needsAWay(short)}</p>
   <ul>
     {ways.map((w) => (
       <li>
@@ -27,7 +29,7 @@ const { ways, short } = Astro.props;
       </li>
     ))}
   </ul>
-  <p class="hint">{ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Come back here when you're done.</p>
+  <p class="hint">{waits ? `Set one up, and ${short} starts by itself.` : `${ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Or press Start now, and ${short} starts by itself once one is set up.`}</p>
 </div>
 <style>
   .ways { display: grid; gap: var(--space-parts); }
