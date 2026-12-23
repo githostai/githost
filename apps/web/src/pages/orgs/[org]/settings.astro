@@ -8,6 +8,7 @@
 // stopping its working agents first (1) and the delete (1).
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
+import TypeName from "../../../components/TypeName.astro";
 import Flash from "../../../components/Flash.astro";
 import Follow from "../../../components/Follow.astro";
 import PageHeader from "../../../components/PageHeader.astro";
@@ -33,8 +34,9 @@ const mayDelete = Astro.locals.me?.kind === "user";
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   if (form.get("action") === "delete") {
-    if (form.get("verify") !== o.login)
-      return Astro.redirect(orgSettingsPath(o.login, { failed: `Type ${o.login} to delete it. Nothing changed.` }) + "#danger", 303);
+    const typed = String(form.get("verify") ?? "").trim().slice(0, 200);
+    if (typed !== o.login)
+      return Astro.redirect(orgSettingsPath(o.login, { confirm: "delete", typed }) + "#danger", 303);
     try {
       const done = await deleteOrg(services, o);
       const until = done.deletion?.until ?? Date.now() + RESTORE_WINDOW_MS;
@@ -76,6 +78,8 @@ if (Astro.request.method === "POST") {
   }
 }
 const note = flash(Astro.url);
+/** A name typed to confirm that wasn't its own. */
+const typed = Astro.url.searchParams.get("typed");
 const confirming = mayDelete && Astro.url.searchParams.get("confirm") === "delete";
 // What deleting stops, read only for its confirmation: every number exact, and a line with nothing
 // in it left out.
@@ -125,7 +129,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
           )}
         </div>
         {facts !== null && (
-          <Confirm id="delete" title={`Delete ${o.login}?`} action={here} value="delete" confirm={`Delete ${o.login}`} cancel={`${here}#danger`}>
+          <Confirm id="delete" title={`Delete ${o.login}?`} action={here} value="delete" confirm={`Delete ${o.login}`} cancel={`${here}#danger`} focus={typed === null}>
             {facts.working > 0 && (
               <form slot="first" method="post" action={here}>
                 <button class="btn btn-primary" type="submit" name="action" value="stop-agents">{facts.working === 1 ? "Stop its working agent first" : `Stop its ${facts.working} working agents first`}</button>
@@ -146,10 +150,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
             </Fragment>
             <Fragment slot="fields">
               <p class="set-row-d">The name {o.login} stays reserved until {until}.</p>
-              <div class="field">
-                <label for="verify">To confirm, type <strong class="mono">{o.login}</strong></label>
-                <input id="verify" name="verify" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" />
-              </div>
+              <TypeName id="verify" name={o.login} typed={typed} nothing="Nothing was deleted." mono />
             </Fragment>
           </Confirm>
         )}

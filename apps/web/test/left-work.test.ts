@@ -166,6 +166,28 @@ void test("what a live agent left in a codespace it no longer runs in: only what
     left(ran("s9", "harbor", null, "asleep"), ran("s8", "harbor", "left")),
     [],
   );
+  // What its last session saved, while it works somewhere else; not an older one's, nor where it went on in its folder.
+  const saving = (...at: Parameters<typeof ran>) => ({
+    ...ran(...at),
+    kept: [kept(null)],
+  });
+  const savedLeft = (...sessions: Parameters<typeof leftElsewhere>[0]) =>
+    leftElsewhere(sessions).map((w) => w.session);
+  assert.deepEqual(
+    savedLeft(
+      ran("s9", "desk", null, "running"),
+      saving("s8", "laptop", null),
+      saving("s7", "harbor", "saved"),
+    ),
+    ["s8"],
+  );
+  assert.deepEqual(
+    savedLeft(
+      ran("s9", "laptop", null, "running"),
+      saving("s8", "laptop", null),
+    ),
+    [],
+  );
   // A start there that never ran leaves it as it was.
   assert.deepEqual(
     left(ran("s9", "harbor", null, "ended", null), ran("s8", "harbor", "left")),

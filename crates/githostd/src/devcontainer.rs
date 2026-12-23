@@ -1099,7 +1099,8 @@ pub fn features(
     Ok(feature_env)
 }
 
-/// The lines a creation log begins with: what's applied, and what of it isn't honored.
+/// The lines a creation log begins with: what's applied, and what of it isn't honored. A recovery config is
+/// only named, since its first note says that nothing of it is applied.
 pub fn header(dc: &Devcontainer, log: &Log) {
     let at = if dc.commit.is_empty() {
         "as it is in the folder".to_string()
@@ -1107,7 +1108,8 @@ pub fn header(dc: &Devcontainer, log: &Log) {
         format!("at {}", short(&dc.commit))
     };
     log.line(&format!(
-        "Applying {} {at}",
+        "{} {} {at}",
+        if dc.recovery { "Found" } else { "Applying" },
         if dc.path.is_empty() {
             "devcontainer.json"
         } else {

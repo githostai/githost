@@ -1,0 +1,39 @@
+---
+/**
+ * The name typed to confirm what can't be undone in one step, in a `Confirm`'s `fields`. When what was typed isn't it,
+ * the page comes back to the same confirmation with `typed=<what they typed>` in its address: the box still holds it,
+ * is where the cursor goes, and says beside itself what's wrong and that nothing happened. A reason at the top of the
+ * page would be out of sight, since the page opens at the confirmation. The page checks the name; `required` is only a hint.
+ *
+ * Give the `Confirm` `focus={typed === null}`, so that the box has it.
+ *
+ * @example
+ * <Confirm title="Delete geo/orbit?" … focus={typed === null}>
+ *   It's gone for everyone at once.
+ *   <TypeName slot="fields" id="verify" name="geo/orbit" typed={typed} nothing="Nothing was deleted." mono />
+ * </Confirm>
+ */
+interface Props {
+  id: string;
+  /** What to type. */
+  name: string;
+  /** What was typed and isn't it (the address's `typed`); null when they haven't tried. */
+  typed: string | null;
+  /** What didn't happen then: "Nothing was moved." */
+  nothing: string;
+  /** A login or a repository, set as code; a Project's title isn't. */
+  mono?: boolean;
+  /** False where it's only shown, as on the components page: a refused name otherwise takes the focus as the page opens. */
+  focus?: boolean;
+}
+const { id, name, typed, nothing, mono = false, focus = true } = Astro.props;
+const wrong = typed !== null;
+---
+<div class="field type-name">
+  <label for={id}>To confirm, type <strong class={mono ? "mono" : undefined}>{name}</strong></label>
+  <input id={id} name="verify" type="text" class={mono ? "mono" : undefined} required autocomplete="off" spellcheck="false" autocapitalize="off" value={typed ?? undefined} {...(wrong ? { "aria-invalid": "true" as const, "aria-describedby": `${id}-wrong`, ...(focus ? { "data-focus-on-load": "" } : {}) } : {})} />
+  {wrong && <p id={`${id}-wrong`} class="type-name-wrong">That isn't its name. Type <span class={mono ? "mono" : undefined}>{name}</span> exactly. {nothing}</p>}
+</div>
+<style>
+  .type-name-wrong { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
+</style>

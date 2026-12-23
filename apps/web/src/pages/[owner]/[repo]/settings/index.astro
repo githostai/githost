@@ -11,6 +11,7 @@ import CloneUrl from "../../../../components/CloneUrl.astro";
 import BoxWas from "../../../../components/BoxWas.astro";
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
+import TypeName from "../../../../components/TypeName.astro";
 import Flash from "../../../../components/Flash.astro";
 import Label from "../../../../components/Label.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -188,9 +189,8 @@ if (Astro.request.method === "POST" && canDelete) {
   }
   if (form.get("action") === "transfer" && deletable) {
     const to = String(form.get("to") ?? "").trim();
-    if (String(form.get("verify") ?? "").trim() !== fullName) {
-      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "transfer", to, failed: `Type ${fullName} exactly to confirm. Nothing was moved.` })}#danger`, 303);
-    }
+    const typed = String(form.get("verify") ?? "").trim();
+    if (typed !== fullName) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "transfer", to, typed: typed.slice(0, 200) })}#danger`, 303);
     try {
       const login = await transferRepository(services, { repoId: found.repoId, ownerId: found.view.repo.ownerId }, to);
       const moved = `${login}/${shortName}`;
@@ -212,9 +212,8 @@ if (Astro.request.method === "POST" && canDelete) {
     }
   }
   if (form.get("action") === "delete" && deletable) {
-    if (String(form.get("verify") ?? "").trim() !== fullName) {
-      return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "delete", failed: `Type ${fullName} exactly to confirm. Nothing was deleted.` })}#danger`, 303);
-    }
+    const typed = String(form.get("verify") ?? "").trim();
+    if (typed !== fullName) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "delete", typed: typed.slice(0, 200) })}#danger`, 303);
     try {
       await deleteRepository(services, found.repoId);
       // Restorable by its owner for 90 days, from their settings' Repositories.
@@ -248,6 +247,8 @@ const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? ""
 const losing = left === undefined ? [] : [left.people > 0 || left.more ? `${left.more ? "more than " : ""}${plural(left.people, "collaborator")}` : "", left.teams > 0 ? plural(left.teams, "team") : "", left.agents > 0 ? plural(left.agents, "agent") : ""].filter((x) => x !== "");
 const deleted = left === undefined ? [] : [left.hooks > 0 ? plural(left.hooks, "webhook") : "", left.secrets > 0 ? plural(left.secrets, "Actions secret") : "", left.variables > 0 ? plural(left.variables, "Actions variable") : "", left.codespacesSecrets > 0 ? plural(left.codespacesSecrets, "Codespaces secret") : "", left.keys > 0 ? plural(left.keys, "saved key") : ""].filter((x) => x !== "");
 const note = flash(Astro.url);
+/** A name typed to confirm that wasn't this repository's. */
+const typed = Astro.url.searchParams.get("typed");
 const maybe = Astro.url.searchParams.get("unsure");
 const url = cloneUrl(repo.url, Astro.url.origin);
 const merging = found.view.repo.settings;
@@ -464,7 +465,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                   )
                 )}
                 {confirm === "transfer" && to !== undefined && (
-                  <Confirm id="transfer" title={`Transfer ${fullName} to ${to}?`} action={here} value="transfer" confirm={`Transfer ${fullName}`} cancel={`${here}#danger`}>
+                  <Confirm id="transfer" title={`Transfer ${fullName} to ${to}?`} action={here} value="transfer" confirm={`Transfer ${fullName}`} cancel={`${here}#danger`} focus={typed === null}>
                     It becomes {to}/{shortName}, and its old address leads there. At {to}, it's reached by whoever {to} lets in.
                     <Fragment slot="facts">
                       <li><strong>Goes with it:</strong> its code, issues, pull requests, releases, wiki and workflow history.</li>
@@ -476,10 +477,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                     </Fragment>
                     <Fragment slot="fields">
                       <input type="hidden" name="to" value={to} />
-                      <div class="field">
-                        <label for="verify-move">To confirm, type <strong class="mono">{fullName}</strong></label>
-                        <input id="verify-move" name="verify" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" />
-                      </div>
+                      <TypeName id="verify-move" name={fullName} typed={typed} nothing="Nothing was moved." mono />
                     </Fragment>
                   </Confirm>
                 )}
@@ -514,7 +512,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                 )}
               </div>
               {deletable && confirm === "delete" && (
-                <Confirm id="delete" title={`Delete ${fullName}?`} action={here} value="delete" confirm={`Delete ${fullName}`} cancel={`${here}#danger`}>
+                <Confirm id="delete" title={`Delete ${fullName}?`} action={here} value="delete" confirm={`Delete ${fullName}`} cancel={`${here}#danger`} focus={typed === null}>
                   {fullName} is gone for everyone at once. It can be restored until {until}, from {restoreWhere}. After that, nobody can bring it back.
                   <Fragment slot="facts">
                     <li><strong>Deleted:</strong> its code with every branch and tag, its issues, pull requests, releases and wiki, and its workflow runs.</li>
@@ -523,10 +521,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                     <li><strong>Stays:</strong> clones people and agents have elsewhere.</li>
                   </Fragment>
                   <Fragment slot="fields">
-                    <div class="field">
-                      <label for="verify">To confirm, type <strong class="mono">{fullName}</strong></label>
-                      <input id="verify" name="verify" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" />
-                    </div>
+                    <TypeName id="verify" name={fullName} typed={typed} nothing="Nothing was deleted." mono />
                   </Fragment>
                 </Confirm>
               )}
