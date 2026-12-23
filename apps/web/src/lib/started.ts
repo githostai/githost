@@ -3,11 +3,13 @@
 //
 //   by hand, or by its lead:  "Started by mona"
 //   by an assignment:         "mona assigned it githost/program#393"  (the issue by its title where there's room)
+//   in somebody's window:     "Started in Claude Code on its computer"  (whoever sat there: githost knows only whose token)
 //   by a rule (a mod's hook): "Started by staleStatus, a rule in githost/program"
 //
 // A lead is just whoever started it, so it needs no words of its own. The words come as parts, each a piece of text or
 // a link, so an .astro page (components/sessions/StartedBy.astro) and a React island render them alike.
 
+import { onMachine } from "@githost/auth/machine";
 import {
   agentPath,
   issuePath,
@@ -45,6 +47,8 @@ export type Part = {
 export interface Started {
   readonly startedBy: string;
   readonly cause: StartCause | null;
+  /** Where it runs; left out where the page doesn't say. */
+  readonly runner?: string | undefined;
 }
 
 const whose = (login: string): string =>
@@ -84,6 +88,9 @@ export function startedParts(
           : [{ text: s.startedBy, href: whose(s.startedBy) }];
     return [...who, { text: " assigned it " }, { text: label, href }];
   }
+  // Anyone with the agent's token can begin one there, so nobody is named (githost#916).
+  if (s.runner !== undefined && onMachine(s.runner))
+    return [{ text: "Started in Claude Code on its computer" }];
   if (s.startedBy === "") return [{ text: "Started" }];
   return [
     { text: "Started by " },

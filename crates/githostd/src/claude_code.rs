@@ -265,7 +265,7 @@ mod tests {
         std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
         let env: Vec<_> = [
             ("PATH", "/usr/bin:/bin"),
-            ("CLAUDE_CONFIG_DIR", "/home/ada/theirs"),
+            ("CLAUDE_CONFIG_DIR", "/somewhere/theirs"),
             ("CLAUDE_CODE_OAUTH_TOKEN", "made-up-1"),
             ("ANTHROPIC_API_KEY", "made-up-2"),
         ]
