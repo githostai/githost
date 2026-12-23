@@ -73,6 +73,10 @@ const UNANSWERED = "githost hadn't answered when the run ended";
 /** The most of what githost said of a write that a trial repeats. */
 const SAID_CHARS = 500;
 
+/** What the hook asked to send, as the hook wrote it: a secret is still its placeholder. */
+const askedBody = (ask: unknown): string | null =>
+  isObject(ask) && typeof ask.body === "string" ? ask.body : null;
+
 /** GitHub's `message` in an error's body, or null. */
 function messageIn(body: string): string | null {
   try {
@@ -383,6 +387,7 @@ export function openDoor(access: DoorAccess): Door {
       const told: DoorCall = {
         method,
         url,
+        body: ends ? askedBody(ask) : null,
         to: built.to,
         status: null,
         message: built.to === "outside" ? NOT_SENT : UNANSWERED,

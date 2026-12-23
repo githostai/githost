@@ -2605,7 +2605,7 @@ describe("the owner's listing row", () => {
     });
   });
 
-  it("keeps whom it asks and since when, said between turns or asleep, and none in a turn (githost#653)", async () => {
+  it("keeps whom it asks and since when, in the middle of a turn as well (githost#653, #157)", async () => {
     const run = (
       seq: number,
       state: "running" | "asleep",
@@ -2652,8 +2652,8 @@ describe("the owner's listing row", () => {
       run(2, "running", null, A.person),
     ]);
     const row = () => within((sql) => ListingSql.select(sql, AGENT));
-    // In a turn, it has moved past what it asked.
-    expect((await row())?.asks).toBeNull();
+    // In a turn, it asked and goes on: its account names only what it has asked since that turn began.
+    expect((await row())?.asks).toMatchObject({ account: A.person, at: 22 });
     // Between turns, it waits for the answer, since it asked; asleep, still.
     await deliver(AGENT, [run(3, "running", 25, A.person)]);
     expect((await row())?.asks).toEqual({

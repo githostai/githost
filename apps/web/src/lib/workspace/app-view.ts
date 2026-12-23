@@ -177,6 +177,58 @@ export class Doing {
   }
 }
 
+/** How many pictures go at full speed from the last thing somebody did: several seconds of anything that moves. */
+const SMOOTH = 150;
+/** After those, one picture in this long. */
+const SLOW_MS = 500;
+/** How long it stays smooth when the person asks for that. */
+const ASKED_MS = 60_000;
+
+/**
+ * How soon the machine hears that a picture is drawn, which is when it sends another.
+ *
+ * At full speed, a page with one thing going round on it was measured at 25 pictures and 1.7 MB a second, for as long
+ * as it was open (program#489). So something that moves is smooth at first, and what goes on by itself without end
+ * comes twice a second. Whatever the person does there, a move of the pointer too, makes it smooth again. A page that
+ * changes only now and then never gets that far, since what's left grows back.
+ */
+export class Pace {
+  #left = SMOOTH;
+  #last = -Infinity;
+  /** It was asked to be smooth until then. */
+  #until = -Infinity;
+
+  /** A picture is drawn at `here`: how long to wait before saying so. */
+  drawn(here: number): number {
+    if (here < this.#until) this.acted(here);
+    if (this.#last !== -Infinity && here > this.#last)
+      this.#left = Math.min(
+        SMOOTH,
+        this.#left + Math.floor((here - this.#last) / SLOW_MS),
+      );
+    if (this.#left > 0) {
+      this.#left -= 1;
+      this.#last = here;
+      return 0;
+    }
+    // Two may be on their way at once: each waits for the one before it.
+    this.#last = Math.max(here, this.#last + SLOW_MS);
+    return this.#last - here;
+  }
+
+  /** The person did something there. */
+  acted(here: number): void {
+    this.#left = SMOOTH;
+    this.#last = here;
+  }
+
+  /** The person asked to see it move as it does. */
+  smooth(here: number): void {
+    this.#until = here + ASKED_MS;
+    this.acted(here);
+  }
+}
+
 /** How wide the app is told its page is. `fit`: as wide as it shows here. */
 export type Width = "fit" | "phone" | "desktop";
 

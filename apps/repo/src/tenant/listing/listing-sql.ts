@@ -606,17 +606,15 @@ function fromRow(r: Row): Listing.Row {
       cause: isCause(r.runCause) ? r.runCause : null,
       last: state === "none" ? r.runLast : null,
     },
-    // Said between turns or asleep alone: a turn under way has moved past it. A start or a wake held on
-    // its person is said while it's starting or asleep. A question open in its session (githost#760) is
-    // said whatever its turn: that turn is what waits.
+    // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
+    // something else (githost#157). Its account says which still stands: not one from before that turn, or
+    // answered since. A start or a wake held on its person is said while it's starting or asleep.
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
-      !(r.runAsksOn === "session"
-        ? state === "running" || state === "asleep"
-        : Listing.isHeldOn(r.runAsksOn)
-          ? state === "starting" || state === "asleep"
-          : restsAt(state, r))
+      !(Listing.isHeldOn(r.runAsksOn)
+        ? state === "starting" || state === "asleep"
+        : state === "running" || state === "asleep")
         ? null
         : {
             account: r.runAsks,

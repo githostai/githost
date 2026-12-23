@@ -66,6 +66,8 @@ export const CEILINGS: Record<string, number> = {
   "-/read/agent.ts": 6, // whether an open agent's page has fallen behind: the agent, its home's row, its session and its answers, plus the shell's 2
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
+  "-/read/people.ts": 4, // whom a login box suggests: the organization's members (1) and the directory (1), plus the shell's 2
+  "-/read/who.ts": 4, // who a login is: the directory (1), then whether they're the organization's member (1), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/zone.ts": 3, // the time zone the viewer's browser is in, kept by their Account (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
@@ -268,7 +270,7 @@ export const CEILINGS: Record<string, number> = {
   // kind redirects after one more lookup.
   "orgs/[org]/projects/index.astro": 8,
   "users/[user]/projects/index.astro": 5,
-  "orgs/[org]/projects/[n]/index.astro": 4,
+  "orgs/[org]/projects/[n]/index.astro": 5, // +1 where there's none: a deleted one's id and the Project, in place of its views
   // A Project's status updates (lib/projects/status-updates.ts): the shell's 2, the Project (1), a page
   // of its updates (1). A post, an edit or a delete is the Project (1) and the write (1), then redirects.
   "orgs/[org]/projects/[n]/updates.astro": 4,
@@ -281,10 +283,14 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/projects/add.astro": 7, // the repository (2), the viewer's standing with its owner (1) and the Projects to choose from (1); a post adds every number ticked in one batch (1) and redirects; plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "orgs/[org]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
-  "users/[user]/projects/[n]/index.astro": 4,
+  "users/[user]/projects/[n]/index.astro": 5, // +1 where there's none: a deleted one's id and the Project, in place of its views
   "users/[user]/projects/[n]/views/[v].astro": 12, // +3 with an issue open in the panel: its last comments, their authors and, past ten, how many in all (below)
   "users/[user]/projects/[n]/views/[v]/add.astro": 7, // the Project, then the repository and whether the viewer may read it, its issues and which are already items (or recent repositories), plus the shell's 2
   "users/[user]/projects/[n]/views/[v]/new.astro": 5, // the Project, then the viewer's recent repositories and the Project's links (none once a repository is named: it hands on), plus the shell's 2
+  // A deleted Project (lib/projects/deleted-projects.ts): the shell's 2, its id by its number (1), the Project
+  // (1). A form reads both and writes once (1), then redirects.
+  "orgs/[org]/projects/[n]/deleted.astro": 5,
+  "users/[user]/projects/[n]/deleted.astro": 5,
   // A Project's settings (lib/projects/project-settings.ts): the shell's 2, the directory's number
   // (1), the Project (1). A form posts one PATCH or DELETE in its place, then redirects.
   "orgs/[org]/projects/[n]/settings.astro": 5, // +1 a refused save, which reads the Project again to show it with what was typed
@@ -307,7 +313,7 @@ export const CEILINGS: Record<string, number> = {
   "users/[user]/projects/[n]/workflows.astro": 5,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
   // (1), its access (1). A form also names the account in the directory (1), then one PUT.
-  "orgs/[org]/projects/[n]/settings/access.astro": 7, // +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
+  "orgs/[org]/projects/[n]/settings/access.astro": 8, // +1 the teams there are to add (one read, ≤ 100); +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
   "users/[user]/projects/[n]/settings/access.astro": 5,
   // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
   // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);
@@ -442,8 +448,8 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/hooks/new.astro": 8, // the org (3), the add, plus the shell's
   "orgs/[org]/settings/hooks/[id]/edit.astro": 9, // the org (3), the hook, and the change, plus the shell's
   "orgs/[org]/settings/blocked_users.astro": 8, // the org (who you are in it), whom it blocks and their names (2), plus the shell's
-  "orgs/[org]/settings/repositories.astro": 9,
-  "settings/repositories.astro": 10, // +4: what's shared with you (your repositories and who pushed last, your organizations and their names)
+  "orgs/[org]/settings/repositories.astro": 10, // its deleted repositories, and its deleted Projects (1)
+  "settings/repositories.astro": 11, // +1: your deleted Projects; +4: what's shared with you (your repositories and who pushed last, your organizations and their names)
   // Downloads, and deleted repositories to restore: the shell's 2, then what each file's header says.
   "[owner]/[repo]/archive/[...file].ts": 4,
   "[owner]/[repo]/raw.ts": 4,

@@ -128,7 +128,8 @@ reports the names in its summary and its line comments together.
 #### `GET /api/v3/repos/:owner/:repo/issues?state=open|closed|all&labels=a,b&assignee=<login>|none|*&creator=&mentioned=&milestone=<n>|none|*&since=<iso>&sort=created|updated|comments&direction=desc|asc`
 
 Issues and pull requests, newest first. `sort=created` orders by number, which follows when each was
-opened.
+opened. `creator` takes a bot's name too: `githost-mods[bot]` lists what the repository's mods opened, and
+`github-actions[bot]` what its workflows did.
 
 #### `POST /api/v3/repos/:owner/:repo/issues`
 
@@ -468,7 +469,8 @@ from isn't deleted by a merge, since that would close it.
 **When its branch is deleted,** an open pull request closes a moment later, as whoever deleted the branch,
 however they did it: a push, the API, or the Branches page. A fork's branch does the same. Its timeline has
 `head_ref_deleted`, with the branch as `from`, and then `closed`, and `git push --delete` names the pull requests it
-closes. A branch pushed again before that keeps them open, at its new commit. A deleted fork is different: its
+closes. That takes about a second, so a branch deleted and then pushed again by another command has usually
+closed them: reopen them, and they pick up the new commit. A deleted fork is different: its
 pull requests stay open, as above, and their `head_ref_deleted` has no `from`.
 
 A branch that comes back reopens nothing. Reopening a pull request whose branch is still gone is a `422`: restore

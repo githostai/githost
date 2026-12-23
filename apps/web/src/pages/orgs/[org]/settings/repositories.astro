@@ -1,12 +1,15 @@
 ---
 // An organization's deleted repositories, for its owners (its Settings tab): the same as your own
 // (Settings › Repositories), each restorable until its 90 days are over (lib/account/deleted.ts).
+// Below them, its deleted Projects (lib/projects/deleted-projects.ts), on the first page.
 // Only the org's owners see these names; they're hidden everywhere else.
 import PageHeader from "../../../../components/PageHeader.astro";
+import DeletedProjects from "../../../../components/projects/DeletedProjects.astro";
 import DeletedRepos from "../../../../components/DeletedRepos.astro";
 import Flash from "../../../../components/Flash.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { deletedOf as deletedProjectsOf } from "../../../../lib/projects/deleted-projects";
 import { deletedKey, deletedOf, goingWith, restorePost, returningWith } from "../../../../lib/account/deleted";
 import { readOrg } from "../../../../lib/account/orgs";
 import { repoPath } from "../../../../lib/format";
@@ -20,7 +23,7 @@ const here = `/orgs/${encodeURIComponent(o.login)}/settings/repositories`;
 if (Astro.request.method === "POST") return Astro.redirect(await restorePost(services, o.login, here, await Astro.request.formData()), 303);
 
 const at = keyAt(Astro.url, deletedKey);
-const page = await deletedOf(services, o.id, at.after);
+const [page, projects] = await Promise.all([deletedOf(services, o.id, at.after), at.after === null ? deletedProjectsOf(services, o.id) : null]);
 const links = keyLinks(Astro.url, at, page.next);
 const asked = Number(Astro.url.searchParams.get("id") ?? "");
 const asking = Astro.url.searchParams.get("confirm");
@@ -36,8 +39,8 @@ const rows = page.items.filter((r) => `${o.login}/${r.name}` !== purged);
 const note = flash(Astro.url);
 const settling = Astro.url.searchParams.get("settling") === "1";
 ---
-<SettingsLayout org={{ login: o.login, name: o.name }} title={`Deleted repositories`} current="repositories">
-  <PageHeader title="Deleted repositories">
+<SettingsLayout org={{ login: o.login, name: o.name }} title="Deleted repositories and Projects" current="repositories">
+  <PageHeader title="Deleted repositories and Projects">
     <Fragment slot="description">{o.login}'s deleted repositories stay restorable for 90 days, their names held, and count toward its storage until they're gone for good. Delete one for good to free its storage now.</Fragment>
   </PageHeader>
   <div class="stack-lg">
@@ -46,7 +49,8 @@ const settling = Astro.url.searchParams.get("settling") === "1";
     {settling && <Flash variant="attention" focus>It's still being deleted. Try again in a minute.</Flash>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <Pagination label="Pages of deleted repositories" previous={links.previous} following={links.next}>
-      <DeletedRepos titled owner={o.login} rows={rows} here={here} confirming={confirming} going={going} returning={returning} />
+      <DeletedRepos owner={o.login} rows={rows} here={here} confirming={confirming} going={going} returning={returning} />
     </Pagination>
+    {projects !== null && <DeletedProjects owner={o.login} kind="orgs" rows={projects.rows} more={projects.more} />}
   </div>
 </SettingsLayout>

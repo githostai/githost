@@ -19,6 +19,7 @@ import { machineUrl, shutFor, type Whose } from "../../lib/machine-view";
 import { RENEWING } from "../../lib/newer";
 import {
   Doing,
+  Pace,
   type FromView,
   keyFor,
   modsOf,
@@ -62,6 +63,9 @@ interface Place {
 /** Tries, a second apart and then longer, before a view that never began is given up. */
 const NEVER = 3;
 
+/** Nothing drawn for this long, and nothing moves there any more. */
+const STILL_MS = 2500;
+
 const LATE: Readonly<Record<string, string>> = {
   press: "your press wasn't done",
   typed: "the last of what you typed didn't go in",
@@ -88,6 +92,9 @@ export function AppView({
   const [asks, setAsks] = useState<FromView["asks"]>();
   const [types, setTypes] = useState(false);
   const [width, setWidth] = useState<Width>("fit");
+  /** What moves there by itself is shown twice a second now. */
+  const [slowed, setSlowed] = useState(false);
+  const still = useRef(0);
   /** Counts up each time the person asks for it again. */
   const [pressed, setPressed] = useState(0);
   const stage = useRef<HTMLDivElement>(null);
@@ -96,6 +103,9 @@ export function AppView({
   const line = useRef<HTMLInputElement>(null);
   const sock = useRef<WebSocket | null>(null);
   const doing = useRef(new Doing());
+  const pace = useRef(new Pace());
+  /** Pictures drawn that the machine is to hear of later, by the timer that will say so. */
+  const owed = useRef(new Map<number, () => void>());
   /** What's typed goes nowhere until they press in the app again, as `doing` has it. */
   const [stopped, setStopped] = useState(false);
   /** The app's page as the machine was last told it: its size, and how sharp. */
@@ -115,15 +125,26 @@ export function AppView({
     ws.send(JSON.stringify(what));
     return true;
   }, []);
+  /** They're doing something there, so it moves smoothly, and what comes of it shows at once. */
+  const acted = useCallback((): void => {
+    pace.current.acted(performance.now());
+    setSlowed(false);
+    for (const [timer, drawn] of owed.current) {
+      window.clearTimeout(timer);
+      drawn();
+    }
+    owed.current.clear();
+  }, []);
   /** Something the person did, or typed, with when: the machine does nothing that comes late. */
   const does = useCallback(
     (what: object, how: "does" | "types" | "scrolls" = "does"): boolean => {
       const all = doing.current[how](what, performance.now());
+      acted();
       // Going on is having read it. Scrolling isn't: a trackpad coasts on by itself.
       if (all.length > 0 && how !== "scrolls") setSaid(undefined);
       return all.length > 0 && all.every(send);
     },
-    [send],
+    [acted, send],
   );
   const goesOn = useCallback((): void => {
     doing.current.goesOn();
@@ -210,7 +231,23 @@ export function AppView({
         } catch {
           // One that can't be read is passed over: the next is the whole view again.
         }
-        if (ws.readyState === WebSocket.OPEN) ws.send('{"drawn":true}');
+        const drawn = (): void => {
+          if (ws.readyState === WebSocket.OPEN) ws.send('{"drawn":true}');
+        };
+        const later = pace.current.drawn(performance.now());
+        setSlowed(later > 0);
+        // It says so only while something moves: with nothing more to draw, nothing is slow.
+        window.clearTimeout(still.current);
+        if (later > 0)
+          still.current = window.setTimeout(() => setSlowed(false), STILL_MS);
+        if (later === 0) drawn();
+        else {
+          const timer = window.setTimeout(() => {
+            owed.current.delete(timer);
+            drawn();
+          }, later);
+          owed.current.set(timer, drawn);
+        }
         if (sock.current === ws)
           setState((was) =>
             was.is === "opening" || was.is === "lost" || was.is === "away"
@@ -368,6 +405,7 @@ export function AppView({
       window.clearTimeout(again);
       window.clearTimeout(away);
       window.clearTimeout(silent);
+      window.clearTimeout(still.current);
       document.removeEventListener("visibilitychange", looked);
       window.removeEventListener("online", looked);
       dark.removeEventListener("change", scheme);
@@ -407,7 +445,10 @@ export function AppView({
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (moved !== undefined) send({ mouse: moved });
+        if (moved !== undefined) {
+          acted();
+          send({ mouse: moved });
+        }
         if (wheel !== undefined) does({ wheel }, "scrolls");
         moved = undefined;
         wheel = undefined;
@@ -514,7 +555,7 @@ export function AppView({
       el.removeEventListener("wheel", wheeled);
       el.removeEventListener("contextmenu", menu);
     };
-  }, [does, goesOn, send]);
+  }, [acted, does, goesOn, send]);
 
   /** The keys down in the app, let go of when the keyboard leaves it. */
   const held = useRef(new Map<string, object>());
@@ -547,6 +588,7 @@ export function AppView({
       data-width={width}
       data-is={state.is}
       data-stopped={stopped ? "" : undefined}
+      data-slowed={slowed && showsPicture ? "" : undefined}
       onKeyDown={(e) => {
         // What's pressed here is the app's, and none of the workspace's own keys.
         if (e.target === keys.current) e.stopPropagation();
@@ -788,6 +830,26 @@ export function AppView({
         <span className="ws-appv-out">
           <kbd>F6</kbd> gives the keyboard back
         </span>
+        {slowed && showsPicture && (
+          <span className="ws-appv-slowed">
+            <span>
+              Slowed down <span>to save data</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              title="For a minute"
+              // The app keeps the keyboard.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                pace.current.smooth(performance.now());
+                acted();
+              }}
+            >
+              Play smoothly
+            </button>
+          </span>
+        )}
         <details open={state.is === "ended" && !state.again ? true : undefined}>
           <summary>See it in your own browser</summary>
           <Forward port={port} codespace={app.codespace} />

@@ -13,11 +13,13 @@ import migration0010 from "../../migrations/transcript/0010-whole-given.sql";
 import migration0011 from "../../migrations/transcript/0011-pictures.sql";
 import migration0012 from "../../migrations/transcript/0012-subagents.sql";
 import migration0013 from "../../migrations/transcript/0013-answers.sql";
+import migration0014 from "../../migrations/transcript/0014-tasks.sql";
 import goes0001 from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Transcript from "./transcript.ts";
 import * as AnswersSql from "./transcript-answers-sql.ts";
 import * as PicturesSql from "./transcript-pictures-sql.ts";
 import * as SubagentsSql from "./transcript-subagents-sql.ts";
+import * as TasksSql from "./transcript-tasks-sql.ts";
 
 /** The transcript aspect's migrations, spread into the Domain's list. Append only. */
 const transcriptMigrations: readonly Migration[] = [
@@ -36,6 +38,7 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 11, name: "pictures", sql: migration0011 },
   { aspect: "transcript", version: 12, name: "subagents", sql: migration0012 },
   { aspect: "transcript", version: 13, name: "answers", sql: migration0013 },
+  { aspect: "transcript", version: 14, name: "tasks", sql: migration0014 },
   // When one is let go, if ever (githost#765): a column of Transcript, an aspect of its own.
   { aspect: "transcript-goes", version: 1, name: "goes-at", sql: goes0001 },
 ];
@@ -279,6 +282,7 @@ function dropTranscript(
   if (left) return page.n;
   const subagents = SubagentsSql.drop(sql, ref, after);
   AnswersSql.drop(sql, ref);
+  TasksSql.dropAll(sql, ref);
   if (kept) {
     sql
       .exec(

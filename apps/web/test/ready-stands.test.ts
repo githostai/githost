@@ -22,14 +22,20 @@ void test("an assignment is for them while it asks something, and news once it d
 });
 
 void test("a line says what still stands only where its reason no longer does", () => {
-  const says = (reason: string, asks: string | null) =>
-    standing({ reason, asks });
+  const says = (reason: string, asks: string | null, answer_awaited = false) =>
+    standing({ reason, asks, answer_awaited });
   // The reason says it, with its sender's name.
   assert.equal(says("review_requested", "review"), undefined);
   assert.equal(says("team_mention", "mention"), undefined);
   // Somebody commented since: they aren't who asked, so nobody is named.
   assert.equal(says("comment", "review"), "Your review is asked for");
   assert.equal(says("comment", "mention"), "You were asked here");
+  assert.equal(says("assign", "mention"), "You were asked here");
+  // Whoever wrote last is who asked, on an issue assigned to them too: the line names them (githost#793).
+  assert.equal(says("assign", "mention", true), undefined);
+  assert.equal(says("comment", "mention", true), undefined);
+  // They wait on an answer, and a review is what's asked first.
+  assert.equal(says("comment", "review", true), "Your review is asked for");
   assert.equal(says("author", "approved"), "Approved, and yours to merge");
   assert.equal(says("comment", null), undefined);
   // One the page has no words for says itself as it did.

@@ -103,6 +103,8 @@ interface SessionRestOn {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When it asked, for what it asked: only what's written since answers it. Absent in one kept before each had its own: the rest's `at`. */
+  readonly at?: number | undefined;
   /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
   readonly answeredAt?: number | undefined;
 }
@@ -790,6 +792,17 @@ interface SessionWaitsOn {
   readonly message: string | null;
 }
 
+interface SessionTasks {
+  readonly count: number;
+  /** Those at work the longest, a few of them, in the words the agent started each with. */
+  readonly longest: readonly {
+    /** The call that started it, a step of the session's conversation. */
+    readonly callId: string;
+    readonly words: string;
+    readonly at: number;
+  }[];
+}
+
 interface SessionList {
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
@@ -815,6 +828,8 @@ interface SessionList {
   readonly held: SessionListHeld | null;
   /** The next of the timers it set itself, null with none to come (githost#861). */
   readonly timer: Timer.Next | null;
+  /** The subagents at work in its session now, to those who read its conversation; null for none (githost#884). */
+  readonly tasks: SessionTasks | null;
   /**
    * It starts by itself once there's somewhere for it to run (githost#870): when what it starts on was written or
    * assigned, null when nothing waits.
@@ -1352,9 +1367,9 @@ interface AnswerWords {
 interface AnswerView extends AnswerAsk {
   /** What it said first after reading it, before it used a tool. */
   readonly first?: AnswerWords | undefined;
-  /** The last it said in the turn that read it, once that's over, where that isn't `first`. */
+  /** The last it said in the turn that read it, as far as it has arrived, once the agent rests and where that isn't `first`. */
   readonly last?: AnswerWords | undefined;
-  /** The turn that read it has ended, or its session has. */
+  /** The turn that read it, or its session, has ended, and what it said has had time to arrive: no more comes. */
   readonly over: boolean;
 }
 
@@ -2272,6 +2287,7 @@ export type {
   TranscriptCheck,
   TranscriptAppended,
   PictureTaken,
+  SessionTasks as Tasks,
   SubagentState,
   SubagentTaken,
   AnswerAsk,

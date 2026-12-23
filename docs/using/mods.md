@@ -172,12 +172,22 @@ That answer is shortened. `payload` is everything the hook saw as `e`, so it's a
 - **`{"event": "issues.opened"}`** is the newest one that happened here. Say `number` for one about that issue or
   pull request, `ref` for a push to that branch, and `by` for one that somebody did. The answer's `on.id` names the event found:
   `{"id": 4127}` tries the same one again.
+- **An issue or comment that has been deleted isn't read out,** so its events aren't found.
 - **An event that hasn't happened is made up,** on the issue or pull request in `number`, and `on.from` says
   `made-up`. Where the event says something more, such as which label, put it in `payload`. A comment or review needs only `number`.
 - **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. `can_write` says
   whether they can write here, which decides [whom a hook hears](#whom-a-hook-hears).
 - **`payload`** is laid over the event, real or made up: `{"issue": {"title": "Another title"}}` changes only the title.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now.
+
+**To see how often it would have spoken,** try it on the past: `{"past": {"days": 30}}`, up to 90. Each answer
+has the next few `events` that some hook would have run on, newest first, with what those hooks would have done. While `next` isn't null there's
+more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can come back with no events and still have a `next`.
+
+- **Everything is read as it is today.** An issue that got its steps last week looks as if it always had them, so take the count as "about".
+  `gone` counts events whose issue, pull request or comment has been deleted.
+- **Hooks with `fetch` or on a schedule are left out,** and `hooks` says why. Try those on one event, or on `{"schedule": true}`.
+- **Who would hear a notice isn't looked up,** nor whether an agent could start: `unchecked` names them, and `checked` is false.
 
 **What comes back** for each hook:
 
@@ -187,7 +197,7 @@ That answer is shortened. `payload` is everything the hook saw as `e`, so it's a
 - **`start`** has the agent, and in `refused` why it wouldn't start now. `checked` is false when githost couldn't find out.
 - **`calls`** are what the hook did with [`$.fetch`](#call-githosts-api-while-it-runs). Reads are real. A hook stops at its first call that would change
   something, with `outcome: "stopped"`, since githost has no true answer to give it from there on. The call's `status` and `message` say whether the mod may make it:
-  `409` with "allowed, and not done" means yes. That is about permission alone: whether the issue it names exists isn't looked at. An outside address is never called.
+  `409` with "allowed, and not done" means yes, and its `body` is what the hook would have sent. That is about permission alone: whether the issue it names exists isn't looked at. An outside address is never called.
 
 A trial runs one hook that has `fetch`: add `"hook": "triage"` to choose which. A `pre-receive` hook can't be tried yet.
 
@@ -713,7 +723,7 @@ export function register(on) {
 
 ## See a repository's mods
 
-A repository with mods has a **Mods** box beside About on its Overview: what runs on a schedule, with when
+If you can write in a repository, **Mods** is in its Settings menu. A repository with mods also has a **Mods** box beside About on its Overview: what runs on a schedule, with when
 it next runs, and which agents its mods start. It opens the repository's Mods page,
 `/<owner>/<repo>/mods`, for anyone who can read the repository. The page says who put `register.ts` in
 place and answers for it, and what its mods can do here, then lists every mod:
@@ -734,6 +744,9 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **A run still waiting or running,** with when it was set off.
 - **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
+
+If you can write in the repository, **Add a mod** asks one of your agents for one: say what should happen and when, and
+githost fills in a new issue for that agent, which you read before you open it.
 
 If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
 the addresses it may go to and the lines of `register.ts` that name it, never its value, and **Take back** stops the mods sending one. The Actions secret

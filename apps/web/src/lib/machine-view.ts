@@ -381,7 +381,7 @@ export function machineUrl(
     | "ports"
     | "changes"
     | "crashes"
-    | "unsaved"
+    | "disk"
     | "diff"
     | "names"
     | "search"

@@ -29,7 +29,10 @@ const MAX_DRAWN_COLUMNS: typeof Projects.MAX_DRAWN_COLUMNS = 51;
 /** The owner's Tenant making the Project it just numbered. */
 const CONSTRUCT = service(["repo"], "projects");
 
-/** An item's Repo telling it its issue changed (project-items-ops.ts). */
+/**
+ * An item's Repo telling it its issue changed (project-items-ops.ts). A deleted Project goes on hearing them:
+ * a 404 ends the issue's membership, and restored it would be without what it missed.
+ */
 const FACTS = service(["repo"], "project-facts");
 
 /** mcp's Projects tools, on the caller's seal: the Project judges the principal under it. */
@@ -114,16 +117,52 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/",
     accepts: WRITE,
-    subrequests: 3,
-    rows: { read: 20, written: 8 },
+    subrequests: 2,
+    // Its fields and its status update read for the answer; its deletion, the audit log's entry with its copy,
+    // and the directory's mark written.
+    rows: { read: 60, written: 24 },
     summary:
-      "deleteProjectV2 (an admin's) → Projects.ProjectView as it was; the object is emptied. Its audit log's last copies to the owner's Tenant first (1; 409 `audit-not-sent` while they haven't arrived), the Tenant (1), the directory (1).",
+      "deleteProjectV2 (an admin's) → Projects.ProjectRemoved: the Project as it was, and until when it can be restored. It keeps all it holds and answers only the routes marked `whileDeleted`; its alarm empties it once its time is over. The Tenant (1), the directory's row moved out of its lists (1).",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/deleted",
+    accepts: WRITE,
+    whileDeleted: true,
+    subrequests: 1,
+    rows: { read: 20, written: 0 },
+    summary:
+      "Projects.DeletedProjectVal: who deleted it, when, and until when it can be restored, to its admins; 404 for anybody else, for a Project that's there, and for one that can't be restored now. The Tenant (1).",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/restore",
+    accepts: WRITE,
+    whileDeleted: true,
+    subrequests: 2,
+    rows: { read: 60, written: 24 },
+    summary:
+      "A deleted Project back as it was (an admin's, an agent's too; 404 as GET /deleted) → Projects.ProjectSaved. The Tenant (1), the directory's whole row (1).",
+  },
+  {
+    aspect: "projects",
+    method: "DELETE",
+    path: "/deleted",
+    accepts: WRITE,
+    whileDeleted: true,
+    subrequests: 2,
+    rows: { read: 40, written: 24 },
+    summary:
+      "A deleted Project gone for good now, by a person who is its admin, themselves: 403 `sign-in-required` for an agent or a fine-grained token, 404 as GET /deleted → 204. Nothing restores it from here; its alarm sends what's left of its audit log and empties it. The Tenant (1), the directory (1).",
   },
   {
     aspect: "projects",
     method: "POST",
     path: "/org-removed",
     accepts: [service(["auth"], "org-removed")],
+    whileDeleted: true,
     subrequests: 3,
     rows: { read: 20, written: 8 },
     summary:
@@ -647,6 +686,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/items/offer",
     accepts: [FACTS],
+    whileDeleted: true,
     subrequests: 2,
     summary:
       "Projects.FactsTold, from a repository this Project adds from (S(repo, project-facts)) → Projects.OfferAnswer: the item it's added as, or already is, or null where no auto-add's filter takes it. The directory's logins (1), its counts (1).",
@@ -659,6 +699,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/items/facts",
     accepts: [FACTS],
+    whileDeleted: true,
     subrequests: 2,
     summary:
       "Projects.FactsTold, from an item's Repo (S(repo, project-facts)): the item's copy of its issue or pull request told again, and GitHub's default workflows (closed or merged → Status Done, from open). → {itemId}; 404 when the Project or its item for the issue is gone. Restored after a delete, its item goes back first. The directory's logins (1), and its counts for one that goes back (1).",
@@ -673,6 +714,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/items/held",
     accepts: [FACTS],
+    whileDeleted: true,
     subrequests: 1,
     summary:
       "Projects.HeldAsk, from a repository recovered to an earlier moment (S(repo, project-facts)): what this Project holds from it, HELD_PAGE a page → Projects.HeldAnswer; and each issue it no longer has (`aside`, at most HELD_ASIDE) leaves the Project, kept as a deleted one's item is. 404 when the Project is gone. The directory's counts, where any left (1).",
@@ -693,6 +735,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/items/deleted",
     accepts: [FACTS],
+    whileDeleted: true,
     subrequests: 1,
     summary:
       "Projects.DeletedTold, from an item's Repo (S(repo, project-facts)): its issue was deleted, so its item leaves the Project, kept for a restore until it's purged → 204. The directory's counts (1).",
