@@ -1128,6 +1128,8 @@ export interface CodeActions {
   markdown: {
     params: {
       docs: string[];
+      /** Which docs, by index, were copied from github.com: the people and other repositories they name are there. */
+      github?: number[];
       /** Commit id prefixes (7 to 40 hex digits) the caller found in the docs. */
       shas?: string[];
       refs?: {

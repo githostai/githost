@@ -3058,6 +3058,26 @@ const CASES: readonly Case[] = [
   })),
   ...(
     [
+      ["GET", undefined],
+      ["POST", { repository: "mona/hello", token: "github_pat_example" }],
+      ["DELETE", undefined],
+    ] as const
+  ).map(([method, body]): Case => ({
+    method,
+    route: "/api/repos/:owner/:repo/github-import",
+    name: "a copy of a GitHub repository's issues: " + method,
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, method, "/api/repos/acceptance/pin/github-import", {
+        auth: "Bearer " + w.accounts.person.token,
+        ...(body === undefined ? {} : { body }),
+      });
+      return w;
+    },
+  })),
+  ...(
+    [
       ["GET", "", undefined],
       ["PUT", "", { remote: "github.com/c9r/pin", key: "SITE_TOKEN" }],
       ["DELETE", "", undefined],
@@ -6210,6 +6230,7 @@ describe("each route's subrequest bound", () => {
       "/api/repos/:owner/:repo/keys/:name/agents/:login": CALLER + 3,
       "/api/repos/:owner/:repo/keys/:name/workflows": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
+      "/api/repos/:owner/:repo/github-import": CALLER + 2,
       "/api/repos/:owner/:repo/mirror": CALLER + 2,
       "/api/repos/:owner/:repo/mirror/push": CALLER + 2,
     });
@@ -6820,6 +6841,9 @@ describe("each route's subrequest bound", () => {
       "DELETE /api/repos/:owner/:repo/keys/:name/workflows": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
+      "GET /api/repos/:owner/:repo/github-import": CALLER + 2,
+      "POST /api/repos/:owner/:repo/github-import": CALLER + 2,
+      "DELETE /api/repos/:owner/:repo/github-import": CALLER + 2,
       "GET /api/repos/:owner/:repo/mirror": CALLER + 2,
       "PUT /api/repos/:owner/:repo/mirror": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/mirror": CALLER + 2,

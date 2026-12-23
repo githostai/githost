@@ -125,7 +125,7 @@ interface IssueRef extends Repo.Ref {
 interface IssueDef extends IssueRef {
   readonly title: string;
   readonly body: string;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
 }
 
 /**
@@ -150,7 +150,7 @@ interface IssueVal extends IssueDef, Repo.Versioned {
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
   readonly closedAt: Repo.Millis | null;
-  readonly closedBy: Repo.Actor | null;
+  readonly closedBy: Repo.Author | null;
   /** A pull request's merge time; null for an issue and an unmerged pull request. */
   readonly mergedAt: Repo.Millis | null;
   /** Its parent's number (GitHub's sub-issues), null for none or for one in another repository. */
@@ -239,7 +239,7 @@ interface IssueClosingPull {
   readonly state: IssueState;
   readonly merged: boolean;
   readonly draft: boolean;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
 }
 
 /**
@@ -465,7 +465,7 @@ interface CommentRef extends Repo.Ref {
 
 interface CommentDef {
   readonly issue: number;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly body: string;
 }
 
@@ -557,7 +557,7 @@ interface MilestoneDef {
 
 interface MilestoneVal extends MilestoneRef, MilestoneDef {
   readonly state: IssueState;
-  readonly creator: Repo.Actor;
+  readonly creator: Repo.Author;
   readonly openIssues: number;
   readonly closedIssues: number;
   readonly createdAt: Repo.Millis;
@@ -874,7 +874,7 @@ interface IssueSource {
 interface IssueEventVal {
   readonly eventId: number;
   readonly issue: number;
-  readonly actor: Repo.Actor | null;
+  readonly actor: Repo.Author | null;
   readonly at: Repo.Millis;
   readonly data: IssueEventData;
   /** A cross-referenced event's source, read with the event; null for every other event. */

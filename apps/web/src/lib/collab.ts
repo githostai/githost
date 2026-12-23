@@ -25,6 +25,9 @@ export interface User {
    * `placeholder`). Its bylines read "imported", never as an agent that worked here. Absent otherwise.
    */
   imported?: true | undefined;
+  /** Someone who wrote it on GitHub, by their login there: `login` is their name as shown, "octocat on
+   *  GitHub", and their page is there. Absent for everyone here. */
+  outside?: string | undefined;
   /** Why an agent reads nothing now: it's stopped, retired or revoked. Absent otherwise. */
   waits?: AgentWaits | undefined;
   /** No account answers to this name (a file names someone githost doesn't know, or "ghost"): it has
@@ -705,14 +708,16 @@ export interface ListPage<T> {
 /** The identity kind of a v3 user, for IdentityMark / Who. */
 export const kindOf = (
   u: User | null | undefined,
-): Kind | "User" | "Bot" | "imported" | "unknown" =>
-  u?.imported === true
-    ? "imported"
-    : u?.nobody === true
-      ? "unknown"
-      : u?.type === "Bot"
-        ? "agent"
-        : "user";
+): Kind | "User" | "Bot" | "imported" | "outside" | "unknown" =>
+  u?.outside !== undefined
+    ? "outside"
+    : u?.imported === true
+      ? "imported"
+      : u?.nobody === true
+        ? "unknown"
+        : u?.type === "Bot"
+          ? "agent"
+          : "user";
 export const ms = (iso: string | null | undefined) =>
   iso !== null && iso !== undefined && iso !== "" ? Date.parse(iso) : 0;
 

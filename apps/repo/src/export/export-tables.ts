@@ -535,6 +535,12 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // the key isn't there. The target's admins set it up again.
   mirror:
     "a mirror pushes outside with a key saved here and given by its setter: a restore must not start it",
+
+  // The import from GitHub: not carried. While it runs its row holds a GitHub token, sealed to this
+  // instance, repository and run, and a restore must not go on asking GitHub as somebody. What came is
+  // in the issues' own tables, each with its author on GitHub.
+  github_import:
+    "a copy from GitHub under way holds its starter's token, sealed here: a restore must not go on with it",
 };
 
 /** Columns holding JSON that names ids (account/repo/network) inside it: restore must rewrite them. */
