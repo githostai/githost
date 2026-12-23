@@ -278,5 +278,13 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await row.scrollIntoViewIfNeeded();
   await shot("answered-on-agents");
+  await page.goto(`${base}/agents/mara/kelp-reader`);
+  const own = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  check(
+    "and its own page doesn't wait for her either",
+    !own.includes("has a question for you") && !own.includes("Waiting for you"),
+    own.slice(0, 600),
+  );
+  await shot("answered-on-its-page");
   await started[0]?.take("Keep both.");
 }

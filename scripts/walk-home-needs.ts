@@ -143,18 +143,18 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await views("needs-lead-refused");
   await page.goto(`${base}/`);
-  await page.getByRole("link", { name: "Renew lead" }).click();
-  await page.waitForTimeout(800);
+  await page.getByRole("link", { name: "Restart lead" }).click();
+  const restart = page.getByRole("button", { name: "Restart", exact: true });
+  await restart.waitFor();
   check(
-    "the card's button opens the question that renews the lead",
-    /harbor\/lead/.test(page.url()) &&
-      (await page.locator("#renew").first().isVisible()),
+    "the card's button opens the lead's page, where Restart is",
+    page.url().endsWith("/agents/harbor/lead"),
     page.url(),
   );
-  await shot("renew-lead", true);
+  await shot("restart-lead", true);
   await page.goto(`${base}/`);
   const count = Number(
-    /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
+    /(\d+) things are waiting for you/.exec(await heading())?.[1],
   );
   const link = page.getByRole("link", { name: /are waiting for you/ });
   const line: unknown = await page.evaluate(
@@ -162,11 +162,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check("it looks like something to press", line === "underline", line);
   await link.click();
-  await page.waitForTimeout(800);
-  const rows = await page
-    .locator('section[aria-labelledby="day-asking"] .said-row')
-    .count();
-  check("the agents the heading counted are a press away", rows === count, {
+  const rows =
+    (await page.locator(".wt-row").count()) +
+    (await page.locator(".wt-also a").count());
+  check("it leads to as many as it counted", rows === count && count > 0, {
     count,
     rows,
     url: page.url(),
