@@ -64,6 +64,13 @@ export function onOf(repoId: number | null, thing: string | null): On | null {
       };
 }
 
+/** Where a comment it asked in is: an issue's or a pull request's page, or null for anything else. */
+export function askedHref(repo: string, thing: string | null): string | null {
+  const m = /^(issue|pull)\/(\d+)$/.exec(thing ?? "");
+  if (m === null) return null;
+  return `/${repo}/${m[1] === "pull" ? "pull" : "issues"}/${m[2] ?? ""}`;
+}
+
 /** A question in its words, and what it was written in. */
 export interface AskWords {
   readonly words: string;

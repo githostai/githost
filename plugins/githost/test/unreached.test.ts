@@ -111,6 +111,7 @@ void test("a session that ends before learning its run keeps what it used, and i
     },
     prompt: { submit: async () => ({}) },
     session: {
+      cwd: async () => "/w",
       id: async () => "conversation-1",
       info: async () => ({ transcriptPath: "/c.jsonl", dataRules: [] }),
       messages: async () => [],

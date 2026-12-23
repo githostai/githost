@@ -133,7 +133,8 @@ const minutes = (seconds: number): number => Math.ceil(seconds / 60);
 /** Bytes for people: "920 MB", "1.2 GB" (decimal units, as the plans are written). */
 function formatBytes(n: number): string {
   if (n < 1e6) return String(Math.ceil(n / 1e3)) + " kB";
-  if (n < 1e9) return (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB";
+  if (n < 1e9)
+    return (n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace(/\.0$/, "") + " MB";
   return (n / 1e9).toFixed(n < 1e10 ? 2 : 1).replace(/\.?0+$/, "") + " GB";
 }
 
