@@ -370,7 +370,7 @@ export const CEILINGS: Record<string, number> = {
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
   "codespaces/new.astro": 12, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the month's machine time (1), whether a limit is reached (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.
-  "codespaces/[name].astro": 8, // its codespace (1), whether a limit stops it (1), who's at work there and their names (2), and while it isn't running its repository's name (2), with the shell's 2
+  "codespaces/[name].astro": 8, // its codespace (1), whether a limit stops it (1), who's at work there and their names (2), what each is about (1 for each account they belong to, 4 at most) and, where one asked in a comment, what's been answered (2), and while it isn't running its repository's name (2), with the shell's 2
   // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
   // 20), then a redirect. Each terminal is a socket of its own, its own request.
   "codespaces/terminals.astro": 6, // a page of them and their repositories (3), whether a machine limit stops them (1), the shell's 2
