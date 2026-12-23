@@ -4,7 +4,6 @@ import type {
   RunnerCodespaceUnsavedMessage,
   RunnerCodespaceMessage,
 } from "@githost/lib/inbound";
-import type { Older } from "@githost/lib/older";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";

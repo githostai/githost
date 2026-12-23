@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AccountAccess } from "../src/client.ts";
-import * as CodespaceClient from "../src/codespace/codespace-client.ts";
 import * as GoalClient from "../src/goal/goal-client.ts";
 import * as MachineClient from "../src/machine/machine-client.ts";
 import * as PageClient from "../src/page/page-client.ts";
