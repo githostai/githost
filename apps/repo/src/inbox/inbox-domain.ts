@@ -97,6 +97,7 @@ import * as ThreadsNamed from "./threads/threads-named.ts";
 import * as ThreadsOps from "./threads/threads-ops.ts";
 import * as ThreadsSql from "./threads/threads-sql.ts";
 import * as WakeOps from "./wake/wake-ops.ts";
+import * as WordOps from "./wake/word-ops.ts";
 import * as InboxTimelineSql from "./timeline/timeline-sql.ts";
 import * as InboxMentionsSql from "./mentions/mentions-sql.ts";
 import * as HeldOps from "./held/held-ops.ts";
@@ -312,6 +313,13 @@ function liveParam(url: URL): number | undefined {
   return optionalInt(url, "live") ?? undefined;
 }
 
+/** Which of the agent's waits this take or channel is, where it carries questions (`?questions=1`, githost#841). */
+function waiterParam(url: URL, session: string | null): string | undefined {
+  return url.searchParams.get("questions") === "1"
+    ? WordOps.waiterOf(session, liveParam(url))
+    : undefined;
+}
+
 /** A channel's close code for a window the agent has moved from (githost#315). */
 const MOVED_CODE = 4001;
 
@@ -456,6 +464,21 @@ function leftOf(body: Json): Inbox.LeftBody {
   return contract("next is {since} or {to}");
 }
 
+function questionAnsweredOf(body: Json): Inbox.QuestionAnsweredBody {
+  const live = body["live"];
+  if (
+    !isStr(body.sessionId) ||
+    !isInt(body["until"]) ||
+    (live !== undefined && !isInt(live))
+  )
+    return contract("question-answered takes {sessionId, live?, until}");
+  return {
+    sessionId: body.sessionId,
+    until: body["until"],
+    ...(live === undefined ? {} : { live }),
+  };
+}
+
 function waitsBodyOf(body: Json): Inbox.WaitsBody {
   const waits = body["waits"];
   if ((waits !== null && !isStr(waits)) || !isInt(body.at))
@@ -516,6 +539,18 @@ function unitOf(kept: Ctx.Kept, directory: Reads): Ctx.Context {
     },
     set goneChecks(checks) {
       kept.goneChecks = checks;
+    },
+    get waited() {
+      return kept.waited;
+    },
+    set waited(waited) {
+      kept.waited = waited;
+    },
+    get word() {
+      return kept.word;
+    },
+    set word(word) {
+      kept.word = word;
     },
     get handed() {
       return kept.handed;
@@ -670,6 +705,7 @@ class InboxDomain extends DurableObject<Env> {
       Reflect.get(attached, "asleep") === true
     )
       return;
+    WordOps.closed(context, ws, context.ports.now());
     const open = this.ctx.getWebSockets().filter((s) => s !== ws).length;
     if (open === 0) {
       const now = context.ports.now();
@@ -980,7 +1016,12 @@ class InboxDomain extends DurableObject<Env> {
               session,
               taken.delivery.deliveryId,
             );
-          return json(taken);
+          const waiter = turn ? undefined : waiterParam(url, session);
+          return json(
+            waiter !== undefined && WordOps.hear(context, waiter, now)
+              ? { ...taken, answered: true }
+              : taken,
+          );
         }
         const deliveryId = params.deliveryId ?? "";
         // A session that ended acknowledges nothing: what it took in after its end waits for the next.
@@ -1045,6 +1086,17 @@ class InboxDomain extends DurableObject<Env> {
             body.waits ?? "no longer",
           );
           return noContent();
+        }
+        if (key === "POST /question-answered") {
+          const body = questionAnsweredOf(await readObject(request));
+          const answer = WordOps.answered(context, body, context.ports.now());
+          console.log(
+            "inbox: a question the agent asked is answered; the plugin hears",
+            context.entity.accountId,
+            body.sessionId,
+            answer.hears,
+          );
+          return json(answer);
         }
         if (key === "POST /let-in") {
           const at = context.ports.now();
@@ -1467,7 +1519,9 @@ class InboxDomain extends DurableObject<Env> {
         message: "GET /channel is a WebSocket upgrade",
       });
     const now = context.ports.now();
-    const live = liveParam(new URL(request.url));
+    const url = new URL(request.url);
+    const live = liveParam(url);
+    const waiter = waiterParam(url, session);
     const barred = await sessionBarred(context, session);
     if (barred !== undefined) throw endedSession(barred);
     if (!this.liveWindow(context, live)) throw moved();
@@ -1482,6 +1536,7 @@ class InboxDomain extends DurableObject<Env> {
       scope,
       handed: Handed.toAttach(context),
       ...(live === undefined ? {} : { live }),
+      ...(waiter === undefined ? {} : { waiter }),
     });
     context.storage.transactionSync(() =>
       WakeOps.listen(context, now, live !== undefined),
@@ -1492,6 +1547,9 @@ class InboxDomain extends DurableObject<Env> {
       ...withheldBy(scope),
     };
     server.send(JSON.stringify(hello));
+    // Answered while the plugin was between two waits: this one ends with that, and the next takes the rest.
+    if (waiter !== undefined && WordOps.hear(context, waiter, now))
+      WordOps.tell(server);
     await SlotsOps.offer(context, now);
     return new Response(null, { status: 101, webSocket: client });
   }
