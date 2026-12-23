@@ -3027,10 +3027,11 @@ jobs:
         sent.status === 303 && sent.location!.includes("done=Sent"),
         `message: ${sent.status} ${sent.location}`,
       );
-      const told = await b.get(page);
-      expect(
-        told.html.includes("Which notes are oldest?"),
-        "the message isn't on the page after it was sent",
+      // A message reaches a page through its Inbox's queue, a moment after it's sent.
+      await until(
+        () => b.get(page),
+        ({ html }) => html.includes("Which notes are oldest?"),
+        "the message on the page after it was sent",
       );
       // Everything the two have written to each other has a page of its own, with the box to write
       // the next: a message written there lands on it, after the first.
@@ -3043,7 +3044,6 @@ jobs:
         again.status === 303 && again.location!.startsWith(thread),
         `message from its page: ${again.status} ${again.location}`,
       );
-      // A message reaches the page through its Inbox's queue, a moment after it's sent.
       const both = await until(
         () => b.get(thread),
         ({ html }) =>
@@ -3120,6 +3120,41 @@ jobs:
           (c) => c.body === `@${agent.login} Oldest first, please.`,
         ),
         `the comments: ${JSON.stringify(comments)}`,
+      );
+      // It asks her something there, and she closes the question without answering, from its page.
+      const asked = await fetch(`${BASE}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${agent.token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "comment",
+            arguments: {
+              repo: repo.full_name,
+              number: made.number,
+              markdown: "@ada by year, or by month?",
+              asks: true,
+            },
+          },
+        }),
+      }).then((r) => r.text());
+      expect(
+        asked.includes("Your question stands until they answer"),
+        `the question: ${asked.slice(0, 400)}`,
+      );
+      const closed = await b.post(`${page}/close`, {
+        on: `/${repo.full_name}/issues/${String(made.number)}`,
+        back: page,
+      });
+      expect(
+        closed.status === 303 && closed.location!.includes("done=You+closed"),
+        `close: ${closed.status} ${closed.location}`,
       );
       // The goals it has had: one that names an issue, then another in its place, on a page of their own.
       const goal = `/api/v3/users/${agent.login}/goal`;
