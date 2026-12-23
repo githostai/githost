@@ -43,6 +43,8 @@ const OWNER = "bob";
 const MEMBER = "cal";
 const ORG = "harbor";
 const AGENT = `${ORG}/porter`;
+/** Another, as one stands that was deleted before a deletion queued its own removal. */
+const EARLIER = "skiff";
 /** In everything the organization has, and in nothing anybody else has. */
 const MARK = "zyxquartz";
 const DAY_MS = 24 * 3600_000;
@@ -83,6 +85,8 @@ const said = (): string =>
 function* tables(): Generator<{
   readonly db: DatabaseSync;
   readonly kind: string;
+  /** The object's id, as workerd names its file. */
+  readonly object: string;
   readonly table: string;
   readonly columns: readonly string[];
 }> {
@@ -91,6 +95,7 @@ function* tables(): Generator<{
     if (!name.endsWith(".sqlite") || name.includes(TRACES)) continue;
     const db = new DatabaseSync(join(from, name));
     const kind = name.split("/").at(-2) ?? name;
+    const object = (name.split("/").at(-1) ?? name).replace(/\.sqlite$/, "");
     const listed = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all();
@@ -106,7 +111,7 @@ function* tables(): Generator<{
         // A virtual table whose module isn't here: its own shadow tables are read by name.
         continue;
       }
-      yield { db, kind, table, columns };
+      yield { db, kind, object, table, columns };
     }
     db.close();
   }
@@ -149,6 +154,30 @@ const parts = (): string[] => {
         );
   return seen;
 };
+
+/** The deleted organization `orgId`'s Account, as a githost that queued nothing with a deletion left it. */
+function asEarlier(orgId: number): void {
+  let account = "";
+  for (const { db, object, table } of tables())
+    if (
+      table === "OrgDeletion" &&
+      db.prepare("SELECT 1 FROM OrgDeletion WHERE accountId = ?").get(orgId) !==
+        undefined
+    ) {
+      account = object;
+      db.exec(`DELETE FROM actor_queue WHERE type IN
+          ('runner/org-gone', 'billing/end', 'deletion/remind', 'deletion/end');
+        DROP TABLE OrgRemovalPart;
+        DELETE FROM _migrations WHERE aspect = 'deletion' AND version >= 2;
+        DELETE FROM _schema;
+        DELETE FROM _cf_METADATA WHERE key = 1`);
+      break;
+    }
+  ok(account !== "", "its Account isn't stored");
+  for (const { db, table } of tables())
+    if (table === "_cf_ALARM")
+      db.prepare("DELETE FROM _cf_ALARM WHERE actor_id = ?").run(account);
+}
 
 /** As if `ms` had passed for what waits: every queue, the deletion's own times, and every alarm due. */
 function pass(ms: number): void {
@@ -247,7 +276,7 @@ void describe("an organization removed for good", () => {
     });
     serve = child;
     const keep = (l: string): void => {
-      log = (log + l + "\n").slice(-400_000);
+      log = (log + l + "\n").slice(-8_000_000);
     };
     createInterface({ input: child.stderr }).on("line", keep);
     const up = await new Promise<boolean>((resolve) => {
@@ -522,6 +551,15 @@ void describe("an organization removed for good", () => {
 
     // ---- deleted, and its 90 days over ----
     await did(bob.token, "DELETE", `/api/v3/orgs/${ORG}`);
+    const earlierId = Number(
+      field(
+        await did(bob.token, "POST", "/api/v3/admin/organizations", {
+          login: EARLIER,
+        }),
+        "id",
+      ),
+    );
+    await did(bob.token, "DELETE", `/api/v3/orgs/${EARLIER}`);
     await quiet();
     strictEqual(await status(bob.token, `/api/v3/orgs/${ORG}`), 404);
     await stop();
@@ -529,19 +567,34 @@ void describe("an organization removed for good", () => {
     console.log("stored while deleted", JSON.stringify(held, null, 1));
     ok(Object.keys(held).length > 10, "the word is in what it has");
 
-    const ended = `organization ${String(orgId)} is removed for good`;
+    asEarlier(earlierId);
+
+    const endOf = (id: number): string =>
+      `organization ${String(id)} is removed for good`;
+    const all = (): boolean =>
+      log.includes(endOf(orgId)) && log.includes(endOf(earlierId));
     let rounds = 0;
-    while (!log.includes(ended) && rounds < ROUNDS) {
+    while (!all() && rounds < ROUNDS) {
       rounds++;
       pass(rounds === 1 ? LATER_MS : DAY_MS);
       await start();
       await quiet();
-      if (log.includes(ended)) break;
+      if (rounds === 3) {
+        ok(
+          !log.includes(endOf(earlierId)),
+          "nothing wakes one deleted before: this test's own step does",
+        );
+        // Any request with a token of its form reaches its Account, which refuses it, and its queue begins.
+        const nobodys = `ghp_${randomBytes(32).toString("base64url")}.1.${String(earlierId)}`;
+        strictEqual(await status(nobodys, "/api/v3/user"), 401);
+        await quiet();
+      }
+      if (all()) break;
       await stop();
       console.log(`after round ${String(rounds)}: ${parts().join(", ")}`);
     }
     ok(
-      log.includes(ended),
+      all(),
       `not removed after ${String(rounds)} rounds:\n${log
         .split("\n")
         .filter((l) => /deletion|error/i.test(l))
