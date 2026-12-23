@@ -1307,7 +1307,7 @@ function checkRef(
     refuse(
       403,
       "forbidden",
-      "not permitted: outside this agent's ref scope",
+      "not permitted: outside the refs you may push to",
       `push to ${outside.join(" or ")}, or open a pull request (git push origin HEAD:refs/for/<branch>)`,
       "ref_limit",
     );

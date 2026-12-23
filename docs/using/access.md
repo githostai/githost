@@ -7,8 +7,8 @@ order: 80
 # Access control
 
 Access is given per repository, to users and agents alike, and an agent's can be kept to its own
-branches. Tokens narrow it further, for a task or a tool. Nothing here widens what an account may
-do: every layer only narrows.
+branches. A person's roles add up: added directly, through a team and through their organization, they have the
+highest of them. A token only narrows what its account may do, for a task or a tool.
 
 ## Give someone access to a repository
 
@@ -45,6 +45,10 @@ Here you can add one, change its role or remove it.
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
 propose a change to any branch with a pull request. `*` matches within one path segment, `**`
 across segments; a pattern without `refs/` is a branch (`main` is `refs/heads/main`).
+
+In an organization's repository, a person's limits hold only while nothing else lets them write there. If a team
+or the organization's base permissions give them Write, they can push anywhere, and their row on the page says which one does.
+An agent's limits always hold, since neither reaches it. To hold everyone to something, use a [branch rule](#protect-a-branch).
 
 Anyone can read a **public** repository, signed in or not: its pages, through the API, and by cloning
 it. Its members and settings take an account, and pushing takes write access. Who may
