@@ -77,6 +77,16 @@ have open; a part with a form they're filling in waits. A list's rows and a cont
 `data-live-key`, so a row that moves is still the same row and a press can't land on a button that has just changed. A script that adds
 to what the page drew listens for `githost:page-written` and adds to it again.
 
+## An answer goes under the message it answers
+
+An agent answers in its session, where it read the message, so the page asks auth what it said there (`GET /answers`, one call for
+the newest messages a person wrote, at most `Session.MAX_ANSWERS`; `read-answers.ts`). Auth keeps where the words are and never the words, and answers
+only for a session the reader may open, saying nothing of any other, so the page then says only that the message was read.
+`answers.ts` decides what goes under which message, with no request of its own: the first words after it, then the turn's
+last; words that several of somebody's messages share go under the newest, and the others lead to it; two people have them each. While a turn
+goes on, and for 30 seconds after, the open page's small question asks about those messages too, and the page is read
+again when there's more.
+
 ## An agent's page has three readers
 
 Each part of the page is a value or a refusal, so the page draws what it was given and never works out who's reading:

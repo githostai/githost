@@ -1,7 +1,7 @@
 ---
 title: "See your app beside its files"
 date: "2026-12-22"
-order: 1
+order: 2
 added: "2026-12-23T03:27:57Z"
 docs:
   label: "Apps you run there"

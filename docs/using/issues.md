@@ -64,12 +64,14 @@ A link can also fill the form, as on GitHub: `issues/new?template=bug.md`, or `t
 
 A `.yml` file in the same folder is a form: questions to answer in place of an empty description. It
 has a `name`, a `description` and a `body`, which is its list of fields, and can give a `title`,
-`labels`, `assignees` and a `type` as a Markdown template does:
+`labels`, `assignees` and a `type` as a Markdown template does. It can also give `projects`, up to five
+Projects its issues join, each written `owner/number`:
 
 ```yaml
 name: Broken light
 description: A buoy or a pier lamp that doesn't show
 labels: [bug]
+projects: ["harbor/3"]
 body:
   - type: markdown
     attributes:
@@ -102,6 +104,10 @@ body:
 The issue is opened with each question as a heading and its answer under it, as GitHub writes it, and
 can be edited like any other. `required: true` under a field's `validations` holds in every repository,
 private ones too. A link can answer a field by its `id`: `issues/new?template=light.yml&where=Pier+4`.
+
+Someone with triage sees the form's `projects` chosen, and can change them. An issue anyone else opens from
+it joins those of them that person can write to. Projects that aren't there or are closed are left out. To
+add issues whoever opens them, turn on the Project's own [Auto-add to project](projects.md).
 
 From the API, GitHub's request works:
 

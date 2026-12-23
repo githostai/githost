@@ -61,12 +61,15 @@ export function moveOf(
       (l) => l,
       "review it",
     );
+    const teams = waitingOn.teams ?? [];
     return {
       words:
-        able.nobody ??
-        (able.logins.length === 0
-          ? "Waiting for a review"
-          : `Waiting for ${someOf(able.logins)} to review`),
+        teams.length > 0
+          ? `Waiting for ${someOf([...able.logins, ...teams])} to review`
+          : (able.nobody ??
+            (able.logins.length === 0
+              ? "Waiting for a review"
+              : `Waiting for ${someOf(able.logins)} to review`)),
       yours: false,
     };
   }

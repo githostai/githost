@@ -113,9 +113,16 @@ async function similarIssues(
 async function issueTemplates(
   access: CollabAccess,
   repoId: number,
+  /** The template to say what it would set here, by its file's name. */
+  sets?: string,
 ): Promise<Issues.Templates> {
   return (
-    await callRepo(access, repoId, "GET", "/issues/templates")
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/templates" + query({ sets: sets ?? null }),
+    )
   ).json<Issues.Templates>();
 }
 

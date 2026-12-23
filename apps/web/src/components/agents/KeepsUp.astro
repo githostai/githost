@@ -12,6 +12,8 @@
  *
  * @example <KeepsUp agent="harbor/team-pages" at={now} until={head.until} />
  */
+import type { Unsettled } from "../../lib/account/answers";
+
 interface Props {
   /** The agent, `owner/name`. */
   agent: string;
@@ -19,10 +21,12 @@ interface Props {
   at: number;
   /** When what the header says stops being so by itself (AgentHead.until); null for never. */
   until: number | null;
+  /** The messages whose answers may still come (answers.ts). */
+  answers: Unsettled | undefined;
 }
-const { agent, at, until } = Astro.props;
+const { agent, at, until, answers } = Astro.props;
 ---
-<p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-until={until ?? undefined}></p>
+<p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-until={until ?? undefined} data-of={answers?.of.join(",")} data-answers={answers?.stamp}></p>
 <p class="flash flash-attention" role="status" data-not-live hidden></p>
 <script>
   import { LIVE_MS, notLive, paceMs, REFUSED_MS, refusedMs, update, WORKING_MS } from "../../lib/live-page";
@@ -34,7 +38,11 @@ const { agent, at, until } = Astro.props;
   const LAG_MS = 10_000;
   const say = document.querySelector<HTMLElement>("[data-keeps-up]");
   if (say !== null) {
-    const ask = `/-/read/agent?${new URLSearchParams({ agent: say.dataset["keepsUp"] ?? "" })}`;
+    /** What the page has of the answers it waits for, and which those are: each read of the page says. */
+    let of = say.dataset["of"] ?? "";
+    let answers = say.dataset["answers"] ?? "";
+    const ask = (): string =>
+      `/-/read/agent?${new URLSearchParams({ agent: say.dataset["keepsUp"] ?? "", ...(of === "" ? {} : { of }) })}`;
     const num = (el: HTMLElement | null, k: string): number => Number(el?.dataset[k] ?? "0");
     const state = (): string => document.querySelector("#ah-state")?.textContent?.trim() ?? "";
     /** How long until the next ask. */
@@ -83,6 +91,8 @@ const { agent, at, until } = Astro.props;
       const next = read.querySelector<HTMLElement>("[data-keeps-up]");
       since = num(next, "atRead") - LAG_MS;
       until = num(next, "until");
+      of = next?.dataset["of"] ?? "";
+      answers = next?.dataset["answers"] ?? "";
       localizeAll(document);
       for (const box of document.querySelectorAll<HTMLElement>("[data-write-box]")) bindWriteBox(box);
       document.dispatchEvent(new Event("githost:page-written"));
@@ -102,11 +112,12 @@ const { agent, at, until } = Astro.props;
       asking = true;
       let wait: number | null = null;
       try {
-        const res = await fetch(ask, { credentials: "same-origin" });
+        const res = await fetch(ask(), { credentials: "same-origin" });
         if (!res.ok) wait = refused(res);
         else {
-          const now = (await res.json()) as { stamp: string; at: number };
-          const changed = stamp === null ? now.at > since : now.stamp !== stamp;
+          const now = (await res.json()) as { stamp: string; at: number; answers: string | null };
+          const answered = now.answers !== null && now.answers !== answers;
+          const changed = answered || (stamp === null ? now.at > since : now.stamp !== stamp);
           const due = (until > 0 && Date.now() >= until) || Date.now() - readAt >= SLOW_MS;
           if (changed) moved = Date.now();
           if (changed || due) wait = await again();

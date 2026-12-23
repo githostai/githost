@@ -26,6 +26,7 @@ import { OPEN_PULLS_LISTED } from "../../../../lib/code-home";
 import { recentPushes } from "../../../../lib/propose";
 import { loadFound } from "../../../../lib/page";
 import { onRepo, people, pullIds, pullOf } from "../../../../lib/repo/collab";
+import { teamNames } from "../../../../lib/repo/asked-teams";
 import { repoPage } from "../../../../lib/repo/page";
 import { logEntryOf, logIds, logTips, proposedTips, readLog } from "../../../../lib/repo/ref-log";
 import * as PullsClient from "@githost/repo/pulls-client";
@@ -64,10 +65,13 @@ const data = await loadFound(Astro, "This repository's pull requests", async () 
     canOpen ? readLog(s, found.repoId) : [],
     canOpen ? onRepo(s, "repo open pulls", (a) => PullsClient.list(a, found.repoId, { state: "open", sort: "updated", direction: "desc", limit: OPEN_PULLS_LISTED })) : null,
   ]);
-  const who = await people(s, [...page.items.flatMap(pullIds), ...logIds(log)]);
+  const [who, teams] = await Promise.all([
+    people(s, [...page.items.flatMap(pullIds), ...logIds(log)]),
+    teamNames(s, { id: found.view.repo.ownerId, login: name.split("/")[0] ?? "" }, [...new Set(page.items.flatMap((p) => p.requestedTeams))]),
+  ]);
   return {
     page,
-    items: page.items.map((p) => pullOf(p, who, name)),
+    items: page.items.map((p) => pullOf(p, who, name, teams)),
     log: log.map((u) => logEntryOf(u, who)),
     openHeads: (open?.items ?? []).map((p) => p.head.ref),
     // Each queued pull's place in its base's queue, as the list carries it.

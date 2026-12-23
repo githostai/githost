@@ -400,7 +400,17 @@ async function routeIssues(
     }
     case "GET /issues/templates": {
       const subject = await allows(access, "contents:read");
-      return json(await IssuesTemplates.templates(access, subject.accountId));
+      const read = await IssuesTemplates.templates(access, subject.accountId);
+      const asked = url.searchParams.get("sets");
+      const one = read.templates.find((t) => t.file === asked);
+      return json(
+        one === undefined
+          ? read
+          : {
+              ...read,
+              sets: await IssuesFromTemplate.setsOf(access, one, now),
+            },
+      );
     }
     case "GET /issues/finished": {
       await allows(access, "issues:read");

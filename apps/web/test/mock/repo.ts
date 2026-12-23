@@ -6112,7 +6112,13 @@ const TENANTS: Record<
         session: "s14",
         via: null,
         steering: !sent,
-        heard: sent ? null : { at: Date.now() - 9 * 60_000, session: "s14" },
+        heard: sent
+          ? null
+          : {
+              at: Date.now() - 9 * 60_000,
+              session: "s14",
+              delivery: "1ed9e700",
+            },
       });
       return json({
         latest: null,
@@ -6161,7 +6167,11 @@ const TENANTS: Record<
         steering: received,
         heard:
           received && heard
-            ? { at: at + (mins + 1) * 60_000, session: "s2" }
+            ? {
+                at: at + (mins + 1) * 60_000,
+                session: "s2",
+                delivery: `b0b0000${id.slice(1)}`,
+              }
             : null,
       });
       const status = (

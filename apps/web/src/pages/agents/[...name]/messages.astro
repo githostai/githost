@@ -3,9 +3,10 @@
 // with the box to write the next one below it. A record to read when you come back, not a chat: nothing
 // on it moves by itself. Comments aren't here: they're on their issues, where others read them too.
 //
-// Calls: exchange's 7 at most (lib/account/exchange.ts), plus the shell's two: 9. Words to it are 3, then a
+// Calls: exchange's 8 at most (lib/account/exchange.ts), plus the shell's two: 10. Words to it are 3, then a
 // redirect. The page reads and draws 50 messages however long the two have been writing.
 import AgentHeader from "../../../components/agents/AgentHeader.astro";
+import Answer from "../../../components/agents/Answer.astro";
 import WriteBox from "../../../components/agents/WriteBox.astro";
 import Flash from "../../../components/Flash.astro";
 import Icon from "../../../components/Icon.astro";
@@ -37,7 +38,7 @@ const asked = Astro.url.searchParams.get("before");
 const before = asked === null || asked === "" ? null : asked;
 const read = await load(Astro, () => exchange(services, name, viewer, before, Astro.locals.me !== null));
 if (read instanceof Response) return read;
-const { about, said, older } = read;
+const { about, said, older, under } = read;
 // An agent has no messages with itself.
 if (about.agent.id === viewer) return Astro.redirect(agentPath(name), 303);
 // Its owner's computers aren't read here: an agent asleep on one that's off reads as its page says it once opened there.
@@ -70,6 +71,7 @@ const note = flash(Astro.url);
                     : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionAtPath(login, m.heard.session, m.heard.at, "message")}>in its session</a> </>}<Time at={m.heard.at} /></>}
                 </p>
               )}
+              {((u) => u !== undefined && <div class="ex-answer"><Answer under={u} of={m.id} login={login} short={short} /></div>)(under.get(m.id))}
             </article>
           </li>
         ))}
@@ -93,6 +95,7 @@ const note = flash(Astro.url);
   .ex-when { color: var(--fg-muted); }
   .ex-when { font-size: var(--text-meta); white-space: nowrap; }
   .ex-words { padding: var(--pad-row); min-width: 0; overflow-wrap: anywhere; }
+  .ex-answer { padding: 0 var(--pad-inline) var(--space-parts); }
   .ex-heard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-meta); }
   .ex-heard :global(svg) { color: var(--fg-success); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .ex-heard.is-not { font-weight: var(--fw-medium); }

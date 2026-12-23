@@ -11,6 +11,10 @@ type Ask = readonly [event: string, types: readonly string[] | null];
 interface Unstarted {
   /** Whether anything it asks for starts it. True for one that asks for nothing we could read. */
   readonly canStart: boolean;
+  /** Whether an event does, past somebody running it by hand and another workflow calling it. */
+  readonly onEvents: boolean;
+  /** Whether another workflow's job may call it: a reusable workflow. */
+  readonly called: boolean;
   /** The events that don't, and `event: type` for the types of one that otherwise does. */
   readonly unsupportedEvents: readonly string[];
 }
@@ -71,22 +75,37 @@ function stored(asks: readonly Ask[]): string {
 function unstarted(text: string): Unstarted {
   const asks = JSON.parse(text) as readonly Ask[];
   const unsupportedEvents: string[] = [];
-  let canStart = asks.length === 0;
+  let onEvents = asks.length === 0;
+  let byHand = false;
+  let called = false;
   for (const [event, types] of asks) {
     const fires = STARTS.get(event);
     if (fires === undefined) {
       unsupportedEvents.push(event);
       continue;
     }
+    if (event === "workflow_call") {
+      called = true;
+      continue;
+    }
+    if (event === "workflow_dispatch") {
+      byHand = true;
+      continue;
+    }
     if (fires === null || types === null) {
-      canStart = true;
+      onEvents = true;
       continue;
     }
     const never = types.filter((t) => !fires.has(t));
     unsupportedEvents.push(...never.map((t) => `${event}: ${t}`));
-    if (never.length < types.length) canStart = true;
+    if (never.length < types.length) onEvents = true;
   }
-  return { canStart, unsupportedEvents };
+  return {
+    canStart: onEvents || byHand || called,
+    onEvents,
+    called,
+    unsupportedEvents,
+  };
 }
 
 export type { Ask, Unstarted };

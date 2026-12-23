@@ -3,13 +3,15 @@
 // as a conversation is read. Its home decides who reads it (timeline-ops.ts readersOf).
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
-import type { DirectoryAgent } from "@githost/directory/read";
+import { isAgentId, type DirectoryAgent } from "@githost/directory/read";
 import { alreadyFound } from "../already-found";
 import { peopleStanding } from "../repo/collab";
 import { namedOf } from "../reviews/read";
 import type { Services } from "../services/request";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
 import type { HeaderFacts } from "./agent-header";
+import { answersUnder, toAsk, type Asked, type Under } from "./answers";
+import { readAnswers } from "./read-answers";
 import { agentNamed } from "./sessions";
 
 /** How many messages a page holds. */
@@ -34,6 +36,8 @@ export interface Exchange {
   readonly about: HeaderFacts;
   /** Oldest first. */
   readonly said: readonly Said[];
+  /** What the agent said back to those it read, by the message's id (answers.ts). */
+  readonly under: ReadonlyMap<string, Under>;
   /** The page before this one, by its key; null at the conversation's start. */
   readonly older: string | null;
 }
@@ -43,7 +47,7 @@ export interface Exchange {
  * 404 for an agent the viewer can't see; someone who's never written to one that isn't theirs reads none.
  *
  * Bounds, in subrequests: the directory 1, the agent itself 3 (readAbout), the messages 1, or 2 for a key
- * its home refuses (then the newest), and the names 1: 7 at most.
+ * its home refuses (then the newest), the names 1, and what it answered to the newest 1: 8 at most.
  */
 export async function exchange(
   s: Services,
@@ -97,7 +101,22 @@ async function exchangeWith(
         throw e;
       }),
   ]);
-  const { who, personRevoked } = await peopleStanding(s, aboutIds(read));
+  const asked = (page?.events ?? []).flatMap((e): Asked[] =>
+    e.kind === "message" && e.fromId === viewer
+      ? [
+          {
+            id: e.id,
+            fromId: viewer,
+            byAgent: isAgentId(viewer),
+            heard: e.heard,
+          },
+        ]
+      : [],
+  );
+  const [{ who, personRevoked }, answers] = await Promise.all([
+    peopleStanding(s, aboutIds(read)),
+    readAnswers(s, agent.id, toAsk(asked)),
+  ]);
   return {
     about: aboutOf(read, (id) => namedOf(who(id)).name, personRevoked),
     said: (page?.events ?? [])
@@ -116,6 +135,7 @@ async function exchangeWith(
           : [],
       )
       .toReversed(),
+    under: answersUnder(asked, answers),
     older: page?.next ?? null,
   };
 }

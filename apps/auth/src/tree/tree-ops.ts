@@ -457,7 +457,14 @@ async function restore(
         false,
       )
     : null;
-  if (bumped) await AgentsOps.deliverStanding(access, "The agent is restored");
+  // With a token to show, which nobody could ask for again, a home that didn't take it isn't an error: the queue tells it.
+  if (bumped)
+    await AgentsOps.deliverStanding(access, "The agent is restored").catch(
+      (error: unknown) => {
+        if (token === null) throw error;
+        console.error("restore: its home hasn't heard", error);
+      },
+    );
   return { agent: { ...AgentsOps.selfKey(agent), revoked: false }, token };
 }
 

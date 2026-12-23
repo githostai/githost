@@ -16,6 +16,8 @@ interface ReviewPull {
   readonly waitingOn: {
     readonly kind: "author" | "reviewers" | "merger" | "nobody";
     readonly accounts: readonly number[];
+    /** How many teams it waits on too, while it waits on reviewers; absent for none. */
+    readonly teams?: number | undefined;
   };
   readonly additions: number | null;
   readonly deletions: number | null;

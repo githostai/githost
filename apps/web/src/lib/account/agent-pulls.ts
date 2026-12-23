@@ -2,6 +2,7 @@
 // it is, and what it merged, with the evidence each carries (size, checks,
 // reviews). One read: the merged reads' reviews narrowed to its authorship (lib/reviews/read.ts),
 // which lists only repositories the viewer reads. It's GitHub search's `is:pr author:<agent>`.
+import { teamsCounted } from "../collab.ts";
 import type { Listed } from "../reviews/read";
 
 /**
@@ -35,7 +36,7 @@ export interface AgentPull {
   }[];
   readonly review: "none" | "commented" | "approved" | "changes_requested";
   readonly conflicting: boolean;
-  /** Whose move it is, and who by login. */
+  /** Whose move it is, and who by login, with "a team" for one asked to review. */
   readonly move: "author" | "reviewers" | "merger" | "nobody";
   readonly moveBy: readonly string[];
   /** The move is the viewer's: they're asked to review it, or it's theirs to merge. */
@@ -72,7 +73,7 @@ export function pullOf(
     review: p.reviewState,
     conflicting: p.mergeable === "conflicting",
     move: p.waitingOn.kind,
-    moveBy: moveIds.map(loginOf),
+    moveBy: [...moveIds.map(loginOf), ...teamsCounted(p.waitingOn.teams ?? 0)],
     forViewer:
       e.state === "open" &&
       viewerId !== null &&

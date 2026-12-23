@@ -3869,6 +3869,8 @@ function fakeCi(s: Sent): Answer | undefined {
     name: "CI",
     state: "active",
     canStart: true,
+    onEvents: true,
+    called: false,
     unsupportedEvents: [],
     createdAt: 1000,
     updatedAt: 2000,

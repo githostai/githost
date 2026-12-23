@@ -72,6 +72,8 @@ export function workflowOf(w: Ci.WorkflowVal): CiWorkflow {
     name: w.name,
     path: w.path,
     can_start: w.canStart,
+    on_events: w.onEvents,
+    called: w.called,
     unsupported_events: w.unsupportedEvents,
   };
 }

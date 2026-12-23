@@ -167,6 +167,42 @@ async function filed(
   });
 }
 
+describe("what New issue says a template sets", () => {
+  const said = async (labels: string[], assignees: string[]) =>
+    withCollab((access) =>
+      IssuesFromTemplate.setsOf(
+        world(access, []),
+        {
+          file: "bug.md",
+          name: "Bug report",
+          about: "Something broke",
+          title: "",
+          labels,
+          assignees,
+          type: null,
+          projects: [],
+          body: "",
+          form: null,
+        },
+        T0,
+      ),
+    );
+
+  it("is only what's here: a label there is, and who can be assigned", async () => {
+    expect(
+      await said(["bug", "nowhere"], ["Mara", "stranger", "gone"]),
+    ).toEqual({ labels: ["bug"], assignees: ["Mara"], type: null });
+  });
+
+  it("is nobody when none of them can be assigned", async () => {
+    expect(await said([], ["stranger", "gone"])).toEqual({
+      labels: [],
+      assignees: [],
+      type: null,
+    });
+  });
+});
+
 describe("an issue filed from a template", () => {
   it("by a reader, gets what the file names and is here, and nothing the reader chose", async () => {
     const out = await filed("bug.md", "read");

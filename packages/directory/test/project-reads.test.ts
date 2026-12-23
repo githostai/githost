@@ -12,6 +12,7 @@ import {
   listAfter,
   listCursor,
   listedProjects,
+  projectsNamed,
   NEWEST_NUMBER,
   ownerTemplates,
   type ListQuery,
@@ -55,6 +56,23 @@ const all: ListQuery = {
   first: 30,
   after: undefined,
 };
+
+void describe("Projects a file names", () => {
+  void it("come back in its order, in any case, without one that isn't there or is named twice", async () => {
+    const got = await projectsNamed(fresh(), [
+      { owner: "Acme", number: 2 },
+      { owner: "acme", number: 1 },
+      { owner: "acme", number: 99 },
+      { owner: "acme", number: 2 },
+      { owner: "nobody", number: 1 },
+    ]);
+    assert.deepEqual(
+      got.map((p) => p.title),
+      ["Launch", "Roadmap"],
+    );
+    assert.deepEqual(await projectsNamed(fresh(), []), []);
+  });
+});
 
 void describe("a repository's linked Projects", () => {
   void it("lists the open ones a stranger may see, recently updated first, with both counts", async () => {

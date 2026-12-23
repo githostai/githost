@@ -96,9 +96,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/templates",
     accepts: read,
-    subrequests: 4,
+    subrequests: 7,
     summary:
-      "What the New issue page offers, at the default branch's tip (Issues.Templates), for whoever may read the repository's files (contents:read, 1): the Markdown templates and YAML forms in .github/ISSUE_TEMPLATE/ by file name, at most 90, each with the name, about, title, labels, assignees and type it names, and its text or its fields; config.yml's blank_issues_enabled and contact_links; a lone ISSUE_TEMPLATE.md where the folder offers no template; and each file left out, with why (the engine's tree and blobs, 2). None before a first commit.",
+      "What the New issue page offers, at the default branch's tip (Issues.Templates), for whoever may read the repository's files (contents:read, 1): the Markdown templates and YAML forms in .github/ISSUE_TEMPLATE/ by file name, at most 90, each with the name, about, title, labels, assignees and type it names, and its text or its fields; config.yml's blank_issues_enabled and contact_links; a lone ISSUE_TEMPLATE.md where the folder offers no template; and each file left out, with why (the engine's tree and blobs, 2). ?sets=, one of them by file name, adds `sets`: the labels, assignees and type of it that are here to be set, for the page to say or choose (the assignees' ids, whether they may be assigned, and the organization's types where they're not held, 3). None before a first commit.",
     rows: { read: 10, written: 0 },
   },
   {

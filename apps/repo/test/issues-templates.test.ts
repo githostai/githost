@@ -113,6 +113,7 @@ describe("issue templates", () => {
           labels: ["enhancement"],
           assignees: [],
           type: null,
+          projects: [],
           body: "What would it do?\n",
           form: null,
         },
@@ -124,6 +125,7 @@ describe("issue templates", () => {
           labels: ["bug", "triage"],
           assignees: ["mara"],
           type: "Bug",
+          projects: [],
           body: "## What happened\n",
           form: null,
         },
@@ -185,5 +187,30 @@ describe("issue templates", () => {
     expect(out.blank).toBe(true);
     expect(out.wrong[0]).toMatchObject({ file: "config.yml" });
     expect(out.wrong[0]?.why).toMatch(/^doesn't parse/);
+  });
+
+  it("reads the Projects a form adds its issues to, as a list or a line, and only names of Projects", () => {
+    const projects = (line: string): readonly string[] => {
+      const t = IssuesTemplates.templateOf("light.yml", {
+        oid: "e".repeat(40),
+        text: `name: Light\ndescription: Out\n${line}body:\n  - type: input\n    attributes:\n      label: Which\n`,
+      });
+      return "why" in t ? [t.why] : t.projects;
+    };
+    expect(projects("")).toEqual([]);
+    expect(projects('projects: ["harbor/1", "mara/12"]\n')).toEqual([
+      "harbor/1",
+      "mara/12",
+    ]);
+    expect(projects("projects: harbor/1, harbor/2\n")).toEqual([
+      "harbor/1",
+      "harbor/2",
+    ]);
+    expect(
+      projects("projects: [harbor, harbor/0, harbor/x, a/b/1, harbor/3]\n"),
+    ).toEqual(["harbor/3"]);
+    expect(projects("projects: a/1, a/2, a/3, a/4, a/5, a/6\n")).toHaveLength(
+      5,
+    );
   });
 });
