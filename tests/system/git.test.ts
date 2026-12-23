@@ -409,9 +409,6 @@ void describe("git on serve:system", () => {
     // What git makes of the waiting lines is held in git-sideband.test.ts, and when a clone waits in
     // cover.test.ts.
     const work = join(tmp, "work");
-    // main has moved since this clone's last push, by a test above.
-    await git(work, "fetch", "origin", "main");
-    await git(work, "reset", "--hard", "FETCH_HEAD");
     const url = as(reader, repo);
     for (const version of ["2", "0"]) {
       for (let n = 0; n < 3; n++) {
