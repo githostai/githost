@@ -433,6 +433,29 @@ describe("MergePath", () => {
     expect(out.runs).toEqual([["no-merges", "refuse", C]]);
   });
 
+  it("has a queue's squash authored by whoever opened the pull request, as a merge made directly does", async () => {
+    const params = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const n = openPull(w.access);
+      const enqueuer = { accountId: OWNER, ownerId: null };
+      await MergePath.queueGroup(w.access, {
+        number: n,
+        base: "main",
+        onto: A,
+        head: B,
+        method: "squash",
+        message: "group",
+        enqueuer,
+        by: actBy(enqueuer),
+      });
+      return w.calls.find((c) => c.action === "merge")?.params;
+    });
+    expect(params).toMatchObject({
+      name: "octo",
+      author: { name: "octo/helper" },
+    });
+  });
+
   it("has a squash of one copied from GitHub authored by whoever opened it there", async () => {
     const author = await withCollab(async (base) => {
       const w = world(base, () => merged());
