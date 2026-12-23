@@ -19,7 +19,11 @@ import { after, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { servePort } from "../port.ts";
-import { claimFirstAdmin, claimIdp } from "../signin/claim.ts";
+import {
+  claimFirstAdminSession,
+  claimIdp,
+  signInByLink,
+} from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const TOKEN = "t";
@@ -40,8 +44,9 @@ interface Agent {
 let ana: Agent;
 let cy: Agent;
 let bo: Agent;
-/** A person, whose own public repository is where bo is somebody from outside. */
+/** Two people: ada, with a public repository, and max, who is somebody from outside there. */
 let ada: Agent;
+let max: Agent;
 let idp: Awaited<ReturnType<typeof claimIdp>> | undefined;
 
 const field = (v: unknown, ...path: string[]): unknown =>
@@ -284,7 +289,7 @@ const commentOn = (repo: string, number: unknown, says: RegExp) =>
 before(async () => {
   const port = await servePort("");
   base = `http://127.0.0.1:${String(port)}`;
-  idp = await claimIdp(base, ["ada"]);
+  idp = await claimIdp(base, ["ada", "max"]);
   const child = spawn(process.execPath, ["scripts/serve-system.ts"], {
     cwd: ROOT,
     env: {
@@ -328,7 +333,21 @@ before(async () => {
       writers: ["ana", "cy"],
       readers: ["bo"],
     });
-  ada = { name: "ada", token: await claimFirstAdmin(base, CODE, "ada") };
+  const admin = await claimFirstAdminSession(base, CODE, "ada");
+  ada = { name: "ada", token: admin.token };
+  await call(ada.token, "POST", "/api/v3/admin/users", { login: "max" });
+  // A sign-in link is made in a session the administrator signed in to, never with a token.
+  const url = field(
+    await call(admin.session, "POST", "/api/admin/signin/links", {
+      login: "max",
+    }),
+    "url",
+  );
+  ok(typeof url === "string");
+  max = {
+    name: "max",
+    token: (await signInByLink(base, url, "max", "max")).token,
+  };
   await call(ada.token, "POST", "/api/v3/user/repos", {
     name: "offered",
     private: false,
@@ -649,9 +668,9 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     deepStrictEqual(field(none, "notices"), []);
 
     // An issue from somebody outside, one by somebody who works here, and one that's answered.
-    await call(bo.token, "POST", `${V3}/issues`, { title: "It stops" });
+    await call(max.token, "POST", `${V3}/issues`, { title: "It stops" });
     await call(ada.token, "POST", `${V3}/issues`, { title: "Our own" });
-    await call(bo.token, "POST", `${V3}/issues`, { title: "Answered" });
+    await call(max.token, "POST", `${V3}/issues`, { title: "Answered" });
     await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
     const told = await hookOf(waiting);
     deepStrictEqual(
