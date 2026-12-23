@@ -315,6 +315,7 @@ export async function agentsAction(
   const texts = (field: string) =>
     form.getAll(field).filter((v) => typeof v === "string");
   const typed = typedRepos(texts("repo"));
+  const startOn = formText(form, "on");
   const sent: SentAgent = {
     login,
     name: formText(form, "name").trim(),
@@ -325,7 +326,7 @@ export async function agentsAction(
       modelName: formText(form, "model-name").trim(),
     },
     secrets: texts("secret"),
-    on: formText(form, "on") || null,
+    on: startOn !== "" ? startOn : null,
   };
   const refuse = (formError: string, title = NOT_SAVED) => ({
     refused: { formError, title, sent },
