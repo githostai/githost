@@ -595,14 +595,17 @@ pub fn json(
 
 /// Said once less than this is left, so a page can go on saying it until there's room again. Typing in a terminal
 /// slows once under about 100 MB is left, measured on the smallest codespace (githost/githost#947).
-const LITTLE_LEFT_MB: u64 = 600;
+pub const LITTLE_LEFT_MB: u64 = 600;
 
-/// The machine's memory while little is left: `{total, left, most: {agent, program, used}}`, in MB. `most` is what uses
+/// The machine's memory while less than `under` MB is left: `{total, left, most: {agent, program, used}}`, in MB. `most` is what uses
 /// the most: everything at work for one agent, or what a person has running in one terminal, by its largest program.
 /// None while there's room, and where there's no `/proc`.
-pub fn memory(sessions: &[(String, String, std::path::PathBuf)]) -> Option<serde_json::Value> {
+pub fn memory(
+    under: u64,
+    sessions: &[(String, String, std::path::PathBuf)],
+) -> Option<serde_json::Value> {
     let (total, left) = memory_of(&std::fs::read_to_string("/proc/meminfo").ok()?)?;
-    if left >= LITTLE_LEFT_MB {
+    if left >= under {
         return None;
     }
     let me = std::process::id();
@@ -679,6 +682,24 @@ mod tests {
         let said = "MemTotal:        4423680 kB\nMemFree:           51200 kB\nMemAvailable:     409600 kB\n";
         assert_eq!(memory_of(said), Some((4320, 400)));
         assert_eq!(memory_of("MemTotal: 4423680 kB\n"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_machine_says_what_uses_the_most_of_its_memory() {
+        // Something to find, whatever else runs here.
+        let mut held = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let said = memory(u64::MAX, &[]);
+        held.kill().unwrap();
+        held.wait().unwrap();
+        let said = said.unwrap();
+        assert!(said["left"].as_u64().unwrap() <= said["total"].as_u64().unwrap());
+        assert!(!said["most"]["program"].as_str().unwrap().is_empty());
+        assert!(said["most"]["agent"].is_null());
+        assert_eq!(memory(0, &[]), None);
     }
 
     #[test]
