@@ -279,7 +279,11 @@ function ownCodespaces(
             : {
                 savedAs:
                   "refs/heads/ended/ada/ledger-5555555555555555/2026-12-19T09-00Z",
-                save: { failed: null, unkept: ["grace/scratch-notes"] },
+                save: {
+                  failed: null,
+                  unkept: ["grace/scratch-notes"],
+                  left: { files: 2, named: ["model.bin", "tides/all.csv"] },
+                },
               }),
         }),
         one(9, "probe", {
