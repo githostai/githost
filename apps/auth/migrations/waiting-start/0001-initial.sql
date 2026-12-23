@@ -23,6 +23,6 @@ CREATE TABLE WaitsToStart (
   key TEXT NOT NULL,
   at INTEGER NOT NULL,
   -- What a start by hand asked (JSON, WaitingStart.Asked): its goal, role, first message and the rest. It stays
-  -- here, at the agent, and its owner has only who asked and when. NULL for the others.
+  -- here, at the agent, and its owner has only who asked, when, and the issue it's for. NULL for the others.
   asked TEXT
 ) STRICT, WITHOUT ROWID;

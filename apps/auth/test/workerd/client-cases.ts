@@ -1034,6 +1034,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.assign,
     call: (sent) => CALLS["POST /session/assign"](SessionF.assign, sent),
   },
+  asked: {
+    f: SessionF.asked,
+    call: (sent) => CALLS["POST /session/asked"](SessionF.asked, sent),
+  },
   first: {
     f: SessionF.first,
     call: (sent) => CALLS["POST /session/first"](SessionF.first, sent),

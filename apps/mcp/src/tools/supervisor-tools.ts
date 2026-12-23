@@ -1528,7 +1528,7 @@ const startAgent: Tool = {
         : " It wasn't given " +
           notGiven.join(", ") +
           ": an administrator there adds it.";
-    let started: Session.Started;
+    let started: Session.Started | Session.WaitingStart;
     try {
       // Before it starts, since a machine takes its keys as it does.
       await passKeys(ctx, report, keys);
@@ -1570,6 +1570,23 @@ const startAgent: Tool = {
           without,
       );
     }
+    if (started.id === null)
+      return toolResult(
+        false,
+        {
+          agent: report.login,
+          made,
+          session: null,
+          waits_to_start: new Date(started.waitsToStart).toISOString(),
+          why: started.why,
+          ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
+        },
+        (made ? "Made " + report.login + ". " : "") +
+          "It hasn't started yet: " +
+          started.why.replace(/\.$/, "") +
+          ". It starts by itself, on what you asked, once that's done." +
+          without,
+      );
     const kept =
       isConnector(ctx.principal) && runner === Runner.CODESPACES_RUNNER
         ? await keepInCodespaces(ctx, report.id)

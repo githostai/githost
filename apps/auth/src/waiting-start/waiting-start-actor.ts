@@ -15,10 +15,10 @@ const policies: Queue.Policies<WaitingStartQueue.Message> = {
   "waiting-start/look": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "Somebody wrote to these agents, and was told each starts by itself once it can. Nothing else tries them. Queued because any number may wait, and saving a key or adding a computer shouldn't wait for them. A send that fails throws, and the drain tries it again: a start tried twice starts once.",
+    why: "Somebody wrote to these agents, or pressed Start, and was told each starts by itself once it can. Nothing else tries them. Queued because any number may wait, and saving a key or adding a computer shouldn't wait for them. A send that fails throws, and the drain tries it again: a start tried twice starts once.",
     cost: 1,
-    // Two rows an agent at most, with its record, and the next page's message.
-    rows: { read: 4 * PAGE + 10, written: 2 * PAGE + 4 },
+    // Three rows an agent at most, with its record, and the next page's message.
+    rows: { read: 5 * PAGE + 10, written: 3 * PAGE + 4 },
   },
   "waiting-start/end": {
     kind: "must-not-be-lost",

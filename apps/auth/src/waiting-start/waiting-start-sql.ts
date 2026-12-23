@@ -25,12 +25,21 @@ function put(sql: SqlStorage, start: WaitingStart.Start): void {
   );
 }
 
-/** End every wait of the agent's, or the one of `key` alone. */
-function end(sql: SqlStorage, agentId: number, key: string | null): void {
+/**
+ * End every wait of the agent's, or the one of `key` alone, that was asked for by `until` (null: whenever). An end can
+ * come late, and a start asked for since isn't what it ended.
+ */
+function end(
+  sql: SqlStorage,
+  agentId: number,
+  key: string | null,
+  until: number | null,
+): void {
   sql.exec(
-    "DELETE FROM WaitingStart WHERE agentId = ?1 AND (?2 IS NULL OR key = ?2)",
+    "DELETE FROM WaitingStart WHERE agentId = ?1 AND (?2 IS NULL OR key = ?2) AND (?3 IS NULL OR at <= ?3)",
     agentId,
     key,
+    until,
   );
 }
 
@@ -44,8 +53,8 @@ const waitsFor = (sql: SqlStorage, agentId: number): boolean =>
     .toArray().length > 0;
 
 /**
- * The next `limit` waiting agents past `after`, each with the one start to try: its assignment before its message,
- * since an assignment brings a goal ('assign-start' sorts first). `live`: whether it can still be started.
+ * The next `limit` waiting agents past `after`, each with the one start to try: one by hand before its
+ * assignment, and that before its message, as each says more than the next ('asked-start' sorts first). `live`: whether it can still be started.
  */
 function page(
   sql: SqlStorage,
@@ -103,18 +112,54 @@ function list(
   };
 }
 
-/** At the agent: one of its starts waits at its owner. */
-function putHere(sql: SqlStorage, start: WaitingStart.Start): void {
+/** At the agent: one of its starts waits at its owner. `asked`: what one by hand asked. */
+function putHere(
+  sql: SqlStorage,
+  start: WaitingStart.Start,
+  asked: WaitingStart.Asked | undefined,
+): void {
   sql.exec(
-    "INSERT INTO WaitsToStart (kind, key, at) VALUES (?, ?, ?) " +
-      "ON CONFLICT (kind) DO UPDATE SET key = excluded.key, at = excluded.at WHERE excluded.at >= at",
+    "INSERT INTO WaitsToStart (kind, key, at, asked) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (kind) DO UPDATE SET key = excluded.key, at = excluded.at, asked = excluded.asked " +
+      "WHERE excluded.at >= at",
     start.kind,
     start.key,
     start.at,
+    asked === undefined ? null : JSON.stringify(asked),
   );
 }
 
-/** At the agent: what of its own waits, the assignment first. */
+/** At the agent: what the start by hand that waits asked, if one does. */
+function selectAsked(sql: SqlStorage): WaitingStart.Asked | undefined {
+  const asked = sql
+    .exec<{ asked: string | null }>(
+      "SELECT asked FROM WaitsToStart WHERE kind = 'asked-start'",
+    )
+    .toArray()[0]?.asked;
+  // Written by putHere, from a body parseStartBody took.
+  return typeof asked === "string"
+    ? (JSON.parse(asked) as WaitingStart.Asked)
+    : undefined;
+}
+
+/** At the agent: `what` was chosen for it since, so the start by hand that waits goes by that. */
+function dropAsked(sql: SqlStorage, what: "model" | "effort"): void {
+  sql.exec(
+    "UPDATE WaitsToStart SET asked = json_remove(asked, ?) WHERE kind = 'asked-start'",
+    "$.body." + what,
+  );
+}
+
+/** At the agent: what waited of `kind` is over, whichever it was, if it was asked for by `until`. */
+function endKindHere(
+  sql: SqlStorage,
+  kind: WaitingStart.Kind,
+  until: number,
+): void {
+  sql.exec("DELETE FROM WaitsToStart WHERE kind = ? AND at <= ?", kind, until);
+}
+
+/** At the agent: what of its own waits, the one to be tried first. */
 function selectHere(sql: SqlStorage): readonly WaitingStart.Here[] {
   return sql
     .exec<{ kind: WaitingStart.Kind; key: string; at: number }>(
@@ -123,26 +168,34 @@ function selectHere(sql: SqlStorage): readonly WaitingStart.Here[] {
     .toArray();
 }
 
-/** At the agent: every wait ends, or the one of `key` alone. True when there was one. */
-function endHere(sql: SqlStorage, key: string | null): boolean {
+/** At the agent: every wait ends, or the one of `key` alone, asked for by `until` (end). True when there was one. */
+function endHere(
+  sql: SqlStorage,
+  key: string | null,
+  until: number | null,
+): boolean {
   return (
     sql
       .exec(
-        "DELETE FROM WaitsToStart WHERE ?1 IS NULL OR key = ?1 RETURNING kind",
+        "DELETE FROM WaitsToStart WHERE (?1 IS NULL OR key = ?1) AND (?2 IS NULL OR at <= ?2) RETURNING kind",
         key,
+        until,
       )
       .toArray().length > 0
   );
 }
 
 export {
+  dropAsked,
   end,
   endHere,
+  endKindHere,
   list,
   migrations,
   page,
   put,
   putHere,
+  selectAsked,
   selectHere,
   waitsAny,
   waitsFor,

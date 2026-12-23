@@ -1,5 +1,5 @@
-// A start that waits for somewhere to run (githost#870). Somebody wrote to an agent, or assigned it an issue, and
-// there was no key, computer or codespace for it. Its owner's Account keeps what asked, and sends it again through
+// A start that waits for somewhere to run (githost#870). Somebody wrote to an agent, assigned it an issue or
+// pressed Start, and there was no key, computer or codespace for it. Its owner's Account keeps what asked, and sends it again through
 // the queue it came by (githost-mod-start) once one arrives. So trying again is the same start, judged from the
 // beginning at the agent: whoever asked may still start it, nobody has stopped it, and it has budget left.
 import { HttpError } from "@githost/lib/http-error";
@@ -30,7 +30,7 @@ async function tryPage(
   if (again.length > 0) await env.ModStartQueue.sendBatch(again);
   context.storage.transactionSync(() => {
     for (const { agentId, live } of page)
-      if (!live) WaitingStartSql.end(sql, agentId, null);
+      if (!live) WaitingStartSql.end(sql, agentId, null, null);
   });
   return page.length === limit ? page.at(-1)?.agentId : undefined;
 }
@@ -38,7 +38,11 @@ async function tryPage(
 /** The agent's owner forgets a wait that's over (1). */
 async function tellOwner(
   context: Account.Context,
-  over: { readonly ownerId: number; readonly key: string | null },
+  over: {
+    readonly ownerId: number;
+    readonly key: string | null;
+    readonly until: number;
+  },
 ): Promise<void> {
   const { env, entity } = context;
   const token = await signService({
@@ -54,6 +58,7 @@ async function tellOwner(
       { accountId: over.ownerId },
       entity.accountId,
       over.key,
+      over.until,
     );
   } catch (error) {
     // No such owner any more: nothing there names it.
@@ -76,7 +81,9 @@ async function list(access: Account.ContextAccess): Promise<WaitingStart.List> {
       on:
         start.kind === "assign-start"
           ? { repo: start.repo.name, number: start.issue, pull: start.pull }
-          : null,
+          : start.kind === "asked-start" && start.on !== null
+            ? { ...start.on, pull: false }
+            : null,
     })),
   };
 }
