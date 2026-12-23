@@ -13,13 +13,20 @@
 // With `--large`, the organization's repository has more unpushed than one push takes, and a file too large for
 // any (githost#904): it's saved in several, but for the one file, which the person hears of by name.
 //
+// With `--unused`, the person stays, and nobody uses the codespace: it's kept no time at all, so before githost deletes it
+// it wakes once to send that work, and a file in no repository, to downloads (githost#925). The person hears of them,
+// and gets the commit back from the ZIP. With `--pictures <dir>` too, what their codespaces page shows of them.
+//
 // Starts its own serve with agents' containers on. Prints what each step answered, and FAILED for each
 // thing that isn't so; exits 1 if any.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
+import { savedPictures } from "./saved-pictures.ts";
 import {
   claimFirstAdminSession,
   claimIdp,
@@ -31,6 +38,8 @@ const ROOT = join(import.meta.dirname, "../..");
 const REFUSED = process.argv.includes("--refused");
 /** `--large`: more than one push takes, and a file too large for any. */
 const LARGE = process.argv.includes("--large");
+/** `--unused`: nobody uses it, so its work goes to downloads as it's deleted. */
+const UNUSED = process.argv.includes("--unused");
 /** The organization's clone, inside the container. */
 const VAULT = "/workspaces/vault";
 const CODE = randomBytes(32).toString("base64url");
@@ -245,161 +254,15 @@ async function ended(
     : [];
 }
 
-try {
-  const admin = await claimFirstAdminSession(BASE, CODE, ADMIN);
-  const person = async (login: string): Promise<string> => {
-    await did(admin.token, "POST", "/api/v3/admin/users", { login });
-    const link = await did(admin.session, "POST", "/api/admin/signin/links", {
-      login,
-    });
-    return (await signInByLink(BASE, String(field(link, "url")), login, login))
-      .token;
-  };
-  const bob = await person(OWNER);
-  const cal = await person(PERSON);
-  readers.push(["the person's", cal], ["the organization owner's", bob]);
-
-  // The organization's private repository, the person's own, and one they may only read.
-  await did(bob, "POST", "/api/v3/admin/organizations", { login: ORG });
-  const vault = await did(bob, "POST", `/api/v3/orgs/${ORG}/repos`, {
-    name: "vault",
-    private: true,
-    auto_init: true,
-  });
-  const membership = await did(
-    bob,
-    "PUT",
-    `/api/v3/orgs/${ORG}/memberships/${PERSON}`,
-    { role: "member" },
-  );
-  if (field(membership, "state") === "pending")
-    await did(cal, "PATCH", `/api/v3/user/memberships/orgs/${ORG}`, {
-      state: "active",
-    });
-  await did(bob, "PUT", `/api/v3/repos/${ORG}/vault/collaborators/${PERSON}`, {
-    permission: "push",
-  });
-  await did(cal, "POST", "/api/v3/user/repos", {
-    name: "notes",
-    private: true,
-    auto_init: true,
-  });
-  await did(admin.token, "POST", "/api/v3/user/repos", {
-    name: "pub",
-    private: false,
-    auto_init: true,
-  });
-
-  // The person makes a codespace on the organization's repository, and it comes up.
-  const made = await did(cal, "POST", "/api/v3/user/codespaces", {
-    repository_id: field(vault, "id"),
-  });
-  const name = String(field(made, "name"));
-  step("POST /user/codespaces", made);
-  const up = await until(
-    "the codespace wasn't Available",
-    10,
-    () => call(cal, "GET", `/api/v3/user/codespaces/${name}`),
-    (r) => field(r.body, "state") === "Available",
-  );
-  step("the codespace", up.last.body);
-  const [id] = containers();
-  if (id === undefined) throw new Error("no container for the codespace");
-
-  // Work in it, never pushed: githostd pushes only to clones whose remote is its own githost.
-  const host = inside(id, "printenv GITHOST_URL").trim();
-  const clone = (repo: string, dir: string, commit: boolean): string => {
-    const authed = host.replace("://", `://${PERSON}:${cal}@`);
-    return inside(
-      id,
-      [
-        `git clone -q ${authed}/${repo}.git ${dir}`,
-        `git -C ${dir} remote set-url origin ${host}/${repo}.git`,
-        `echo "not pushed from ${dir}" > ${dir}/draft.md`,
-        ...(commit
-          ? [
-              `git -C ${dir} add draft.md`,
-              `git -C ${dir} -c user.name=cal -c user.email=cal@walk.test commit -qm "Work in ${dir}"`,
-            ]
-          : []),
-        `git -C ${dir} status --short`,
-      ].join(" && "),
-    );
-  };
-  // The codespace's own repository is in /workspaces, outside the person's home, as its setup clones it.
-  const setUp = inside(
-    id,
-    "test -d /workspaces/vault/.git && echo yes || echo no",
-  ).trim();
-  if (setUp !== "yes") {
-    unpaused(id);
-    execFileSync("docker", [
-      "exec",
-      "-u",
-      "root",
-      id,
-      "sh",
-      "-c",
-      "mkdir -p /workspaces && chmod 1777 /workspaces",
-    ]);
-  }
-  const vaultWork =
-    setUp === "yes"
-      ? inside(
-          id,
-          [
-            `echo "not pushed from vault" > /workspaces/vault/draft.md`,
-            `git -C /workspaces/vault add draft.md`,
-            `git -C /workspaces/vault -c user.name=cal -c user.email=cal@walk.test commit -qm "Work in vault"`,
-            `git -C /workspaces/vault status --short`,
-          ].join(" && "),
-        )
-      : clone(`${ORG}/vault`, "/workspaces/vault", true);
-  step("work in the codespace", {
-    vault: `${setUp === "yes" ? "the setup's clone" : "cloned here"}: ${vaultWork}`,
-    notes: clone(`${PERSON}/notes`, "notes", false),
-    pub: clone(`${ADMIN}/pub`, "pub", true),
-    clean: inside(
-      id,
-      `git clone -q ${host.replace("://", `://${PERSON}:${cal}@`)}/${PERSON}/notes.git clean && git -C clean remote set-url origin ${host}/${PERSON}/notes.git && echo cloned`,
-    ),
-  });
-
-  const large = LARGE ? ["one.bin", "two.bin", "three.bin", "four.bin"] : [];
-  const blobs = large.map((f) =>
-    inside(
-      id,
-      `head -c 40000000 /dev/urandom > ${VAULT}/${f} && git -C ${VAULT} hash-object ${f}`,
-    ).trim(),
-  );
-  if (LARGE) inside(id, `head -c 120000000 /dev/urandom > ${VAULT}/whole.bin`);
-
-  // It sleeps, its disk saved, as a closed laptop's would.
-  await did(cal, "POST", `/api/v3/user/codespaces/${name}/stop`);
-  await until(
-    "the codespace didn't go to sleep",
-    10,
-    async () => containers().length,
-    (n) => n === 0,
-  );
-  step("asleep", await call(cal, "GET", `/api/v3/user/codespaces/${name}`));
-
-  if (REFUSED) {
-    const rule = encodeURIComponent("ended/**");
-    await did(
-      bob,
-      "PUT",
-      `/api/v3/repos/${ORG}/vault/branches/${rule}/protection`,
-      {
-        required_status_checks: null,
-        required_pull_request_reviews: null,
-        restrictions: null,
-        enforce_admins: true,
-        block_creations: true,
-      },
-    );
-  }
-
+/** The person leaves the organization, so the codespace wakes to push what they hadn't, and sleeps again. */
+async function accessEnds(
+  name: string,
+  adminToken: string,
+  bob: string,
+  cal: string,
+  large: readonly string[],
+  blobs: readonly string[],
+): Promise<void> {
   // The person leaves the organization: their access to the codespace's repository ends at once.
   const left = Date.now();
   await did(bob, "DELETE", `/api/v3/orgs/${ORG}/members/${PERSON}`);
@@ -441,7 +304,7 @@ try {
     fail(
       `the clean clone of ${PERSON}/notes was pushed too: ${notes.last.join(", ")}`,
     );
-  const pub = await ended(admin.token, `${ADMIN}/pub`);
+  const pub = await ended(adminToken, `${ADMIN}/pub`);
   if (pub.length > 0)
     fail(`a repository the person only reads got a branch: ${pub.join(", ")}`);
   const [ref] = saved;
@@ -598,6 +461,256 @@ try {
       heard,
       (v) => v.includes(about) && v.includes("was saved to it at ended/cal/"),
     );
+}
+
+/**
+ * Kept no time at all, the codespace wakes once by itself, sends what only it has, and is deleted. Its person hears of
+ * it, and each ZIP on their codespaces page has their work, and nothing of their sign-in.
+ */
+async function unused(
+  name: string,
+  cal: string,
+  session: string,
+): Promise<void> {
+  const gone = await until(
+    "the codespace wasn't deleted once its work was saved",
+    12,
+    () => call(cal, "GET", `/api/v3/user/codespaces/${name}`),
+    (r) => r.status === 404,
+  );
+  if (!gone.ok) return;
+  const notices = JSON.stringify(
+    await call(cal, "GET", "/api/v3/user/notices?all=true"),
+  );
+  for (const w of [
+    "you left 1 commit and 1 file in acme/vault",
+    "you left 1 file in cal/notes",
+    "you left 1 commit and 1 file in ada/pub",
+    "and 1 more",
+  ])
+    if (!notices.includes(w))
+      fail(`the notice doesn't say "${w}": ${notices.slice(0, 900)}`);
+  const get = async (path: string): Promise<Response> =>
+    await fetch(BASE + path, {
+      headers: { Cookie: `githost_session=${session}` },
+    });
+  const page = await (await get("/codespaces")).text();
+  const links = [
+    ...new Set(page.match(/\/codespaces\/downloads\?of=\d+/g) ?? []),
+  ];
+  if (links.length !== 4)
+    fail(`the page links ${String(links.length)} downloads, not 4`);
+  const dir = mkdtempSync(join(tmpdir(), "unused-"));
+  const seen: string[] = [];
+  for (const [i, link] of links.entries()) {
+    // Nobody signed out gets one.
+    const out = await fetch(BASE + link, { redirect: "manual" });
+    if (out.status === 200) fail(`${link} opens signed out`);
+    const zip = await get(link);
+    const at = join(dir, String(i));
+    writeFileSync(at + ".zip", new Uint8Array(await zip.arrayBuffer()));
+    const unzip = spawnSync("unzip", ["-o", "-q", at + ".zip", "-d", at], {
+      encoding: "utf8",
+    });
+    if (unzip.status !== 0) fail(`${link} isn't a ZIP: ${unzip.stderr}`);
+    const files = spawnSync("find", [at, "-type", "f"], {
+      encoding: "utf8",
+    }).stdout;
+    seen.push(files.replaceAll(at, ""));
+    for (const f of files.split("\n").filter((f) => f !== ""))
+      if (readFileSync(f).includes("MADE-UP-SIGN-IN"))
+        fail(`${f} has the person's sign-in`);
+    // Their commit comes back from the bundle, onto the repository's own history.
+    if (files.includes("commits.bundle")) {
+      const heads = spawnSync(
+        "git",
+        ["bundle", "list-heads", join(at, "commits.bundle")],
+        { encoding: "utf8" },
+      );
+      if (heads.status !== 0) fail(`a bundle isn't one: ${heads.stderr}`);
+      seen.push(heads.stdout);
+    }
+  }
+  step("the downloads", seen.join("\n---\n"));
+  const all = seen.join("\n");
+  for (const w of ["draft.md", "list.txt", "commits.bundle"])
+    if (!all.includes(w)) fail(`no download has ${w}`);
+  const to = process.argv.indexOf("--pictures");
+  if (to !== -1)
+    step(
+      "pictures",
+      await savedPictures(BASE, session, process.argv[to + 1] ?? dir),
+    );
+}
+
+try {
+  const admin = await claimFirstAdminSession(BASE, CODE, ADMIN);
+  const person = async (
+    login: string,
+  ): Promise<{ readonly token: string; readonly session: string }> => {
+    await did(admin.token, "POST", "/api/v3/admin/users", { login });
+    const link = await did(admin.session, "POST", "/api/admin/signin/links", {
+      login,
+    });
+    return await signInByLink(BASE, String(field(link, "url")), login, login);
+  };
+  const { token: bob } = await person(OWNER);
+  const { token: cal, session } = await person(PERSON);
+  readers.push(["the person's", cal], ["the organization owner's", bob]);
+
+  // The organization's private repository, the person's own, and one they may only read.
+  await did(bob, "POST", "/api/v3/admin/organizations", { login: ORG });
+  const vault = await did(bob, "POST", `/api/v3/orgs/${ORG}/repos`, {
+    name: "vault",
+    private: true,
+    auto_init: true,
+  });
+  const membership = await did(
+    bob,
+    "PUT",
+    `/api/v3/orgs/${ORG}/memberships/${PERSON}`,
+    { role: "member" },
+  );
+  if (field(membership, "state") === "pending")
+    await did(cal, "PATCH", `/api/v3/user/memberships/orgs/${ORG}`, {
+      state: "active",
+    });
+  await did(bob, "PUT", `/api/v3/repos/${ORG}/vault/collaborators/${PERSON}`, {
+    permission: "push",
+  });
+  await did(cal, "POST", "/api/v3/user/repos", {
+    name: "notes",
+    private: true,
+    auto_init: true,
+  });
+  await did(admin.token, "POST", "/api/v3/user/repos", {
+    name: "pub",
+    private: false,
+    auto_init: true,
+  });
+
+  // The person makes a codespace on the organization's repository, and it comes up.
+  const made = await did(cal, "POST", "/api/v3/user/codespaces", {
+    repository_id: field(vault, "id"),
+    ...(UNUSED ? { retention_period_minutes: 0 } : {}),
+  });
+  const name = String(field(made, "name"));
+  step("POST /user/codespaces", made);
+  const up = await until(
+    "the codespace wasn't Available",
+    10,
+    () => call(cal, "GET", `/api/v3/user/codespaces/${name}`),
+    (r) => field(r.body, "state") === "Available",
+  );
+  step("the codespace", up.last.body);
+  const [id] = containers();
+  if (id === undefined) throw new Error("no container for the codespace");
+
+  // Work in it, never pushed: githostd pushes only to clones whose remote is its own githost.
+  const host = inside(id, "printenv GITHOST_URL").trim();
+  const clone = (repo: string, dir: string, commit: boolean): string => {
+    const authed = host.replace("://", `://${PERSON}:${cal}@`);
+    return inside(
+      id,
+      [
+        `git clone -q ${authed}/${repo}.git ${dir}`,
+        `git -C ${dir} remote set-url origin ${host}/${repo}.git`,
+        `echo "not pushed from ${dir}" > ${dir}/draft.md`,
+        ...(commit
+          ? [
+              `git -C ${dir} add draft.md`,
+              `git -C ${dir} -c user.name=cal -c user.email=cal@walk.test commit -qm "Work in ${dir}"`,
+            ]
+          : []),
+        `git -C ${dir} status --short`,
+      ].join(" && "),
+    );
+  };
+  // The codespace's own repository is in /workspaces, outside the person's home, as its setup clones it.
+  const setUp = inside(
+    id,
+    "test -d /workspaces/vault/.git && echo yes || echo no",
+  ).trim();
+  if (setUp !== "yes") {
+    unpaused(id);
+    execFileSync("docker", [
+      "exec",
+      "-u",
+      "root",
+      id,
+      "sh",
+      "-c",
+      "mkdir -p /workspaces && chmod 1777 /workspaces",
+    ]);
+  }
+  const vaultWork =
+    setUp === "yes"
+      ? inside(
+          id,
+          [
+            `echo "not pushed from vault" > /workspaces/vault/draft.md`,
+            `git -C /workspaces/vault add draft.md`,
+            `git -C /workspaces/vault -c user.name=cal -c user.email=cal@walk.test commit -qm "Work in vault"`,
+            `git -C /workspaces/vault status --short`,
+          ].join(" && "),
+        )
+      : clone(`${ORG}/vault`, "/workspaces/vault", true);
+  step("work in the codespace", {
+    vault: `${setUp === "yes" ? "the setup's clone" : "cloned here"}: ${vaultWork}`,
+    notes: clone(`${PERSON}/notes`, "notes", false),
+    pub: clone(`${ADMIN}/pub`, "pub", true),
+    clean: inside(
+      id,
+      `git clone -q ${host.replace("://", `://${PERSON}:${cal}@`)}/${PERSON}/notes.git clean && git -C clean remote set-url origin ${host}/${PERSON}/notes.git && echo cloned`,
+    ),
+  });
+
+  const large = LARGE ? ["one.bin", "two.bin", "three.bin", "four.bin"] : [];
+  const blobs = large.map((f) =>
+    inside(
+      id,
+      `head -c 40000000 /dev/urandom > ${VAULT}/${f} && git -C ${VAULT} hash-object ${f}`,
+    ).trim(),
+  );
+  if (LARGE) inside(id, `head -c 120000000 /dev/urandom > ${VAULT}/whole.bin`);
+
+  if (UNUSED) {
+    inside(id, "echo 'buy bread' > list.txt");
+    // Their Claude sign-in, made up: no download has it.
+    inside(
+      id,
+      "mkdir -p .claude && echo MADE-UP-SIGN-IN > .claude/.credentials.json",
+    );
+  }
+
+  // It sleeps, its disk saved, as a closed laptop's would.
+  await did(cal, "POST", `/api/v3/user/codespaces/${name}/stop`);
+  await until(
+    "the codespace didn't go to sleep",
+    10,
+    async () => containers().length,
+    (n) => n === 0,
+  );
+  step("asleep", await call(cal, "GET", `/api/v3/user/codespaces/${name}`));
+
+  if (REFUSED) {
+    const rule = encodeURIComponent("ended/**");
+    await did(
+      bob,
+      "PUT",
+      `/api/v3/repos/${ORG}/vault/branches/${rule}/protection`,
+      {
+        required_status_checks: null,
+        required_pull_request_reviews: null,
+        restrictions: null,
+        enforce_admins: true,
+        block_creations: true,
+      },
+    );
+  }
+
+  if (UNUSED) await unused(name, cal, session);
+  else await accessEnds(name, admin.token, bob, cal, large, blobs);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 } finally {

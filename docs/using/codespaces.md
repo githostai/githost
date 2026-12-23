@@ -112,6 +112,14 @@ or a test run, two hours. A build that takes longer is stopped, and the agent is
 machine time from then until it sleeps again. One that sleeps for 30 days is deleted, and
 githost tells you before. Its settings change both, as well as its name and size.
 
+Work in it that was never pushed isn't lost with it. About three days before, or as it's deleted if you keep it for three days or less,
+githost saves that work for you to download, yours and your agents'. A notification says who left what and in which repository,
+and [Your codespaces](https://githost.ai/codespaces) lists each download for 30 days. A repository's download has the files that changed, the commits, and a
+note on how to use them. Another has your files in no repository. The codespace's Claude sign-in isn't in any of them, nor are hidden files in
+your home folder, or folders that tools fill again, such as `node_modules`. Only you can download them, and one from a repository only while you can read
+that repository. If you open the codespace before it's deleted, everything in it is kept as it was, and the downloads go.
+If githost can't save the work, it tries again each day and keeps the codespace meanwhile, for up to 30 days.
+
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
 page says when it stopped and when its files are from. An agent that was working there goes on
@@ -201,7 +209,7 @@ network rather than the codespace's, so it isn't at that address.
 
 ## Deleting
 
-Deleting can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
+When you delete a codespace yourself, nothing in it is saved, and that can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
 after, and always within 30 days. Before it's done, the question names each codespace and what goes with it:
 
 - **Work that was never pushed,** in each repository cloned there: commits on any branch, changed files and
