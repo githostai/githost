@@ -682,6 +682,17 @@ enum Waits {
     NextTry(Instant),
 }
 
+/// What became of the last of a session (`last_words`).
+#[derive(Debug, PartialEq)]
+struct LastWords {
+    /// What was counted.
+    uncounted: serde_json::Value,
+    /// What's lost, in words.
+    unsent: Vec<&'static str>,
+    /// githost couldn't take it all at once.
+    waited: bool,
+}
+
 /// What became of something sent to githost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Took {
@@ -4006,11 +4017,6 @@ impl Runner {
                 "GITHOST_UNCOUNTED",
                 dir.join(UNCOUNTED).display().to_string(),
             ),
-            // Where it says whether a data rule keeps what's said here (`rules`).
-            (
-                "GITHOST_DATA_RULES",
-                dir.join(DATA_RULES).display().to_string(),
-            ),
             // Where it keeps what's going on now, for a page that follows the agent (follow.rs).
             (
                 "GITHOST_NOW",
@@ -4052,6 +4058,13 @@ impl Runner {
             ("GIT_TERMINAL_PROMPT", "0".into()),
         ] {
             env.insert(k.into(), v.into());
+        }
+        if self.cfg.persons() {
+            // Where it says whether a data rule keeps what's said here (`data_rules`).
+            env.insert(
+                "GITHOST_DATA_RULES".into(),
+                dir.join(DATA_RULES).display().to_string().into(),
+            );
         }
         if self.web_door() {
             // Where its browser signs in to githost's pages as the agent (web_door.rs).
@@ -8894,7 +8907,6 @@ impl Runner {
         if s.agent.remote_control {
             self.let_go_of_login(session);
         }
-        let work = ended::work_of(&kept, all_kept);
         // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
         self.say_unpushed(&s);
         self.looked.lock().unwrap().remove(session);
@@ -8915,9 +8927,33 @@ impl Runner {
                 self.last_words(&s, uncounted, until, true)
             }
         };
-        let Some((uncounted, unsent)) = last else {
+        let Some(LastWords {
+            uncounted,
+            unsent,
+            waited,
+        }) = last
+        else {
             return Ok(json!({ "unanswered": LEFT_UNSENT, "swept": swept }));
         };
+        // githost was away as its work was saved, and is back: what wasn't is tried once more, with a token asked for
+        // now. On a person's computer nothing else would.
+        if waited && unsent.is_empty() && !all_kept {
+            kept.retain(|k| k.result == "kept");
+            let done: Vec<String> = kept.iter().map(|k| k.repo.clone()).collect();
+            let (again, all) = self.save_or_bundle(
+                &s.agent,
+                &s.workdir,
+                self.token_for(session).as_ref(),
+                matches!(cause, Cause::Retired),
+                &format!("Session {} {why}.", s.session),
+                true,
+                &done,
+            );
+            all_kept = all && missing.is_empty();
+            kept.extend(self.not_back_kept(&s.workdir, &missing));
+            kept.extend(again);
+        }
+        let work = ended::work_of(&kept, all_kept);
         self.with_state(|st| {
             st.sessions.remove(session);
             st.ended.insert(
@@ -8964,7 +9000,7 @@ impl Runner {
 
     /// The last of a session that's over, to githost, tried again until `until` while githost can't take it: its
     /// folder goes next, and its token with the end's answer, so what isn't sent by then is lost (githost#858).
-    /// Answers what was counted, and what's lost, in words. None where this githostd was told to stop meanwhile,
+    /// None where this githostd was told to stop meanwhile,
     /// or it may not wait here (`stay`): it isn't ended, and the next try finds it all here.
     fn last_words(
         &self,
@@ -8972,7 +9008,7 @@ impl Runner {
         mut uncounted: Result<serde_json::Value, serde_json::Value>,
         until: Instant,
         stay: bool,
-    ) -> Option<(serde_json::Value, Vec<&'static str>)> {
+    ) -> Option<LastWords> {
         let mut pause = Duration::from_secs(1);
         let (mut waited, mut told) = (false, false);
         loop {
@@ -9001,7 +9037,11 @@ impl Runner {
                     record(&self.home, json!({ "session": s.session, "warning": lost }));
                     self.tell_person(&format!("{lost}."));
                 }
-                return Some((uncounted.unwrap_or_else(|e| e), unsent));
+                return Some(LastWords {
+                    uncounted: uncounted.unwrap_or_else(|e| e),
+                    unsent,
+                    waited,
+                });
             }
             if !waited {
                 waited = true;
@@ -14898,10 +14938,10 @@ mod tests {
         }))
         .unwrap();
         let owed = || Err(json!({ "error": "githost answered 503" }));
-        let (counted, unsent) = r.last_words(&s, owed(), Instant::now(), true).unwrap();
-        assert_eq!(counted, json!({ "error": "githost answered 503" }));
+        let last = r.last_words(&s, owed(), Instant::now(), true).unwrap();
+        assert_eq!(last.uncounted, json!({ "error": "githost answered 503" }));
         assert_eq!(
-            unsent,
+            last.unsent,
             ["the end of its conversation", "some of what it spent"]
         );
         let told: Vec<String> = heard.try_iter().collect();

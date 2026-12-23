@@ -2,6 +2,7 @@
 // rows of their own: what its maker holds, however it holds it, on the repositories its making named, with the limits
 // it and the agents above it are held to, so it has no more once they retire.
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { creatorPath } from "@githost/lib/creator-path";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
@@ -13,6 +14,9 @@ import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { service, TABLES, tenant } from "./access-set/made-up.ts";
+import { applyDirectory } from "./directory.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { testSeal } from "./seal.ts";
 
 const PERSON = 11;
 /** Made by the person, then by it, then the new one. */
@@ -344,4 +348,79 @@ it("is given all of another owner's repositories, where that's all its maker has
       ),
   );
   expect(ranks).toEqual(["write", "write"]);
+});
+
+/** `by` takes the new agent, `home`'s, out of repository 501. */
+async function takenOut(
+  stub: Awaited<ReturnType<typeof tenant>>,
+  by: number,
+  home: number,
+): Promise<number> {
+  await applyDirectory(env.directory);
+  await env.directory.batch([
+    env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id) VALUES (?1, ?2, 'fresh', 'fresh', ?2)",
+      )
+      .bind(NEW, home),
+  ]);
+  const seal = await testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      kind: "user",
+      id: by,
+      login: "p" + String(by),
+      owner: null,
+      chain: [],
+      token: null,
+      session: null,
+      credential: { kind: "signed-in" },
+      grantVersion: null,
+    },
+  });
+  const res = await stub.fetch(
+    "https://tenant/reach/access/501/" + String(NEW),
+    { method: "DELETE", headers: { Authorization: "Bearer " + seal } },
+  );
+  await res.text();
+  return res.status;
+}
+
+it("stays out of a repository it was taken out of before its maker's roles reached it", async () => {
+  const w = {
+    repos: [501, 502],
+    names: "all",
+    all: { [MAKER]: "write" },
+  } as const;
+  const { id, stub } = await world(w, "home");
+  expect(await takenOut(stub, id, id)).toBeLessThan(300);
+  await runInDurableObject(
+    stub,
+    async (instance: TenantDomain, state: DurableObjectState) => {
+      await copied(instance, state, w.names);
+      const role = (repoId: number) =>
+        ReachSql.roleAt(
+          ReachSql.rankOn(state.storage.sql, repoId, NEW, {
+            public: false,
+            direct: true,
+          }),
+        );
+      expect([role(501), role(502)]).toEqual([null, "write"]);
+    },
+  );
+});
+
+it("leaves nothing behind when somebody with no role there takes out their own agent, which had none", async () => {
+  const { stub } = await world({ repos: [501], names: "all" }, "elsewhere");
+  // They may: it's theirs, whatever it held.
+  expect(await takenOut(stub, PERSON, PERSON)).toBeLessThan(300);
+  await runInDurableObject(
+    stub,
+    (_: TenantDomain, state: DurableObjectState) => {
+      expect(
+        state.storage.sql.exec("SELECT * FROM shut_out").toArray(),
+      ).toEqual([]);
+    },
+  );
 });

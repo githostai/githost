@@ -112,6 +112,8 @@ type AuditWhy =
   | "account-removed"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
+  /** A Project's named role of somebody who left its organization. */
+  | "member-left"
   /** A revoked or retired agent's role on the repositories it made, taken back. */
   | "agent-ended"
   | "revoked-above"

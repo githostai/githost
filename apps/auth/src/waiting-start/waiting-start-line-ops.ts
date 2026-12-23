@@ -53,7 +53,11 @@ function askedWords(
   }
 }
 
-/** What the line says while something waits, and its page: the one that has waited longest. Undefined when nothing does. */
+/**
+ * What the line says while something waits, and its page: the start form of the one that has waited longest, which has
+ * each way an owner can set up. `ways` has Notifications say so on a button (web's lib/inbox/subject.ts askOf).
+ * Undefined when nothing waits.
+ */
 function standing(
   context: Account.Context,
 ): Pick<WaitingStart.Line, "title" | "url"> | undefined {
@@ -73,7 +77,7 @@ function standing(
           entity.login +
           "'s agents can't start until they have a way to use Claude. ") +
       askedWords(entity, agent, first.start),
-    url: "/agents/" + agent,
+    url: "/agents/" + agent + "?tab=sessions&start=1&ways=1",
   };
 }
 
@@ -97,7 +101,8 @@ function say(context: Account.Context, now: number): void {
           "None of " +
           entity.login +
           "'s agents is waiting for a way to use Claude now.",
-        url: last?.url ?? "/" + entity.login,
+        // Its page alone: there's nothing left to set up.
+        url: last?.url.split("?")[0] ?? "/" + entity.login,
       }),
       at,
       over: next === undefined,
