@@ -9,6 +9,7 @@
 // What each one points to (its title, and whether it's open, closed or merged) is read for a whole
 // page at once (lib/status-links.ts). One the viewer can't see and one that doesn't exist are both
 // left as words, alike.
+import type * as Said from "@githost/repo/said";
 import { accountPath, issuePath } from "./format.ts";
 
 /** An issue or a pull request, by the repository's `owner/name`. */
@@ -30,6 +31,8 @@ export interface RefNow {
   readonly title: string;
   readonly isPull: boolean;
   readonly state: "open" | "closed" | "merged";
+  /** What landed for an issue, where the page asked. */
+  readonly landed?: Said.Landed | undefined;
 }
 
 /**

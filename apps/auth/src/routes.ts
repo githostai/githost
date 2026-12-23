@@ -2695,10 +2695,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "The agent itself reports its turns' usage on a session, its own or, late, one of its sessions that has ended: each turn once, however late it's told again (its writer's mark, 1 read and 1 write; 410 too-late a week after its session ended), priced, and written to the budget it spends from: its own, or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to), 503 when that can't be reached, so the same report is sent again. Answers how that budget stands. Who hears that it's spent or running low hears it from the budget's queue. What an agent in githost's own container used is counted at its door instead (POST /usage/claude). A report that records turns marks the owner's list to hear it (session/listed, from the agent's queue afterwards).",
     // The first turn after its home was told it rests also tells its home it's at work again, with
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
-    // seldom does it: 47 R and 21 W when one did, its object's waking included.
+    // seldom does it: 51 R when one did, its object's waking included. One of the reads looks for an open
+    // question (githost#841), which recompact does after every change to a session.
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
     rows: {
-      read: 40,
+      read: 41,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },
@@ -3064,10 +3065,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    // Taken away from three funders, measured at 47 read and 22 written (funders.test): 40 and 16 as
+    // Taken away from three funders, measured at 49 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
-    // queued for its home, and the act each return carries (githost#732).
-    rows: { read: 48, written: 22 },
+    // queued for its home, the act each return carries (githost#732), and the look for an open question
+    // that recompact takes (githost#841).
+    rows: { read: 49, written: 22 },
   },
   {
     aspect: "budget",

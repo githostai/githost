@@ -25,6 +25,9 @@ import { grantWith } from "../code/code-ops.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import * as BranchLand from "../merge/branch-land.ts";
 import { identityOf, noreplyHost } from "../merge/merge-path.ts";
+import * as LfsCopy from "../lfs/lfs-copy.ts";
+import * as LfsSql from "../lfs/lfs-sql.ts";
+import type * as Lfs from "../lfs/lfs.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
@@ -153,6 +156,16 @@ async function lend(
     objects: packs.reduce((n, p) => n + p.objects, 0),
     bytes: packs.reduce((n, p) => n + p.bytes, 0),
   };
+}
+
+/** POST /template/files, in the template: the files in Git LFS among `asked.named` that it has. */
+async function files(
+  access: Repo.ContextAccess,
+  asked: Templates.Files,
+): Promise<readonly Lfs.Lent[]> {
+  await canStill(access, asked.reader, "contents:read");
+  countItems(asked.named.length);
+  return LfsSql.selectLent(access.context.sql, asked.named);
 }
 
 /** Construction's part, inside its transaction: what it starts from, and the copy queued. */
@@ -627,8 +640,13 @@ function land(
   );
   JobsOps.noteInsert(sql, now);
   PacksActor.enqueueSettle(context, receive);
+  LfsCopy.start(sql, adopted.lfs, {
+    from: l.row.source,
+    reader: l.row.reader,
+    maker: l.row.maker,
+  });
   TemplatesSql.remove(sql);
 }
 
 export type { TemplatesCopyMessage as CopyMessage };
-export { copyStep, init, lend, startEmpty, startingOf, tryAgain };
+export { copyStep, files, init, lend, startEmpty, startingOf, tryAgain };
