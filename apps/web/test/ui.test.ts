@@ -5285,6 +5285,20 @@ void describe("server rendering", () => {
       assert.match(await at(none), /^404 /, none);
   });
 
+  // Its page is called Collaborators, so that's the address people and agents try (githost#883).
+  void test("a repository's settings/collaborators leads to its Collaborators page", async () => {
+    const r = await fetch(`${base}/acceptance/atlas/settings/collaborators`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    await r.body?.cancel();
+    assert.equal(r.status, 301);
+    assert.equal(
+      r.headers.get("location"),
+      "/acceptance/atlas/settings/access",
+    );
+  });
+
   // A permission is a setting, not part of the repository's name (program#393): the
   // header shows no role.
   void test("every code page's header names the owner and the open pulls, never the viewer's role", async () => {
