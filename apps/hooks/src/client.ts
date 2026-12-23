@@ -49,62 +49,89 @@ function isAnswer(v: unknown): v is HooksAnswer {
   );
 }
 
-/** One call, its answer checked. Throws when the Worker can't be reached or answers anything else. */
-async function send(
+/** One call's answer, unchecked. Throws when the Worker can't be reached or refuses it. */
+async function ask(
   hooks: HooksService,
   path: string,
   body: RegisterRequest | PreReceiveRequest | EventRequest | CallRequest,
-): Promise<HooksAnswer> {
+): Promise<unknown> {
   const res = await hooks.fetch(`https://hooks.local${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   const got: unknown = await res.json();
-  if (res.ok && isAnswer(got)) return got;
+  if (res.ok) return got;
   throw new Error(`the hooks Worker answered ${res.status}`);
 }
 
-async function post(
+/** One mod's call, its answer checked. Throws as `ask` does, or when the answer isn't one. */
+async function send(
   hooks: HooksService,
   path: string,
-  body: RegisterRequest | PreReceiveRequest | EventRequest,
+  body: EventRequest | CallRequest,
 ): Promise<HooksAnswer> {
+  const got = await ask(hooks, path, body);
+  if (isAnswer(got)) return got;
+  throw new Error("the hooks Worker answered something else");
+}
+
+/** A call that couldn't be made. */
+const failed = (e: unknown, since: number): HooksAnswer => ({
+  ran: false,
+  why: "threw",
+  message: `couldn't run: ${e instanceof Error ? e.message : String(e)}`,
+  ms: Date.now() - since,
+});
+
+/** One call for several mods: an answer for each, in their order. */
+async function each(
+  hooks: HooksService,
+  path: string,
+  body: RegisterRequest | PreReceiveRequest,
+): Promise<HooksAnswer[]> {
   const t = Date.now();
   try {
-    return await send(hooks, path, body);
+    const got = await ask(hooks, path, body);
+    if (
+      Array.isArray(got) &&
+      got.length === body.mods.length &&
+      got.every(isAnswer)
+    )
+      return got;
+    throw new Error("the hooks Worker answered something else");
   } catch (e) {
-    return {
-      ran: false,
-      why: "threw",
-      message: `couldn't run: ${e instanceof Error ? e.message : String(e)}`,
-      ms: Date.now() - t,
-    };
+    return body.mods.map(() => failed(e, t));
   }
 }
 
-/** Load a commit's register.ts and ask it which hooks it registers. */
+/** Load a commit's new mods and ask each which hooks it registers. */
 export function register(
   hooks: HooksService,
   req: RegisterRequest,
-): Promise<HooksAnswer> {
-  return post(hooks, ROUTES.register, req);
+): Promise<HooksAnswer[]> {
+  return each(hooks, ROUTES.register, req);
 }
 
 /** Judge a push's ref changes, before refs move. */
 export function judge(
   hooks: HooksService,
   req: PreReceiveRequest,
-): Promise<HooksAnswer> {
-  return post(hooks, ROUTES.preReceive, req);
+): Promise<HooksAnswer[]> {
+  return each(hooks, ROUTES.preReceive, req);
 }
 
 /** React to something that happened in the repository. */
-export function react(
+export async function react(
   hooks: HooksService,
   req: EventRequest,
 ): Promise<HooksAnswer> {
-  return post(hooks, ROUTES.event, req);
+  const t = Date.now();
+  try {
+    return await send(hooks, ROUTES.event, req);
+  } catch (e) {
+    return failed(e, t);
+  }
 }
 
 /**

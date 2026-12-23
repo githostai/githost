@@ -3,10 +3,11 @@
 // service binding, which is the only way in: it has no public route, and nothing it holds needs a
 // claim to guard it.
 //
-// Four JSON routes, one Loader call each: POST /register, /pre-receive, /event and /call. /call runs one
+// Four JSON routes: POST /event and /call run one mod; /register and /pre-receive run each of a push's, at once,
+// each in a sandbox of its own. /call runs one
 // hook that may call githost's API, through a door made for that run (door.ts), for as long as
 // CALLS_WALL_MS; what else is said here holds for it too. Each loads the
-// repository's register.ts beside the runtime (sandbox.ts) with no network and no bindings, under
+// mod's file beside the runtime (sandbox.ts) with no network and no bindings, under
 // HOOK_LIMITS, raced against HOOKS_WALL_MS, and answers what the runtime said, unchecked: repo
 // checks it. A call that didn't run answers why (hooks off, timed out, threw), never a 5xx.
 import type {
@@ -28,9 +29,17 @@ import {
 } from "./contract.ts";
 import { openDoor, type Door } from "./door.ts";
 import type { HooksEnv } from "./env.ts";
+import { inTurn } from "./in-turn.ts";
 import { saidOf } from "./failure.ts";
-import { mainModule, RUNTIME_VERSION } from "./sandbox.ts";
-import { isFetchTarget, type DoorAnswer, type FetchTarget } from "./types.ts";
+import { mainModule, RUNTIME_VERSION, togetherModules } from "./sandbox.ts";
+import {
+  isFetchTarget,
+  isModFile,
+  JUDGES_MAX,
+  MODS_MAX,
+  type DoorAnswer,
+  type FetchTarget,
+} from "./types.ts";
 
 /** The date hook isolates run at (config/worker-config.ts COMPATIBILITY_DATE). */
 const COMPATIBILITY_DATE = "2026-12-01";
@@ -39,31 +48,41 @@ class TimedOut extends Error {}
 
 /** `b`'s isolate, warm or loaded: no network, no bindings. Each call into it sets its own limits. */
 const isolate = (loader: WorkerLoader, b: HooksBundle): WorkerStub =>
-  loader.get(`${b.key}:${b.bundle}:${RUNTIME_VERSION}`, () =>
-    Promise.resolve({
-      compatibilityDate: COMPATIBILITY_DATE,
-      mainModule: "main.js",
-      modules: { "main.js": mainModule(), "register.js": b.code },
-      globalOutbound: null,
-      env: {},
-      // The most any call into it gets: getEntrypoint can only lower them.
-      limits: CALLS_LIMITS,
-    }),
+  loader.get(`${b.key}:${b.file}:${b.bundle}:${RUNTIME_VERSION}`, () =>
+    Promise.resolve(
+      confined({ "main.js": mainModule(), "register.js": b.code }),
+    ),
   );
+
+/** What an isolate of `modules` is loaded as: nothing to reach, and the most any call into it gets. */
+const confined = (modules: Record<string, string>) => ({
+  compatibilityDate: COMPATIBILITY_DATE,
+  mainModule: "main.js",
+  modules,
+  globalOutbound: null,
+  env: {},
+  // getEntrypoint can only lower them.
+  limits: CALLS_LIMITS,
+});
 
 /** What `run`, allowed `cpuMs` of CPU, came to, raced against `wallMs`. */
 async function timed(
-  run: () => Promise<unknown>,
+  run: (signal: AbortSignal) => Promise<unknown>,
   wallMs: number,
   cpuMs: number,
 ): Promise<HooksAnswer> {
   const t = Date.now();
+  // One that ran out of time is let go of, or it would keep its place among AT_ONCE.
+  const late = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      run(),
+      run(late.signal),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new TimedOut("timed out")), wallMs);
+        timer = setTimeout(() => {
+          reject(new TimedOut("timed out"));
+          late.abort();
+        }, wallMs);
       }),
     ]);
     return { ran: true, result, ms: Date.now() - t };
@@ -84,18 +103,20 @@ async function timed(
 
 /** One call to `b`'s isolate, at `path` with `input` as its JSON body, under HOOK_LIMITS and HOOKS_WALL_MS. */
 function call(
-  loader: WorkerLoader,
-  b: HooksBundle,
+  worker: WorkerStub,
   path: string,
   input: unknown,
+  limits: {
+    readonly cpuMs: number;
+    readonly subRequests: number;
+  } = HOOK_LIMITS,
 ): Promise<HooksAnswer> {
-  const entry = isolate(loader, b).getEntrypoint(undefined, {
-    limits: HOOK_LIMITS,
-  });
+  const entry = worker.getEntrypoint(undefined, { limits });
   return timed(
-    async () => {
+    async (signal) => {
       const res = await entry.fetch(`https://hook${path}`, {
         method: "POST",
+        signal,
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input ?? null),
       });
@@ -103,8 +124,46 @@ function call(
       return res.json();
     },
     HOOKS_WALL_MS,
-    HOOK_LIMITS.cpuMs,
+    limits.cpuMs,
   );
+}
+
+/**
+ * Register `mods`: each in its own isolate, or, past JUDGES_MAX, spread over that many, so that a landing nobody can
+ * split (a repository from a template, another default branch) registers whatever it holds.
+ */
+async function registerAll(
+  loader: WorkerLoader,
+  mods: readonly HooksBundle[],
+): Promise<HooksAnswer[]> {
+  if (mods.length <= JUDGES_MAX)
+    return inTurn(mods, (b) => call(isolate(loader, b), ROUTES.register, null));
+  const each = Math.ceil(mods.length / JUDGES_MAX);
+  const groups: HooksBundle[][] = [];
+  for (let i = 0; i < mods.length; i += each)
+    groups.push(mods.slice(i, i + each));
+  const answers = await inTurn(groups, async (group) => {
+    const a = await call(
+      loader.load(confined(togetherModules(group.map((b) => b.code)))),
+      ROUTES.register,
+      null,
+      { ...HOOK_LIMITS, cpuMs: HOOK_LIMITS.cpuMs * group.length },
+    );
+    // Its answers are the mods', so it says how many: a list of another length answers for none.
+    if (!a.ran) return group.map(() => a);
+    const list = Array.isArray(a.result) ? (a.result as unknown[]) : [];
+    return group.map((_, i): HooksAnswer =>
+      list.length === group.length
+        ? { ran: true, result: list[i], ms: a.ms }
+        : {
+            ran: false,
+            why: "threw",
+            message: "couldn't be registered",
+            ms: a.ms,
+          },
+    );
+  });
+  return answers.flat();
 }
 
 /** The door as the isolate is handed it: `fetch` and nothing else, the rest being private to this side. */
@@ -185,11 +244,32 @@ const isModSecret = (v: unknown): v is ModSecret =>
 /** The request's bundle, or why it isn't one. */
 function bundleOf(body: unknown): HooksBundle | string {
   if (!isObject(body)) return "the body isn't a JSON object";
-  const { key, bundle, code } = body;
+  // Before a repository had several, its one mod came without a name: repo's objects answer from that code for some
+  // minutes after this Worker is new (githost#573). Goes in the next deploy, with one mod alone in /register and /pre-receive.
+  const { key, file = "register.ts", bundle, code } = body;
   if (typeof key !== "string" || key === "") return "key: a string";
+  if (typeof file !== "string" || !isModFile(file)) return "file: a mod's name";
   if (typeof bundle !== "string" || bundle === "") return "bundle: a string";
   if (typeof code !== "string") return "code: a string";
-  return { key, bundle, code };
+  return { key, file, bundle, code };
+}
+
+/** Several mods' bundles, each with its input, or why they aren't. */
+function bundlesOf(
+  body: unknown,
+  most: number,
+): { readonly b: HooksBundle; readonly input: unknown }[] | string {
+  if (!isObject(body)) return "the body isn't a JSON object";
+  const { key, mods } = body;
+  if (!Array.isArray(mods) || mods.length > most)
+    return `mods: a list of at most ${String(most)}`;
+  const out: { b: HooksBundle; input: unknown }[] = [];
+  for (const m of mods as unknown[]) {
+    const b = bundleOf(isObject(m) ? { ...m, key } : m);
+    if (typeof b === "string") return b;
+    out.push({ b, input: isObject(m) ? m.input : undefined });
+  }
+  return out;
 }
 
 export async function handle(req: Request, env: HooksEnv): Promise<Response> {
@@ -209,12 +289,31 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
   } catch {
     return json({ message: "the body isn't JSON" }, 400);
   }
+  const registers = path === ROUTES.register;
+  if (
+    (registers || path === ROUTES.preReceive) &&
+    !(isObject(body) && "bundle" in body)
+  ) {
+    const mods = bundlesOf(body, registers ? MODS_MAX : JUDGES_MAX);
+    if (typeof mods === "string") return json({ message: mods }, 400);
+    const loader = env.HookLoader;
+    return json(
+      registers
+        ? await registerAll(
+            loader,
+            mods.map(({ b }) => b),
+          )
+        : await inTurn(mods, ({ b, input }) =>
+            call(isolate(loader, b), path, input),
+          ),
+    );
+  }
   const b = bundleOf(body);
   if (typeof b === "string") return json({ message: b }, 400);
   // The runtime checks its input's shape itself, and repo checks what comes back: passed as given.
   const input = isObject(body) ? body.input : undefined;
   if (path !== ROUTES.call)
-    return json(await call(env.HookLoader, b, path, input));
+    return json(await call(isolate(env.HookLoader, b), path, input));
   const seal = isObject(body) ? body.seal : undefined;
   if (typeof seal !== "string" || seal === "")
     return json({ message: "seal: a string" }, 400);

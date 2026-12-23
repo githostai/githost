@@ -525,7 +525,11 @@ function endingAt(
     cause,
     why: sentence(cause, who, text, waking, place, asleep),
     until,
-    detail: causeRow(cause).asked && text === "" ? null : detailOf(text),
+    // Why it moved is githost's to say, and `why` has said it: its computer said nothing.
+    detail:
+      cause === "moved" || (causeRow(cause).asked && text === "")
+        ? null
+        : detailOf(text),
     next: nextOf(cause, waking),
   };
 }

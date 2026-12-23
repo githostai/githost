@@ -262,9 +262,9 @@ export function relativeWords(ms: number, now = Date.now()): string {
 export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "";
   if (n < 1e3) return `${n} B`;
-  if (n < 999_950) return `${(n / 1e3).toFixed(1)} KB`;
-  if (n < 999_950_000) return `${(n / 1e6).toFixed(1)} MB`;
-  return `${(n / 1e9).toFixed(1)} GB`;
+  if (n < 999_950) return `${Number((n / 1e3).toFixed(1))} kB`;
+  if (n < 999_950_000) return `${Number((n / 1e6).toFixed(1))} MB`;
+  return `${Number((n / 1e9).toFixed(1))} GB`;
 }
 
 export function hue(name: string): number {
@@ -853,7 +853,7 @@ export function githubImportPath(repo: string): string {
   return `${repoPath(repo)}/import`;
 }
 
-/** A repository's mods: what its register.ts runs, and when (pages/[owner]/[repo]/mods.astro). */
+/** A repository's mods: what each does, and when (pages/[owner]/[repo]/mods.astro). */
 export function modsPath(repo: string): string {
   return `${repoPath(repo)}/mods`;
 }
