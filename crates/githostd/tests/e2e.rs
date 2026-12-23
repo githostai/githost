@@ -3737,7 +3737,7 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
 
     // The clone is back, made behind it. Its files are a stranger's by now: not in there, whatever it did before.
     assert!(work.join(".git").exists());
-    let mut again = |id: &str, session: &str, begins: serde_json::Value| {
+    let again = |id: &str, session: &str, begins: serde_json::Value| {
         fake.push_job(
             json!({ "id": id, "kind": "start", "agent": agent, "session": session,
             "repos": [{ "url": code }], "begins_in": begins }),
@@ -3804,6 +3804,164 @@ fn a_resume_hears_that_the_settings_are_a_strangers_now() {
         json!(c.folder("wren").canonicalize().unwrap()),
         "{row}"
     );
+}
+
+/// `work`, five commits deep, with what a session in its clone does (`script`).
+fn a_deep_repository(fake: &Fake, script: &serde_json::Value) -> String {
+    let code = fake.repo("work");
+    let seed = support::tmp("deep");
+    git(
+        &seed,
+        &["clone", "-q", fake.bare("work").to_str().unwrap(), "."],
+    );
+    std::fs::write(seed.join(".fake-claude.json"), script.to_string()).unwrap();
+    git(&seed, &["add", "-A"]);
+    for n in 0..5 {
+        git(
+            &seed,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                &format!("change {n}"),
+            ],
+        );
+    }
+    git(&seed, &["push", "-q", "origin", "main"]);
+    code
+}
+
+/// The folder Claude Code was last started in, by the person's roster.
+fn last_cwd(person: &Path) -> PathBuf {
+    let text = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let last = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .max_by_key(|r| r["startedAt"].as_i64())
+        .unwrap();
+    last["cwd"].as_str().unwrap().into()
+}
+
+/// githost#942: an agent that merges, pushes and commits in a clone whose history is still coming, and is stopped then,
+/// has all it did on githost, on top of the whole history.
+#[test]
+fn a_stop_before_the_history_is_in_loses_nothing() {
+    let fake = Fake::start();
+    let code = a_deep_repository(
+        &fake,
+        &json!({
+            "stayAlive": true,
+            "sh": [
+                "git checkout -q -b side && echo a > side.txt && git add side.txt && git commit -qm side",
+                "git checkout -q main && echo b > main.txt && git add main.txt && git commit -qm beside",
+                "git merge -q --no-edit side",
+                "git push -q origin main:refs/heads/pushed",
+                "echo c > later.txt && git add later.txt && git commit -qm later",
+                "echo d > scratch.txt && touch .git/done"
+            ]
+        }),
+    );
+    fake.hold_history("work");
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start(&fake, &person);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = c.folder("wren").join("work");
+    let until = Instant::now() + Duration::from_secs(60);
+    while !work.join(".git/done").exists() {
+        assert!(Instant::now() < until, "it never did its work");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fake.wait_held(60);
+    assert!(work.join(".git/shallow").exists());
+    fake.push_job(
+        json!({ "id": "b2", "kind": "stop", "agent": agent, "session": "s-wren-1", "by": "owner" }),
+    );
+    let a = ack_of(&fake, "b2", 60);
+    fake.release_history("work");
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(a["kept"][0]["result"], "kept", "{a}");
+    let bare = fake.bare("work");
+    let branch = format!("refs/heads/{}", a["kept"][0]["ref"].as_str().unwrap());
+    for (file, text) in [
+        ("side.txt", "a"),
+        ("main.txt", "b"),
+        ("later.txt", "c"),
+        ("scratch.txt", "d"),
+    ] {
+        assert_eq!(
+            git(&bare, &["show", &format!("{branch}:{file}")]),
+            text,
+            "{a}"
+        );
+    }
+    assert_eq!(
+        git(&bare, &["show", "refs/heads/pushed:side.txt"]),
+        "a",
+        "its own push went in"
+    );
+    // Both sides of the merge, and every commit they were made on.
+    git(&bare, &["merge-base", "--is-ancestor", "pushed", &branch]);
+    git(&bare, &["merge-base", "--is-ancestor", "main", &branch]);
+    git(&bare, &["fsck", "--connectivity-only"]);
+}
+
+/// githost#942: a machine that goes while the history is still coming. On the next one the session goes on in its clone,
+/// waiting for the clone to be put back, and the history comes then.
+#[test]
+fn a_wake_on_another_machine_goes_on_in_the_clone_and_brings_its_history() {
+    let fake = Fake::start();
+    let code = a_deep_repository(&fake, &json!({ "once": true, "idleMs": 500 }));
+    fake.hold_history("work");
+    fake.agent("wren", "x");
+    let c = Contained::start(&fake, &home());
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let folder = c.folder("wren");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
+    });
+    let person = c.sleeps();
+    fake.release_history("work");
+    assert!(!person.exists(), "its disk is gone");
+    std::fs::create_dir_all(&person).unwrap();
+
+    let slow = folder.join(".work.githost-restoring");
+    fake.hold_disk(Some(slow));
+    fake.push_job(json!({ "id": "b2", "kind": "wake", "agent": agent, "session": "s-wren", "by": "owner", "message": "Go on." }));
+    let c = Contained::start(&fake, &person);
+    half_way(&c, "wren");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(
+        fake.calls("/api/runner/jobs/b2/ack").is_empty(),
+        "launched before its clone was back"
+    );
+    fake.hold_disk(None);
+    let a = ack_of(&fake, "b2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = folder.join("work");
+    assert_eq!(last_cwd(&person), work.canonicalize().unwrap());
+    let until = Instant::now() + Duration::from_secs(60);
+    while work.join(".git/githost-history").exists() || !work.join(".git/HEAD").exists() {
+        assert!(Instant::now() < until, "its history never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!work.join(".git/shallow").exists());
+    assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "6");
 }
 
 /// In a repository of somebody its owner hasn't accepted, the session begins in the agent's own folder, and is told why

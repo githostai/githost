@@ -268,6 +268,12 @@ pub struct Session {
     /// whatever its agent is given since, and in the agent's folder without it (githost#942).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub begins_in: Option<PathBuf>,
+    /// Why it began in its agent's folder instead, where githost asked for the clone: for its agent's page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_in_clone: Option<NotInClone>,
+    /// Its start is waiting for that clone's newest files.
+    #[serde(skip)]
+    pub getting: bool,
     /// What its role's program gives it (kit.rs), kept for every launch of the session.
     #[serde(default)]
     pub kit: crate::kit::Kit,
@@ -280,6 +286,31 @@ pub struct Session {
     /// has lifted: a wake with nothing to say takes no turn, and leaves the old ending last.
     #[serde(default)]
     pub turn_from: i64,
+}
+
+/// Why a session didn't begin in its repository's clone.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct NotInClone {
+    /// For its agent's person, in sentences.
+    pub said: String,
+    /// Where the repository's files are a stranger's, its clone: that's only worth saying of one that keeps settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strangers: Option<PathBuf>,
+}
+
+impl NotInClone {
+    /// What its page says, once there's something to say.
+    fn to_say(&self) -> Option<&str> {
+        let keeps = |clone: &PathBuf| {
+            [".claude/settings.json", ".mcp.json"]
+                .iter()
+                .any(|f| clone.join(f).exists())
+        };
+        self.strangers
+            .as_ref()
+            .is_none_or(keeps)
+            .then_some(self.said.as_str())
+    }
 }
 
 impl Session {
@@ -7085,6 +7116,8 @@ impl Runner {
             remote_control_link: None,
             ran: None,
             begins_in: None,
+            not_in_clone: None,
+            getting: false,
         };
         // The session is the runner's from here, so the helpers answer for it while it clones.
         // Capacity is checked again as the slot is taken: other agents' starts run alongside.
@@ -7843,12 +7876,37 @@ impl Runner {
         }
     }
 
+    /// Wait for the clone a session began in, where the memory is still putting it back: launched before, the session
+    /// would go on in the agent's folder, without what its repository keeps for Claude Code. Its files are enough. The
+    /// other clones come behind it as ever.
+    fn its_clone_back(&self, s: &Session) {
+        let Some(clone) = &s.begins_in else { return };
+        let began = Instant::now();
+        self.clones_back(clone, || {
+            !self.stopping.load(Ordering::Relaxed) && began.elapsed() < FILES_WITHIN
+        });
+    }
+
     /// The clone of the one repository a start is for, with its newest commits at least, for the session to begin in: so
     /// its instructions, rules, hooks, skills and MCP servers are there from its first turn, as for whoever opens Claude
     /// Code in a clone of their own (githost#942). What the agent is told of it. Nothing about it fails a start: one that
     /// can't be had, or whose settings are somebody else's, leaves the session to begin in the agent's folder.
     fn begin_in_clone(&self, s: &mut Session, job: &Job) -> String {
+        let told = self.into_clone(s, job);
+        s.getting = false;
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.begins_in = s.begins_in.clone();
+                x.not_in_clone = s.not_in_clone.clone();
+                x.getting = false;
+            }
+        });
+        told
+    }
+
+    fn into_clone(&self, s: &mut Session, job: &Job) -> String {
         s.begins_in = None;
+        s.not_in_clone = None;
         let (Some(of), [one]) = (&job.begins_in, &job.repos[..]) else {
             return String::new();
         };
@@ -7861,19 +7919,24 @@ impl Runner {
         {
             return String::new();
         }
+        let dest = s.workdir.join(&name);
         if let Some(whose) = &of.stranger {
+            let why = match whose.as_str() {
+                "fork" => "it's a fork of somebody else's",
+                "agent" => {
+                    "another agent made it, and no person has given anybody a role in it yet"
+                }
+                _ => "it's somebody else's",
+            };
+            s.not_in_clone = Some(NotInClone {
+                said: format!("This repository's Claude Code settings aren't used, because {why}."),
+                strangers: Some(dest),
+            });
             return format!(
                 "\n\nThis repository's own Claude Code settings (.claude/settings.json: its rules and hooks) and its \
-                 .mcp.json aren't used, because {}. Its instructions are still worth reading.",
-                match whose.as_str() {
-                    "fork" => "it's a fork of somebody else's",
-                    "agent" =>
-                        "another agent made it, and no person has given anybody a role in it yet",
-                    _ => "it's somebody else's",
-                }
+                 .mcp.json aren't used, because {why}. Its instructions are still worth reading."
             );
         }
-        let dest = s.workdir.join(&name);
         let session = s.session.clone();
         let live = || {
             !self.stopping.load(Ordering::Relaxed)
@@ -7896,6 +7959,11 @@ impl Runner {
             let _ = std::fs::remove_dir_all(&dest);
         }
         if !dest.exists() {
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.getting = true;
+                }
+            });
             let began = Instant::now();
             let in_time = || live() && began.elapsed() < FILES_WITHIN;
             let made = self.files_into(s, &of.url, &name, &dest, &in_time);
@@ -7912,6 +7980,13 @@ impl Runner {
                     &self.home,
                     json!({ "session": s.session, "not_begun_in": of.url, "why": e }),
                 );
+                s.not_in_clone = Some(NotInClone {
+                    said: format!(
+                        "The agent began without this repository's Claude Code settings and instructions, because the \
+                         repository couldn't be cloned in time: {e}. It gets them when it's next started."
+                    ),
+                    strangers: None,
+                });
                 return format!(
                     "\n\nYou begin in your own folder, without this repository's Claude Code settings and \
                      instructions, because it couldn't be cloned in time: {e}"
@@ -7924,6 +7999,14 @@ impl Runner {
         }
         // What an agent once cloned here itself can have the same name, and githost's yes isn't for that one.
         if !clone_of(&dest, &of.url) {
+            s.not_in_clone = Some(NotInClone {
+                said: format!(
+                    "The agent began without this repository's Claude Code settings and instructions, because {} on its \
+                     machine isn't a clone of the repository. Ask the agent to move that folder away, then start it again.",
+                    dest.display()
+                ),
+                strangers: None,
+            });
             return format!(
                 "\n\nYou begin in your own folder, without this repository's Claude Code settings and instructions, \
                  because what's in {} isn't a clone of it.",
@@ -7931,11 +8014,6 @@ impl Runner {
             );
         }
         s.begins_in = Some(dest.clone());
-        self.with_state(|st| {
-            if let Some(x) = st.sessions.get_mut(&s.session) {
-                x.begins_in = s.begins_in.clone();
-            }
-        });
         format!(
             "\n\nYou begin in {}, your clone of the repository. Your own folder, {}, is beside it: keep notes and \
              scratch files there, not in the clone, where a commit could take them along.",
@@ -7990,11 +8068,17 @@ impl Runner {
             staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join("history");
         let _ = std::fs::remove_dir_all(&by);
         let began = Instant::now();
-        let r = by
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .map_err(|e| e.to_string())
-            .and_then(|()| self.history_from(&url, env, work, &by, &live));
+        let git_dir = work.join(".git");
+        let r = if crate::history::is_whole(&git_dir) {
+            // Its other branches and the tags are all that's missing.
+            crate::clones::git(&git_dir, &["fetch", "-q", "--tags", "origin"], env, None)
+                .map(|_| ())
+        } else {
+            by.parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .map_err(|e| e.to_string())
+                .and_then(|()| self.history_from(&url, env, work, &by, &live))
+        };
         let _ = std::fs::remove_dir_all(&by);
         if r.is_ok() {
             let _ = std::fs::remove_file(&mark);
@@ -8047,10 +8131,10 @@ impl Runner {
             for c in &b.clones {
                 scope.spawn(move || self.clone_behind(s, c, env));
             }
-            if let Some(work) = &b.history {
-                scope.spawn(move || self.history_behind(s, work, env));
-            }
             if !b.wake {
+                if let Some(work) = &b.history {
+                    scope.spawn(move || self.history_behind(s, work, env));
+                }
                 return;
             }
             // A clone the memory is still putting back may be one saved without its objects.
@@ -8066,6 +8150,10 @@ impl Runner {
             }
             // What it says is in the clone's own files (clones::AGAIN, LOST), and the record.
             let _ = self.wake_clones(s);
+            // After its objects, which a wake brings whole: then there's little left to bring.
+            if let Some(work) = b.history.as_ref().filter(|_| live()) {
+                self.history_behind(s, work, env);
+            }
         });
         if b.devcontainer && live() {
             self.apply_codespace(&s);
@@ -8275,6 +8363,8 @@ impl Runner {
             remote_control_link: None,
             ran: None,
             begins_in: began_in,
+            not_in_clone: None,
+            getting: false,
         };
         let Some(old) = self.transcript_path(&s) else {
             return fresh(format!("no conversation {native_id} in its folder"));
@@ -8305,6 +8395,7 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
+            self.its_clone_back(&s);
             // Where the conversation began, while its clone is there: a repository given since doesn't move it.
             // Not where githost now says its files are a stranger's: that's asked again at each start.
             let refused = job.begins_in.as_ref().is_some_and(|b| b.stranger.is_some());
@@ -8438,6 +8529,7 @@ impl Runner {
         self.at_capacity_besides(&session)?;
         self.check_disk()?;
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
+        self.its_clone_back(&s);
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
         let (behind, waiting) = self.plan_behind(&s, &[])?;
         // A copy that never took a turn (a wake with nothing to say makes one) wrote no file, and
@@ -10631,6 +10723,12 @@ impl Runner {
                         v["setup"] = said;
                     }
                 }
+                if s.getting {
+                    v["setup"]["getting"] = json!(true);
+                }
+                if let Some(said) = s.not_in_clone.as_ref().and_then(NotInClone::to_say) {
+                    v["setup"]["settings"] = json!(said);
+                }
                 v
             })
             .collect();
@@ -11705,6 +11803,8 @@ impl Runner {
                 remote_control_link: None,
                 ran: None,
                 begins_in: None,
+                not_in_clone: None,
+                getting: false,
             };
             if row.is_none() && self.transcript_path(&s).is_none() {
                 self.unresumable(
@@ -13636,6 +13736,24 @@ mod tests {
     /// onCreateCommand installed is there. A setup a container's end cut short is finished, and one
     /// that failed on a later wake is tried again at the next, without keeping the session from starting.
     #[cfg(unix)]
+    #[test]
+    fn a_strangers_settings_are_said_only_where_the_repository_keeps_some() {
+        let clone = std::env::temp_dir().join(format!("githost-strangers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&clone);
+        let mut not = NotInClone {
+            said: "why".into(),
+            strangers: Some(clone.clone()),
+        };
+        assert_eq!(not.to_say(), None);
+        std::fs::create_dir_all(clone.join(".claude")).unwrap();
+        assert_eq!(not.to_say(), None);
+        std::fs::write(clone.join(".claude/settings.json"), "{}").unwrap();
+        assert_eq!(not.to_say(), Some("why"));
+        std::fs::remove_dir_all(&clone).unwrap();
+        not.strangers = None;
+        assert_eq!(not.to_say(), Some("why"));
+    }
+
     #[test]
     fn a_codespace_in_a_new_container_is_set_up_again() {
         let d = std::env::temp_dir().join(format!("githostd-rebuild-{}", std::process::id()));

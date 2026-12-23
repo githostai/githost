@@ -1285,6 +1285,10 @@ void describe("server rendering", () => {
     assert.match(builder, /postCreateCommand failed, so the rest of/);
     assert.match(
       builder,
+      /<dt[^>]*>Settings<\/dt><dd[^>]*>This repository(?:'|&#39;)s Claude Code settings aren(?:'|&#39;)t used, because/,
+    );
+    assert.match(
+      builder,
       /4 vCPU, 12 GiB memory, 20 GB disk, as its repository/,
     );
     // On its other pages, the state alone: the message is on this one.
