@@ -2,7 +2,7 @@
 // Repository settings, branches: what's protected. Each pattern opens its rule
 // (branches/[...pattern].astro), where its required checks are set; "Add a rule" opens a new one.
 // The patterns are the Repo object's view (repoPage), read with the viewer's seal.
-import { repoParam } from "../../../../../lib/format";
+import { refName, repoParam, rulesPath } from "../../../../../lib/format";
 import { rulePath } from "../../../../../lib/protection";
 import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
@@ -10,9 +10,10 @@ import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { viewerCan } from "../../../../../lib/can";
+import { flash } from "../../../../../lib/page";
 import { repoPage } from "../../../../../lib/repo/page";
 import { rulesOf } from "../../../../../lib/repo/protection";
-import { ruleInShort } from "../../../../../lib/rule-words";
+import { ruleAlso, ruleInShort } from "../../../../../lib/rule-words";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -21,21 +22,35 @@ const name = repo.name;
 // The default branch's short name, as the Repo object holds it.
 const defaultBranch = found.view.empty ? null : found.view.repo.defaultBranch;
 if (!viewerCan(repo, "rules:admin")) return Astro.rewrite("/404");
-/** What each rule asks for, by its pattern: 1 subrequest. */
-const asks = new Map((repo.protected.length === 0 ? [] : await rulesOf(Astro.locals.services, found.repoId)).map((r) => [r.pattern, ruleInShort(r.rule)]));
+/** Each rule, by its pattern: 1 subrequest. */
+const rules = new Map((repo.protected.length === 0 ? [] : await rulesOf(Astro.locals.services, found.repoId)).map((r) => [r.pattern, r.rule]));
 // "Add a rule": a pattern opens its page, a new rule until it's saved.
 /** A pattern longer than a rule takes (repo's MAX_PATTERN, with refs/heads/ before it), to be shortened. */
 let tooLong = "";
+/** Asked for a rule on tags: this page's are branches'. */
+let forTags = false;
+const isTag = (p: string) => p.startsWith("refs/tags/");
+/** What a row says of its rule: what a change needs, then the rest of it. */
+const linesOf = (p: string): string[] => {
+  const rule = rules.get(p);
+  if (isTag(p)) return ["Set through the API."];
+  return rule === undefined ? [] : [ruleInShort(rule), ruleAlso(rule).join(" ")].filter((line) => line !== "");
+};
+const note = flash(Astro.url);
 if (Astro.request.method === "POST") {
   const pattern = String((await Astro.request.formData()).get("pattern") ?? "").trim().replace(/^refs\/heads\//, "");
   if (new TextEncoder().encode(`refs/heads/${pattern}`).length > 256) {
     tooLong = pattern;
+    Astro.response.status = 422;
+  } else if (isTag(pattern)) {
+    forTags = true;
     Astro.response.status = 422;
   } else if (pattern) return Astro.redirect(rulePath(name, pattern), 303);
 }
 ---
 <SettingsLayout title="Branches" repo={{ name, detail: repo, openPulls: found.openPulls }} current="branches">
   <PageHeader title="Branch protection" description="A rule sets what a branch asks for before a change lands there: approving reviews, checks that pass, or both. A rule that asks for reviews takes every change by pull request, and refuses direct pushes to everyone, administrators included." />
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
   <section class="set-sec" aria-labelledby="prot-h">
     <div class="set-head">
       <h2 id="prot-h">Protected branches</h2>
@@ -51,8 +66,8 @@ if (Astro.request.method === "POST") {
               <div class="set-who">
                 <span class="set-icon" aria-hidden="true"><Icon name="shield-lock" /></span>
                 <div class="set-row-main">
-                  <p class="set-row-h"><a class="bp-ref" title={p} href={rulePath(name, p.replace(/^refs\/heads\//, ""))}>{p.replace(/^refs\/heads\//, "")}</a>{defaultBranch !== null && p === `refs/heads/${defaultBranch}` && <span class="bp-default"> default</span>}</p>
-                  {asks.has(p) && <p class="set-row-d">{asks.get(p)}</p>}
+                  <p class="set-row-h"><a class="bp-ref" title={p} href={isTag(p) ? rulesPath(name) : rulePath(name, refName(p))}>{refName(p)}</a>{defaultBranch !== null && p === `refs/heads/${defaultBranch}` && <span class="bp-default"> default</span>}</p>
+                  {linesOf(p).map((line) => <p class="set-row-d">{line}</p>)}
                 </div>
               </div>
             </li>
@@ -61,6 +76,7 @@ if (Astro.request.method === "POST") {
       )}
     </div>
     {tooLong !== "" && <div id="bp-pattern-why"><Flash variant="danger" title="That's too long." live>A branch name or pattern is at most 245 characters.</Flash></div>}
+    {forTags && <div id="bp-pattern-why"><Flash variant="danger" title="That's a rule on tags." live>This page sets rules for branches. A rule on tags is set through the API.</Flash></div>}
     <form method="post" class="bp-add">
       <div class="field">
         <label for="bp-pattern">Add a rule</label>
@@ -70,15 +86,9 @@ if (Astro.request.method === "POST") {
       {/* Under the row, so the button lines up with the input, not the hint. */}
       <span class="hint bp-hint" id="bp-pattern-hint">A branch name or a pattern. Its rule opens; nothing is protected until you save it.</span>
     </form>
-    <p class="bp-note">Open a rule to set its approvals and required checks. The rest of a rule is set through the API, with GitHub's branch protection endpoints.</p>
   </section>
 </SettingsLayout>
 <style>
-  .bp-note {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--fg-muted);
-  }
   .bp-add {
     display: flex;
     flex-wrap: wrap;

@@ -1,6 +1,7 @@
 // Branch protection in the settings (pages/[owner]/[repo]/settings/branches/[...pattern].astro):
 // a rule's required checks as the page shows them, each with who may answer it, and where a rule's
 // page is. lib/repo/protection.ts reads and writes the rules on the Repo object.
+import { box } from "./form-fields.ts";
 import { repoSettingsPath } from "./format.ts";
 
 export type Source = "runner" | "any";
@@ -61,6 +62,23 @@ export const LANDS: { key: string; label: string }[] = [
 /** The form's choice, or null when it isn't one of LANDS. */
 export const landsOf = (key: string): Lands | null =>
   !LANDS.some((l) => l.key === key) ? null : key === "push" ? key : Number(key);
+
+/**
+ * A form's checkboxes over what's stored: each one somebody changed as they left it, and the rest as they
+ * are now, whoever set them since the form opened. Null when a box never came, which must not read as off.
+ */
+export function boxesOver<K extends string>(
+  form: FormData,
+  stored: Readonly<Record<K, boolean>>,
+): Record<K, boolean> | null {
+  const out = { ...stored };
+  for (const name of Object.keys(stored) as K[]) {
+    const said = box(form, name);
+    if (said === null) return null;
+    if (said.changed) out[name] = said.on;
+  }
+  return out;
+}
 
 /** The edit page of one pattern's rule. */
 export const rulePath = (name: string, pattern: string) =>
