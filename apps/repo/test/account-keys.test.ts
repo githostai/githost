@@ -1423,7 +1423,19 @@ describe("an ask by an agent that's gone (githost#873)", () => {
         OWNER,
       ),
     );
-    await close({ asker: one.id, on: null });
+    // Pressed twice, or in two tabs, the later one isn't closed unseen in its place.
+    await ok(
+      as(person(OWNER), { asker: one.id, on: null, message: "close-1" }),
+    );
+    await ok(
+      as(person(OWNER), { asker: one.id, on: null, message: "close-1" }),
+    );
+    // A page from the last release doesn't say which: that's settled as they press too.
+    await ok(as(person(OWNER), { asker: one.id, on: null }));
+    await settle(OWNER);
+    // One that's over, or isn't this agent's question to them, closes nothing.
+    await close({ asker: one.id, on: null, message: "close-1" });
+    await close({ asker: two.id, on: null, message: "later-1" });
     expect(told()).toHaveLength(3);
     expect(deliver.mock.calls.at(-1)?.[2].subject.answers).toBe("close-1");
     expect(

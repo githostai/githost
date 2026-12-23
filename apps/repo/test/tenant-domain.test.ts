@@ -13827,6 +13827,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     await say("q4", hours(0.142), true, "person", true);
     await say("n5", hours(0.141), false, "person");
     expect(await things()).toEqual([]);
+    // The one that has waited longest is never pushed out by newer ones that were answered.
+    await say("old", hours(0.1409), true, "person", true);
+    for (let i = 0; i < 9; i++) {
+      const at = 0.1408 - i / 100_000;
+      await say("new" + String(i), hours(at), true, "member", true);
+      await say("re" + String(i), hours(at - 0.000005), false, "member");
+    }
+    expect(await things()).toEqual(["message/old"]);
+    await say("reold", hours(0.1403), false, "person");
     // Taking back takes back all of them, and an answer that comes in before its question still ends it.
     await say("q5", hours(0.14), true, "person", true);
     await say("q6", hours(0.139), true, "person", true);
@@ -13906,7 +13915,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 57, written: 0 });
+    expect({ read, written }).toEqual({ read: 43, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

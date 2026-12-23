@@ -265,7 +265,7 @@ void test("what it asked in a message is quoted, and the goal it says is done is
       "The pool is empty. Shall I fund it?",
       "In a message to you.",
       "Answer",
-      null,
+      "message/m1",
     ],
   );
   const done = row(

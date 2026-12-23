@@ -7262,7 +7262,12 @@ describe("send", () => {
         path: "/goal/asked",
         body: {
           what: [
-            { on: "message", account: PERSON.id, repoId: null, thing: null },
+            {
+              on: "message",
+              account: PERSON.id,
+              repoId: null,
+              thing: "message/m-i101",
+            },
           ],
           asks: true,
           at: expect.any(Number) as unknown,

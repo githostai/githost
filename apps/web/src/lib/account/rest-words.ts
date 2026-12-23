@@ -82,11 +82,12 @@ export function withMessages(
   return { ...rest, what };
 }
 
+const messageNamed = (thing: string | null): string | null =>
+  thing?.startsWith(MESSAGE) === true ? thing.slice(MESSAGE.length) : null;
+
 /** The message a question to `reader` was asked in, by its id; null for anything else, or where it isn't known. */
 const messageOf = (w: RestWhat, reader: number | null): string | null =>
-  openInMessage(w, reader) && w.thing?.startsWith(MESSAGE) === true
-    ? w.thing.slice(MESSAGE.length)
-    : null;
+  openInMessage(w, reader) ? messageNamed(w.thing) : null;
 
 /** The messages it asked `reader` in and still waits on, by id. */
 export const restMessages = (
@@ -171,7 +172,13 @@ export type RestShown =
       /** Whose answer it said it can't go on without, by login; null where it hasn't said so. */
       readonly asking: string | null;
       /** What it asked them, and where: its clause alone, for a page that says it while the agent works on. */
-      readonly asked: (RestClause & { readonly since: number }) | null;
+      readonly asked:
+        | (RestClause & {
+            readonly since: number;
+            /** The message it asked in, by its id; null for anywhere else, or where it isn't known. */
+            readonly message: string | null;
+          })
+        | null;
       /**
        * Who it asked, once they've all written back and it hasn't gone on: the last of them, by login, and
        * when. Whether that's the answer is the agent's to say. Null while it still waits for one.
@@ -270,7 +277,14 @@ export function restWords(
         asked:
           askedKind === undefined
             ? null
-            : { ...clauseFor(askedKind, asked), since: asked?.at ?? rest.at },
+            : {
+                ...clauseFor(askedKind, asked),
+                since: asked?.at ?? rest.at,
+                message:
+                  askedKind === "message"
+                    ? messageNamed(asked?.thing ?? null)
+                    : null,
+              },
         wroteBack,
       };
 }

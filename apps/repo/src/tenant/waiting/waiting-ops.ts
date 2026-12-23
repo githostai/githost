@@ -324,7 +324,7 @@ function spoken(
   ];
 }
 
-/** How many of an agent's questions `person` hasn't answered, and the oldest in a message: 2 seeks a question, few. */
+/** How many of an agent's questions `person` hasn't answered, and the oldest in a message: a row each, at most MAX_MESSAGES and MAX_ASKED. */
 function openTo(
   sql: Tenant.Context["sql"],
   agentId: number,
@@ -333,11 +333,12 @@ function openTo(
   readonly count: number;
   readonly message: { readonly id: string; readonly at: number } | null;
 } {
-  const messages = WaitingSql.selectQuestions(
+  const messages = WaitingSql.selectQuestionsTo(
     sql,
     agentId,
+    person,
     MAX_MESSAGES,
-  ).filter((q) => q.otherId === person);
+  );
   const comments = WaitingSql.selectQuestionsOf(sql, agentId, MAX_ASKED).filter(
     (q) => q.accountId === person,
   );

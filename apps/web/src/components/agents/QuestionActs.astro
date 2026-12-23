@@ -13,7 +13,7 @@ interface Props {
   login: string;
   /** Its name as the page says it. */
   shown: string;
-  /** The issue or pull request it asked on, as this site links it; null for a message. */
+  /** The issue or pull request it asked on, as this site links it, or the message (messageAsked); null for a message whose id the page doesn't have. */
   on: string | null;
   /** When it asked; null where the page doesn't know. */
   since: number | null;

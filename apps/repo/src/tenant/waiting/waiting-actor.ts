@@ -24,7 +24,6 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import { within } from "../reach/within.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Waiting from "./waiting.ts";
-import * as WaitingOps from "./waiting-ops.ts";
 import * as WaitingSql from "./waiting-sql.ts";
 
 /** Asks and questions ended a message. */
@@ -281,9 +280,16 @@ function closeQuestions(
   closed: Waiting.Closed,
   now: number,
 ): void {
+  // Which question is settled as they press, so whatever has ended or been asked by the time this runs, no other is closed.
+  const message =
+    closed.on === null && closed.asker !== null
+      ? (closed.message ??
+        WaitingSql.selectQuestionsTo(sql, closed.asker, personId, 1)[0]?.id)
+      : undefined;
+  if (closed.on === null && message === undefined) return;
   QueueSql.enqueue<CloseMessage>(
     sql,
-    { type: "waiting/close", personId, at: now, ...closed },
+    { type: "waiting/close", personId, at: now, ...closed, message },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
 }
@@ -302,10 +308,13 @@ async function close(
 ): Promise<void> {
   const { sql, entity } = context;
   const { personId, asker, on, at } = message;
-  // In a message, the oldest: it's the one their pages show (githost#955).
+  // Answered, taken back or closed since they pressed: nothing is left to close (githost#955).
   const question =
-    on === null && asker !== null
-      ? (WaitingOps.openTo(sql, asker, personId).message?.id ?? null)
+    on === null &&
+    asker !== null &&
+    message.message !== undefined &&
+    WaitingSql.isOpen(sql, asker, personId, message.message)
+      ? message.message
       : null;
   const askers =
     on === null
@@ -345,7 +354,7 @@ async function close(
       on === null ? "m" : String(on.repoId) + "-" + String(on.number),
       String(a.askerId),
       String(personId),
-      String(a.at),
+      question ?? String(a.at),
     ].join("-");
     await tell(context, a.askerId, {
       event: id,

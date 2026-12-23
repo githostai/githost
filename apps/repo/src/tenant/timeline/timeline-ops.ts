@@ -155,6 +155,7 @@ function record(
       if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId) continue;
       if (!TimelineSql.insertMessage(sql, m)) continue;
       recorded++;
+      TimelineSql.endQuestions(sql, m);
       if (m.direction === "received") {
         ListingSql.wroteTo(sql, m.fromId, [m.accountId], m.at);
         // They may have answered one question of several: the next is theirs now (githost#955).

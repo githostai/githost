@@ -400,6 +400,7 @@ void test("each question asked in a message is answered by itself (githost#955)"
   const one = left("first");
   assert.ok(one?.kind === "waiting" && one.asking === "harbor/hooks-lead");
   assert.equal(one.asked?.since, 20_000);
+  assert.equal(one.asked.message, "second");
   assert.equal(one.wroteBack, null);
   const both = left("first", "second");
   assert.ok(both?.kind === "waiting" && both.asking === null);

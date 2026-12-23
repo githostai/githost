@@ -63,6 +63,8 @@ interface WaitingClosed {
   /** The agent whose questions go; null: every agent's that asked them there, which only an issue takes. */
   readonly asker: number | null;
   readonly on: { readonly repoId: number; readonly number: number } | null;
+  /** With `on` null, the message it was asked in: the one question they were shown, and no other (githost#955). */
+  readonly message?: string | undefined;
 }
 
 /**

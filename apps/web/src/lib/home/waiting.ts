@@ -24,6 +24,7 @@ import {
   type HeldAsk,
 } from "../account/spoke-words.ts";
 import { accountPath, issuePath, pullPath } from "../format.ts";
+import { messageAsked } from "../account/closed-question.ts";
 import { goesOn, waitsSince, type LedAgent } from "./led.ts";
 import type { ReadyLine } from "./ready.ts";
 
@@ -57,7 +58,7 @@ export interface WaitingRow {
   readonly repo: string | null;
   /** The way to do it; null where nothing here would. */
   readonly act: { readonly label: string; readonly href: string } | null;
-  /** The reader may close the question without answering: the issue it's on, or null for a message. Undefined for anything else. */
+  /** The reader may close the question without answering: the issue it's on, the message (messageAsked), or null for one whose id isn't here. Undefined for anything else. */
   readonly closes: string | null | undefined;
 }
 
@@ -188,7 +189,8 @@ function onIts(
           : words,
     on: null,
     act: { label, href: accountPath(login, "agent") + at },
-    closes: why === "message" ? null : undefined,
+    closes:
+      why !== "message" ? undefined : id == null ? null : messageAsked(id),
   };
 }
 

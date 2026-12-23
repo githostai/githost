@@ -20,7 +20,7 @@ import * as SpentOps from "../spent/spent-ops.ts";
 import * as SpentSql from "../spent/spent-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
-import * as WaitingOps from "../waiting/waiting-ops.ts";
+import * as WaitingSql from "../waiting/waiting-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Listing from "./listing.ts";
@@ -237,8 +237,8 @@ const messageOf = (m: {
  * open, for one that hasn't read their answer yet: their Inbox knows that it's answered (githost#953).
  */
 function askedOf(sql: SqlStorage, accountId: number, person: number) {
-  const { message } = WaitingOps.openTo(sql, accountId, person);
-  return message === null
+  const [message] = WaitingSql.selectQuestionsTo(sql, accountId, person, 1);
+  return message === undefined
     ? TimelineSql.selectQuestionTo(sql, accountId, person, Listing.MAX_SAID)
     : TimelineSql.selectSent(sql, accountId, message.id, Listing.MAX_SAID);
 }

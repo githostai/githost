@@ -310,51 +310,61 @@ function selectSpoken(
     .toArray();
 }
 
-/**
- * Whether the question `q`, a message an agent sent, has had its answer (githost#955): a message written under it alone,
- * or one that answers all its writer had been asked by then (migration 0013). Two seeks, however long they've talked.
- */
-const ANSWERED =
-  "(EXISTS (SELECT 1 FROM timeline_message r INDEXED BY timeline_message_answers " +
-  "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' AND r.answers = q.message_id) " +
-  "OR q.at <= coalesce((SELECT coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) " +
-  "FROM timeline_message r INDEXED BY timeline_message_covers " +
-  "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' " +
-  "ORDER BY coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) DESC LIMIT 1), -1))";
-
 type QuestionRow = {
   readonly id: string;
   readonly otherId: number;
   readonly at: number;
 };
 
-/**
- * The questions an agent asked in messages that nobody has answered, taken back or closed, the oldest first: of its
- * newest `limit` that ask or take one back, however long ago. Taking one back takes back all it had asked them.
- */
-function selectQuestions(
+const OPEN = "direction = 'sent' AND asks = 1 AND over_at IS NULL";
+
+/** The questions an agent asked in messages that still wait, however long ago: the oldest `limit`, oldest first. */
+const selectQuestions = (
   sql: SqlStorage,
   accountId: number,
   limit: number,
-): QuestionRow[] {
-  const back = new Map<number, number>();
-  const open: QuestionRow[] = [];
-  for (const { asks, answered, ...q } of sql
-    .exec<QuestionRow & { readonly asks: number; readonly answered: number }>(
-      "SELECT q.message_id AS id, q.other_id AS otherId, q.at, q.asks, CASE q.asks WHEN 1 THEN " +
-        ANSWERED +
-        " ELSE 0 END AS answered FROM timeline_message q INDEXED BY timeline_message_asks " +
-        "WHERE q.account_id = ? AND q.direction = 'sent' AND q.asks <> 0 ORDER BY q.at DESC, q.seq DESC LIMIT ?",
+): QuestionRow[] =>
+  sql
+    .exec<QuestionRow>(
+      "SELECT message_id AS id, other_id AS otherId, at FROM timeline_message INDEXED BY timeline_message_open " +
+        `WHERE account_id = ? AND ${OPEN} ORDER BY at, seq LIMIT ?`,
       accountId,
       limit,
     )
-    .toArray()) {
-    if (asks !== 1) {
-      if (!back.has(q.otherId)) back.set(q.otherId, q.at);
-    } else if (answered === 0 && !back.has(q.otherId)) open.push(q);
-  }
-  return open.toReversed();
-}
+    .toArray();
+
+/** Those of them it asked `other`. */
+const selectQuestionsTo = (
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  limit: number,
+): QuestionRow[] =>
+  sql
+    .exec<QuestionRow>(
+      "SELECT message_id AS id, other_id AS otherId, at FROM timeline_message INDEXED BY timeline_message_open_to " +
+        `WHERE account_id = ? AND other_id = ? AND ${OPEN} ORDER BY at, seq LIMIT ?`,
+      accountId,
+      other,
+      limit,
+    )
+    .toArray();
+
+/** Whether the agent still waits for what it asked `other` in this message. */
+const isOpen = (
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  id: string,
+): boolean =>
+  sql
+    .exec(
+      `SELECT 1 FROM timeline_message WHERE message_id = ? AND account_id = ? AND other_id = ? AND ${OPEN}`,
+      id,
+      accountId,
+      other,
+    )
+    .toArray().length > 0;
 
 export {
   waitingMigrations as migrations,
@@ -370,6 +380,8 @@ export {
   selectOpen,
   selectOpenPulls,
   selectQuestions,
+  selectQuestionsTo,
+  isOpen,
   selectQuestionsOf,
   selectSpoken,
   setKey,

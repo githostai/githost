@@ -87,6 +87,53 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
   );
 }
 
+/** Questions one message ends at most: the oldest, so the next message ends any that are left. */
+const MAX_ENDED = 50;
+
+/**
+ * What a message just kept ends (githost#955). One the agent received ends the question it was written under, or those
+ * asked by the time it covers; one that takes back ends all the agent had asked them; and a question whose answer came
+ * first is over as it's kept.
+ */
+function endQuestions(sql: SqlStorage, m: Timeline.Recorded): void {
+  if (m.direction === "sent" && m.asks === true) {
+    sql.exec(
+      "UPDATE timeline_message AS q SET over_at = ? WHERE message_id = ? AND account_id = ? AND direction = 'sent' AND (" +
+        "EXISTS (SELECT 1 FROM timeline_message r INDEXED BY timeline_message_answers " +
+        "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' AND r.answers = q.message_id) " +
+        "OR EXISTS (SELECT 1 FROM timeline_message r INDEXED BY timeline_message_covers " +
+        "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' " +
+        "AND coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) >= q.at))",
+      m.at,
+      m.id,
+      m.accountId,
+    );
+    return;
+  }
+  if (m.direction === "sent" && m.asks !== false) return;
+  const other = m.direction === "sent" ? m.toId : m.fromId;
+  if (m.direction === "received" && m.answers !== undefined)
+    sql.exec(
+      "UPDATE timeline_message SET over_at = ? WHERE message_id = ? AND account_id = ? AND direction = 'sent' " +
+        "AND other_id = ? AND asks = 1 AND over_at IS NULL",
+      m.at,
+      m.answers,
+      m.accountId,
+      other,
+    );
+  else
+    sql.exec(
+      "UPDATE timeline_message SET over_at = ? WHERE seq IN (SELECT seq FROM timeline_message INDEXED BY timeline_message_open_to " +
+        "WHERE account_id = ? AND other_id = ? AND direction = 'sent' AND asks = 1 AND over_at IS NULL AND at <= ? " +
+        "ORDER BY at, seq LIMIT ?)",
+      m.at,
+      m.accountId,
+      other,
+      m.covers ?? m.at,
+      MAX_ENDED,
+    );
+}
+
 /** Whether a message of `accountId`'s, either way, is kept here from before `at`. */
 function spokeBefore(sql: SqlStorage, accountId: number, at: number): boolean {
   return (
@@ -414,6 +461,7 @@ export {
   selectAgentNow,
   selectFirstTo,
   selectLastFrom,
+  endQuestions,
   selectQuestionTo,
   selectSent,
   selectRuns,

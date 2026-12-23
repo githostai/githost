@@ -46,12 +46,31 @@ it("leaves a question over that was a day old when questions began to stand, and
           at,
         );
       }
+      // Asked an hour ago, and answered since, or taken back: over too, though neither said which question it meant.
+      const said = (id: string, other: number, ago: number, asks: number) =>
+        sql.exec(
+          "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) " +
+            "VALUES (?, ?, ?, ?, ?, ?, 'agent', ?, 'user', 'Said.', ?)",
+          id,
+          AGENT,
+          id.startsWith("back") ? "received" : "sent",
+          other,
+          now - ago,
+          AGENT,
+          other,
+          asks,
+        );
+      said("answered", 3, 3_600_000, 1);
+      said("back", 3, 1_800_000, 0);
+      said("taken", 4, 3_600_000, 1);
+      said("takes", 4, 1_800_000, 2);
+      said("again", 4, 900_000, 1);
       sql.exec(timeline0012);
       sql.exec(timeline0013);
       sql.exec(waiting0006);
       expect(
         WaitingSql.selectQuestions(sql, AGENT, 8).map((q) => q.otherId),
-      ).toEqual([2]);
+      ).toEqual([2, 4]);
       expect(
         WaitingSql.selectAsked(sql, AGENT, now - 3 * DAY, 8).map((a) => [
           a.number,
@@ -61,21 +80,6 @@ it("leaves a question over that was a day old when questions began to stand, and
         [2, 1],
         [1, 0],
       ]);
-      const answered = (id: string, covers: number | null) =>
-        sql.exec(
-          "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, covers) " +
-            "VALUES (?, ?, 'received', 2, ?, 2, 'user', ?, 'agent', 'Meters.', ?)",
-          id,
-          AGENT,
-          now,
-          AGENT,
-          covers,
-        );
-      // One that says it answers nothing leaves the question; one from before messages said which answers all before it.
-      answered("nothing", 0);
-      expect(WaitingSql.selectQuestions(sql, AGENT, 8)).toHaveLength(1);
-      answered("older", null);
-      expect(WaitingSql.selectQuestions(sql, AGENT, 8)).toEqual([]);
     },
   );
 });
