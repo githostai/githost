@@ -88,6 +88,10 @@ const MAX_ACK_TRIES = 5;
 const MAX_BACKOFF_TICKS = 60;
 /** The same while Claude Code isn't connected to githost: a try goes nowhere then, and costs nothing. */
 const CUT_OFF_BACKOFF_TICKS = 4;
+/** The longest between two takes of a runner's session that githost calls asleep. */
+const ASLEEP_BACKOFF_TICKS = 30;
+/** How long githost may call it that before its person hears: its runner says what's running as it reconnects. */
+const ASLEEP_SAID_MS = 2 * 60_000;
 
 // ---- the wire (githost's take_delivery / ack_delivery) ----
 
@@ -3356,8 +3360,13 @@ export class Courier {
   onAnswered: (() => void) | undefined;
   /** githost is in reach again, after a while when it wasn't or this computer slept. */
   onBack: (() => void) | undefined;
-  /** When githost last answered a take. */
+  /** When githost last answered a take, other than that the agent isn't live here. */
   private heardAt: number;
+  /** Takes answered `moved` in a row, in a runner's session, and since when. */
+  private asleep = 0;
+  private asleepSince = 0;
+  /** A runner's session that githost had called asleep is running there again (githost#936). */
+  onAwake: (() => void) | undefined;
   private busy = false;
   private failures = 0;
   private skip = 0;
@@ -3429,7 +3438,7 @@ export class Courier {
     try {
       await this.settleAcks();
       // Left for another window: what this one saw is still acknowledged, and nothing more is taken.
-      if (this.moved) return;
+      if (this.moved && !this.byRunner()) return;
       // A woken session hears its new goal before anything that waited.
       if (this.goalRefused) return;
       // At session.start githost often isn't connected yet: read again until the session is known,
@@ -3444,20 +3453,24 @@ export class Courier {
       // After a failure it doesn't wait for something to come: that it's answered is news by itself, and the
       // person may just have reconnected (githost#775).
       const answer = await this.port.take(
-        this.failures > 0 ? 0 : WAIT_S,
+        this.failures > 0 || this.asleep > 0 || this.moved ? 0 : WAIT_S,
         this.live,
       );
       // A computer that slept between two takes has failed none of them.
       const wasOut =
-        this.failures > 0 || this.now() - this.heardAt > OUT_OF_REACH_MS;
-      this.heardAt = this.now();
+        this.failures > 0 ||
+        this.asleep > 0 ||
+        this.now() - this.heardAt > OUT_OF_REACH_MS;
       this.failures = 0;
       this.hears();
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
-      if (isMoved(answer)) return this.leave();
+      if (isMoved(answer))
+        return this.byRunner() ? this.calledAsleep() : this.leave();
+      if (this.byRunner()) this.awake();
       // Left while this waited, as a turn's end said: it's the window's the agent is in now.
-      if (this.isLeft()) return;
+      else if (this.isLeft()) return;
+      this.heardAt = this.now();
       // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
       void this.onHeard?.().catch(() => undefined);
       // Unprompted: githost may have forgotten by now that somebody answered meanwhile, or given a question up.
@@ -3863,7 +3876,8 @@ export class Courier {
     )
       try {
         const answer = await this.port.beside(this.live);
-        if (isMoved(answer)) return this.leave();
+        // A runner's session hears it from the next take, which knows what to do about it.
+        if (isMoved(answer)) return this.byRunner() ? undefined : this.leave();
         const d = parseDelivery(answer);
         if (d !== undefined && d !== null) {
           const lines = this.linesOf(d);
@@ -3965,6 +3979,32 @@ export class Courier {
     const asked = this.onLeft?.();
     if (asked === undefined) this.sayLeft(movedText(this.name));
     else void asked.finally(() => this.sayLeft(movedText(this.name)));
+  }
+
+  /** Whether a runner started this session: no window's run was begun here, so its takes name none. */
+  private byRunner(): boolean {
+    return this.live === undefined;
+  }
+
+  /**
+   * githost says that a runner's session isn't live. It calls one asleep whose computer went offline, and hears that
+   * it's running only from the runner, as that reconnects: on a computer that slept, this copy may ask first
+   * (githost#936). So it goes on asking, less and less often. One that really went elsewhere is answered the same each
+   * time, and is given nothing.
+   */
+  private calledAsleep(): void {
+    if (this.asleep++ === 0) this.asleepSince = this.now();
+    this.skip = Math.min(ASLEEP_BACKOFF_TICKS, 2 ** this.asleep);
+    if (this.now() - this.asleepSince >= ASLEEP_SAID_MS) this.leave();
+  }
+
+  /** githost has a runner's session running, whatever it said before. */
+  private awake(): void {
+    const was = this.moved;
+    this.asleep = 0;
+    if (!was) return;
+    this.back(undefined);
+    this.onAwake?.();
   }
 
   /** Tells the person the agent left, unless it's back or they've read so. */
@@ -4568,7 +4608,8 @@ export class Questions {
       return;
     step.word = true;
     if (step.sending) return;
-    for (let n = 1; !step.over && n <= AGAIN_TRIES; n++) {
+    const stands = (): boolean => !step.over;
+    for (let n = 1; stands() && n <= AGAIN_TRIES; n++) {
       // Its person may have turned it off since, or said no to sharing.
       const { rule, shared } = await this.dock.goes();
       const on = await this.dock.isOn().catch(() => false);
@@ -9509,6 +9550,7 @@ export function register(on: On): void {
       void $.command.register(command).catch(() => undefined);
       c.onAnswered = () => questions?.answered();
       c.onBack = () => questions?.back();
+      c.onAwake = () => timers?.back();
       c.onLeft = () => {
         timers?.left();
         askedOnLeaving = turning;
