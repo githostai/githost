@@ -13,7 +13,7 @@ import type { TasksShown, TimerShown } from "../../lib/account/agent-header";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { TimeUsed } from "../../lib/account/time-used";
 import type { AgentSession } from "../../lib/sessions";
-import type { Started } from "../../lib/started";
+import { namesNobody, type Started } from "../../lib/started";
 import { AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
 import { gist } from "../../lib/feedrows";
 import { agentPath, dayOf, orgPath, profilePath, sessionsPath } from "../../lib/format";
@@ -45,8 +45,8 @@ const { login, viewer, creator, newest, person, org, app, tasks, timer, uses, se
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 const who = (l: string) => (l === viewer ? "you" : l);
 // Whose it is, to everyone signed in who sees the page, wherever the row doesn't already say so by naming them as
-// its starter. Whoever assigned it is named there too; a rule's line names the rule, not a person.
-const starter = newest !== undefined ? (newest.cause?.kind === "rule" ? null : newest.startedBy) : creator;
+// its starter. Whoever assigned it is named there too; a rule's line names the rule, not a person, and one begun in a window names nobody.
+const starter = newest !== undefined ? (newest.cause?.kind === "rule" || namesNobody(newest) ? null : newest.startedBy) : creator;
 const forWhom = person !== null && person !== starter ? person : null;
 const inOrg = org !== null && !login.startsWith(`${org}/`) ? org : null;
 // The row names two keys at most, then counts the rest: What it may do, further down, lists them all.
