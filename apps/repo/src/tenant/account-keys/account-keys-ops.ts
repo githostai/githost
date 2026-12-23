@@ -202,6 +202,19 @@ async function one(
   return key;
 }
 
+/** The repositories here with keys of their own: from the rows each one's keys object keeps right. No calls. */
+function keeping(context: Tenant.Context): AccountKeys.Keeping {
+  const most = AccountKeys.MAX_KEEPING_READ;
+  const all = ReachSql.selectReposWithKeys(context.sql, most);
+  return {
+    repositories: all.slice(0, AccountKeys.MAX_KEEPING),
+    more:
+      all.length === most
+        ? null
+        : Math.max(0, all.length - AccountKeys.MAX_KEEPING),
+  };
+}
+
 async function list(access: Tenant.ContextAccess): Promise<AccountKeys.Answer> {
   const { keys, home } = await front(access);
   const answer = await KeysClient.list(keys, home);
@@ -220,6 +233,7 @@ async function list(access: Tenant.ContextAccess): Promise<AccountKeys.Answer> {
         openCount: open.length,
       };
     }),
+    keeping: keeping(access.context),
   };
 }
 

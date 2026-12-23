@@ -52,9 +52,9 @@ const note = flash(Astro.url);
     {read[2].length > 0 && (
       <section aria-labelledby="transcripts-h" class="set-sec">
         <div class="set-head">
-          <h2 id="transcripts-h">Transcripts from your Claude Code</h2>
+          <h2 id="transcripts-h">Used with Claude Code</h2>
         </div>
-        <p class="tr-intro">Computers where your agents worked in your own Claude Code window, through githost's plugin. githost can't start anything on them. Choose on each whether its transcripts come to githost.</p>
+        <p class="tr-intro">Computers where your agents worked in a Claude Code window, through githost's plugin. <strong>If you don't recognize one,</strong> open it to see which agents were used on it and cut them off. githost can't start anything on these computers. On each, you also choose whether its transcripts come to githost.</p>
         <ul class="set-sheet set-rows" aria-labelledby="transcripts-h">
           {read[2].map((m) => (
             <li class="set-row">

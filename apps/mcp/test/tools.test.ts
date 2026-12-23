@@ -6746,6 +6746,65 @@ describe("the supervisor tools", () => {
     expect(w.repoCalls().length).toBe(calls);
   });
 
+  it("set_access takes a role on every repository away, and names who below lost theirs (#906)", async () => {
+    let losing: unknown = {
+      role: "admin",
+      givenAt: 0,
+      agents: [
+        { accountId: 9, login: "mona/kid", role: "write", repositories: 1 },
+      ],
+      next: null,
+      by: null,
+      known: true,
+    };
+    const w = fakeWorld({
+      tenant: (c) =>
+        c.method === "DELETE"
+          ? { status: 204, body: null }
+          : { status: 200, body: losing },
+    });
+    const set = async (role: string | null) =>
+      (
+        await callTool(w, w.accounts.agent.token, "set_access", {
+          agent: "mona/scout",
+          repository: "all",
+          role,
+        })
+      ).body;
+    expect(at(await set(null), "result", "structuredContent")).toMatchObject({
+      agent: "mona/scout",
+      repository: "all",
+      role: null,
+      also_lost: [{ agent: "mona/kid", role: "write", repositories: 1 }],
+      also_lost_more: false,
+    });
+    const path = "/reach/agents/" + String(SCOUT) + "/all";
+    const asked = () =>
+      w
+        .repoCalls()
+        .filter((c) => c.to === "tenant")
+        .map((c) => [c.to, c.method, c.path]);
+    const both = [
+      ["tenant", "GET", path + "/losing"],
+      ["tenant", "DELETE", path],
+    ];
+    expect(asked()).toEqual(both);
+    // Giving it is a person's.
+    expect(at(await set("write"), "result", "isError")).toBe(true);
+    expect(asked()).toEqual(both);
+    // None to take: nothing is asked to go.
+    losing = {
+      role: null,
+      givenAt: null,
+      agents: [],
+      next: null,
+      by: null,
+      known: true,
+    };
+    expect(JSON.stringify(await set(null))).toContain("nothing changed");
+    expect(asked()).toEqual([...both, both[0]]);
+  });
+
   it("start_agent passes on why an agent wasn't made, names the repository, and starts nothing", async () => {
     const refusals: [string, string][] = [
       [
@@ -7262,7 +7321,12 @@ describe("send", () => {
         path: "/goal/asked",
         body: {
           what: [
-            { on: "message", account: PERSON.id, repoId: null, thing: null },
+            {
+              on: "message",
+              account: PERSON.id,
+              repoId: null,
+              thing: "message/m-i101",
+            },
           ],
           asks: true,
           at: expect.any(Number) as unknown,
