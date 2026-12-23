@@ -65,6 +65,12 @@ export default async function walk(w: Walk): Promise<void> {
 
   await open("/settings/keys");
   await says("nothing saved", /No keys yet/);
+  check(
+    "harbor's keys are a press away",
+    (await page
+      .locator('main a[href="/orgs/harbor/settings/keys"]')
+      .innerText()) === "harbor's keys",
+  );
   await four("me-empty");
   await open(
     "/settings/keys/new?" +
