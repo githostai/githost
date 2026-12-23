@@ -428,7 +428,13 @@ impl Wanted {
         name.push(WANTED);
         let path = PathBuf::from(name);
         let mut by = WANTED_BY.lock().unwrap_or_else(|e| e.into_inner());
-        *by.entry(path.clone()).or_insert(0) += 1;
+        let n = by.entry(path.clone()).or_insert(0);
+        if *n == 0 {
+            // The plugin looks only now and then whether anybody follows, so it may have written once more after the
+            // last left: a command of then would read as running to whoever comes now.
+            let _ = std::fs::remove_file(now);
+        }
+        *n += 1;
         let _ = std::fs::write(&path, "");
         Wanted(path)
     }
@@ -1016,6 +1022,10 @@ mod tests {
         };
         line(said("u1", "long ago"));
         line(said("u2", "just before"));
+        // What the plugin wrote after the last to follow had left, which the first to come again isn't told.
+        let left = json!({ "turn_since": 1, "running":
+            [{ "id": "t0", "tool": "Bash", "input": { "command": "make" }, "at": 1 }] });
+        std::fs::write(&now, left.to_string()).unwrap();
 
         let gone = AtomicBool::new(false);
         let asking = Mutex::new(None::<Value>);
