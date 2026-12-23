@@ -330,30 +330,31 @@ describe("what a job's token writes", () => {
           .map((r) => r.event),
       );
     await inSql(w, (sql) => {
-      PushHooksSql.writeRegistration(
+      PushHooksSql.writeMods(
         sql,
         {
           ref: "refs/heads/main",
-          registration: {
-            tree: "d".repeat(40),
-            bundle: "e".repeat(40),
-            permissions: null,
-            hooks: (
-              ["issues", "issue_comment", "check_run", "status"] as const
-            ).map((event) => ({
-              module: "register.ts",
-              name: "hear_" + event,
-              event,
-              ref: null,
-              paths: null,
-              content: false,
-              partial: false,
-              work: false,
-              catches: false,
-              from: "anyone" as const,
-            })),
-          },
-          code: "export default 1;",
+          mods: [
+            {
+              file: "triage.ts",
+              bundle: "e".repeat(40),
+              permissions: null,
+              hooks: (
+                ["issues", "issue_comment", "check_run", "status"] as const
+              ).map((event) => ({
+                name: "triage/hear_" + event,
+                event,
+                ref: null,
+                paths: null,
+                content: false,
+                partial: false,
+                work: false,
+                catches: false,
+                from: "anyone" as const,
+              })),
+              code: "export default 1;",
+            },
+          ],
         },
         {
           act: actOf(OWNER, null, { login: "octo" }),
