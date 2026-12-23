@@ -241,7 +241,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?, key?}]}, `signIn` the email of the way to sign in an entry is about, `key` what the key it's on is called. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
-    // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
+    // Its items are the entries (2 read, 8 written: the row, its six indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
     // the emails of how a person signs in and the names of keys, the same: an entry has
     // one of those two, never both.
@@ -250,7 +250,7 @@ const TENANT_ROUTES: readonly Route[] = [
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
       // secret was saved (claude-saved-actor.ts).
       written: 8,
-      each: { read: 3, written: 7, most: 3 * AUDIT_COPIES },
+      each: { read: 3, written: 8, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -264,7 +264,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // which names a giver, an agent, a key and its repository (1,207 for a page of 100, tenant-domain.test.ts).
     rows: { read: 2_200, written: 0 },
     summary:
-      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&by=&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. `by` is the id of whoever did it, or began what it followed from, and is read by an index. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",

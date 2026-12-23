@@ -8,7 +8,12 @@ import {
 } from "node:assert/strict";
 import { test } from "node:test";
 import type * as Audit from "@githost/lib/audit";
-import { acceptedActs, rowOf } from "../src/lib/account/audit.ts";
+import {
+  acceptedActs,
+  emptyWords,
+  narrowedTo,
+  rowOf,
+} from "../src/lib/account/audit.ts";
 
 const AGENT = 2 ** 40 + 10;
 const listed = (
@@ -841,5 +846,31 @@ void test("a skipped branch rule says which branch, what was skipped and the com
   deepStrictEqual(
     changes({ skipped: ["creation"] }, { oid: "0".repeat(40) }).at(-1),
     ["Commit", "—", "bbbbbbb"],
+  );
+});
+
+void test("one agent's log says when it did nothing, and narrowing it further keeps whose it is", () => {
+  const none = { first: true, narrowed: false, more: false };
+  strictEqual(
+    emptyWords({ ...none, by: "harbor/scribe" }),
+    "Nothing harbor/scribe did is in this log.",
+  );
+  strictEqual(
+    emptyWords({ ...none, narrowed: true, by: "harbor/scribe" }),
+    "Nothing of this kind by harbor/scribe is in this log.",
+  );
+  strictEqual(emptyWords({ ...none, by: null }), "Nothing recorded yet.");
+  const at = "https://githost.test/settings/security-log";
+  strictEqual(
+    narrowedTo(
+      new URL(`${at}?by=harbor%2Fscribe&why=blocked&after=9`),
+      "what",
+      "role",
+    ),
+    "/settings/security-log?by=harbor%2Fscribe&what=role",
+  );
+  strictEqual(
+    narrowedTo(new URL(at), "why", "repository-made"),
+    "/settings/security-log?why=repository-made",
   );
 });

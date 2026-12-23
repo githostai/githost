@@ -1911,7 +1911,10 @@ export function agentsByLoginsQuery(
   };
 }
 
-/** Owned agents by `owner/name` login, keyed by the login as asked, lowercased: one query. */
+/**
+ * Owned agents by `owner/name` login, keyed by the login as asked, lowercased: one query. Of two by one name, the one at
+ * work: a retired agent's name can be taken again.
+ */
 export async function agentsByLogins(
   r: Reads,
   logins: readonly string[],
@@ -1924,7 +1927,8 @@ export async function agentsByLogins(
     [agentsByLoginsQuery(asked, which)],
     ([got]) => got.length < new Set(asked.map((l) => l.toLowerCase())).size,
   );
-  return new Map(rows.map((x) => [x.asked, agent(x)]));
+  const atWork = rows.filter((x) => x.retired_at === null);
+  return new Map([...rows, ...atWork].map((x) => [x.asked, agent(x)]));
 }
 
 /**

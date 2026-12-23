@@ -280,6 +280,8 @@ async function listTenantAudit(
   q: {
     readonly before: number | null;
     readonly limit: number;
+    /** Only what this account did or began, by its id. */
+    readonly by: number | null;
     readonly what: string | null;
     readonly why: string | null;
   },
@@ -293,6 +295,7 @@ async function listTenantAudit(
         query({
           before: q.before,
           limit: q.limit,
+          by: q.by,
           what: q.what,
           why: q.why,
         }),
@@ -302,10 +305,13 @@ async function listTenantAudit(
       readonly entries: readonly Older<Audit.Listed, "key">[];
     }
   >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without the key's name, and
+  // everybody's entries whoever was asked for: another's mustn't pass for theirs.
   return {
     ...page,
-    entries: page.entries.map((l) => ({ ...l, key: l.key ?? null })),
+    entries: page.entries
+      .filter((l) => q.by === null || l.entry.by?.id === q.by)
+      .map((l) => ({ ...l, key: l.key ?? null })),
   };
 }
 

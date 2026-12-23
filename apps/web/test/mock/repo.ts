@@ -5649,7 +5649,7 @@ const TENANTS: Record<
     }
     // The org's audit log: ada accepts an invitation, gives scout Write on one branch, takes it from core.
     if (method === "GET" && url.pathname === "/audit")
-      return json(auditPage(now));
+      return json(auditPage(now, url.searchParams.get("by")));
     // The teams granted atlas: core, to write.
     // Who gets access back with its deleted retired: Core, and every member.
     if (method === "GET" && url.pathname === "/reach/repos/12/returning")
@@ -7873,8 +7873,8 @@ function ownAuditPage(
   }
 }
 
-/** A page of the org's audit log as its Tenant answers it, newest first. */
-function auditPage(now: number): Audit.Page {
+/** A page of the org's audit log as its Tenant answers it, newest first: account `by`'s entries, or everybody's. */
+function auditPage(now: number, by: string | null): Audit.Page {
   const atlas = { kind: "repository", id: 7 } as const;
   const read = { role: "read", refs: null, paths: null };
   const entry = (
@@ -7950,7 +7950,7 @@ function auditPage(now: number): Audit.Page {
         before: read,
         after: null,
       }),
-    ],
+    ].filter((l) => by === null || String(l.entry.by?.id) === by),
     next: null,
   };
 }

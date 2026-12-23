@@ -7622,6 +7622,17 @@ void describe("server rendering", () => {
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
+    // One person's acts alone, by their login: whose is said, and the box holds it.
+    const hoppers = await get("/orgs/acceptance/settings/audit-log?by=Hopper");
+    assert.match(hoppers, /Only what <strong[^>]*>hopper<\/strong> did in/);
+    assert.match(hoppers, /hopper accepted an invitation to acceptance\/atlas/);
+    assert.doesNotMatch(hoppers, /took team core/);
+    assert.match(hoppers, /href="[^"]*\?by=Hopper&(?:amp;|#38;)?what=role"/);
+    const nobodys = await get(
+      "/orgs/acceptance/settings/audit-log?by=no-such-person",
+    );
+    assert.match(nobodys, /Nobody goes by no-such-person\./);
+    assert.doesNotMatch(nobodys, /took team core/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
         role: "write",

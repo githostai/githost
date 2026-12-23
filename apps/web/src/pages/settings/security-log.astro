@@ -1,12 +1,13 @@
 ---
 // Settings → Security log: what changed in who can sign in as you, what acts for you and what it reaches,
-// newest first, by whoever did it (lib/account/audit.ts). Only you read it, not your agents. `?what=` and
-// `?why=` narrow it.
+// newest first, by whoever did it (lib/account/audit.ts). Only you read it, not your agents. `?by=`, a
+// person's or an agent's login, `?what=` and `?why=` narrow it.
 import AuditList from "../../components/AuditList.astro";
+import AuditNarrow from "../../components/AuditNarrow.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
-import { auditOf, auditWord, emptyWords } from "../../lib/account/audit";
+import { auditOf, auditWord, emptyWords, whoseActs } from "../../lib/account/audit";
 import { viewerRef } from "../../lib/account/read";
 import { idKey, keyAt, keyLinks } from "../../lib/paging";
 
@@ -18,25 +19,26 @@ const word = (name: string): string | null => {
 };
 const what = word("what");
 const why = word("why");
+const typed = (Astro.url.searchParams.get("by") ?? "").trim();
+const whose = typed === "" ? null : await whoseActs(services, typed);
 const at = keyAt(Astro.url, idKey);
-const page = await auditOf(services, me.name, viewerRef(services).accountId, { before: at.after === null ? null : Number(at.after), what, why }, me.name);
-const links = keyLinks(Astro.url, at, page.next);
+const page = typed !== "" && whose === null ? null : await auditOf(services, me.name, viewerRef(services).accountId, { before: at.after === null ? null : Number(at.after), by: whose?.id ?? null, what, why }, me.name);
+const links = keyLinks(Astro.url, at, page?.next ?? null);
 ---
 <SettingsLayout title="Security log" current="security-log">
   <PageHeader title="Security log">
     <Fragment slot="description">Changes to how you sign in, your tokens and connected apps, your agents and what they may do, and who can reach your repositories. Only you see it. What you change in an organization, its agents included, is in that organization's Audit log.</Fragment>
   </PageHeader>
   <div class="stack-lg">
-    {(what !== null || why !== null) && <p class="sl-d">Showing one kind of change. <a href={Astro.url.pathname}>Show everything</a></p>}
+    <AuditNarrow typed={typed} by={whose?.login ?? null} what={what} why={why} where="your account and repositories" />
+    {page !== null && (
     <Pagination label="Pages of your security log" previous={links.previous} following={links.next}>
       {page.items.length === 0 ? (
-        <div class="set-sheet"><p class="set-empty">{emptyWords({ first: at.after === null, narrowed: what !== null || why !== null, more: page.next !== null })}</p></div>
+        <div class="set-sheet"><p class="set-empty">{emptyWords({ first: at.after === null, narrowed: what !== null || why !== null, more: page.next !== null, by: whose?.login ?? null })}</p></div>
       ) : (
         <AuditList rows={page.items} />
       )}
     </Pagination>
+    )}
   </div>
 </SettingsLayout>
-<style>
-  .sl-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-</style>

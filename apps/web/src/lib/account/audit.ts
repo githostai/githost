@@ -7,8 +7,9 @@
 // the log kept no name, and a Project by its title as now. Where neither is there (a team or a Project
 // since deleted, a directory that didn't answer), the sentence says the number.
 //
-// Bounds, in subrequests: auditOf 1 (the Tenant).
+// Bounds, in subrequests: auditOf 1 (the Tenant), whoseActs 1 (the directory).
 
+import { accountByLogin, agentsByLogins } from "@githost/directory/read";
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
 import type * as Issues from "@githost/repo/issues";
@@ -29,10 +30,44 @@ export function emptyWords(q: {
   readonly first: boolean;
   readonly narrowed: boolean;
   readonly more: boolean;
+  /** Whose acts alone are asked for, as the page calls them. */
+  readonly by: string | null;
 }): string {
   if (q.more) return "None in this part of the log. Next looks further back.";
   if (!q.first) return "No earlier entries.";
+  if (q.by !== null)
+    return q.narrowed
+      ? `Nothing of this kind by ${q.by} is in this log.`
+      : `Nothing ${q.by} did is in this log.`;
   return q.narrowed ? "None of this kind." : "Nothing recorded yet.";
+}
+
+/** Whose acts a page shows: a person or an agent, retired ones too, by the login in `?by=`; null when nobody goes by it. */
+export async function whoseActs(
+  s: Services,
+  login: string,
+): Promise<{ readonly id: number; readonly login: string } | null> {
+  const directory = await s.directory();
+  s.budget.spend("directory account by login");
+  const found = login.includes("/")
+    ? (await agentsByLogins(directory, [login], "retired-too")).get(
+        login.toLowerCase(),
+      )
+    : await accountByLogin(directory, login);
+  return found === undefined ? null : { id: found.id, login: found.login };
+}
+
+/** The address of a log narrowed by `name` too, keeping whose acts it shows. */
+export function narrowedTo(
+  url: URL,
+  name: "what" | "why",
+  word: string,
+): string {
+  const q = new URLSearchParams();
+  const by = url.searchParams.get("by") ?? "";
+  if (by !== "") q.set("by", by);
+  q.set(name, word);
+  return `${url.pathname}?${q.toString()}`;
 }
 
 /** One entry as the list shows it. */
@@ -1213,7 +1248,13 @@ export async function auditOf(
   s: Services,
   org: string,
   tenantId: number,
-  q: { before: number | null; what: string | null; why: string | null },
+  q: {
+    before: number | null;
+    /** An account's id. */
+    by: number | null;
+    what: string | null;
+    why: string | null;
+  },
   /** Who reads it, by login: they're "you" in its sentences. */
   viewer: string | null,
 ): Promise<{ items: AuditRow[]; next: string | null }> {
@@ -1222,7 +1263,13 @@ export async function auditOf(
     return Tenant.auditLog(
       { TenantDomain: (await s.env()).TenantDomain, token: on ?? undefined },
       { tenantId },
-      { before: q.before, limit: AUDIT_PAGE, what: q.what, why: q.why },
+      {
+        before: q.before,
+        limit: AUDIT_PAGE,
+        by: q.by,
+        what: q.what,
+        why: q.why,
+      },
     );
   });
   const accepted = acceptedActs(page.entries);

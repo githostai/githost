@@ -1,0 +1,44 @@
+---
+/**
+ * What an audit log is narrowed to, above it: whose acts, asked in a box, and the kind of change its entries' links ask
+ * for. "What did this agent do?" is what somebody comes to a log with after a token leaks, or on any day.
+ *
+ * @example <AuditNarrow typed="harbor/scribe" by="harbor/scribe" what={null} why={null} where="harbor and its repositories" />
+ */
+import { whatWords, whyWords } from "../lib/account/audit";
+import Button from "./Button.astro";
+import LoginBox from "./LoginBox.astro";
+
+interface Props {
+  /** What was asked for by name; empty for everybody. */
+  typed: string;
+  /** Whose acts it shows, by login; null for everybody's, or where nobody goes by what was typed. */
+  by: string | null;
+  what: string | null;
+  why: string | null;
+  /** Where the log's changes were made, in words. */
+  where: string;
+}
+const { typed, by, what, why, where } = Astro.props;
+const nobody = typed !== "" && by === null;
+const kinds = [what === null ? null : whatWords(what), why === null ? null : (whyWords(why) ?? why)].filter((x) => x !== null).join(", ");
+---
+<form method="get" action={Astro.url.pathname} class="set-sheet set-add" role="search" aria-label="Narrow the log">
+  <div class="field an-who">
+    <label for="an-by">What one person or agent did</label>
+    <LoginBox id="an-by" name="by" value={typed} invalid={nobody} describedby={nobody ? "an-nobody" : undefined} />
+  </div>
+  {what !== null && <input type="hidden" name="what" value={what} />}
+  {why !== null && <input type="hidden" name="why" value={why} />}
+  <Button type="submit">Show</Button>
+  {nobody && <p class="hint" id="an-nobody">Nobody goes by {typed}. Type a person's login, or an agent's as <code>owner/name</code>.</p>}
+</form>
+{(by !== null || kinds !== "") && (
+  <p class="an-only">
+    {by === null ? <>Only <strong>{kinds}</strong>.</> : <>Only what <strong>{by}</strong> did in {where}, and what followed from it{kinds !== "" && <>: <strong>{kinds}</strong></>}.</>} <a href={Astro.url.pathname}>Show everything</a>
+  </p>
+)}
+<style>
+  .an-who { flex: 1 1 16rem; }
+  .an-only { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+</style>

@@ -38,12 +38,29 @@ describe("a Tenant on the version before", () => {
     const page = await TenantClient.auditLog(
       tenant({ entries: [{ seq: 2 }, { seq: 1, key: "CI" }], next: null }),
       { tenantId: 1 },
-      { before: null, limit: 30, what: null, why: null },
+      { before: null, limit: 30, by: null, what: null, why: null },
     );
     expect(page.entries).toEqual([
       { seq: 2, key: null },
       { seq: 1, key: "CI" },
     ]);
+  });
+
+  it("answers everybody's entries when asked for one agent's, and only that agent's are shown", async () => {
+    const of = (seq: number, by: unknown) => ({
+      seq,
+      entry: { by },
+      key: null,
+    });
+    const page = await TenantClient.auditLog(
+      tenant({
+        entries: [of(3, { id: 5 }), of(2, null), of(1, { id: 6 })],
+        next: 1,
+      }),
+      { tenantId: 1 },
+      { before: null, limit: 30, by: 6, what: null, why: null },
+    );
+    expect(page).toEqual({ entries: [of(1, { id: 6 })], next: 1 });
   });
 
   it("hasn't said which keys an agent has through its repositories", async () => {
