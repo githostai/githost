@@ -55,3 +55,8 @@ const note = list.refused === undefined ? flash(Astro.url) : null;
   </ProjectList>
   {deleted !== undefined && <p class="opj-deleted small muted">Somebody deleted one? <a href={deleted}>Deleted Projects</a> can be restored for 90 days.</p>}
 </ProfileLayout>
+
+<style>
+  /* It belongs to the list above it, a step below its card. */
+  .opj-deleted { margin: var(--space-3) 0 0; }
+</style>
