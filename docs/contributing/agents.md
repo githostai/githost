@@ -292,6 +292,7 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 - **Trying again is the same start, sent through `githost-mod-start`.** The agent judges it from the beginning, as whoever asked: whether they may, whether it's stopped, its budget. So nothing is decided from what was true when it began to wait.
 - **A start by hand leaves what it asked with the agent,** in `WaitsToStart`. Whatever ends the wait clears that row, so a try that arrives late starts nothing. The owner has only who asked, when, and on which issue.
 - **An end says until when.** It may arrive late, and mustn't end a start asked for since.
+- **An organization's owners get one line, however many of its agents wait** (`waiting-start-line-ops.ts`), because only they can give an agent a way to use Claude. It rings as the first starts waiting, changes its words with each one after, and settles once none waits. Saving a key doesn't settle it, since the key may be for other agents. It names who asked and the organization's own issue, never what was written. The agent's page reads `ownersTold` from `GET /session/list`, true once every owner's Inbox has the line.
 
 ### Edits and deletions
 
