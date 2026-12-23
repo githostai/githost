@@ -1417,6 +1417,9 @@ jobs:
         'class="repo-owner" href="/acceptance">acceptance<',
       ],
     ],
+    // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
+    ["/acceptance/atlas.wiki", ["Home.md"]],
+    ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [
