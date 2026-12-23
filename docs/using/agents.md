@@ -978,7 +978,8 @@ goal, what it spends, its sessions or its messages, and the page doesn't mention
 ### Where the money went
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls
-today, over the last 7 days or over the last 30, in your own days, with a bar for each day. Under that are two lists,
+today, over the last 7 days, over the last 30 or this month, in your own days, with a bar for each day. Press a day's bar
+to see that day alone. Under that are two lists,
 each with the most first and each adding up to the total:
 
 - **Which agents.** What each one spent itself, with what every agent below it spent beside it, the days it spent it

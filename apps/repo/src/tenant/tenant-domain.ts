@@ -1236,14 +1236,17 @@ class TenantDomain extends DurableObject<Env> {
                         ListingOps.queryOf(url.searchParams),
                       ),
                     );
-      case "spent":
+      case "spent": {
+        const bounds = SpentOps.boundsOf(url.searchParams, Date.now());
         return json(
           SpentOps.read(
             access,
-            SpentOps.boundsOf(url.searchParams, Date.now()),
+            bounds,
+            SpentOps.ofDay(url.searchParams, bounds),
             Date.now(),
           ),
         );
+      }
       case "stops":
         return json(await StopsOps.left(access, param(params, "accountId")));
       case "views":

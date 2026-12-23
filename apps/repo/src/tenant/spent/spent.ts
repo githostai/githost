@@ -40,7 +40,7 @@ interface SpentAgent extends Sum {
   readonly on: readonly SpentGoal[];
 }
 
-/** GET /agents/spent's answer, in micro-dollars. */
+/** GET /agents/spent's answer, in micro-dollars. With `of`, `agents` and `goals` are of that day alone. */
 interface Spent {
   /** The whole team's. */
   readonly team: Sum;

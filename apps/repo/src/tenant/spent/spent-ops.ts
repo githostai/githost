@@ -112,6 +112,23 @@ function boundsOf(params: URLSearchParams, now: number): number[] {
   return at;
 }
 
+/** `?of=`: which of the days between `bounds` the agents and goals are of, the first 0; all of them without it. */
+function ofDay(
+  params: URLSearchParams,
+  bounds: readonly number[],
+): number | undefined {
+  const text = params.get("of");
+  if (text === null) return undefined;
+  const day = Number(text);
+  if (!Number.isSafeInteger(day) || day < 0 || day > bounds.length - 2)
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "of: one of the days between at's instants, the first 0",
+    });
+  return day;
+}
+
 /** A row's quarters summed into the days between `bounds`. */
 function sumIn(
   quarters: SpentSql.Quarters,
@@ -201,21 +218,25 @@ function spentSince(
 function read(
   access: Tenant.ContextAccess,
   bounds: readonly number[],
+  day: number | undefined,
   now: number,
 ): Spent.Val {
   StatusOps.requireAll(access);
-  return readOf(access.context.sql, bounds, now);
+  return readOf(access.context.sql, bounds, day, now);
 }
 
 function readOf(
   sql: SqlStorage,
-  bounds: readonly number[],
+  all: readonly number[],
+  day: number | undefined,
   now: number,
 ): Spent.Val {
+  // The lists are of one day where one was asked; the team's days are always all of them.
+  const bounds = day === undefined ? all : all.slice(day, day + 2);
   const agents = SpentSql.agents(sql, now, LOOK);
   const own = new Map([...agents].map(([id, a]) => [id, a.own]));
   return {
-    team: sumIn(SpentSql.team(sql), bounds),
+    team: sumIn(SpentSql.team(sql), all),
     since: SpentSql.since(sql),
     agents: mostIn(own, bounds, SHOWN).map(([accountId, s]) => ({
       accountId,
@@ -234,6 +255,7 @@ export {
   SHOWN,
   boundsOf,
   heard,
+  ofDay,
   prune,
   read,
   readOf,

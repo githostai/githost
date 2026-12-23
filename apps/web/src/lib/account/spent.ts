@@ -3,7 +3,7 @@
 //
 // Bounds, in subrequests: 7. The viewer's organizations (1), each owner's Tenant (4), the owners' names (1),
 // and what the issues are (1).
-import { dayStart } from "@githost/rest/home";
+import { dateOf, dayStart, zoneOf } from "@githost/rest/home";
 import * as SpentRest from "@githost/rest/spent";
 import { currentZone } from "../format";
 import type { Services } from "../services/request";
@@ -17,19 +17,32 @@ export interface SpentRead {
   readonly links: RefsNow;
 }
 
-/** What the agents the viewer answers for spent in their last `days` days: one owner's with `only`. */
+/** The viewer's date, as 2026-12-23. */
+export const today = (): string =>
+  dateOf(zoneOf(currentZone() ?? null), Date.now());
+
+/**
+ * What the agents the viewer answers for spent in their last `days` days: one owner's with `only`. With `asked`, the
+ * lists are of that day alone, where it's one of them.
+ */
 export async function readSpent(
   s: Services,
   days: number,
+  asked: string | null,
   only: number | undefined,
 ): Promise<SpentRead> {
+  const zone = zoneOf(currentZone() ?? null);
+  const day = Array.from({ length: days }, (_, i) =>
+    dateOf(zone, dayStart(zone, Date.now(), i)),
+  ).find((d) => d === asked);
   const spent = await s.withSeal(async (on) => {
     // Whom they answer for, each owner's Tenant, and the names: as many as it may take.
     for (let i = 0; i < SpentRest.BOUNDS.spent; i++)
       s.budget.spend("where the money went");
     return SpentRest.spent(await s.rest(on), {
-      timeZone: currentZone() ?? null,
+      timeZone: zone,
       days,
+      day,
       only,
     });
   });
@@ -39,7 +52,10 @@ export async function readSpent(
       s,
       refsIn(spent).map((issue) => ({ text: "", issue })),
       // From the midnight the money starts at, so the two are of the same days.
-      { landedSince: dayStart(spent.time_zone, Date.now(), days - 1) },
+      // Over a single day past it isn't asked: a day's merges are mostly other days' money.
+      day === undefined
+        ? { landedSince: dayStart(zone, Date.now(), days - 1) }
+        : {},
     ),
   };
 }

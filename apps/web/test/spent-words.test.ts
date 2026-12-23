@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  besideDay,
   onWords,
   landedWords,
+  overWords,
   periodOf,
   refsIn,
   shareWords,
@@ -26,11 +28,30 @@ void describe("where the money went, in words", () => {
   });
 
   void it("takes a week where the address names no period, and says a share", () => {
-    assert.equal(periodOf(null).days, 7);
-    assert.equal(periodOf("30").days, 30);
-    assert.equal(periodOf("400").days, 7);
+    const today = "2026-12-23";
+    assert.equal(periodOf(null, today).days, 7);
+    assert.equal(periodOf("30", today).days, 30);
+    assert.equal(periodOf("400", today).days, 7);
+    // This month goes back to the 1st, whatever today is.
+    const month = periodOf("month", today);
+    assert.equal(month.days, 23);
+    assert.equal(overWords(month, today, "2026-12-01"), "in December so far");
+    assert.equal(periodOf("month", "2026-12-01").days, 1);
     assert.equal(shareWords(5, 12), "42%");
     assert.equal(shareWords(0.01, 12), "<1%");
+  });
+
+  void it("steps from a day to the nearest ones something was spent in", () => {
+    const days = [
+      { date: "2026-12-20", usd: 3 },
+      { date: "2026-12-21", usd: 0 },
+      { date: "2026-12-22", usd: 5 },
+      { date: "2026-12-23", usd: 0 },
+    ];
+    assert.deepEqual(besideDay(days, "2026-12-22"), {
+      before: "2026-12-20",
+      after: undefined,
+    });
   });
 
   void it("says what landed for an issue, and nothing where nothing did", () => {

@@ -3,16 +3,59 @@ import type { Spent, SpentOn } from "@githost/rest/spent";
 import { issuePath, plural } from "../format.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
-/** The periods the page offers, in days, today included. */
-export const PERIODS = [
-  { days: 1, label: "Today" },
-  { days: 7, label: "7 days" },
-  { days: 30, label: "30 days" },
-] as const;
+/** A period the page offers: `?days=` names it by `key`, and it's `days` long, today included. */
+export interface Period {
+  readonly key: "1" | "7" | "30" | "month";
+  readonly days: number;
+  readonly label: string;
+}
+
+/** The periods the page offers on `today`, the reader's date as 2026-12-23. */
+export const periodsOn = (
+  today: string,
+): readonly [Period, Period, ...Period[]] => [
+  { key: "1", days: 1, label: "Today" },
+  { key: "7", days: 7, label: "7 days" },
+  { key: "30", days: 30, label: "30 days" },
+  { key: "month", days: Number(today.slice(8)), label: "This month" },
+];
 
 /** The period `?days=` names; a week where it names none of them. */
-export const periodOf = (raw: string | null): (typeof PERIODS)[number] =>
-  PERIODS.find((p) => String(p.days) === raw) ?? PERIODS[1];
+export const periodOf = (raw: string | null, today: string): Period => {
+  const periods = periodsOn(today);
+  return periods.find((p) => p.key === raw) ?? periods[1];
+};
+
+/** When a period was, after its amount: "in the last 7 days, Dec 17 to today", "in December so far". */
+export function overWords(period: Period, today: string, from: string): string {
+  switch (period.key) {
+    case "1":
+      return "today so far";
+    case "7":
+    case "30":
+      return `in the last ${String(period.days)} days, ${dateWords(from)} to today`;
+    case "month":
+      return `in ${monthWords(today)} so far`;
+  }
+}
+
+/** "December", from 2026-12-17. */
+export const monthWords = (date: string): string =>
+  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(
+    new Date(date + "T00:00:00Z"),
+  );
+
+/** The nearest days something was spent in before and after `day`; undefined where there's none. */
+export function besideDay(
+  days: readonly { readonly date: string; readonly usd: number }[],
+  day: string,
+): { readonly before: string | undefined; readonly after: string | undefined } {
+  const spent = days.filter((d) => shows(d.usd));
+  return {
+    before: spent.findLast((d) => d.date < day)?.date,
+    after: spent.find((d) => d.date > day)?.date,
+  };
+}
 
 /** An amount that would read $0.00 isn't worth a row or a bar. */
 export const shows = (usd: number): boolean => usd >= 0.005;
