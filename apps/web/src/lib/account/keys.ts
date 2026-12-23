@@ -668,6 +668,16 @@ export const takeFromAgent = (
     ),
   );
 
+/** From every agent and repository that has it by then, in one write. */
+export const takeFromEveryone = (
+  s: Services,
+  p: KeysPlace,
+  number: number,
+): Promise<void> =>
+  onTenant(s, p, "tenant take account key uses", (on, ref) =>
+    Tenant.accountKeys.takeUses(on, ref, [{ number, user: "everyone" }]),
+  );
+
 export const takeFromRepository = (
   s: Services,
   p: KeysPlace,

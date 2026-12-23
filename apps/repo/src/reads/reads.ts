@@ -10,6 +10,7 @@ import type { DomainStub } from "@githost/lib/domain-fetch";
 import type * as Directory from "../tenant/directory/directory.ts";
 import type * as Feed from "../tenant/feed/feed.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
+import type * as Said from "../said/said.ts";
 import type * as WikiText from "../tenant/wiki-text/wiki-text.ts";
 import type * as Wiki from "../wiki/wiki.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
@@ -288,6 +289,8 @@ const MAX_NAMED_REPOS = 8;
 /** `POST /reads/named`: what these references point to, for the reader. At most MAX_NAMED, the ones that matter most first. */
 interface NamedBody {
   readonly refs: readonly NamedRef[];
+  /** Ask what landed for each issue since then too (Said.Landed): of each repository's first Said.MAX_LANDED. */
+  readonly landedSince?: number | undefined;
 }
 
 /**
@@ -302,6 +305,7 @@ interface NamedAnswer {
     readonly title: string;
     readonly isPull: boolean;
     readonly state: "open" | "closed" | "merged";
+    readonly landed?: Said.Landed | undefined;
   }[];
   /** In a repository the reader reads, and not looked up: past MAX_NAMED_REPOS, or it didn't answer. */
   readonly unread: readonly { readonly ref: number; readonly repo: string }[];

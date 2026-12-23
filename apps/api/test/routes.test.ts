@@ -44,6 +44,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as AgentsRest from "@githost/rest/agents";
 import * as HomeRest from "@githost/rest/home";
+import * as SpentRest from "@githost/rest/spent";
 import * as DeletedProjects from "../src/rest/deleted-projects-ops.ts";
 import * as DeletedRest from "@githost/rest/deleted";
 import * as Tags from "@githost/rest/tags";
@@ -637,6 +638,7 @@ const USER_AGENTS_CALLS: readonly (readonly [
   ["GET", "/api/v3/user/home/stops", "/api/v3/user/home/stops", undefined],
   ["GET", "/api/v3/user/home/needs", "/api/v3/user/home/needs", undefined],
   ["GET", "/api/v3/user/home/spend", "/api/v3/user/home/spend", undefined],
+  ["GET", "/api/v3/user/spend", "/api/v3/user/spend", undefined],
   [
     "GET",
     "/api/v3/user/home/statuses",
@@ -716,7 +718,7 @@ const deletedRoute = (path: string): boolean =>
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
-  /^(GET \/api\/v3\/user\/(agents|home\/(stops|needs|spend|statuses))|(DELETE|PATCH) \/api\/v3\/user\/agents\/:login|POST \/api\/v3\/user\/agents\/:login\/restore)$/.test(
+  /^(GET \/api\/v3\/user\/(agents|spend|home\/(stops|needs|spend|statuses))|(DELETE|PATCH) \/api\/v3\/user\/agents\/:login|POST \/api\/v3\/user\/agents\/:login\/restore)$/.test(
     key,
   );
 
@@ -1909,6 +1911,18 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     "DELETE",
     R_ + "/issues/comments/:comment_id",
     PIN_ + "/issues/comments/1",
+    undefined,
+  ],
+  [
+    "PUT",
+    R_ + "/issues/comments/:comment_id/pin",
+    PIN_ + "/issues/comments/1/pin",
+    undefined,
+  ],
+  [
+    "DELETE",
+    R_ + "/issues/comments/:comment_id/pin",
+    PIN_ + "/issues/comments/1/pin",
     undefined,
   ],
   [
@@ -5975,6 +5989,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/v3/user/home/stops": CALLER + HomeRest.BOUNDS.homeStops,
       "GET /api/v3/user/home/needs": CALLER + HomeRest.BOUNDS.homeNeeds,
       "GET /api/v3/user/home/spend": CALLER + HomeRest.BOUNDS.homeSpend,
+      "GET /api/v3/user/spend": CALLER + SpentRest.BOUNDS.spent,
       "GET /api/v3/user/home/statuses": CALLER + HomeRest.BOUNDS.homeStatuses,
       "DELETE /api/v3/user/agents/:login":
         CALLER + AgentsRest.BOUNDS.revokeOwnAgent,
@@ -6621,6 +6636,10 @@ describe("each route's subrequest bound", () => {
         CALLER + Issues.BOUNDS.editComment,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id":
         CALLER + Issues.BOUNDS.deleteComment,
+      "PUT /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin":
+        CALLER + Issues.BOUNDS.pinComment,
+      "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin":
+        CALLER + Issues.BOUNDS.unpinComment,
       "GET /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions":
         CALLER + Issues.BOUNDS.listReactions,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions/:reaction_id":

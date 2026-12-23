@@ -214,9 +214,12 @@ export function rawHeaders(
     "content-type":
       image ??
       (binary ? "application/octet-stream" : "text/plain; charset=utf-8"),
-    // Bytes that are neither an image nor text download, never render.
+    // Bytes that are neither an image nor text download, never render: under the file's own name,
+    // which the address (raw?path=…) doesn't end in.
     ...(image === undefined && binary
-      ? { "content-disposition": "attachment" }
+      ? {
+          "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(path.slice(path.lastIndexOf("/") + 1)).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase())}`,
+        }
       : {}),
     "x-content-type-options": "nosniff",
     // Other sites can't embed a private file through a signed-in viewer's cookie.
@@ -267,6 +270,15 @@ export async function rawResponse(
     headers: rawHeaders(path, oid, binary, session),
   });
 }
+
+/** `bytes`, already read, as repo's own are. */
+export const bytesAgain = (bytes: Uint8Array): CodeBytes =>
+  new ReadableStream<Uint8Array>({
+    start(ctl) {
+      ctl.enqueue(bytes);
+      ctl.close();
+    },
+  });
 
 /** An archive's short name for a ref: the branch or tag name, or the oid's first 7; filename-safe. */
 export function shortRef(ref: string, oid: string): string {

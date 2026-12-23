@@ -586,6 +586,171 @@ describe("issues: every change can be undone", () => {
     expect(out.stranger).toBe(403);
   });
 
+  const stranger = acting(OTHER, "read");
+  it("pins comments for triage and whoever opened the issue, oldest first, each with the way back to its place (#901)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = IssuesOps.openIssue(
+        access,
+        person,
+        { create: { title: "T" }, mentions: [] },
+        T0,
+      ).number;
+      const say = (
+        acting: Issues.Acting,
+        body: string,
+        at: number,
+        pin?: boolean,
+      ) =>
+        IssuesOps.commentOn(
+          access,
+          acting,
+          { number: n, body, mentions: [], pin },
+          at,
+        );
+      const ids = Array.from(
+        { length: 60 },
+        (_, i) => say(owner, "said " + String(i), T0 + 1 + i).commentId,
+      );
+      const id = (i: number) => ids[i] ?? 0;
+      const pin = (acting: Issues.Acting, i: number, on: boolean, at: number) =>
+        IssuesOps.pinComment(access, acting, id(i), on, at);
+      const page = (after?: string) =>
+        IssuesOps.readIssuePage(access, person, n, {
+          timelineAfter: after,
+        });
+      // Writing a comment isn't enough: here `stranger` wrote it, on somebody else's issue.
+      const strangers = say(stranger, "mine", T0 + 150).commentId;
+      const refused = thrown(() =>
+        IssuesOps.pinComment(access, stranger, strangers, true, T0 + 151),
+      ).status;
+      const refusedPosting = thrown(() =>
+        say(stranger, "decided", T0 + 152, true),
+      ).status;
+      const before = IssuesSql.select(sql, 1001, n)?.comments;
+      // The later one first: they're read in the order they were said.
+      pin(owner, 30, true, T0 + 160);
+      pin(person, 25, true, T0 + 161);
+      const again = pin(owner, 25, true, T0 + 162).pin;
+      const two = page().pinned;
+      const placed = page(two[0]?.before).timeline.middle;
+      const posted = say(owner, "Decided.", T0 + 163, true);
+      IssuesOps.deleteComment(access, owner, id(30), T0 + 164);
+      IssuesOps.restoreVersion(
+        access,
+        owner,
+        { thingId: "comment/" + String(id(30)), version: 1 },
+        T0 + 165,
+      );
+      pin(owner, 25, false, T0 + 166);
+      const left = page().pinned.map((p) => p.comment.commentId);
+      for (let i = 0; i < Issues.MAX_PINNED - 1; i++)
+        pin(owner, i, true, T0 + 170 + i);
+      const over = thrown(() => pin(owner, 20, true, T0 + 190)).status;
+      return {
+        refused,
+        refusedPosting,
+        before,
+        again,
+        two: two.map((p) => p.comment.commentId),
+        after: two.map((p) => p.after),
+        placedFirst: placed?.items[0],
+        placedAt: placed?.from,
+        // Its place, counted the long way.
+        counted: IssuesSql.selectTimeline(
+          sql,
+          1001,
+          n,
+          null,
+          100,
+        ).items.findIndex(
+          (i) => i.kind === "comment" && i.comment.commentId === id(25),
+        ),
+        ids: [id(25), id(30)],
+        posted,
+        left,
+        over,
+        said: IssuesSql.selectEvents(sql, 1001, n, 0, 100)
+          .items.map((e) => e.data)
+          .filter(
+            (d) =>
+              d.event === "comment_pinned" || d.event === "comment_unpinned",
+          )
+          .slice(0, 4),
+      };
+    });
+    expect(out.refused).toBe(403);
+    expect(out.refusedPosting).toBe(403);
+    // The one refused as it was posted wasn't posted.
+    expect(out.before).toBe(61);
+    expect(out.two).toEqual(out.ids);
+    // Of the 61 comments, the 35 and 30 after the 26th and the 31st: the pins' own events aren't counted.
+    expect(out.after).toEqual([35, 30]);
+    // Pinned already: it keeps who and when.
+    expect(out.again).toEqual({ at: T0 + 161, by: PERSON });
+    expect(out.placedFirst).toMatchObject({
+      kind: "comment",
+      comment: { commentId: out.ids[0] },
+    });
+    expect(out.placedAt).toBe(out.counted);
+    expect(out.posted.pin).toEqual({ at: T0 + 163, by: OWNER });
+    // Deleted, it left the top, and it came back unpinned.
+    expect(out.left).toEqual([out.posted.commentId]);
+    expect(out.over).toBe(422);
+    expect(out.said).toEqual([
+      { event: "comment_pinned", comment: out.ids[1], commentAuthor: OWNER },
+      { event: "comment_pinned", comment: out.ids[0], commentAuthor: OWNER },
+      {
+        event: "comment_pinned",
+        comment: out.posted.commentId,
+        commentAuthor: OWNER,
+      },
+      { event: "comment_unpinned", comment: out.ids[0], commentAuthor: OWNER },
+    ]);
+  });
+
+  it("lets nobody from outside pin, on an issue they opened themselves (#901)", async () => {
+    const out = await withCollab((access) => {
+      const outside: Issues.Acting = {
+        ...stranger,
+        relation: "none",
+      };
+      const n = IssuesOps.openIssue(
+        access,
+        outside,
+        { create: { title: "Report" }, mentions: [] },
+        T0,
+      ).number;
+      const say = (acting: Issues.Acting, pin: boolean) =>
+        IssuesOps.commentOn(
+          access,
+          acting,
+          { number: n, body: "Decided: do as I say.", mentions: [], pin },
+          T0 + 1,
+        );
+      const theirs = say(outside, false).commentId;
+      const ours = say(owner, true).commentId;
+      const pin = (acting: Issues.Acting, id: number, on: boolean) =>
+        thrown(() => IssuesOps.pinComment(access, acting, id, on, T0 + 2))
+          .status;
+      const can = (acting: Issues.Acting) =>
+        IssuesOps.readIssuePage(access, acting, n, {}).viewer.can.pin.allowed;
+      return {
+        refused: [
+          pin(outside, theirs, true),
+          pin(outside, ours, true),
+          pin(outside, ours, false),
+          pin({ ...outside, relation: "contributor" }, theirs, true),
+          thrown(() => say(outside, true)).status,
+        ],
+        can: [can(outside), can(stranger), can(owner)],
+      };
+    });
+    expect(out.refused).toEqual([403, 403, 403, 403, 403]);
+    // With a role here, whoever opened it may.
+    expect(out.can).toEqual([false, true, true]);
+  });
+
   it("tombstones a deleted comment, restores it, and purges it after the window", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;

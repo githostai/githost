@@ -2439,6 +2439,50 @@ async function fakeTenant(
         ],
       },
     };
+  // Where the money went: $4 over the days asked, $1 of it by agents past those named.
+  if (s.method === "GET" && s.path.startsWith("/agents/spent?at=")) {
+    const days = s.path.split(",").length - 1;
+    /** All of it on the last day. */
+    const today = (usd: number) => ({
+      microUsd: usd * 1_000_000,
+      days: Array.from({ length: days }, (_, i) =>
+        i === days - 1 ? usd * 1_000_000 : 0,
+      ),
+    });
+    return {
+      status: 200,
+      body: {
+        team: today(4),
+        since: Date.UTC(2026, 11, 10),
+        agents: [
+          {
+            accountId: 2 ** 40 + 77,
+            login: "scout",
+            retired: true,
+            ...today(2.5),
+            below: 750_000,
+            on: [
+              { goal: "mona/site#12", ...today(2) },
+              { goal: '"Tidy the docs"', ...today(0.5) },
+            ],
+          },
+          {
+            accountId: 2 ** 40 + 78,
+            login: null,
+            retired: false,
+            ...today(0.5),
+            below: 0,
+            on: [],
+          },
+        ],
+        goals: [
+          { goal: "mona/site#12", ...today(2) },
+          { goal: "", ...today(1) },
+          { goal: "?", ...today(0.25) },
+        ],
+      },
+    };
+  }
   // What stopped the owner's agents (Home, read 1): 40 on one spent budget, a machine of one.
   if (s.method === "GET" && s.path === "/agents/incidents")
     return {
@@ -4768,6 +4812,16 @@ function fakeIssues(s: Sent): Answer | undefined {
         next: "1",
       } satisfies Repo.Page<Issues.CommentVal>,
     };
+  if (/^\/issues\/comments\/\d+\/pin$/.test(s.path))
+    return s.method === "PUT"
+      ? {
+          status: 200,
+          body: {
+            ...comment,
+            pin: { at: comment.createdAt, by: comment.author.accountId },
+          },
+        }
+      : { status: 204, body: null };
   if (/^\/issues\/comments\/\d+$/.test(s.path))
     return s.method === "DELETE"
       ? { status: 204, body: null }
@@ -5619,6 +5673,8 @@ interface FakeReach {
   readonly sees?: readonly number[] | undefined;
   /** acceptance/pin is public: anyone reads it. */
   readonly open?: boolean | undefined;
+  /** scout's object still runs the version before this one, which doesn't send all of it. */
+  readonly older?: boolean | undefined;
   /** The branches a direct grant keeps an account's writes to; one not named has no limit. */
   readonly refs?: Readonly<Record<number, readonly string[]>> | undefined;
 }
@@ -5645,21 +5701,23 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     acting !== null && acting.kind === "on" && "id" in acting.claims
       ? acting.claims.id
       : null;
-  return {
-    status: 200,
-    body: {
-      ownerId: 101,
-      creatorId: reach.above?.[0] ?? 101,
-      chain: [...(reach.above ?? []), 101],
-      session: reach.session,
-      halted: false,
-      held: null,
-      limitedUntil: null,
-      exhausted: reach.exhausted,
-      manage: viewer === 101,
-      sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
-    } satisfies Session.Reach,
-  };
+  const whole = {
+    ownerId: 101,
+    creatorId: reach.above?.[0] ?? 101,
+    chain: [...(reach.above ?? []), 101],
+    session: reach.session,
+    halted: false,
+    held: null,
+    limitedUntil: null,
+    unheardAt: null,
+    asks: false,
+    exhausted: reach.exhausted,
+    manage: viewer === 101,
+    sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
+  } satisfies Session.Reach;
+  if (reach.older !== true) return { status: 200, body: whole };
+  const { unheardAt: _unsent, ...older } = whole;
+  return { status: 200, body: older };
 }
 
 /**

@@ -80,6 +80,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_id: "account",
     author_owner_id: "account",
     deleted_by: "account",
+    pinned_by: "account",
   },
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
@@ -296,6 +297,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "which files kept in Git LFS are here, whose contents the export leaves out",
   lfs_missing:
     "which files kept in Git LFS a push named and nobody has sent here",
+  lfs_named:
+    "which files kept in Git LFS the commits of a fork's pull request name, and whom to ask for them",
+  lfs_followed:
+    "how far a fork has taken the files of the repository it was forked from",
   lfs_purge:
     "a deletion in progress: how far its purge has deleted its Git LFS files",
   lfs_gone: "Git LFS files let go of, waiting to be deleted from R2",

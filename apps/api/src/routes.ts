@@ -829,6 +829,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/spend",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "Where the money went, ?time_zone=<IANA, default UTC>&days=<1 to 30, default 7, today included>: what the agents the person answers for spent in all and each of the reader's days, the agents that spent most themselves (≤25) with their days, what they spent most on (≤3) and what the agents they started spent (`below_usd`), and what most was spent on over them all (≤25), each an issue, a goal's words, no goal or unknown; what the rest spent (`agents_rest_usd`, `goals_rest_usd`), so each list adds up to `total_usd`; `since`, `basis: estimate` and `left_out` as /user/home/spend: the person's organizations (1), each owner's Tenant GET /agents/spent (≤4, at once), the owners' names (1): rest spent (≤6). An agent is 403; none read is 503.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/user/home/statuses",
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
@@ -5064,6 +5073,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "204: a comment deleted on the caller's seal: rest deleteComment (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "A comment pinned to the top of its conversation on the caller's seal (triage, or whoever opened it with a role there), and with Accept: …html+json its body as body_html (≤3): rest pinComment (≤6).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: a comment unpinned on the caller's seal: rest unpinComment (≤2).",
   },
   {
     aspect: "rest",
