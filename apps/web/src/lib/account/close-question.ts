@@ -8,15 +8,16 @@ import { agentsByLogins, repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
-import { placeOf } from "./closed-question.ts";
+import { messageAskedIn, placeOf } from "./closed-question.ts";
 
-/** The agent `login`'s question to the viewer, closed: `on` is the page it asked on, or null for a message. */
+/** The agent `login`'s question to the viewer, closed: `on` is the page it asked on or the message (messageAsked), or null for one no page knows the id of. */
 export async function closeQuestion(
   s: Services,
   login: string,
   on: string | null,
 ): Promise<void> {
-  const place = on === null ? null : placeOf(on);
+  const message = on === null ? undefined : messageAskedIn(on);
+  const place = on === null || message !== undefined ? null : placeOf(on);
   if (place === undefined)
     throw new HttpError({
       status: 422,
@@ -54,6 +55,7 @@ export async function closeQuestion(
           repo === null || place === null
             ? null
             : { repoId: repo.id, number: place.number },
+        message,
       },
     );
   });

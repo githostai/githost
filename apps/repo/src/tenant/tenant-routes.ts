@@ -2115,10 +2115,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
     // Each led row costs what one on /agents/listing does (listing-words.test.ts), and picking them reads
-    // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead.
+    // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead. One on a computer
+    // that's been offline a day reads the caller's newest message to it, by its index.
     rows: { read: 80, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
@@ -2158,7 +2159,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "listing",
     method: "POST",
     path: "/agents/startable",
-    // A repository's mods: whether a register.ts's starts of these agents would stand, for one reader.
+    // A repository's mods: whether a mod's starts of these agents would stand, for one reader.
     accepts: [service(["repo"], "startable")],
     subrequests: 0,
     // For each of ≤64 agents: its account and chain, its row and up to 8 above it; the members asked once each.
@@ -2369,8 +2370,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The Inbox's outbox: messages its owner's agents sent or received, whole, at most 20, each kept once for its agent (by message, agent and direction), and at most 20 it heard (`heard`: its session acknowledged it). One for an account that isn't an agent homed here is left out.",
-    // A message received reads its agent's row, to say it has been written to (listing-sql.ts wroteTo).
-    rows: { read: 50, written: 15 },
+    // A message received reads its agent's row, to say it has been written to (listing-sql.ts wroteTo), and ends the
+    // questions it answers; one that asks is in three indexes of open and asked ones (timeline-sql.ts endQuestions).
+    rows: { read: 60, written: 20 },
   },
   {
     aspect: "timeline",
@@ -2554,7 +2556,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "authorize")],
     subrequests: 0,
     summary:
-      "{asker, on}: a person closes what agents asked them, without answering (githost#886), themself or by Done in their Inbox. `on` {repoId, number} is an issue here, with `asker` the agent or null for every one that asked them there; `on` null is what `asker` asked by message, at its home. Queued: each agent hears it as a message from them, and its question ends. 204, also with nothing to close.",
+      "{asker, on}: a person closes what agents asked them, without answering (githost#886), themself or by Done in their Inbox. `on` {repoId, number} is an issue here, with `asker` the agent or null for every one that asked them there; `on` null is what `asker` asked in the message `message`, at its home: the one still open where that's left out, and none where several are. Queued: each agent hears it as a message from them, and its question ends. 204, also with nothing to close.",
     rows: { read: 4, written: 3 },
   },
   {

@@ -24,6 +24,7 @@ import {
   type HeldAsk,
 } from "../account/spoke-words.ts";
 import { accountPath, issuePath, pullPath } from "../format.ts";
+import { messageAsked } from "../account/closed-question.ts";
 import { goesOn, waitsSince, type LedAgent } from "./led.ts";
 import type { ReadyLine } from "./ready.ts";
 
@@ -48,14 +49,18 @@ export interface WaitingRow {
   readonly stands: Stands;
   /** What it asks, in its own words as it wrote them; null where they aren't here, or it asked for something with a name of its own. */
   readonly quote: string | null;
+  /** The command or the file it asks to be allowed, as it is and on one line; undefined for any other question. */
+  readonly step?: string | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
   readonly words: string;
+  /** How many more questions the agent has asked the reader, which wait too (githost#955). */
+  readonly others: number;
   readonly on: { readonly title: string; readonly href: string } | null;
   /** `owner/name`, where the reader's Inbox says whose thing it is. */
   readonly repo: string | null;
   /** The way to do it; null where nothing here would. */
   readonly act: { readonly label: string; readonly href: string } | null;
-  /** The reader may close the question without answering: the issue it's on, or null for a message. Undefined for anything else. */
+  /** The reader may close the question without answering: the issue it's on, the message (messageAsked), or null for one whose id isn't here. Undefined for anything else. */
   readonly closes: string | null | undefined;
 }
 
@@ -68,6 +73,7 @@ const ASKED: Readonly<Record<ReadyLine["kind"], string>> = {
   approval: "Set off a run that needs your approval:",
   key: "Asked for a key:",
   transcripts: "",
+  permission: "",
   invitation: "",
   mention: "Asked you on",
   ask: "",
@@ -186,7 +192,8 @@ function onIts(
           : words,
     on: null,
     act: { label, href: accountPath(login, "agent") + at },
-    closes: why === "message" ? null : undefined,
+    closes:
+      why !== "message" ? undefined : id == null ? null : messageAsked(id),
   };
 }
 
@@ -215,6 +222,7 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
     going: goesOn(a),
     stands: "until-you" as const,
     repo: null,
+    others: 0,
   };
   const itsPage = (why: string | null): WaitingRow => ({
     ...row,
@@ -266,6 +274,7 @@ function needsRow(
     // Only one held on a machine that isn't the reader's own may go on without them.
     stands: held !== null && ask?.id !== from.self ? "may-pass" : "until-you",
     repo: null,
+    others: 0,
     ...(held !== null
       ? heldRow(held, login)
       : (askedIn(from, { id, login }, on) ?? onIts(from, login, a.why))),
@@ -310,6 +319,7 @@ function readyRow(l: ReadyLine): WaitingRow {
     words: l.who === null ? l.words : quoted ? "On" : ASKED[l.kind],
     on,
     repo: l.repo,
+    others: 0,
     act: {
       label: l.kind === "mention" ? "Answer there" : l.act,
       href: l.href,
@@ -318,6 +328,35 @@ function readyRow(l: ReadyLine): WaitingRow {
       l.kind === "mention" && l.who?.includes("/") === true
         ? l.href.split("#")[0]
         : undefined,
+  };
+}
+
+/** The most of a command a row shows, in characters: the agent's page has all of it. */
+const STEP_MOST = 160;
+
+const oneLine = (text: string): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= STEP_MOST
+    ? line
+    : line.slice(0, STEP_MOST).toWellFormed().trimEnd() + "…";
+};
+
+/** A step an agent asks the reader to allow, while it goes on or once it has stopped for the answer (githost#918). */
+function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
+  const row = readyRow(l);
+  const what = oneLine(step.what);
+  return {
+    ...row,
+    key: l.who ?? row.key,
+    going: !step.waits,
+    stands: step.waits ? ("until-you" as const) : ("asked" as const),
+    ...(what === "" ? {} : { step: what }),
+    words:
+      `Asks to ${step.wants === "" ? "take a step" : step.wants}, and ` +
+      (step.waits
+        ? "has done what it could without it."
+        : "goes on with other work meanwhile."),
+    on: null,
   };
 }
 
@@ -333,11 +372,23 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     if (row !== null && !agents.has(row.key)) agents.set(row.key, row);
   const things: WaitingRow[] = [];
   for (const line of from.ready) {
+    if (line.kind === "permission" && line.step !== null) {
+      const row = stepRow(line, line.step);
+      // Something else it asked says it already, and this comes back once that's answered.
+      if (!agents.has(row.key)) agents.set(row.key, row);
+      continue;
+    }
     const row = readyRow(line);
     if (line.kind !== "mention" || row.who?.includes("/") !== true)
       things.push(row);
     else if (!agents.has(row.who))
       agents.set(row.who, { ...row, key: row.who });
+  }
+  // However much it asked, its row shows one, and says how many more there are (githost#955).
+  for (const a of from.needs?.agents ?? []) {
+    const row = agents.get(a.agent.login ?? "");
+    if (row !== undefined && a.need === "asks")
+      agents.set(row.key, { ...row, others: a.other_questions_count });
   }
   // What nobody knows the age of comes after what has waited longest.
   const place = (r: WaitingRow): number =>

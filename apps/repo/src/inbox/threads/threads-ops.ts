@@ -493,6 +493,7 @@ function deliverIn(
     d.subject.type === "Message" ||
     d.subject.type === "TranscriptAsk" ||
     d.subject.type === "KeyAsk" ||
+    d.subject.type === "PermissionAsk" ||
     d.subject.type === "OrganizationInvitation"
   ) {
     // Muted: nothing waits, nothing is told, but for what they asked for by name.
@@ -651,6 +652,21 @@ async function sentAs(
 }
 
 /**
+ * Which of the agent's questions a message answers, by what its writer was shown (githost#955): the one they wrote
+ * under alone, or all from before their page was drawn, which can't be after they wrote on it. Where nobody knows
+ * what they were shown, neither is said.
+ */
+const answersOf = (
+  m: Pick<Inbox.MessageBody, "answers" | "shownAt">,
+  at: number,
+): Pick<Inbox.Subject, "answers" | "covers"> =>
+  m.answers !== undefined
+    ? { answers: m.answers }
+    : m.shownAt !== undefined
+      ? { covers: Math.min(m.shownAt, at) }
+      : {};
+
+/**
  * A message from `sender` to this Inbox's owner: one slot of its own (subject Message, keyed by its
  * id), settled like a comment, its whole text in the line. Mutes apply.
  */
@@ -695,6 +711,7 @@ function message(
     };
   // The message and its timeline copies are one write: what's delivered is also kept.
   const at = context.ports.now();
+  const about = answersOf(m, at);
   const actor: Inbox.Delivery["actor"] = {
     accountId: sender.id,
     kind: sender.kind === "agent" ? "Bot" : "User",
@@ -721,6 +738,7 @@ function message(
             sender.kind === "agent"
               ? agentPage(sender.login)
               : "/" + sender.login,
+          ...about,
         },
         reason: "message",
         involved: null,
@@ -752,6 +770,7 @@ function message(
       session: sender.session,
       steering: steers(context, sender),
       asks: m.asks,
+      ...about,
     });
     if (answersTo(context, sender))
       QueueSql.enqueue(

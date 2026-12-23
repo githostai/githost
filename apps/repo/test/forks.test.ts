@@ -902,55 +902,58 @@ describe("forks", () => {
           fetch: async () => ({
             ok: true,
             status: 200,
-            json: async () => ({
-              ran: true,
-              ms: 2,
-              result: [
-                {
-                  ref: "refs/heads/main",
-                  verdict: hookSays,
-                  runs: [
-                    {
-                      hook: "no-syncs",
-                      outcome: hookSays === null ? "pass" : "refuse",
-                      message: null,
-                      ms: 1,
-                    },
-                  ],
-                  logs: [],
-                },
-              ],
-            }),
+            json: async () => [
+              {
+                ran: true,
+                ms: 2,
+                result: [
+                  {
+                    ref: "refs/heads/main",
+                    verdict: hookSays,
+                    runs: [
+                      {
+                        hook: "no-syncs",
+                        outcome: hookSays === null ? "pass" : "refuse",
+                        message: null,
+                        ms: 1,
+                      },
+                    ],
+                    logs: [],
+                  },
+                ],
+              },
+            ],
           }),
         },
       };
       instance.context = undefined;
       const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("no fork");
-      PushHooksSql.writeRegistration(
+      PushHooksSql.writeMods(
         context.sql,
         {
           ref: "refs/heads/main",
-          registration: {
-            tree: oid(0xd1),
-            bundle: oid(0xe1),
-            permissions: null,
-            hooks: [
-              {
-                module: "register.ts",
-                name: "no-syncs",
-                event: "pre-receive",
-                ref: null,
-                paths: ["**"],
-                content: false,
-                partial: false,
-                work: false,
-                catches: false,
-                from: null,
-              },
-            ],
-          },
-          code: "export default 1;",
+          mods: [
+            {
+              file: "triage.ts",
+              bundle: oid(0xe1),
+              permissions: null,
+              hooks: [
+                {
+                  name: "triage/no-syncs",
+                  event: "pre-receive",
+                  ref: null,
+                  paths: ["**"],
+                  content: false,
+                  partial: false,
+                  work: false,
+                  catches: false,
+                  from: null,
+                },
+              ],
+              code: "export default 1;",
+            },
+          ],
         },
         {
           act: actOf(OWNER, null, { login: "octo" }),

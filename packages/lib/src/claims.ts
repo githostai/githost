@@ -657,9 +657,9 @@ interface ClaimsJob {
 }
 
 /**
- * One run of a repository's mod (.githost/register.ts), calling githost as the repository's own bot.
- * repo's to state. It says which run and nothing of what that may do: the run's row and the
- * register.ts on the default branch now say so, at each call. `attempt` is the try it was made for, so
+ * One run of a repository's mod (a file in .githost/mods/), calling githost as the repository's own bot.
+ * repo's to state. It says which run and nothing of what that may do: the run's row and its
+ * file on the default branch now say so, at each call. `attempt` is the try it was made for, so
  * one from a try that was given up doesn't act beside the next. A mod never holds it: whoever runs
  * the hook does. A route takes it only by naming it (requireService refuses one on a front's claim).
  */

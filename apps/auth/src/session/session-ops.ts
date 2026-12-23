@@ -1288,7 +1288,7 @@ function takeAnswers(
         ? wrote.find(
             (x) =>
               x.by === w.account &&
-              x.at >= (w.at ?? rest.at) &&
+              answersIt(x, w, w.at ?? rest.at) &&
               (x.on === null ||
                 (x.on.repoId === w.repoId &&
                   String(x.on.number) === w.thing?.split("/")[1])),
@@ -1301,6 +1301,22 @@ function takeAnswers(
     if (what.some((w, i) => w !== rest.what[i]))
       setRest(context, live, { ...rest, what });
   });
+}
+
+/**
+ * Whether what somebody wrote, `x`, can answer `w`, asked `at`. A message says what it answers where it was written
+ * under one question, or on a page that showed those by then (githost#955): another still waits, since they may never
+ * have seen it. Else whatever they wrote since does.
+ */
+function answersIt(
+  x: Inbound.WakeWrote,
+  w: Session.RestOn,
+  at: number,
+): boolean {
+  if (x.answers === undefined || w.on !== "message")
+    return (x.covers ?? x.at) >= at;
+  // One kept before a question had an id: any answer counts.
+  return w.thing === null || w.thing === "message/" + x.answers;
 }
 
 /** Whether two things waited on are the same thing, whenever each was said. */
@@ -4447,7 +4463,7 @@ function assignWhy(error: HttpError, login: string): string {
 }
 
 /**
- * A mod's start, as whoever landed its register.ts, who must be able to start this agent by hand
+ * A mod's start, as whoever landed its file, who must be able to start this agent by hand
  * (StopOps.standingsOf, 1; an agent that may start agents, ≤ 1): landing the file is what
  * makes its hooks theirs, whoever wrote it. A mod lifts no stop, and starts only an agent with a
  * budget and something left of it. The session hears the hook's words under a line saying what started it, and keeps

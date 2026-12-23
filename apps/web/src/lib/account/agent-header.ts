@@ -95,7 +95,7 @@ export interface AgentHead {
   readonly asksNow: {
     readonly login: string;
     readonly since: number;
-    readonly asked: RestClause;
+    readonly asked: RestClause & { readonly message: string | null };
   } | null;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
   readonly wroteBack: { readonly login: string; readonly at: number } | null;
@@ -562,6 +562,8 @@ export function waitsFor(
     | "wroteBack"
   >,
   canMove = true,
+  /** Where its first words start it (where.ts startsWhere); null where the page doesn't know. */
+  startsOn: string | null = null,
 ): string | null {
   if (h.personLeft)
     return `${h.short} reads this once somebody has taken ${h.short} over and started it.`;
@@ -575,7 +577,7 @@ export function waitsFor(
       return `${needsAWay(h.short)} Send this, and ${h.short} starts by itself once that's set up.`;
     return h.budget?.exhausted === true
       ? `${h.short} hasn't started yet, and its budget is spent. It reads this once it's funded and started.`
-      : `${h.short} hasn't started yet. Sending this starts it.`;
+      : `${h.short} hasn't started yet. Sending this starts it${startsOn === null ? "" : ` ${startsOn}`}.`;
   }
   // A start held for a machine: on no step yet, and it reads what's sent as it starts.
   if (h.held !== null)

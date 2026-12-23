@@ -34,6 +34,7 @@ const asks = (login: string, over: Partial<Agent> = {}): Agent => ({
   started_by: bot("mara/tide-lead"),
   asked_on: { repository_id: 5, type: "Issue", number: 1 },
   message_id: null,
+  other_questions_count: 0,
   ...over,
 });
 const needs = (...agents: Agent[]): Needs => ({
@@ -82,6 +83,7 @@ const line = (
   who: null,
   since: T0,
   quote: null,
+  step: null,
   repo: "mara/tides",
   repoId: 5,
   href: "/mara/tides/issues/1",
@@ -264,7 +266,7 @@ void test("what it asked in a message is quoted, and the goal it says is done is
       "The pool is empty. Shall I fund it?",
       "In a message to you.",
       "Answer",
-      null,
+      "message/m1",
     ],
   );
   const done = row(
@@ -292,6 +294,27 @@ void test("a question answered in a message leaves Home before the agent has rea
   assert.equal(shown("message", ["another"]).length, 1);
   assert.deepEqual(shown("message", ["m1"]), []);
   assert.equal(shown("goal", ["m1"]).length, 1);
+});
+
+void test("an agent that asked more than one thing has one row, which says how many more wait", () => {
+  const row = (more: number, led_ = false) =>
+    waitingOf(
+      from({
+        led: led_ ? [led("mara/ebb", { asksYou: T0, ask: null })] : [],
+        needs: needs(
+          asks("mara/ebb", {
+            why: "message",
+            message_id: "m1",
+            asked_on: null,
+            other_questions_count: more,
+          }),
+        ),
+        messages: new Map([["m1", "Feet or meters?"]]),
+      }),
+    ).map((r) => [r.key, r.others]);
+  assert.deepEqual(row(1), [["mara/ebb", 1]]);
+  assert.deepEqual(row(0), [["mara/ebb", 0]]);
+  assert.deepEqual(row(2, true), [["mara/ebb", 2]]);
 });
 
 void test("a long message is quoted from where it asks", () => {
@@ -331,5 +354,52 @@ void test("an agent held on its organization's computer says which one and what 
   assert.equal(
     plain?.words,
     "It hasn't started: the computer it's to run on isn't ready for it. Its page says what to do.",
+  );
+});
+
+void test("a step an agent asks to be allowed is under what stops others while it goes on, and among them once it has stopped", () => {
+  const step = (waits: boolean, what = "make deploy") =>
+    line("permission", {
+      who: "mara/scout",
+      since: T0 - 1000,
+      repo: null,
+      repoId: null,
+      href: "/agents/mara/scout#question",
+      act: "Answer",
+      step: { wants: "run a command", what, waits },
+    });
+  const question = line("mention", { who: "mara/ebb" });
+  const [first, going] = waitingOf(from({ ready: [step(false), question] }));
+  assert.equal(first?.who, "mara/ebb");
+  assert.equal(going?.step, "make deploy");
+  assert.equal(
+    going.words,
+    "Asks to run a command, and goes on with other work meanwhile.",
+  );
+  assert.equal(going.going, true);
+  assert.equal(going.on, null);
+  assert.deepEqual(going.act, {
+    label: "Answer",
+    href: "/agents/mara/scout#question",
+  });
+  // Stopped for it: with the others, the longest waiting first.
+  const [stopped] = waitingOf(from({ ready: [question, step(true)] }));
+  assert.equal(stopped?.who, "mara/scout");
+  assert.equal(
+    stopped.words,
+    "Asks to run a command, and has done what it could without it.",
+  );
+  // One row an agent; a command of many lines is on one, and cut.
+  const both = waitingOf(
+    from({ ready: [line("mention", { who: "mara/scout" }), step(false)] }),
+  );
+  assert.equal(both.length, 1);
+  assert.equal(
+    waitingOf(from({ ready: [step(false, "a &&\n  b")] }))[0]?.step,
+    "a && b",
+  );
+  assert.match(
+    waitingOf(from({ ready: [step(false, "x".repeat(500))] }))[0]?.step ?? "",
+    /^x{160}…$/,
   );
 });

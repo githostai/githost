@@ -77,7 +77,13 @@ type SubjectType =
    * A computer of the person's asking whether its agents' transcripts come to githost (`id` is the
    * computer's): no repository, answered on the computer's own page (githost#481).
    */
-  | "TranscriptAsk";
+  | "TranscriptAsk"
+  /**
+   * An agent's question to its person that nothing holds: may it take this step? One an agent (`id` is the agent's), no
+   * repository, answered on the agent's page (githost#918). Its facets: `ask`, "1" while one is open; `wants`, what kind
+   * of step ("run a command"); `step`, the command or the file; `waits`, "1" once the agent has stopped with it open.
+   */
+  | "PermissionAsk";
 
 interface Subject {
   readonly type: SubjectType;
@@ -102,6 +108,12 @@ interface Subject {
         readonly uncounted?: string | undefined;
       }
     | undefined;
+  /**
+   * A Message subject's: which of the agent's questions it answers (githost#955). `answers`: the one it was written
+   * under, by its id. `covers`: all it had asked its writer by then. Neither: all by the time it was sent.
+   */
+  readonly answers?: string | undefined;
+  readonly covers?: number | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
@@ -248,7 +260,7 @@ type Change =
       readonly globs?: readonly string[] | undefined;
     }
   | { readonly kind: "next"; readonly on: boolean }
-  /** A register.ts's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
+  /** A mod's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
   | {
       readonly kind: "said";
       readonly hook: string;
@@ -1040,6 +1052,7 @@ type AskKind =
   | "approval"
   | "key"
   | "transcripts"
+  | "permission"
   | "invitation"
   | "assigned"
   | "mention"
@@ -1055,6 +1068,7 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "approval",
   "key",
   "transcripts",
+  "permission",
   "invitation",
   "assigned",
   "mention",
@@ -1088,6 +1102,18 @@ interface ReadyAsk {
    * without it. Read or not, until they write there (asks.ts awaited).
    */
   readonly asks: boolean;
+  /** What an agent asks to be allowed, for a `permission`; null for any other kind. */
+  readonly step: ReadyStep | null;
+}
+
+/** A step an agent asks its person to allow. */
+interface ReadyStep {
+  /** After "asks to": "run a command". */
+  readonly wants: string;
+  /** The command, or the file; "" where it isn't known. Shown on a signed-in page, and never on a phone's lock screen. */
+  readonly what: string;
+  /** The agent has stopped, and waits for the answer; false while it goes on with other work. */
+  readonly waits: boolean;
 }
 
 interface ReadyMention {
@@ -1165,6 +1191,7 @@ export type {
   AskKind,
   ReadyAsk,
   ReadyMention,
+  ReadyStep,
   ReadyGroup,
   ReadyAnswer,
   Wrote,

@@ -2465,6 +2465,50 @@ describe("the Inbox's edge", () => {
     fake.recordFails = null;
   });
 
+  it("tells an agent's home which of its questions a message answers: the one it was written under, or those its writer's page showed (githost#955)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO accounts (id, login, login_lc, type, created_at) VALUES (?, ?, ?, 'Organization', 1)",
+      )
+      .bind(A.org, LOGINS.org, LOGINS.org)
+      .run();
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'octo-bot', 'octo-bot')",
+      )
+      .bind(A.orgAgent, A.org)
+      .run();
+    const bot = await fresh("orgAgent");
+    fake.recorded = [];
+    fake.recordFails = null;
+    const t = now();
+    for (const [text, says] of [
+      ["Meters.", { answers: "0123456789abcdef" }],
+      ["Go on.", { shownAt: t - 60_000 }],
+      // A page can't have been drawn after they wrote on it.
+      ["Both.", { shownAt: t + 3_600_000 }],
+      ["Hello.", {}],
+    ] as const)
+      await ok(bot, "POST", "/messages", as("person"), {
+        text,
+        repoId: null,
+        ...says,
+      });
+    await settle(bot, 2 * 60_000);
+    const kept = fake.recorded.flatMap((r) => r.body.messages);
+    expect(
+      Object.fromEntries(
+        kept.map((m) => [m.text, [m.answers, m.covers === m.at || m.covers]]),
+      ),
+    ).toEqual({
+      "Meters.": ["0123456789abcdef", undefined],
+      "Go on.": [undefined, t - 60_000],
+      "Both.": [undefined, true],
+      "Hello.": [undefined, undefined],
+    });
+  });
+
   it("keeps a message a person sent through their connector as theirs, and takes it from an organization's owner", async () => {
     await addAccount(env.directory, { id: A.person, login: LOGINS.person });
     await env.directory
@@ -10930,6 +10974,79 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, asked(20, "0", true));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await unread(name, "person")).toBe(0);
+  });
+
+  it("holds an agent's step until it's answered, and tells its person once the agent has stopped (githost#918)", async () => {
+    const name = await fresh("person");
+    const said = (
+      v: number,
+      ask: string,
+      over: { waits?: boolean; wants?: string; step?: string } = {},
+    ): Inbox.Delivery => ({
+      ...delivery(0, { event: "step/" + String(v) }),
+      repo: null,
+      subject: {
+        type: "PermissionAsk",
+        id: "9",
+        title: "scout asks to " + (over.wants ?? "run a command"),
+        url: "https://githost.test/agents/mona/scout#question",
+      },
+      reason: "permission_ask",
+      actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      state: {
+        v,
+        now: {
+          ask,
+          wants: over.wants ?? "run a command",
+          step: over.step ?? "make deploy",
+          waits: over.waits === true ? "1" : "0",
+        },
+        was: {},
+      },
+      at: v,
+      ...(over.waits === true ? {} : { quiet: true }),
+    });
+    const steps = async () =>
+      (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.step));
+    // Asked while the agent goes on: it's on the list, and nobody is told.
+    await deliver(name, said(10, "1"));
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["permission:-"]);
+    expect((await ready(name)).groups[0]?.asks[0]?.by).toBe(A.agent);
+    expect(await steps()).toEqual([
+      { wants: "run a command", what: "make deploy", waits: false },
+    ]);
+    expect(await unread(name, "person")).toBe(0);
+    // Its next one, in the same place.
+    await deliver(
+      name,
+      said(20, "1", { wants: "change a file", step: "notes.md" }),
+    );
+    const [next] = (await ready(name)).groups[0]?.asks ?? [];
+    expect(next?.subject.title).toBe("scout asks to change a file");
+    expect(next?.step?.what).toBe("notes.md");
+    // The agent has stopped with it open: now its person hears, and reading that ends nothing.
+    await deliver(
+      name,
+      said(30, "1", { wants: "change a file", step: "notes.md", waits: true }),
+    );
+    await settle(name);
+    expect(await unread(name, "person")).toBe(1);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await steps()).toEqual([
+      { wants: "change a file", what: "notes.md", waits: true },
+    ]);
+    // Answered, and the asking that comes late opens nothing again.
+    await deliver(name, said(40, "0"));
+    await deliver(name, said(35, "1"));
+    expect(kinds(await ready(name))).toEqual([]);
+    expect(await unread(name, "person")).toBe(0);
+    // Over before the asking arrives.
+    const other = await fresh("person");
+    await deliver(other, said(20, "0"));
+    await deliver(other, said(10, "1"));
+    expect(kinds(await ready(other))).toEqual([]);
   });
 
   it("holds an invitation until it's answered, taken back or runs out, read or not (githost#388)", async () => {

@@ -75,6 +75,7 @@ const agent = (
   started_by: null,
   asked_on: null,
   message_id: null,
+  other_questions_count: 0,
   ...over,
 });
 /** One agent with one thing wrong, named. */
