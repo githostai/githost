@@ -1171,6 +1171,11 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // The timer it set itself brings it back, with what it's to do then (githost#861).
+    assert.match(
+      ledger.replace(/<[^>]+>/g, ""),
+      /Wakes (?:at|on) [^:]+:\d\d [AP]M: Check whether the nightly build passed/,
+    );
     // It said it can't go on without her answer: that's its state, never "Resting", with its words under
     // it, and her box to answer in; whole below, drawn as it wrote them (#653).
     assert.match(
