@@ -154,10 +154,19 @@ A codespace's page is yours: your files, your changes and your terminals. The ag
 top. Each works in a folder of its own, apart from your files. Choose one to open its place:
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+Its folder has only the agent's sign-in, so you can't push from there yourself: **Changes** has a button that asks the
+agent to.
+
+Over the box you write to it in is the last thing you wrote to it, and what it answered, with a link to all your
+messages.
 
 Beside each name is how the agent is. **Waiting for you** means it asked you something and has stopped until you
-answer, as on Home. Open its place and write your answer beside its files. One that asked and is still working says
-that instead.
+answer, as on Home. Open its place: what it asked is there beside its files, over the box to write your answer in. If it
+asked on an issue or a pull request, a link takes you to the comment. One that asked and is still working says that
+instead.
+
+If an agent is restarted while its place is open, a message you've begun to it is kept, and is in the box in its new
+session too.
 
 **How many work at once** goes by the codespace's size: four on ½ vCPU, six on 1, eight on 2 and twelve on 4. The next one waits, and its page says so. It starts by itself when another there
 finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.
@@ -177,8 +186,8 @@ there can't act as you.
 
 Without a domain for apps, the codespace's page shows the app beside your files. Press **Open** beside its name above
 the terminal, or its `localhost` address in the terminal. A browser in the codespace opens the app, and what you see is that
-browser's picture: save a file, and if the app updates itself, the picture changes. An app that reads its
-files only when it starts has to be started again: stop it with <kbd>Ctrl C</kbd> in its terminal and run it once more,
+browser's picture: save a file, and if the app updates itself, the picture changes. When a file you have open changes and
+the picture doesn't, the page says so, with **Reload** to load the app again. An app that reads its files only when it starts has to be started again: stop it with <kbd>Ctrl C</kbd> in its terminal and run it once more,
 and the picture follows. You can press, scroll and type in it,
 go to another of its pages, and see it as wide as a phone or a computer. <kbd>F6</kbd> gives the keyboard back to the
 page. If the connection drops, the app is as you left it for three minutes.

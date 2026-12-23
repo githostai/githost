@@ -3814,7 +3814,7 @@ fn a_session_begins_though_its_large_files_didnt_come() {
     let until = Instant::now() + Duration::from_secs(60);
     loop {
         let said = std::fs::read_to_string(&note).unwrap();
-        if said.contains("1 file, 12.0 GB") && said.contains("git lfs pull --include") {
+        if said.contains("1 file, 12 GB") && said.contains("git lfs pull --include") {
             break;
         }
         assert!(Instant::now() < until, "{said}");

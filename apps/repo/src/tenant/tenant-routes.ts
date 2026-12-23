@@ -2376,6 +2376,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "timeline",
+    method: "POST",
+    path: "/timeline/answers",
+    accepts: [service(["auth"], "answer-kept")],
+    subrequests: 0,
+    summary:
+      "{id, by, text, via, at, heardAt, session}: what a person answered on githost to a question of the agent's own, for the agent the claim is for. Kept once, by its id, as their message to the agent, heard already. 404 where that agent isn't homed here. 204.",
+    rows: { read: 10, written: 12 },
+  },
+  {
+    aspect: "timeline",
     method: "GET",
     path: "/timeline",
     accepts: [principal, service(FRONTS, "timeline")],

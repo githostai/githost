@@ -39,7 +39,10 @@ export interface Edge {
    * ([10143]). So on a fresh instance this Worker goes up once without the edge, `to` after it, and
    * this one again with the edge after `to` (scripts/selfhost/order.ts). Removing the instance puts this
    * Worker up without the edge first, since Cloudflare refuses to delete either of two Workers bound to
-   * each other ([10142]). Only hooks → api is (config/check.ts holds it to that).
+   * each other ([10142]). Two are, and config/check.ts holds it to them: hooks → api (what a mod's run asks
+   * githost for), and repo → auth, for one question: a page of GitHub, asked for as githost's sign-in app, whose
+   * secret stays in auth (apps/auth/src/github/github-page-ops.ts). A copy is waiting for that answer. What repo
+   * tells auth goes by queue, since it mustn't be lost and nobody waits for it.
    */
   readonly against?: true | undefined;
 }
@@ -126,8 +129,8 @@ const edge = (
  * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
  * ports → {auth, engine} (apps in agents' machines);
  * api → engine (its version, for a site administrator);
- * auth → repo; repo → {hooks, engine}; engine → nothing in the platform; and hooks → api, the one edge
- * against the order (Edge.against). web receives the
+ * auth → repo; repo → {hooks, engine}; engine → nothing in the platform; and hooks → api and repo → auth, the
+ * two edges against the order (Edge.against). web receives the
  * instance's host and hands git's infix paths to git unchanged; no Worker binds anything only
  * locally.
  */
@@ -224,6 +227,8 @@ export const WORKERS: readonly WorkerSpec[] = [
         "JobDomain",
         "ContainerDomain",
       ]),
+      // Its service alone, for a page of GitHub asked for as githost's app (src/github-import/as-the-app.ts).
+      { to: "auth", classes: [], against: true },
     ],
   },
   {
@@ -313,7 +318,7 @@ export const QUEUES: Readonly<
   "githost-stuck": { consumer: "repo", producers: ["engine"] },
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },
-  // What repo tells Account (repo never calls auth).
+  // What repo tells Account (by queue, never a call: Edge.against).
   "githost-wake": { consumer: "auth", producers: ["auth", "repo"] },
   "githost-session-moved": { consumer: "auth", producers: ["repo"] },
   "githost-member-left": { consumer: "auth", producers: ["repo"] },

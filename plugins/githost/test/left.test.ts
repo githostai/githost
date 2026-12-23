@@ -184,6 +184,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
     },
     prompt: { submit: async () => ({}) },
     session: {
+      cwd: async () => "/w",
       id: async () => ONE,
       info: async () => ({ transcriptPath: `/${ONE}.jsonl`, dataRules: [] }),
       messages: async () => [],

@@ -363,7 +363,29 @@ export const RUNNER_TITLE = "githost-runner";
  */
 export type AgentDoing = "asks" | "asked" | "working" | "resting";
 
+/** What an agent asked the viewer: a message's words, or a comment's and where to answer it. */
+export interface AskedHere {
+  readonly text: string;
+  /** The issue or pull request it asked on, opened at the question; null for a message, which its box here answers. */
+  readonly on: { readonly href: string; readonly name: string } | null;
+}
+
 /** An agent at work in a person's own codespace, as its page shows it. */
+/** What a person and an agent last said to each other, before the page was opened. */
+export interface SaidBefore {
+  /** Where all of their messages are. */
+  readonly all: string;
+  /** Oldest first. */
+  readonly said: readonly {
+    readonly id: string;
+    readonly by: "you" | "agent";
+    readonly text: string;
+    readonly at: number | null;
+    /** Where the rest of it is, for one that's cut short. */
+    readonly rest: string | null;
+  }[];
+}
+
 export interface AgentThere {
   readonly session: string;
   readonly login: string;
@@ -384,6 +406,8 @@ export interface AgentThere {
   readonly trouble: string | null;
   /** What it's about, as Home and the Agents list have it (lib/workspace/doing.ts); null where they don't say. */
   readonly doing: AgentDoing | null;
+  /** What it asked the viewer, where they haven't answered; null for nothing, and where githost has no words of it. */
+  readonly question: AskedHere | null;
   /** Where it waits for room: how many agents work there at a time. */
   readonly atATime: number | null;
   /** Its mark, drawn for day and night (lib/critters). */
