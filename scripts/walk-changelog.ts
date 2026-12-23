@@ -485,11 +485,11 @@ body:
       offer: string,
       image?: Buffer,
     ): Promise<void> => {
-      const made = await api<{ token: string }>(
-        "POST",
-        "/api/v3/user/agents",
-        { name, repositories: ["mara/tides"], role: "write" },
-      );
+      const made = await api<{ token: string }>("POST", "/api/v3/user/agents", {
+        name,
+        repositories: ["mara/tides"],
+        role: "write",
+      });
       const { number } = await api<{ number: number }>(
         "POST",
         `${own}/issues`,
