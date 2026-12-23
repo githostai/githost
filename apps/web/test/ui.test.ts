@@ -855,11 +855,14 @@ void describe("server rendering", () => {
   void test("what an agent asks to run is shown whole and answered on its page (githost/githost#841)", async () => {
     const at = "/agents/ada/builder-1?question=q2";
     const cookie = `githost_session=${SESSION}`;
+    // Its words, without the spans that keep a name on one line and mark a command's parts.
     const read = async (): Promise<string> =>
-      (await fetch(`${base}${at}`, { headers: { cookie } })).text();
+      (
+        await (await fetch(`${base}${at}`, { headers: { cookie } })).text()
+      ).replace(/<\/?span[^>]*>/g, "");
     const page = await read();
     assert.match(
-      page.replace(/<\/?span[^>]*>/g, ""),
+      page,
       /id="question"[\s\S]*?builder-1 wants to run a command[\s\S]*?git push origin index-speed[\s\S]*?>Allow once<[\s\S]*?Don(?:'|&#39;)t allow…/,
     );
     const press = async (answer: string): Promise<string> => {
