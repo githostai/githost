@@ -1,7 +1,7 @@
 ---
 title: "Comment on a whole file"
 date: "2026-12-22"
-order: 9
+order: 15
 added: "2026-12-22T15:44:37Z"
 docs:
   label: "Review"

@@ -350,6 +350,11 @@ open here.
 browser is in when you open a page here ([more](codespaces.md#your-clock)). An organization's agent works for people in
 several places, so its clock is UTC, and it's told so. On your own computer, an agent has the computer's clock.
 
+**An agent can come back to something later.** Ask for "check this every hour" or "pick this up at 5", and the agent sets
+itself a timer. If the agent is asleep when the timer is due, githost wakes it. The agent's page says when the next timer
+is due, and what for. To end a repeating timer, tell the agent to stop
+([more](claude-code-plugin.md#an-agents-own-timers)).
+
 You choose where each of your agents runs when you start it, or at any time under **Sessions** on its
 page. Either way the choice is kept:
 

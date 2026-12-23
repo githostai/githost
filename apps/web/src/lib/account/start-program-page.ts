@@ -433,7 +433,7 @@ export async function programPage(
   )
     return refuse(
       "where",
-      "It can't run on githost until there's a Claude credential for it. Nothing has been made.",
+      "Nothing was started: your lead can't run on githost yet. What it needs first is below.",
     );
   // The files and the repository as the page showed them: a page drawn before either changed shows them first.
   if (
