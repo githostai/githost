@@ -332,6 +332,40 @@ void test("one that begins to wait for the reader is named, for as long as it's 
   assert.equal(said.at(-1), "3 more are waiting for you");
 });
 
+void test("rows that only come after the last are written at once, since nothing moves for them", () => {
+  const d = doc(list("", ""));
+  const said: string[] = [];
+  const hold = (h: HeldBack): void => {
+    said.push(heldWords(h));
+  };
+  update(d, doc(list("", row("a", "asks", true))), hold);
+  const first = one(d, "li");
+  update(
+    d,
+    doc(list("", row("a", "asks", true) + row("b", "asks too", true))),
+    hold,
+  );
+  assert.deepEqual(read(d), ["asks", "asks too"]);
+  assert.equal(one(d, "li"), first);
+  // One that comes before them would push them down, and one that goes would pull them up.
+  update(
+    d,
+    doc(
+      list(
+        "",
+        row("c", "first", true) +
+          row("a", "asks", true) +
+          row("b", "asks too", true),
+      ),
+    ),
+    hold,
+  );
+  assert.deepEqual(read(d), ["asks", "asks too"]);
+  update(d, doc(list("", row("b", "asks too", true))), hold);
+  assert.deepEqual(read(d), ["asks", "asks too"]);
+  assert.deepEqual(said, ["", "", "c is waiting for you", "1 changed"]);
+});
+
 void test("a row somebody writes in is left, and the others still say what's so", () => {
   const d = doc(
     list(

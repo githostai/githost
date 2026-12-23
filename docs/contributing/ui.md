@@ -349,7 +349,8 @@ have to reload to learn what became of it, or meet a page still saying what was 
   comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
 - **A list of things to press stays put while somebody's on it.** Mark its part `data-live-still`, and each row
   `data-live-row` with the name it goes by, and `data-live-waits` while it waits for the reader. Each row then says what's
-  so now in the place it had, and none comes, goes or moves. A button over the foot of the screen says what's held back,
+  so now in the place it had, and none goes or moves, or comes in above another. Those that only come after the last are
+  written at once. A button over the foot of the screen says what's held back,
   first who has begun to wait for the reader ("pack-upkeep is waiting for you"), else "3 changed", and puts the list in
   order when it's pressed, at the row it spoke of. So does coming back to the tab after a minute away.
 - **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above

@@ -119,4 +119,51 @@ export default async function walk(w: Walk): Promise<void> {
       }
       check("and the button's gone", !(await held.isVisible()));
     }
+
+  // Home's "Waiting for you": the row she'd press stays where it is while the one above it is seen to in another tab.
+  for (const [width, colorScheme] of [
+    [390, "light"],
+    [1440, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(base);
+    await page.locator("[data-live-page][data-live]").waitFor();
+    const before = await names();
+    const closes = page
+      .locator(".wt-row")
+      .first()
+      .getByRole("button", { name: /^Close without answering/ });
+    if (before.length < 2 || (await closes.count()) === 0) {
+      check(`Home has rows to try this on, at ${String(width)}`, false, before);
+      return;
+    }
+    const second = page.locator(`[data-live-row]`).nth(1);
+    const y = async (): Promise<number> =>
+      Math.round((await second.boundingBox())?.y ?? -1);
+    const was = await y();
+    const other = await page.context().newPage();
+    await other.goto(base);
+    await other
+      .locator(".wt-row")
+      .first()
+      .getByRole("button", { name: /^Close without answering/ })
+      .click();
+    await other.waitForLoadState();
+    await other.close();
+    await held.waitFor({ timeout: 90_000 });
+    check(
+      `Home's rows stay where they were, at ${String(width)}`,
+      JSON.stringify(await names()) === JSON.stringify(before) &&
+        Math.abs((await y()) - was) <= 1,
+      { was, now: await y(), said: await held.innerText() },
+    );
+    await shot(`home-held-${String(width)}-${colorScheme}`);
+    await held.click();
+    check(
+      "pressed, the one that was seen to is gone",
+      !(await names()).includes(before[0] ?? ""),
+    );
+    await shot(`home-pressed-${String(width)}-${colorScheme}`);
+  }
 }

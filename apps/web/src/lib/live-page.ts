@@ -341,15 +341,20 @@ function heldBack(part: Element, next: Element): HeldBack {
   };
 }
 
+/** Whether `next` has every row of `part` where it is, and more only after the last: none that somebody could be about to press moves. */
+function onlyAdds(part: Element, next: Element): boolean {
+  const then = placed(next);
+  return placed(part).every((k, at) => k === then[at]);
+}
+
 /**
  * A list of things to press, while its reader is on it: each row says what's so now, in the place it had. Where that
- * leaves the order as it should be, the rest of the part is written too.
+ * leaves the order as it should be, or rows only come after the last, the rest of the part is written too.
  */
 function keepStill(part: Element, next: Element): HeldBack {
   if (!waitedThen.has(part)) waitedThen.set(part, waitingIn(part));
   const held = heldBack(part, next);
-  // With no rows there's nothing somebody could be about to press, so the first ones just come.
-  if (held.changed === 0 || rowsOf(part).length === 0) {
+  if (held.changed === 0 || onlyAdds(part, next)) {
     if (!filling(part)) become(part, next);
     waitedThen.set(part, waitingIn(next));
     return NOTHING_HELD;
