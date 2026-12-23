@@ -198,6 +198,11 @@ interface GoalAnsweredBody {
   readonly goalAt: number | null;
 }
 
+/** When its agent read a goal as it is now: null for not yet. */
+interface GoalHeard {
+  readonly at: number | null;
+}
+
 /** GET /goal. */
 interface GoalView {
   /** Null when it has none now: never set, cleared, or called done. */
@@ -212,7 +217,7 @@ interface GoalView {
         /** The agent has had a session here. False: its goal is set, and nothing works on it yet. */
         readonly started: boolean;
         /** Whether the agent has read it as it is now, and when. Null: not known, or not this reader's to know. */
-        readonly heard: { readonly at: number | null } | null;
+        readonly heard: GoalHeard | null;
       })
     | null;
   /** The last call; with no goal now, only one that judged the goal it last had. */
@@ -369,6 +374,7 @@ export type {
   GoalVal as Val,
   GoalVerdict as Verdict,
   GoalRead as Read,
+  GoalHeard as Heard,
   GoalHears as Hears,
   GoalSetView as SetView,
   GoalView as View,

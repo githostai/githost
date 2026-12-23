@@ -1,5 +1,5 @@
 // An image the account's registry doesn't hold, built here with Docker from the checkout and
-// pushed. githost's own CI pushes each commit's to githost's account (.github/workflows/images.yml);
+// pushed. githost's own CI pushes a commit's to githost's account when it's started for it (.github/workflows/images.yml);
 // anyone else's deploy builds them, once for each change to what they're made from.
 import { spawnSync } from "node:child_process";
 import { dirtyInputs, root } from "./images.ts";

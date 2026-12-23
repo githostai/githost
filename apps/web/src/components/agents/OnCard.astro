@@ -92,8 +92,10 @@ const stopped = shown.label === "Stopped" || (shown.state === "failed" && !shown
 const unfunded = shown.next === "fund";
 const waits = shown.next === "wait";
 const closed = closedThere(live);
-// Only between turns is githost bringing it back: working, it's acting already.
-const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && shown.lost === undefined && shown.held === undefined && (atRest(shown) || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
+// Only between turns is githost bringing it back: working, it's acting already, and with a question open it takes
+// nothing until that's answered.
+const asksFirst = shown.question !== undefined && !shown.question.asleep;
+const reaching = pending !== undefined && !asksFirst && !stopped && !unfunded && !waits && !closed && shown.lost === undefined && shown.held === undefined && (atRest(shown) || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
 // What the viewer wrote just now: where the page lands after Send (#sent), so it's seen to have gone.
 const sent = lines.find((n) => n.from === viewer && now - n.at < 60_000);
 const late = reaching && now - pending.at >= REACH.worstMs;
