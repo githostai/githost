@@ -52,6 +52,21 @@ describe("a Tenant on the version before", () => {
     expect(await read(said)).toEqual(said);
   });
 
+  it("hasn't said whether an agent has a role where its keys are", async () => {
+    const uses = {
+      accounts: [],
+      moreAccounts: false,
+      through: null,
+      repos: [{ repoId: 1 }, { repoId: 2, hasRole: false }],
+      next: null,
+    };
+    expect(
+      (
+        await TenantClient.agentKeyUses(tenant(uses), { tenantId: 1 }, 2)
+      ).repos.map((r) => r.hasRole),
+    ).toEqual([null, false]);
+  });
+
   it("hasn't said which of an agent's repositories are public, or where its role may be changed", async () => {
     const read = (repos: readonly unknown[]) =>
       TenantClient.agentRepos(

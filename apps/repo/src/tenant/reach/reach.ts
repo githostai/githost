@@ -279,6 +279,11 @@ interface AgentKeyRepo {
    * owner's, whose Tenant wasn't asked.
    */
   readonly mayTakeAway: boolean | null;
+  /**
+   * Whether the agent and everyone above it have a role there now, without which it can't use these (keyStanding).
+   * It keeps them, and can use them again once it's given one. Null when the repository is another owner's.
+   */
+  readonly hasRole: boolean | null;
   readonly keys: readonly AgentKey[];
 }
 
@@ -321,7 +326,7 @@ interface AgentKey extends Keys.Given {
  * organization that gave it one by name, as it is now; and those its organization gave to a repository it may write in
  * (`through`), which it has only while working there.
  * It doesn't say whether the agent may use them this moment: a stopped one may not, and has them again
- * once it's started.
+ * once it's started. Where it has no role in a repository, `hasRole` says so.
  */
 interface AgentKeyUses {
   /** Those with any, all on the first page: empty on a later one. */
