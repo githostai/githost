@@ -67,7 +67,7 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     const seen = window.visualViewport;
     if (seen === null) return;
     const foot = seen.offsetTop + seen.height;
-    const below = list.getBoundingClientRect().bottom - foot;
+    const below = list.getBoundingClientRect().bottom + 8 - foot;
     const room = input.getBoundingClientRect().top - seen.offsetTop - 72;
     const by = Math.min(below, room);
     if (by > 0) window.scrollBy({ top: by });

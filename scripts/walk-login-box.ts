@@ -179,6 +179,10 @@ export default async function walk(w: Walk): Promise<void> {
     agents,
   );
   await shot("agents-1440-dark");
+  const whole = await page.evaluate(
+    "(() => { const l = document.querySelector('.suggest:not([hidden])'); const r = l.getBoundingClientRect(); return l.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 12)); })()",
+  );
+  check("nothing cuts the list off at its foot", whole === true, whole);
 
   // A wiki link to a page nobody has written is dotted, apart from an ordinary quiet one.
   const saved = await context.request.post(`${base}/harbor/host/wiki/_new`, {
@@ -248,6 +252,10 @@ export default async function walk(w: Walk): Promise<void> {
     await shot("picked-390-light", false, p);
 
     // Every other page that asks.
+    await send("PUT", "/v3/orgs/harbor/codespaces/access", {
+      visibility: "selected_members",
+      selected_usernames: ["mara"],
+    });
     for (const [name, path] of [
       ["repo-access", "/harbor/host/settings/access?add=1"],
       ["org-people", "/orgs/harbor/people"],
