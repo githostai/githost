@@ -467,7 +467,8 @@ void test("there's no usual day until seven whole ones are counted", () => {
 
 void test("the usual day is said in the same words on Home and on Spend", () => {
   const says = (today: number) => {
-    const usual = usualOf(spend(WEEK, today, "2026-12-10T09:00:00Z"));
+    const even = [4.6, 4.6, 4.6, 4.6, 4.6, 4.6, 4.6];
+    const usual = usualOf(spend(even, today, "2026-11-01T00:00:00Z"));
     return usual === null ? null : usualWords(usual);
   };
   assert.equal(says(14), "Three times the usual, about $4.60 a day");

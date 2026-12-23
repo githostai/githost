@@ -98,13 +98,14 @@ export default async function walk({ page, base, shot, check }: Walk) {
       const month = new URL("/agents/spend?days=30", base);
       await page.goto(month.href);
       const bars = page.locator(".sd-day");
-      const none = await bars.evaluateAll((all) =>
-        all.findLastIndex((d) => d.querySelector("a") === null),
+      const linked = await Promise.all(
+        (await bars.all()).map(async (d) => (await d.locator("a").count()) > 0),
       );
+      const none = linked.lastIndexOf(false);
       const today = new Date(
         await page.evaluate("new Date().toLocaleDateString('en-CA')"),
       );
-      today.setUTCDate(today.getUTCDate() - ((await bars.count()) - 1 - none));
+      today.setUTCDate(today.getUTCDate() - (linked.length - 1 - none));
       const empty = month;
       empty.searchParams.set("day", today.toISOString().slice(0, 10));
       await page.goto(empty.href);
