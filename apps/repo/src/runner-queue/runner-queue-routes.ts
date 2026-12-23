@@ -195,7 +195,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "left")],
     subrequests: 1,
     summary:
-      "A download of what a retired agent's own machine couldn't save (githost#780), auth having decided who may have it: its bytes from its ContainerDomain (1), or 404.",
+      "A download of what a retired agent's own machine couldn't save (githost#780), or of what only a codespace had that nobody used for a month (githost#925), auth having decided who may have it: its bytes from its ContainerDomain (1), or 404.",
     // No SQL of its own: the runner is the object's entity, held in memory.
     rows: { read: 10, written: 0 },
   },
@@ -214,9 +214,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/left",
     accepts: [service(["auth"], "left")],
-    subrequests: 0,
+    subrequests: 1,
     summary:
-      "Nothing is left of a retired agent's work for anyone to have: its saved folder goes too, by boot/forget. 202.",
+      "Nothing is left of a retired agent's work for anyone to have: its saved folder goes too, by boot/forget: 202. Of a codespace's, the downloads it made and nothing else (1, its ContainerDomain): 204. 404 for a computer's.",
     rows: { read: 10, written: 4 },
   },
   {

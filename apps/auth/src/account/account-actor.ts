@@ -111,8 +111,10 @@ async function receiveAccountMessage(
     case "budget/told":
       return await BudgetActor.receive(access, message);
     case "codespace/ask":
+    case "codespace/drop":
     case "codespace/expire":
     case "codespace/keep":
+    case "codespace/last":
     case "codespace/look":
     case "codespace/save-notice":
     case "codespace/tell":

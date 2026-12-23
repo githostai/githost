@@ -16,8 +16,8 @@ export interface LimitSeen {
   readonly mine: boolean;
   /** Who set it: "site" is one only whoever runs this githost can raise. */
   readonly setBy: "plan" | "account" | "site";
-  /** When the month turns and it lifts, ms. */
-  readonly until: number;
+  /** When the month turns and it lifts, ms; null: only raising it does, as at $0, which is still reached then. */
+  readonly until: number | null;
   /** Whether this reader may raise it. */
   readonly mayRaise: boolean;
   /** Where they raise it; null where they can't. */
@@ -40,8 +40,8 @@ export type Limited =
 
 export interface LimitWords {
   readonly line: string;
-  /** The words in `line` that say when it lifts, for a page to mark up as a time. */
-  readonly lift: string;
+  /** The words in `line` that say when it lifts, for a page to mark up as a time; null: `line` names no time. */
+  readonly lift: string | null;
   /** For whoever may raise it. */
   readonly link: { readonly text: string; readonly href: string } | null;
   /** For whoever may not: who can. */
@@ -49,10 +49,13 @@ export interface LimitWords {
 }
 
 /** The month that ran out: by UTC, as usage is counted, so it's the one that ends at `until`. */
-const monthOf = (until: number): string =>
-  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(
-    until - 1,
-  );
+const monthOf = (until: number | null): string =>
+  until === null
+    ? "this month"
+    : new Intl.DateTimeFormat("en-US", {
+        month: "long",
+        timeZone: "UTC",
+      }).format(until - 1);
 
 /** What lifts it before the month turns: more minutes, or a higher limit. "You can create one then, or …" */
 export const sooner = (l: LimitSeen): string =>
@@ -64,9 +67,9 @@ export function limitWords(l: LimitSeen, on: Limited): LimitWords {
   const spent =
     l.kind === "minutes"
       ? `${l.mine ? "You've" : `${l.account} has`} used ${monthOf(l.until)}'s machine minutes`
-      : `${l.mine ? "Your" : `${l.account}'s`} cloud machines have reached this month's limit`;
+      : `${l.mine ? "Your" : `${l.account}'s`} cloud machines have reached ${l.until === null ? "their" : "this month's"} limit`;
   // With the time: the month turns at midnight UTC, which for many readers is during the day before.
-  const lift = dayAndTime(l.until);
+  const lift = l.until === null ? null : dayAndTime(l.until);
   return {
     line: lineOf(l, on, spent, lift),
     lift,
@@ -114,24 +117,28 @@ function lineOf(
   l: LimitSeen,
   on: Limited,
   spent: string,
-  lift: string,
+  lift: string | null,
 ): string {
+  const until =
+    lift ??
+    (l.kind === "minutes" ? "there are more minutes" : "the limit is raised");
+  const when = lift === null ? sooner(l) : `on ${lift}, or ${sooner(l)}`;
   switch (on.as) {
     case "asleep":
       if (on.again === true)
-        return `${on.name} still can't start. ${spent}. It can start on ${lift}, or ${sooner(l)}. Its files are safe.`;
-      return `${on.name} is asleep. ${spent}, so it can't start until ${lift}. Its files are safe.`;
+        return `${on.name} still can't start. ${spent}. It can start ${when}. Its files are safe.`;
+      return `${on.name} is asleep. ${spent}, so it can't start until ${until}. Its files are safe.`;
     case "agent":
-      return `${spent}. It carries on by itself on ${lift}, or ${sooner(l)}.`;
+      return `${spent}. It carries on by itself ${when}.`;
     case "held":
-      return `${on.name} can't start. ${spent}. It can start on ${lift}, or ${sooner(l)}.`;
+      return `${on.name} can't start. ${spent}. It can start ${when}.`;
     case "all":
-      return `${spent}, so a codespace that's asleep can't start until ${lift}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need while it's asleep."}`;
+      return `${spent}, so a codespace that's asleep can't start until ${until}. Your files are safe. ${l.kind === "minutes" ? "One that's running keeps running while you use it, so push anything you'll need before it sleeps." : "One that's running saves its files and goes to sleep within about 20 minutes, so push anything you'll need while it's asleep."}`;
     case "new":
-      return `${spent}, so a new codespace can't start until ${lift}.`;
+      return `${spent}, so a new codespace can't start until ${until}.`;
     case "running":
       return l.kind === "minutes"
-        ? `${spent}. This keeps running while you use it. Once it sleeps it can't start again until ${lift}, so push anything you'll need.`
-        : `${spent}. This codespace saves its files and goes to sleep ${on.sleepsAt === null ? "within about 20 minutes" : `at about ${timeOfDay(on.sleepsAt)}`}, so push anything you'll need. It can't start again until ${lift}.`;
+        ? `${spent}. This keeps running while you use it. Once it sleeps it can't start again until ${until}, so push anything you'll need.`
+        : `${spent}. This codespace saves its files and goes to sleep ${on.sleepsAt === null ? "within about 20 minutes" : `at about ${timeOfDay(on.sleepsAt)}`}, so push anything you'll need. It can't start again until ${until}.`;
   }
 }

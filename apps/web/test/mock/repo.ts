@@ -6126,6 +6126,7 @@ const TENANTS: Record<
             }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
+              held: { ...held, sentence: "The ledger adds up every night" },
               spend: {
                 spent: 5_000_000,
                 budget: 5_000_000,

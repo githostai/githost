@@ -309,6 +309,19 @@ const markListed = {
   match: [],
 } satisfies Fixture<Agents.ListedMark, unknown>;
 
+const roomBack = {
+  name: "a revoked agent may come back where its owner has a place for it",
+  method: "GET",
+  route: "/tree/room",
+  path: "/tree/room",
+  account: "person",
+  caller: { kind: "service", iss: "auth", purpose: "tree", for: "agent" },
+  body: null,
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<null, null>;
+
 const code = {
   name: "auth's consent makes a code at the person",
   method: "POST",
@@ -497,6 +510,7 @@ const AGENTS_FIXTURES = {
   rechain,
   below,
   markListed,
+  roomBack,
   code,
 };
 

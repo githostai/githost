@@ -126,6 +126,12 @@ function getAgent(access: Account.ContextAccess, name: string): Response {
   return AccountOps.json(AgentsOps.resolveAgent(access, name));
 }
 
+/** GET /tree/room, at the owner: 204 where a revoked agent may come back, else why not. */
+function getRoom(access: Account.ContextAccess): Response {
+  AgentsOps.requireRoomBack(access);
+  return new Response(null, { status: 204 });
+}
+
 /** PUT /agents/listed, at the owner: an agent's row in the owner's list. */
 async function putListed(
   access: Account.ContextAccess,
@@ -155,6 +161,7 @@ export {
   postStandingLost,
   getAgent,
   getAgents,
+  getRoom,
   getStarts,
   getTree,
   postAcceptanceAgents,
