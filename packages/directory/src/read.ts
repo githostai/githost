@@ -1228,6 +1228,9 @@ export const isBuiltinBot = (id: number): boolean =>
 /** The built-in bot `id` is, or undefined: for a page that names ids itself. */
 export const builtinBot = (id: number): NamedAccount | undefined =>
   BUILTIN_BOTS.find((b) => b.id === id);
+/** The built-in bot with this login, as an account's is found whatever its case, or undefined. */
+export const builtinBotNamed = (login: string): NamedAccount | undefined =>
+  BUILTIN_BOTS.find((b) => b.login === login.toLowerCase());
 /** Whether `login` is a built-in bot's: it has no page to link to, and is no one's agent. */
 export const isBuiltinLogin = (login: string): boolean =>
   BUILTIN_BOTS.some((b) => b.login === login);
