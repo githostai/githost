@@ -700,6 +700,22 @@ void test("writing to an agent that has never been at work starts it, and the bo
       ),
     );
   assert.equal(said({}), "scout hasn't started yet. Sending this starts it.");
+  // With nothing to run on, sending starts nothing, and what's sent is kept (githost#870).
+  const head = headerOf(
+    facts({ neverRan: true, unbegun: true, may: mine, sessions }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  const state = { ...head.state, noWay: true as const };
+  assert.equal(
+    waitsFor({ ...head, state }),
+    "scout needs a way to use Claude before it can start. What you write is kept until then.",
+  );
+  assert.equal(
+    notHeard(state, 5),
+    "Not read yet. It needs a way to use Claude before it can start.",
+  );
   // Who may not start it, and an administrator, whose message starts nothing.
   const waits = "scout hasn't started yet. It reads this once it's started.";
   assert.equal(said({ may: { ...mine, start: false } }), waits);

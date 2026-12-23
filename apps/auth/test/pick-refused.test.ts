@@ -33,8 +33,15 @@ void test("an agent with nowhere to start another is told whom to ask, and for w
 });
 
 void test("a person with nowhere to start one is told what to set up", () => {
-  assert.match(
+  assert.equal(
     refused(none, "mona/child", "mona", null).message,
-    /^There's nowhere to run mona\/child\. Keep a Claude credential .*CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY/,
+    "mona/child needs a way to use Claude before it can start: your own computer, a codespace where you sign in to " +
+      "Claude, or an Anthropic API key. Start, on mona/child's page, opens each",
+  );
+  // An organization's agent works in nobody's own codespace.
+  assert.equal(
+    refused(none, "acme/child", "mona", null).message,
+    "acme/child needs a way to use Claude before it can start: a computer of acme's, or an Anthropic API key that " +
+      "acme keeps for its agents",
   );
 });

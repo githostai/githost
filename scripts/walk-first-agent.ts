@@ -98,13 +98,40 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shots("first-agent");
   await page
-    .getByRole("link", { name: "Say what it should do: tide-reader" })
+    .getByRole("link", { name: /^Say what it should do\s*: tide-reader/ })
     .click();
   await page.waitForURL(/start=1/);
   check(
     "the press opens the box that asks",
     (await words()).includes("What should it do?"),
   );
+
+  // What it needs, before anything is written or sent (githost#870).
+  const form = page.locator("form[data-start-form]");
+  const ways = form.locator("[data-sf-ways]");
+  const offered = await ways.getByRole("link").allInnerTexts();
+  check(
+    "it says what the agent needs, and offers their own computer, a codespace and an API key",
+    (await ways.innerText()).startsWith(
+      "tide-reader needs a way to use Claude before it can start.",
+    ) &&
+      offered.join() === "Connect a computer,Make a codespace,Add an API key",
+    offered,
+  );
+  const start = form.getByRole("button", { name: /^Start/ });
+  check("Start waits until there's a way", await start.isDisabled());
+  await shots("ways");
+
+  await page.goto(`${base}/agents/ines/tide-reader`);
+  const before = await words();
+  check(
+    "its page says the same, and its box says what's written is kept",
+    /tide-reader needs a way to use Claude before it can start\. Your own computer/.test(
+      before,
+    ) && before.includes("What you write is kept until then."),
+    before.slice(0, 900),
+  );
+  await shots("page-no-way");
 
   await page.goto(`${base}/notifications/new`);
   await page.locator("#note-new-to").fill("tide-reader");
@@ -115,4 +142,50 @@ export default async function walk(w: Walk): Promise<void> {
     "a message reaches it by its short name",
     (await words()).includes("Which harbors have tables?"),
   );
+  const sent = await words();
+  check(
+    "and says why it hasn't started, with no word of money",
+    /wasn't started by your message: ines\/tide-reader needs a way to use Claude before it can start/.test(
+      sent,
+    ) && !/\$20 was added/.test(sent),
+    sent.slice(0, 900),
+  );
+  await shots("sent-no-way");
+
+  // The key saved in a page beside this one, which notices and keeps what was typed.
+  await page.goto(`${base}/agents/ines/tide-reader?tab=sessions&start=1`);
+  await page.locator("#start-message").fill("List the harbors with tables.");
+  const [beside] = await Promise.all([
+    context.waitForEvent("page"),
+    ways.getByRole("link", { name: "Add an API key" }).click(),
+  ]);
+  await beside.waitForLoadState("load");
+  await beside
+    .locator("#secret-value")
+    .fill("sk-ant-stand-in-" + "w".repeat(40));
+  await beside.getByRole("button", { name: "Add secret" }).click();
+  await beside.waitForLoadState("load");
+  const saved = (await beside.locator("main").first().innerText()).replace(
+    /\s+/g,
+    " ",
+  );
+  check(
+    "the key is saved",
+    /ANTHROPIC_API_KEY/.test(saved),
+    saved.slice(0, 500),
+  );
+  await beside.close();
+  // A headless page is never hidden, so it's told that it's looked at again.
+  await page.evaluate('document.dispatchEvent(new Event("visibilitychange"))');
+  await ways.waitFor({ state: "detached", timeout: 20_000 }).catch(() => null);
+  const now = await words();
+  check(
+    "back here, there's a way: what was typed is still there, and Start can be pressed",
+    now.includes("There's a way to run it now.") &&
+      (await page.locator("#start-message").inputValue()) ===
+        "List the harbors with tables." &&
+      (await start.isEnabled()),
+    now.slice(0, 900),
+  );
+  await shots("way-found");
 }

@@ -1473,7 +1473,7 @@ void describe("server rendering", () => {
     assert.equal(paid.status, 422);
     assert.match(
       paid.text,
-      /\$15 was added to ada\/builder-1(?:'|&#39;)s budget, but it didn(?:'|&#39;)t start: /,
+      /ada\/builder-1 didn(?:'|&#39;)t start: .*Its budget has the \$15 you gave it\./,
     );
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);

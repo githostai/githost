@@ -370,7 +370,7 @@ those, a helper started by an agent running on one of them starts beside it whil
 has room; otherwise githost picks an online one (its githost-runner is connected, or called in
 the last 3 minutes) with room and where agents can start, the most room first, else the one seen most recently, online or not, full or
 not, since its queue holds the start until it has a place. An agent that has never run is refused when its
-owner has neither a computer nor a Claude credential, with both ways to fix it.
+owner has neither a computer nor a Claude credential, and the refusal names the ways to give it one.
 
 The answer says where it went: `place` is `githost` in githost's own container, `codespace` in a person's own codespace, or `computer`, and `waits` is `offline` or `full`
 when its computer can't run it yet, or what stops every agent from starting there, as its `githost-runner` last reported it

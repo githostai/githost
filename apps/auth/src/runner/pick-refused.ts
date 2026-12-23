@@ -109,7 +109,7 @@ function wordsOf(
       };
     }
     case "no-container":
-      return { type: "no-container", message: noContainerWords(pick) };
+      return { type: "no-container", message: noContainerWords(pick, login) };
     case "ambiguous":
       return {
         type: "ambiguous-runner",
@@ -134,13 +134,28 @@ function wordsOf(
             ? "There's no runner of this agent's owner by that id or name"
             : by.includes("/")
               ? `There's nowhere to run ${login}: its owner has no computer, and nobody has chosen githost for it. ${askFor(login, by)}`
-              : `There's nowhere to run ${login}. Keep a Claude credential for it as a Codespaces secret (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY), and githost runs it in a container, or add a computer to run it on: Add a computer, in Settings`,
+              : noWayWords(login, by),
       };
   }
 }
 
+/**
+ * An agent with nothing to run on, to the person who starts it (githost#870): what it needs, then the ways its Start
+ * page offers, the likeliest first. A plan is used only where its person signs in, so an organization's agent, which works in
+ * nobody's own codespace, has the other two.
+ */
+function noWayWords(login: string, by: string): string {
+  const owner = login.split("/")[0] ?? login;
+  const needs = `${login} needs a way to use Claude before it can start`;
+  return owner.toLowerCase() === by.toLowerCase()
+    ? `${needs}: your own computer, a codespace where you sign in to Claude, or an Anthropic API key. ` +
+        `Start, on ${login}'s page, opens each`
+    : `${needs}: a computer of ${owner}'s, or an Anthropic API key that ${owner} keeps for its agents`;
+}
+
 function noContainerWords(
   pick: Extract<Runner.Refused, { readonly why: "no-container" }>,
+  login: string,
 ): string {
   if (pick.because === "off")
     return "This githost doesn't run agents in its own containers. Start it on a computer instead";
@@ -149,12 +164,11 @@ function noContainerWords(
   if (pick.because === "elsewhere")
     return SecretNames.notForClaude(pick.secret);
   return (
-    "There's no Claude credential for this agent to run on in githost's containers: " +
+    `${login} needs an Anthropic API key before it can run on githost: ` +
     (pick.ownerType === "Organization"
       ? "an owner of " + pick.owner
       : pick.owner) +
-    " can set ANTHROPIC_API_KEY as a Codespaces secret of " +
-    pick.owner
+    ` can save one from Start, on ${login}'s page. It's kept as the Codespaces secret ANTHROPIC_API_KEY`
   );
 }
 
