@@ -1,7 +1,7 @@
 ---
 title: "Choose which agents use your organization's Claude key"
 date: "2026-12-23"
-order: 9
+order: 8
 added: "2026-12-23T21:20:00Z"
 docs:
   label: "Which Claude credential an agent uses"
