@@ -40,7 +40,7 @@ const suggests = at?.side === "RIGHT";
   <input type="hidden" name="head" value={head} />
   {pending !== null && <input type="hidden" name="pending" value={String(pending)} />}
   <label for={`lc-${index}`}>{at === null ? "Comment on the whole file" : `Comment on ${at.side === "LEFT" ? "old line" : "line"} ${at.num}`}</label>
-  <MarkdownBox original={at?.text}><textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at === null ? "FILE" : `${at.side}${at.num}`}`} rows={suggests ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ suggest: suggests }]} required aria-describedby={at === null ? undefined : `lc-${index}-hint`} data-focus-on-load>{suggests ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea></MarkdownBox>
+  <MarkdownBox original={at?.text}><textarea id={`lc-${index}`} name="body" data-keep={`line:${path}:${at === null ? "FILE" : `${at.side}${at.num}`}`} rows={suggests ? Math.max(4, at.text.split("\n").length + 3) : 4} class:list={[{ "suggestion-text": suggests }]} required aria-describedby={at === null ? undefined : `lc-${index}-hint`} data-focus-on-load>{suggests ? "```suggestion\n" + at.text + "\n```\n" : ""}</textarea></MarkdownBox>
   {at !== null && <p class="hint" id={`lc-${index}-hint`} data-suggest-hint={suggests}>{suggests ? "Edit the suggestion block to propose a change the author can apply, or replace it with a comment." : "A comment on a removed line."}</p>}
   {reach !== undefined && <Reach repo={reach.repo} here={reach} />}
   <div class="btn-group">
@@ -69,5 +69,5 @@ const suggests = at?.side === "RIGHT";
   .line-form { padding: var(--space-inline); white-space: normal; font-family: var(--font-sans); }
   /* A suggestion is code: set as the diff sets it, and the box grows to hold it (its closing fence
      never scrolls out of sight on a phone); rows is the fallback where field-sizing isn't. */
-  .line-form textarea.suggest { font-family: var(--font-mono); font-size: var(--text-xs); field-sizing: content; }
+  .line-form textarea.suggestion-text { font-family: var(--font-mono); font-size: var(--text-xs); field-sizing: content; }
 </style>
