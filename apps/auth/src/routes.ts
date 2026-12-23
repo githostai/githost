@@ -2935,7 +2935,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
-    rows: { read: 10, written: 0 },
+    // What it spent itself is carried by model: a row for each.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "budget",

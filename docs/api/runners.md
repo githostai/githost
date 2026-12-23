@@ -1324,7 +1324,7 @@ or lower its roles.
   amounts ([webhooks](../using/notifications.md#webhooks), [mods](../using/mods.md)).
 
 ```json
-{"budget_usd": 0.08, "spent_usd": 0.04, "allotted_usd": 0, "headroom_usd": 0.04,
+{"budget_usd": 0.08, "spent_usd": 0.04, "spent_below_usd": 0.01, "allotted_usd": 0, "headroom_usd": 0.04,
  "exhausted": false, "exhausted_at": null, "basis": "reported", "unpriced_models": [],
  "funded_by": [{"by": "lead", "usd": 0.08}], "spends_from": "scout",
  "ledger": [{"id": "fund:9f2c…", "at": "…", "kind": "fund", "amount_usd": 0.05, "by": "lead",

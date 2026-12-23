@@ -136,11 +136,11 @@ void test("a mention asks it to look now, and the line says what that does", () 
   const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
   assert.equal(
     words("ines/scout", read(unheard), null),
-    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it does.",
+    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it's taking messages again.",
   );
   assert.equal(
     words("ines/scout", read({ ...unheard, manage: true }), null),
-    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it does. Restart it…",
+    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it's taking messages again. Restart it…",
   );
   // On a person's own machine githost can't wake it, so the line doesn't say it does.
   assert.equal(

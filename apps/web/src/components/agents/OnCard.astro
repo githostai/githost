@@ -159,7 +159,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   )}
   {/* Past the worst case, githost's own failure, in its words, with the one act that brings it back. */}
   {reaching && <div class="on-failed" data-failed hidden={!late}>
-    {awake ? <p class="on-why"><strong>{short} is running, but it isn't taking what's sent to it.</strong> What you wrote is kept, and it reads it once it does.</p>
+    {awake ? <p class="on-why"><strong>{short} is running, but it isn't taking what's sent to it.</strong> What you wrote is kept, and it reads it once it's taking messages again.</p>
     : <p class="on-why"><strong>githost couldn't bring {short} back.</strong> What you wrote is kept, and it reads it once it's back.</p>}
     {canAct && awake && !onMachine(live.runner) && <form method="post" action={agentPath(login)} data-live-key="restart"><Button size="sm" type="submit" name="action" value="restart">Restart</Button></form>}
     {canAct && !awake && live !== undefined && (

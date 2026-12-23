@@ -199,7 +199,7 @@ export function statePieces(
   if (isWorking(r.state) && r.unheard_since !== null)
     return [
       {
-        text: " is running, but it isn't taking what's sent to it. It reads this once it does.",
+        text: " is running, but it isn't taking what's sent to it. It reads this once it's taking messages again.",
       },
       ...(r.manage ? restartIt(login) : []),
     ];
