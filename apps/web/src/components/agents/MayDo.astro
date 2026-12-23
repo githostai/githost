@@ -4,13 +4,13 @@
  * whether it starts agents, and on what. Nothing else decides what it may do (githost#734).
  *
  * Whoever manages it adds a repository in place (githost#665): a link to the same page with the form open, then a post
- * that gives it write there. Each repository it has a role in is taken away after a confirmation in place
+ * that gives it the role chosen there (ADD_ROLES, githost#894). Each repository it has a role in is taken away after a confirmation in place
  * (`?confirm=take-away&repo=<name>`): its role there goes, as removing a collaborator does, and the agents below it
  * lose it too, as the confirmation says. Whether it starts agents is changed the same way, by whoever holds its switch.
  *
  * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} />
  */
-import { MAY_REPOS, type MayDo } from "../../lib/account/may-do";
+import { ADD_ROLES, MAY_REPOS, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
 import Icon from "../Icon.astro";
@@ -41,10 +41,10 @@ interface Props {
   open: boolean;
   /**
    * Adding a repository: the form is open, with what was typed and why each couldn't be added after a refusal, and
-   * those that were (both empty for a fresh form); null with it closed. `org` is the organization whose agent it is,
+   * those that were (both empty for a fresh form), and the role chosen; null with it closed. `org` is the organization whose agent it is,
    * null for a person's.
    */
-  adding: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[] } | null;
+  adding: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[]; readonly role: AddRole } | null;
   org: string | null;
 }
 const { short, may, rows, labelledby, repositories, hasBelow, page, manages, switches, open, adding, org } = Astro.props;
@@ -79,7 +79,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
     <li>
       <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={page} value="take-away" confirm={`Take ${r} away`} cancel={`${page}#may-h`}>
         <input slot="fields" type="hidden" name="repo" value={r} />
-        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} If it's public, {hasBelow ? "they" : "it"} can still read it, as anyone can.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : ` You can add it again here${role === "write" ? "" : ", where it then writes"}.`}
+        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} If it's public, {hasBelow ? "they" : "it"} can still read it, as anyone can.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : " You can add it again here, and choose its role."}
       </Confirm>
     </li>
   ) : (
@@ -106,7 +106,11 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
                 </li>
               ))}
             </ul>
-            <p class="hint" id="add-repo-hint">It writes there: it can change any file, workflow files and hooks included. To add several, put spaces or commas between them, up to {String(MOST_NAMED)} at once.</p>
+            <p class="hint" id="add-repo-hint">To add several, put spaces or commas between them, up to {String(MOST_NAMED)} at once.</p>
+          </fieldset>
+          <fieldset class="may-choices may-gives">
+            <legend>Its role there</legend>
+            {ADD_ROLES.map((r) => <label class="may-choice"><input type="radio" name="gives" value={r.key} checked={r.key === adding.role} /><span>{r.label}<span class="set-row-d may-does">It can {r.does}.</span></span></label>)}
           </fieldset>
         </div>
         <div class="set-foot">
@@ -150,6 +154,8 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   .may-choice { display: flex; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); }
   .may-choice > input { flex: none; }
   .may-lost { display: none; }
+  .may-gives { margin-top: var(--space-parts); }
+  .may-does { display: block; }
   .may-add { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--space-inline); }
   .may-add > legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); }
   .may-add ul { display: grid; gap: var(--space-inline); margin: 0; padding: 0; list-style: none; }

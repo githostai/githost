@@ -17,6 +17,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { OwnedAgent } from "../agents";
+import type { Role } from "@githost/lib/agent-roles";
+import type { AddRole } from "./may-do";
 import { formText } from "../form";
 import { sessionsPath } from "../format";
 import { agentNamed } from "./sessions";
@@ -197,7 +199,7 @@ export interface Named {
 }
 
 /**
- * Write on `repos` (names typed, with the ids sent for them) given to made agent `accountId`, one request per owner
+ * `role` on `repos` (names typed, with the ids sent for them) given to made agent `accountId`, one request per owner
  * (auth's POST /repositories), so at most MOST_NAMED. One owner's refusal changes nothing for that owner and
  * says which and why; the others go on. `org` is the organization whose agent it is, null for a person's.
  */
@@ -206,6 +208,7 @@ export async function nameForAgent(
   accountId: number,
   repos: readonly { readonly name: string; readonly id: number }[],
   org: string | null,
+  role: Role,
 ): Promise<Named> {
   const notGiven: number[] = [];
   const refused: (NamedRepo & { readonly key: NotGiven | null })[] = [];
@@ -219,7 +222,7 @@ export async function nameForAgent(
         return AgentsClient.giveRepositories(
           await accountAccess(s, on),
           { accountId },
-          { role: "write", repos: theirs.map((r) => r.id) },
+          { role, repos: theirs.map((r) => r.id) },
         );
       });
       notGiven.push(
@@ -392,6 +395,7 @@ export async function agentsAction(
         made.agent.accountId,
         later,
         at.org ? at.owner.login : null,
+        "write",
       );
       const notGiven = [
         ...(made.notGiven === "all" ? firstIds : made.notGiven),
@@ -488,14 +492,15 @@ export interface AddedRepos {
 }
 
 /**
- * Repositories typed in "Add a repository" under What it may do on agent `login` (githost#665): it's given write in
- * each, as naming it at New agent would have (nameForAgent), and the agents below it stay as they are. Bounds, in
+ * Repositories typed in "Add a repository" under What it may do on agent `login` (githost#665): it's given `role` in
+ * each, as naming it at New agent gives write (nameForAgent), and the agents below it stay as they are. Bounds, in
  * subrequests: the agent's login and the names in the directory (2), then one per owner, at most MOST_NAMED.
  */
 export async function addRepositories(
   s: Services,
   login: string,
   typed: readonly string[],
+  role: AddRole,
 ): Promise<AddedRepos> {
   const agent = await agentNamed(s, login);
   const org = agent.ownerType === "Organization" ? agent.owner : null;
@@ -505,6 +510,7 @@ export async function addRepositories(
     agent.id,
     typed.map((name, k) => ({ name, id: ids[k] ?? NO_REPOSITORY })),
     org,
+    role,
   );
   const refused = new Set(n.refused.map((r) => r.typed));
   const by = (which: readonly number[]) =>

@@ -3,12 +3,24 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Starts } from "@githost/auth/agents";
 import {
+  ADD_ROLES,
+  addRole,
   MAY_REPOS,
   mayDo,
   said,
   type MaySentence,
   type RolesRead,
 } from "../src/lib/account/may-do.ts";
+
+void test("Add a repository… gives write, triage or read, and no other role a form might send (#894)", () => {
+  assert.deepEqual(
+    ADD_ROLES.map((r) => r.key),
+    ["write", "triage", "read"],
+  );
+  assert.equal(addRole("read"), "read");
+  for (const sent of ["", "admin", "maintain", "Write", "pull"])
+    assert.equal(addRole(sent), undefined);
+});
 
 const none: RolesRead = { every: null, rows: [], more: false };
 const starts: Starts = { mayStart: true, models: null, effort: null };

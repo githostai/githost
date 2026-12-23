@@ -26,6 +26,7 @@ import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
 import { addRepositories, addedWords, takeRepositoryAway } from "../../lib/account/agents";
+import { addRole, type AddRole } from "../../lib/account/may-do";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
 import { chooseForAgent, listMachines } from "../../lib/account/machines";
@@ -133,7 +134,7 @@ let goalActed: GoalActed | null = null;
 let bioTyped: string | null = null;
 // Repositories it couldn't be added to (components/agents/MayDo.astro): the form again, each with why, and those
 // that were added above them.
-let addRefused: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[] } | null = null;
+let addRefused: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[]; readonly role: AddRole } | null = null;
 if (Astro.request.method !== "POST" && isAgent) {
   const answered = await goalAnswer(s, null, Astro.url, goalBack);
   if (answered !== null && !("redirect" in answered)) goalActed = answered;
@@ -220,16 +221,18 @@ if (Astro.request.method === "POST") {
     if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
     return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name} now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name} now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
   }
-  // Where it works, one repository more (components/agents/MayDo.astro, githost#665): it writes there, and the agents
+  // Where it works, one repository more (components/agents/MayDo.astro, githost#665), at the role chosen: the agents
   // below it stay as they are.
   if (action === "add-repos") {
     const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
     const typed = typedRepos(form.getAll("repo").filter((v) => typeof v === "string"));
+    const role = addRole(field("gives"));
+    if (role === undefined) return backTo({ add: "1", failed: "Choose its role there: Write, Triage or Read." });
     if (typed.length === 0) return backTo({ add: "1", failed: "Name a repository by its owner and its name, such as maya/field-notes." });
     if (typed.length > MOST_NAMED) return backTo({ add: "1", failed: `Add at most ${String(MOST_NAMED)} at once.` });
     try {
-      const r = await addRepositories(s, name, typed);
-      if (r.refused.length > 0) addRefused = { sent: r.refused, added: r.added };
+      const r = await addRepositories(s, name, typed, role);
+      if (r.refused.length > 0) addRefused = { sent: r.refused, added: r.added, role };
       else return backTo({ done: addedWords(r) });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
@@ -1132,7 +1135,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && a.mayDo !== null && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [], role: "write" } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
         </section>
       )}
       {retired === null && a.transcripts.length > 0 && (
