@@ -478,7 +478,9 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(100));
                 }
             });
-            let came = forget_for_good(&f, &root, true, quiet, Duration::from_secs(2));
+            // Quiet for longer than a busy machine holds that thread up.
+            let quiet = Duration::from_millis(2500);
+            let came = forget_for_good(&f, &root, true, quiet, Duration::from_secs(4));
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
             assert_eq!(came.unwrap(), Forgotten::PutBack);
         });

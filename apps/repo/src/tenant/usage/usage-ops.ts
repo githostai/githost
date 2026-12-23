@@ -808,11 +808,16 @@ function ciAdmit(
 ): Usage.CiAdmitAnswer {
   if (!Number.isSafeInteger(body.repoId) || body.repoId < 1)
     throw contract("repoId must be a positive integer");
-  const limits = limitsOf(sql);
-  const m = metersOf(sql, now);
-  const refused = minutesRefusal(limits, m, CI_WORDS);
+  const refused = ciMinutesRefusal(sql, now);
   if (refused !== null) throw refused;
-  return { warnings: warningsOf(limits, m) };
+  return { warnings: warningsOf(limitsOf(sql), metersOf(sql, now)) };
+}
+
+/** Why no CI job may start now over the month's minutes; null when one may. A running one is never stopped. */
+function ciMinutesRefusal(sql: SqlStorage, now: number): HttpError | null {
+  const period = periodOf(now);
+  const { ciSeconds } = UsageSql.selectPeriod(sql, period);
+  return minutesRefusal(limitsOf(sql), { period, ciSeconds }, CI_WORDS);
 }
 
 /** What a refusal over the month's minutes says of what it refuses. */
@@ -824,7 +829,7 @@ interface MinutesWords {
 
 const CI_WORDS: MinutesWords = {
   unit: "CI minutes",
-  refused: "new CI runs are refused",
+  refused: "no workflow job starts on githost's machines",
   going:
     "Jobs already running finish; pushes, clones and the API keep working.",
 };
@@ -1028,6 +1033,7 @@ export {
   forget,
   largestRepos,
   ciAdmit,
+  ciMinutesRefusal,
   machineMinutesRefusal,
   ciCharge,
   isFirst,

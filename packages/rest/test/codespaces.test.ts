@@ -11,7 +11,6 @@ import {
   getOwnCodespace,
   listOwnCodespaces,
   repoDevcontainers,
-  stateOf,
 } from "../src/codespaces.ts";
 import { ownCreateOf } from "../src/own-codespaces.ts";
 import {
@@ -43,25 +42,6 @@ void describe("a codespace's name", () => {
     // A person's id isn't an agent's, and words alone name nothing.
     assert.equal(agentIdOf("mona-helper-1"), undefined);
     assert.equal(agentIdOf("secrets"), undefined);
-  });
-});
-
-void describe("a codespace's state", () => {
-  const at = (state: string) =>
-    ({ state, since: 0, session: null }) as Parameters<typeof stateOf>[0];
-  void it("is its machine's as last told, ahead of which its session may be", () => {
-    assert.equal(stateOf(at("asleep"), "Available"), "Available");
-    assert.equal(stateOf(at("asleep"), "Starting"), "Starting");
-    assert.equal(stateOf(at("asleep"), "ShuttingDown"), "ShuttingDown");
-    assert.equal(stateOf(at("asleep"), "Shutdown"), "Shutdown");
-    assert.equal(stateOf(at("none"), "Failed"), "Failed");
-    assert.equal(stateOf(at("running"), "Shutdown"), "Available");
-    assert.equal(stateOf(at("starting"), "Shutdown"), "Starting");
-    assert.equal(stateOf(at("starting"), "Available"), "Available");
-    assert.equal(stateOf(at("starting"), "Queued"), "Queued");
-    assert.equal(stateOf(at("asleep"), "Queued"), "Queued");
-    assert.equal(stateOf(at("running"), "Queued"), "Available");
-    assert.equal(stateOf(at("stopping"), "Available"), "ShuttingDown");
   });
 });
 
@@ -147,6 +127,40 @@ void describe("listOwnCodespaces", () => {
     assert.equal(
       (await listOwnCodespaces(orgDown.deps, {}, null, false)).body.total_count,
       1,
+    );
+  });
+
+  void it("says a machine's own state, whatever its agent's session does", async () => {
+    // At work on somebody's computer, with its machine at githost down (githost#927).
+    const { deps } = world(mona, {
+      listing: (owner) => ({
+        agents:
+          owner === MONA
+            ? [
+                {
+                  ...LISTED_ROW,
+                  accountId: AGENT + 20,
+                  login: "away",
+                  run: { ...LISTED_ROW.run, state: "running" },
+                  machine: {
+                    size: "standard-2",
+                    repoId: null,
+                    state: "Shutdown",
+                    since: 1_700_000_150_000,
+                    idleMinutes: 10,
+                    mayOpen: true,
+                  },
+                },
+              ]
+            : [],
+        next: null,
+        total: null,
+      }),
+    });
+    const page = await listOwnCodespaces(deps, {}, null, false);
+    assert.deepEqual(
+      page.body.codespaces.map((c) => c.state),
+      ["Shutdown"],
     );
   });
 

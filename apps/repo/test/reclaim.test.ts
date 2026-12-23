@@ -3031,7 +3031,10 @@ describe("reclaim", () => {
           QueueSql.unclaim(c.sql);
           return payload.type;
         }
-        if (payload.type === "refs/expire-kept")
+        if (
+          payload.type === "refs/expire-kept" ||
+          payload.type === "refs/clear-titles"
+        )
           await RefsActor.receive({ context: c }, payload);
         else if (payload.type === "packs/reclaim") await ReclaimOps.reclaim(c);
         else await JobsOps.swap(c, payload);

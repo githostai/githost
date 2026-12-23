@@ -8,13 +8,24 @@ import type * as Goal from "./goal.ts";
 /** A body as its sender had it from a caller: the route checks it (goal-ops.ts's parsers). */
 type Unchecked = Readonly<Record<string, unknown>>;
 
+/**
+ * `view` whole: for a few minutes after a deploy an object still on the version before this answers without
+ * `heard`, and whether its agent has read the goal isn't known then.
+ */
+function whole<V extends Goal.View>(view: V): V {
+  if (view.goal === null) return view;
+  const { heard }: { readonly heard?: Goal.Heard | null | undefined } =
+    view.goal;
+  return { ...view, goal: { ...view.goal, heard: heard ?? null } };
+}
+
 /** `GET /goal`: its goal, the last call on one, and whether the caller may call it. */
 async function getGoal(
   access: Client.AccountAccess,
   ref: Account.Ref,
 ): Promise<Goal.Read> {
   const response = await Client.callAccount(access, ref, "GET", "/goal", null);
-  return response.json<Goal.Read>();
+  return whole(await response.json<Goal.Read>());
 }
 
 /** `PUT /goal`: set it anew, or clear it (null). */
@@ -26,7 +37,7 @@ async function setGoal(
   const response = await Client.callAccount(access, ref, "PUT", "/goal", {
     json: body,
   });
-  return response.json<Goal.SetView>();
+  return whole(await response.json<Goal.SetView>());
 }
 
 /** `GET /goal/history`: who set, claimed and called its goals, newest first. */
@@ -61,7 +72,7 @@ async function claimGoal(
     "/goal/claim",
     { json: body },
   );
-  return response.json<Goal.View>();
+  return whole(await response.json<Goal.View>());
 }
 
 /** `POST /goal/calls`: its supervisor calls it done or not yet. */
@@ -77,7 +88,7 @@ async function callGoal(
     "/goal/calls",
     { json: body },
   );
-  return response.json<Goal.View>();
+  return whole(await response.json<Goal.View>());
 }
 
 /** `POST /goal/turn`: the agent's own turn ended; its goal as it stands. */
@@ -131,4 +142,5 @@ export {
   goalHistory,
   restOnGoal,
   setGoal,
+  whole,
 };

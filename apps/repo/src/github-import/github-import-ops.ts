@@ -1,0 +1,577 @@
+// Copying a GitHub repository's issues and pull requests here (githost#605). `start` looks at the newest issue there, in the
+// request, so whoever asked hears at once of a wrong name or token. Then one queued message reads a page
+// and writes it, and queues itself for the next (github-import/step): two calls a step, however large the
+// repository is.
+//
+// - **Numbers stay the same,** so it begins only where nothing has one. From then on whatever is opened
+//   here is numbered after GitHub's newest, and its pull requests' numbers are kept for them.
+// - **Quiet:** issues-copied.ts writes the rows, and records no event. The owner's lists and search are told
+//   as it ends or stops (ReplicationOps.retell), which nobody is notified of.
+// - **A page is written with the place it leads to, in one transaction,** and only from the place it was read
+//   at. So a step that dies, or runs twice, brings nothing twice and counts nothing twice.
+// - **It answers to someone:** each step asks whether whoever began it still administers the repository. If
+//   they don't, or it's another owner's now, it stops.
+// - **Their token** is sealed for this run, opened only to ask GitHub, and gone as the run ends or stops. To go
+//   on takes it again.
+//
+// Interleaving: a step awaits the token's opening, can() and GitHub. Meanwhile somebody may stop it, start it
+// again (another run) or open an issue here. Every write names the run and the place, and each number is
+// looked at as it's written.
+import * as AuditSql from "@githost/lib/audit-sql";
+import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import { countItems } from "@githost/lib/row-meter-part";
+import * as ActsSql from "../acts/acts-sql.ts";
+import type * as Acts from "../acts/acts.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
+import * as IssuesCopied from "../issues/issues-copied.ts";
+import * as MergeOps from "../merge/merge-ops.ts";
+import * as PullsCopied from "../pulls/pulls-copied.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
+import { canStill } from "../repo/can.ts";
+import type * as Repo from "../repo/repo.ts";
+import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
+import type * as GithubImport from "./github-import.ts";
+import { LISTS, MAX_ELSEWHERE } from "./github-import.ts";
+import * as GithubImportSql from "./github-import-sql.ts";
+import * as GithubRead from "./github-read.ts";
+
+interface GithubImportStepMessage {
+  readonly type: "github-import/step";
+  readonly run: string;
+}
+
+const TOKEN_USE = "githost github import token v1";
+/** GitHub's own trouble, this many pages in a row, stops it: the waits come to about four hours. */
+const MAX_FAILED = 9;
+/** As large as a copy may bring a repository's own database, which holds 10 GB at most: past it, it stops. */
+const MAX_BYTES = 1 << 30;
+const FIRST: GithubRead.List = "labels";
+/** A token's most characters. GitHub's longest are under 300. */
+const MAX_TOKEN = 1000;
+
+/** What the token is sealed to: this repository, and this run alone. */
+const holder = (repoId: number, run: string): string =>
+  `r${String(repoId)}/${run}`;
+
+/** The Workers' own, which a test stands in for. */
+const github: GithubRead.Send = (url, init) => fetch(url, init);
+
+function invalid(message: string): never {
+  throw new HttpError({ status: 422, type: "validation", message });
+}
+
+const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
+  token: "GitHub doesn't accept that token. It may have ended or been revoked.",
+  // Said with a token and without: GitHub refuses some addresses that send none.
+  forbidden:
+    "GitHub refused to show githost that repository's issues or pull requests. Give a token that may read both.",
+  "not-found":
+    "GitHub shows no such repository. If it's private, the token has to be one that may read it.",
+  gone: "That repository has its issues turned off on GitHub.",
+  "too-large": "GitHub's newest issue is larger than githost reads at once.",
+  unreadable:
+    "GitHub gave an answer that githost couldn't read. If the repository was renamed there, use its new name.",
+};
+
+/** Our own JSON, written by add: read back as written. */
+const countsOf = <K extends string>(text: string): GithubImport.Counts<K> =>
+  JSON.parse(text) as GithubImport.Counts<K>;
+
+const elsewhereOf = (text: string): readonly GithubImport.Elsewhere[] =>
+  JSON.parse(text) as readonly GithubImport.Elsewhere[];
+
+function add<K extends string>(
+  had: string,
+  more: GithubImport.Counts<K>,
+): string {
+  const sum: Partial<Record<string, number>> = { ...countsOf<K>(had) };
+  for (const [kind, n] of Object.entries<number | undefined>(more))
+    if (n !== undefined && n > 0) sum[kind] = (sum[kind] ?? 0) + n;
+  return JSON.stringify(sum);
+}
+
+function view(context: Repo.Context): GithubImport.View | null {
+  const row = GithubImportSql.select(context.sql);
+  if (row === undefined) return null;
+  return {
+    repository: row.repository,
+    state: row.state,
+    by: ActsSql.select(context.sql, row.act).accountId,
+    startedAt: row.startedAt,
+    endedAt: row.endedAt,
+    list: row.list,
+    waitUntil: row.waitUntil,
+    stopped: row.stopped,
+    came: countsOf(row.came),
+    missed: countsOf(row.missed),
+    pulls: row.pulls === 1,
+    reviewed: row.reviewed,
+    elsewhere: elsewhereOf(row.elsewhere),
+  };
+}
+
+function queueStep(context: Repo.Context, run: string, at: number): void {
+  QueueSql.enqueue<GithubImportStepMessage>(
+    context.sql,
+    { type: "github-import/step", run },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+  );
+}
+
+/** What stands in the way of a copy here, as a refusal; the row to go on from, if one stopped. */
+function mustBeFree(
+  context: Repo.Context,
+  asked: string,
+): GithubImportSql.Row | undefined {
+  const row = GithubImportSql.select(context.sql);
+  if (row === undefined) {
+    if (IssuesCopied.hasNumbers(context.sql))
+      throw new HttpError({
+        status: 409,
+        type: "has-issues",
+        message:
+          "This repository already has issues, pull requests or milestones of its own, and they'd share numbers with GitHub's. Import into a repository that has none yet.",
+      });
+    return undefined;
+  }
+  if (row.state === "running")
+    throw new HttpError({
+      status: 409,
+      type: "running",
+      message: `An import from ${row.repository} is running here already.`,
+    });
+  // One made before pull requests came goes on for them.
+  if (row.state === "done" && row.pulls === 1)
+    throw new HttpError({
+      status: 409,
+      type: "done",
+      message: `This repository's issues and pull requests were already copied from ${row.repository}. A copy is made once.`,
+    });
+  if (row.repository.toLowerCase() !== asked.toLowerCase())
+    throw new HttpError({
+      status: 409,
+      type: "other-repository",
+      message: `An import from ${row.repository} stopped halfway here, and can only go on from there.`,
+    });
+  return row;
+}
+
+/** Begin a copy, or have one that stopped go on. One call, to GitHub. */
+async function start(
+  context: Repo.Context,
+  act: Acts.Def,
+  body: { readonly repository: unknown; readonly token: unknown },
+  send: GithubRead.Send = github,
+): Promise<GithubImport.View> {
+  const repository =
+    typeof body.repository === "string"
+      ? GithubRead.repositoryOf(body.repository)
+      : undefined;
+  if (repository === undefined)
+    return invalid("repository: owner/name on github.com");
+  if (body.token !== undefined && typeof body.token !== "string")
+    return invalid("token: a GitHub token, as text");
+  const token = body.token?.trim() ?? "";
+  if (token.length > MAX_TOKEN || !/^[\x21-\x7e]*$/.test(token))
+    return invalid("token: that isn't a GitHub token");
+  const full = `${repository.owner}/${repository.name}`;
+  mustBeFree(context, full);
+  const newest = await GithubRead.readPage(
+    send,
+    "issues",
+    GithubRead.newestPage(repository),
+    token === "" ? null : token,
+    Date.now(),
+  );
+  if (newest.kind === "wait")
+    throw new HttpError({
+      status: 503,
+      type: newest.limited ? "github-limit" : "github-down",
+      message: newest.limited
+        ? token === ""
+          ? "GitHub answers only a few requests an hour without a token, and they're used up. Give a GitHub token, or try again in an hour."
+          : "This token has used up what GitHub answers in an hour. Try again later."
+        : "GitHub can't be reached just now. Try again in a minute.",
+    });
+  if (newest.kind === "refused") return invalid(`${full}: ${WHY[newest.why]}`);
+  const run = crypto.randomUUID();
+  const { entity, storage, sql } = context;
+  const sealed =
+    token === ""
+      ? null
+      : await sealSecret(
+          context.env.DATA_KEYS,
+          holder(entity.repoId, run),
+          token,
+          TOKEN_USE,
+        );
+  return storage.transactionSync(() => {
+    const now = Date.now();
+    const before = mustBeFree(context, full);
+    const [top] = newest.items;
+    if (before === undefined && top !== undefined)
+      IssuesCopied.reserveThrough(sql, top.number, top.isPull, now);
+    if (before?.state === "done") GithubImportSql.again(sql, FIRST);
+    GithubImportSql.putRun(
+      sql,
+      {
+        run,
+        repository: before?.repository ?? full,
+        act: ActsSql.put(sql, act),
+        ownerId: entity.ownerId,
+        token: sealed,
+      },
+      FIRST,
+      now,
+    );
+    queueStep(context, run, now);
+    AuditActs.byAct(sql, act, now, (repoId) => {
+      AuditSql.entry(sql, {
+        what: "github-import",
+        who: null,
+        on: { kind: "repository", id: repoId },
+        before: null,
+        after: { from: before?.repository ?? full },
+      });
+    });
+    const made = view(context);
+    if (made === null) throw new Error("the import's row is missing");
+    return made;
+  });
+}
+
+function end(
+  context: Repo.Context,
+  run: string,
+  why: GithubImport.Stopped | null,
+): void {
+  if (GithubImportSql.end(context.sql, run, why, Date.now()))
+    ReplicationOps.retell(context);
+}
+
+/** Someone stops it. What came stays, and it can go on later. */
+function stop(context: Repo.Context): GithubImport.View {
+  return context.storage.transactionSync(() => {
+    const row = GithubImportSql.select(context.sql);
+    if (row !== undefined) end(context, row.run, "asked");
+    const left = view(context);
+    if (left === null)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "Nothing was imported here from GitHub",
+      });
+    return left;
+  });
+}
+
+/** The labels a page's issues or pull requests carry, a row each. */
+const labelsIn = (
+  items: readonly GithubRead.Items[GithubRead.List][],
+): number =>
+  countOf(items, (item) =>
+    "issue" in item
+      ? item.issue.labels.length
+      : "labels" in item
+        ? item.labels.length
+        : 0,
+  );
+
+type Tally = {
+  readonly came: number;
+  readonly missed: GithubImport.Counts<GithubImport.Missed>;
+  /** Those of a page still open on GitHub that didn't come. */
+  readonly elsewhere?: readonly GithubImport.Elsewhere[];
+};
+
+const countOf = <T>(items: readonly T[], n: (item: T) => number): number =>
+  items.reduce((sum, item) => sum + n(item), 0);
+
+function writeIssues(
+  context: Repo.Context,
+  issues: readonly GithubRead.Issue[],
+  now: number,
+): Tally {
+  const known = new Map<string, number>();
+  // This copy's, now or already: what didn't come of them is counted each time it's all read again.
+  const copied: GithubRead.Issue[] = [];
+  const pulls = PullsCopied.here(
+    context.sql,
+    issues.filter((i) => i.isPull).map((i) => i.number),
+  );
+  let came = 0;
+  let taken = 0;
+  for (const issue of issues) {
+    if (issue.isPull) {
+      // It came with the pull requests, or is one of those that didn't: its number is kept either way.
+      IssuesCopied.reserveThrough(
+        context.sql,
+        issue.number,
+        true,
+        issue.createdAt,
+      );
+      PullsCopied.setCloser(context.sql, issue);
+      continue;
+    }
+    const put = IssuesCopied.putIssue(context.sql, issue, known, now);
+    if (put === "taken") {
+      taken += 1;
+      continue;
+    }
+    copied.push(issue);
+    if (put === "came") came += 1;
+  }
+  return {
+    came,
+    missed: {
+      taken,
+      assignees: countOf(copied, (i) => i.assignees.length),
+      // The list of pull requests doesn't say theirs.
+      reactions: countOf(
+        [...copied, ...issues.filter((i) => pulls.has(i.number))],
+        (i) => i.reactions,
+      ),
+    },
+  };
+}
+
+function writePulls(
+  context: Repo.Context,
+  pulls: readonly GithubRead.Pull[],
+  now: number,
+): Tally {
+  const known = new Map<string, number>();
+  const put = pulls.map((pull) => ({
+    issue: pull.issue,
+    base: pull.base.ref,
+    went: PullsCopied.putPull(
+      context.sql,
+      context.entity.repoId,
+      pull,
+      known,
+      now,
+    ),
+  }));
+  // Listed under its base and checked for conflicts, as one opened here is.
+  const access = { context, claims: undefined, iss: undefined };
+  for (const { issue, went, base } of put)
+    if (issue.state === "open" && (went === "came" || went === "moved"))
+      MergeOps.opened(access, issue.number, base, now);
+  const of = (went: PullsCopied.Put): GithubRead.Issue[] =>
+    put.filter((p) => p.went === went).map((p) => p.issue);
+  const moved = of("moved");
+  const came = [...of("came"), ...moved];
+  const elsewhere = of("elsewhere");
+  return {
+    came: came.length,
+    missed: {
+      "open-pull-requests": elsewhere.length,
+      "other-commits": moved.length,
+      taken: of("taken").length,
+      assignees: countOf([...came, ...of("had")], (i) => i.assignees.length),
+    },
+    elsewhere: elsewhere.map(({ number, title }) => ({ number, title })),
+  };
+}
+
+function writeLineComments(
+  context: Repo.Context,
+  comments: readonly GithubRead.LineComment[],
+): Tally {
+  const pulls = PullsCopied.here(
+    context.sql,
+    comments.map((c) => c.number),
+  );
+  const here = comments.filter((c) => pulls.has(c.number));
+  return {
+    came: here.filter((c) => PullsCopied.putLineComment(context.sql, c)).length,
+    missed: {
+      "pull-request-comments": comments.length - here.length,
+      reactions: countOf(here, (c) => c.reactions),
+    },
+  };
+}
+
+function writeComments(
+  context: Repo.Context,
+  comments: readonly GithubRead.Comment[],
+): Tally {
+  const kinds = IssuesCopied.kindsOf(context.sql, [
+    ...new Set(comments.map((c) => c.number)),
+  ]);
+  const of = (kind: "issue" | "pull" | undefined): GithubRead.Comment[] =>
+    comments.filter((c) => kinds.get(c.number) === kind);
+  const pulls = PullsCopied.here(
+    context.sql,
+    of("pull").map((c) => c.number),
+  );
+  const onPulls = of("pull").filter((c) => pulls.has(c.number));
+  const here = [...of("issue"), ...onPulls];
+  return {
+    came: IssuesCopied.putComments(context.sql, here),
+    missed: {
+      "pull-request-comments": of("pull").length - onPulls.length,
+      "no-issue": of(undefined).length,
+      reactions: countOf(here, (c) => c.reactions),
+    },
+  };
+}
+
+/** Each list's page written. In the caller's transaction. */
+const WRITE: {
+  readonly [L in GithubRead.List]: (
+    context: Repo.Context,
+    items: readonly GithubRead.Items[L][],
+    now: number,
+    /** The pull request whose page it is; 0 for a page of the repository's. */
+    pull: number,
+  ) => Tally;
+} = {
+  labels: (context, labels, now) => {
+    for (const label of labels) IssuesCopied.putLabel(context.sql, label, now);
+    return { came: labels.length, missed: {} };
+  },
+  milestones: (context, milestones) => {
+    const came = milestones.filter((m) =>
+      IssuesCopied.putMilestone(context.sql, m),
+    ).length;
+    return { came, missed: { taken: milestones.length - came } };
+  },
+  issues: writeIssues,
+  comments: writeComments,
+  pulls: writePulls,
+  "line-comments": writeLineComments,
+  reviews: (context, reviews, _now, pull) => ({
+    came: reviews.filter((r) => PullsCopied.putReview(context.sql, pull, r))
+      .length,
+    missed: {},
+  }),
+};
+
+/** One list's page, asked for and written with the place it leads to. */
+async function page<L extends GithubRead.List>(
+  context: Repo.Context,
+  row: GithubImportSql.Row,
+  list: L,
+  token: string | null,
+  send: GithubRead.Send,
+): Promise<void> {
+  const repository = GithubRead.repositoryOf(row.repository);
+  if (repository === undefined) throw new Error("not a repository's name");
+  const { sql, storage } = context;
+  const reviewsAfter = (number: number): string | null => {
+    const next = PullsCopied.nextAfter(sql, number);
+    return next === undefined ? null : GithubRead.reviewsPage(repository, next);
+  };
+  const url =
+    row.next ??
+    (list === "reviews"
+      ? reviewsAfter(0)
+      : GithubRead.firstPage(repository, list));
+  // Reviews are the last list, and no pull request came.
+  if (url === null)
+    return storage.transactionSync(() => {
+      end(context, row.run, null);
+    });
+  const got = await GithubRead.readPage(send, list, url, token, Date.now());
+  storage.transactionSync(() => {
+    const now = Date.now();
+    if (got.kind === "refused") return end(context, row.run, got.why);
+    if (got.kind === "wait") {
+      const failed = got.limited ? 0 : row.failed + 1;
+      if (failed > MAX_FAILED) return end(context, row.run, "trouble");
+      const until = got.limited ? got.at : now + 30_000 * 2 ** failed;
+      if (GithubImportSql.wait(sql, row.run, until, failed))
+        queueStep(context, row.run, until);
+      return;
+    }
+    // Looked at again: it may have been stopped, or gone on, while GitHub answered.
+    const at = GithubImportSql.select(sql);
+    if (
+      at === undefined ||
+      at.run !== row.run ||
+      at.state !== "running" ||
+      at.list !== row.list ||
+      at.next !== row.next
+    )
+      return;
+    countItems(got.items.length + labelsIn(got.items));
+    const pull = GithubRead.reviewedAt(url);
+    const { came, missed, elsewhere } = WRITE[list](
+      context,
+      got.items,
+      now,
+      pull,
+    );
+    // A pull request's reviews are read; the next one's follow.
+    const reviewed = list === "reviews" && got.next === null;
+    const next = reviewed ? reviewsAfter(pull) : got.next;
+    const after = LISTS[LISTS.indexOf(list) + 1];
+    GithubImportSql.advance(sql, row.run, row, {
+      list: next === null ? (after ?? list) : list,
+      next,
+      came: add(at.came, { [list]: came }),
+      missed: add(at.missed, { ...missed, unread: got.unread }),
+      pulls: at.pulls === 1 || (list === "pulls" && next === null) ? 1 : 0,
+      reviewed: at.reviewed + (reviewed ? 1 : 0),
+      elsewhere: JSON.stringify(
+        [...elsewhereOf(at.elsewhere), ...(elsewhere ?? [])].slice(
+          0,
+          MAX_ELSEWHERE,
+        ),
+      ),
+    });
+    if (next === null && after === undefined) end(context, row.run, null);
+    else queueStep(context, row.run, now);
+  });
+}
+
+/** Whether whoever began it may still have it go on. A Tenant that can't answer throws, and it's tried again. */
+async function mayGoOn(
+  access: Repo.ContextAccess,
+  row: GithubImportSql.Row,
+): Promise<boolean> {
+  const { entity, sql } = access.context;
+  if (entity.state !== "live" || entity.ownerId !== row.ownerId) return false;
+  try {
+    await canStill(access, ActsSql.select(sql, row.act), "members:admin");
+    return true;
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status >= 500) throw error;
+    return false;
+  }
+}
+
+/** github-import/step: the next page. Two calls: may they still, and GitHub. */
+async function step(
+  access: Repo.ContextAccess,
+  message: GithubImportStepMessage,
+  send: GithubRead.Send = github,
+): Promise<void> {
+  const { context } = access;
+  const row = GithubImportSql.select(context.sql);
+  if (row === undefined || row.run !== message.run || row.state !== "running")
+    return;
+  const stopFor = (why: GithubImport.Stopped): void =>
+    context.storage.transactionSync(() => {
+      end(context, row.run, why);
+    });
+  if (context.sql.databaseSize > MAX_BYTES) return stopFor("full");
+  if (!(await mayGoOn(access, row))) return stopFor("access");
+  const token =
+    row.token === null
+      ? null
+      : await openSecret(
+          context.env.DATA_KEYS,
+          holder(context.entity.repoId, row.run),
+          row.token,
+          TOKEN_USE,
+        );
+  if (row.token !== null && token === null) return stopFor("token");
+  await page(context, row, row.list, token, send);
+}
+
+export type { GithubImportStepMessage as StepMessage };
+export { start, step, stop, view };

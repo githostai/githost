@@ -2,6 +2,7 @@
 import type * as Account from "../account/account.ts";
 import * as Client from "../client.ts";
 import { query } from "../client.ts";
+import * as GoalClient from "../goal/goal-client.ts";
 import type * as Page from "./page.ts";
 
 /** `GET /page`: what an agent's page reads of its Account, each part answered or refused by itself. */
@@ -23,7 +24,10 @@ async function getPage(
       }),
     null,
   );
-  return response.json<Page.View>();
+  const page = await response.json<Page.View>();
+  return "value" in page.goal
+    ? { ...page, goal: { value: GoalClient.whole(page.goal.value) } }
+    : page;
 }
 
 export { getPage };

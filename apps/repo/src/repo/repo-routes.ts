@@ -122,7 +122,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, mod, COLLAB],
     subrequests: 3,
     summary:
-      "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index; or every private one for a private repository's owner, among its newest 100, which may ask the organization's Tenant who owns it), how many watch it (one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
+      "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index; or every private one for a private repository's owner, among its newest 100, which may ask the organization's Tenant who owns it), how many watch it (one row), the copy of a GitHub repository's issues made here if there is one (one row, and who began it), and for an administrator the payer's usage. Not-found for a caller who can't read it.",
     rows: { read: 214, written: 0 },
   },
   {

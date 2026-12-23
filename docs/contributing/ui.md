@@ -155,6 +155,12 @@ Another box that suggests uses `lib/suggest-list.ts` and `suggest.css`, which ho
 chosen until the arrow keys choose it, so typing a whole answer and pressing Enter sends exactly that. The list changes all at
 once, and a press just after it changed doesn't count, since it was meant for what was there before.
 
+### Finding an agent, and lists of them
+
+Where somebody may arrive with an agent's name, put `agents/FindAgent.astro`, whose answer is `/agents/find`. Agents in a list
+are `agents/AgentStatus.astro` rows: a name alone doesn't tell bench-1 from bench-14, and what each last said does. Who may be
+told that an agent is there is decided in one place, `tellable` ([Agents](search.md#agents)), so a new way to find one goes through it.
+
 ## Voice
 
 Say the thing in the words people already use for it: GitHub's, where it has one. "Open questions", "Reviewers", "Checks".
@@ -223,6 +229,12 @@ comes from a cookie the browser sets, or from a guess on someone's first page, a
 its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself. A page left open keeps its times true too:
 "just now" becomes "3 minutes ago", and a time in a live region changes without being read aloud.
 
+- **A list of what happened has a heading for each day, and the time of day on each row,** so somebody asked about two in
+  the morning finds it by looking, on a phone too: Activity and the audit log. On a phone the
+  time stays at the end of the row's first line, so the times are a column to run an eye down. `dayHeading` words the days, a
+  heading row carries `data-day`, and the browser moves the headings to its own days when the server's guess was wrong.
+- **A list of how things stand says how long ago:** issues, branches, repositories. Agents has the days too, with how long ago on each row,
+  since it's read to see how fresh something is.
 - **A page cached for strangers is drawn with no zone,** so it can't hand one person's to another.
 - **The zone belongs to the request,** never to a module, which requests share.
 - **A calendar day never shifts.** A due date is the same day everywhere. Only moments move.
@@ -338,7 +350,8 @@ have to reload to learn what became of it, or meet a page still saying what was 
 - **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
   it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
 - **Going back offers nothing that was sent.** A browser puts a page back as it was left, so a box that posts something new
-  is emptied once its words were posted, and takes a new id. Words that weren't sent are still there (`lib/box-keep.ts`).
+  is emptied once its words were posted, and takes a new id. Only words known to be sent or canceled go (`lib/let-go.ts`).
+  Any others stay (`lib/box-keep.ts`), since words offered twice are a nuisance and words lost are gone.
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
   again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".

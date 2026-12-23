@@ -107,6 +107,8 @@ interface Props {
   held?: HeldShown | null | undefined;
   /** The limit for the month it waits on (`state.limited`, or its held start's), as this viewer may know it; undefined: not known. */
   limit?: LimitSeen | undefined;
+  /** What it asks to run stands right under the header, with its answer: the header doesn't say it again. */
+  askedBelow?: boolean | undefined;
   /** Its goal says it's done, which waits for this viewer first (spoke-words.ts goalWaitsOn), since `at` (null: not known when): it waits on them. */
   goalWaits?: { readonly at: number | null } | null | undefined;
   /** Its open pull requests that ask for this viewer's review, not drafts: a wait on them as much as a goal's is. */
@@ -121,7 +123,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, limit, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false } = Astro.props;
+const { login, short, name = null, state, limit, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, askedBelow = false, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -246,7 +248,7 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
           <Button type="submit" size="sm" variant="primary" name="action" value="put-back">Put {heldHere.putBack.displayName} back</Button>
         </form>
       )}
-      {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person, liveOn)}{claudeApp !== null && <>{" "}You can answer in <a href={claudeApp} target="_blank" rel="noopener noreferrer">the Claude app</a> too.</>}</p>}
+      {!waitsOnGoal && !askedBelow && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person, liveOn)}{claudeApp !== null && <>{" "}You can answer in <a href={claudeApp} target="_blank" rel="noopener noreferrer">the Claude app</a> too.</>}</p>}
       {steer && !halted && heldHere?.elsewhere !== undefined && <p class="ah-need">You can start it on githost instead. It begins a new conversation there.</p>}
       {/* Why isn't theirs to know, so whom to ask is what they get (githost#835). */}
       {org !== null && state.label === UNAVAILABLE && <p class="ah-need ink-links">An <a href={`/orgs/${org}/people`}>owner of {org}</a> can see why.</p>}

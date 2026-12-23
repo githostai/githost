@@ -76,7 +76,7 @@ describe("a job's reports", () => {
       await says(w, job, { status: "in_progress" });
       await says(w, job, { status: "completed", conclusion: "success" });
     }
-    const key = CiChargeOps.chargeKey(w.repoId, r.runId, 1);
+    const key = CiChargeOps.chargeKey(w.repoId, r.build);
     // Set going by a person: their home has nothing to count.
     await sendCaused(w);
     expect(w.caused).toEqual([]);
@@ -88,6 +88,7 @@ describe("a job's reports", () => {
         CiChargeOps.queueCharge(
           context,
           { ...run, triggeringActor: agent, ...over },
+          r.build,
           Date.now(),
         );
       });
@@ -95,18 +96,12 @@ describe("a job's reports", () => {
       return w.caused.splice(0);
     };
     expect(await told({})).toEqual([
-      { ownerId: 77, agentId: agent.accountId, chargeKey: key, seconds: 120 },
+      { ownerId: 77, agentId: agent.accountId, chargeKey: key, seconds: 60 },
     ]);
     expect(await told({ event: "schedule" })).toEqual([]);
     // A schedule's run that an agent ran again is that agent's.
-    await withAccess(w, ({ context }) =>
-      context.sql.exec(
-        "UPDATE ci_checks SET attempt = 2 WHERE run_id = ?",
-        r.runId,
-      ),
-    );
     expect(await told({ event: "schedule", attempt: 2 })).toMatchObject([
-      { agentId: agent.accountId, seconds: 120 },
+      { agentId: agent.accountId, seconds: 60 },
     ]);
   });
 
@@ -189,23 +184,30 @@ describe("a job's reports", () => {
     });
     expect(job?.completedAt).not.toBeNull();
     expect(await runNow(w)).toMatchObject({ status: "in_progress" });
-    // Nothing is charged while the attempt runs.
-    expect(await sendCharges(w)).toEqual([]);
+    // The job that ended is charged, while the other runs: a minute at least in the plan's minutes, and as
+    // long as it was, by githost's clock, on the machine it had.
+    const charged = (jobId: number) => ({
+      chargeKey: CiChargeOps.chargeKey(w.repoId, jobId),
+      period: CiChargeOps.periodOf(Date.now()),
+      seconds: 60,
+      workflow: {
+        repoId: w.repoId,
+        path: ".github/workflows/ci.yml",
+        name: ".github/workflows/ci.yml",
+        size: "standard-2",
+        ms: expect.any(Number) as number,
+      },
+    });
+    expect(await sendCharges(w)).toHaveLength(1);
+    expect(w.charges.splice(0)).toEqual([charged(r.build)]);
     // The last job completes without a conclusion: it failed, and so did the run.
     await says(w, r.test, { status: "completed" });
     expect(await runNow(w)).toMatchObject({
       status: "completed",
       conclusion: "failure",
     });
-    // The finished attempt charges its payer once: each job that ran, a minute at least.
     expect(await sendCharges(w)).toHaveLength(1);
-    expect(w.charges).toEqual([
-      {
-        chargeKey: CiChargeOps.chargeKey(w.repoId, r.runId, 1),
-        period: CiChargeOps.periodOf(Date.now()),
-        seconds: 120,
-      },
-    ]);
+    expect(w.charges).toEqual([charged(r.test)]);
     // A finished job stays finished: a late report is refused and changes nothing.
     expect((await says(w, r.test, { status: "in_progress" })).status).toBe(403);
     await drive(w);

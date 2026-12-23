@@ -45,7 +45,9 @@ export function saidTo(
   comments: readonly ListedComment[],
 ): SaidTo[] {
   return comments
-    .filter((c) => c.author.accountId === viewerId)
+    .filter(
+      (c) => c.author.outside === undefined && c.author.accountId === viewerId,
+    )
     .flatMap((c) => {
       const m = (c.mentioned ?? []).find((x) => x.accountId === agentId);
       return m === undefined

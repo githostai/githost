@@ -501,6 +501,89 @@ void describe("access taken away holds on the next request", () => {
     await did(ada, "DELETE", `${at}/collaborators/${MEMBER}`);
   });
 
+  // The engine compares each change with what was approved (apps/repo/src/merge/merge-same-change.ts; #344).
+  void it("the approval above a squashed pull request stays for the same change, and goes when that can't be told", async () => {
+    const loft = `/api/v3/repos/${OWNER}/loft`;
+    const branch = async (name: string, from: string): Promise<void> => {
+      const tip = await did(bob, "GET", `${loft}/git/ref/heads/${from}`);
+      await did(bob, "POST", `${loft}/git/refs`, {
+        ref: "refs/heads/" + name,
+        sha: field(tip, "object", "sha"),
+      });
+    };
+    const write = async (
+      on: string,
+      path: string,
+      text: string,
+      sha?: unknown,
+    ): Promise<unknown> =>
+      field(
+        await did(bob, "PUT", `${loft}/contents/${path}`, {
+          message: `Write ${path}`,
+          content: Buffer.from(text).toString("base64"),
+          branch: on,
+          sha,
+        }),
+        "content",
+        "sha",
+      );
+    const approved = async (head: string, into: string): Promise<string> => {
+      const made = await did(bob, "POST", `${loft}/pulls`, {
+        title: `The ${head}`,
+        head,
+        base: into,
+      });
+      const number = String(field(made, "number"));
+      await did(ada, "POST", `${loft}/pulls/${number}/reviews`, {
+        event: "APPROVE",
+      });
+      return number;
+    };
+    await branch("mast", "main");
+    const mast = await write("mast", "mast.md", "Oak.\n");
+    const lower = await approved("mast", "main");
+    await branch("sail", "mast");
+    await write("sail", "sail.md", "Canvas.\n");
+    const same = await approved("sail", "mast");
+    // It rewrites what the lower one adds, so it conflicts with that squashed.
+    await branch("pine", "mast");
+    await write("pine", "mast.md", "Pine.\n", mast);
+    const other = await approved("pine", "mast");
+
+    strictEqual(
+      field(
+        await did(bob, "PUT", `${loft}/pulls/${lower}/merge`, {
+          merge_method: "squash",
+        }),
+        "merged",
+      ),
+      true,
+    );
+    await did(bob, "DELETE", `${loft}/git/refs/heads/mast`);
+    /** Its base, its review, and what its timeline says of its approvals. */
+    const stands = async (number: string): Promise<readonly unknown[]> => {
+      const events = await did(bob, "GET", `${loft}/issues/${number}/events`);
+      const listed: readonly unknown[] = Array.isArray(events) ? events : [];
+      const moved = listed.find(
+        (e) => field(e, "event") === "automatic_base_change_succeeded",
+      );
+      return [
+        field(await did(bob, "GET", `${loft}/pulls/${number}`), "base", "ref"),
+        field(
+          await did(bob, "GET", `${loft}/pulls/${number}/reviews`),
+          "0",
+          "state",
+        ),
+        field(moved, "approvals"),
+      ];
+    };
+    const until = Date.now() + 60_000;
+    while ((await stands(other))[0] !== "main" && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 500));
+    deepStrictEqual(await stands(same), ["main", "APPROVED", "kept"]);
+    deepStrictEqual(await stands(other), ["main", "DISMISSED", "unknown"]);
+  });
+
   // Anyone may message anyone (#105): a message never waited on a repository in common, so taking
   // access away doesn't take it away either.
   void it("someone writes to another owner's agent, with no repository in common", async () => {
