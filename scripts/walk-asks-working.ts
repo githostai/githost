@@ -106,23 +106,31 @@ export default async function walk(w: Walk): Promise<void> {
   };
   await turn(1, "working");
 
+  const repo = await call("POST", "/api/v3/user/repos", seed.token, {
+    name: "tides",
+    auto_init: true,
+  });
+  check("a repository for it", repo.status === 201, repo.status);
   const issue = await call(
     "POST",
-    "/api/v3/repos/harbor/host/issues",
+    "/api/v3/repos/mara/tides/issues",
     seed.token,
-    {
-      title: "Feet or meters in the tide tables",
-    },
+    { title: "Feet or meters in the tide tables" },
   );
-  const asked = await live.host.mcp.call("githost", "comment", {
-    repo: "harbor/host",
-    number: issue.body.number,
-    markdown:
-      "@mara Should the tables use feet or meters? I recommend meters. I'm going on with the harbors meanwhile.",
-    asks: true,
-    session: id,
-  });
-  check("it asks her, and goes on", asked.isError !== true, asked);
+  const ask = async (markdown: string): Promise<void> => {
+    const asked = await live.host.mcp.call("githost", "comment", {
+      repo: "mara/tides",
+      number: issue.body.number,
+      markdown,
+      asks: true,
+      session: id,
+    });
+    check("it asks her, and goes on", asked.isError !== true, asked);
+  };
+  await ask(
+    "@mara Should the tables use feet or meters? I recommend meters. I'm going on with the harbors meanwhile.",
+  );
+  const WAITS = /tidewater Waiting for you|tidewater is waiting for you/;
 
   /** What each place says, once it says `words` or 20 seconds have passed. */
   const says = async (
@@ -146,23 +154,21 @@ export default async function walk(w: Walk): Promise<void> {
       `${saw.slice(0, 300)} … ${saw.slice(Math.max(0, at - 200), at + 500)}`,
     );
   };
-  const everywhere = async (when: string): Promise<void> => {
+  const everywhere = async (when: string, over: boolean): Promise<void> => {
     await says(
       `${when}: Notifications has the question`,
       "/notifications",
       /tidewater[^]{0,60}Feet or meters/,
     );
-    await says(
-      `${when}: Home says it waits for her`,
-      "/",
-      /tidewater Waiting for you|tidewater is waiting for you/,
-    );
+    await says(`${when}: Home says it waits for her`, "/", WAITS);
     await four(`${when.replaceAll(" ", "-")}-home`);
     await says(
       `${when}: the Agents list says so`,
       "/agents",
       /tidewater[^]{0,200}Waiting for you/,
     );
+    // While it works, its page is agent-page's to say it on (githost#157).
+    if (!over) return;
     await says(
       `${when}: its own page says so`,
       "/agents/mara/tidewater",
@@ -170,24 +176,47 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await four(`${when.replaceAll(" ", "-")}-page`);
   };
-  await everywhere("while it works");
+  await everywhere("while it works", false);
+
+  // She answers while it works: it's handed her words, and nothing says it waits any more.
+  const answer = async (words: string): Promise<void> => {
+    const answered = await call(
+      "POST",
+      `/api/v3/repos/mara/tides/issues/${String(issue.body.number)}/comments`,
+      seed.token,
+      { body: `@mara/tidewater ${words}` },
+    );
+    check("she answers", answered.status === 201, answered.status);
+    let taken: unknown = null;
+    for (let i = 0; i < 6 && taken === null; i++) {
+      const r = await live.host.mcp.call("githost", "take_delivery", {
+        wait: 10,
+      });
+      const held: unknown = r.structuredContent;
+      const d: unknown =
+        typeof held === "object" && held !== null
+          ? Reflect.get(held, "delivery")
+          : null;
+      if (JSON.stringify(d ?? null).includes(words)) taken = d;
+    }
+    check("it's handed her answer", taken !== null, taken);
+  };
+  await answer("Meters, please.");
+  await says("then Home says it no more", "/", WAITS, true);
+
+  // It asks again as the same turn goes on, and the turn ends with the question open.
+  await ask("@mara And the depths, in meters too?");
+  await says("asked again, Home says it again", "/", WAITS);
   await turn(1, "idle");
   await live.host.mcp.call("githost", "turn_end", { session: id });
-  await everywhere("once its turn is over");
+  await everywhere("once its turn is over", true);
 
-  // She answers on the issue: nothing says it waits any more.
+  // A turn that starts is past what it asked before; it ends with the question still open.
   await turn(2, "working");
-  const answered = await call(
-    "POST",
-    `/api/v3/repos/harbor/host/issues/${String(issue.body.number)}/comments`,
-    seed.token,
-    { body: "@mara/tidewater Meters, please." },
-  );
-  check("she answers", answered.status === 201, answered.status);
-  await says(
-    "then Home says it no more",
-    "/",
-    /tidewater Waiting for you|tidewater is waiting for you/,
-    true,
-  );
+  await says("a new turn is past it", "/", WAITS, true);
+  await turn(2, "idle");
+  await live.host.mcp.call("githost", "turn_end", { session: id });
+  await says("and it still waits once that's over", "/", WAITS);
+  await answer("Meters for the depths too.");
+  await says("until she answers", "/", WAITS, true);
 }
