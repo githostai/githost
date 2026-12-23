@@ -1,8 +1,8 @@
 ---
 /**
  * A GitHub repository's issues, copied here (githost#605). Before: its administrators say which repository, with a token
- * where one is needed. While it runs: what has come. Stopped: why, and the way to go on. After: what didn't come and
- * why, then what did. Whoever may read the repository sees how it went; only its administrators begin or stop it.
+ * where one is needed. While it runs: what has come. Stopped: why, and the way to go on. After: what came, then
+ * what didn't and why. Whoever may read the repository sees how it went; only its administrators begin or stop it.
  *
  * Subrequests: the repository (3), whose view says how the copy stands, then who began it (1). A form's post is 1 more.
  */
@@ -20,7 +20,7 @@ import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
 import { githubImportPath, repoIssuesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, missedWords, readingWords, STOPPED } from "../../../lib/repo/github-import-words";
+import { cameWords, missedWords, readingWords, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -52,7 +52,7 @@ const nothing = copied === undefined && !admin;
 if (nothing) Astro.response.status = 404;
 const by = copied === undefined || copied.by === null ? undefined : (await people(s, [copied.by]))(copied.by);
 const came = copied === undefined ? [] : cameWords(copied.came);
-const missed = copied === undefined ? [] : missedWords(copied.missed);
+const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...missedWords(copied.missed)];
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
 const takes = admin && copied?.state !== "running" && copied?.state !== "done";
 const title = copied === undefined ? "Copy issues from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
@@ -90,7 +90,13 @@ const has = (found.view.openIssues ?? 0) > 0;
               </section>
             )}
             {copied.state === "stopped" && copied.stopped !== null && (
-              <Flash variant="attention" title="It stopped before the end.">{STOPPED[copied.stopped]} What came is here{copied.stopped !== "too-large" && ", and going on starts from there"}. It was {readingWords(copied.list).toLowerCase()}.</Flash>
+              <Flash variant="attention" title="It stopped before the end.">{STOPPED[copied.stopped]} What came is here{copied.stopped !== "too-large" && ", and going on starts from there"}.</Flash>
+            )}
+            {copied.state !== "running" && (
+              <section aria-labelledby="gi-came">
+                <h2 id="gi-came">What came</h2>
+                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <a href={repoIssuesPath(name)}>Issues</a></p></div></div>
+              </section>
             )}
             {copied.state !== "running" && missed.length > 0 && (
               <section aria-labelledby="gi-missed">
@@ -98,12 +104,6 @@ const has = (found.view.openIssues ?? 0) > 0;
                 <dl class="set-sheet gi-list">
                   {missed.map((m) => <div><dt>{m.what}</dt><dd>{m.why}</dd></div>)}
                 </dl>
-              </section>
-            )}
-            {copied.state !== "running" && (
-              <section aria-labelledby="gi-came">
-                <h2 id="gi-came">What came</h2>
-                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <a href={repoIssuesPath(name)}>Issues</a></p></div></div>
               </section>
             )}
           </div>

@@ -68,7 +68,7 @@ const MISSED: Readonly<
   reactions: [
     "reaction",
     "reactions",
-    "They're people's on GitHub, and githost keeps reactions by account.",
+    "The people who reacted are on GitHub, and githost doesn't guess who they are here.",
   ],
 };
 
@@ -99,6 +99,29 @@ export const missingLine = (
   const [first, ...rest] = missedWords(missed);
   if (first === undefined) return undefined;
   return `${first.what}${rest.length > 0 ? " and more" : ""} didn't come.`;
+};
+
+/** The order it reads them in (GithubImport.LISTS). */
+const ORDER: readonly List[] = ["labels", "milestones", "issues", "comments"];
+
+/** What a copy that stopped hadn't read yet: the rest of what it was reading, and what comes after. */
+export const unreadYet = (
+  copied: Pick<GithubImport.View, "came" | "list" | "stopped">,
+): Missed => {
+  const lists = ORDER.slice(ORDER.indexOf(copied.list)).map(
+    (list) => CAME[list][1],
+  );
+  const all = new Intl.ListFormat("en-US").format(lists);
+  const begun = (copied.came[copied.list] ?? 0) > 0;
+  return {
+    what: begun
+      ? `The rest of the ${all}`
+      : all.charAt(0).toUpperCase() + all.slice(1),
+    why:
+      copied.stopped === "too-large"
+        ? "It stopped before them, and can't go on past that page yet."
+        : "It stopped before them. Going on brings them.",
+  };
 };
 
 /** Why it stopped, and what going on takes. */
