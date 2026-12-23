@@ -156,6 +156,21 @@ pub(crate) fn git(
     Ok(out.stdout)
 }
 
+/// git in `git_dir`, like [`git`], left running: to be asked one thing after another on its standard input.
+pub(crate) fn asking(git_dir: &Path, args: &[&str]) -> Res<std::process::Child> {
+    Command::new("git")
+        .args(UNTRUSTED)
+        .arg("--git-dir")
+        .arg(git_dir)
+        .args(args)
+        .env(PROTOCOLS.0, PROTOCOLS.1)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))
+}
+
 /// How long a wake gives one clone's fetch before it's stopped and the clone left readable but not
 /// whole, to be tried again. A fetch githost streams from its stored packs takes seconds, but one it
 /// has to build in its engine took about 145 s for githost/githost unloaded, and several times that

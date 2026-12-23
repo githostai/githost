@@ -187,6 +187,14 @@ In a container, the agent's home is saved to storage outside it (`memory.rs`):
 
 **The conversation comes back first and the clones after,** on a thread behind the session, so the agent can act within seconds. A clone is restored out of sight and renamed into place whole, and the first prompt names the ones still coming. `tests/system/walk-cold-start.ts` times it, and kills a container partway through.
 
+**A clone's large history comes after the clone** (githost/githost#973). A clone made in two parts keeps the packs its history came in apart from the agent's own work: `.git/githost-history-packs` names them, and `.keep` holds `git gc` off them. A wake on a new machine puts back everything else first, and the agent begins on that. What it rests on:
+
+- **It's tried, never assumed** (`history::cut_short`). git keeps no object twice, so a file set back to what it once was is only in the history. So every branch, stash, worktree and staged file is looked at before anybody is in the clone. Where something is missing, or a merge or rebase is halfway, the clone comes back whole, as does one whose history is under `HISTORY_APART`.
+- **The other remote branches and the tags are gone meanwhile,** because git fails on a name whose commit isn't there. `.git/githost-names-to-come` keeps them, and marks that the history is still to come.
+- **A save in between carries the packs that aren't back** (`Memory`'s `late`), so a machine that goes then leaves the whole clone saved. The next wake puts it back in one.
+- **A stop or a retire waits for the history,** as it does for a clone.
+- **A clone its agent moves meanwhile gets no history.** The agent's work is all in it, and `git fetch --unshallow` brings the rest from githost.
+
 **Claude Code's first run on a new machine goes on in the background** (`read_claude_early`, githost#856). It took about 1.9 s on githost.ai, against 0.1 s for a later one, since its program is read from a disk nothing has read yet. An agent's launch needs that reading, so it begins at once, beside the job, the token and the secrets, and nothing before the launch waits for Claude Code. That first run has a settings folder of its own, because it writes there and so does a launch.
 
 So **any code that looks at a clone has to allow for one that isn't back yet.** A stop or a retirement waits for them, or the unpushed work in them would be lost. One that never comes back is reported as failed, and the folder is kept.
