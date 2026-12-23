@@ -97,14 +97,14 @@ pub fn is_file_of(of: &Pointer, mut file: impl Read) -> bool {
     }
 }
 
-/// Whether git-lfs is on `path`, a PATH.
+/// Whether git finds git-lfs, given `path` as its PATH. git is asked, since Windows' has git-lfs in a folder of its own.
 pub fn installed(path: &str) -> bool {
-    let name = if cfg!(windows) {
-        "git-lfs.exe"
-    } else {
-        "git-lfs"
-    };
-    std::env::split_paths(path).any(|d| d.join(name).is_file())
+    Command::new("git")
+        .args(["lfs", "version"])
+        .env("PATH", path)
+        .stdin(Stdio::null())
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
 
 /// What an agent's own git is told of git-lfs, each a setting's name and value. `runner` is githost-runner, as a
@@ -266,6 +266,17 @@ impl Listed {
             .and_then(|f| f.take(MAX_POINTER as u64).read_to_end(&mut held))
             .is_ok_and(|_| pointer(&held).is_some_and(|p| p.oid == self.oid))
     }
+
+    /// The file itself is at its path, as nobody has changed it.
+    fn came(&self, work: &Path) -> bool {
+        let at = work.join(crate::memory::path_of(&self.name));
+        let of = Pointer {
+            oid: self.oid.clone(),
+            bytes: self.size,
+        };
+        crate::ended::open_itself(&at)
+            .is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() == of.bytes) && is_file_of(&of, f))
+    }
 }
 
 fn listed(work: &Path) -> Res<Vec<Listed>> {
@@ -328,7 +339,7 @@ pub fn bring(
     }
     let failed = pull(work, env, live)?;
     let away: Vec<&Listed> = asked.iter().copied().filter(|f| f.away(work)).collect();
-    seen(work);
+    seen(work, &asked);
     if !keep {
         for f in asked.iter().filter(|f| f.oid.len() == 64) {
             let at = work.join(".git/lfs/objects");
@@ -343,17 +354,42 @@ pub fn bring(
     Ok(Came::Not(away.len(), bytes_of(&away)))
 }
 
-/// git's index told that the files are as git holds them. git-lfs does that itself, unless somebody's git held the index
-/// just then, and says nothing: each would show as changed from then on. No file is named, since git takes a named one
-/// for a change to stage.
-fn seen(work: &Path) {
+/// git's index told that those of `files` that came are as git holds them. git-lfs does that itself, unless somebody's
+/// git held the index just then, and says nothing: each would show as changed from then on, since the index has its
+/// pointer's size. git takes a file it's named for a change to stage, so only one that's what its pointer stands for is
+/// named, and its pointer is what's staged.
+fn seen(work: &Path, files: &[&Listed]) {
     for _ in 0..20 {
         if !work.join(".git/index.lock").exists() {
             break;
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    let _ = git_in(work, &[], &["update-index", "-q", "--refresh"]).output();
+    let Ok(changed) = git_in(work, &[], &["diff-files", "--name-only", "-z"]).output() else {
+        return;
+    };
+    let changed: BTreeSet<&[u8]> = changed.stdout.split(|b| *b == 0).collect();
+    let names: String = files
+        .iter()
+        .filter(|f| changed.contains(f.name.as_bytes()) && f.came(work))
+        .map(|f| format!("{}\0", f.name))
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    let refresh = ["update-index", "-q", "--refresh", "-z", "--stdin"];
+    let Ok(mut child) = git_in(work, &[], &refresh)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    if let Some(mut to) = child.stdin.take() {
+        let _ = to.write_all(names.as_bytes());
+    }
+    let _ = child.wait();
 }
 
 /// `git lfs pull`, stopped when `live` says so. What it said when not every file came.
