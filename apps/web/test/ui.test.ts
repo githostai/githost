@@ -8189,11 +8189,12 @@ void describe("server rendering", () => {
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting
-    // for you with those asking, the longest waiting first (githost#681).
+    // for you with those asking (githost#681). It's working, so it comes after those that have stopped
+    // until they're answered (githost#157).
     assert.ok(
       mine.indexOf('id="day-asking"') < mine.indexOf('id="a-builder-1"'),
     );
-    const order = ["builder-1", "new-hand", "ledger-bot", "quiet"].map((n) =>
+    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(
