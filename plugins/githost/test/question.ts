@@ -214,6 +214,21 @@ const CASES: Case[] = [
     },
   },
   {
+    // As a repository's own rule in an agent's session on githost's machines (githost#942).
+    name: "a rule that asks a person first where nobody can be asked: refused, with whom to tell, and no way round",
+    call: 'CALL Bash {"command":"cd . && git status && touch ran","description":"Try it"}',
+    mode: "dontAsk",
+    project: { permissions: { allow: ["Bash"], ask: ["Bash(touch:*)"] } },
+    seconds: 30,
+    holds: ({ ran, read, stub }) => {
+      assert.equal(ran, false);
+      assert.match(read, /Permission to use Bash has been denied/);
+      assert.match(read, /`Bash\(touch:\*\)`, asks a person before this/);
+      assert.doesNotMatch(read, /It can be written so it runs/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
     name: "Claude Code's own question, dismissed by the person at the terminal",
     call: COLOR,
     keys: [

@@ -181,10 +181,11 @@ This is what githost's does:
   you. Only once the call is allowed does the plugin read the picture and send it with the comment. When the agent
   commits with `commit_files`, comments, reviews, or opens an issue or a pull request, the plugin adds which session
   that came from.
-- **It adds a hint to two kinds of refusal.** When a command that uses both `cd` and `git` was refused, it says how to
+- **It adds a hint to three kinds of refusal.** When a command that uses both `cd` and `git` was refused, it says how to
   write it so Claude Code can run it. When Claude Code refuses an agent its own question tool, as it does on githost's
-  machines, it says to ask you on githost instead. That's only where githost-runner started the agent. What was
-  refused stays refused.
+  machines, it says to ask you on githost instead. When your repository's settings have an `ask` rule and nobody can be
+  asked there, it names the rule and says to tell you what it would run and why. Those two are only where
+  githost-runner started the agent. What was refused stays refused.
 - **It tells githost of the timers an agent sets itself,** with their words where the conversation goes to githost too, and adds a sentence to the tool's answer
   where githost can't keep one. When an agent's session starts, it sets the ones the last session lost again
   ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
