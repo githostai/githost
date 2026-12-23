@@ -13,6 +13,7 @@ import {
   type DirectoryAgent,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { wokeUnread } from "./woke-unread";
 import type { ClonePushed } from "./not-pushed";
 import type { GitEvent } from "../api";
 import {
@@ -338,6 +339,7 @@ export function sessionFrom(
             place: d.place,
             cause: d.stopCause,
           }),
+    wokeUnread: wokeUnread(d, Date.now()),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
     wokenFrom: null,

@@ -920,8 +920,9 @@ fn clone_may_pass(err: &str) -> bool {
         .any(|w| e.contains(w))
 }
 
-/// How long one launched with words may be listed with no process before it counts as gone: a busy
-/// machine took more than `LAUNCH_SECS`, and the words were lost with the container.
+/// How long one launched with words, or woken, may be listed with no process before it counts as gone: a busy
+/// machine took more than `LAUNCH_SECS`, and the words, or the turn it was woken for, were lost with the
+/// container.
 const BEGIN_LISTED_SECS: i64 = 60;
 
 /// Tries in a row without an answer before a report says so: about half a minute of them.
@@ -1230,6 +1231,8 @@ pub struct Runner {
     apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
+    /// Per session: when its process was last listed as alive (`coming_up`).
+    listed_alive: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
     stayed_up: Mutex<HashMap<String, crate::cause::KeptUp>>,
     /// A turn has ended since the last save, in a container.
@@ -2875,6 +2878,7 @@ impl Runner {
             #[cfg(unix)]
             apps_told: Mutex::default(),
             up_since: Mutex::default(),
+            listed_alive: Mutex::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
@@ -5673,6 +5677,23 @@ impl Runner {
             l.held = None;
             l.spent = true;
         });
+    }
+
+    /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
+    /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
+        let seen = self
+            .listed_alive
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&s.session)
+            .is_some_and(|at| *at >= s.woken);
+        let finished = || {
+            self.transcript_path(s)
+                .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
+        };
+        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -9432,6 +9453,12 @@ impl Runner {
                         || (!s.native.id.is_empty() && r.id.as_deref() == Some(&s.native.id))
                 });
                 let mut alive = row.map(|r| r.alive()).unwrap_or(false);
+                if alive {
+                    self.listed_alive
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(s.session.clone(), listed_at);
+                }
                 // Claude Code can show idle for a while before its first turn begins, longer on a
                 // busy machine. Stopped then, what it was told would be lost, its job answered ok.
                 let unheard = self.unheard(&s);
@@ -9450,7 +9477,8 @@ impl Runner {
                 // githostd started (`note_cut_off`): its process is known to be gone.
                 let launching = !s.cut
                     && (s.launched_at.is_some_and(|at| at + LAUNCH_SECS > listed_at)
-                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at));
+                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at)
+                        || self.coming_up(&s, listed_at));
                 let mut gave_up = false;
                 // Not while githostd stops: what it ran is going with it.
                 if s.state == "running"

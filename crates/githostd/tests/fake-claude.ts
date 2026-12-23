@@ -58,6 +58,8 @@ type Row = {
   status?: "busy" | "idle";
   pid?: number;
   startedAt: number;
+  /** When it was last resumed. */
+  resumedAt?: number;
   name?: string;
   prompt: string;
   /** The prompt the latest resume brought, if any. */
@@ -88,6 +90,8 @@ type Knobs = {
   skipMcp?: boolean;
   /** A resumed session writes nothing to its conversation: it has yet to begin a turn. */
   resumeQuiet?: boolean;
+  /** How long after a resume its process is listed, as on a machine slow to bring it up. */
+  listedAfterMs?: number;
   /** `claude stop` fails and stops nothing. */
   failStop?: boolean;
   /** Every session is listed as running, whatever becomes of its process. */
@@ -820,7 +824,9 @@ function agents(argv: string[]): number {
   const rows = withRoster((rows) => rows.map((r) => ({ ...r })));
   const out = rows
     .map((r) => {
-      const live = alive(r.pid);
+      const listed =
+        Date.now() - (r.resumedAt ?? 0) >= (knobs.listedAfterMs ?? 0);
+      const live = alive(r.pid) && listed;
       const o: Record<string, unknown> = {
         id: r.id,
         sessionId: r.sessionId,
@@ -937,6 +943,7 @@ function resume(a: Parsed, target: string): number {
     if (a.prompt === undefined) delete r.next;
     else r.next = a.prompt;
     r.runs += 1;
+    r.resumedAt = Date.now();
     r.state = "working";
     r.status = "busy";
     return { ...r };

@@ -3644,6 +3644,23 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a file kept in Git LFS says its contents aren't here, in place of its pointer (githost#601)", async () => {
+    // Named as Markdown, which would otherwise open on a preview of the pointer's text.
+    for (const plain of ["", "&plain=1"]) {
+      const res = await fetch(
+        `${base}/acceptance/atlas/blob?path=assets%2Ffilm.md${plain}`,
+        { headers: { cookie: `githost_session=${SESSION}` } },
+      );
+      assert.equal(res.status, 200);
+      const page = await res.text();
+      assert.match(page, /This file.{1,6}s contents aren.{1,6}t on githost/);
+      assert.match(page, /4\.2 MB · Git LFS/);
+      assert.match(page, />Raw pointer</);
+      assert.ok(!page.includes("4d7a2146"), "the pointer's text isn't shown");
+      assert.doesNotMatch(page, /Edit this file/);
+    }
+  });
+
   void test("a web page runs only in githost's own frame (githost#773)", async () => {
     const cookie = `githost_session=${SESSION}`;
     const frame = "/acceptance/atlas/frame?path=tally.html";
