@@ -55,10 +55,12 @@ const SAID_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB, NAMED],
     subrequests: 2,
     summary:
-      "The issues and pull requests statuses named, as they stand now: ?number=, repeated, at most 100. issues:read. 200 {issues: [Said.IssueNow]}; one that isn't here is left out. A status keeps no title, so erasing one has no copy to reach.",
+      "The issues and pull requests statuses named, as they stand now: ?number=, repeated, at most 100. issues:read. 200 {issues: [Said.IssueNow]}; one that isn't here is left out. A status keeps no title, so erasing one has no copy to reach. ?since=<ms>: each issue among the first 30 also says what landed for it since then (Said.Landed).",
     // Measured (collab-http.test.ts): 4 R for one issue, 301 R at the 100 a call may name, about 3
-    // an issue (its row, found by number among those named); a fifth over that.
-    rows: { read: 360, written: 0 },
+    // an issue (its row, found by number among those named); a fifth over that. With ?since=, each of 30
+    // looks at 50 commits, 50 references and 10 closings, each an index entry and its row, and a reference's
+    // pull request: 280 at most.
+    rows: { read: 360 + 30 * 280, written: 0 },
   },
   {
     aspect: "said",

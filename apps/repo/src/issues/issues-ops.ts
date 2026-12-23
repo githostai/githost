@@ -113,6 +113,17 @@ function atLeast(acting: Issues.Acting, role: Role): boolean {
   return rank(acting.role) >= rank(role);
 }
 
+/**
+ * Whom an edit of `row`'s text tells: nobody where it was copied from GitHub, since the names in it are
+ * people's there, and an edit would tell whoever has them here.
+ */
+function tellable(
+  row: { readonly authorOutside: string | null },
+  mentions: readonly Repo.AccountId[],
+): readonly Repo.AccountId[] {
+  return row.authorOutside === null ? mentions : [];
+}
+
 function isAuthor(acting: Issues.Acting, author: Repo.AccountId): boolean {
   return acting.actor.accountId === author;
 }
@@ -1050,6 +1061,7 @@ function applyIssueEdit(
       mustBeAsRead("description", row.body, patch.bodyWas, body);
     const changes: { [key: string]: Events.Json } = {};
     let named: readonly Repo.AccountId[] = [];
+    const mentions = tellable(row, edit.mentions);
     if (title !== undefined && title !== row.title) {
       keep(
         access,
@@ -1092,7 +1104,7 @@ function applyIssueEdit(
         authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
-      named = IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
+      named = IssuesSql.insertMentions(context.sql, row.number, mentions);
       IssuesXref.outgoing(
         context,
         acting,
@@ -1100,6 +1112,7 @@ function applyIssueEdit(
           number: row.number,
           title: title ?? row.title,
           isPull: row.isPull !== 0,
+          copied: row.authorOutside !== null,
         },
         body,
         now,
@@ -1111,6 +1124,7 @@ function applyIssueEdit(
           number: row.number,
           title: title ?? row.title,
           isPull: row.isPull !== 0,
+          copied: row.authorOutside !== null,
         },
         row.body,
         body,
@@ -1130,8 +1144,8 @@ function applyIssueEdit(
         // `named`: whom it names that nothing here had, so notify tells each of them once.
         { changes, named: [...named] },
         now,
-        edit.mentions,
-        edit.teamMentions,
+        mentions,
+        row.authorOutside === null ? edit.teamMentions : undefined,
       );
     row = mustIssueRow(access, edit.number);
     if (patch.state !== undefined)
@@ -1309,6 +1323,8 @@ interface CommentPost {
    * what it asked them here. Absent, it says neither, and a question it asked them stands (githost/githost#886).
    */
   readonly asks?: boolean | undefined;
+  /** Pinned as it's posted, by its author, where they may pin here. */
+  readonly pin?: boolean | undefined;
 }
 
 /** Whom an act asks to look now, as its row keeps it and as its event's payload says it. */
@@ -1376,6 +1392,7 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
+    if (post.pin === true) mayPin(acting, row);
     // A mod's comment says whom its hook may wake (waitingReach); anyone else's asks only from a writer.
     const { reach, payload } =
       post.now !== undefined
@@ -1437,7 +1454,19 @@ function commentOn(
       post.mentions,
       post.teamMentions,
     );
-    return comment;
+    if (post.pin !== true) return comment;
+    setPinned(
+      access,
+      acting,
+      {
+        commentId: comment.commentId,
+        number: post.number,
+        authorId: acting.actor.accountId,
+      },
+      true,
+      now,
+    );
+    return { ...comment, pin: { at: now, by: acting.actor.accountId } };
   });
 }
 
@@ -1475,6 +1504,7 @@ function editComment(
       forbidden("only the comment's author or someone with triage access");
     mustBeAsRead("comment", row.body, edit.bodyWas, body);
     if (row.body !== body) {
+      const mentions = tellable(row, edit.mentions);
       const version = keep(
         access,
         acting,
@@ -1491,7 +1521,7 @@ function editComment(
         rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
-      IssuesSql.insertMentions(context.sql, row.number, edit.mentions);
+      IssuesSql.insertMentions(context.sql, row.number, mentions);
       const issue = IssuesSql.selectRow(context.sql, row.number);
       if (issue !== undefined) {
         const source = {
@@ -1499,6 +1529,7 @@ function editComment(
           title: issue.title,
           isPull: issue.isPull !== 0,
           commentId: row.commentId,
+          copied: row.authorOutside !== null,
         };
         IssuesXref.outgoing(context, acting, source, body, now);
         IssuesXref.rewritten(context, acting, source, row.body, body, now);
@@ -1511,7 +1542,7 @@ function editComment(
         { kind: "issue-comment", id: String(row.commentId) },
         { issue: row.number, changes: { body: { version } } },
         now,
-        edit.mentions,
+        mentions,
       );
     }
     return (
@@ -1574,6 +1605,7 @@ function deleteComment(
           title: issue.title,
           isPull: issue.isPull !== 0,
           commentId,
+          copied: row.authorOutside !== null,
         },
         row.body,
         "",
@@ -1591,6 +1623,95 @@ function deleteComment(
       { kind: "issue-comment", id: String(commentId) },
       { issue: row.number },
       now,
+    );
+  });
+}
+
+/** Where a caller stands inside the repository: its owner, or somebody given access to it. */
+const INSIDE: ReadonlySet<Issues.AuthorRelation> = new Set([
+  "owner",
+  "member",
+  "collaborator",
+]);
+
+/**
+ * Who may pin a comment: triage, or whoever opened the issue where they have a role here. What's pinned is what
+ * everybody reads first, and an agent reads it as what was decided. Anybody with an account may open an issue on a
+ * public repository, so having opened it isn't enough: a stranger's words would come to agents as a decision. The
+ * relation is the caller's own as of now, never one kept on a row.
+ */
+const canPin = (
+  acting: Issues.Acting,
+  row: Pick<IssuesSql.IssueRow, "authorId">,
+): boolean =>
+  atLeast(acting, "triage") ||
+  (isAuthor(acting, row.authorId) && INSIDE.has(acting.relation));
+
+const PIN_REFUSED =
+  "Pinning needs triage access, or a role in the repository on an issue you opened.";
+
+function mayPin(acting: Issues.Acting, row: IssuesSql.IssueRow): void {
+  if (!canPin(acting, row)) forbidden(PIN_REFUSED);
+}
+
+/** Pin or unpin `comment` in the caller's transaction: its row, the timeline's line and the event. */
+function setPinned(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  comment: Pick<IssuesSql.CommentRow, "commentId" | "number" | "authorId">,
+  pin: boolean,
+  now: number,
+): void {
+  const { sql } = access.context;
+  if (pin && IssuesSql.countPinned(sql, comment.number) >= Issues.MAX_PINNED)
+    invalid(
+      String(Issues.MAX_PINNED) +
+        " comments are pinned here already: unpin one that no longer holds first",
+    );
+  IssuesSql.setPin(
+    sql,
+    comment.commentId,
+    pin ? { at: now, by: acting.actor.accountId } : null,
+  );
+  IssuesSql.insertEvent(
+    sql,
+    comment.number,
+    acting.actor,
+    {
+      event: pin ? "comment_pinned" : "comment_unpinned",
+      comment: comment.commentId,
+      commentAuthor: comment.authorId,
+    },
+    now,
+  );
+  IssuesSql.update(sql, { number: comment.number, updatedAt: now });
+  emit(
+    access,
+    acting,
+    pin ? "issues.comment_pinned" : "issues.comment_unpinned",
+    { kind: "issue-comment", id: String(comment.commentId) },
+    { issue: comment.number },
+    now,
+  );
+}
+
+/** PUT and DELETE /issues/comments/:id/pin. One that's already so stays as it was, and nothing is told. */
+function pinComment(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  commentId: number,
+  pin: boolean,
+  now: number,
+): Issues.CommentVal {
+  const { context } = access;
+  return context.storage.transactionSync(() => {
+    const comment = mustCommentRow(access, commentId);
+    mayPin(acting, mustIssueRow(access, comment.number));
+    if ((comment.pinnedAt !== null) !== pin)
+      setPinned(access, acting, comment, pin, now);
+    return (
+      IssuesSql.selectComment(context.sql, context.entity.repoId, commentId) ??
+      notFound("comment " + String(commentId) + " not found")
     );
   });
 }
@@ -2458,6 +2579,7 @@ function viewerOf(
         close: signIn,
         triage: signIn,
         lock: signIn,
+        pin: signIn,
         react: signIn,
       },
       reactions: [],
@@ -2495,6 +2617,7 @@ function viewerOf(
       close: ownOrTriage,
       triage: triage ? ALLOWED : needsTriage,
       lock: triage ? ALLOWED : needsTriage,
+      pin: canPin(acting, row) ? ALLOWED : refused(PIN_REFUSED, null),
       react: locked,
     },
     reactions: IssuesSql.selectOwnReactions(
@@ -2659,6 +2782,7 @@ function readIssuePage(
             reviews: fresh.reviews,
             firstAt: fresh.first.at,
           },
+    pinned: IssuesSql.selectPinned(sql, repoId, number, timeline.total),
     labels: IssuesSql.selectLabelPicker(sql, repoId, "", PICKER_LIMIT),
     milestones: IssuesSql.selectMilestonePicker(
       sql,
@@ -2734,6 +2858,7 @@ export {
   commentOn,
   editComment,
   deleteComment,
+  pinComment,
   react,
   unreact,
   saveLabel,

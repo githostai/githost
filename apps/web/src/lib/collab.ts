@@ -25,6 +25,9 @@ export interface User {
    * `placeholder`). Its bylines read "imported", never as an agent that worked here. Absent otherwise.
    */
   imported?: true | undefined;
+  /** Someone who wrote it on GitHub, by their login there: `login` is their name as shown, "octocat on
+   *  GitHub", and their page is there. Absent for everyone here. */
+  outside?: string | undefined;
   /** Why an agent reads nothing now: it's stopped, retired or revoked. Absent otherwise. */
   waits?: AgentWaits | undefined;
   /** No account answers to this name (a file names someone githost doesn't know, or "ghost"): it has
@@ -308,6 +311,8 @@ export interface IssueComment {
    * a page shows a viewer only theirs to see (heardBy).
    */
   mentioned?: Mentioned[] | undefined;
+  /** Pinned to the top of its conversation. */
+  pinned?: boolean | undefined;
 }
 /** An agent a comment mentioned, and when and in which session it heard it; null `at` until it has. */
 export interface Mentioned {
@@ -370,7 +375,7 @@ export interface IssueEvent {
   from?: string | null;
   to?: string | null;
   milestone?: { number: number; title?: string };
-  /** comment_deleted: the comment, and who wrote it (its author may restore it from its history). */
+  /** comment_deleted, comment_pinned, comment_unpinned: the comment, and who wrote it (its author may restore a deleted one from its history). */
   comment?: { id: number; author: User };
   /** restored: what was brought back from its history, as the repository names it (`issue/12/title`). */
   restored?: string;
@@ -385,6 +390,8 @@ export interface IssueEvent {
   state_reason?: string | null;
   /** closed by a merged pull request ("Fixes #n"): which one. */
   pull_request?: { number: number; url: string };
+  /** automatic_base_change_succeeded: what became of its approvals; absent when it had none. */
+  approvals?: Issues.ApprovalsMoved;
   /** merged: what of the base's rule the merger skipped (an admin's bypass); absent when nothing. */
   bypass?: Issues.Bypass;
   /** cross-referenced: the issue or pull request that named this one. */
@@ -703,14 +710,16 @@ export interface ListPage<T> {
 /** The identity kind of a v3 user, for IdentityMark / Who. */
 export const kindOf = (
   u: User | null | undefined,
-): Kind | "User" | "Bot" | "imported" | "unknown" =>
-  u?.imported === true
-    ? "imported"
-    : u?.nobody === true
-      ? "unknown"
-      : u?.type === "Bot"
-        ? "agent"
-        : "user";
+): Kind | "User" | "Bot" | "imported" | "outside" | "unknown" =>
+  u?.outside !== undefined
+    ? "outside"
+    : u?.imported === true
+      ? "imported"
+      : u?.nobody === true
+        ? "unknown"
+        : u?.type === "Bot"
+          ? "agent"
+          : "user";
 export const ms = (iso: string | null | undefined) =>
   iso !== null && iso !== undefined && iso !== "" ? Date.parse(iso) : 0;
 

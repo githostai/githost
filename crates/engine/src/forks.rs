@@ -9,8 +9,8 @@
 //!   parent's branch into a fork for merge-upstream). Writes a pack of everything reachable from
 //!   `head` (in `source`, whose live packs are `from`) that isn't reachable from `have` (the
 //!   target's tips), stores it in R2 under the target's `key` and indexes it into the target's
-//!   cache. → `{key, objects, bytes, duplicates, commits, fastForward, tooLarge, headMissing}`. `objects: 0`:
-//!   nothing new, nothing stored. With `ancestor`, `fastForward` says whether it is an ancestor of
+//!   cache. → `{key, objects, bytes, duplicates, commits, fastForward, tooLarge, headMissing, lfs?}`. `objects: 0`:
+//!   nothing new, nothing stored. `lfs`: the files the pack's Git LFS pointers stand for (lfs.rs). With `ancestor`, `fastForward` says whether it is an ancestor of
 //!   `head[0]`; if not, nothing is stored. With `maxBytes`, a pack that would be larger isn't
 //!   stored either, and `tooLarge` says so. `headMissing`: neither's listed packs hold a head, so
 //!   asking again with the same packs answers the same.
@@ -33,7 +33,7 @@ use gix::objs::{Find, FindExt, FindHeader, Kind};
 use gix_pack::data::output::{Count, count::PackLocation};
 use serde_json::{Value, json};
 
-use super::{Cfg, RemoveOnDrop, Res, Using, Written, adopt_local, delete_object, index_into, marker, new_objects, objects_dir, odb, parse_oids, record, upload, valid_key, valid_repo, write_counts};
+use super::{Cfg, RemoveOnDrop, Res, Using, Written, adopt_local, delete_object, index_into, lfs, marker, new_objects, objects_dir, odb, parse_oids, record, upload, valid_key, valid_repo, write_counts};
 use crate::protect::Both;
 use crate::ranged::{self, Live};
 
@@ -315,15 +315,29 @@ pub fn adopt(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     let idx = gix_pack::index::File::at(o.index_path.as_ref().ok_or("no index path")?, gix::hash::Kind::Sha1)?;
     let adopted = odb(cfg, repo)?;
     let (mut commits, mut duplicates) = (Vec::new(), 0u32);
+    let (mut files, mut buf) = (lfs::Seen::default(), Vec::new());
     for e in idx.iter() {
         if target.iter().any(|p| p.idx.lookup(e.oid).is_some()) {
             duplicates += 1;
         }
-        if adopted.try_header(&e.oid)?.is_some_and(|h| h.kind == Kind::Commit) {
+        let Some(header) = adopted.try_header(&e.oid)? else { continue };
+        if header.kind == Kind::Commit {
             commits.push(e.oid.to_string());
         }
+        // A Git LFS pointer is small, so no other blob is read whole.
+        if header.kind == Kind::Blob
+            && header.size < lfs::MAX_POINTER as u64
+            && let Some(blob) = adopted.try_find(&e.oid, &mut buf)?
+            && let Some((oid, size)) = lfs::pointer(blob.data)
+        {
+            files.add(oid, size);
+        }
     }
-    Ok(json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fresh": fresh.iter().map(ToString::to_string).collect::<Vec<_>>(), "held": null, "fastForward": true, "tooLarge": false, "headMissing": false}))
+    let mut stored = json!({"key": r.key, "objects": o.index.num_objects, "bytes": bytes, "duplicates": duplicates, "commits": commits, "fresh": fresh.iter().map(ToString::to_string).collect::<Vec<_>>(), "held": null, "fastForward": true, "tooLarge": false, "headMissing": false});
+    if let Some(told) = files.told() {
+        stored["lfs"] = serde_json::to_value(told)?;
+    }
+    Ok(stored)
 }
 
 /// Whether `a` is reachable from `b` (both commits in `db`): a walk over parents, in the engine.

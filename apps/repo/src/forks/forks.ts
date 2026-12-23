@@ -342,6 +342,13 @@ interface ForkCreated {
   readonly networkId: number;
 }
 
+/** Who can read a repository of each visibility, as an order: a loan never goes up it. */
+const REACH: Readonly<Record<Repo.Visibility, number>> = {
+  private: 0,
+  internal: 1,
+  public: 2,
+};
+
 export type {
   ForkAllowed as Allowed,
   ForkAllowing as Allowing,
@@ -385,4 +392,5 @@ export {
   MAX_LENT_PACKS,
   MAX_READERS,
   MAX_REFS_PAGE,
+  REACH,
 };

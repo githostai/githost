@@ -76,8 +76,9 @@ function hear(context: Ctx.Kept, waiter: string, now: number): boolean {
  * Somebody answered: tell the plugin that asked, and whether it hears. `until` null only asks that. The word is kept for its next wait
  * even when it was sent, because a wait that's just ending can take a frame nobody reads. `nobody` only
  * where the Inbox knows it: the agent went on in another window, nothing has listened since its session was
- * told gone, or its plugin's last wait closed longer ago than it ever pauses. Otherwise, as after an
- * eviction, `next`, and auth withdraws the answer if it isn't taken.
+ * told gone, or its plugin's last wait closed longer ago than it ever pauses. After an eviction it's `unknown` until a
+ * wait opens: an idle object leaves memory within seconds, so counting from there would seldom end. In both, auth
+ * withdraws an answer that isn't taken.
  */
 function answered(
   context: Ctx.Context,
@@ -91,20 +92,22 @@ function answered(
     (live !== undefined && live < WakeSql.selectLiveWindow(context.sql))
   )
     return { hears: "nobody" };
+  const { waited } = context;
+  const known = waited?.waiter === waiter;
   let sent = false;
   for (const ws of context.state.getWebSockets())
     if (attached(ws, "waiter") === waiter && !told(ws))
       sent = until === null || tell(ws) || sent;
   if (!sent) {
-    const { waited } = context;
     if (
       !WakeSql.mayListen(WakeSql.select(context.sql), live !== undefined) ||
-      (waited?.waiter === waiter && now - waited.at > BACK_WITHIN_MS)
+      (known && now - waited.at > BACK_WITHIN_MS)
     )
       return { hears: "nobody" };
   }
   if (until !== null) context.word = { waiter, until };
-  return { hears: sent ? "now" : "next" };
+  if (sent) return { hears: "now" };
+  return { hears: known ? "next" : "unknown" };
 }
 
 export { BACK_WITHIN_MS, answered, closed, hear, tell, told, waiterOf };
