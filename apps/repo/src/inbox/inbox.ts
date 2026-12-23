@@ -1005,7 +1005,8 @@ interface AnsweredBody {
  * stands, and so does what anyone else writes there.
  *
  * Or `from` is `gone`, retired say: what it had asked there needs no answer (githost#886), and what it had written,
- * and what they'd been told of its goal, is still to be read.
+ * and what they'd been told of its goal, is still to be read. `closed`: they closed its question themselves, so what it
+ * had written there is read; what they'd been told of its goal still isn't.
  */
 interface JudgedBody {
   /** The goal's issue or pull request; both null where it names none. */
@@ -1015,6 +1016,8 @@ interface JudgedBody {
   readonly at: number;
   readonly done: boolean;
   readonly gone?: true | undefined;
+  /** With `gone`. */
+  readonly closed?: true | undefined;
 }
 
 /** `PUT /retired`. */
@@ -1125,7 +1128,7 @@ interface AskedOn {
   readonly number: number;
 }
 
-/** What was written on one of them that @mentions someone, newest first, whether or not the owner has read it. */
+/** What was written on one of them that @mentions someone, a question not yet answered first, then newest first, whether or not the owner has read it. */
 interface AskedThere extends AskedOn {
   readonly mentions: readonly ReadyMention[];
   /**

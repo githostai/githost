@@ -35,6 +35,7 @@ import type {
   Command as EngineCommand,
   LfsTold,
   TokensFound,
+  TokensRule,
 } from "@githost/engine/contract";
 import { countItems } from "@githost/lib/row-meter-part";
 import { requireService } from "@githost/lib/claims";
@@ -110,6 +111,7 @@ import {
   refusalOf,
 } from "./git.ts";
 import * as LfsBorrow from "../lfs/lfs-borrow.ts";
+import type * as LfsSql from "../lfs/lfs-sql.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
@@ -318,10 +320,29 @@ async function startReceive(
 async function leakedSent(
   access: Repo.ContextAccess,
   o: ReceiveCommit["outcome"],
+  what: "a push" | "an import",
 ): Promise<boolean> {
   return o.kind !== "received" || o.tokens.length === 0
     ? true
-    : await Leaked.send(access, o.tokens, "a push", o.error !== null);
+    : await Leaked.send(access, o.tokens, what, o.error !== null);
+}
+
+/**
+ * The engine's rule for the githost tokens in what `subject` sends: those they took a bypass for don't refuse
+ * it, and with the repository's push protection off none does. Any found are revoked all the same.
+ */
+function tokensRule(
+  context: Repo.Context,
+  subject: ReturnType<typeof subjectOf>,
+  now: number,
+): Pick<TokensRule, "allow" | "report"> {
+  return {
+    allow:
+      subject.accountId === null
+        ? []
+        : SecretScanningSql.allowedFor(context.sql, subject.accountId, now),
+    report: !context.entity.settings.secretScanningPushProtection,
+  };
 }
 
 /** A ref's status when push protection declines its push: GitHub's words, for a githost token. */
@@ -405,9 +426,9 @@ function tokensWords(
   ];
 }
 
-/** Why a push whose tokens were let through is refused when their revocation couldn't be queued. */
-const TOKENS_UNSENT =
-  "githost: this push holds a githost token, which couldn't be sent to be revoked just now, so none of the push was kept. Push again.";
+/** Why what's sent with its tokens let through is refused when their revocation couldn't be queued, and how to try `again`. */
+const tokensUnsent = (again: string): string =>
+  `githost: this holds a githost token, which couldn't be sent to be revoked just now, so none of it was kept: ${again}.`;
 
 /** Why someone who may only push to a pull request's branch in a fork can't push several refs at once. */
 const ONE_BRANCH =
@@ -595,18 +616,7 @@ async function openReceive(
         pathGrant: engineScopes(paths.scopes),
         // Push protection, for githost's own tokens and other services' keys: those this pusher took a bypass for
         // don't refuse it, and with the repository's push protection off none does (githost's are still revoked).
-        tokens: {
-          allow:
-            subject.accountId === null
-              ? []
-              : SecretScanningSql.allowedFor(
-                  context.sql,
-                  subject.accountId,
-                  now,
-                ),
-          report: !repo.settings.secretScanningPushProtection,
-          outside: true,
-        },
+        tokens: { ...tokensRule(context, subject, now), outside: true },
       },
       refused,
       bypass,
@@ -777,7 +787,7 @@ async function commitChecked(
 ): Promise<Report> {
   const { context } = access;
   const o = req.outcome;
-  const sent = await leakedSent(access, o);
+  const sent = await leakedSent(access, o, "a push");
   const before = PushHooksSql.selectMods(context.sql);
   const reserved = PacksSql.receiveReserved(context.sql, req.id);
   if (
@@ -876,6 +886,8 @@ function applyReceive(
   held?: PacksSql.Receive,
   /** The caller tells the pusher which starts would be refused (withStarts, PushHooksOps.register). */
   tells = false,
+  /** What whoever sent it does to try again. */
+  again = PUSH_AGAIN,
 ): Report {
   const { context } = access;
   const { sql } = context;
@@ -988,7 +1000,8 @@ function applyReceive(
         "ok",
         [],
         tokensWords(
-          req.commands[0]?.ref ?? "this push",
+          [...req.commands, ...req.refused].find((c) => c.ref !== "")?.ref ??
+            "this push",
           placed.map(({ type, token, placeholder }) => ({
             type,
             token,
@@ -1013,9 +1026,7 @@ function applyReceive(
         "githost credentials found",
         sent
           ? Leaked.WHAT_ENDS
-          : [
-              "It couldn't be sent to be revoked just now: push again so it is.",
-            ],
+          : [`It couldn't be sent to be revoked just now: ${again} so it is.`],
       );
     // Another service's key refused it, and there's nothing githost can end.
     if ((o.outsideKeys.length > 0 || o.outsideMore) && o.error !== null)
@@ -1030,10 +1041,10 @@ function applyReceive(
     if (o.tokens.length > 0 && !sent)
       return end(
         "githost credentials not sent to be revoked",
-        PUSH_AGAIN,
+        again,
         "ok",
         [],
-        [TOKENS_UNSENT],
+        [tokensUnsent(again)],
       );
     // Checked again, it fails for want of what only the rewritten pack held: not the pack's fault.
     if (o.error !== null && req.check !== undefined && req.check > 1)
@@ -1481,11 +1492,18 @@ function applyReceive(
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
     const took = applied.length + proposed.heads.length > 0;
+    let lfs: string[] = [];
     if (o.lfs !== null && took) {
       countItems(o.lfs.named.length);
-      LfsBorrow.noteOwn(sql, o.lfs.named);
+      lfs = lfsLines(
+        o.lfs,
+        LfsBorrow.noteOwn(sql, o.lfs.named),
+        // A ref pointed at an object stored already isn't told the repository's name (objects-ops.ts).
+        req.repoPath === null
+          ? "<this repository>"
+          : `${context.env.PUBLIC_ORIGIN.replace(/\/+$/, "")}/${req.repoPath}.git`,
+      );
     }
-    const lfs = lfsLines(o.lfs, took);
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
     // What a ref that moved went past of its branch's rule, said to whoever pushed it.
     const bypassed = bypassLines(applied, unmetAt);
@@ -1529,22 +1547,27 @@ function applyReceive(
   }
 }
 
-/** The files the push keeps in Git LFS, whose contents git never sends, said to whoever `took` pushed them. */
-function lfsLines(lfs: LfsTold | null, took: boolean): string[] {
-  if (lfs === null || !took) return [];
-  const one = lfs.files === 1;
+/**
+ * The files the push names in Git LFS, less those `here`: git-lfs sends one's contents, never git. And how to bring
+ * them to `url`: a clone made to move a repository here has only pointers until it fetches the files.
+ */
+function lfsLines(lfs: LfsTold, here: LfsSql.Named, url: string): string[] {
+  const files = lfs.files - here.length;
+  if (files <= 0) return [];
+  const one = files === 1;
   return [
-    (one ? "1 file is" : String(lfs.files) + " files are") +
+    (one ? "1 file is" : String(files) + " files are") +
       " kept in Git LFS, and " +
       (one ? "its contents" : "their contents") +
       " didn't come (" +
-      formatBytes(lfs.bytes) +
+      formatBytes(
+        Math.max(
+          0,
+          here.reduce((left, [, size]) => left - size, lfs.bytes),
+        ),
+      ) +
       ").",
-    "githost doesn't store files kept in Git LFS. " +
-      (one ? "It's" : "They're") +
-      " still wherever " +
-      (one ? "it was" : "they were") +
-      " stored before.",
+    `To send ${one ? "it" : "them"}, run git lfs fetch --all, then git lfs push --all ${url}`,
   ];
 }
 
@@ -1792,6 +1815,7 @@ export {
   applyReceive,
   commitReceive,
   leakedSent,
+  tokensRule,
   MAX_PUSH_BYTES,
   MAX_REF_UPDATES,
   pushReservation,

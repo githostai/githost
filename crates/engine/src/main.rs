@@ -87,6 +87,8 @@ mod evict;
 mod maintenance_bench;
 #[cfg(test)]
 mod upload_bench;
+#[cfg(test)]
+mod kept_answers;
 
 use gix::ObjectId;
 use gix::objs::{Find, FindExt, Kind};
@@ -858,8 +860,8 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             }
             Err(e) if e.downcast_ref::<leaked::TokensFound>().is_some() => {
                 // Refused, and nothing stored: Repo has them revoked and words it.
-                let (tokens, more) = e.downcast_ref::<leaked::TokensFound>().map(|t| (t.found.clone(), t.more)).unwrap_or_default();
-                respond_json(req, 200, &ReceiveRes { error: Some(e.to_string()), tokens, tokens_more: more, commands, ..Default::default() })
+                let refused = e.downcast_ref::<leaked::TokensFound>().map(ReceiveRes::holding).unwrap_or_default();
+                respond_json(req, 200, &ReceiveRes { commands, ..refused })
             }
             Err(e) if e.downcast_ref::<outside::KeysFound>().is_some() => {
                 let (outside_found, outside_more) = e.downcast_ref::<outside::KeysFound>().map(|t| (t.found.clone(), t.more)).unwrap_or_default();
@@ -2305,6 +2307,13 @@ struct ReceiveReq {
     stored: bool,
 }
 
+impl ReceiveRes {
+    /// The answer for what githost's own tokens refused, a push or an import: which they are, and nothing stored.
+    fn holding(t: &leaked::TokensFound) -> Self {
+        Self { error: Some(t.to_string()), tokens: t.found.clone(), tokens_more: t.more, ..Self::default() }
+    }
+}
+
 /// Whether a receive stored a pack, for its done line, and if so whether a clone can stream it
 /// beside others: its duplicates (objects earlier packs hold; never streamed, since git's strict
 /// index-pack refuses an object twice) and its cut (cut.rs; none, it's left to the engine's fetches).
@@ -3612,7 +3621,9 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
     let mut out = Vec::new();
     // A batch at a time: a merge's comparison with its other side holds all that side changed, which
     // is never sent, so every commit's at once held far more than the fetch is weighed at.
+    let said = Said::new();
     for batch in commits.chunks(NEW_OBJECTS_BATCH) {
+        said.more(batch.len());
         for (c, added) in batch.iter().zip(batch_additions(db, batch, prefetch)?) {
             if seen.insert(*c) {
                 out.push(*c);
@@ -3625,6 +3636,22 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
         }
     }
     Ok(out)
+}
+
+/// The count an R2 flight's followers hear (flight.rs `counting`), moved by a comparison as it goes: it can
+/// take minutes, and a build that says nothing new for long is taken for a stuck one (follow.ts FOLLOW_STALL_MS).
+struct Said(Option<Arc<std::sync::atomic::AtomicUsize>>);
+
+impl Said {
+    fn new() -> Self {
+        Said(flight::counting())
+    }
+
+    fn more(&self, n: usize) {
+        if let Some(c) = &self.0 {
+            c.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 /// Commits `new_objects` compares at once.
@@ -4237,6 +4264,11 @@ struct ImportReq {
     /// compared against.
     #[serde(default)]
     head: Option<String>,
+    /// FramedHead's `tokens_allow` and `tokens_report`, as a push has them.
+    #[serde(default)]
+    tokens_allow: Vec<String>,
+    #[serde(default)]
+    tokens_report: bool,
 }
 
 /// An import's updates, as a push's command list would be: the ones asked for, else the bundle's
@@ -4253,11 +4285,15 @@ fn import_updates(asked: Option<Vec<(String, String, String)>>, current: &[(Stri
 
 /// Ingest an uploaded pack or git bundle (v2 or v3) like a push: stage, index, check
 /// connectivity, store the pack in R2. A bundle's refs come back as `refs` for the gateway's
-/// CAS. → ReceiveRes fields plus `refs: [{ref, oid}]`.
+/// CAS. → ReceiveRes fields plus `refs: [{ref, oid}]`. githost's own tokens in it refuse it as they do a
+/// push; another service's key doesn't (its history was published already).
 fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let r: ImportReq = serde_json::from_slice(body)?;
     if !r.object.strip_prefix(repo).is_some_and(|o| o.starts_with('/')) {
         return Err("invalid import object".into());
+    }
+    if r.tokens_allow.len() > leaked::MAX_TOKENS {
+        return Err("tokens_allow: too many".into());
     }
     let resp = gateway_http().get(format!("{}/internal/imports/{}", cfg.gateway, r.object))
         .header("x-githost-egress", &cfg.egress)
@@ -4311,7 +4347,13 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: Vec::new(), tokens_report: false, outside_keys: false, body_len: None, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader)?;
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
+    // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
+    // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
+    let res = match res {
+        Err(e) => ReceiveRes::holding(&*e.downcast::<leaked::TokensFound>()?),
+        Ok(res) => res,
+    };
     let mut v = serde_json::to_value(&res)?;
     v["refs"] = serde_json::Value::Array(refs);
     Ok(v)
@@ -7384,6 +7426,10 @@ mod merge_fetch_tests {
         let fetched = sent(&[side]);
         assert!(reached(&[&tip.to_string(), &format!("^{side}")]).is_subset(&fetched), "{fetched:?}");
         assert!(!fetched.contains(&side.to_string()) && fetched.len() < all.len(), "{fetched:?}");
+        // A follower hears it go on: a build that says nothing for long is taken for a stuck one.
+        let commits: Vec<ObjectId> = r.git(&["rev-list", &tip.to_string(), &format!("^{side}")]).lines().map(|l| l.parse().unwrap()).collect();
+        let (_, said) = flight::said_by(|| new_objects(&db, &commits, &|_| {}).unwrap());
+        assert!(said >= commits.len(), "{said}");
     }
 }
 

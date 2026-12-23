@@ -9,7 +9,8 @@ docs:
 ---
 
 **Billing**, in Settings, now shows what your workflows cost on githost's machines and which cost the most, beside agents
-and codespaces. The monthly limit you set there counts them too, from December 23 on, so you may reach it sooner.
+and codespaces. The monthly limit you set there counts them too, from December 23 on, so you may reach it sooner. Home's
+**Spend** shows the month's amount too.
 
 At the limit, jobs that are running finish, and new ones don't start: each check says why, and who can raise the limit.
 Jobs on a computer of your own never count.

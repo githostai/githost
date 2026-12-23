@@ -711,6 +711,7 @@ async function tellMovedSaved(
   kept: readonly Inbound.KeptWork[] | null,
 ): Promise<void> {
   const branches = branchesOf(kept);
+  const leftOut = Inbound.leftOutOf(kept);
   try {
     await deliverAbout(
       { context, rid: crypto.randomUUID() },
@@ -720,24 +721,36 @@ async function tellMovedSaved(
         title:
           computer +
           " is back, and " +
-          (branches === undefined
-            ? agent.login + " had left nothing to save there"
-            : "what " +
+          (branches !== undefined
+            ? "what " +
               agent.login +
               " hadn't pushed there is saved, and not merged anywhere: " +
-              branches),
+              branches +
+              (leftOut === 0 ? "" : ". " + onlyThere(leftOut, "its"))
+            : leftOut > 0
+              ? onlyThere(leftOut, agent.login + "'s")
+              : agent.login + " had left nothing to save there"),
         url: agentPage(agent.login) + "/sessions/" + session.id,
       },
       "moved-saved",
       Date.now(),
       movedFold(session),
       session.id,
-      { settled: branches === undefined },
+      { settled: branches === undefined && leftOut === 0 },
     );
   } catch (error) {
     console.error("session: telling where a moved agent's work is", error);
   }
 }
+
+/** The files a save left out, too large or too many, and where they are: in `whose` folder on that machine. */
+const onlyThere = (files: number, whose: string): string =>
+  (files === 1
+    ? "1 file couldn't be saved, and is"
+    : String(files) + " files couldn't be saved, and are") +
+  " only in " +
+  whose +
+  " folder there";
 
 /** The branches an end saved work on, each with its repository; undefined for none. */
 function branchesOf(
@@ -774,13 +787,22 @@ function savedLine(
     return "Your folder in " + there + " is gone, so nothing was saved from it";
   const branches = branchesOf(kept);
   const on = codespace ? "in " + there : "on " + there;
-  if (work === "saved")
-    return branches === undefined
+  const leftOut = Inbound.leftOutOf(kept);
+  if (work === "saved" && branches === undefined)
+    return leftOut === 0
       ? "There was nothing left to save " + on.replace(/,$/, "")
-      : "What you hadn't pushed " +
+      : "Not everything you had " +
           on +
-          " is saved, and not merged anywhere: " +
-          branches;
+          " is saved. " +
+          onlyThere(leftOut, "your");
+  if (work === "saved")
+    return (
+      "What you hadn't pushed " +
+      on +
+      " is saved, and not merged anywhere: " +
+      (branches ?? "") +
+      (leftOut === 0 ? "" : ". " + onlyThere(leftOut, "your"))
+    );
   return (
     "Some of what you hadn't pushed " +
     on +

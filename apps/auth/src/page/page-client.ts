@@ -28,6 +28,7 @@ async function getPage(
         sessions: q.sessions,
         ledger: q.ledger,
         tokens: q.tokens ? 1 : null,
+        spent_since: q.spentSince,
       }),
     null,
   );

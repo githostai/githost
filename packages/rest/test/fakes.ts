@@ -2014,6 +2014,8 @@ function collabHandler(
         ],
         next: url.searchParams.get("limit") === "2" ? "2" : null,
       } satisfies Repo.Page<Refs.KeptRemoval>;
+    if (method === "DELETE" && url.pathname === "/lfs/files/" + "a1".repeat(32))
+      return undefined;
     if (method === "POST" && url.pathname === "/refs/kept/removals")
       return { id: 4, state: "looking" } satisfies Removal.State;
     if (method === "GET" && url.pathname === "/refs/kept/removals/4")
