@@ -274,6 +274,7 @@ describe("how a person's agents stand", () => {
               lead: null,
               working: null,
               startedBy: null,
+              on: null,
             },
           ],
           groups: [
@@ -419,6 +420,7 @@ describe("how a person's agents stand", () => {
         lead: null,
         working: false,
         startedBy: null,
+        on: null,
       },
     ]);
     await say(ORG, LEAD, goal("done", ADA));
@@ -428,7 +430,13 @@ describe("how a person's agents stand", () => {
   it("says whether one that asked goes on meanwhile, and which agent started it", async () => {
     await made(ORG, LEAD, ADA);
     await made(ORG, WORKER, LEAD, ADA);
-    const asks = { asks: ADA, asksAt: 9, asksOn: "mention" };
+    const asks = {
+      asks: ADA,
+      asksAt: 9,
+      asksOn: "mention",
+      asksRepo: 31,
+      asksThing: "issue/4",
+    };
     const stands = async () =>
       (await told(ADA)).standings[0]?.agents.map((a) => [
         a.agentId,
@@ -437,6 +445,10 @@ describe("how a person's agents stand", () => {
       ]);
     await say(ORG, WORKER, run({ ...asks, state: "running" }));
     expect(await stands()).toEqual([[WORKER, true, LEAD]]);
+    expect((await told(ADA)).standings[0]?.agents[0]?.on).toEqual({
+      repoId: 31,
+      thing: "issue/4",
+    });
     // Its turn over with the question open, it has stopped for the answer.
     await say(ORG, WORKER, run({ ...asks, state: "running", resting: 11 }));
     expect(await stands()).toEqual([[WORKER, false, LEAD]]);
@@ -462,7 +474,7 @@ describe("how a person's agents stand", () => {
     };
     expect(
       Needs.standingOf({ agents: [old], groups: [], more: false })?.agents,
-    ).toEqual([{ ...old, working: null, startedBy: null }]);
+    ).toEqual([{ ...old, working: null, startedBy: null, on: null }]);
   });
 
   it("says a limit that lifts is nobody's move, with when, and one that doesn't say is the person's", async () => {

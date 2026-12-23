@@ -77,7 +77,7 @@ const isGoing = (r: (typeof rows)[number]) => goesOn(r) || (r.question !== undef
 const here = rows.filter((r) => r.waitsHere);
 // An agent that another agent started may ask the reader too. One that has stopped for them gets a short row, after
 // their own that have; the heading counts the rest, so they're named after those here that wait.
-const short = stoppedForYou(needs, questions, new Set(rows.map((r) => r.login)));
+const short = stoppedForYou(needs, questions, askedIn, new Set(rows.map((r) => r.login)));
 const others = waiting.filter((l) => !here.some((r) => r.login === l) && !short.some((r) => r.login === l));
 /** As many as are named; the rest are counted. */
 const NAMED = 3;

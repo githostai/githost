@@ -2,6 +2,7 @@
 // row each, from what Home has read already, so they cost it no call. Those the reader started have rows of their
 // own (led.ts), and those that asked and go on are named after them. Pure.
 import type { Needs } from "@githost/rest/home";
+import { issuePath, pullPath } from "../format.ts";
 import type { Question } from "./ready";
 
 /** As many as get a row; the rest are named, and counted, with the others that wait. */
@@ -67,10 +68,38 @@ function asked(why: string | null): Pick<StoppedForYou, "words" | "answer"> {
   }
 }
 
+/** Where it asked: by the issue's title where the reader's Inbox has it, else by its number, in a repository they read. */
+function askedOn(
+  a: Needs["agents"][number],
+  questions: readonly Question[],
+  names: ReadonlyMap<number, string>,
+): StoppedForYou["on"] {
+  if (a.why !== "mention") return null;
+  const question = questions.find((q) => q.login === a.agent.login);
+  if (question !== undefined)
+    return { title: question.title, href: question.href };
+  const on = a.asked_on;
+  const repo = on === null ? undefined : names.get(on.repository_id);
+  if (on === null || repo === undefined) return null;
+  return {
+    title: `${repo}#${String(on.number)}`,
+    href: (on.type === "PullRequest" ? pullPath : issuePath)(repo, on.number),
+  };
+}
+
+/** The repositories those rows may name, for Home to ask which the reader reads. */
+export const askedRepos = (needs: Needs): number[] =>
+  needs.agents.flatMap((a) =>
+    a.need === "asks" && a.working === false
+      ? (a.asked_on?.repository_id ?? [])
+      : [],
+  );
+
 /** Those that have stopped for the reader, but for `here`, whom the page has rows for: the longest waiting first. */
 export function stoppedForYou(
   needs: Needs | null,
   questions: readonly Question[],
+  names: ReadonlyMap<number, string>,
   here: ReadonlySet<string>,
 ): readonly StoppedForYou[] {
   return (needs?.agents ?? [])
@@ -84,21 +113,18 @@ export function stoppedForYou(
         here.has(login)
       )
         return [];
-      const question =
-        a.why === "mention"
-          ? questions.find((q) => q.login === login)
-          : undefined;
+      const on = askedOn(a, questions, names);
       return [
         {
           login,
           since: Date.parse(a.since),
           startedBy: a.started_by?.login ?? null,
-          ...(question === undefined
-            ? { ...asked(a.why), on: null }
+          ...(on === null
+            ? { ...asked(a.why), on }
             : {
                 words: "Asked you on",
-                on: { title: question.title, href: question.href },
-                answer: { label: "Answer there", href: question.href, at: "" },
+                on,
+                answer: { label: "Answer there", href: on.href, at: "" },
               }),
         },
       ];

@@ -228,6 +228,22 @@ export async function homeStops(
   );
 }
 
+/** An issue or a pull request an agent asked on, from the Tenant's `issue/12` or `pull/7`; null for anything else. */
+function askedOn({ repoId, thing }: NonNullable<Tenant.Needs.Agent["on"]>): {
+  readonly repository_id: number;
+  readonly type: "Issue" | "PullRequest";
+  readonly number: number;
+} | null {
+  const m = /^(issue|pull)\/(\d+)$/.exec(thing);
+  return m === null
+    ? null
+    : {
+        repository_id: repoId,
+        type: m[1] === "pull" ? "PullRequest" : "Issue",
+        number: Number(m[2]),
+      };
+}
+
 /**
  * `GET /user/home/needs`: the person's agents that can't go on without them or wait for them, in every
  * organization they have some in (githost#157). Each owner's Tenant tells the person's own as it changes, so
@@ -350,6 +366,8 @@ export async function homeNeeds(deps: Deps) {
       working: a.working,
       // The agent that started it, where it wasn't a person.
       started_by: a.startedBy === null ? null : bot(a.startedBy),
+      // Where it asked, in a repository that may not be the reader's to read: by id, never by name.
+      asked_on: a.on === null ? null : askedOn(a.on),
     })),
   };
 }

@@ -84,7 +84,7 @@ export default async function walk(w: Walk): Promise<void> {
       String(lead.body.token),
       { name },
     );
-    check(`the lead makes ${name}`, made.status === 201, made.body);
+    check(`the lead makes ${name}`, made.status === 201, made.status);
     await call(
       "PUT",
       `/api/v3/repos/mara/tides/collaborators/mara%2F${name}`,
@@ -190,16 +190,18 @@ export default async function walk(w: Walk): Promise<void> {
     }
     check(what, want(r), r);
   };
-  const three = "kelp-reader harbor-surveyor-north moon-keeper";
+  // The seeded team has one that has waited longer.
+  const three = "runner-cloud kelp-reader harbor-surveyor-north";
   await until(
     "the three that have waited longest have a row, with who started them and the issue",
     ({ names, list }) =>
       names.join(" ") === three &&
       list.includes("started by tide-lead") &&
-      list.includes(`Asked you on ${LONG}. Answer there`),
+      (list.includes(`Asked you on ${LONG}. Answer there`) ||
+        list.includes("Asked you on mara/tides#1. Answer there")),
   );
   await until(
-    "the fourth, and the one that works on, are named after them",
+    "the rest, and the one that works on, are named after them",
     ({ list }) =>
       /Also waiting for you: [^.]*(wind-watcher[^.]*sun-counter|sun-counter[^.]*wind-watcher)/.test(
         list,
@@ -221,8 +223,8 @@ export default async function walk(w: Walk): Promise<void> {
     { body: "@mara/kelp-reader Keep both." },
   );
   await until(
-    "answered, its row goes and the fourth takes a row",
+    "answered, its row goes and the next takes one",
     ({ names }) =>
-      names.join(" ") === "harbor-surveyor-north moon-keeper wind-watcher",
+      names.join(" ") === "runner-cloud harbor-surveyor-north moon-keeper",
   );
 }

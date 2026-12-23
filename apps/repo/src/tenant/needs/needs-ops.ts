@@ -71,6 +71,13 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
       need === "asks" ? Needs.inTurn(row) && row.asksOn !== "session" : null,
     startedBy:
       row.creatorId !== null && isAgentId(row.creatorId) ? row.creatorId : null,
+    on:
+      need === "asks" &&
+      row.asksOn === "mention" &&
+      row.asksRepo !== null &&
+      row.asksThing !== null
+        ? { repoId: row.asksRepo, thing: row.asksThing }
+        : null,
   };
 }
 

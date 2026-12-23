@@ -32,6 +32,7 @@ import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
+import { askedRepos } from "./stopped-for-you.ts";
 import type { Services } from "../services/request";
 
 /** A read that failed, where the viewer should have had it: its section says so (githost#135). */
@@ -229,6 +230,8 @@ export async function readHome(
           ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
           // Where an agent the viewer leads asked them in a comment: its row says where (asked-in).
           ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
+          // And where one that somebody else started did (stopped-for-you.ts).
+          ...(needs === null || needs === UNREAD ? [] : askedRepos(needs)),
           ...lines.flatMap((l) => l.repoId ?? []),
           ...(totals === null || totals === UNREAD
             ? []

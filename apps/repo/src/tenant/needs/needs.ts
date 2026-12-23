@@ -110,6 +110,8 @@ interface NeedsAgent {
   readonly working: boolean | null;
   /** The agent that started it; null where a person did. */
   readonly startedBy: number | null;
+  /** For one that asked in a comment: the issue or pull request, as `issue/12` in a repository by id, which may not be the person's to read. */
+  readonly on: { readonly repoId: number; readonly thing: string } | null;
 }
 
 /**
@@ -227,6 +229,17 @@ const isInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
 const isIntOrNull = (v: unknown): v is number | null => v === null || isInt(v);
 
+/** Where one asked, as it was told; undefined for what isn't one. */
+function onOf(v: unknown): NeedsAgent["on"] | undefined {
+  if (v === null) return null;
+  if (typeof v !== "object") return undefined;
+  const repoId: unknown = Reflect.get(v, "repoId");
+  const thing: unknown = Reflect.get(v, "thing");
+  return isInt(repoId) && typeof thing === "string"
+    ? { repoId, thing }
+    : undefined;
+}
+
 function agentOf(v: unknown): NeedsAgent | null {
   if (typeof v !== "object" || v === null) return null;
   const f = (k: string): unknown => Reflect.get(v, k);
@@ -238,6 +251,7 @@ function agentOf(v: unknown): NeedsAgent | null {
   const lead = f("lead");
   const working = f("working") ?? null;
   const startedBy = f("startedBy") ?? null;
+  const on = onOf(f("on") ?? null);
   return isInt(agentId) &&
     isNeed(need) &&
     (why === null || typeof why === "string") &&
@@ -245,8 +259,9 @@ function agentOf(v: unknown): NeedsAgent | null {
     isIntOrNull(until) &&
     isIntOrNull(lead) &&
     (working === null || typeof working === "boolean") &&
-    isIntOrNull(startedBy)
-    ? { agentId, need, why, since, until, lead, working, startedBy }
+    isIntOrNull(startedBy) &&
+    on !== undefined
+    ? { agentId, need, why, since, until, lead, working, startedBy, on }
     : null;
 }
 

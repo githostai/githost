@@ -358,6 +358,7 @@ interface Needing extends Needs.Facts {
   readonly incidentAbout: string | null;
   readonly incidentSince: number | null;
   readonly runAsksAt: number | null;
+  readonly runAsksRepo: number | null;
   readonly runResting: number | null;
   readonly claimedAt: number | null;
   readonly needs: string | null;
@@ -379,6 +380,8 @@ const toldOf = (r: Needing): string =>
         r.incidentUntil,
         r.runAsksAt,
         r.runAsksOn,
+        r.runAsksRepo,
+        r.runAsksThing,
         r.claimedAt,
         r.goalIdleSince,
         // Only of one that asked is it said that it goes on, so no other's turns tell anybody anything.
