@@ -312,10 +312,11 @@ const watched = async (
   says: readonly (string | RegExp)[],
 ): Promise<void> => {
   const endpoint = process.env.PROGRAM_BROWSER;
-  if (endpoint === undefined) {
-    throw new Error("PROGRAM_BROWSER: this part is watched in a browser");
-  }
-  const browser = await chromium.connectOverCDP(endpoint);
+  // Without one, the Chrome installed here, as on GitHub's machines.
+  const browser =
+    endpoint === undefined
+      ? await chromium.launch({ channel: "chrome" })
+      : await chromium.connectOverCDP(endpoint);
   try {
     const context = await browser.newContext({
       viewport: { width: 390, height: 1000 },
