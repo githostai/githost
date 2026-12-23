@@ -83,7 +83,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               <section class="set-sheet" aria-labelledby="gi-now">
                 <div class="set-body">
                   <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied.list) : "Waiting for GitHub"}</h2>
-                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and fewer without a token. This goes on by itself <Time at={copied.waitUntil} />.</p>}
+                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and far fewer without a token. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
                   <p class="gi-p gi-n">{came.length === 0 ? "Nothing has come yet." : `${came.join(", ")} so far.`} You can leave this page.</p>
                 </div>
                 {admin && <form method="post" action={here} class="set-foot"><Button type="submit" size="sm" name="action" value="stop">Stop</Button></form>}
@@ -103,7 +103,7 @@ const has = (found.view.openIssues ?? 0) > 0;
             {copied.state !== "running" && (
               <section aria-labelledby="gi-came">
                 <h2 id="gi-came">What came</h2>
-                <p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <a href={repoIssuesPath(name)}>Issues</a></p>
+                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <a href={repoIssuesPath(name)}>Issues</a></p></div></div>
               </section>
             )}
           </div>
@@ -125,7 +125,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               <div class="field">
                 <label for="gi-token">GitHub token <span class="muted">(optional for a public repository)</span></label>
                 <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">Without one, GitHub answers 60 requests an hour, about 4,000 issues and comments, and a larger repository waits for the next hour. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Issues set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. Copying with a token hasn't been tried with GitHub itself yet, only with a stand-in for it. If GitHub refuses it, this page says why.</span>
+                <span class="hint" id="gi-token-hint">Without one, GitHub answers 60 requests an hour, about 4,000 issues and comments, and a larger repository waits for the next hour. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Issues set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
               </div>
               <p class="gi-p">Pull requests and their reviews don't come yet. Their numbers are kept, so <code>#12</code> means the same here as there. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
             </div>

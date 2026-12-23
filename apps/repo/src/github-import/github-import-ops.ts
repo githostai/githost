@@ -62,7 +62,9 @@ function invalid(message: string): never {
 
 const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
   token: "GitHub doesn't accept that token. It may have ended or been revoked.",
-  forbidden: "That token may not read this repository's issues on GitHub.",
+  // Said with a token and without: GitHub refuses some addresses that send none.
+  forbidden:
+    "GitHub refused to show githost that repository's issues. Give a token that may read them.",
   "not-found":
     "GitHub shows no such repository. If it's private, the token has to be one that may read it.",
   gone: "That repository has its issues turned off on GitHub.",

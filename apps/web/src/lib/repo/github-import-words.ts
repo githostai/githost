@@ -99,7 +99,7 @@ export const STOPPED: Readonly<
   token:
     "GitHub stopped accepting the token. It may have ended or been revoked. Going on takes another.",
   forbidden:
-    "The token may not read this repository's issues on GitHub. Going on takes one that may.",
+    "GitHub refused to show githost this repository's issues. Going on takes a token that may read them.",
   "not-found":
     "GitHub no longer shows that repository. If it's private now, going on takes a token that may read it.",
   gone: "The repository's issues were turned off on GitHub.",

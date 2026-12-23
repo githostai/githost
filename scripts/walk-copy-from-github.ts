@@ -207,6 +207,15 @@ export default async function walk(w: Walk): Promise<void> {
         names.every((h) => h.startsWith("https://github.com/")),
       names.slice(0, 3),
     );
+    const elsewhere = await page.evaluate<string[]>(
+      "[...document.querySelectorAll('a.issue-link')].map((a) => a.href).filter((h) => h.includes('almanac'))",
+    );
+    check(
+      "and so does another repository's issue",
+      elsewhere.length > 0 &&
+        elsewhere.every((h) => h.startsWith("https://github.com/")),
+      elsewhere.slice(0, 3),
+    );
     await both("10-conversation", false);
     await page.goto(`${base}${repo}/issues`);
     await both("11-list", false);
