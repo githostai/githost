@@ -76,6 +76,7 @@ describe("POST /runner/start-secrets", () => {
       personId: ACCOUNTS.person,
       chain: [ACCOUNTS.person],
       repo: "mona/site",
+      worksFor: "mona/site",
       remoteControl: false,
       remoteControlBy: null,
       zone: null,

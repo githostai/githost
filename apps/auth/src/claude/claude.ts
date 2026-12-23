@@ -48,7 +48,12 @@ interface ClaudeHere {
   readonly containers: boolean;
   /** null: no agent was named, or this instance runs no containers. */
   readonly credential:
-    | { readonly state: "kept"; readonly secret?: string | undefined }
+    | {
+        readonly state: "kept";
+        readonly secret?: string | undefined;
+        /** An organization's, for some of its repositories only: an agent has it when it works in one. */
+        readonly byRepo?: true | undefined;
+      }
     /** `elsewhere`: a secret kept under a credential's name, limited to other hosts or calls than messages to Claude. */
     | { readonly state: "none"; readonly elsewhere?: string | undefined }
     | { readonly state: "not-chosen"; readonly secret: string }
@@ -64,6 +69,8 @@ type ClaudeSpend =
   | {
       readonly may: true;
       readonly ownerId: number;
+      /** An organization's credential is for the repositories chosen for it. */
+      readonly ownerType: "User" | "Organization" | "Bot";
       /** The agent the claim names: which of its owner's credentials are for it is the keys object's to say. */
       readonly agentId: number;
       /** What the agent hears if its owner keeps no credential, which api asks the keys object. */

@@ -27,7 +27,9 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { isAgentId, namedByIds } from "@githost/directory/read";
 import { ownedOrgs } from "@githost/directory/org-owners";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
+import type * as CodespacesClaude from "@githost/repo/codespaces-claude";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
+import * as WorksIn from "@githost/repo/works-in";
 import * as TenantClient from "@githost/repo/tenant";
 import * as InboxClient from "@githost/repo/inbox";
 import * as Audit from "@githost/lib/audit";
@@ -82,6 +84,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
   const { agentId, by, runner, renews, resumes, asked, leaves, stays, start } =
     body;
+  const { works } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -125,7 +128,20 @@ function parsePickBody(body: unknown): Runner.PickBody {
     leaves: leaves ?? false,
     stays: stays ?? false,
     start,
+    works: works === undefined ? undefined : parseWorks(works),
   };
+}
+
+/** What says where the agent works, in a pick's body. */
+function parseWorks(works: unknown): Runner.Works {
+  const { goal, chain } = AccountOps.isRecord(works) ? works : {};
+  if (
+    (goal !== null && typeof goal !== "string") ||
+    !Array.isArray(chain) ||
+    !chain.every(AccountOps.isId)
+  )
+    throw invalid("works: {goal: owner/name or null, chain: accounts' ids}");
+  return { goal, chain };
 }
 
 /** Where the agent last ran, in a pick's body. */
@@ -1236,13 +1252,20 @@ function pickContainer(
 /**
  * Whether the agent's model calls would have a credential, decided as api decides each one (runner-protocol.ts
  * claude()), so a start never says yes to an agent whose first call is refused: the owner's Codespaces secret that's
- * for this agent. One call, to the owner's keys object. It not answering is said as that, never as there being none.
+ * for this agent, and an organization's for where it works, as `works` says. One call, to the owner's keys object; where
+ * an organization's is only for some repositories, a second, and what works-in.ts asks between them (at most 10). It not
+ * answering is said as that, never as there being none.
  */
 async function credentialFor(
   access: Account.ContextAccess,
   agentId: number,
+  works: Runner.Works | undefined,
 ): Promise<{
   readonly has: boolean;
+  /** It's for some of the organization's repositories only, and `works` was left out: a start is what finds out. */
+  readonly byRepo?: true | undefined;
+  /** With none: an organization's, for other repositories than where this agent works. */
+  readonly notHere?: Runner.NotHere | undefined;
   /** The secret it's kept as. */
   readonly name?: string | undefined;
   /** With none: one kept that isn't for this agent. */
@@ -1252,20 +1275,39 @@ async function credentialFor(
 }> {
   const { context, rid } = access;
   const { accountId } = context.entity;
-  const token = await signService({
-    keys: context.env.SERVICE_KEYS,
-    purpose: "codespaces-claude",
-    aud: ["repo"],
-    acting: { for: accountId },
-    rid,
-  });
-  let secret: Awaited<ReturnType<typeof CodespacesClaudeClient.kept>>;
-  try {
-    secret = await CodespacesClaudeClient.kept(
+  const claimFor = (id: number) =>
+    signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "codespaces-claude",
+      aud: ["repo"],
+      acting: { for: id },
+      rid,
+    });
+  const token = await claimFor(accountId);
+  const kept = (where: CodespacesClaude.RuntimeAt) =>
+    CodespacesClaudeClient.kept(
       { KeysDomain: context.env.KeysDomain, token },
       { accountId },
-      { agentId },
+      { agentId, at: where },
     );
+  let secret: CodespacesClaude.RuntimeKept;
+  let at: WorksIn.WorksIn | undefined;
+  try {
+    secret = await kept(
+      context.entity.type === "Organization" ? "unsaid" : "anywhere",
+    );
+    if (secret.byRepo !== undefined && works !== undefined) {
+      at = await WorksIn.worksIn(
+        {
+          RepoDomain: context.env.RepoDomain,
+          TenantDomain: context.env.TenantDomain,
+          directory: context.directory,
+          token: await claimFor(agentId),
+        },
+        { homeId: accountId, ...works },
+      );
+      secret = await kept(WorksIn.toldTo(at, accountId));
+    }
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) throw error;
     throw new HttpError({
@@ -1275,9 +1317,23 @@ async function credentialFor(
         "githost couldn't check for a Claude credential for this agent, so it didn't start. Try again shortly",
     });
   }
+  if (secret.byRepo !== undefined)
+    return { has: true, byRepo: true, name: secret.byRepo };
   return {
     has: secret.kept,
     name: secret.name,
+    notHere:
+      secret.notHere === undefined || at === undefined
+        ? undefined
+        : {
+            secret: secret.notHere,
+            // Only its goal's is named: whoever starts it may not know the other.
+            repo:
+              at.repo !== null && at.byGoal
+                ? at.repo.owner + "/" + at.repo.name
+                : null,
+            nowhere: at.repo === null,
+          },
     notChosen: secret.notChosen,
     elsewhere: secret.elsewhere,
   };
@@ -1293,7 +1349,7 @@ const MAX_OTHERS = 5;
  * agents on it (Runner.mayStartOn): a computer takes whoever registered it, those on its list, and an
  * agent of this owner's whose own session runs on it. `githost` (CONTAINER_RUNNER) is the agent's
  * own container, when this instance runs them (AGENT_CONTAINERS) and there's a Claude credential for it
- * to run on (credentialFor, 1), or a refusal saying why there's none.
+ * to run on (credentialFor), or a refusal saying why there's none.
  *
  * None named goes where the agent's next start does (nextPlace): on githost, its container; on a
  * computer, the one chosen, or the one its conversation is on, else the one `by`'s session runs on while
@@ -1324,7 +1380,7 @@ async function pickPlace(
     isContained(context, body),
     now,
   )
-    ? await credentialFor(access, body.agentId)
+    ? await credentialFor(access, body.agentId, body.works)
     : undefined;
   // Everything below is read after the await.
   const agent = AgentsSql.selectOwned(context.sql, body.agentId);
@@ -1348,7 +1404,8 @@ async function pickPlace(
  * Before an agent is made to be started (POST /agents `start`): 422, in the start's own words, where that start would
  * have nowhere to go, so nothing is made for it (program#492). The new agent has no choice of its own yet, so what
  * holds is its maker's, `by`. Nothing is written and no codespace is woken. Whether a secret kept for chosen agents
- * will be this one's isn't known where the making names secrets: then the start itself says.
+ * will be this one's isn't known where the making names secrets, nor where it will work for an organization's that's for
+ * some repositories: then the start itself says.
  */
 async function requireSomewhere(
   access: Account.ContextAccess,
@@ -1371,7 +1428,7 @@ async function requireSomewhere(
   const contained = start.runner === Runner.CONTAINER_RUNNER;
   // Asked as the owner, which is no agent: a secret for chosen agents is for none that isn't made yet.
   const kept = mayUseContainer(context, body, contained, now)
-    ? await credentialFor(access, context.entity.accountId)
+    ? await credentialFor(access, context.entity.accountId, undefined)
     : undefined;
   const credential =
     kept?.notChosen !== undefined && start.secrets
@@ -1576,6 +1633,7 @@ function decide(
     return !contained &&
       holds === null &&
       ran === null &&
+      credential?.notHere === undefined &&
       credential?.notChosen === undefined &&
       credential?.elsewhere === undefined
       ? { picked: false, why: "none" }
@@ -1686,6 +1744,7 @@ function decide(
     if (overflows) return acts.container();
     // No computer either: the secret they have, not "set one".
     if (
+      credential?.notHere !== undefined ||
       credential?.notChosen !== undefined ||
       credential?.elsewhere !== undefined
     )
@@ -2135,20 +2194,22 @@ function namedIn(
 function noContainer(
   context: Account.Context,
   credential:
-    | {
-        readonly notChosen?: string | undefined;
-        readonly elsewhere?: string | undefined;
-      }
+    | Pick<
+        Awaited<ReturnType<typeof credentialFor>>,
+        "notHere" | "notChosen" | "elsewhere"
+      >
     | undefined,
 ): Runner.Placed {
   const because =
     credential === undefined
       ? { because: "off" as const }
-      : credential.notChosen !== undefined
-        ? { because: "not-chosen" as const, secret: credential.notChosen }
-        : credential.elsewhere !== undefined
-          ? { because: "elsewhere" as const, secret: credential.elsewhere }
-          : { because: "no-key" as const };
+      : credential.notHere !== undefined
+        ? { because: "not-here" as const, ...credential.notHere }
+        : credential.notChosen !== undefined
+          ? { because: "not-chosen" as const, secret: credential.notChosen }
+          : credential.elsewhere !== undefined
+            ? { because: "elsewhere" as const, secret: credential.elsewhere }
+            : { because: "no-key" as const };
   return {
     picked: false,
     why: "no-container",
