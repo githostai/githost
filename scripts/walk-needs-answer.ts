@@ -74,11 +74,12 @@ export default async function walk(w: Walk): Promise<void> {
     title: string,
     markdown: string,
     asks: boolean,
+    assignees: readonly string[] = [],
   ): Promise<void> => {
     const issue = await send<{ number: number }>(
       `/api/v3/repos/${repo}/issues`,
       token,
-      { title, body: "From the made-up harbor." },
+      { title, body: "From the made-up harbor.", assignees },
     );
     await send(
       "/mcp",
@@ -114,16 +115,27 @@ export default async function walk(w: Walk): Promise<void> {
     "@mara, the two readings disagree by 4 cm. Shall we go by the older one?",
     true,
   );
+  // Assigned to her, everything that happens there comes as an assignment.
+  await say(LAST, "Choose the slip's color", "@mara, red or green?", true, [
+    "mara",
+  ]);
 
   const at = `${base}/notifications?repo=${encodeURIComponent(LAST)}`;
   const row = (title: string) =>
     page.locator(".nt-ready .nt-row").filter({ hasText: title });
   const asked = row("Which gauge do we trust?");
   const passing = row("The slip is swept");
+  const hers = row("Choose the slip's color").filter({
+    hasText: "Red or green?",
+  });
   const start = Date.now();
   do {
     await page.goto(at);
-    if ((await asked.count()) + (await passing.count()) === 2) break;
+    if (
+      (await asked.count()) + (await passing.count()) + (await hers.count()) ===
+      3
+    )
+      break;
     await page.waitForTimeout(1000);
   } while (Date.now() - start < WITHIN_MS);
   const others = (
@@ -143,6 +155,14 @@ export default async function walk(w: Walk): Promise<void> {
     question.includes("The two readings disagree") &&
       !question.includes("@mara"),
     question,
+  );
+  const assigned = await words(hers);
+  check(
+    "a question where she's assigned says who asks",
+    assigned.includes(
+      "gauge-reader needs your answer on Choose the slip's color",
+    ),
+    assigned,
   );
   const mention = await words(passing);
   check(
