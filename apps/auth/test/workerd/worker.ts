@@ -773,6 +773,7 @@ class FakeInboxDomain extends FakeRepoDomainBase {
   }
 }
 class FakeRepoDomain extends FakeRepoDomainBase {}
+class FakeProjectDomain extends FakeRepoDomainBase {}
 /** A runner's queue: a retired agent's downloads (GET and DELETE /left…) too, or 503 while a test set `leftDown`. */
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
@@ -834,6 +835,7 @@ export {
   FakeRepoService,
   FakeInboxDomain,
   FakeKeysDomain,
+  FakeProjectDomain,
   FakeRepoDomain,
   FakeRunnerQueueDomain,
   FakeTenantDomain,

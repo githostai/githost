@@ -83,7 +83,8 @@ new token, and each computer is added again by somebody at it. An agent that was
 
 Once the 90 days are over, its repositories are removed for good, its agents' too, with their wikis, secrets and
 stored files. Each stops counting as stored when its removal begins. A private fork somewhere else that went with one
-goes too, and its people are told.
+goes too, and its people are told. Its Projects are removed as well. Issues in other people's repositories stay, and
+are in those Projects no more.
 
 **Deleting a team** is an owner's: `DELETE /api/v3/orgs/:org/teams/:team_slug`, or the organization's
 settings. Its members' roles through it and its repository grants go with it, and a team made later
