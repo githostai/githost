@@ -10,7 +10,8 @@
 //
 // Bound: 5 subrequests (the template's loan, D1 claim, Tenant reserve, RepoDomain construct, D1 settle),
 // 4 without a template. A refusal makes
-// fewer: a taken name reads what holds it (2), and a program's start asks that whether its press made it (3); a
+// fewer: a taken name reads what holds it and asks the owner's Tenant whether the caller may create there (3), and a
+// program's start asks that whether its press made it (4); a
 // refused reservation releases the claim (3).
 import {
   getAuthClaims,
@@ -280,7 +281,7 @@ interface ClaimRequest {
 /**
  * D1 claims the name (pending), then the payer's Tenant reserves the slot; a refused reservation
  * releases the claim. 2 subrequests (3 on a refusal). A taken name answers the Response to send:
- * it reads what holds it (2).
+ * it reads what holds it, and asks the payer's Tenant whether the caller may create there (3).
  */
 async function claimAndReserve(
   r: Reads,
@@ -296,7 +297,7 @@ async function claimAndReserve(
     });
   } catch (error) {
     if (!(error instanceof Conflict)) throw error;
-    return await nameTaken(r, create);
+    return await nameTaken(r, tenant, create);
   }
   if ("error" in claimed)
     throw claimed.error === "no owner"
@@ -385,14 +386,29 @@ async function madeByAct(
 
 /**
  * The claim found the name taken: 409 with when it can be restored if a deleted repository holds
- * it, else 422 as GitHub answers. One subrequest; another for a program's start, which is answered the one it
- * made.
+ * it, else 422 as GitHub answers, to whoever may create there; anyone else is refused as for any name. One
+ * subrequest; another to ask the owner's Tenant about anyone but the owner, and another for a program's start,
+ * which is answered the one it made.
  */
 async function nameTaken(
   r: Reads,
-  { ownerId, name, act }: ClaimRequest,
+  tenant: Tenant.Port,
+  { ownerId, name, act, making }: ClaimRequest,
 ): Promise<Response> {
   const taken = await takenRepo(r, ownerId, name);
+  // Refused as they'd be for any other name, before anything is said of this one.
+  if (
+    taken !== undefined &&
+    (making.creator !== undefined || making.agent !== undefined)
+  )
+    await tenant.reserve(taken.tenant, {
+      repoId: taken.id,
+      bytes: 0,
+      use: "push",
+      judge: true,
+      creator: making.creator,
+      agent: making.agent,
+    });
   if (act !== undefined && taken?.state === "pending")
     throw new HttpError({
       status: 503,
