@@ -188,6 +188,8 @@ export async function spent(
         // What the agents it started spent in the same days, all the way down: not in its own `usd`.
         below_usd: usd(agent.below),
         days: agent.days.map(usd),
+        // When it last spent anything itself, to the quarter hour, whichever days these are.
+        last_spent_at: iso(agent.lastAt),
         goals: agent.on.map(goalShape),
       };
     }),

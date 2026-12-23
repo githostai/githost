@@ -79,12 +79,14 @@ describe("a Tenant on the version before", () => {
     const read = (days: readonly number[], of?: number) =>
       TenantClient.spent(tenant(answer(days)), { tenantId: 1 }, [0, 1, 2], of);
     await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
-    // Nor does it say how many agents spent.
-    expect(await read([2], 1)).toEqual({ ...answer([2]), agentsCount: null });
-    expect(await read([1, 2])).toEqual({
-      ...answer([1, 2]),
+    // Nor does it say how many agents spent, or when each last did.
+    const filled = (days: readonly number[]) => ({
+      ...answer(days),
+      agents: answer(days).agents.map((a) => ({ ...a, lastAt: null })),
       agentsCount: null,
     });
+    expect(await read([2], 1)).toEqual(filled([2]));
+    expect(await read([1, 2])).toEqual(filled([1, 2]));
   });
 
   it("keeps what this version sends", async () => {

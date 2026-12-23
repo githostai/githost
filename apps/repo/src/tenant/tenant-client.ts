@@ -2254,7 +2254,11 @@ async function tenantSpent(
         bounds.join(",") +
         (of === undefined ? "" : "&of=" + String(of)),
     )
-  ).json<Older<Spent.Val, "agentsCount">>();
+  ).json<
+    Older<Omit<Spent.Val, "agents">, "agentsCount"> & {
+      readonly agents: readonly Older<Spent.Agent, "lastAt">[];
+    }
+  >();
   // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
   // was asked for: not read, rather than told as that day's.
   if (
@@ -2266,8 +2270,12 @@ async function tenantSpent(
       type: "unavailable",
       message: "One day's spend can't be read yet; try again shortly",
     });
-  // Nor does it count the agents: nobody said how many.
-  return { ...spent, agentsCount: spent.agentsCount ?? null };
+  // Nor does it count the agents, or say when each last spent: nobody said.
+  return {
+    ...spent,
+    agentsCount: spent.agentsCount ?? null,
+    agents: spent.agents.map((a) => ({ ...a, lastAt: a.lastAt ?? null })),
+  };
 }
 
 /**

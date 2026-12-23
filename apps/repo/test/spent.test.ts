@@ -357,6 +357,10 @@ describe("where the money went", () => {
       ["helper", 50],
     ]);
     expect(today.agents.map((a) => a.below)).toEqual([50, 0]);
+    // When each last spent, to the quarter hour, on whichever day one asks for.
+    const quarter = now - (now % QUARTER);
+    expect(today.agents.map((a) => a.lastAt)).toEqual([quarter, quarter]);
+    expect(one.agents.map((a) => a.lastAt)).toEqual([quarter, quarter]);
     // Home's days are the same sums.
     const home = await send(
       person(A.person),

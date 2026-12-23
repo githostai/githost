@@ -151,6 +151,14 @@ function sumIn(
   return { microUsd, days };
 }
 
+/** The start of the last quarter hour something was spent in. */
+const lastIn = (quarters: SpentSql.Quarters): number | null =>
+  Object.entries(quarters).reduce<number | null>(
+    (last, [q, usd]) =>
+      usd > 0 ? Math.max(last ?? 0, Number(q) * SpentSql.QUARTER_MS) : last,
+    null,
+  );
+
 /** The `limit` that spent most between `bounds`, the most first. */
 const mostIn = <K>(
   rows: ReadonlyMap<K, SpentSql.Quarters>,
@@ -255,6 +263,7 @@ function readOf(
       ...s,
       below: sumIn(agents.get(accountId)?.below ?? {}, bounds).microUsd,
       on: goalsIn(sql, accountId, bounds, now, LOOK_ON, ON_SHOWN),
+      lastAt: lastIn(own.get(accountId) ?? {}),
     })),
     // Fewer than the look over the month may find is every agent there is.
     agentsCount:

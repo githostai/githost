@@ -94,6 +94,7 @@ void describe("where the money went, in words", () => {
       usd,
       retired: false,
       below_usd: 0,
+      last_spent_at: null,
       days: [],
       goals: [{ on, usd, days: [] }],
     });

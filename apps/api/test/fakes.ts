@@ -2469,6 +2469,7 @@ async function fakeTenant(
             retired: true,
             ...spent(2.5),
             below: 750_000,
+            lastAt: Date.UTC(2026, 11, 23, 18, 30),
             on: [
               { goal: "mona/site#12", ...spent(2) },
               { goal: '"Tidy the docs"', ...spent(0.5) },
@@ -2480,6 +2481,7 @@ async function fakeTenant(
             retired: false,
             ...spent(0.5),
             below: 0,
+            lastAt: null,
             on: [],
           },
         ],

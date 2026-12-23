@@ -6701,6 +6701,7 @@ function agentsSpent(url: URL): Response {
           retired: false,
           ...one,
           below: 0,
+          lastAt: Date.now() - 6 * 3_600_000 - 60_000,
           on: [{ goal: "", ...one }],
         },
       ],
@@ -6729,6 +6730,7 @@ function agentsSpent(url: URL): Response {
         retired: false,
         ...spent(12),
         below: 5_000_000,
+        lastAt: Date.now(),
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6740,6 +6742,7 @@ function agentsSpent(url: URL): Response {
         retired: false,
         ...spent(5, 1),
         below: 0,
+        lastAt: null,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],

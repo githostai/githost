@@ -2312,6 +2312,7 @@ void describe("server rendering", () => {
     // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
     assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /last spent <[^>]*>6\shours ago</);
     assert.match(today, />A usual day is about \$4\.00</);
     assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);
     assert.equal(today.match(/class="sd-day/g)?.length, 7);

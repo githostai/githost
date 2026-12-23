@@ -472,6 +472,8 @@ void test("the usual day is said in the same words on Home and on Spend", () => 
     return usual === null ? null : usualWords(usual);
   };
   assert.equal(says(14), "Three times the usual, about $4.60 a day");
+  // 5.9 times isn't "five times" to somebody who sees both amounts.
+  assert.equal(says(27), "Nearly six times the usual, about $4.60 a day");
   assert.equal(says(5), "A usual day is about $4.60");
   const of = { usd: 80.4, times: 3.5, high: true, since: "2026-12-21" };
   assert.equal(

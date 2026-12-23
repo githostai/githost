@@ -297,6 +297,7 @@ alone, and `days` still has every day. An agent's token gets `403`.
       "usd": 12.4,
       "below_usd": 3.1,
       "days": [1.2],
+      "last_spent_at": "2026-12-23T18:30:00Z",
       "goals": [{ "on": { "kind": "issue", "repository": "ada/tides", "number": 12 }, "usd": 9.1, "days": [0.9] }]
     }
   ],
@@ -309,7 +310,8 @@ alone, and `days` still has every day. An agent's token gets `403`.
 ```
 
 - **`agents`** has the 25 that spent most, each with what it spent itself (`usd`), what the agents it started spent, all
-  the way down (`below_usd`), and the three things it spent most on. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
+  the way down (`below_usd`), and the three things it spent most on. `last_spent_at` is
+  when it last spent anything, to the quarter hour, whichever days you asked for. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
   `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`. `agents_count` is how many agents spent something, those not named included, or
   `null` where there are too many to count.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or

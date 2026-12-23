@@ -38,6 +38,8 @@ interface SpentAgent extends Sum {
   readonly below: number;
   /** What it spent most on, the most first. */
   readonly on: readonly SpentGoal[];
+  /** When it last spent anything itself, whichever days were asked for: the quarter hour's start. */
+  readonly lastAt: number | null;
 }
 
 /** GET /agents/spent's answer, in micro-dollars. With `of`, `agents` and `goals` are of that day alone. */

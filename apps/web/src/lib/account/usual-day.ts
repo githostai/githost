@@ -78,6 +78,9 @@ const NUMBERS = ["", "", "twice", "three", "four", "five", "six", "seven"];
 /** "twice the usual", "three times the usual", "over ten times the usual". */
 export function timesWords(times: number): string {
   const n = Math.floor(times);
+  // 5.9 times isn't "five times" to somebody who has both amounts before them.
+  if (times - n >= 0.75 && n < 10)
+    return `nearly ${NUMBERS[n + 1] ?? String(n + 1)} times the usual`;
   if (n === 2) return "twice the usual";
   if (n > 10) return "over ten times the usual";
   return `${NUMBERS[n] ?? String(n)} times the usual`;

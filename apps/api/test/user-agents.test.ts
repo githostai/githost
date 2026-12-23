@@ -348,6 +348,7 @@ describe("GET /api/v3/user/home/stops", () => {
           retired: true,
           usd: 2.5,
           below_usd: 0.75,
+          last_spent_at: "2026-12-23T18:30:00Z",
           goals: [
             {
               on: { kind: "issue", repository: "mona/site", number: 12 },
