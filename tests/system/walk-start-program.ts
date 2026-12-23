@@ -506,6 +506,7 @@ try {
   ok((await settled(started)).html.includes("Tell your lead"), "it's started");
   const repo = `/api/v3/repos/${PERSON}/lisbon-streets`;
   const made = (await rest("GET", repo, token)).body;
+  const repoId = get(made, "id");
   strictEqual(get(made, "private"), true);
   const tree = (await rest("GET", `${repo}/git/trees/main?recursive=1`, token))
     .body;
@@ -623,7 +624,16 @@ try {
       version: await version(),
       as: "waiting",
       on: ["mention"],
-      what: [{ on: "mention", account: me, asks: true }],
+      // Where it asked, as githost tells its plugin: an answer there is matched to it by that.
+      what: [
+        {
+          on: "mention",
+          account: me,
+          repo_id: repoId,
+          thing: "issue/1",
+          asks: true,
+        },
+      ],
       person_only: true,
     });
     await stands(/needs your answer/);
