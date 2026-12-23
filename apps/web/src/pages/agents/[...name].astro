@@ -861,7 +861,7 @@ const haltRunner = live === undefined ? null : (() => {
   return r === undefined ? null : { name: r.name, lastCall: r.lastUsedAt };
 })();
 ---
-<ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
+<ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} bio={person !== null && person.bio !== "" ? person.bio : null} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
   {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={head.until} />}
   <Fragment slot="facts">
     {since !== undefined && <><dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={since} format="long" /></dd></>}

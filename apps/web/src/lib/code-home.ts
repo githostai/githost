@@ -19,6 +19,7 @@ import { alreadyFound } from "./already-found";
 import { readmeOrLate, type Late } from "./repo/front";
 import { ApiError } from "./api-error";
 import type { ListPage, Pull } from "./collab";
+import { liftedBy } from "./access";
 import { refName } from "./format";
 import { load } from "./page";
 import { onRepo, people, pullIds, pullOf, type People } from "./repo/collab";
@@ -148,8 +149,9 @@ function addedOf(a: Tenant.Reach.PeopleAnswer, who: People): Added {
         name: who(p.accountId).login,
         kind: isAgentId(p.accountId) ? ("agent" as const) : ("user" as const),
         role: GRANT_ROLE[role] ?? role,
-        refs: p.refs,
-        paths: p.paths,
+        // A limit something else lifts holds nothing: not said.
+        refs: liftedBy(p.sources) === undefined ? p.refs : null,
+        paths: liftedBy(p.sources) === undefined ? p.paths : null,
       },
     }))
     .sort((x, y) =>

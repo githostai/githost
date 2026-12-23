@@ -48,7 +48,7 @@ Pushes are never charged or refused for time. Clones and fetches are never charg
 
 **A plan's numbers are where warnings start, not a wall.** Past 80% and again past 100% of CI minutes or storage, the account is told:
 
-- in its inbox, once each (CI minutes once a month; storage once per crossing): an `AccountNotice` thread, listed by `GET /api/v3/user/notices`;
+- in its inbox, once each (CI minutes once a month; storage once per crossing): an `AccountNotice` thread for each limit, listed by `GET /api/v3/user/notices`. Once it's no longer true, the thread's title says how it stands now, and the thread is read;
 - in `warnings` on its plan (below) and on the Billing page;
 - in its repositories' headers, for their administrators (`plan_warnings` on `GET /api/v3/repos/{owner}/{repo}`).
 - in a `remote: githost: …` line on every push while it's over 80%, for example: `githost: storage 920 MB of 1 GB (92%) on the Free plan. Over 1.1 GB, pushes and uploads are refused. Free space or upgrade: https://…/settings/billing`.
@@ -114,7 +114,7 @@ What your [cloud machines](../using/limits.md#machine-time-in-a-month) cost this
 
 ### `GET /api/v3/user/notices`
 
-The caller's account notices: a plan's warnings, its [cloud machines](../using/limits.md#machine-time-in-a-month) at 80% of the month's limit and at it (once each a month, and again if the limit changes and you near the new one, the first naming up to three agents or codespaces that were charged the most), and billing's news. The same list holds the messages sent to you ([Notifications](v3.md#notifications-apiv3notifications)). These are threads with no repository (`repository: null`, `subject.type` `AccountNotice`, `subject.url` null and `subject.html_url` the page to act on), newest first, unread unless `all=true`. GitHub's notifications list (`GET /api/v3/notifications`) leaves them out, because GitHub clients expect every thread to have a repository. The thread routes (`PATCH`, `DELETE /notifications/threads/{id}`) and `GET /notifications/count` include them. They take your full credential: a fine-grained token is answered an empty list, with `X-Githost-Withheld: account`. One Inbox DO call.
+The caller's account notices: a plan's warnings, its [cloud machines](../using/limits.md#machine-time-in-a-month) at 80% of the month's limit and at it (once each a month, and again if the limit changes and you near the new one, the first naming up to three agents or codespaces that were charged the most), each limit's on one thread that's read by itself once it's no longer true, and billing's news. The same list holds the messages sent to you ([Notifications](v3.md#notifications-apiv3notifications)). These are threads with no repository (`repository: null`, `subject.type` `AccountNotice`, `subject.url` null and `subject.html_url` the page to act on), newest first, unread unless `all=true`. GitHub's notifications list (`GET /api/v3/notifications`) leaves them out, because GitHub clients expect every thread to have a repository. The thread routes (`PATCH`, `DELETE /notifications/threads/{id}`) and `GET /notifications/count` include them. They take your full credential: a fine-grained token is answered an empty list, with `X-Githost-Withheld: account`. One Inbox DO call.
 
 ### `GET /api/admin/accounts/{login}/plan`, `PUT` `{"plan", "reason"?}`
 

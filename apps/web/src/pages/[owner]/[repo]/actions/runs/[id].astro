@@ -188,7 +188,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
         {waiting || approved ? <div><dt>Queued</dt><dd><Time at={Date.parse(run.created_at)} /></dd></div> : runTook === DIDNT_START || noneRan ? <div><dt>Started</dt><dd>No job started: canceled{noneRan && runTook !== DIDNT_START && ` after waiting ${runTook}`}</dd></div> : <>
           {started && !queued && <div><dt>Started</dt><dd><Time at={started} /></dd></div>}
           {/* A live run's time is as of this page: Reload beside it, not a loose line under the card. */}
-          <div><dt>{queued ? "Queued for" : live ? "Running for" : "Took"}</dt><dd class="num">{runTook || "not started"}{live && <a class="link run-reload" href={here}>Reload</a>}</dd></div>
+          <div><dt>{queued ? "Queued for" : live ? "Running for" : "Took"}</dt><dd class="num">{live && started ? <Time at={started} verb="Started" format="running" /> : runTook || "not started"}{live && <a class="link run-reload" href={here}>Reload</a>}</dd></div>
         </>}
         {run.conclusion === "cancelled" && run.canceled !== null && (
           <div><dt>Canceled</dt><dd>{run.canceled.kind === "asked" ? (run.canceled.by === null ? "by a workflow's token" : <>by <Who name={run.canceled.by.login} kind={run.canceled.by.type === "Bot" ? "Bot" : "User"} forWhom={run.canceled.by.agent_owner?.login} /></>) : run.canceled.kind === "replaced" ? <>for <a href={runPath(name, String(run.canceled.run))}>a newer run</a> of its group</> : "its merge group went"}</dd></div>

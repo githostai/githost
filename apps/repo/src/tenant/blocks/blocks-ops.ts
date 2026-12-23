@@ -2,12 +2,17 @@
 // A block is refused for anyone with a standing here (a member, or a direct role on a repository): that's taken
 // away first, so a block never quietly overrides a role someone was given. Rows their agents hold stay, and give
 // nothing while the block lasts (ReachOps.role reads it for every link of a chain). Blocking withdraws their
-// pending invitations here in the same act, as GitHub cancels them. Each block and unblock is audited, and the
+// pending invitations here in the same act, as GitHub cancels them, and takes away their roles on deleted
+// repositories, which no page lists, so restoring one brings nobody blocked back. Each block and unblock is audited, and the
 // repositories asking hear at once (ReachAskersOps.changed), so a cached role doesn't outlive it.
 import { HttpError } from "@githost/lib/http-error";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
+import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
+import * as ReachOps from "../reach/reach-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as ReachToldOps from "../reach/reach-told-ops.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import type * as Tenant from "../tenant.ts";
@@ -71,15 +76,18 @@ function put(access: Tenant.ContextAccess, accountId: number): void {
         (member.role === "owner" ? "an owner" : "a member") +
         " of this organization: remove them first, then block them",
     );
-  if (ReachSql.hasAccess(sql, accountId)) {
-    const repo = ReachSql.selectAccessName(sql, accountId);
+  // A role on a deleted repository doesn't stand in the way: no page lists it, so the block takes it away.
+  const repo = ReachSql.selectAccessName(sql, accountId);
+  if (
+    repo !== undefined ||
+    AccessSetSql.selectAgentAll(sql, accountId) !== undefined
+  )
     hasStanding(
       { repo },
       "They have a role on " +
         (repo ?? "all of these repositories") +
         ": remove it first, then block them",
     );
-  }
   if (BlocksSql.count(sql) >= Blocks.MAX_BLOCKS)
     refuse(
       422,
@@ -91,6 +99,13 @@ function put(access: Tenant.ContextAccess, accountId: number): void {
     if (!BlocksSql.insert(sql, accountId, by.id, now)) return;
     for (const invite of ReachSql.removeInvitationsOf(sql, accountId))
       ViewsOps.uninvited(context, accountId, invite, now);
+    ReachOps.endDeletedRoles(
+      context,
+      accountId,
+      ReachToldOps.actorOf(access),
+      AuditSql.currentCause(sql),
+      now,
+    );
     ReachAskersOps.changed(context);
   });
 }

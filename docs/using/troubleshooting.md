@@ -28,7 +28,7 @@ git prints a refused ref as `! [remote rejected] <ref> (<reason>)`. The reason i
 When a program can act on it, a last line says which kind it is, `remote: githost: refusal code:
 <code>`, the same word REST answers as `code` ([Refusals](../api/v3.md#refusals)).
 
-### `not permitted: outside this agent's ref scope`
+### `not permitted: outside the refs you may push to`
 
 Your access to this repository, or your token, keeps you to some refs, such as `refs/heads/agents/<you>/**`, and this
 ref is outside them. Push to a branch inside your scope, or propose the change:

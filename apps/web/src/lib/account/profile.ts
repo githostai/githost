@@ -557,6 +557,8 @@ export interface AgentProfile {
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** The next of the timers it set itself, from the same list (auth's `timer`, githost#861); null for none. */
+  readonly timer: Session.List["timer"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: Session.Lost | null;
   /** It has never had a session here, one since let go included. */
@@ -1489,6 +1491,7 @@ async function profileOf(
       return name !== undefined && reads(name) ? name : undefined;
     }),
     machineHeld: list?.held ?? null,
+    timer: list?.timer ?? null,
     lost: list?.lost ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,

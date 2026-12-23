@@ -1172,6 +1172,11 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // The timer it set itself brings it back, with what it's to do then (githost#861).
+    assert.match(
+      ledger.replace(/<[^>]+>/g, ""),
+      /Wakes (?:at|on) [^:]+:\d\d [AP]M: Check whether the nightly build passed/,
+    );
     // It said it can't go on without her answer: that's its state, never "Resting", with its words under
     // it, and her box to answer in; whole below, drawn as it wrote them (#653).
     assert.match(
@@ -7469,6 +7474,11 @@ void describe("server rendering", () => {
       ),
       /failed=That didn't work: no billing account yet/,
     );
+    // And each of its computers, which a restore doesn't add back.
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>Disconnected now:<\/strong> [\s\S]*?adds it again\./,
+    );
     // Before it's deleted, its owner reads what becomes of what it pays for (githost#862).
     assert.match(
       await get("/orgs/acceptance/settings?confirm=delete"),
@@ -9377,7 +9387,7 @@ void describe("server rendering", () => {
           paths: "",
         }),
       ),
-      /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then\./,
+      /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then, while nothing else lets them write here\./,
     );
     // An organization's own agent is given a role as anyone else is.
     const lookout = {
