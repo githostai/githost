@@ -352,7 +352,7 @@ async function getRunner(
 
 /**
  * POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since.
- * Gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
+ * An organization's gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
  * turn it on again (githost#229). A failure to tell them throws, so the queue it came by sends it again, and the
  * same word again tells them: one line however often, by its event (githost#858).
  */

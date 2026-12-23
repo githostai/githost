@@ -2129,6 +2129,34 @@ describe("starting", () => {
       since: 1_000,
       movesAt: since + 15 * 60_000,
     });
+    // The wake waits in the gone computer's queue: `lost` says it all, so nobody is asked to turn that computer on.
+    expect(
+      (
+        await call(
+          AGENT,
+          await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+          "PUT",
+          "/session/machine-ask",
+          {
+            ask: {
+              account: ACCOUNTS.person,
+              on: "computer",
+              reason: "offline",
+              runner: { name: "laptop", displayName: "laptop" },
+              at: Date.now(),
+            },
+          },
+        )
+      ).status,
+    ).toBe(204);
+    const waiting = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(waiting.body, "held")).toBeNull();
     // Its own queue asks again once, then, and not before.
     const { sent, ask } = moveAsker(lost);
     await ask();
@@ -2310,8 +2338,8 @@ describe("starting", () => {
       expect(owed, activity + String(waits)).toEqual(
         tells
           ? [
-              [lead, title],
               [ACCOUNTS.person, title],
+              [lead, title],
             ]
           : [],
       );
@@ -2462,6 +2490,119 @@ describe("starting", () => {
       stopCause: "moved",
       endedWhy: "moved: its computer was offline",
     });
+  });
+
+  it("the computer an agent was moved off is back: the agent at work elsewhere, and its person, hear where its work there is", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
+    const about = async (
+      to: number,
+      kind: string,
+    ): Promise<{ readonly subject: unknown; readonly settled: unknown }[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(to)))
+        .filter((s) => String(field(s.body, "event")).startsWith(kind + ":"))
+        .map((s) => ({
+          subject: field(s.body, "subject"),
+          settled: field(s.body, "settled"),
+        }));
+    const [went] = await about(ACCOUNTS.person, "lost-moved");
+    const branch = "ended/mona/scout/20261223T170400Z in mona/site";
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: "ended/mona/scout/20261223T170400Z",
+            sha: "0".repeat(40),
+            result: null,
+            notes: [],
+          },
+        ],
+      }),
+    );
+    expect(await about(AGENT, "left-work")).toMatchObject([
+      {
+        subject: {
+          title:
+            "What you hadn't pushed on laptop, where you worked before, is saved, and not merged anywhere: " +
+            branch,
+        },
+      },
+    ]);
+    // In place of the line that said it would be.
+    expect(await about(ACCOUNTS.person, "moved-saved")).toMatchObject([
+      {
+        subject: {
+          id: field(went, "subject", "id"),
+          title:
+            "laptop is back, and what mona/scout hadn't pushed there is saved, and not merged anywhere: " +
+            branch,
+          url: "/agents/mona/scout/sessions/" + lost,
+        },
+        settled: false,
+      },
+    ]);
+    expect(await newest()).toMatchObject({ runner: "r3" });
+  });
+
+  it("moved, an agent has the repositories it was started with, and its old computer is told it moved", async () => {
+    await world();
+    const lost = await started({
+      runner: "r1",
+      // Its goal is in mona/site, which another of that name would keep out of its folder.
+      repos: ["mona/tools", "hubot/site"],
+    });
+    await move(moveOf(lost, 1, "running"));
+    await move(
+      moveOf(lost, 2, "asleep", {
+        why: "machine-lost: laptop went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    await offlineFor(lost, 15 * 60_000);
+    await laptopGone(true);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
+    // Its start goes to desk, from its own queue (session/prepare), and its stop to laptop.
+    await runDurableObjectAlarm(
+      env.AccountDomain.getByName("a" + String(AGENT)),
+    );
+    const began = (await sentTo(env.RunnerQueueDomain, "rr3"))
+      .filter((s) => s.method === "POST" && s.path === "/jobs")
+      .map((s) => field(s.body, "spec"));
+    expect(began.at(-1)).toMatchObject({
+      kind: "start",
+      repos: [
+        { url: matching(/\/mona\/site\.git$/) },
+        { url: matching(/\/mona\/tools\.git$/) },
+      ],
+    });
+    expect(field(began.at(-1), "repos")).toHaveLength(2);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: lost, moved: true },
+    });
+  });
+
+  it("the computer an agent was moved off is back with nothing to save: its person's line about the move is done", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    await wakeCheck({});
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [],
+      }),
+    );
+    const said = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((s) => s.body)
+      .filter((b) => String(field(b, "event")).startsWith("moved-saved:"));
+    expect(said).toMatchObject([{ settled: true }]);
   });
 
   it("an agent asleep on a computer that's gone keeps its session when the start elsewhere fails after the pick", async () => {
