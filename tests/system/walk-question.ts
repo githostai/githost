@@ -210,7 +210,18 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const mine = arr(obj(body)["runners"]).map((r) => obj(r));
     computer = String(must(mine[0], "the computer")["id"]);
 
+    /** An agent goes on nowhere but there: away from it, githost would start it on a machine of its own. */
+    const stays = async (agent: string): Promise<void> => {
+      const { status } = await api(
+        "PATCH",
+        `/user/agents/${encodeURIComponent(agent)}`,
+        { runs_on: { place: "computer", runner: computer } },
+      );
+      check("it runs only on that computer", status === 200, status);
+    };
+
     step("starts the agent there");
+    await stays(login);
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
       message: [
@@ -227,6 +238,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const also = await api("POST", "/user/agents", { name: `${name}-rests` });
       check("a second agent is made", also.status === 201, also.status);
       resting = `${me}/${name}-rests`;
+      await stays(resting);
       const begun = await api(
         "POST",
         `/users/${encodeURIComponent(resting)}/sessions`,
@@ -301,7 +313,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         await shot(picture, true);
       };
       const slept = Date.now();
-      let [read, readAgain] = [false, false];
+      let [early, read, readAgain] = [false, false, false];
       docker("pause", BOX);
       docker("network", "disconnect", "bridge", BOX);
       const wakes = Date.now() + ASLEEP_S * 1000;
@@ -313,9 +325,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
           await write(WHILE_ASLEEP);
         }
         const gone = Date.now() - slept;
-        if (resting !== undefined && !read && gone >= 4.5 * 60_000) {
+        if (resting !== undefined && !early && gone >= 3.5 * 60_000) {
+          early = true;
+          await rests("four minutes in", "rest-0-early");
+        }
+        if (resting !== undefined && !read && gone >= 5.5 * 60_000) {
           read = true;
-          await rests("minutes in", "rest-1-offline");
+          await rests("six minutes in", "rest-1-offline");
           const sent = await api(
             "POST",
             `/users/${encodeURIComponent(resting)}/messages`,
