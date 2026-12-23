@@ -1,0 +1,51 @@
+---
+/**
+ * What the reader's agents finished that they can use now, on Home (githost/githost#716): the one part of Home that
+ * gives them something. The sentence leads, then its picture, then the button that opens it; who made it comes last, small.
+ *
+ * Home has it twice and shows one: under what waits for the reader where the page is one column, and at the top of the
+ * second column where there are two. Moving one by CSS would leave the keyboard and a screen reader in the other's order.
+ *
+ * @example <ToTry items={home.toTry} place="under" />
+ */
+import { agentShown, accountPath } from "../../lib/format";
+import type { ToTry } from "../../lib/home/to-try";
+import Time from "../Time.astro";
+interface Props {
+  items: readonly ToTry[];
+  place: "under" | "beside";
+}
+const { items, place } = Astro.props;
+const heading = place === "under" ? "try-h" : "try-beside-h";
+/** One landmark by that name; the other is found by its heading. */
+const [Tag, named] = place === "under" ? (["section", { "aria-labelledby": heading }] as const) : (["div", {}] as const);
+---
+<Tag class:list={["tt", place]} {...named}>
+  <div class="sec-head"><h2 id={heading}>Ready to try</h2></div>
+  <ul class:list={["sheet", "tt-list", `n${items.length}`]}>
+    {items.map((t) => (
+      <li class="tt-one" data-live-key={t.href}>
+        <div class="tt-main">
+          <h3>{t.words}</h3>
+          <p class="tt-act"><a class="btn btn-sm" href={t.href}>{t.site === null ? "Open" : `Open on ${t.site}`}<span class="sr-only">: {t.words}</span></a></p>
+          <p class="meta-line facts-line"><span><a href={accountPath(t.agent, "agent")}>{agentShown(t.agent, t.agent.split("/").at(0))}</a></span><span><a href={t.issue}>{t.repo}#{t.number}</a></span><span><Time at={t.at} format="words" /></span></p>
+        </div>
+        {t.picture !== null && <a class="tt-pic" href={t.href} tabindex="-1" aria-hidden="true"><img src={t.picture.src} alt="" loading="lazy" decoding="async" /></a>}
+      </li>
+    ))}
+  </ul>
+</Tag>
+<style>
+  .tt { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .tt.beside { display: none; }
+  /* Home's own width for two columns (pages/index.astro). */
+  @media (min-width: 64rem) { .tt.under { display: none; } .tt.beside { display: flex; } }
+  .tt-one { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-parts); padding: var(--pad-sheet); min-width: 0; }
+  .tt-one + .tt-one { border-top: 1px solid var(--border-muted); }
+  .tt-main { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
+  .tt-main h3 { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; }
+  .tt-main p { margin: 0; }
+  /* The top of the picture, where a page says what it is; the whole of it is a press away. */
+  .tt-pic img { display: block; width: 7rem; height: 5.25rem; object-fit: cover; object-position: top; border: 1px solid var(--border-muted); border-radius: var(--radius-control); }
+  @media (min-width: 48rem) { .tt.under .tt-pic img { width: 10rem; height: 7.5rem; } }
+</style>

@@ -4,12 +4,15 @@ import { Listing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
+  heldAsk,
   isForRoom,
   isHeldStart,
   isQuestion,
   machineOf,
+  type HeldAsk,
   type Spoke,
 } from "../account/spoke-words.ts";
+import { onOf, overOn, type AskedThere } from "../account/ask-words.ts";
 import { dollars } from "../spend/spent.ts";
 
 /**
@@ -85,6 +88,29 @@ export interface LedAgent extends AgentSaid {
   } | null;
 }
 
+/**
+ * As the viewer left it: a question they've answered or put away on an issue isn't theirs any more, whether or not
+ * the agent has read that (githost#388). `asked`: what their Inbox holds where it asked.
+ */
+export function ledAsLeft(
+  a: LedAgent,
+  asked: readonly AskedThere[],
+  self: number | null,
+): LedAgent {
+  const on = onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null);
+  if (self === null || a.ask === null || a.asksYou === null || on === null)
+    return a;
+  const over = overOn(asked, on, a.ask.since);
+  return over === null
+    ? a
+    : {
+        ...a,
+        asksYou: null,
+        ask: null,
+        wroteBack: { id: self, at: over.at, answered: over.answered },
+      };
+}
+
 /** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */
 export const waitsSince = (
   a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
@@ -103,7 +129,37 @@ export interface Wait {
   /** What a line says of it, after its name. */
   readonly says: string;
   /** What the viewer does about it. */
-  readonly act: "answer" | "fund" | "start" | "open";
+  readonly act: "answer" | "session" | "fund" | "start" | "open";
+  /** Where that is and its button's words: the machine its start waits for. Null where it's on the agent's page. */
+  readonly at: HeldAsk["at"];
+}
+
+/**
+ * What it asked, by what holds it: its own start, a question open in its session, or an answer. Never that it asked
+ * something where it only waits for their computer (githost#388).
+ */
+function askedOf(ask: LedAgent["ask"]): Pick<Wait, "says" | "act" | "at"> {
+  const held = ask === null ? null : heldAsk(ask, ask.id);
+  if (held !== null)
+    return {
+      says: `is ${held.head.replace(/^W/, "w")}`,
+      act: "open",
+      at: held.at,
+    };
+  if (ask !== null && isQuestion(ask))
+    return {
+      says: "has a question open for you in its session",
+      act: "session",
+      at: null,
+    };
+  return {
+    says:
+      ask?.on === "message"
+        ? "asked you something in a message"
+        : "asked you something",
+    act: "answer",
+    at: null,
+  };
 }
 
 /**
@@ -111,7 +167,7 @@ export interface Wait {
  * goes on by itself needs nobody.
  */
 export function waitOf(
-  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped" | "goal">,
+  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped" | "goal" | "ask">,
 ): Wait | null {
   if (a.stopped !== null)
     return a.stopped.chosen || a.stopped.until !== null
@@ -124,16 +180,11 @@ export function waitOf(
               ? `stopped: ${a.stopped.why}`
               : `used up its budget of ${dollars(a.stopped.budget)}`,
           act: a.stopped.act ?? "open",
+          at: null,
         };
   const since = waitsSince(a);
   if (since === null) return null;
-  if (a.asksYou !== null)
-    return {
-      kind: "question",
-      since,
-      says: "asked you something",
-      act: "answer",
-    };
+  if (a.asksYou !== null) return { kind: "question", since, ...askedOf(a.ask) };
   return {
     kind: "done",
     since,
@@ -142,6 +193,7 @@ export function waitOf(
         ? "says it's done"
         : `says its goal is done: “${a.goal.sentence}”`,
     act: "answer",
+    at: null,
   };
 }
 
