@@ -63,7 +63,6 @@ async function world(
             allowedId: 3_000_000 + i,
             change: "added",
             changedBy: PERSON,
-            through: "test",
             at: now - 1_000,
           },
         );

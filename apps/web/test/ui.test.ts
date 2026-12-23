@@ -7698,6 +7698,8 @@ void describe("server rendering", () => {
       "hopper got Read on acceptance/atlas by accepting an invitation",
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
+      "You added the computer sams-laptop",
+      "The computer sams-laptop was removed, from the computer itself",
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);

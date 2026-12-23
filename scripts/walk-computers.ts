@@ -103,6 +103,24 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("what-it-did");
 
+  // Removed, its owner's log says which computer it was, by the name they knew it by.
+  await open(`${computer}?confirm=remove`);
+  await main
+    .getByRole("button", { name: /^Remove DESKTOP-7F2KQ1L|^Remove computer/ })
+    .click();
+  await page.waitForURL((u) => !u.search.includes("confirm="));
+  // Its entry is sent to the log just after.
+  for (let i = 0; i < 10; i++) {
+    await open("/settings/security-log");
+    if ((await main.innerText()).includes("DESKTOP-7F2KQ1L")) break;
+    await page.waitForTimeout(1_000);
+  }
+  await says(
+    "the security log names the computer removed",
+    /You removed the computer DESKTOP-7F2KQ1L/,
+  );
+  await four("security-log");
+
   await open("/orgs/harbor/settings/runners");
   await says("the organization's says who added it", /Added .{3,30} by you/);
   await four("organization");

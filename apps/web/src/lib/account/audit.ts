@@ -180,7 +180,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   secret: "secret",
   "secret-use": "secret access",
   mods: "mods",
-  "computer-use": "who may use a computer",
+  "computer-use": "who may start agents on a computer",
   codespaces: "who may use codespaces",
   codespace: "codespace",
   "computer-workflows": "which repositories' workflows a computer runs",
@@ -646,6 +646,9 @@ const SAID = new Set([
   "export",
   "shut-out",
   "owner",
+  "computer",
+  "computer-use",
+  "computer-workflows",
 ]);
 
 /** The dates an agent's own entry gets as it ends, and loses as it's restored. */
@@ -848,6 +851,28 @@ function sentenceOf(
       return typeof after?.["org"] === "number"
         ? `${by} stopped ${whose} codespace`
         : `${by} stopped ${whose} codespace on ${r.on}`;
+    case "computer": {
+      const computer = computerNamed(after ?? before, r.on);
+      if (stood) return `${computer} was here`;
+      if ((after ?? before)?.["kind"] === "codespace")
+        return `${by} ${made ? "made" : "deleted"} ${computer}`;
+      // `githost-runner leave`, on the computer's own credential, which says nothing of who typed it.
+      return before?.["removedAs"] === "self"
+        ? `${computer} was removed, from the computer itself`
+        : `${by} ${made ? "added" : "removed"} ${computer}`;
+    }
+    case "computer-use": {
+      const computer = computerNamed(after ?? before, r.on);
+      return made
+        ? `${by} let ${who} start agents on ${computer}`
+        : `${by} stopped ${who} starting agents on ${computer}`;
+    }
+    case "computer-workflows": {
+      const computer = computerNamed(after ?? before, r.on);
+      return made
+        ? `${by} let ${whom} run on ${computer}`
+        : `${by} stopped ${whom} running on ${computer}`;
+    }
     case "block":
       return made ? `${by} blocked ${who}` : `${by} unblocked ${who}`;
     case "workflow-calls":
@@ -1102,6 +1127,19 @@ function sentenceOf(
   }
 }
 
+/**
+ * A computer or a codespace by the name it had then. An entry from before names were kept has only its id: its first
+ * eight characters tell two apart.
+ */
+function computerNamed(state: Audit.State | null, on: string): string {
+  const name = state?.["name"];
+  if (state?.["kind"] === "container") return "a machine at githost";
+  const kind = state?.["kind"] === "codespace" ? "codespace" : "computer";
+  return typeof name === "string" && name !== ""
+    ? `the ${kind} ${name}`
+    : `a ${kind} (${on.replace(/^computer /, "").slice(0, 8)})`;
+}
+
 /** The settings page for each kind an account's own entry can be. */
 const ACCOUNT_PLACE: Readonly<
   Record<
@@ -1145,9 +1183,9 @@ function placeOf(
     : null;
 }
 
-/** A sentence that starts with "you", "your" or "account 8" starts with a capital; a login keeps its own. */
+/** A sentence that starts with "you", "your", "account 8" or "the computer" starts with a capital; a login keeps its own. */
 const capitalized = (t: string): string =>
-  /^(?:you|your|account \d+)\b/.test(t)
+  /^(?:you|your|account \d+|(?:the|a) (?:computer|codespace))\b/.test(t)
     ? t.charAt(0).toUpperCase() + t.slice(1)
     : t;
 
