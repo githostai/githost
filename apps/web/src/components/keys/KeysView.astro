@@ -40,6 +40,6 @@ const whose = place.kind === "user" ? "your" : `${place.login}'s`;
   <><KeyAskView view={view} reach="wherever it works" /><KeyStyles /></>
 ) : (
   <AccountKeyView list={list} held={view.key} uses={view.uses} open={view.open} asking={view.asking} typed={view.typed} about={view.about} problems={view.problems} did={view.did} stale={view.stale}>
-    {view.give !== undefined && <KeyGive here={`${list}/${String(view.key.number)}`} name={view.key.name} any={view.key.where.calls === null} agents={view.give.agents} more={view.give.more} repositories={view.give.repositories} agent={view.give.to} until={view.give.until} problems={view.problems} steers={view.give.steers} />}
+    {view.give !== undefined && <KeyGive here={`${list}/${String(view.key.number)}`} name={view.key.name} any={view.key.where.calls === null} agents={{ of: place.login }} having={view.give.having} repositories={view.give.repositories} agent={view.give.to} until={view.give.until} problems={view.problems} steers={view.give.steers} />}
   </AccountKeyView>
 )}

@@ -6339,6 +6339,17 @@ void describe("server rendering", () => {
         `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
+    // Without Homebrew: the same code, with install.sh, run from where that puts it, and how to take it off there.
+    assert.match(
+      madeHtml,
+      new RegExp(
+        `>curl -fsSL https://raw\\.githubusercontent\\.com/githostai/githost/main/scripts/release/install\\.sh \\| sh &amp;&amp; ~/\\.local/bin/githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
+      ),
+    );
+    assert.match(
+      madeHtml,
+      /run <code[^>]*>~\/\.local\/bin\/githost-runner leave<\/code>, then delete that file\./,
+    );
     // Windows has no Homebrew: the same code, in PowerShell, with install.ps1, and how to take it off there.
     assert.match(
       madeHtml,

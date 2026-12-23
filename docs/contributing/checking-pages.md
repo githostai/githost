@@ -15,6 +15,7 @@ run and leaving out the ones at work.
 | Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host`     |
 | Click through one with your own steps        | `node scripts/look.ts --walk <file.ts>`         |
 | Do that on githost.ai                        | `node scripts/live.ts <file.ts>`                |
+| Watch somebody new use it                    | `scripts/newcomer.ts`, below                    |
 | Use it yourself                              | `pnpm demo:team <folder>`, then sign in as mara |
 | Check its layout                             | `pnpm ui:rule --paths /agents`                  |
 | Check its accessibility and its subrequests  | `pnpm test:web`                                 |
@@ -45,6 +46,32 @@ moved still makes a picture, of whatever is at its old address, so look at each 
 **Two variables name a browser to connect to,** for a machine where the scripts can't start one. `$PROGRAM_BROWSER` is the
 DevTools address of a running Chrome, such as one started with `--remote-debugging-port`. `$PROGRAM_WEBKIT` is the address of
 a Playwright WebKit server.
+
+## Somebody new to it
+
+Whoever builds a page can't see what's hard to find on it. An agent that has never seen githost can, and an hour of that has found what days
+of walking hadn't. `scripts/newcomer.ts` opens a window for one, signed in, on the made-up team or on a deployed githost. They work it by its pictures
+alone, with a pointer and a keyboard.
+
+```sh
+NEWCOMER=<folder> START=/ SEED_MORNING=1 node scripts/look.ts --walk scripts/newcomer.ts
+```
+
+When it says that the window is open, start an agent that knows nothing of githost, and give it `<folder>/desk`. The steps, with a picture of
+each, are in `<folder>/trail`.
+
+- **Give them something to get done, and never a page to look at.** "Your page says feet and should say meters. Put it right, so that the others have
+  it." Say who they are and what they know, as a person would have it in mind.
+- **Don't say where anything is, or what it's called here.** A word from the page in what you ask is an answer. Don't say that it's a test of the
+  site, either.
+- **Ask for notes in the moment:** what they expected, where they hesitated, what they looked for and couldn't find. Told afterward, it's tidier
+  than it was.
+- **Hold them to the window.** An agent will read the source or call the API if it can reach them.
+- **Then look at the pictures yourself.** They say what cost them time, and the picture says why.
+- **Take a new one after you've fixed it.** The last one knows now.
+
+It isn't a person. It reads every word on a page, it isn't tired, and it knows what a commit is. So what stops it would stop a person, and what it
+gets through may not be easy.
 
 ## Walking a deployed githost
 
