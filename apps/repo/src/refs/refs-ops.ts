@@ -451,7 +451,10 @@ async function removeAllKept(
   const { sql, storage } = access.context;
   return storage.transactionSync(() => {
     const tips = RefsSql.askExpireKept(sql, now, by, now);
-    if (tips > 0) ReclaimOps.noteExpired(sql, now);
+    if (tips > 0) {
+      RefsActor.clearTitles(sql);
+      ReclaimOps.noteExpired(sql, now);
+    }
     return tips;
   });
 }

@@ -1219,6 +1219,45 @@ describe("refs", () => {
     );
   });
 
+  it("forgets what pushes were titled when every kept tip is removed for good", async () => {
+    const stub = await fresh("refs-kept-titles", "public");
+    const now = Date.now();
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        const move = (old: string, to: string, at: number): void => {
+          const title = "Add the key";
+          RefsSql.apply(
+            sql,
+            [{ name: "refs/heads/main", old, new: to, title }],
+            pushBy(7, 11),
+            at,
+            true,
+          );
+        };
+        move(ZERO_OID, A, now - 3);
+        move(A, B, now - 2);
+      },
+    );
+    const removed = await stub.fetch("https://repo/refs/kept", {
+      method: "DELETE",
+      headers: await owner(),
+    });
+    expect(await removed.json()).toEqual({ removed: 1 });
+    await runInDurableObject(
+      stub,
+      async (instance: RepoDomain, state: DurableObjectState) => {
+        await instance.alarm();
+        expect(
+          state.storage.sql
+            .exec("SELECT count(*) AS n, count(title) AS titled FROM ref_log")
+            .one(),
+        ).toEqual({ n: 2, titled: 0 });
+      },
+    );
+  });
+
   it("clears a full page of titled pushes within the rows it declares", async () => {
     const stub = await fresh("refs-clear-rows", "public");
     await runInDurableObject(
