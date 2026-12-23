@@ -23,6 +23,9 @@
 //   The whole file's answer has its `ETag`, its sha-256 as base64 in quotes.
 // - `watch`: a WebSocket that tells a page when what it has open changes (crates/githostd/src/watch.rs).
 // - `follow?session`: a WebSocket that tells a page what the agent does as it does it (crates/githostd/src/follow.rs).
+// - `view?port&path&width&height&scale&dark`: a WebSocket that shows an app running there as pictures, and takes what
+//   the viewer does on them (crates/githostd/src/app_view.rs). `asked=1` when they pressed for it. In a codespace of
+//   the viewer's own only.
 // - `names?ignored`: every file's path, sorted: `{files:[path], truncated}`. For a list that was `truncated`, the
 //   header `x-githost-find` gives letters, and only the paths that hold them in order come back. It has an
 //   `ETag`: asked again with `If-None-Match`, a list that hasn't changed is a 304. A page may ask it by itself,
@@ -91,6 +94,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   ports: ["GET"],
   watch: ["GET"],
   follow: ["GET"],
+  view: ["GET"],
   draft: ["GET", "PUT"],
   names: ["GET"],
   search: ["GET"],

@@ -90,6 +90,7 @@ const OPS = new Set([
   "ports",
   "watch",
   "follow",
+  "view",
   "draft",
   "commit",
   "unpushed",
@@ -110,6 +111,7 @@ type MachineOp =
   | "ports"
   | "watch"
   | "follow"
+  | "view"
   | "draft"
   | "commit"
   | "unpushed"
@@ -130,6 +132,15 @@ const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
   "shell",
   "watch",
   "follow",
+]);
+
+/** The ops that answer with a WebSocket. */
+const SOCKETS: ReadonlySet<MachineOp> = new Set([
+  "shell",
+  "tunnel",
+  "watch",
+  "follow",
+  "view",
 ]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -217,6 +228,12 @@ const PASSED = [
   "author_name",
   "author_email",
   "asked",
+  // Which app `view` shows, how large and how sharp (crates/githostd/src/app_view.rs).
+  "port",
+  "width",
+  "height",
+  "scale",
+  "dark",
   // Whose folder `clear` deletes, and when the page's word on it was from.
   "retired",
   "looked",
@@ -318,6 +335,8 @@ async function relay(
   // change came into them, say so with `auto=1`. Nothing searches by itself, whatever it says.
   const byItself =
     ASKED_BY_THE_PAGE.has(op) ||
+    // Opened by a press the first time, and by the page after a lost connection.
+    (op === "view" && search.get("asked") !== "1") ||
     (op !== "search" &&
       (request.method === "GET" || op === "draft") &&
       search.get("auto") === "1");
@@ -327,7 +346,7 @@ async function relay(
   if (by !== null) headers.set(BY_HEADER, by);
   const zone = request.headers.get(ZONE_HEADER);
   if (zone !== null) headers.set(ZONE_HEADER, zone);
-  if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
+  if (SOCKETS.has(op)) {
     headers.set("Upgrade", "websocket");
     const res = await askDoor(port, url, { headers }, op);
     const door: unknown = Reflect.get(res, "webSocket");
@@ -339,7 +358,11 @@ async function relay(
     }
     if (op === "tunnel") visits.opened(now());
     return pipe(door, {
-      touch: () => visits.touch(now()),
+      // An app's pictures are nobody doing anything: one with a clock in it would keep the machine up for as long as
+      // a tab was open. What a person does in it, githostd counts (`used`).
+      touch: () => {
+        if (op !== "view") visits.touch(now());
+      },
       ended: () => {
         if (op === "tunnel") visits.closed(now());
       },
