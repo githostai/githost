@@ -49,7 +49,7 @@ const read = asks === UNREAD ? null : asks;
 const s = read?.spent ?? null;
 const links = read?.links ?? new Map();
 const dates = s?.days.map((d) => d.date) ?? [];
-const from = dateWords(dates[0] ?? "");
+const from = dates[0] === undefined ? "" : dateWords(dates[0]);
 /** The one day the lists are of, where the reader pressed it. */
 const day = s?.day ?? null;
 const over = day !== null ? (day === now ? "today so far" : `on ${dateWords(day)}`) : overWords(period, now, dates[0] ?? now);
