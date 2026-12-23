@@ -207,18 +207,29 @@ async function stream<A extends keyof CodeStreams>(
   return r;
 }
 
-/** Whether the contents `pointer` stands for are on githost, for whoever may read the repository. */
-async function lfsHere(
+/** Where the contents of a file kept in Git LFS stand: here, or not, and removed when somebody did that. */
+export type LfsStands =
+  | { readonly here: true }
+  | { readonly here: false; readonly removed: number | undefined };
+
+/** Whether the contents a pointer stands for are on githost, for whoever may read the repository. */
+async function lfsStands(
   d: CodeReadDeps,
   repo: string,
   { oid, size }: LfsPointer,
-): Promise<boolean> {
+): Promise<LfsStands> {
   const told = await d.files.batch(d.access, repoName(repo), {
     operation: "download",
     files: [{ oid, bytes: size }],
   });
   if ("refused" in told) refusal(told);
-  return "files" in told && told.files[0]?.is === "here";
+  const file = "files" in told ? told.files[0] : undefined;
+  return file?.is === "here"
+    ? { here: true }
+    : {
+        here: false,
+        removed: file?.is === "missing" ? file.removed : undefined,
+      };
 }
 
 /**
@@ -501,8 +512,8 @@ export function codeReads(d: CodeReadDeps) {
         : lfsRaw(d, r, q.path, file);
     },
     /** Whether the contents of a file kept in Git LFS are on githost. */
-    lfsHere: (r: string, pointer: LfsPointer): Promise<boolean> =>
-      lfsHere(d, r, pointer),
+    lfsStands: (r: string, pointer: LfsPointer): Promise<LfsStands> =>
+      lfsStands(d, r, pointer),
     highlight: async (
       r: string,
       q: { ref?: string | undefined; path: string },

@@ -37,7 +37,6 @@ import {
 } from "@githost/lib/shed";
 import { isSeal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
-import { LFS_NOT_KEPT } from "@githost/lib/lfs";
 import type { Fetcher } from "@cloudflare/workers-types";
 
 /** RepoService calls per request at most: the first, then grant-pending's waits and one retry with a fresh seal (grant-stale, or repo refusing a cached seal). */
@@ -52,9 +51,6 @@ export const MAX_UPLOAD_REQUEST = 16 * 1024 * 1024;
 /** `/<name>.git/…` (the acceptance org's) or `/<owner>/<name>.git/…`; `.git` optional. */
 const GIT_PATH =
   /^\/([^/]+?)\/([^/]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/;
-
-/** git-lfs's calls, all under `info/lfs/` beside git's own. */
-const LFS_PATH = /^\/[^/]+(?:\/[^/]+)?\/info\/lfs\/./;
 
 /** What auth's verify answered for a credential: a seal, or a refusal (bad credential, its agent ended, or rate). */
 export type Verified =
@@ -127,7 +123,7 @@ interface CredentialCaller {
   cached: boolean;
 }
 
-type Caller = { readonly kind: "anonymous" } | CredentialCaller;
+export type Caller = { readonly kind: "anonymous" } | CredentialCaller;
 
 const NO_CACHE = { "cache-control": "no-cache" } as const;
 
@@ -276,7 +272,7 @@ export function loggedCaller(req: Request): LoggedCaller {
   );
 }
 
-function noteCaller(req: Request, caller: Caller): void {
+export function noteCaller(req: Request, caller: Caller): void {
   const sub =
     caller.kind === "credential" ? unverifiedSubject(caller.seal) : null;
   callers.set(req, {
@@ -327,7 +323,7 @@ export function gitRoute(url: URL): {
 }
 
 /** A refusal as git shows it: auth's asks for credentials, the rest are text git prints. */
-function refusedResponse(r: Refused, caller: Caller): Response {
+export function refusedResponse(r: Refused, caller: Caller): Response {
   switch (r.refused) {
     case "auth":
       return challenge();
@@ -370,88 +366,27 @@ function isSealRefusal(e: unknown): e is HttpError {
   );
 }
 
+/** A call to repo on the caller's claim, made again as retrying() says. */
+export type Retrying = <T>(
+  call: (claim: string) => Promise<T | Refused>,
+  isRefused: (v: T | Refused) => v is Refused,
+  retryable: () => boolean,
+) => Promise<T | Refused>;
+
 /**
- * git-lfs's answer: githost keeps none of its files, in words it prints. The same for every path, so
- * it says nothing of whether a repository is there. A 404 to its question about locks lets a push go
- * on without them.
+ * Make the call, at most MAX_REPO_CALLS times: on grant-pending, the same call again after
+ * Retry-After (capped), with the seal it had; on grant-stale, once, with a fresh seal from auth.
+ * So too, once, when repo refuses a cached seal itself (401 claims-invalid or claims-expired)
+ * after auth's charge took it: a seal signed with a key a deploy has since dropped, say. Without
+ * that, the seal stays in this isolate's cache and the credential fails here until it expires.
  */
-async function lfsNotKept(req: Request): Promise<Response> {
-  await req.body?.cancel();
-  return new Response(JSON.stringify({ message: LFS_NOT_KEPT }), {
-    status: 404,
-    headers: { "content-type": "application/vnd.git-lfs+json", ...NO_CACHE },
-  });
-}
-
-/** Handle one git request. `rid` names it in logs and claims. */
-export async function serveGit(
-  req: Request,
+export function retrying(
   deps: GitDeps,
+  caller: Caller,
+  purpose: "fetch" | "push",
   rid: string,
-): Promise<Response> {
-  const url = new URL(req.url);
-  if (LFS_PATH.test(url.pathname)) return await lfsNotKept(req);
-  const route = gitRoute(url);
-  if (route === null) return text(404, "not found");
-  let service: Service;
-  if (route.rest === "info/refs") {
-    if (req.method !== "GET") return text(405, "method not allowed");
-    const s = url.searchParams.get("service");
-    if (s !== "git-upload-pack" && s !== "git-receive-pack")
-      return text(403, "only the smart HTTP protocol is supported");
-    service = s === "git-upload-pack" ? "upload-pack" : "receive-pack";
-  } else {
-    if (req.method !== "POST") return text(405, "method not allowed");
-    service = route.rest === "git-upload-pack" ? "upload-pack" : "receive-pack";
-  }
-
-  // A push without credentials only earns git's challenge: git probes anonymously first and sends
-  // its stored credential after the 401. The probe does no work, so it spends nothing: no limiter
-  // is charged and nothing is asked. Only a header that isn't there skips identify; a malformed one
-  // is challenged there.
-  if (service === "receive-pack" && req.headers.get("authorization") === null) {
-    await req.body?.cancel();
-    return challenge();
-  }
-  let caller;
-  try {
-    caller = await identify(req, deps, rid, route.rest === "info/refs");
-  } catch (e) {
-    // A push refused at the charge (an agent stopped, say): told in its report, as below.
-    const failed = failedResponse(e);
-    if (route.rest !== "git-receive-pack" || failed.status === 401) throw e;
-    if (failed.status >= 500) console.error(`git: a push failed (${rid}):`, e);
-    return await refusedPushBefore(req, deps.slices, route.repo, failed);
-  }
-  if (caller instanceof Response) {
-    if (route.rest === "git-receive-pack" && caller.status !== 401)
-      return await refusedPushBefore(req, deps.slices, route.repo, caller);
-    await req.body?.cancel();
-    return caller;
-  }
-  if ("limited" in caller)
-    return route.rest === "info/refs"
-      ? (await req.body?.cancel(), tooMany(caller.retryAfter, caller.message))
-      : await limitedPost(req, deps, route.repo, service, caller);
-  noteCaller(req, caller);
-  // A push is always someone's: git asks for credentials before anything else.
-  if (service === "receive-pack" && caller.kind === "anonymous") {
-    await req.body?.cancel();
-    return challenge();
-  }
-
-  const v2 = (req.headers.get("git-protocol") ?? "")
-    .split(":")
-    .includes("version=2");
-  const purpose = service === "receive-pack" ? "push" : "fetch";
-  /**
-   * Make the call, at most MAX_REPO_CALLS times: on grant-pending, the same call again after
-   * Retry-After (capped), with the seal it had; on grant-stale, once, with a fresh seal from auth.
-   * So too, once, when repo refuses a cached seal itself (401 claims-invalid or claims-expired)
-   * after auth's charge took it: a seal signed with a key a deploy has since dropped, say. Without
-   * that, the seal stays in this isolate's cache and the credential fails here until it expires.
-   */
-  const withRetry = async <T>(
+): Retrying {
+  return async <T>(
     call: (claim: string) => Promise<T | Refused>,
     isRefused: (v: T | Refused) => v is Refused,
     retryable: () => boolean,
@@ -521,6 +456,69 @@ export async function serveGit(
     if (answer instanceof SealRefused) throw answer.error;
     return answer;
   };
+}
+
+/** Handle one git request. `rid` names it in logs and claims. */
+export async function serveGit(
+  req: Request,
+  deps: GitDeps,
+  rid: string,
+): Promise<Response> {
+  const url = new URL(req.url);
+  const route = gitRoute(url);
+  if (route === null) return text(404, "not found");
+  let service: Service;
+  if (route.rest === "info/refs") {
+    if (req.method !== "GET") return text(405, "method not allowed");
+    const s = url.searchParams.get("service");
+    if (s !== "git-upload-pack" && s !== "git-receive-pack")
+      return text(403, "only the smart HTTP protocol is supported");
+    service = s === "git-upload-pack" ? "upload-pack" : "receive-pack";
+  } else {
+    if (req.method !== "POST") return text(405, "method not allowed");
+    service = route.rest === "git-upload-pack" ? "upload-pack" : "receive-pack";
+  }
+
+  // A push without credentials only earns git's challenge: git probes anonymously first and sends
+  // its stored credential after the 401. The probe does no work, so it spends nothing: no limiter
+  // is charged and nothing is asked. Only a header that isn't there skips identify; a malformed one
+  // is challenged there.
+  if (service === "receive-pack" && req.headers.get("authorization") === null) {
+    await req.body?.cancel();
+    return challenge();
+  }
+  let caller;
+  try {
+    caller = await identify(req, deps, rid, route.rest === "info/refs");
+  } catch (e) {
+    // A push refused at the charge (an agent stopped, say): told in its report, as below.
+    const failed = failedResponse(e);
+    if (route.rest !== "git-receive-pack" || failed.status === 401) throw e;
+    if (failed.status >= 500) console.error(`git: a push failed (${rid}):`, e);
+    return await refusedPushBefore(req, deps.slices, route.repo, failed);
+  }
+  if (caller instanceof Response) {
+    if (route.rest === "git-receive-pack" && caller.status !== 401)
+      return await refusedPushBefore(req, deps.slices, route.repo, caller);
+    await req.body?.cancel();
+    return caller;
+  }
+  if ("limited" in caller)
+    return route.rest === "info/refs"
+      ? (await req.body?.cancel(), tooMany(caller.retryAfter, caller.message))
+      : await limitedPost(req, deps, route.repo, service, caller);
+  noteCaller(req, caller);
+  // A push is always someone's: git asks for credentials before anything else.
+  if (service === "receive-pack" && caller.kind === "anonymous") {
+    await req.body?.cancel();
+    return challenge();
+  }
+
+  const v2 = (req.headers.get("git-protocol") ?? "")
+    .split(":")
+    .includes("version=2");
+  const purpose = service === "receive-pack" ? "push" : "fetch";
+  const withRetry = retrying(deps, caller, purpose, rid);
 
   if (route.rest === "info/refs") {
     const r = await withRetry(
@@ -663,17 +661,26 @@ function seal(caller: Caller): string | null {
   return caller.kind === "credential" ? caller.seal : null;
 }
 
+/** How often a request past its credential's limit is held and asked about again, over the limit's period. */
+const HOLDS = 2;
+
 /**
  * Who's asking. No credential: a signed-out caller, charged to its IP. A credential with a seal
  * cached: that seal. Otherwise the credential hasn't verified, so it's charged to the IP before
  * auth is asked (a random password per request earns no bucket of its own), and a refused one is
  * challenged.
  */
-async function identify(
+export async function identify(
   req: Request,
   deps: GitDeps,
   rid: string,
   start: boolean,
+  /**
+   * False for a request that only finishes one already counted (git-lfs's word that a file arrived): on
+   * a cached seal it's held to the credential's own bucket, waiting its turn there, and spends none of the
+   * account's hour.
+   */
+  counted = true,
 ): Promise<Caller | Limited | Response> {
   const credential = basicCredential(req);
   if (credential === MALFORMED) return challenge();
@@ -721,6 +728,15 @@ async function identify(
       : limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
   }
   const cached = await deps.cachedSeal(credential);
+  if (cached !== undefined && !counted) {
+    // git-lfs asks a refused one again at once, three times, and then fails the file: many small files, sent
+    // fast, would stop their own push. So it's held for the limit's period rather than refused.
+    for (let held = 0; !(await deps.admitCredential(credential)); held++) {
+      if (held === HOLDS) return limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
+      await deps.wait((CREDENTIAL_PERIOD_S * 1000) / HOLDS);
+    }
+    return { kind: "credential", credential, seal: cached, cached: true };
+  }
   if (cached !== undefined) {
     const charged = await deps.chargeSeal(credential, cached, rid);
     if ("charged" in charged)
@@ -748,7 +764,7 @@ async function identify(
  * A caller a rate limit refused: how long until it may try again, and which limit, in words git
  * prints. Where it's said depends on where in git's conversation the request falls (serveGit).
  */
-interface Limited {
+export interface Limited {
   readonly limited: true;
   readonly retryAfter: number;
   readonly message: string;
@@ -810,7 +826,7 @@ async function limitedPost(
   );
 }
 
-function tooMany(
+export function tooMany(
   retryAfter: number,
   message = "rate limit exceeded",
 ): Response {
@@ -1120,14 +1136,14 @@ function decoded(
 }
 
 /** The request's body, gunzipped when git compressed it. */
-function requestBody(req: Request): ReadableStream<Uint8Array> {
+export function requestBody(req: Request): ReadableStream<Uint8Array> {
   return decoded(
     req,
     req.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() }),
   );
 }
 
-async function readBounded(
+export async function readBounded(
   s: ReadableStream<Uint8Array>,
   max: number,
 ): Promise<Uint8Array> {

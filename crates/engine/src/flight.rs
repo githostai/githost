@@ -600,6 +600,8 @@ pub(crate) struct Flight {
     /// Objects its build has counted so far (main.rs `count`, through [`counting`]): what a
     /// follower hears while nothing is written yet, which on a large repository is most of a minute.
     counted: Arc<std::sync::atomic::AtomicUsize>,
+    /// Set to stop its build before its end: its walk, its count and its next write fail ([`wanted`]).
+    stop: Arc<std::sync::atomic::AtomicBool>,
     /// How far its `prepare` (a cover's fill, [`begin_after`]) has gone: what a follower hears
     /// before the build is admitted, which a cold fill can take minutes over.
     filling: Arc<Filling>,
@@ -610,15 +612,35 @@ pub(crate) struct Flight {
     grew: Condvar,
 }
 
+/// What a flight's build shares with the flight while it goes: its counter and its stop.
+type Shared = (Arc<std::sync::atomic::AtomicUsize>, Arc<std::sync::atomic::AtomicBool>);
+
 std::thread_local! {
-    /// The counter of the R2 flight this thread builds, while it builds it (`Start::fly`).
-    static COUNTING: std::cell::RefCell<Option<Arc<std::sync::atomic::AtomicUsize>>> = const { std::cell::RefCell::new(None) };
+    /// Those of the R2 flight this thread builds, while it builds it (`Start::fly`).
+    static COUNTING: std::cell::RefCell<Option<Shared>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Where this thread's count says how far it is: the R2 flight it builds, if it builds one.
 pub(crate) fn counting() -> Option<Arc<std::sync::atomic::AtomicUsize>> {
-    COUNTING.with(|c| c.borrow().clone())
+    COUNTING.with(|c| c.borrow().as_ref().map(|(counted, _)| counted.clone()))
 }
+
+/// What stops this thread's build when no one is left to read it (`Start::fly`). Never set where the
+/// thread builds no R2 flight.
+pub(crate) fn stopping() -> Arc<std::sync::atomic::AtomicBool> {
+    COUNTING.with(|c| c.borrow().as_ref().map(|(_, stop)| stop.clone())).unwrap_or_default()
+}
+
+/// Err once this thread's build is to stop: asked between the steps of a long walk.
+pub(crate) fn wanted() -> Res<()> {
+    if stopping().load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
+    Ok(())
+}
+
+/// Why a build that was told to stop ended, whichever step it was in: its client left, and nothing went wrong.
+pub(crate) const CANCELLED: &str = "the flight was cancelled: no one follows it";
 
 /// The most of a fileless flight's pack held in memory at once: two pieces, one going up while the
 /// next is built. Weighed into its permit (`start`), so the gate counts it as the build's own.
@@ -761,6 +783,7 @@ pub(crate) fn file_body(file: std::fs::File, written: u64) -> Body<'static> {
         path: PathBuf::new(),
         bytes: written,
         counted: Arc::default(),
+        stop: Arc::default(),
         filling: Arc::default(),
         spool: None,
         state: Mutex::new(FlightState { started: true, written, done: Some(Ok(())), ..FlightState::default() }),
@@ -832,8 +855,8 @@ impl Drop for Preparing {
 struct Counting;
 
 impl Counting {
-    fn set(counter: &Arc<std::sync::atomic::AtomicUsize>) -> Counting {
-        COUNTING.with(|c| *c.borrow_mut() = Some(counter.clone()));
+    fn set(counter: &Arc<std::sync::atomic::AtomicUsize>, stop: &Arc<std::sync::atomic::AtomicBool>) -> Counting {
+        COUNTING.with(|c| *c.borrow_mut() = Some((counter.clone(), stop.clone())));
         Counting
     }
 }
@@ -842,6 +865,23 @@ impl Drop for Counting {
     fn drop(&mut self) {
         COUNTING.with(|c| *c.borrow_mut() = None);
     }
+}
+
+/// What `f` returns, and how far it said it was, as a flight's build on this thread would say it.
+#[cfg(test)]
+pub(crate) fn said_by<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    let counter = Arc::default();
+    let counting = Counting::set(&counter, &Arc::default());
+    let out = f();
+    drop(counting);
+    (out, counter.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// What `f` returns on a thread whose flight has been told to stop.
+#[cfg(test)]
+pub(crate) fn stopped<T>(f: impl FnOnce() -> T) -> T {
+    let _counting = Counting::set(&Arc::default(), &Arc::new(true.into()));
+    f()
 }
 
 #[derive(Default)]
@@ -858,10 +898,9 @@ struct FlightState {
     /// R2 flights: the parts stored so far, and how storing them ended.
     stored: u32,
     parts: Option<Result<Finish, String>>,
-    /// A follow has opened it.
-    followed: bool,
-    /// Stopped before its end: its build's next write fails.
-    cancelled: bool,
+    /// The follows open now, and when the last to end did.
+    following: usize,
+    left: Option<Instant>,
 }
 
 /// A flight's pack, stored whole: its length, its trailer (the pack's SHA-1, hex), and its parts in
@@ -1133,7 +1172,7 @@ fn start<E: std::fmt::Display>(plan: Plan, prepare: impl FnOnce() -> Result<(), 
         }
     };
     let hash = sha256_hex(&key);
-    let flight = Arc::new(Flight { repo, hash, r2: plan.r2, alone: own, path, bytes: plan.bytes, counted: Arc::default(), filling: Arc::default(), spool, state: Mutex::new(FlightState { readers: 1, ..FlightState::default() }), grew: Condvar::new() });
+    let flight = Arc::new(Flight { repo, hash, r2: plan.r2, alone: own, path, bytes: plan.bytes, counted: Arc::default(), stop: Arc::default(), filling: Arc::default(), spool, state: Mutex::new(FlightState { readers: 1, ..FlightState::default() }), grew: Condvar::new() });
     map.insert(key.clone(), flight.clone());
     drop(map);
     f.led.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1376,18 +1415,25 @@ impl Start {
             Start::Lead(flight, permit) => std::thread::scope(|s| {
                 let _ending = Ending(&flight);
                 let writer = s.spawn(|| store_parts(&flight, parts, size));
-                // A flight built for one request that no follow opens in UNFOLLOWED: its head was
-                // lost (a cut, then a retry that started another) and no one will read it, so its
-                // build stops and gives its permit back.
+                // A flight built for one request that no one follows for UNFOLLOWED: its head was
+                // lost (a cut, then a retry that started another), or its client went away. No one
+                // will read it, so its build stops and gives its permit back. Once a followed one
+                // has stored a part it goes on: its follower may be passing that part to a slow
+                // client, and opens a cut follow again only when it needs the next.
                 if flight.alone {
                     s.spawn(|| {
-                        let t = Instant::now();
+                        let begun = Instant::now();
                         let mut st = lock(&flight.state);
-                        while !st.followed && st.done.is_none() && t.elapsed() < UNFOLLOWED {
-                            st = flight.grew.wait_timeout(st, UNFOLLOWED.saturating_sub(t.elapsed())).unwrap_or_else(|e| e.into_inner()).0;
-                        }
-                        if !st.followed && st.done.is_none() {
-                            st.cancelled = true;
+                        while st.done.is_none() && (st.stored == 0 || (st.following == 0 && st.left.is_none())) {
+                            let left = match st.following {
+                                0 => UNFOLLOWED.saturating_sub(st.left.unwrap_or(begun).elapsed()),
+                                _ => UNFOLLOWED,
+                            };
+                            if left.is_zero() {
+                                flight.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                                break;
+                            }
+                            st = flight.grew.wait_timeout(st, left).unwrap_or_else(|e| e.into_inner()).0;
                         }
                     });
                 }
@@ -1397,11 +1443,12 @@ impl Start {
                 };
                 let built = file.map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() }).and_then(|file| {
                     let mut w = std::io::BufWriter::with_capacity(1 << 16, Grow { file, flight: &flight });
-                    let _counting = Counting::set(&flight.counted);
+                    let _counting = Counting::set(&flight.counted, &flight.stop);
                     build(&mut w)?;
                     w.flush()?;
                     Ok(())
                 });
+                let built = built.map_err(|e| if flight.stop.load(std::sync::atomic::Ordering::Relaxed) { CANCELLED.into() } else { e });
                 // A file flight's permit goes with its build. A fileless one's stays until its parts
                 // are stored: its spool still holds up to SPOOL of the pack, let go at the uploads'
                 // pace, and the gate counted that as this permit's.
@@ -1573,7 +1620,8 @@ pub(crate) fn find(repo: &str, hash: &str) -> Option<Arc<Flight>> {
     lock(&flights().map).values().find(|f| f.r2 && f.repo == repo && f.hash == hash).cloned()
 }
 
-/// How long a flight built for one request waits for its follow before it's cancelled.
+/// How long a flight built for one request goes on with no one following it. A follow that's cut is
+/// opened again at once while nothing is stored (follow.ts `event`), so this is well past that.
 #[cfg(not(test))]
 const UNFOLLOWED: Duration = Duration::from_secs(30);
 #[cfg(test)]
@@ -1597,7 +1645,7 @@ pub(crate) fn follow_events(flight: &Flight, from: u32, out: &mut dyn Write) -> 
         let mut s = lock(&flight.state);
         s.readers += 1;
         s.idle = None;
-        s.followed = true;
+        s.following += 1;
     }
     flight.grew.notify_all();
     let followed = (|| -> Res<()> {
@@ -1670,9 +1718,13 @@ pub(crate) fn follow_events(flight: &Flight, from: u32, out: &mut dyn Write) -> 
     })();
     let mut s = lock(&flight.state);
     s.readers -= 1;
+    s.following -= 1;
+    s.left = Some(Instant::now());
     if s.readers == 0 {
-        s.idle = Some(Instant::now());
+        s.idle = s.left;
     }
+    drop(s);
+    flight.grew.notify_all();
     followed
 }
 
@@ -1698,8 +1750,8 @@ struct Grow<'a> {
 
 impl Write for Grow<'_> {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        if lock(&self.flight.state).cancelled {
-            return Err(std::io::Error::other("the flight was cancelled: no one followed it"));
+        if self.flight.stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(std::io::Error::other(CANCELLED));
         }
         let n = match (&mut self.file, &self.flight.spool) {
             (Some(f), _) => f.write(b)?,
@@ -2613,6 +2665,82 @@ mod tests {
             .unwrap_err();
         assert!(e.to_string().contains("cancelled"), "{e}");
         assert_eq!(events(&flight, 0)[0]["failed"], true);
+    }
+
+    /// Hears one thing, then its client is gone.
+    struct Gone;
+    impl Write for Gone {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("the client went away"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A build that walks, writing nothing, until it's told to stop, or for `most`.
+    fn walks(most: Duration) -> Res<()> {
+        let t = Instant::now();
+        while t.elapsed() < most {
+            wanted()?;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    /// Its one client went away while it walked, before a byte was written: the walk stops, and its
+    /// permit goes back. One whose follower comes back, or that others can join, goes on.
+    #[test]
+    fn a_flight_of_its_own_stops_once_its_follower_has_gone() {
+        let kept = Kept::default();
+        let left = |key: Option<&str>, back: bool| {
+            let repo = format!("r2-{}", crate::unique_id());
+            let lead = begin(r2_plan(&repo, key.map(|k| format!("{repo}\n{k}\n")), 1)).unwrap();
+            let flight = find(&repo, lead.hash()).unwrap();
+            std::thread::scope(|s| {
+                let building = s.spawn(|| {
+                    lead.fly(&kept, part_size(1), |w| {
+                        walks(UNFOLLOWED * 5)?;
+                        Ok(w.write_all(&[1u8; 40])?)
+                    })
+                });
+                assert!(follow_events(&flight, 0, &mut Gone).is_err());
+                let heard = back.then(|| events(&flight, 0));
+                (building.join().unwrap().map_err(|e| e.to_string()), heard)
+            })
+        };
+        let (built, _) = left(None, false);
+        assert_eq!(built, Err(CANCELLED.to_owned()));
+        let (built, heard) = left(None, true);
+        assert_eq!(built, Ok(()));
+        assert!(heard.unwrap().last().unwrap()["inline"].is_string());
+        assert_eq!(left(Some("packs\nwants"), false).0, Ok(()), "a clone others can join");
+    }
+
+    /// Past its first stored part, a follower may be passing it to a slow client: the build goes on.
+    #[test]
+    fn a_flight_of_its_own_with_a_part_stored_goes_on_without_its_follower() {
+        let repo = format!("r2-{}", crate::unique_id());
+        let kept = Kept::default();
+        let lead = begin(r2_plan(&repo, None, 1)).unwrap();
+        let flight = find(&repo, lead.hash()).unwrap();
+        std::thread::scope(|s| {
+            let (kept, flight) = (&kept, &flight);
+            let building = s.spawn(move || {
+                lead.fly(kept, part_size(1), |w| {
+                    w.write_all(&vec![1u8; PART0 as usize + 1])?;
+                    w.flush()?;
+                    let t = Instant::now();
+                    while lock(&flight.state).stored == 0 && t.elapsed() < Duration::from_secs(5) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    walks(UNFOLLOWED * 3)?;
+                    Ok(w.write_all(&[1u8; 40])?)
+                })
+            });
+            assert!(follow_events(flight, 0, &mut Gone).is_err());
+            building.join().unwrap().unwrap();
+        });
     }
 
     /// Parts are bounded in count, never in size: a pack of any size fits its 40, about a 31st each

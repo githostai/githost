@@ -13,13 +13,22 @@ import type * as Budget from "./budget.ts";
 async function getBudget(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  q: { readonly before: number | null; readonly limit: number | null },
+  q: {
+    readonly before: number | null;
+    readonly limit: number | null;
+    readonly spentSince?: number | undefined;
+  },
 ): Promise<Budget.View> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
-    "/budget" + query(q),
+    "/budget" +
+      query({
+        before: q.before,
+        limit: q.limit,
+        spent_since: q.spentSince ?? null,
+      }),
     null,
   );
   return response.json<Budget.View>();
