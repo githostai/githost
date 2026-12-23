@@ -229,10 +229,10 @@ export interface HeldAsk {
  * A start held on a codespace or computer, in the words every page says it with (settings-pages' heldWords
  * heads): the viewer's own, with where to go to move it; their organization's computer, named and nobody's in
  * particular (githost#763); or somebody else's machine, unnamed, whose person `person` names where the page
- * knows them. Null for any other ask.
+ * knows them. Null for any other ask. `asleep`: its wake is what's held.
  */
 export function heldAsk(
-  asks: Spoke["asks"],
+  { asks, asleep }: Pick<Spoke, "asks" | "asleep">,
   selfId: number | null,
   person: string | null = null,
 ): HeldAsk | null {
@@ -248,6 +248,7 @@ export function heldAsk(
     name: name ?? null,
     person,
     mine,
+    asleep,
   });
   return {
     head: words.head,

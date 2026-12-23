@@ -584,6 +584,54 @@ void test("a start held on its person's codespace says what to do to them, and o
   }
 });
 
+void test("asleep on a computer that's off, its wake waits for as long as that takes (githost#932)", () => {
+  const s: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 5,
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+  };
+  const machineHeld = {
+    person: 1,
+    on: "computer" as const,
+    reason: "offline" as const,
+    machine: { name: "c1", displayName: "studio" },
+    since: 5,
+  };
+  const of = (lost: HeaderFacts["lost"]) =>
+    headerOf(
+      facts({
+        lost,
+        machineHeld,
+        sessions: {
+          sessions: [s],
+          compact: { state: "asleep", since: 5, session: s.id },
+          live: s,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 9 },
+      [],
+    );
+  const head = of(null);
+  assert.equal(
+    head.held?.words.line,
+    "Waiting for you to start studio: turn it on and run githost-runner there. It carries on by itself then.",
+  );
+  assert.equal(waitsFor(head), "scout reads this once studio is back.");
+  // It went offline without a word: the page says that, and that it may move.
+  const lost = of({ computer: "studio", since: 5, movesAt: 900 });
+  assert.equal(lost.held, null);
+  assert.equal(
+    waitsFor(lost),
+    "scout reads this when studio is back, or when it starts somewhere else.",
+  );
+});
+
 void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {
   const asleep: AgentSession = {
     ...endedSession,
