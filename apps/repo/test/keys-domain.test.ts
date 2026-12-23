@@ -2699,6 +2699,7 @@ describe("a use that ended", () => {
       who: { kind: "agent", id: agent.id },
       by: OWNER,
       why: null,
+      all: { agents: [agent.id], repositories: [] },
     });
     expect(taken?.at).toBeTypeOf("number");
     // The workflows' use, given and taken: the latest is theirs.

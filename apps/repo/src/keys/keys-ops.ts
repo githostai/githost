@@ -156,7 +156,7 @@ const viewOf = (
     lastUse: KeysSql.selectLastUse(context.sql, key.number),
     workflows,
     mirror,
-    taken: takenOf(context, key.number),
+    taken: takenOf(context, key.number, users.length === 0),
     restored: key.sealedAs !== undefined,
   };
 };
@@ -164,8 +164,46 @@ const viewOf = (
 const saverKind = (key: Keys.Def): Keys.SaverKind =>
   isAgentId(key.savedBy) ? "agent" : "person";
 
-/** The last use of key `number` that ended, as its audit log has it. */
-function takenOf(context: Keys.Context, number: number): Keys.TakenView | null {
+/** An act's entries a key's view reads: everyone's use of one key at the most it allows, its workflows' and its mirror's. */
+const MAX_TAKEN_TOGETHER = Keys.MAX_USERS + Keys.MAX_REPOS + 2;
+
+/** Everyone whose use of a key ended in the act that made `ended`, each once. */
+function takenWith(
+  context: Keys.Context,
+  ended: Audit.Entry,
+): NonNullable<Keys.TakenView["all"]> {
+  const who = AuditSql.entriesOf(
+    context.sql,
+    ended.act,
+    MAX_TAKEN_TOGETHER,
+  ).flatMap((e) =>
+    e.what === "key-use" &&
+    e.on.kind === ended.on.kind &&
+    e.on.id === ended.on.id &&
+    e.after === null &&
+    e.who != null
+      ? [e.who]
+      : [],
+  );
+  // An agent's kind there is the log's own word for any account; a repository's, the workflows' and the mirror's are theirs.
+  const ids = (repositories: boolean): readonly number[] => [
+    ...new Set(
+      who.flatMap((w) =>
+        typeof w.id === "number" && (w.kind === "repository") === repositories
+          ? [w.id]
+          : [],
+      ),
+    ),
+  ];
+  return { agents: ids(false), repositories: ids(true) };
+}
+
+/** The last use of key `number` that ended, as its audit log has it, and once no agent has the key, those that ended with it. */
+function takenOf(
+  context: Keys.Context,
+  number: number,
+  nobody: boolean,
+): Keys.TakenView | null {
   const entry = AuditSql.lastEnded(
     context.sql,
     { kind: "key", id: idOf(context, number) },
@@ -186,6 +224,7 @@ function takenOf(context: Keys.Context, number: number): Keys.TakenView | null {
   if (who === null) return null;
   return {
     who,
+    all: nobody ? takenWith(context, entry) : null,
     by: entry.by?.id ?? null,
     at: entry.at,
     why: entry.from?.why === "repository-transferred" ? entry.from.why : null,

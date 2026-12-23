@@ -221,6 +221,7 @@ export async function keyPage(
       : [
           ...(k.taken.by === null ? [] : [k.taken.by]),
           ...(k.taken.who.kind === "agent" ? [k.taken.who.id] : []),
+          ...(k.taken.all?.agents ?? []),
         ]),
   ]);
   return {
@@ -265,6 +266,12 @@ export async function keyPage(
             byViewer: k.taken.by === s.viewerId,
             at: k.taken.at,
             transferred: k.taken.why === "repository-transferred",
+            all: k.taken.all
+              ? {
+                  agents: k.taken.all.agents.map((id) => loginOf(n, id)),
+                  repositories: [],
+                }
+              : null,
           },
     lastUsedAt: k.lastUsedAt,
     restored: k.restored,
