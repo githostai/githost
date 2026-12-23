@@ -2957,8 +2957,12 @@ export class RepoDomain {
         })),
         more: false,
       });
-    if (request.method === "GET" && url.pathname === "/protection")
-      return json([
+    const rulesOnly = url.pathname === "/rules";
+    if (
+      request.method === "GET" &&
+      (rulesOnly || url.pathname === "/protection")
+    ) {
+      const rules = [
         {
           pattern: "refs/heads/main",
           rule: {
@@ -2984,7 +2988,9 @@ export class RepoDomain {
           updatedBy: 101,
           updatedAt: now - 24 * H,
         },
-      ]);
+      ];
+      return json(rulesOnly ? { rules } : rules);
+    }
     if (request.method === "PUT" && url.pathname.startsWith("/protection/")) {
       const pattern = decodeURIComponent(
         url.pathname.slice("/protection/".length),

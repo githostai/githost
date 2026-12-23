@@ -8788,6 +8788,8 @@ void describe("server rendering", () => {
     // Its protected branches, from the Repo object's view: main, the default.
     const branches = await get("/acceptance/atlas/settings/branches");
     assert.match(branches, /1 rule/);
+    // What the rule asks for, in a line, from the rule itself.
+    assert.match(branches, /A pull request with 1 approval and 1 check/);
     assert.match(branches, />main<\/a><span[^>]*> default<\/span>/);
     // A pattern longer than a rule takes comes back in its box: as an address, it would open an error.
     const long = await fetch(`${base}/acceptance/atlas/settings/branches`, {
