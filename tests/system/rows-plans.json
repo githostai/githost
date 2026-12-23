@@ -17,7 +17,7 @@
     "InboxDomain scan: SELECT device_id AS deviceId, endpoint, p256dh, auth, name, quiet_start AS quietStart, quiet_end AS quietEnd, quiet_zone AS quietZone, created_at AS createdAt, last_used_at AS lastUsedAt FROM devices ORDER BY created_at, device_id": "to sweep",
     "InboxDomain scan: UPDATE inbox SET retired_at = ? WHERE retired_at IS NULL RETURNING account_id": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "InboxDomain sort: SELECT device_id AS deviceId, endpoint, p256dh, auth, name, quiet_start AS quietStart, quiet_end AS quietEnd, quiet_zone AS quietZone, created_at AS createdAt, last_used_at AS lastUsedAt FROM devices ORDER BY created_at, device_id": "to sweep",
-    "InboxDomain sort: SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt FROM slots WHERE due IS NOT NULL AND due <= ? ORDER BY due, key LIMIT ?": "to sweep",
+    "InboxDomain sort: SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt, seen_facets AS seen, now_facets AS now FROM slots WHERE due IS NOT NULL AND due <= ? ORDER BY due, key LIMIT ?": "to sweep",
     "ProjectDomain scan: SELECT * FROM fields": "to sweep",
     "ProjectDomain scan: SELECT * FROM project": "one row: the object's own record (by convention; CHECK on its key would exempt it)",
     "KeysDomain scan: SELECT 1 FROM audit_out LIMIT 1": "reads one row: the first, in key order",

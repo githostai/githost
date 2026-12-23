@@ -1,5 +1,6 @@
 // What an issue, a comment and a line comment keep of who wrote them (githost#127): their act, which
 // names the session an agent wrote in, as a pull request's and a review's does. What keeping it costs.
+import { accountOf } from "../src/issues/outside.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
 import { AGENT_IDS } from "@githost/directory/read";
@@ -292,10 +293,10 @@ describe("who is shown the session something was written in", () => {
       const said = page.timeline.head.flatMap((i) =>
         i.kind === "comment" ? [i.comment] : [],
       );
-      const [own] = said.filter((c) => c.author.accountId === AGENT);
+      const [own] = said.filter((c) => accountOf(c.author).accountId === AGENT);
       return {
         orgs: said
-          .filter((c) => c.author.ownerId === ORG)
+          .filter((c) => accountOf(c.author).ownerId === ORG)
           .map((c) => c.session),
         own: own?.session,
         issue: page.issue.session,

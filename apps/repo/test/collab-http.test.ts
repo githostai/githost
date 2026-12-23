@@ -1,5 +1,6 @@
 // The issues and pulls handlers through the Domain's fetch: the route table matched, can() asked
 // once, Acting built from its answer, one op. Tenant and the directory are fakes on the ports.
+import { accountOf } from "../src/issues/outside.ts";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Acts from "../src/acts/acts.ts";
@@ -1166,13 +1167,23 @@ describe("the program a person acted through (githost#112)", () => {
     await closed.body?.cancel();
     const read = (await call(stub, OWNER, "GET", "/issues/1/page"))
       .body as Issues.PageRead;
-    expect(read.issue.author.via).toBe("agent-programs");
-    expect(read.issue.author.viaApp).toBe(viaApp);
+    expect(accountOf(read.issue.author).via).toBe("agent-programs");
+    expect(accountOf(read.issue.author).viaApp).toBe(viaApp);
     expect(
       read.timeline.head.map((item) =>
         item.kind === "comment"
-          ? ["comment", item.comment.body, item.comment.author.via ?? null]
-          : ["event", item.event.data.event, item.event.actor?.via ?? null],
+          ? [
+              "comment",
+              item.comment.body,
+              accountOf(item.comment.author).via ?? null,
+            ]
+          : [
+              "event",
+              item.event.data.event,
+              item.event.actor === null
+                ? null
+                : (accountOf(item.event.actor).via ?? null),
+            ],
       ),
     ).toEqual([
       ["comment", "From the program.", "agent-programs"],
@@ -3360,6 +3371,7 @@ describe("what a repository's mods may send, over HTTP", () => {
     const origins = async (): Promise<unknown> => {
       const listed = await call(stub, MEMBER, "GET", "/push-hooks/secrets");
       expect(listed.status).toBe(200);
+      expect(listed.body).toMatchObject({ eachMod: true });
       return (listed.body as { secrets: { origins: string[] }[] }).secrets.map(
         (s) => s.origins,
       );

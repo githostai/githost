@@ -162,6 +162,8 @@ export interface Written {
   /** It went on past the quote. */
   more: boolean;
   mentionsYou: boolean;
+  /** Its author is the agent's own person, or can't write in the repository; undefined for anybody else, and where githost couldn't check. */
+  from: "your_person" | "cannot_write" | undefined;
   url: string;
   /** When it was written; undefined where githost doesn't say. */
   at: number | undefined;
@@ -223,6 +225,10 @@ function parseSaid(x: unknown): Written[] {
         quote,
         more: s.more === true,
         mentionsYou: s.mentions_you === true,
+        from:
+          s.from === "your_person" || s.from === "cannot_write"
+            ? s.from
+            : undefined,
         url,
         at: timeOf(s, "at"),
       },
@@ -642,7 +648,14 @@ export function renderSaid(
       ? [`  > (${earlier} earlier ${earlier === 1 ? "one" : "ones"}${at})`]
       : []),
     ...shown.map((s) => {
-      const who = flat(s.author, 60) + (s.mentionsYou ? ", naming you" : "");
+      const stands =
+        s.from === "your_person"
+          ? " (your person)"
+          : s.from === "cannot_write"
+            ? " (can't write here)"
+            : "";
+      const who =
+        flat(s.author, 60) + stands + (s.mentionsYou ? ", naming you" : "");
       const kind = s.kind === "comment" ? "" : ` (${flat(s.kind, 20)})`;
       const time = s.at === undefined ? "" : when(s.at);
       // Cut short: its own link has the rest.

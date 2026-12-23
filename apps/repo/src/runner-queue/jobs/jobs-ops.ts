@@ -609,25 +609,19 @@ function releaseHeld(context: Ctx.Context, now: number): number {
  * A self-hosted runner lost (link-actor.ts): what it held goes back in line, to be handed when it
  * returns. Unlike a container's end, a stop isn't done by it: the computer may still be running the
  * session, so the stop waits for it, bounded as every stop is. A wake took its session's place as it
- * was handed; the session goes back to waiting for it, quietly. A workflow job never waits in line for
- * a computer that's offline: it's dropped, and githost's CI pump sends it elsewhere (githost#463). How
- * many jobs there were.
+ * was handed, and told its agent it runs: the caller puts that session to sleep, and says so. A workflow
+ * job never waits in line for a computer that's offline: it's dropped, and githost's CI pump sends it
+ * elsewhere (githost#463).
  */
-function requeueHeld(context: Ctx.Context, now: number): number {
-  const held = JobsSql.releaseHeld(context.sql);
-  for (const j of held)
-    if (j.kind === "wake")
-      SessionsOps.moveSession(context, j.session, "asleep", now, {
-        quiet: true,
-      });
-    else if (j.kind === "workflow")
+function requeueHeld(context: Ctx.Context, now: number): void {
+  for (const j of JobsSql.releaseHeld(context.sql))
+    if (j.kind === "workflow")
       finish(
         context,
         j,
         { ok: false, error: "its computer went offline" },
         now,
       );
-  return held.length;
 }
 
 /**

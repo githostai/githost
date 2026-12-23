@@ -1437,6 +1437,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
+    ["/acceptance/atlas/import", ["Copy issues from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],
@@ -5189,6 +5190,36 @@ jobs:
       expect(any === "", `part of a name alone tells an outsider of ${any}`);
       const none = await found(them, "/-/read/agents?of=ada&text=");
       expect(none === "", `nothing typed tells an outsider of ${none}`);
+      // The same rule on the pages that find one by name (githost#922).
+      const link = 'href="/agents/ada/ada-bot"';
+      for (const at of ["/search?q=", "/agents/find?name="]) {
+        for (const part of ["ada-b", "ADA+bot", "ada%2Fada-b"]) {
+          const hers = await b.get(at + part);
+          expect(
+            hers.status === 200 && hers.html.includes(link),
+            `${at}${part}: ada doesn't find hers (${hers.status})`,
+          );
+          const told = await them.get(at + part);
+          expect(
+            told.status === 200 && !told.html.includes(link),
+            `${at}${part} tells an outsider of it (${told.status})`,
+          );
+        }
+        const whole = await them.get(`${at}ada%2Fada-bot`);
+        expect(
+          whole.html.includes(link),
+          `${at}: an outsider's whole name finds nothing (${whole.status})`,
+        );
+      }
+      for (const path of [
+        "/search?q=ada-b",
+        "/agents/find",
+        "/agents/find?name=ada-b",
+        "/agents/find?name=zzz",
+      ]) {
+        const v = await audit(path, (await b.get(path)).html);
+        expect(v.length === 0, v.join("\n    "));
+      }
     },
   );
   await check(
@@ -12766,9 +12797,7 @@ export function register(on) {
       // Said as what happened, not as if nobody ever had it: whose use, who took it, when.
       const tookPage = text((await get(page)).html);
       expect(
-        tookPage.includes(
-          "No agent may use it now. You took it away from ada/ada-bot",
-        ),
+        tookPage.includes("You took it from ada/ada-bot"),
         `ada-bot still has it, or the page doesn't say it was taken away: ${tookPage.slice(tookPage.indexOf("Who may use it"), tookPage.indexOf("Who may use it") + 400)}`,
       );
       const gone = await post(page, { action: "remove" });

@@ -52,6 +52,37 @@ describe("a repository on the version before", () => {
     });
   });
 
+  it("isn't given a secret for one mod, since it would give the secret to its file", async () => {
+    const asked: string[] = [];
+    const granting = (list: object) =>
+      PushHooksClient.grantModSecret(
+        {
+          RepoDomain: {
+            getByName: () => ({
+              fetch: (_url: string, init?: { method?: string }) => {
+                asked.push(init?.method ?? "GET");
+                return Promise.resolve(
+                  init?.method !== "PUT"
+                    ? Response.json(list)
+                    : Response.json({}, { status: 201 }),
+                );
+              },
+            }),
+          },
+          token: undefined,
+        },
+        1,
+        "KEY",
+        { mods: ["triage.ts"], origins: ["https://example.com"] },
+      );
+    await expect(granting({ secrets: [] })).rejects.toThrow(
+      "Nothing was changed",
+    );
+    expect(asked).toEqual(["GET"]);
+    expect(await granting({ secrets: [], eachMod: true })).toBe(true);
+    expect(asked).toEqual(["GET", "GET", "PUT"]);
+  });
+
   it("keeps what this version sends", async () => {
     const now = { ...REST, mods: [] };
     expect(await PushHooksClient.listPushHooks(of(now), 1, {})).toEqual(now);

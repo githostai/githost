@@ -2046,6 +2046,32 @@ describe("deleting one", () => {
       await machineSays(c.id, { state: "Available", at: asleep });
       await machineSays(c.id, { state: "Shutdown", at: asleep });
     }
+    // An agent's folder there has work, as has a clone of its person's.
+    const clone = {
+      path: "/work/.githost-runner/agents/acme/scout/atlas",
+      repository: "acme/atlas",
+      own: true,
+      branch: "main",
+      commits: 1,
+      behind: 0,
+      files: 1,
+      stashes: 0,
+      unsure: false,
+    };
+    await machineSays(long.id, {
+      state: "Shutdown",
+      unpushed: {
+        at: asleep,
+        clones: [
+          clone,
+          { ...clone, path: "/work/atlas", commits: 0, files: 3 },
+        ],
+        more: 0,
+        unread: 0,
+        cut: false,
+      },
+      at: asleep,
+    });
     const notices = () =>
       sql((s) =>
         s
@@ -2079,7 +2105,7 @@ describe("deleting one", () => {
     expect(await notices()).toEqual([
       {
         title:
-          "Your codespace harbor-1 will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it, if your account has cloud machine time left this month.",
+          "Your codespace harbor-1 will be deleted in about 2 days, with everything on its disk. It has work that was never pushed: 1 commit and 1 changed file in scout's folder and 3 changed files in acme/atlas. Open it to keep it, if your account has cloud machine time left this month.",
         url: "/codespaces/" + long.name,
       },
     ]);

@@ -27,7 +27,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 30, written: 0 },
     summary:
-      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, origins, updatedAt}]}, at most 20.",
+      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, mods, origins, updatedAt}], eachMod: true}, at most 20.",
   },
   {
     aspect: "pushhooks",
@@ -38,7 +38,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     // The Actions secret, the grants counted (≤ 20), and the row with its audit entry.
     rows: { read: 40, written: 6 },
     summary:
-      "Let the mods send Actions secret :name, only to {origins: [...]}: 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 when there's no such Actions secret; 422 for an origin a hook couldn't call, or past 20.",
+      "Let {mods: [...]} send Actions secret :name, only to {origins: [...]}: 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 when there's no such Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20.",
   },
   {
     aspect: "pushhooks",

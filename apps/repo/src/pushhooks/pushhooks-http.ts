@@ -163,7 +163,11 @@ async function routeSecrets(
   );
   if (path === "/push-hooks/secrets")
     return json(
-      { secrets: PushHooksSecrets.selectGrants(access.context.sql) },
+      {
+        secrets: PushHooksSecrets.selectGrants(access.context.sql),
+        // What grantModSecret asks first (pushhooks-client.ts), for deploy 60 alone.
+        eachMod: true,
+      },
       200,
     );
   const name = params.name;
