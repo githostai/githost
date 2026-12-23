@@ -2904,8 +2904,8 @@ function prepareRetryMs(attempt: number): number {
 
 /**
  * The session/prepare message: read the role's guide still to read, as whoever asked may (2), and
- * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2) and
- * queue its job on its runner (1); one back on githost because its computer was removed tells whoever
+ * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2), with what its
+ * wiki is (wikiBeside, 2), and queue its job on its runner (1); one back on githost because its computer was removed tells whoever
  * answers for it so (1, githost#237). A recast's guide is said to the agent
  * (session/line) and wakes it if asleep (its budget asked, then 1), as setRole did when it read the guide itself. Tried
  * again with backoff; a refusal that will answer the same (no such role, a runner that refuses), or
@@ -3005,11 +3005,14 @@ async function tellPrepare(
     }
     await fillRunsOn(access, ref);
     requireFilledWithin(context, ref, next);
-    const job = await withDevcontainer(
-      context,
-      access.rid,
-      JSON.parse(next.job) as PrepareJob,
-    );
+    const kept = JSON.parse(next.job) as PrepareJob;
+    // Side by side: what's said of the wiki adds nothing to the wait for the other.
+    const [read, wiki] = await Promise.all([
+      withDevcontainer(context, access.rid, kept),
+      wikiBeside(context, access.rid, kept),
+    ]);
+    const job =
+      wiki === undefined ? read : { ...read, spec: { ...read.spec, wiki } };
     // After both awaits: the session as it stands now.
     const ready = open();
     if (ready === undefined) {
@@ -3293,8 +3296,8 @@ async function setModel(
   });
 }
 
-/** The job kinds that begin a session in a container, and so read its devcontainer.json again. */
-const READS_DEVCONTAINER: ReadonlySet<RunnerQueue.JobKind> = new Set([
+/** The job kinds that begin a session, and so read what its repository has for one: its devcontainer.json, its wiki. */
+const BEGINS: ReadonlySet<RunnerQueue.JobKind> = new Set([
   "start",
   "fresh",
   "resume",
@@ -3344,11 +3347,7 @@ async function withDevcontainer(
   const { spec, container } = job;
   const agent = context.entity;
   const goal = spec.goal;
-  if (
-    container === undefined ||
-    !READS_DEVCONTAINER.has(spec.kind) ||
-    agent.type !== "Bot"
-  )
+  if (container === undefined || !BEGINS.has(spec.kind) || agent.type !== "Bot")
     return job;
   const of =
     goal !== undefined && "repo" in goal
@@ -3407,6 +3406,79 @@ async function withDevcontainer(
         : { image: read.image }),
     },
   };
+}
+
+/** The longest a start waits to hear of its repository's wiki. */
+const WIKI_WAIT_MS = 3_000;
+
+/**
+ * The wiki of the repository a start clones for its goal, or of the one it clones, where the agent may read it and it
+ * has pages (2: the wiki's id, then its Repo's GET /starts/wiki): githostd clones it beside the code once the session runs
+ * (githost/program#477). undefined for none, and wherever it can't be told in time: a start never fails for its
+ * wiki, nor waits on one that doesn't answer. Never throws.
+ */
+async function wikiBeside(
+  context: Account.Context,
+  rid: string,
+  { spec }: PrepareJob,
+): Promise<RunnerQueue.JobWiki | undefined> {
+  const agent = context.entity;
+  if (!BEGINS.has(spec.kind) || agent.type !== "Bot") return undefined;
+  const goal = spec.goal;
+  const of =
+    goal !== undefined && "repo" in goal
+      ? goal.repo
+      : onlyRepo(spec.repos, context.env.PUBLIC_ORIGIN);
+  // Beside the code: a start told to clone other repositories than its goal's has none of it here.
+  const code =
+    of === undefined
+      ? undefined
+      : reposOf([of], null, context.env.PUBLIC_ORIGIN)?.[0]?.url;
+  if (
+    of === undefined ||
+    code === undefined ||
+    spec.repos?.some((r) => r.url === code) !== true
+  )
+    return undefined;
+  const ask = async (): Promise<RunnerQueue.JobWiki | undefined> => {
+    const [owner = "", name = ""] = of.split("/");
+    const wiki = await repoByName(context.directory, owner, name + ".wiki");
+    if (wiki === undefined) return undefined;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "session",
+      aud: ["repo"],
+      acting: { for: agent.accountId },
+      rid,
+    });
+    const there = await StartsClient.readWiki(
+      { RepoDomain: context.env.RepoDomain, token },
+      wiki.id,
+      { ownerId: agent.ownerId, chain: chainOf(context) },
+    );
+    return there === null
+      ? undefined
+      : { url: code.replace(/\.git$/, ".wiki.git"), bytes: there.bytes };
+  };
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      ask(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("no answer in time")),
+          WIKI_WAIT_MS,
+        );
+      }),
+    ]);
+  } catch (error) {
+    // Turned off, or not this agent's to read: nothing to say of it.
+    if (!(error instanceof HttpError && error.status < 500))
+      console.error("session/prepare: no wiki read", of, error);
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** A start's job with what its program gives its agents (its kit), read with the guide. */
