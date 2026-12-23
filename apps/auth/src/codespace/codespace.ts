@@ -601,6 +601,11 @@ interface CodespaceDownload {
   readonly goesAt: number | null;
 }
 
+/** One as its person's list has it. `there`: the codespace's name, while it isn't deleted yet and opening it keeps it. */
+interface CodespaceDownloadSeen extends CodespaceDownload {
+  readonly there: string | null;
+}
+
 /** POST /codespaces/save: what saves a retired agent's work, the one ref it creates, and when it ends. */
 interface CodespaceSaveCredential {
   readonly token: string;
@@ -971,6 +976,7 @@ export type {
   CodespaceTold as Told,
   CodespaceCount as Count,
   CodespaceDownload as Download,
+  CodespaceDownloadSeen as DownloadSeen,
   CodespaceCredential as Credential,
   CodespaceGit as Git,
   CodespaceHeld as Held,

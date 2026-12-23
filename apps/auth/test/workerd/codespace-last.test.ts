@@ -344,6 +344,17 @@ describe("a codespace nobody uses", () => {
       { codespace: ID },
     );
     expect(secrets).toEqual({ status: 200, text: '{"start":null}' });
+    // Nothing its setup names runs.
+    await inPerson((c) => {
+      c.sql.exec(
+        "UPDATE Codespace SET repoId = ?, repoOwnerId = ?",
+        SITE,
+        ACCOUNTS.person,
+      );
+    });
+    const opened = await at(seal, "POST", "/codespaces/opened");
+    expect(opened.text).toContain("only to save a copy of its files");
+    expect(opened.text).toContain('"devcontainer":null');
   });
 
   it("started meanwhile, comes up once it's down again, and keeps no downloads", async () => {

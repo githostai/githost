@@ -1,0 +1,41 @@
+// How a download saved from a codespace reads in its row (codespace-downloads.ts, githost#925). Pure.
+import type * as Codespace from "@githost/auth/codespace";
+import { bytes, plural } from "../format.ts";
+
+type Saved = Codespace.DownloadSeen;
+
+/** What one is, as its row leads with it. */
+const savedTitle = (d: Saved): string =>
+  d.path === null
+    ? d.agent === null
+      ? "Files in no repository"
+      : d.agent + "'s files in no repository"
+    : (d.repository ?? d.path);
+
+/** "scout left 3 commits and 2 files, 3.4 MB." `me`: the reader's login. */
+function savedSays(d: Saved, me: string): string {
+  const what = [
+    ...(d.commits === 0 ? [] : [plural(d.commits, "commit")]),
+    ...(d.files === 0 ? [] : [plural(d.files, "file")]),
+  ];
+  return (
+    (d.agent === null || d.agent === me ? "You" : d.agent) +
+    " left " +
+    (what.length === 0 ? "work" : what.join(" and ")) +
+    " in " +
+    d.codespace +
+    ", " +
+    bytes(d.bytes) +
+    "." +
+    (d.missing === 0
+      ? ""
+      : " " +
+        plural(d.missing, "file") +
+        " couldn't be read, so " +
+        (d.missing === 1 ? "it isn't" : "they aren't") +
+        " in it.")
+  );
+}
+
+export type { Saved };
+export { savedSays, savedTitle };

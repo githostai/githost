@@ -2,7 +2,7 @@
 // downloads it made, which outlast the codespace.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CodespaceSql from "./codespace-sql.ts";
-import * as Codespace from "./codespace.ts";
+import type * as Codespace from "./codespace.ts";
 
 type Last = {
   readonly codespaceId: string;

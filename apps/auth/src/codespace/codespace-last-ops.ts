@@ -545,9 +545,20 @@ async function settled(response: WorkersResponse): Promise<void> {
 }
 
 /** GET /codespaces/downloads: this person's, and nothing to anybody else. */
-function list(access: Account.ContextAccess): readonly Codespace.Download[] {
+function list(
+  access: Account.ContextAccess,
+): readonly Codespace.DownloadSeen[] {
   CodespaceOps.requirePerson(access);
-  return CodespaceLastSql.listDownloads(access.context.sql, Date.now(), SHOWN);
+  const { sql } = access.context;
+  const there = new Map<string, string | null>();
+  return CodespaceLastSql.listDownloads(sql, Date.now(), SHOWN).map((d) => {
+    const name =
+      there.get(d.runner) ??
+      CodespaceSql.selectById(sql, d.runner)?.name ??
+      null;
+    there.set(d.runner, name);
+    return { ...d, there: name };
+  });
 }
 
 /**

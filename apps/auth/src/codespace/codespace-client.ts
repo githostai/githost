@@ -384,7 +384,7 @@ async function codespaceKept(
 async function listDownloads(
   access: Client.AccountAccess,
   person: Account.Ref,
-): Promise<readonly Codespace.Download[]> {
+): Promise<readonly Codespace.DownloadSeen[]> {
   const response = await Client.callAccount(
     access,
     person,
@@ -392,7 +392,7 @@ async function listDownloads(
     "/codespaces/downloads",
     null,
   );
-  return response.json<readonly Codespace.Download[]>();
+  return response.json<readonly Codespace.DownloadSeen[]>();
 }
 
 /** `GET /codespaces/downloads/:id`: its bytes, as they come. */

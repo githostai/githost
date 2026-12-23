@@ -4945,6 +4945,26 @@ impl Runner {
         Ok(())
     }
 
+    /// `run`, its machine noted as in use each minute until it's done, so githost doesn't put it to sleep in the middle.
+    #[cfg(any(unix, test))]
+    fn while_used<R>(&self, run: impl FnOnce() -> R) -> R {
+        std::thread::scope(|s| {
+            let (over, wait) = std::sync::mpsc::channel::<()>();
+            s.spawn(move || {
+                while wait.recv_timeout(Duration::from_secs(60))
+                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                {
+                    if let Some(door) = self.machine_door.lock().unwrap().clone() {
+                        door.note(crate::machine_door::Use::Sign);
+                    }
+                }
+            });
+            let ran = run();
+            drop(over);
+            ran
+        })
+    }
+
     /// Make a person's codespace ready to work in (own_codespace.rs), and then let agents start. It asks
     /// githost what the codespace is opened on until it answers. Where githost doesn't say, there's nothing
     /// to do.
@@ -5034,22 +5054,8 @@ impl Runner {
                 let _ = self.report();
             },
         };
-        let ran = std::thread::scope(|s| {
-            let (over, wait) = std::sync::mpsc::channel::<()>();
-            // A setup under way is a sign of use, so the codespace doesn't sleep in the middle of it.
-            s.spawn(move || {
-                while wait.recv_timeout(Duration::from_secs(60))
-                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                {
-                    if let Some(door) = self.machine_door.lock().unwrap().clone() {
-                        door.note(crate::machine_door::Use::Sign);
-                    }
-                }
-            });
-            let ran = own.open(opened, &machine);
-            drop(over);
-            ran
-        });
+        // A setup under way is a sign of use, so the codespace doesn't sleep in the middle of it.
+        let ran = self.while_used(|| own.open(opened, &machine));
         if let Err(e) = ran {
             record(
                 &self.home,
@@ -8704,7 +8710,7 @@ impl Runner {
         wait_until(REST_WAIT, || self.at_work.load(Ordering::SeqCst) <= 1);
         self.put_to_sleep();
         let answer = if let Some(codespace) = &job.downloads {
-            match self.last_downloads(job, codespace) {
+            match self.while_used(|| self.last_downloads(job, codespace)) {
                 Ok((sent, failed)) if failed.is_empty() => json!({ "downloads": sent }),
                 Ok((sent, failed)) => json!({ "downloads": sent, "failed": failed.join("; ") }),
                 Err(e) => json!({ "downloads": [], "failed": e }),
@@ -8732,6 +8738,10 @@ impl Runner {
                     if crate::api::Client::refused(&e)
                         || Instant::now() + Duration::from_secs(wait) > until
                     {
+                        // Saved for a delete that's asked for no more, it's its person's to use again.
+                        if job.downloads.is_some() {
+                            self.keeping.store(false, Ordering::SeqCst);
+                        }
                         return;
                     }
                 }

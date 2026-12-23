@@ -11,6 +11,8 @@ import type * as Codespace from "./codespace.ts";
 
 const NO_ACCESS =
   "You can't use codespaces on its repository anymore, so it wasn't cloned";
+/** Its machine is up for its files alone (codespace-last-ops.ts): nothing its setup names runs. */
+const SAVING = "githost woke it only to save a copy of its files";
 
 /**
  * POST /codespaces/opened, on its runner's seal: that one codespace and no other. Whether its person may use
@@ -42,14 +44,14 @@ async function opened(
   if (on === null)
     return { name, page, login, git, on, refused: null, devcontainer: null };
   const { repoId, ref, devcontainerPath, setupCommit } = on;
-  if (!(await CodespaceToldOps.askAccess(context, c, rid)))
+  if (c.saving || !(await CodespaceToldOps.askAccess(context, c, rid)))
     return {
       name,
       page,
       login,
       git,
       on: { repoId, ref },
-      refused: NO_ACCESS,
+      refused: c.saving ? SAVING : NO_ACCESS,
       devcontainer: null,
     };
   const setup =
