@@ -2052,7 +2052,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100.
     rows: { read: 170, written: 0 },
     summary:
-      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31). The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told). The Tenant's owners.",
   },
   {
     aspect: "listing",

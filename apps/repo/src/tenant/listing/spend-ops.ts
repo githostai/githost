@@ -246,14 +246,14 @@ function spend(
 function home(
   access: Tenant.ContextAccess,
   bounds: readonly number[],
-  month: readonly number[],
+  month: readonly number[] | null,
   since: number,
   now: number,
 ): Listing.Home {
   StatusOps.requireAll(access);
   return {
     spend: spend(access, bounds, now),
-    month: SpentOps.teamDays(access.context.sql, month),
+    month: month === null ? [] : SpentOps.teamDays(access.context.sql, month),
     done: OutcomesOps.done(access, since, now),
     toTry: OutcomesOps.toTry(access, since, now),
   };
