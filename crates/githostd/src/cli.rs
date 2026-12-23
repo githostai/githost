@@ -13,6 +13,7 @@ use std::path::PathBuf;
 pub const INTERNAL: &[&str] = &[
     "container",
     "credential",
+    "lfs-clean",
     "token",
     "alive",
     "before-command",

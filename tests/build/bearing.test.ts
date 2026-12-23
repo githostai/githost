@@ -4,7 +4,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { bearing, importersOf, SHARED } from "../../scripts/bearing.ts";
+import {
+  bearing,
+  callersOf,
+  importersOf,
+  SHARED,
+} from "../../scripts/bearing.ts";
 
 /** A checkout holding `files`, by path. */
 function tree(files: Record<string, string>): string {
@@ -158,6 +163,31 @@ void test("the files that import a changed one, directly or through others, are 
   assert.deepEqual(importersOf(lost, ["apps/a/src/gone.ts"]), [
     "apps/a/src/b.ts",
   ]);
+});
+
+void test("another app whose code runs a changed client is its caller, through a package too; one that reads its types isn't", () => {
+  const calls = tree({
+    "packages/rest/package.json": `{"name":"@x/rest","exports":{"./*":"./src/*.ts"}}`,
+    "packages/rest/src/own.ts": `import * as Client from "@x/auth/box-client";`,
+    "apps/auth/package.json": `{"name":"@x/auth","exports":{"./*":"./src/box/*.ts"}}`,
+    "apps/auth/src/box/box-client.ts": "",
+    "apps/auth/src/box/box-ops.ts": "",
+    "apps/auth/src/other.ts": `import "./box/box-client.ts";`,
+    "apps/api/package.json": `{"name":"@x/api"}`,
+    "apps/api/src/routes.ts": `import "@x/rest/own"; import "@x/auth/box-ops";`,
+    "apps/web/package.json": `{"name":"@x/web"}`,
+    "apps/web/src/page.ts": `import type { Box } from "@x/auth/box-client";`,
+  });
+  const client = "apps/auth/src/box/box-client.ts";
+  assert.deepEqual([...callersOf(calls, [client])], [["apps/api", [client]]]);
+  // What isn't a client is found by its imports, or named as shared.
+  assert.deepEqual([...callersOf(calls, ["apps/auth/src/box/box-ops.ts"])], []);
+});
+
+void test("here: api calls auth's codespace client, though no test of api's imports it", () => {
+  const here = join(import.meta.dirname, "../..");
+  const client = "apps/auth/src/codespace/codespace-client.ts";
+  assert.deepEqual(callersOf(here, [client]).get("apps/api"), [client]);
 });
 
 void test("here: a webhook event runs the check of the types githost serves for mods", () => {
