@@ -1052,7 +1052,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
   its work to a new `ended/<agent>/…` branch, and can do nothing else. Until then, the People page of its owner's repositories says it's retired and keeps its role until that's done. In a codespace that's asleep, that work is saved
   the next time the codespace starts, and retiring the agent doesn't start it. In githost's cloud, what couldn't be saved is
-  [on its page to download](#what-couldnt-be-saved). What's handed on: the agents it
+  [on its page to download](#what-couldnt-be-saved). On your own computer or codespace, its folder stays until you
+  delete it, and the question before **Retire** says where it is. What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had
   started finish, with the access they had, such as the release its last merge began, unless you
