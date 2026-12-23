@@ -241,24 +241,36 @@ export default async function walk(w: Walk): Promise<void> {
     (await page.locator(".wt-row", { hasText: "Waiting for you" }).count()) ===
       0,
   );
-  const rowOf = async (login: string): Promise<string> =>
-    (
-      await page
-        .locator(".wt-row", { has: page.locator(`.wt-name[title="${login}"]`) })
-        .allInnerTexts()
-    )
-      .join(" | ")
-      .replace(/\s+/g, " ");
+  const rowOf = async (login: string): Promise<string> => {
+    await page.goto(base);
+    const found = await page
+      .locator(".wt-row", { has: page.locator(`.wt-name[title="${login}"]`) })
+      .allInnerTexts();
+    return found.join(" | ").replace(/\s+/g, " ");
+  };
   const cloud = await rowOf("harbor/runner-cloud");
   check(
     "what runner-cloud asked in a message is quoted",
     cloud.includes("Shall I fund it?"),
     cloud,
   );
-  const routes = await rowOf("harbor/agents-routes");
+  // Said again now: the seed's clock moves when it was first said, and not the id of the message that says it.
+  const ROUTES = "harbor/agents-routes";
+  await call(
+    "POST",
+    `/api/v3/users/${ROUTES}/goal/claim`,
+    seed.agents[ROUTES] ?? "",
+    {},
+  );
+  const NAMED = /It says its goal is done: “.+”, and waits/;
+  let routes = await rowOf(ROUTES);
+  for (let i = 0; i < 20 && !NAMED.test(routes); i++) {
+    await page.waitForTimeout(1_500);
+    routes = await rowOf(ROUTES);
+  }
   check(
     "the goal agents-routes says is done is named",
-    /It says its goal is done: “.+”, and waits/.test(routes),
+    NAMED.test(routes),
     routes,
   );
   await four("waiting", "#waiting-h");
