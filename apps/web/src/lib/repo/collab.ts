@@ -253,7 +253,7 @@ export function pullIds(p: Pulls.Stored): number[] {
     ...p.issue.assignees,
     ...p.requestedReviewers,
     ...p.waitingOn.accounts,
-    ...(p.merged === null ? [] : [p.merged.by.accountId]),
+    ...(p.merged === null ? [] : authorIds(p.merged.by)),
   ];
 }
 
@@ -426,6 +426,7 @@ export function pullOf(
     base: { ref: p.base.ref.replace(/^refs\/heads\//, ""), sha: p.base.oid },
     maintainer_can_modify: p.maintainerCanModify,
     head_not_copied: Pulls.headMissing(p),
+    commits_gone: p.commitsGone,
     draft: p.draft,
     merged: p.merged !== null,
     mergeable: p.mergeable === "unknown" ? null : p.mergeable === "clean",
@@ -435,7 +436,7 @@ export function pullOf(
       "approvedChecks" in p ? p.approvedChecks : null,
     ),
     merged_at: p.merged === null ? null : iso(p.merged.at),
-    merged_by: p.merged === null ? null : who(p.merged.by.accountId),
+    merged_by: p.merged === null ? null : authorOf(p.merged.by, who),
     merge_commit_sha: p.merged?.oid ?? null,
     comments: i.comments,
     review_comments: p.reviewComments,
@@ -935,6 +936,7 @@ export function eventOf(
           number: d.pull,
           url: `/${places.here.full}/pull/${d.pull}`,
         },
+        ...(d.approvals === undefined ? {} : { approvals: d.approvals }),
       };
     case "moved_columns_in_project":
       // A numbered issue moved on the board: EventRow's "moved".
@@ -1404,8 +1406,8 @@ export function reviewOf(r: Pulls.ReviewVal, who: People): PullReview | null {
   if (r.state === "PENDING" || r.submittedAt === null) return null;
   return {
     id: r.reviewId,
-    user: who(r.author.accountId),
-    via: r.author.via ?? null,
+    user: authorOf(r.author, who),
+    via: viaOf(r.author),
     session: r.session,
     body: r.body === "" ? null : r.body,
     state: r.state,
@@ -1444,7 +1446,7 @@ export function lineCommentOf(
     path: c.path,
     commit_id: c.commitOid,
     original_commit_id: c.originalCommitOid,
-    user: who(c.author.accountId),
+    user: authorOf(c.author, who),
     via: viaOf(c.author),
     session: c.session,
     body: c.body,
@@ -1501,7 +1503,7 @@ export function pendingOf(
       path: c.path,
       commit_id: c.commitOid,
       original_commit_id: c.commitOid,
-      user: who(r.author.accountId),
+      user: authorOf(r.author, who),
       body: c.body,
       created_at: at,
       updated_at: at,
@@ -1526,18 +1528,18 @@ export function reviewIds(
   return [
     // Each author, and the agents each asked to look now (named in its mark).
     ...reviews.flatMap((r) => [
-      r.author.accountId,
+      ...authorIds(r.author),
       ...(r.reach ?? []).map((m) => m.accountId),
     ]),
     ...threads.flatMap((t) => [
       ...t.comments.flatMap((c) => [
-        c.author.accountId,
+        ...authorIds(c.author),
         ...(c.reach ?? []).map((m) => m.accountId),
       ]),
       // Who resolved it, named on its fold.
       ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
     ]),
-    ...(pending === null ? [] : [pending.review.author.accountId]),
+    ...(pending === null ? [] : authorIds(pending.review.author)),
   ];
 }
 

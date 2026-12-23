@@ -25,7 +25,8 @@ const githubImportPolicies: Queue.Policies<GithubImportMessage> = {
     rows: {
       read: 60,
       written: 40,
-      // A page's items, and each label its issues carry: at most 100 issues of 100 labels.
+      // A page's items, with each label its issues carry (at most 100 issues of 100 labels) or each line
+      // comment its reviews were waited for by.
       each: { read: 20, written: 20, most: 10_100 },
     },
   },

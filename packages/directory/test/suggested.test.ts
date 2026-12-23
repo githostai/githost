@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { reads } from "../src/d1.ts";
 import {
   AGENT_IDS,
+  agentsNamed,
   agentsStartingQuery,
   MAX_SUGGESTED,
   peopleStartingQuery,
@@ -75,5 +76,83 @@ void describe("whom a login box suggests", () => {
       assert.match(plan, /SEARCH (accounts|g) USING/, plan);
       assert.doesNotMatch(plan, /SCAN (accounts|a|g)\b/, plan);
     }
+  });
+});
+
+void describe("agents by name", () => {
+  /** The world, and ines's agents beside harbor's. */
+  function named(): SqliteD1 {
+    const d1 = world();
+    const agent = (
+      id: number,
+      owner: number,
+      name: string,
+      retired: number | null = null,
+    ) =>
+      d1.db.exec(
+        `INSERT INTO agents (id, owner_id, name, name_lc, retired_at, revoked, placeholder) VALUES (${String(AGENT_IDS + id)}, ${String(owner)}, '${name}', '${name.toLowerCase()}', ${String(retired)}, 0, 0)`,
+      );
+    d1.db.exec("INSERT INTO id_blocks (b, owner_id) VALUES (2, 7)");
+    agent(20, 2, "box-10");
+    agent(21, 2, "box-9");
+    agent(22, 2, "Box");
+    agent(23, 2, "sand-box");
+    agent(24, 2, "box-1", 5);
+    agent(25, 7, "box-2");
+    agent(26, 4, "box-of-harriets");
+    return d1;
+  }
+  const ask = async (
+    owners: readonly number[],
+    part: string,
+    whole?: string,
+    each = 10,
+  ) => {
+    const { within, exact } = await agentsNamed(reads(named()), {
+      owners,
+      part,
+      whole,
+      each,
+    });
+    return [logins(within), exact?.login];
+  };
+
+  void it("puts the name itself first, then those that start so, the live before the retired, in counting order", async () => {
+    assert.deepEqual(await ask([2, 7], "BOX"), [
+      [
+        "Harbor/Box",
+        "ines/box-2",
+        "Harbor/box-9",
+        "Harbor/box-10",
+        "Harbor/box-1",
+        "Harbor/sand-box",
+      ],
+      undefined,
+    ]);
+  });
+
+  void it("finds nobody of an owner it wasn't given, but for a whole login", async () => {
+    assert.deepEqual(await ask([7], "box"), [["ines/box-2"], undefined]);
+    assert.deepEqual(await ask([], "box"), [[], undefined]);
+    assert.deepEqual(await ask([7], "box-9", "harbor/box-9"), [
+      [],
+      "Harbor/box-9",
+    ]);
+    assert.deepEqual(await ask([7], "box-", "harbor/box-"), [
+      ["ines/box-2"],
+      undefined,
+    ]);
+    // One that was never anybody's isn't found by either.
+    assert.deepEqual(await ask([2], "sculptor", "harbor/sculptor"), [
+      [],
+      undefined,
+    ]);
+  });
+
+  void it("keeps every owner's nearest, however many another has", async () => {
+    assert.deepEqual(await ask([2, 7], "box-", undefined, 1), [
+      ["ines/box-2", "Harbor/box-9"],
+      undefined,
+    ]);
   });
 });

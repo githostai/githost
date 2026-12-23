@@ -339,6 +339,7 @@ function wireRemoval(
         let_go: r.letGo,
         comments_cleared: r.commentsCleared,
         comments_unchecked: r.commentsUnchecked,
+        comments_copied: r.commentsCopied ?? 0,
       };
     default: {
       const unknown: never = r;

@@ -17,8 +17,8 @@
 // member"): the tokens they made for agents they don't head end, and every agent goes on running.
 //
 // A computer the person added to an organization ends there once they may no longer add one: they
-// left it, were made a member, or an administrator revoked them (docs/using/agents.md, "Take a
-// computer off githost"). It's removed as an owner removes one, so its queue is revoked, which closes its socket
+// left it, were made a member, or an administrator revoked them (docs/using/computers.md, "What ends
+// a computer"). It's removed as an owner removes one, so its queue is revoked, which closes its socket
 // and ends the sessions on it. Another owner's computers there go on.
 //
 // The person's own credentials end, one token or all of them at once: their agents work on, by design,

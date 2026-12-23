@@ -29,7 +29,7 @@ import * as PlaceClient from "@githost/auth/place-client";
 import { setRateCaps } from "@githost/auth/ratelimit-client";
 import * as Tenant from "@githost/repo/tenant";
 import { invalid } from "./body.ts";
-import { codespaceName, stateOf } from "./codespaces.ts";
+import { codespaceName } from "./codespaces.ts";
 import type { Deps } from "./deps.ts";
 import { notFound, orgNamed, signedIn, splitAgentLogin } from "./names.ts";
 import {
@@ -808,7 +808,7 @@ export function listedShape(
               owner: owner.login,
               name: a.login,
             }),
-            state: stateOf(a.run, a.machine.state),
+            state: a.machine.state,
             since: iso(a.machine.since),
             size: a.machine.size,
             idle_timeout_minutes: a.machine.idleMinutes,

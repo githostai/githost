@@ -25,11 +25,43 @@ describe("a Tenant on the version before", () => {
     expect(await home(answer)).toEqual({
       ...answer,
       toTry: { offers: [], more: false },
+      machines: { period: "", usedMicros: 0 },
     });
   });
 
+  it("isn't read for one day's spend, which it answers for every day", async () => {
+    const answer = (days: readonly number[]) => ({
+      team: { microUsd: 3, days: [1, 2] },
+      since: 1,
+      agents: [{ accountId: 2, microUsd: 3, days, below: 0, on: [] }],
+      goals: [],
+    });
+    const read = (days: readonly number[], of?: number) =>
+      TenantClient.spent(
+        {
+          TenantDomain: {
+            getByName: () => ({
+              fetch: () => Promise.resolve(Response.json(answer(days))),
+            }),
+          },
+          token: undefined,
+        },
+        { tenantId: 1 },
+        [0, 1, 2],
+        of,
+      );
+    await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
+    expect(await read([2], 1)).toEqual(answer([2]));
+    expect(await read([1, 2])).toEqual(answer([1, 2]));
+  });
+
   it("keeps what this version sends", async () => {
-    const answer = { spend: {}, done: {}, toTry: { offers: [], more: true } };
+    const answer = {
+      spend: {},
+      done: {},
+      toTry: { offers: [], more: true },
+      machines: { period: "2026-12", usedMicros: 5 },
+    };
     expect(await home(answer)).toEqual(answer);
   });
 });

@@ -390,6 +390,8 @@ export interface IssueEvent {
   state_reason?: string | null;
   /** closed by a merged pull request ("Fixes #n"): which one. */
   pull_request?: { number: number; url: string };
+  /** automatic_base_change_succeeded: what became of its approvals; absent when it had none. */
+  approvals?: Issues.ApprovalsMoved;
   /** merged: what of the base's rule the merger skipped (an admin's bypass); absent when nothing. */
   bypass?: Issues.Bypass;
   /** cross-referenced: the issue or pull request that named this one. */
@@ -462,6 +464,8 @@ export interface Pull {
   maintainer_can_modify: boolean;
   /** Why this repository has no copy of a fork's head, as a sentence: the pull request needs its fork. */
   head_not_copied?: string | null;
+  /** Why its commits aren't here, so it has no diff and can't be reopened. */
+  commits_gone?: "removed" | "copied" | undefined;
   draft: boolean;
   merged: boolean;
   mergeable: boolean | null;

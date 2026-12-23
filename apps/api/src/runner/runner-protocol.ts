@@ -19,6 +19,7 @@
 //        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //        and held [login, …]: the agents its person's Stop holds there, until they let them go on
+//        and wants_room: true, here and from take, while a start or a wake waits for a place and every one is taken
 //   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
 //        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
@@ -1176,7 +1177,8 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
       // Its page was pressed meanwhile: githostd hears it now, not at its next report.
       if (
         next.job !== null ||
-        next.standing_by?.choice !== first.standing_by?.choice
+        next.standing_by?.choice !== first.standing_by?.choice ||
+        (next.wants_room === true && first.wants_room !== true)
       )
         return answer(next);
     }
@@ -1388,6 +1390,7 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
       : { stop_workflows: out.stop_workflows }),
     ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
     ...(out.held === undefined ? {} : { held: out.held }),
+    ...(out.wants_room === undefined ? {} : { wants_room: out.wants_room }),
   });
 }
 

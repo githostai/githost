@@ -697,7 +697,7 @@ export async function pinComment(
     await shapingAfter(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
     c,
   );
-  return await withOneBody(deps, repo, shaped, c.body, media);
+  return await withOneBody(deps, repo, shaped, bodyBy(c.author, c.body), media);
 }
 
 /** `DELETE /repos/:owner/:repo/issues/comments/:id/pin`. 2 calls. */
@@ -1614,7 +1614,10 @@ function eventShape(
       ? { from: d.from, to: d.to }
       : {}),
     ...(d.event === "automatic_base_change_succeeded"
-      ? { pull_request: { number: d.pull, url: `${api}/pulls/${d.pull}` } }
+      ? {
+          pull_request: { number: d.pull, url: `${api}/pulls/${d.pull}` },
+          ...(d.approvals === undefined ? {} : { approvals: d.approvals }),
+        }
       : {}),
     ...(d.event === "base_ref_deleted" ||
     (d.event === "head_ref_deleted" && d.ref !== undefined)

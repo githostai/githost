@@ -478,6 +478,7 @@ export type CodeAction =
   | "mergeability"
   | "overlap-paths"
   | "base-moved"
+  | "same-change"
   | "hunks"
   | "lines"
   | "suggest"
@@ -1307,6 +1308,18 @@ export interface CodeActions {
       truncated: boolean;
       bases: (string | null)[];
     };
+  };
+  /**
+   * For each of ≤ 20 `pairs`, whether merging `head` into `to` brings exactly the change it was on `from`, a tip
+   * of the branch it was written on (merge.rs same_change). Null where that can't be told: it conflicts, is too
+   * large to merge for a read, or a commit is gone.
+   */
+  "same-change": {
+    params: {
+      to: string;
+      pairs: { from: string; head: string }[];
+    };
+    answer: { same: (boolean | null)[] };
   };
   /**
    * GitHub's diff_hunk and position for each comment on the diff base..head, or from their merge

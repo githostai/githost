@@ -95,13 +95,13 @@ async function routeReposService(
 }
 
 /**
- * How the caller makes a repository under `ownerId` (creator.ts): the acceptance administrator and a
+ * How the caller makes a repository under its `ownerId` (creator.ts): the acceptance administrator and a
  * site administrator may under anyone, who then owns it as if they'd made it; whom or what the owner's Tenant checks, it checks as it reserves the slot, in the
  * same call.
  */
 function makingOf(
   opened: OpenedClaims | undefined,
-  ownerId: number,
+  { ownerId, visibility }: ReturnType<typeof parseCreate>,
   body: unknown,
 ): Making {
   // A program's start, for the person who pressed it: under their own account, or where the owner's Tenant
@@ -150,7 +150,11 @@ function makingOf(
       message: "A repository is created by a person or an agent",
     });
   requireCreateRepository(acting.claims.token);
-  return makingUnder(acting.claims, ownerId);
+  return makingUnder(
+    acting.claims,
+    ownerId,
+    visibility === "private" ? "private" : "open",
+  );
 }
 
 async function postRepos(
@@ -166,7 +170,7 @@ async function postRepos(
   const opened = await getAuthClaims(request, { keys, self: "repo" });
   const body: unknown = await readJson(request);
   const create = parseCreate(body);
-  const making = makingOf(opened, create.ownerId, body);
+  const making = makingOf(opened, create, body);
   if (!validName(create.name))
     throw new HttpError({
       status: 422,
@@ -312,7 +316,8 @@ async function claimAndReserve(
           message: "The owner has as many repositories as its plan allows",
         });
 
-  const { id: repoId, tenant: tenantId } = claimed;
+  const { id: repoId, tenant: tenantId, moved } = claimed;
+  const { agent } = create.making;
   let reserved: Tenant.Reserved;
   try {
     reserved = await tenant.reserve(tenantId, {
@@ -322,7 +327,7 @@ async function claimAndReserve(
       repo: true,
       restored: create.making.restorer !== undefined ? true : undefined,
       creator: create.making.creator,
-      agent: create.making.agent,
+      agent: agent === undefined ? undefined : { ...agent, moved },
     });
   } catch (error) {
     await releaseRepo(w, repoId);

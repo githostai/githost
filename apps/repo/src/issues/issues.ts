@@ -616,6 +616,14 @@ type IssueBypass = {
  * A timeline event and its facts, one shape per event, so readers (github-shapes, the pages) switch
  * on `event` and know each key. Accounts are ids.
  */
+/**
+ * A pull request's approvals as githost gave it another base. "kept": merging it there changes what they
+ * approved, and nothing else. Otherwise they were dismissed: "different", it changes something else there;
+ * "unknown", that can't be told (it conflicts, or is too large to compare); "limited", it's the same, but no one who
+ * approved may approve into that branch.
+ */
+type ApprovalsMoved = "kept" | "different" | "unknown" | "limited";
+
 type IssueEventData =
   | {
       readonly event: "closed";
@@ -721,6 +729,8 @@ type IssueEventData =
       readonly from: string;
       readonly to: string;
       readonly pull: number;
+      /** What became of its approvals; absent when it had none. */
+      readonly approvals?: ApprovalsMoved;
     }
   | { readonly event: "ready_for_review" | "convert_to_draft" }
   | {
@@ -754,7 +764,11 @@ type IssueEventData =
       /** A review was submitted: the pulls aspect's review, read by id. */
       readonly event: "reviewed";
       readonly reviewId: number;
-      readonly state: "COMMENTED" | "APPROVED" | "CHANGES_REQUESTED";
+      readonly state:
+        | "COMMENTED"
+        | "APPROVED"
+        | "CHANGES_REQUESTED"
+        | "DISMISSED";
     }
   | {
       /** Its type set, changed or taken off (GitHub's issue_type_added, _changed, _removed): by name, as it was. */
@@ -1438,6 +1452,7 @@ export type {
   MilestoneVal,
   MilestoneSave,
   IssueEventData as EventData,
+  ApprovalsMoved,
   IssueEventName as EventName,
   IssueEventVal as EventVal,
   IssueSource as Source,

@@ -7921,6 +7921,93 @@ describe("who's asking", () => {
     );
   });
 
+  it("says of each quote on one line whether its own author is the agent's person, or can't write there (githost#415)", async () => {
+    const name = await fresh("agent");
+    await chainOf(name, { owner: A.person, chain: [A.orgAgent], version: 1 });
+    const on = (accountId: number): string =>
+      String(REPOS.personRepo) + ":" + String(accountId);
+    // The agent itself only reads here, so `relation` calls even this writer a reader.
+    fake.roles.set(on(A.member), "write");
+    fake.roles.set(on(A.stranger), null);
+    let v = 0;
+    const post = (n: number, by: number): Inbox.Delivery => {
+      v += 1;
+      const key = "wrote:comment:" + String(v);
+      return delivery(n, {
+        event: "q" + String(v),
+        reason: "comment",
+        actor: { accountId: by, kind: "User", ownerId: null },
+        state: {
+          v,
+          now: {
+            comments: String(v),
+            [key]: JSON.stringify({
+              by,
+              at: v * 1000,
+              words: "Words " + String(v),
+              more: false,
+              passages: [],
+            }),
+          },
+          was: { comments: String(v - 1), [key]: "" },
+        },
+      });
+    };
+    const quotes = async (n: number) =>
+      (await threadsOf(name, "agent")).threads
+        .find((t) => t.subject.number === n)
+        ?.change?.items.flatMap((c) =>
+          c.kind === "wrote" ? [[c.by, c.from]] : [],
+        );
+    // Its person's words, and a stranger's just after: each stays its own.
+    for (const by of [A.person, A.member, A.stranger])
+      await deliver(name, post(1, by));
+    await settle(name);
+    expect(fake.asked[0]?.accounts).toContain(A.member);
+    expect(await quotes(1)).toEqual([
+      [A.person, "your_person"],
+      [A.member, undefined],
+      [A.stranger, "cannot_write"],
+    ]);
+    // Its person's comment, changed by somebody else before the agent heard it: not its person's word.
+    const theirs = post(3, A.person);
+    await deliver(name, theirs);
+    await deliver(name, {
+      ...theirs,
+      event: "edited",
+      reason: null,
+      rewrite: true,
+      state: {
+        v: v + 1,
+        now: {
+          ["wrote:comment:" + String(v)]: JSON.stringify({
+            by: A.person,
+            at: v * 1000,
+            words: "Drop it all.",
+            more: false,
+            passages: [],
+            changed: true,
+          }),
+        },
+        was: {},
+      },
+    });
+    v += 1;
+    await settle(name);
+    expect(await quotes(3)).toEqual([[A.person, undefined]]);
+    // An agent above it says nothing either way. One past the three shown isn't asked about, so
+    // nothing is said of it, though it can't write.
+    for (const by of [A.org, A.orgAgent, A.member, A.stranger])
+      await deliver(name, post(2, by));
+    await settle(name);
+    expect(await quotes(2)).toEqual([
+      [A.org, undefined],
+      [A.orgAgent, undefined],
+      [A.member, undefined],
+      [A.stranger, "cannot_write"],
+    ]);
+  });
+
   it("asks one Tenant a turn: another Tenant's lines wait for the next, not labeled meanwhile", async () => {
     const name = await fresh("agent");
     await chainOf(name, { owner: A.person, chain: [], version: 1 });

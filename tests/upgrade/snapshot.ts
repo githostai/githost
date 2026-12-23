@@ -33,7 +33,7 @@ export interface Snapshot {
 /** One difference-rule: see RULES. */
 interface Rule {
   re: RegExp;
-  kind: "ignore" | "gte" | "filled";
+  kind: "ignore" | "gte";
   why: string;
 }
 
@@ -608,8 +608,7 @@ function canonical(v: unknown): unknown {
 // The volatile fields: what legitimately differs between two reads of the same stored state. Each is
 // matched against the difference's path (`repos.upa.releases.3.assets.1.download_count`); keep this
 // minimal, every entry is something a restore could lose without the test noticing.
-//   ignore: not compared;  gte: `after` may be greater (counters only grow);
-//   filled: a null may become a value, and a value may not change.
+//   ignore: not compared;  gte: `after` may be greater (counters only grow).
 export const RULES: Rule[] = [
   // The snapshot itself downloads each asset once, which counts.
   {
@@ -629,13 +628,6 @@ export const RULES: Rule[] = [
     re: /^repos\.[^.]+\.collaborators\[login=acceptance-agents\/[^\]]+\]$/,
     kind: "ignore",
     why: "the interface's agents aren't backed up",
-  },
-  // Until deploy 58, a merged pull request in a list of issues said null for when it merged
-  // (githost#881). It goes once githost.ai runs 58: nothing is upgraded from before it then.
-  {
-    re: /\.pull_request\.merged_at$/,
-    kind: "filled",
-    why: "a list of issues now says when a pull request merged",
   },
 ];
 
@@ -773,7 +765,6 @@ export function compare(
       return;
     }
     if (a === b) return;
-    if (r?.kind === "filled" && a === null && typeof b === "string") return;
     if (
       r?.kind === "gte" &&
       b !== null &&

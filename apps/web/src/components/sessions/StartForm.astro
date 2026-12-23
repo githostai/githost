@@ -52,6 +52,8 @@ interface Props {
   budget: number | null;
   /** Where it runs, and where its next start goes; null where the viewer can't read it. */
   place: Place.View | null;
+  /** Where the page that led here would have it run (`?on=`, a computer just added): chosen unless they chose; null for none. */
+  on: string | null;
   /** The model and effort it starts on unless the form says otherwise. */
   runsOn: NextRunsOn;
   /** The same with no role, which the line goes by as one is picked. */
@@ -81,7 +83,7 @@ interface Props {
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -94,7 +96,7 @@ const whose = owner.mine ? "your" : `${owner.login}'s`;
 const choices = whereChoices({ runners, codespaces, inCodespaces, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
-const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
+const chosen = valid(values?.where) ? values!.where : valid(on) ? on : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
 const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, first: unbegun && place?.holds === null });
 /** Its organization's credential, where that's only for agents that work in the repositories chosen for it. */
