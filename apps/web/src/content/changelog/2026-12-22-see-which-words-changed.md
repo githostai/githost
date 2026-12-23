@@ -1,8 +1,8 @@
 ---
 title: "See which words changed on a line"
 date: "2026-12-22"
-order: 1
-added: "2026-12-22T21:41:10Z"
+order: 2
+added: "2026-12-23T01:05:06Z"
 docs:
   label: "Read it"
   href: "/docs/using/pull-requests#read-it"

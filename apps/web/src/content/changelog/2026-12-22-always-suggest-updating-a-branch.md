@@ -1,8 +1,8 @@
 ---
 title: "Always offer to update a branch"
 date: "2026-12-22"
-order: 3
-added: "2026-12-22T23:03:48Z"
+order: 5
+added: "2026-12-23T01:05:06Z"
 docs:
   label: "Merge"
   href: "/docs/using/pull-requests#merge"
