@@ -57,7 +57,7 @@ function tell(ws: WebSocket): boolean {
 /** A channel closed: when the plugin last waited, for whoever answers in the gap before its next wait. */
 function closed(context: Ctx.Kept, ws: WebSocket, at: number): void {
   const waiter = attached(ws, "waiter");
-  if (typeof waiter === "string") context.waited = { waiter, at, heard: true };
+  if (typeof waiter === "string") context.waited = { waiter, at };
 }
 
 /**
@@ -65,7 +65,7 @@ function closed(context: Ctx.Kept, ws: WebSocket, at: number): void {
  * at all, since auth has withdrawn the answer.
  */
 function hear(context: Ctx.Kept, waiter: string, now: number): boolean {
-  context.waited = { waiter, at: now, heard: true };
+  context.waited = { waiter, at: now };
   const { word } = context;
   if (word === undefined || word.waiter !== waiter) return false;
   context.word = undefined;
@@ -76,8 +76,9 @@ function hear(context: Ctx.Kept, waiter: string, now: number): boolean {
  * Somebody answered: tell the plugin that asked, and whether it hears. `until` null only asks that. The word is kept for its next wait
  * even when it was sent, because a wait that's just ending can take a frame nobody reads. `nobody` only
  * where the Inbox knows it: the agent went on in another window, nothing has listened since its session was
- * told gone, or its plugin's last wait closed longer ago than it ever pauses. After an eviction it's `unknown`, until a
- * wait opens or none has for that long since somebody first asked. In both, auth withdraws an answer that isn't taken.
+ * told gone, or its plugin's last wait closed longer ago than it ever pauses. After an eviction it's `unknown` until a
+ * wait opens: an idle object leaves memory within seconds, so counting from there would seldom end. In both, auth
+ * withdraws an answer that isn't taken.
  */
 function answered(
   context: Ctx.Context,
@@ -91,23 +92,22 @@ function answered(
     (live !== undefined && live < WakeSql.selectLiveWindow(context.sql))
   )
     return { hears: "nobody" };
+  const { waited } = context;
+  const known = waited?.waiter === waiter;
   let sent = false;
   for (const ws of context.state.getWebSockets())
     if (attached(ws, "waiter") === waiter && !told(ws))
       sent = until === null || tell(ws) || sent;
   if (!sent) {
-    // After an eviction when it last waited isn't known: it has as long from the first time anybody asks.
-    if (context.waited?.waiter !== waiter)
-      context.waited = { waiter, at: now, heard: false };
     if (
       !WakeSql.mayListen(WakeSql.select(context.sql), live !== undefined) ||
-      now - context.waited.at > BACK_WITHIN_MS
+      (known && now - waited.at > BACK_WITHIN_MS)
     )
       return { hears: "nobody" };
   }
   if (until !== null) context.word = { waiter, until };
   if (sent) return { hears: "now" };
-  return { hears: context.waited?.heard === true ? "next" : "unknown" };
+  return { hears: known ? "next" : "unknown" };
 }
 
 export { BACK_WITHIN_MS, answered, closed, hear, tell, told, waiterOf };
