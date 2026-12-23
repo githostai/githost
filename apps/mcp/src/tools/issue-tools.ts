@@ -1866,7 +1866,7 @@ const editComment: Tool = {
   name: "edit_comment",
   title: "Edit a comment",
   description:
-    "Replaces a comment's text as you, or pins it to the top of its issue or pull request (`pin: true`) or takes it down from there (`pin: false`), or both.",
+    "Edits or pins a comment as you. `markdown` replaces its text, `pin: true` pins it to the top of its issue or pull request and `pin: false` takes it down from there; give either or both.",
   inputSchema: object(
     { repo: S.repo, comment: S.comment, markdown: S.markdown, pin: S.pin },
     ["repo", "comment"],

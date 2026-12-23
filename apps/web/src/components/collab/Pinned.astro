@@ -56,6 +56,6 @@ const { rows, owners } = Astro.props;
   .pinned-more > summary { cursor: pointer; }
   .pinned-more[open] > summary { color: var(--fg-muted); font-size: var(--text-sm); }
   .pinned-more[open] .pinned-first, .pinned-more:not([open]) .pinned-less { display: none; }
-  @media (min-width: 48rem) { .pinned { margin-inline-start: calc(2rem + var(--gap-rows)); } }
+  @media (min-width: 48rem) { .pinned { margin-inline-start: calc(2rem + var(--gap-rows)); /* spacing: past the gutter, a 32px mark and its gap, to line up with the comments */ } }
   .pinned-more[open] > :global(.body-text) { margin-top: var(--space-inline); }
 </style>
