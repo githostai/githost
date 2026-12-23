@@ -18,7 +18,6 @@ import * as CapsOps from "../caps/caps-ops.ts";
 import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as LineageOps from "../lineage/lineage-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
-import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
@@ -105,12 +104,6 @@ async function askUse(
   return { repo, use };
 }
 
-/** Whether its setup runs with nobody asked: never a fork's, nor one that isn't theirs or their organization's. */
-const setupUnasked = (
-  repo: Repo.Val,
-  use: Extract<OrgCodespaces.Use, { may: true }>,
-): boolean => use.yours && repo.parentId === null;
-
 /** GET /codespaces/use: what making one on `repoId` would answer this person, before they press. */
 async function mayUse(
   access: Account.ContextAccess,
@@ -120,7 +113,7 @@ async function mayUse(
   const { repo, use } = await askUse(access.context, repoId, access.rid);
   if (!use.may) return use;
   if (repo === undefined) return { may: false, why: "no-access" };
-  return { may: true, setupUnasked: setupUnasked(repo, use) };
+  return { may: true, setupUnasked: use.yours };
 }
 
 /**
@@ -154,7 +147,7 @@ async function openedOn(
           repoId,
           { commit, path: body.devcontainerPath },
         );
-  const runs = body.setup === "if-yours" ? setupUnasked(repo, use) : body.setup;
+  const runs = body.setup === "if-yours" ? use.yours : body.setup;
   return {
     repoId,
     ownerId: repo.tenantId,
@@ -252,7 +245,6 @@ async function make(
         },
       });
       CodespaceActor.ask(context.sql, id, { up: true }, now);
-      if (body.standingBy) WaitingStartQueue.look(context.sql);
       const made = CodespaceSql.selectById(context.sql, id);
       if (made === undefined) throw new Error("a codespace made isn't there");
       return made;

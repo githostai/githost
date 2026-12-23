@@ -581,8 +581,20 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     fake.push_job(json!({ "id": "j3u", "kind": "stop", "agent": { "login": "alice" }, "session": "s-alice-2b", "by": "owner" }));
     assert_eq!(ack_of(&fake, "j3u", 60)["ok"], true);
 
+    // Restarted while it runs (githost/githost#888): one job ends it, and goes on with its conversation.
+    fake.push_job(json!({ "id": "j3v", "kind": "resume", "agent": { "login": "alice", "name": "Alice", "email": "7+alice@noreply.githost.test" }, "session": "s-alice-2c", "resumes": "s-alice-2b", "native_id": native, "message": "Go on.", "by": "owner", "repos": [{ "url": url }] }));
+    assert_eq!(ack_of(&fake, "j3v", 60)["resumed"], true);
+    fake.push_job(json!({ "id": "j3w", "kind": "fresh", "agent": { "login": "alice", "name": "Alice", "email": "7+alice@noreply.githost.test" }, "session": "s-alice-2d", "ends": "s-alice-2c", "resumes": "s-alice-2c", "native_id": native, "by": "owner", "repos": [{ "url": url }] }));
+    let a = ack_of(&fake, "j3w", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(a["ended"]["ok"], true, "{a}");
+    assert_eq!(a["resumed"], true, "{a}");
+    assert_eq!(a["native_id"].as_str(), Some(native.as_str()), "{a}");
+    fake.push_job(json!({ "id": "j3w2", "kind": "stop", "agent": { "login": "alice" }, "session": "s-alice-2d", "by": "owner" }));
+    assert_eq!(ack_of(&fake, "j3w2", 60)["ok"], true);
+
     // A resume this runner can't do starts fresh in the same folder, and says why.
-    fake.push_job(json!({ "id": "j3x", "kind": "resume", "agent": { "login": "alice" }, "session": "s-alice-3", "resumes": "s-alice-2b", "native_id": "00000000-0000-4000-8000-000000000000", "by": "owner" }));
+    fake.push_job(json!({ "id": "j3x", "kind": "resume", "agent": { "login": "alice" }, "session": "s-alice-3", "resumes": "s-alice-2d", "native_id": "00000000-0000-4000-8000-000000000000", "by": "owner" }));
     let a = ack_of(&fake, "j3x", 60);
     assert_eq!(a["ok"], true, "{a}");
     assert_eq!(a["resumed"], false, "{a}");
@@ -2827,6 +2839,82 @@ fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
     assert_eq!(ack_of(&fake, "f3", 60)["ok"], true);
     let told = roster_of(&r)[0]["next"].to_string();
     assert!(!told.contains("Carry on"), "{told}");
+}
+
+/// Claude refuses a turn for good. githost waking the agent by itself gives it nothing to say, or it would meet the
+/// same refusal over and over. Somebody pressing Wake has it carry on, knowing why (githost#844).
+#[test]
+fn an_agent_whose_turn_was_refused_carries_on_once_somebody_wakes_it() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    let does = |script: serde_json::Value| {
+        std::fs::write(
+            r.home.join("agents/finn/.fake-claude.json"),
+            script.to_string(),
+        )
+        .unwrap();
+    };
+    let refused = "API Error: 400 messages.3: that picture is too large";
+    does(
+        json!({ "idleMs": 500, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 400,
+        "message": { "model": "<synthetic>", "content": [{ "type": "text", "text": refused }] } } }),
+    );
+    let slept = |cause: serde_json::Value, times: usize| {
+        let at = "/api/runner/sessions/s-finn-1/state";
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while fake
+            .calls(at)
+            .iter()
+            .filter(|c| c.1 == at && c.2["state"] == "asleep" && c.2["cause"] == cause)
+            .count()
+            < times
+        {
+            assert!(std::time::Instant::now() < deadline, "{:?}", fake.calls(at));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    let wake = |id: &str, pressed: bool| {
+        let mut job =
+            json!({ "id": id, "kind": "wake", "agent": agent, "session": "s-finn-1", "by": "ada" });
+        if pressed {
+            job["pressed"] = json!(true);
+        }
+        fake.push_job(job);
+        assert_eq!(ack_of(&fake, id, 60)["ok"], true);
+        roster_of(&r)[0]["next"].to_string()
+    };
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    slept(json!("turn-refused"), 1);
+
+    // Claude refuses the next try too: that's one more turn for one press, and then it sleeps again.
+    let told = wake("f2", true);
+    assert!(
+        told.contains("that picture is too large")
+            && told.contains("Somebody pressed Wake")
+            && told.contains("carry on from where you stopped"),
+        "{told}"
+    );
+    slept(json!("turn-refused"), 2);
+
+    // The stand-in answers a wake that says nothing, where Claude Code would wait.
+    does(json!({ "idleMs": 500 }));
+    let told = wake("f3", false);
+    assert!(!told.contains("too large"), "{told}");
+    slept(serde_json::Value::Null, 1);
+
+    // Nothing wrong since: still a turn, for whoever pressed, and none for githost's own.
+    let told = wake("f4", true);
+    assert!(
+        told.contains("Somebody pressed Wake") && !told.contains("too large"),
+        "{told}"
+    );
+    slept(serde_json::Value::Null, 2);
+    let told = wake("f5", false);
+    assert!(!told.contains("Somebody pressed Wake"), "{told}");
 }
 
 /// A usage limit that's still there once it was to reset: told to carry on, it fails again, and goes back to

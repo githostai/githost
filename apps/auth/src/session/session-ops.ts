@@ -1702,6 +1702,8 @@ async function keptDays(
 /**
  * Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). `asked`:
  * it's `by`'s own act just now, not githost's in their name, so in a codespace they stopped it goes on.
+ * `pressed`: the wake is all they asked for (Wake, or Start it again), so its computer gives the agent words to
+ * carry on with, whatever stopped it (githost#844). One told of a change hears that from its line instead.
  */
 async function enqueueWake(
   access: RunnerAccess,
@@ -1709,8 +1711,13 @@ async function enqueueWake(
   by: Pick<Principal, "id" | "login">,
   {
     asked,
+    pressed,
     cut,
-  }: { readonly asked: boolean; readonly cut?: string | undefined },
+  }: {
+    readonly asked: boolean;
+    readonly pressed?: boolean | undefined;
+    readonly cut?: string | undefined;
+  },
 ): Promise<void> {
   const { context } = access;
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
@@ -1741,6 +1748,7 @@ async function enqueueWake(
         agent: jobAgentOf(context, agent),
         session: session.id,
         by: by.login,
+        ...(pressed === true ? { pressed: true as const } : {}),
         ...(cut === undefined ? {} : { cut }),
       },
       agentId: agent.accountId,
@@ -2349,6 +2357,8 @@ async function startAs(
           "This session runs on someone's own machine, so it's renewed there: start a new conversation in Claude Code",
       });
     renewed = live;
+    // Restarted: it ends, and goes on with the same conversation. Not one that hasn't begun any.
+    if (body.resume && live.nativeId !== null) resumes = live;
   } else if (live === undefined || !OnMachineOps.asleepOnMachine(live)) {
     // Asleep only for want of budget, and funded since (requireRunnable refused it otherwise): it's
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
@@ -4507,7 +4517,10 @@ async function wakeHeld(
   by: Pick<Principal, "id" | "login">,
   was: { readonly asked: boolean },
 ): Promise<Session.Started> {
-  await enqueueWake(access, live, by, was);
+  await enqueueWake(access, live, by, {
+    asked: was.asked,
+    pressed: was.asked,
+  });
   const woken = SessionSql.select(access.context.sql, live) ?? live;
   return {
     ...viewFor(access, woken),
@@ -4839,7 +4852,13 @@ async function pickRunner(
   if (!picked.picked) {
     if (picked.why === "live")
       throw ask.stays === true ? startsWhereItIs(agent.login) : busy();
-    const refused = PickRefused.refused(picked, agent.login, by.login, runner);
+    const refused = PickRefused.refused(
+      picked,
+      agent.login,
+      by.login,
+      runner,
+      picked.signInAt,
+    );
     if (ask.start === undefined) throw refused;
     if (picked.startWaits !== true) {
       // Its owner forgot what waited of this kind: this one had taken its place there.
@@ -6136,7 +6155,7 @@ async function wakeSession(
     if (moved !== undefined) return;
   }
   try {
-    await enqueueWake(access, live, by, { asked: true });
+    await enqueueWake(access, live, by, { asked: true, pressed: true });
   } catch (error) {
     throw refusalOf(error);
   }
@@ -8119,9 +8138,10 @@ async function runnerRemoved(
 const gb = (bytes: number): string => (bytes / 1e9).toFixed(1) + " GB";
 
 /**
- * POST /session/disk: the agent's container's disk dropped past a mark (repo's disk-ops.ts). The agent
- * hears it, so it can free space while it still can (1), and so does whoever made it, who can start it
- * again larger (1).
+ * POST /session/disk: what the agent's container's disk came to (repo's disk-ops.ts). The agent hears
+ * that it's filling, so it can free space while it still can (1). Whoever made it, who can start it again
+ * larger, hears only what the agent hasn't put right (githost#891): the disk is still low a while later, or
+ * is full, or the agent is asleep. Room again takes that back.
  */
 async function runnerDisk(
   access: Account.ContextAccess,
@@ -8134,35 +8154,61 @@ async function runnerDisk(
     throw invalid("agentId: this agent's");
   const agent = context.entity;
   if (agent.type !== "Bot") return;
-  const left =
+  if (body.says === "room") {
+    OwedOps.madeRoom(context);
+    return;
+  }
+  const asleep =
+    SessionSql.selectLive(context.sql, agent.accountId)?.state === "asleep";
+  const state =
+    body.says === "full"
+      ? "full"
+      : body.free < body.total * 0.05
+        ? "nearly full"
+        : "filling";
+  const is =
+    " disk is " +
+    state +
+    ": " +
     gb(body.free) +
     " free of " +
     gb(body.total) +
     " (" +
     String(Math.floor((body.free / body.total) * 100)) +
-    "%)";
-  const full = body.free < body.total * 0.05;
-  await TellingOps.tellAbout(
-    access,
-    agent,
-    agent.accountId,
-    (full ? "Your disk is nearly full: " : "Your disk is filling: ") +
-      left +
-      ". Free space now: remove clones, build output and caches you no longer need. Once it's full, " +
-      "nothing can run, rm included, and your work since the last save can't be kept. Whoever made you has been told.",
-    "disk",
-    now,
-  );
+    "%). ";
+  const makerHears = body.says !== "low" || asleep;
+  if (body.says !== "still-low")
+    await TellingOps.tellAbout(
+      access,
+      agent,
+      agent.accountId,
+      "Your" +
+        is +
+        "Free space now: remove clones, build output and caches you no longer need. Once it's full, " +
+        "nothing can run, rm included, and your work since the last save can't be kept. " +
+        (makerHears
+          ? "Whoever made you has been told."
+          : "Whoever made you is told if it's still low in 10 minutes."),
+      "disk",
+      now,
+    );
+  // As it is once the agent has been told: a session that ended meanwhile took its disk with it.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
-  if (live === undefined) return;
+  if (live === undefined || !makerHears) return;
   TellingOps.oweMaker(
     context,
     agent,
     live.id,
     agent.login +
-      (full ? "'s disk is nearly full: " : "'s disk is filling: ") +
-      left +
-      ". It has been told to free space. To give it more, stop it and start it again with a larger size.",
+      "'s" +
+      is +
+      (body.says === "still-low"
+        ? "It was told to free space, and hasn't freed enough. "
+        : asleep
+          ? "It's asleep, so it isn't freeing any. "
+          : "It has been told to free space. ") +
+      "To give it more, stop it and start it again with a larger size. It keeps its files and its " +
+      "conversation, but anything it's running is cut off.",
     "disk",
     now,
   );

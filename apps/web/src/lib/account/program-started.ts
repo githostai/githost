@@ -18,6 +18,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import type { IssueUpdate, IssueWrites } from "../collab-forms";
 import { bodies, onRepo } from "../repo/collab";
 import { issuePath } from "../format";
 import { repoIssueWrites } from "../repo/collab-writes";
@@ -32,6 +33,7 @@ import {
 } from "../program-stands";
 import {
   answerWords,
+  doneCloses,
   leadNameWrong,
   repoNameWrong,
   shownOf,
@@ -43,6 +45,7 @@ import {
   restingSince,
   workingSince,
 } from "./agent-state";
+import { type TasksShown, tasksOf } from "./agent-header";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import {
   pressStart,
@@ -102,6 +105,11 @@ export interface StartedPage {
     readonly full: string;
     readonly lead: string;
     readonly issue: number;
+    /** Whether that issue is open, and how many of its sub-issues are; null when it can't be read. */
+    readonly issueNow: {
+      readonly open: boolean;
+      readonly under: number;
+    } | null;
     /** Whether anyone can read the issue, as the repository is now; null when that can't be read. */
     readonly isPublic: boolean | null;
     /** Null while its start waits for something to run on, or couldn't be made once there was. */
@@ -115,6 +123,8 @@ export interface StartedPage {
     readonly question: string | null;
     /** What it waits for besides them, in words that follow "waiting for". */
     readonly waitsOn: readonly string[];
+    /** What its helpers are on now, while it's up; null for none. */
+    readonly tasks: TasksShown | null;
     /** Null when it has none, or it can't be read. */
     readonly goal: StartedGoal | null;
     /** What it has spent, and given the agents it started, in dollars; null when that can't be read. */
@@ -247,29 +257,24 @@ async function filesPull(
 }
 
 /**
- * The lead's first session (1 call). A start that waited for something to run on kept none (`id` null), so the lead's own list says
- * whether it still waits, or has begun since.
+ * Where the lead's conversation stands now: its session at work, else its newest, and what its helpers are on (1 call).
+ * A start that waited for something to run on kept no session, so the same list says whether it still waits.
  */
-async function leadsFirst(
+async function leadsNow(
   s: Services,
   ref: { readonly accountId: number },
-  id: string | null,
 ): Promise<{
   readonly session: Session.Detail | null;
   readonly waits: boolean;
+  readonly tasks: Session.List["tasks"];
 }> {
-  if (id !== null)
-    return {
-      session: await onAccount(s, "auth session by id", (a) =>
-        SessionClient.getSessionById(a, ref, id),
-      ),
-      waits: false,
-    };
-  const { sessions, waitsToStart } = await onAccount(s, "auth sessions", (a) =>
-    SessionClient.listSessions(a, ref, { before: null, limit: 1 }),
+  const { sessions, waitsToStart, tasks } = await onAccount(
+    s,
+    "auth sessions",
+    (a) => SessionClient.listSessions(a, ref, { before: null, limit: 1 }),
   );
   const session = sessions[0] ?? null;
-  return { session, waits: session === null && waitsToStart !== null };
+  return { session, waits: session === null && waitsToStart !== null, tasks };
 }
 
 /** The ways to give a lead of `owner`'s something to run on (2 calls). */
@@ -325,7 +330,7 @@ export async function startedPage(
     onRepo(s, "repo issue page", (a) =>
       IssuesClient.page(a, repoId, issue),
     ).catch(unreadable),
-    leadsFirst(s, ref, sessionId).catch(unreadable),
+    leadsNow(s, ref).catch(unreadable),
     onAccount(s, "auth budget", (a) =>
       BudgetClient.getBudget(a, ref, { before: null, limit: 1 }),
     ).catch(unreadable),
@@ -415,6 +420,14 @@ export async function startedPage(
       full,
       lead: login,
       issue,
+      issueNow:
+        page === null
+          ? null
+          : {
+              open: page.issue.state === "open",
+              under:
+                page.issue.subIssues.total - page.issue.subIssues.completed,
+            },
       isPublic,
       session: detail?.id ?? sessionId,
       ways,
@@ -431,7 +444,6 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
-        turnSince: session === null ? null : workingSince(session),
         wraps: wrapsUp(
           session === null ? null : workingSince(session),
           goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
@@ -441,6 +453,13 @@ export async function startedPage(
       question:
         question?.mine === true ? questionWords(question, null, null) : null,
       waitsOn: waitsOn(goal?.rest ?? null, me.id),
+      tasks:
+        state === "running" || state === "asleep"
+          ? tasksOf(first?.tasks ?? null, login, session ?? undefined, {
+              live: true,
+              state: "running",
+            })
+          : null,
       goal: goalFrom(goal, me.id),
       spent:
         money === null
@@ -459,22 +478,42 @@ export async function startedPage(
   };
 }
 
-/** What the person says about it, as a comment on their issue that names the lead (2 calls). */
+/** Closes the issue, or opens it again. One that refuses stays as it is: the words beside it matter more. */
+async function turnIssue(
+  issue: IssueWrites,
+  to: Pick<IssueUpdate, "state" | "state_reason">,
+): Promise<void> {
+  try {
+    await issue.update(to);
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    console.error("program: its issue couldn't be closed or opened", e);
+  }
+}
+
+/**
+ * What the person says about it, as a comment on their issue that names the lead (2 calls). Said once it's finished, it's
+ * what's next, so the issue Done closed opens again first (1).
+ */
 export async function tellLead(
   s: Services,
   now: NonNullable<StartedPage["now"]>,
   repoId: number,
   text: string,
 ): Promise<void> {
-  await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
-    `@${now.lead} ${text}`,
-  );
+  const issue = repoIssueWrites(s, { repoId, full: now.full }, now.issue);
+  if (now.goal?.state === "done" && now.issueNow?.open === false)
+    await turnIssue(issue, { state: "open" });
+  await issue.comment(`@${now.lead} ${text}`);
 }
 
 /**
  * What its person wrote with Done or Not yet, as their comment on the issue, where the page says their answers stay
  * (2 calls). It names nobody: the lead hears the answer itself, and a mention would wake one that's done. False where
  * the issue didn't take it.
+ *
+ * Done closes the issue too (1 call), since githost opened it for the program: left open, it says the work goes on. One
+ * with sub-issues still open stays, as does one that can't be closed: nothing on the page says it was.
  */
 export async function keepAnswer(
   s: Services,
@@ -483,17 +522,21 @@ export async function keepAnswer(
   verdict: "done" | "not_yet",
   why: string,
 ): Promise<boolean> {
+  const issue = repoIssueWrites(s, { repoId, full: now.full }, now.issue);
+  let kept = true;
   try {
-    await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
+    await issue.comment(
       answerWords(verdict, why),
       // A second press of one answer adds no second comment: whatever was said last tells one answer from the next.
       `answer-${String(now.agentId)}-${String(now.remarks.at(-1)?.id ?? 0)}`,
     );
-    return true;
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
-    return false;
+    kept = false;
   }
+  if (verdict === "done" && doneCloses(now.issueNow))
+    await turnIssue(issue, { state: "closed", state_reason: "completed" });
+  return kept;
 }
 
 /** `plan` with the name typed where a taken one stopped it; or what's wrong with that name. */

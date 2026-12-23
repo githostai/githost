@@ -398,7 +398,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   });
   assert.deepEqual(heldAsk(held("codespace", "sign-in"), 7), {
     head: "Waiting for you to sign in to Claude in garden",
-    line: "Nobody is signed in to Claude in garden, or that sign-in has stopped working. Sign in from its terminal, or type githost-runner there to open the sign-in. It starts by itself then.",
+    line: "Claude needs you to sign in, in garden's terminal. Type githost-runner there if the sign-in isn't open. It starts by itself then.",
     at: { href: "/codespaces/fuzzy-garden-7x9", label: "Open garden" },
   });
   // Theirs to put right; to somebody else, the same computer says only what's wrong (githost#639).

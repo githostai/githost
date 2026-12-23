@@ -264,10 +264,11 @@ async function formView(
   chosen: Chosen = NONE_CHOSEN,
 ): Promise<FormView> {
   const s = astro.locals.services;
+  // On a new one whose name is still to be typed, it may become Claude's, and the form then says whom that starts.
   const startsAgents =
     p.kind === "codespaces" &&
     p.level.kind !== "repository" &&
-    MODEL_LOGIN_NAMES.has(typed.name);
+    (typed.was === undefined || MODEL_LOGIN_NAMES.has(typed.name));
   const [key, repos, agents, waiting] = await Promise.all([
     publicKey(s, p),
     choosesRepos(p) ? repoChoices(s, p.level) : Promise.resolve([]),
@@ -386,7 +387,7 @@ async function save(
       problems.value =
         text(f, "sealing") === "1"
           ? "Give it a value."
-          : "Give it a value. Your browser seals it before it's sent, which needs JavaScript.";
+          : "Nothing arrived. Paste it again once this page has loaded. If that keeps happening, turn on JavaScript: your browser seals the value before it's sent.";
   }
   const hosts = typed.hosts
     .split(/\s+/)

@@ -8,6 +8,7 @@ import FileNames from "../../../components/FileNames.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import WaysToRun from "../../../components/sessions/WaysToRun.astro";
+import HelpersAtWork from "../../../components/agents/HelpersAtWork.astro";
 import GoalForms from "../../../components/agents/GoalForms.astro";
 import Said from "../../../components/program/Said.astro";
 import Layout from "../../../layouts/Layout.astro";
@@ -18,7 +19,7 @@ import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } f
 import { usd } from "../../../lib/money";
 import { load } from "../../../lib/page";
 import { restsWithPerson, type Stands } from "../../../lib/program-stands";
-import { anotherName, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
+import { anotherName, doneCloses, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -99,6 +100,8 @@ const telling = unsent !== null || !(stands === "says-done" && goal?.mayCall ===
 const given = now?.spent?.of ?? plan.budget / 1_000_000;
 const limit = amountWords(given);
 const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} spent${now.spent.given > 0 ? `, and ${usd(now.spent.given)} given to the agents it started` : ""}`;
+/** What it started is its helpers where the page lists them. */
+const waitsOn = (now?.waitsOn ?? []).map((w) => (w === "something it started" && now?.tasks !== null ? "its helpers" : w));
 /** How it stands, and what that means for whoever reads it. */
 const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   needs: ["Everything is made", now?.ways == null ? "Your lead starts by itself as soon as it can use Claude." : null],
@@ -107,7 +110,7 @@ const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   reading: ["Your lead is reading what you said", "Your lead writes here what it understood, and what it's doing first."],
   working: ["Your lead is working", null],
   asleep: ["Your lead is resting", "Your lead goes on when you tell it something."],
-  waits: ["Your lead is waiting", `${now === null || now.waitsOn.length === 0 ? "Something your lead started is still going" : `Your lead is waiting for ${now.waitsOn.join(", and for ")}`}. It goes on by itself after that.`],
+  waits: ["Your lead is waiting", `${now === null || waitsOn.length === 0 ? "Something your lead started is still going" : `Your lead is waiting for ${waitsOn.join(", and for ")}`}. It goes on by itself after that.`],
   asks: ["Your lead needs your answer", null],
   "works-and-asks": ["Your lead has a question for you", "Your lead goes on meanwhile with what doesn't need your answer."],
   told: ["Sent to your lead", "Your lead goes on once it has read what you said."],
@@ -225,6 +228,7 @@ const progress =
                   <h2>{standing[0]}</h2>
                   {standing[1] !== null && <p>{standing[1]}</p>}
                   {spent !== null && stands !== "needs" && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
+                  {now.tasks !== null && <HelpersAtWork tasks={now.tasks} />}
                 </div>
               )}
               {now.ways !== null && <WaysToRun ways={now.ways} short="Your lead" within="your lead" waits />}
@@ -237,7 +241,7 @@ const progress =
                 <p class="fm-made">{made === undefined ? "Your lead points to" : "Your lead also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
               )}
               {stands === "says-done" && goal !== null && goal.mayCall && (
-                <GoalForms of="program" reads={reads} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
+                <GoalForms of="program" reads={reads} closes={doneCloses(now.issueNow)} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
             </div></section>
           )}

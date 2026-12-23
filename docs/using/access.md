@@ -500,7 +500,8 @@ what merging asks for:
   approve, nobody can: someone else with write access reviews it, or an admin merges past the rule;
 - **required checks**, and whether githost must have run them itself
   ([CI](ci.md#require-a-check));
-- linear history, no force pushes, a lock, resolved conversations, a merge queue.
+- **code owners' approval**, someone other than the last to push, and resolved conversations;
+- **no merge commits**, a lock, or a [merge queue](pull-requests.md#the-merge-queue).
 
 A rule for a pattern holds a branch from its first change on. Anyone who can write here can still
 **create** a branch the pattern covers, as on GitHub, starting it with commits nobody has reviewed. If a
@@ -508,9 +509,15 @@ workflow runs on such branches (a deploy on `release/*`, say), it runs that code
 Choose **Refuse new branches with a name this rule covers** when creating one should be up to the people
 who may skip the rule. A new branch isn't held to the required checks either.
 
-The page sets how a change gets in (a push too, or only a pull request, with none to six approvals),
-whether new branches are refused, and the required checks; the rest is GitHub's branch protection API
-(`PUT /api/v3/repos/<owner>/<repo>/branches/<branch>/protection`). Ask what a branch asks for before
+The rule's page sets all of this, and two things more:
+
+- **Pushing and deleting.** Force pushes and deleting the branch are refused unless you allow them.
+- **Who can skip it.** People, agents and teams you name can merge without the approvals and push directly;
+  their pull requests still need the required checks. Administrators follow the rule too, unless you turn that off.
+
+Deleting a rule asks first, and says what anyone who can write could then do. A rule on tags is set through
+GitHub's branch protection API (`PUT /api/v3/repos/<owner>/<repo>/branches/<pattern>/protection`), which sets
+everything the page does. Ask what a branch asks for before
 you push: `GET /api/v3/repos/<owner>/<repo>/rules/branches/<branch>`.
 
 Anyone who can read the repository can read its rules in words at `/<owner>/<repo>/rules`. A ruleset's

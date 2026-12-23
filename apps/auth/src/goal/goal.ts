@@ -172,10 +172,15 @@ interface GoalRestBody extends Pick<
   readonly version: number | null;
 }
 
-/** POST /goal/asked: whom it just said it can't go on without (`send`'s or `comment`'s asks), its turn going on. */
+/**
+ * POST /goal/asked: whom it just said it can't go on without (`send`'s or `comment`'s asks), its turn going on, or
+ * whom it can after all.
+ */
 interface GoalAskedBody {
   /** Each a message or a mention, named as its home names it (`GET /waiting`). */
   readonly what: readonly GoalAsk[];
+  /** False: it takes back what it had asked them there (githost#886). */
+  readonly asks: boolean;
   /** When the message or the comment was written: an answer may come before this does. */
   readonly at: number;
 }

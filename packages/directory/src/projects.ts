@@ -12,7 +12,12 @@ const statement = <T>(q: Query<T>): Query<T> => q;
  */
 export async function claimProject(
   w: Writer,
-  c: { readonly ownerId: number; readonly title: string },
+  c: {
+    readonly ownerId: number;
+    readonly title: string;
+    /** The agent making it; undefined for a person. */
+    readonly makerId: number | undefined;
+  },
   at = Date.now(),
 ): Promise<{ readonly id: number; readonly number: number }> {
   const [, [made]] = await write(w, [
@@ -24,9 +29,17 @@ export async function claimProject(
     }),
     statement<{ id: number; number: number }[]>({
       sql:
-        "INSERT INTO projects (owner_id, number, title, title_lc, created_at, updated_at) " +
-        "SELECT ?, last, ?, ?, ?, ? FROM project_numbers WHERE owner_id = ? RETURNING id, number",
-      params: [c.ownerId, c.title, c.title.toLowerCase(), at, at, c.ownerId],
+        "INSERT INTO projects (owner_id, number, title, title_lc, created_at, updated_at, maker_id) " +
+        "SELECT ?, last, ?, ?, ?, ?, ? FROM project_numbers WHERE owner_id = ? RETURNING id, number",
+      params: [
+        c.ownerId,
+        c.title,
+        c.title.toLowerCase(),
+        at,
+        at,
+        c.makerId ?? null,
+        c.ownerId,
+      ],
     }),
   ] as const);
   if (made === undefined) throw new Error("project claim inserted no row");
@@ -42,6 +55,8 @@ export interface ProjectFacts {
   readonly readme: string | undefined;
   /** An organization's template (markProjectV2AsTemplate). */
   readonly template: boolean;
+  /** The agent that made it, by account id; undefined where a person did. */
+  readonly makerId: number | undefined;
 }
 
 /** The Project's title, visibility and state, as its object has them now. One subrequest. */
@@ -53,7 +68,7 @@ export async function setProject(
 ): Promise<void> {
   await write(w, [
     statement<{ id: number }[]>({
-      sql: "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, updated_at = ? WHERE id = ? RETURNING id",
+      sql: "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, maker_id = ?, updated_at = ? WHERE id = ? RETURNING id",
       params: [
         f.title,
         f.title.toLowerCase(),
@@ -62,6 +77,7 @@ export async function setProject(
         f.shortDescription ?? null,
         f.readme ?? null,
         f.template ? 1 : 0,
+        f.makerId ?? null,
         at,
         id,
       ],
@@ -132,6 +148,8 @@ export interface ProjectDeletion {
   readonly deletedAt: number;
   /** Who deleted it, by account id. */
   readonly deletedBy: number;
+  /** The agent that made it, by account id; undefined where a person did. */
+  readonly makerId: number | undefined;
 }
 
 /**
@@ -147,14 +165,14 @@ export async function setDeleted(
   await write(w, [
     statement<{ id: number }[]>({
       sql:
-        "INSERT OR IGNORE INTO deleted_projects (id, owner_id, number, title, created_at, deleted_at, deleted_by)" +
-        " SELECT id, owner_id, number, title, created_at, ?, ? FROM projects WHERE id = ? RETURNING id",
+        "INSERT OR IGNORE INTO deleted_projects (id, owner_id, number, title, created_at, deleted_at, deleted_by, maker_id)" +
+        " SELECT id, owner_id, number, title, created_at, ?, ?, maker_id FROM projects WHERE id = ? RETURNING id",
       params: [d.deletedAt, d.deletedBy, id],
     }),
     // One the index hadn't heard was restored, deleted again: as it was deleted last.
     statement<{ id: number }[]>({
-      sql: "UPDATE deleted_projects SET title = ?, deleted_at = ?, deleted_by = ? WHERE id = ? RETURNING id",
-      params: [d.title, d.deletedAt, d.deletedBy, id],
+      sql: "UPDATE deleted_projects SET title = ?, deleted_at = ?, deleted_by = ?, maker_id = ? WHERE id = ? RETURNING id",
+      params: [d.title, d.deletedAt, d.deletedBy, d.makerId ?? null, id],
     }),
     statement<{ id: number }[]>({
       sql: "DELETE FROM projects WHERE id = ? RETURNING id",
@@ -255,7 +273,7 @@ export async function setListing(
     }),
     statement<{ id: number }[]>({
       sql:
-        "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?," +
+        "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, maker_id = ?," +
         " items = ?, fields = ?, status = ?, target_date = ?, updated_at = ? WHERE id = ? RETURNING id",
       params: [
         l.title,
@@ -265,6 +283,7 @@ export async function setListing(
         l.shortDescription ?? null,
         l.readme ?? null,
         l.template ? 1 : 0,
+        l.makerId ?? null,
         l.items,
         l.fields,
         l.status ?? null,

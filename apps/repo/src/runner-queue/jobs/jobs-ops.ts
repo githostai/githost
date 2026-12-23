@@ -259,6 +259,7 @@ function enqueue(
         JobsSql.sayCut(sql, waiting, spec.cut);
         HeldOps.cutWaits(context);
       }
+      if (spec.pressed === true) JobsSql.sayPressed(sql, waiting);
       return { jobId: waiting };
     }
     const untaken = ends ? JobsSql.selectUntaken(sql, spec.session) : undefined;
@@ -821,7 +822,20 @@ function finish(
         );
       moved.push(
         result.ok
-          ? move(context, j.session, "running", now, opts)
+          ? move(context, j.session, "running", now, {
+              ...opts,
+              // Restarted to go on with the conversation it ended (githost#888): whether it did, as a resume says.
+              ...(spec.resumes === undefined
+                ? {}
+                : {
+                    why:
+                      result.resumed === true
+                        ? "resumed"
+                        : "fresh: " +
+                          (result.why ??
+                            "the githost-runner there is too old to go on with a conversation it ends"),
+                  }),
+            })
           : move(context, j.session, "ended", now, failedAs(result)),
       );
       // Unless a stop for it waits: that one settles it. Its own wake may wait too, at a month's limit.

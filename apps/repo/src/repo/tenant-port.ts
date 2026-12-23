@@ -183,6 +183,11 @@ interface TenantPort {
   ): Promise<readonly Repo.AccountId[]>;
   /** `POST /reach/members/which`: whether this account is an owner of the organization, as it stands. */
   owns(orgId: Repo.AccountId, accountId: Repo.AccountId): Promise<boolean>;
+  /** The same read: whether this account is in the organization now, as an owner or a member; false in a person's Tenant. */
+  hasMember(
+    tenantId: Repo.AccountId,
+    accountId: Repo.AccountId,
+  ): Promise<boolean>;
   /** `GET /issue-types`: the owner's issue types (GitHub's: an organization's; [] for a person). */
   issueTypes(tenantId: Repo.AccountId): Promise<IssueTypes.Val[]>;
 }

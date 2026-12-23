@@ -1,11 +1,12 @@
 // One branch rule in the settings (pages/[owner]/[repo]/settings/branches/[...pattern].astro), on
 // the repository's Repo object with the viewer's seal: its protected patterns and their rules
-// (ProtectionClient), written back whole with only the required checks, the approvals or the merge queue changed. The workflow job
+// (ProtectionClient), written back whole with only the part a form holds changed. The workflow job
 // names come from the checks at the default branch's tip (RefsClient, then CiClient): a check a job
 // makes defaults to "githost runs it", so a new rule is safe without anyone knowing the field exists.
 //
-// Bounds, in subrequests: ruleView 3 (the rules, the default branch's tip, its checks); saveRule,
-// saveLands and saveQueue 1 each.
+// Bounds, in subrequests: ruleView 3 (the rules, the default branch's tip, its checks); skipView 3 (the
+// organization's teams, any of the rule's past the first page, everyone's names); a save 1, one more to read
+// its teams' names where it names any, and up to 2 more to find whoever is being added; removeRule 1.
 
 import * as CiClient from "@githost/repo/ci-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -13,6 +14,9 @@ import type * as Protection from "@githost/repo/protection";
 import { mostSpecific } from "@githost/repo/patterns";
 import * as ProtectionClient from "@githost/repo/protection-client";
 import * as RefsClient from "@githost/repo/refs-client";
+import * as Tenant from "@githost/repo/tenant";
+import { accountIdOf } from "../account/org-settings";
+import type { User } from "../collab";
 import {
   QUEUE_DEFAULTS,
   type Lands,
@@ -20,19 +24,23 @@ import {
   type RequiredRow,
 } from "../protection";
 import type { Services } from "../services/request";
+import { onRepo, people } from "./collab";
 import type { FoundRepo } from "./page";
 
 /** Checks read at the default branch's tip for the job names: one page. */
 const CHECKS_READ = 100;
+/** Teams offered to add to who may skip a rule: one page. */
+const TEAMS_OFFERED = 100;
 
 /** What a new rule starts as: the rule a protected branch has always had (a pull request, one approval of its head). */
+const NEW_REVIEWS: Protection.Reviews = {
+  count: 1,
+  dismissStale: true,
+  lastPush: false,
+  codeOwners: false,
+};
 const NEW_RULE: Protection.Rule = {
-  reviews: {
-    count: 1,
-    dismissStale: true,
-    lastPush: false,
-    codeOwners: false,
-  },
+  reviews: NEW_REVIEWS,
   checks: null,
   enforceAdmins: true,
   linearHistory: false,
@@ -52,6 +60,8 @@ export interface RuleView {
   readonly found: Protection.Val | null;
   /** Whether `found` is this pattern's own rule. */
   readonly own: boolean;
+  /** The rule that would hold the pattern without its own: a broader pattern's; null when none does. */
+  readonly under: Protection.Val | null;
   /** The checks the default branch's workflow jobs made, by name, sorted. */
   readonly jobs: string[];
 }
@@ -82,8 +92,11 @@ export async function ruleView(
     // Its own rule, else the one that applies as merge and push choose it: the most specific
     // pattern that matches, ties to the first in protection's stored order.
     const own = rules.find((x) => x.pattern === full(pattern));
-    const found = own ?? mostSpecific(full(pattern), rules);
-    return { found, own: own !== undefined, jobs };
+    const under = mostSpecific(
+      full(pattern),
+      rules.filter((x) => x !== own),
+    );
+    return { found: own ?? under, own: own !== undefined, under, jobs };
   });
 }
 
@@ -125,6 +138,14 @@ async function jobNames(
   }
 }
 
+/** The rule as the page's forms show it: a new rule's settings where none applies. */
+export const ruleOf = (found: Protection.Val | null): Protection.Rule =>
+  found?.rule ?? NEW_RULE;
+
+/** The rule's approval settings; a new rule's where a push is allowed, which keeps none. */
+export const reviewsOf = (rule: Protection.Rule): Protection.Reviews =>
+  rule.reviews ?? NEW_REVIEWS;
+
 /** The rule's required checks, each with its source. */
 export function requiredRows(found: Protection.Val | null): RequiredRow[] {
   const c = found?.rule.checks;
@@ -137,40 +158,22 @@ export function requiredRows(found: Protection.Val | null): RequiredRow[] {
 
 /** How a change lands under the rule; a new rule's when there's none. */
 export function landsBy(found: Protection.Val | null): Lands {
-  const reviews = (found?.rule ?? NEW_RULE).reviews;
+  const { reviews } = ruleOf(found);
   return reviews === null ? "push" : reviews.count;
 }
 
-/** The rule's review settings with `lands`: its others kept. */
-function reviewsWith(
-  rule: Protection.Rule,
-  lands: Lands,
-): Protection.Rule["reviews"] {
-  if (lands === "push") return null;
-  const now = rule.reviews ?? NEW_RULE.reviews;
-  if (now === null) return null;
-  return { ...now, count: lands };
-}
-
-/** Writes how a change lands under `pattern`'s rule, and whether it refuses new branches; its required checks as they are. */
-export async function saveLands(
+/** Writes the parts of `pattern`'s rule that one form holds; every other part goes back as it's stored. */
+export async function saveParts(
   s: Services,
   r: FoundRepo,
   pattern: string,
   found: Protection.Val | null,
-  lands: Lands,
-  blockCreations: boolean,
+  parts: Partial<Omit<Protection.Rule, "bypass" | "bypassTeams">>,
 ): Promise<void> {
-  const rule = found?.rule ?? NEW_RULE;
-  await putRule(s, r, pattern, {
-    ...rule,
-    reviews: reviewsWith(rule, lands),
-    blockCreations,
-    bypassTeams: rule.bypassTeams.map((t) => t.slug),
-  });
+  await putRule(s, r, pattern, { ...ruleOf(found), ...parts });
 }
 
-/** Writes `pattern`'s rule: `found`'s (or a new one), with `rows` as its required checks. */
+/** Writes `pattern`'s rule with `rows` as its required checks. */
 export async function saveRule(
   s: Services,
   r: FoundRepo,
@@ -179,9 +182,7 @@ export async function saveRule(
   rows: RequiredRow[],
   strict: boolean,
 ): Promise<void> {
-  const rule = found?.rule ?? NEW_RULE;
-  await putRule(s, r, pattern, {
-    ...rule,
+  await saveParts(s, r, pattern, found, {
     checks:
       rows.length > 0
         ? {
@@ -192,7 +193,6 @@ export async function saveRule(
               .map((x) => x.context),
           }
         : null,
-    bypassTeams: rule.bypassTeams.map((t) => t.slug),
   });
 }
 
@@ -210,7 +210,7 @@ export function queueView(found: Protection.Val | null): {
   };
 }
 
-/** Writes `pattern`'s rule: `found`'s (or a new one), its merge queue `queue`, or none. */
+/** Writes `pattern`'s rule with its merge queue `queue`, or none. */
 export async function saveQueue(
   s: Services,
   r: FoundRepo,
@@ -218,27 +218,181 @@ export async function saveQueue(
   found: Protection.Val | null,
   queue: QueueForm | null,
 ): Promise<void> {
-  const rule = found?.rule ?? NEW_RULE;
-  await putRule(s, r, pattern, {
-    ...rule,
+  await saveParts(s, r, pattern, found, {
     mergeQueue: queue === null ? null : { ...queue, grouping: "ALLGREEN" },
-    bypassTeams: rule.bypassTeams.map((t) => t.slug),
   });
 }
 
+/** Someone who may skip the rule's pull request and approvals, as the page names them. */
+export type Skipper =
+  | { readonly kind: "account"; readonly id: number; readonly user: User }
+  | { readonly kind: "team"; readonly id: number; readonly name: string };
+
+export interface SkipView {
+  readonly skippers: readonly Skipper[];
+  /** The organization's teams that aren't on the list, to choose from: its first page. */
+  readonly teams: readonly { readonly slug: string; readonly name: string }[];
+}
+
+type TeamsAnswer = Awaited<ReturnType<typeof Tenant.teamsWhich>>;
+
+/** Those teams as they're called now; null when the viewer can't be told. */
+async function teamsNow(
+  s: Services,
+  r: FoundRepo,
+  ids: readonly number[],
+): Promise<TeamsAnswer["teams"] | null> {
+  const answer = await orNull(
+    onTenant(s, "tenant teams which", (t) =>
+      Tenant.teamsWhich(t, { tenantId: r.view.repo.tenantId }, { ids }),
+    ),
+  );
+  return answer?.teams ?? null;
+}
+
+/** Who may skip the rule, by name, and the teams that could be added. */
+export async function skipView(
+  s: Services,
+  r: FoundRepo,
+  found: Protection.Val | null,
+): Promise<SkipView> {
+  const rule = ruleOf(found);
+  const [who, page] = await Promise.all([
+    people(s, rule.bypass),
+    orNull(
+      onTenant(s, "tenant teams", (t) =>
+        Tenant.teams(
+          t,
+          { tenantId: r.view.repo.tenantId },
+          { after: 0, limit: TEAMS_OFFERED },
+        ),
+      ),
+    ),
+  ]);
+  const names = new Map(page?.teams.map((t) => [t.teamId, t.name]));
+  const rest = rule.bypassTeams.filter((t) => !names.has(t.id));
+  if (rest.length > 0)
+    for (const t of (await teamsNow(
+      s,
+      r,
+      rest.map((x) => x.id),
+    )) ?? [])
+      names.set(t.teamId, t.name);
+  const listed = new Set(rule.bypassTeams.map((t) => t.id));
+  return {
+    skippers: [
+      ...rule.bypass.map((id): Skipper => ({
+        kind: "account",
+        id,
+        user: who(id),
+      })),
+      ...rule.bypassTeams.map((t): Skipper => ({
+        kind: "team",
+        id: t.id,
+        name: names.get(t.id) ?? t.slug,
+      })),
+    ],
+    teams: (page?.teams ?? [])
+      .filter((t) => !listed.has(t.teamId))
+      .map((t) => ({ slug: t.slug, name: t.name })),
+  };
+}
+
+/** One change to who may skip the rule. */
+export type SkipEdit =
+  | { readonly kind: "add-account"; readonly login: string }
+  | { readonly kind: "add-team"; readonly slug: string }
+  | {
+      readonly kind: "remove";
+      readonly of: Skipper["kind"];
+      readonly id: number;
+    };
+
+/** Writes `pattern`'s rule with one person, agent or team more or fewer who may skip it. */
+export async function saveSkip(
+  s: Services,
+  r: FoundRepo,
+  pattern: string,
+  found: Protection.Val | null,
+  edit: SkipEdit,
+): Promise<void> {
+  const rule = ruleOf(found);
+  const gone = (kind: Skipper["kind"], id: number): boolean =>
+    edit.kind === "remove" && edit.of === kind && edit.id === id;
+  const added =
+    edit.kind === "add-account" ? [await accountIdOf(s, edit.login)] : [];
+  await putRule(
+    s,
+    r,
+    pattern,
+    {
+      ...rule,
+      bypass: [...new Set([...rule.bypass, ...added])].filter(
+        (id) => !gone("account", id),
+      ),
+      bypassTeams: rule.bypassTeams.filter((t) => !gone("team", t.id)),
+    },
+    edit.kind === "add-team" ? [edit.slug] : [],
+  );
+}
+
+/** Takes `pattern`'s own rule away. */
+export const removeRule = (
+  s: Services,
+  r: FoundRepo,
+  pattern: string,
+): Promise<void> =>
+  onRepo(s, "repo protection delete", (a) =>
+    ProtectionClient.deleteRule(a, r.repoId, full(pattern)),
+  );
+
+const orNull = <T>(p: Promise<T>): Promise<T | null> =>
+  p.catch((e: unknown) => {
+    if (e instanceof HttpError && e.status < 500) return null;
+    throw e;
+  });
+
+async function onTenant<T>(
+  s: Services,
+  what: string,
+  f: (t: Tenant.DomainAccess) => Promise<T>,
+): Promise<T> {
+  const e = await s.env();
+  return s.withSeal((on) => {
+    s.budget.spend(what);
+    return f({ TenantDomain: e.TenantDomain, token: on ?? undefined });
+  });
+}
+
+/**
+ * Writes the rule whole. Repo takes its teams by slug and keeps them by id, so each goes back by the slug it
+ * has now: by the one it had when it was added, a team renamed since would stop every save.
+ */
 async function putRule(
   s: Services,
   r: FoundRepo,
   pattern: string,
-  write: Protection.RuleWrite,
+  rule: Protection.Rule,
+  addTeams: readonly string[] = [],
 ): Promise<void> {
-  await s.withSeal(async (on) => {
-    s.budget.spend("repo protection put");
-    return ProtectionClient.putRule(
-      await access(s, on),
-      r.repoId,
-      full(pattern),
-      write,
-    );
-  });
+  const teams = rule.bypassTeams;
+  const now = new Map(
+    (teams.length === 0
+      ? null
+      : await teamsNow(
+          s,
+          r,
+          teams.map((t) => t.id),
+        )
+    )?.map((t) => [t.teamId, t.slug]),
+  );
+  const write: Protection.RuleWrite = {
+    ...rule,
+    bypassTeams: [
+      ...new Set([...teams.map((t) => now.get(t.id) ?? t.slug), ...addTeams]),
+    ],
+  };
+  await onRepo(s, "repo protection put", (a) =>
+    ProtectionClient.putRule(a, r.repoId, full(pattern), write),
+  );
 }

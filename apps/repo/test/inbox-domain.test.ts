@@ -36,7 +36,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
+import { declared, ownRowsOf, rowsIn, rowsOf } from "./rows-of.ts";
 import {
   DELIVERY_LINES,
   INBOX_ROUTES,
@@ -64,7 +64,7 @@ import { INBOX_FIXTURES } from "./fixtures/inbox.ts";
 import { acting, withCollab } from "./fixtures/collab-world.ts";
 import { addAccount } from "./directory.ts";
 import { answersFor, JOB_ID, MODS_ID, reads } from "@githost/directory/read";
-import { isWakeQueueMessage } from "@githost/lib/inbound";
+import { goalMessageId, isWakeQueueMessage } from "@githost/lib/inbound";
 import { noStanding } from "../src/tenant/reach/agent-standing.ts";
 import * as HeldOps from "../src/inbox/held/held-ops.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -3673,6 +3673,65 @@ describe("threads: settling, counts and reads", () => {
     ).toEqual([3000]);
   });
 
+  it("reads what it was told of an agent's goal once its owner calls the goal, and nothing told since (githost#895)", async () => {
+    const name = await fresh("person");
+    const say = (id: string, from: number) =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "message:" + id,
+          repo: null,
+          subject: { type: "Message", id, title: id, url: "/x" },
+          reason: "message",
+          actor: { accountId: from, kind: "Bot", ownerId: A.person },
+          state: { v: 1, now: { message: id }, was: { message: "" } },
+        }),
+      );
+    const called = (at: number, done: boolean, gone?: true) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "auth", purpose: "deliver", for: "person" },
+        { repoId: null, number: null, from: A.agent, at, done, gone },
+      );
+    const unread = async () =>
+      new Set((await threadsOf(name, "person")).threads.map((t) => t.text));
+    const claimed = goalMessageId(A.agent, 1_000);
+    const again = goalMessageId(A.agent, 2_000);
+    const others = goalMessageId(A.stranger, 1_000);
+    await say(claimed, A.agent);
+    await say(others, A.stranger);
+    await say("aa", A.agent);
+    await settle(name);
+    expect(await unread()).toEqual(new Set([claimed, others, "aa"]));
+    // Its agent gone, retired say: nobody called the goal, so it's still to be read.
+    await called(1_500, true, true);
+    expect((await unread()).size).toBe(3);
+    await called(1_500, false);
+    expect(await unread()).toEqual(new Set([others, "aa"]));
+    // Said again since: it stands through a late call of the one before, and is read by its own.
+    await say(again, A.agent);
+    await called(1_500, false);
+    await settle(name);
+    expect(await unread()).toEqual(new Set([again, others, "aa"]));
+    await called(2_500, true);
+    expect(await unread()).toEqual(new Set([others, "aa"]));
+    // Called before it had rung: it never does.
+    await say(goalMessageId(A.agent, 3_000), A.agent);
+    await called(3_500, true);
+    await settle(name);
+    expect(await unread()).toEqual(new Set([others, "aa"]));
+    // As many as it looks through, all unread.
+    for (let i = 0; i < 12; i++)
+      await say(goalMessageId(A.agent, 4_000 + i), A.agent);
+    await settle(name);
+    const used = await ownRowsOf(stubOf(name), () => called(5_000, true));
+    // Its declaration has the issue's thread besides (12 and 9).
+    expect(used).toEqual({ read: 70, written: 20 });
+    expect((await unread()).size).toBe(4);
+  });
+
   it("hears a message once however often it comes, without keeping its event", async () => {
     const name = await fresh("stranger");
     const message = delivery(0, {
@@ -5302,6 +5361,210 @@ describe("push: devices, the allowlist, quiet hours", () => {
       "https://push.example.test/loud",
       "https://push.example.test/quiet",
     ]);
+  });
+
+  it("sends an account notice that says so, held through quiet hours, and none once it's settled or read (githost#841)", async () => {
+    const name = await fresh("stranger");
+    for (let i = 0; i < MAX_DEVICES; i++)
+      await (
+        await put(
+          name,
+          "p" + String(i),
+          "https://push.example.test/p" + String(i),
+        )
+      ).text();
+    const start = now();
+    let n = 0;
+    const notice = (title: string, over: Partial<Inbox.Delivery> = {}) =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "asks" + String(n++),
+          at: start + n,
+          repo: null,
+          subject: {
+            type: "AccountNotice",
+            id: "agent:" + String(A.agent),
+            title,
+            url: "/agents/mona/scout#asks",
+          },
+          reason: "account",
+          state: null,
+          ...over,
+        }),
+      );
+    const push = "mona/scout is waiting for you";
+    const sent = () => fake.pushes.map((p) => [p.push.title, p.push.body]);
+    // Most go no further than the page.
+    await notice("mona/scout's disk is filling");
+    await settle(name);
+    expect(sent()).toEqual([]);
+    // Settled before the queue runs, and one that says something newer.
+    await notice("It wants to run a command on studio", { push });
+    await notice("It has its answer", { settled: true });
+    await settle(name);
+    await notice("It wants to run a command on studio", { push });
+    await notice("mona/scout's disk is filling");
+    await settle(name);
+    expect(sent()).toEqual([]);
+    await notice("It wants to edit a file on studio", { push });
+    await settle(name);
+    await settle(name);
+    expect(sent()).toEqual(
+      Array.from({ length: MAX_DEVICES }, () => [
+        push,
+        "It wants to edit a file on studio",
+      ]),
+    );
+    expect(fake.pushes[0]?.push.url).toBe("/agents/mona/scout#asks");
+    // Once it has settled, the next one goes too.
+    await notice("It has its answer", { settled: true });
+    await notice("It wants to run a command on studio", { push });
+    await settle(name);
+    await settle(name);
+    expect(sent()).toHaveLength(2 * MAX_DEVICES);
+    // Held for quiet hours, and settled in them.
+    const quiet = await fresh("stranger");
+    const minute = Math.floor((now() % 86_400_000) / 60_000);
+    const hours = { start: (minute + 1435) % 1440, end: (minute + 120) % 1440 };
+    await (
+      await put(quiet, "q", "https://push.example.test/q", {
+        quiet: { ...hours, zone: "UTC" },
+      })
+    ).text();
+    fake.pushes.length = 0;
+    const held = (title: string, over: Partial<Inbox.Delivery>) =>
+      deliver(
+        quiet,
+        delivery(0, {
+          event: "held" + String(n++),
+          at: start + n,
+          repo: null,
+          subject: { type: "AccountNotice", id: "agent:1", title, url: "/x" },
+          reason: "account",
+          state: null,
+          ...over,
+        }),
+      );
+    await held("It wants to run a command on studio", { push });
+    await settle(quiet);
+    await held("It has its answer", { settled: true });
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([]);
+    // Or its line has said something else in them; what still stands goes when they end.
+    await held("It wants to run a command on studio", { push });
+    await settle(quiet, 22 * 60 * 60_000);
+    fake.pushes.length = 0;
+    await held("It wants to edit a file on studio", { push });
+    await settle(quiet);
+    await held("mona/scout's disk is filling", {});
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([]);
+    await settle(quiet, 21 * 60 * 60_000);
+    await held("It wants to edit a file on studio", { push });
+    await settle(quiet);
+    expect(sent()).toEqual([]);
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([[push, "It wants to edit a file on studio"]]);
+  });
+
+  it("queues a notice's push within its rows, however many wait (githost#841)", async () => {
+    const name = await fresh("stranger");
+    for (let i = 0; i < MAX_DEVICES; i++)
+      await (
+        await put(
+          name,
+          "p" + String(i),
+          "https://push.example.test/p" + String(i),
+        )
+      ).text();
+    const used = await runInDurableObject(
+      stubOf(name),
+      async (object: InboxDomain) => {
+        const { context } = object;
+        if (context === undefined) throw new Error("no context");
+        const { sql } = context;
+        const at = now();
+        for (const d of PushSql.listDevices(sql))
+          for (let i = 0; i < 60; i++) {
+            const key = "k" + String(i);
+            const push = {
+              key,
+              title: "t",
+              body: "b",
+              url: "/",
+              threadId: 9,
+              at,
+            };
+            PushSql.queuePush(
+              sql,
+              d.device.deviceId,
+              null,
+              push,
+              at + 9e6,
+              at + 9e7,
+            );
+          }
+        const threadId = ThreadsSql.foldNotice(
+          sql,
+          {
+            key: "account|AccountNotice|agent:1",
+            repo: null,
+            subject: {
+              type: "AccountNotice",
+              id: "agent:1",
+              title: "t",
+              url: "/x",
+            },
+            reason: "account",
+            at,
+            actor: null,
+            relation: null,
+            role: null,
+            retiredMentionId: null,
+            retiredMentionAt: null,
+            watch: null,
+          },
+          true,
+        );
+        expect(threadId).toBeDefined();
+        const message: PushOps.NoticeMessage = {
+          type: "push/notice",
+          key: "account|AccountNotice|agent:1",
+          title: "t",
+          body: "b",
+          url: "/x",
+          at,
+        };
+        return await rowsIn(sql, () =>
+          PushOps.queueNotice({ context }, message),
+        );
+      },
+    );
+    expect(used).toEqual(PushOps.noticePolicy.rows);
+    // The delivery itself only queues that, within what it declares.
+    const came = await rowsOf(stubOf(name), () =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "newer",
+          at: now(),
+          repo: null,
+          subject: {
+            type: "AccountNotice",
+            id: "agent:1",
+            title: "t",
+            url: "/x",
+          },
+          reason: "account",
+          state: null,
+          push: "mona/scout is waiting for you",
+        }),
+      ),
+    );
+    const most = declared(INBOX_ROUTES, "POST", "/deliver");
+    expect(came.read).toBeLessThanOrEqual(most.read);
+    expect(came.written).toBeLessThanOrEqual(most.written);
   });
 
   it("keeps a push about what they're looking at until they've looked away, and sends it only if it's still unread (githost#793)", async () => {
@@ -9580,6 +9843,41 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
   });
 
+  it("ends a question whose agent takes it back, and leaves anybody else's (githost#886)", async () => {
+    const name = await fresh("person");
+    const word = (v: number, from: number, answer?: string) => {
+      const d = on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        {
+          mention: "c-" + String(v),
+          ...(answer === undefined ? {} : { answer }),
+        },
+        { mention: "", ...(answer === undefined ? {} : { answer: "" }) },
+      );
+      return {
+        ...d,
+        actor: { accountId: from, kind: "Bot", ownerId: A.person } as const,
+      };
+    };
+    const asked = async () =>
+      (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.asks));
+    await deliver(name, word(10, A.agent, "e-10"));
+    expect(await asked()).toEqual([true]);
+    // Another agent takes back what it never asked here: this one still waits.
+    await deliver(name, word(11, A.orgAgent, "-"));
+    expect(await asked()).toEqual([true]);
+    await deliver(name, word(12, A.agent, "-"));
+    // The words that say so are still to be read, and wait on nobody.
+    expect(await asked()).toEqual([false]);
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await asked()).toEqual([]);
+  });
+
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
     const name = await fresh("person");
     const words = (n: number): string =>
@@ -9762,6 +10060,29 @@ describe("what's ready (GET /ready)", () => {
     expect((await ready(name)).groups[0]?.asks).toMatchObject([
       { kind: "assigned", asks: false },
     ]);
+    // The agent that asked has ended (githost#886): nothing waits on them, and what it wrote is still to be read. Asked by
+    // somebody else since, it stands.
+    const gone = (from: number) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "repo", purpose: "deliver", for: "person" },
+        {
+          repoId: REPOS.personRepo,
+          number: 1,
+          from,
+          at: Date.now() + fake.skew,
+          done: false,
+          gone: true,
+        },
+      );
+    await deliver(name, { ...comment(1, 28, true), actor: byMember });
+    await settle(name);
+    await gone(A.stranger);
+    expect(await all()).toMatchObject([{ asks: true }]);
+    await gone(A.member);
+    expect(await all()).toMatchObject([{ read: false, asks: false }]);
     // Asked again it stands again, until its author deletes it.
     await deliver(name, comment(1, 30, true));
     await readAll();

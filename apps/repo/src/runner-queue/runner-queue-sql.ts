@@ -9,6 +9,7 @@ import workflows0001 from "../../migrations/runner-queue/workflows/0001-tables.s
 import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-queue/runner-said/0002-cannot-start.sql";
 import folders0001 from "../../migrations/runner-queue/runner-folders/0001-table.sql";
+import disk0001 from "../../migrations/runner-queue/runner-disk/0001-low-since.sql";
 import lost0001 from "../../migrations/runner-queue/runner-lost/0001-agents.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -33,6 +34,8 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-said", version: 2, name: "cannot-start", sql: said0002 },
   // What agents' folders on a person's computer hold: an aspect of its own for the same reason.
   { aspect: "runner-folders", version: 1, name: "table", sql: folders0001 },
+  // Since when its container's disk is low (disk-ops.ts): an aspect of its own for the same reason.
+  { aspect: "runner-disk", version: 1, name: "low-since", sql: disk0001 },
 ];
 
 type RunnerRow = {
@@ -264,19 +267,29 @@ function endedFirst(sql: SqlStorage, start: number): boolean {
   );
 }
 
-/** The mark its container's free disk was last told past. */
-function selectDiskTold(sql: SqlStorage): number {
+type DiskTold = {
+  /** The mark its container's free disk was last told past. */
+  readonly told: number;
+  /** Since when it's low and whoever made the agent hasn't heard. */
+  readonly lowSince: number | null;
+};
+
+function selectDiskTold(sql: SqlStorage): DiskTold {
   return (
     sql
-      .exec<{ readonly told: number }>(
-        "SELECT disk_told AS told FROM runner WHERE k = 1",
+      .exec<DiskTold>(
+        "SELECT disk_told AS told, disk_low_since AS lowSince FROM runner WHERE k = 1",
       )
-      .toArray()[0]?.told ?? 0
+      .toArray()[0] ?? { told: 0, lowSince: null }
   );
 }
 
-function setDiskTold(sql: SqlStorage, told: number): void {
-  sql.exec("UPDATE runner SET disk_told = ? WHERE k = 1", told);
+function setDiskTold(sql: SqlStorage, disk: DiskTold): void {
+  sql.exec(
+    "UPDATE runner SET disk_told = ?, disk_low_since = ? WHERE k = 1",
+    disk.told,
+    disk.lowSince,
+  );
 }
 
 /** Its machine as its agent's Account has now been told. */

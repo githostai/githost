@@ -9,6 +9,7 @@ import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Inbound from "@githost/lib/inbound";
+import { goalMessageId } from "@githost/lib/inbound";
 import { isAgentId, messageEnds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -25,6 +26,7 @@ import * as ChainSql from "../chain/chain-sql.ts";
 import * as GoneOps from "../gone/gone-ops.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
+import * as PushOps from "../push/push-ops.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as SendsOps from "../../sends/sends-ops.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
@@ -215,31 +217,52 @@ function answered(
 
 /** `POST /subjects/judged`'s body. */
 function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
-  const { repoId, number, from, at, done } = body;
+  const { repoId, number, from, at, done, gone } = body;
   if (
-    !isInt(repoId) ||
-    !isInt(number) ||
+    !(isInt(repoId) || repoId === null) ||
+    !(isInt(number) || number === null) ||
     !isInt(from) ||
     !isInt(at) ||
-    typeof done !== "boolean"
+    typeof done !== "boolean" ||
+    (gone !== undefined && gone !== true)
   )
-    return contract("judged takes {repoId, number, from, at, done}");
-  return { repoId, number, from, at, done };
+    return contract("judged takes {repoId, number, from, at, done, gone?}");
+  return { repoId, number, from, at, done, gone };
 }
 
-/** `POST /subjects/judged`: what `from` had written on the issue by `at` is read, and answered if its goal is done. */
+/** Messages about one agent's goals looked through when its goal is called, the newest first: one claim, seldom two. */
+const GOAL_MESSAGES = 10;
+
+/**
+ * `POST /subjects/judged`: what they'd been told of the goal by `at` is read, and what `from` had written on its
+ * issue, answered if the goal is done.
+ */
 function judged(
   context: Ctx.Context,
-  { repoId, number, from, at, done }: Inbox.JudgedBody,
+  { repoId, number, from, at, done, gone }: Inbox.JudgedBody,
   now: number,
 ): void {
   // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
   context.storage.transactionSync(() => {
+    // "It says its goal is done", and they've just said whether it is (githost#895). Of an agent that's gone,
+    // nobody has.
+    if (gone !== true)
+      readKeys(
+        context,
+        SlotsSql.unreadBetween(
+          context.sql,
+          SlotsOps.messageKey(goalMessageId(from, 0)),
+          SlotsOps.messageKey(goalMessageId(from, at)),
+          GOAL_MESSAGES,
+        ),
+        now,
+      );
+    if (repoId === null || number === null) return;
     for (const type of ["Issue", "PullRequest"])
       SlotsOps.judgedElsewhere(
         context,
         String(repoId) + "|" + type + "|" + String(number),
-        { from, at, done },
+        { from, at, done, gone: gone === true },
         now,
       );
   });
@@ -407,6 +430,7 @@ function deliverIn(
       watch: null,
     };
     ThreadsSql.foldNotice(sql, folds, d.quiet !== true);
+    PushOps.notice(context, d, folds.key);
     return;
   }
   const write = {
@@ -463,7 +487,7 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
   return {
     text: body.text,
     repoId: body.repoId,
-    ...(body.asks === true ? { asks: true } : {}),
+    ...(typeof body.asks === "boolean" ? { asks: body.asks } : {}),
     ...(body.shownAt === undefined ? {} : { shownAt: body.shownAt }),
     ...(body.answers === undefined ? {} : { answers: body.answers }),
     ...(body.sentId === undefined
