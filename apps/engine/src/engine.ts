@@ -584,8 +584,10 @@ export interface CodeEngineCommit {
 /** A commit in a list (log, history): with its tree, which REST's commit.tree names. */
 export type CodeListedCommit = CodeCommit & {
   tree: string;
-  /** With `landedIn`: the pull request that merged as that merge, if one did. */
+  /** In a log: the pull request that merged as `landedIn`, or as this commit itself. */
   landedPull?: number | undefined;
+  /** In a branch's log: it was pushed straight to that branch, and no pull request here had it. */
+  straight?: true | undefined;
   /** Asked with `whose`. */
   came?: CodeCame | undefined;
 };

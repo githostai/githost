@@ -198,8 +198,10 @@ export interface Commit {
   parents: string[];
   /** In a list that leaves merges out: the newest left-out merge that joined it (its landing). */
   landedIn?: string | undefined;
-  /** With `landedIn`: the pull request that merged as it. */
+  /** In a branch's history: the pull request that merged as `landedIn`, or as this commit itself. */
   landedPull?: number | undefined;
+  /** In a branch's history: it was pushed straight there, and no pull request here had it. */
+  straight?: true | undefined;
   author: Signature;
   committer: Signature;
   message: string;
