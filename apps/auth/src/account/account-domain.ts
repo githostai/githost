@@ -943,8 +943,6 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postCodespaceStop(access);
       case "POST /session/wake":
         return await SessionDomain.postWake(access);
-      case "POST /session/undo":
-        return await SessionDomain.postUndo(access, request);
       case "GET /session":
         return SessionDomain.getSession(access);
       case "GET /session/reach":

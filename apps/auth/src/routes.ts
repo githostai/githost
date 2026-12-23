@@ -2244,16 +2244,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "session",
-    method: "POST",
-    path: "/session/undo",
-    accepts: [service(["auth"], "session")],
-    subrequests: 0,
-    // Measured in auth's own tests (rows-from-units.ts): at most 32 read and 13 written past the floor.
-    rows: { read: 50, written: 19 },
-    summary: "Undo a start whose enqueue failed: the start's own compensation.",
-  },
-  {
-    aspect: "session",
     method: "GET",
     path: "/session",
     accepts: [principal, service(FRONTS, "session")],

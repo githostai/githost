@@ -12,8 +12,7 @@
 // Interleaving: the awaits are an administrator's check, the owner's pick, a seal's signing, the
 // RunnerQueue's enqueue and the home Tenant's delivery. After each, what
 // a write rests on is read again, and the writes run in one synchronous transaction. A start is
-// recorded before its enqueue and undone here when the enqueue fails (POST /session/undo is the
-// same undo, for a start whose request didn't live to do it).
+// recorded before its enqueue and undone here when the enqueue fails (failPrepare).
 //
 // A goal or role set anew by someone else is a line in the agent's Inbox (the gateway's, reason
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
@@ -315,17 +314,6 @@ function parseGoalBody(body: unknown): Session.GoalBody {
 function parseRoleBody(body: unknown): Session.RoleBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
   return { role: parseRole(body.role) };
-}
-
-/** POST /session/undo's body. */
-function parseUndoBody(body: unknown): Session.UndoBody {
-  if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { session, why } = body;
-  if (typeof session !== "string" || session === "" || session.length > 128)
-    throw invalid("session: a session's id");
-  if (typeof why !== "string" || why.length > 500)
-    throw invalid("why: at most 500 characters");
-  return { session, why };
 }
 
 const isId = (value: unknown): value is number =>
@@ -3675,7 +3663,7 @@ function withKit(job: PrepareJob, kit: SessionGuideKit["kit"]): PrepareJob {
 
 /**
  * A preparation that can't be done: a start's session ends `failed: <why>` (the one it renewed goes
- * back as undoStart puts it), so no start is left starting; a recast is let go, its session keeping
+ * back to asleep, or to starting if its runner never answered its start), so no start is left starting; a recast is let go, its session keeping
  * the role it had. Its row goes either way. Whoever made the agent hears (1), as of a start its
  * runner refuses: the caller was answered 202 long before, and nobody else is looking.
  */
@@ -7489,45 +7477,6 @@ async function stopCodespace(
 }
 
 /**
- * POST /session/undo: undo a start whose enqueue failed (auth `session`, for this agent). Only a
- * session still starting; the one it renewed goes back to asleep, which its runner's next report
- * corrects if it's running, or to starting if its runner never answered its start (no native id).
- * Done twice, the second changes nothing.
- */
-function undoStart(
-  access: Account.ContextAccess,
-  body: Session.UndoBody,
-  now: number,
-): void {
-  const { context } = access;
-  requireActingFor(access, context.entity.accountId);
-  const agent = refreshAgent(context);
-  const ref = { accountId: agent.accountId, id: body.session };
-  const session = SessionSql.select(context.sql, ref);
-  if (session === undefined || session.state !== "starting") return;
-  const renewed =
-    session.renews === null
-      ? undefined
-      : SessionSql.select(context.sql, {
-          accountId: agent.accountId,
-          id: session.renews,
-        });
-  undo(
-    context,
-    ref,
-    body.why,
-    renewed === undefined
-      ? null
-      : {
-          ref: renewed,
-          state: renewed.nativeId === null ? "starting" : "asleep",
-          since: now,
-        },
-    now,
-  );
-}
-
-/**
  * Whether this caller, who may see the agent's sessions and goal, reads the brief `by` gave it at `at`:
  * a session's `message`, a goal's body. A session hears it first, so it's the transcript's first words:
  * read, as the transcript is, by its person owner and its chain with a full credential, and by whoever
@@ -11227,7 +11176,6 @@ export {
   parseStopBody,
   parseStartBody,
   parseProgramStart,
-  parseUndoBody,
   parseWakeCheckBody,
   putListed,
   relist,
@@ -11297,7 +11245,6 @@ export {
   turnStage,
   tellListed,
   tellListing,
-  undoStart,
   wakeCheck,
   activityMoved,
   tellResting,

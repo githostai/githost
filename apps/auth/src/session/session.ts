@@ -721,12 +721,6 @@ type SessionLine =
       readonly at: number;
     };
 
-/** POST /session/undo. */
-interface SessionUndoBody {
-  readonly session: string;
-  readonly why: string;
-}
-
 /** GET /session/list?before=&limit=. */
 /** What one session used, and is doing. */
 interface SessionUsage {
@@ -2303,7 +2297,6 @@ export type {
   SessionRoleBody as RoleBody,
   SessionAbout as About,
   SessionLine as Line,
-  SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
   SessionLost as Lost,
