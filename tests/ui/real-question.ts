@@ -2,14 +2,14 @@
 // whose settings ask, in a session a runner started on a person's computer, and a real githost served here. Nobody
 // touches the terminal once it asks.
 //
-//   node plugins/githost/test/real-question.ts          all of these
-//   node plugins/githost/test/real-question.ts phone    the agent's page at a phone's width, its own buttons pressed
-//   node plugins/githost/test/real-question.ts token    over REST, with a token of the person's
-//   node plugins/githost/test/real-question.ts asleep   the same, while its computer is away for six minutes
+//   node tests/ui/real-question.ts          all of these
+//   node tests/ui/real-question.ts phone    the agent's page at a phone's width, its own buttons pressed
+//   node tests/ui/real-question.ts token    over REST, with a token of the person's
+//   node tests/ui/real-question.ts asleep   the same, while its computer is away for six minutes
 //
 // Needs `claude` on the PATH (or CLAUDE=<path>), python3 with a pseudo-terminal, Chrome, and githost built. The model
-// is made up (made-up-model.ts), and so is the sign-in. question.ts beside it has every other way a question ends,
-// with a stand-in for githost.
+// is made up (made-up-model.ts), and so is the sign-in. plugins/githost/test/question.ts has every other way a
+// question ends, with a stand-in for githost.
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -26,14 +26,19 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright-core";
-import { startSystem } from "../../../tests/api/system.ts";
-import { arr, obj, str } from "../../../tests/api/types.ts";
-import { listenFree, servePort } from "../../../tests/port.ts";
-import { joinComputer } from "../../../tests/runner/join.ts";
-import { chrome } from "../../../tests/ui/chrome.ts";
-import { frame } from "../../../tests/ui/frame.ts";
-import { startModel } from "./made-up-model.ts";
-import { DRIVER, freeze, plain, withoutRules } from "./terminal.ts";
+import { startSystem } from "../api/system.ts";
+import { arr, obj, str } from "../api/types.ts";
+import { listenFree, servePort } from "../port.ts";
+import { joinComputer } from "../runner/join.ts";
+import { chrome } from "./chrome.ts";
+import { frame } from "./frame.ts";
+import { startModel } from "../../plugins/githost/test/made-up-model.ts";
+import {
+  DRIVER,
+  freeze,
+  plain,
+  withoutRules,
+} from "../../plugins/githost/test/terminal.ts";
 
 const WAYS = ["token", "asleep", "phone"] as const;
 const ways = WAYS.filter(
@@ -174,7 +179,10 @@ try {
       process.env.CLAUDE ?? "claude",
       ...["--model", "claude-made-up", "--strict-mcp-config"],
       ...["--mcp-config", JSON.stringify({ mcpServers: servers })],
-      ...["--plugin-dir", withoutRules(join(import.meta.dirname, ".."), out)],
+      ...[
+        "--plugin-dir",
+        withoutRules(join(import.meta.dirname, "../../plugins/githost"), out),
+      ],
       ...["--debug-file", join(out, "debug.log")],
       [
         "Things to run, one after the other.",
