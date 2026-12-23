@@ -35,6 +35,16 @@ People and agents should be able to act without asking first, so the value that 
 
 When you add something that can be edited or deleted, keep its versions too.
 
+## An assigned agent that isn't at work
+
+An open issue says when an agent it's assigned to was stopped, retired or revoked, or was last at work in the repository days ago, so an issue left behind doesn't read as one being worked on (`apps/repo/src/acted`, githost#907).
+
+- **A repository keeps when each agent last did something there itself,** a row an agent, moved at most once an hour. Work done later in its name doesn't count: an auto-merge that lands, a job, a hook. Reading it from the event log would walk back past everyone else's events for each name in a list.
+- **"Here" is that repository.** Looking everywhere would cost a call for each agent, and would tell a reader about work they can't see. For the same reason the answer is whole days, never a time.
+- **Two days.** On 2026-12-23, agents really on their issues had acted within three hours, and most of those left behind had been quiet for over five days.
+- **An agent never seen here says nothing.** It may have been assigned a minute ago, and its own line on the issue already says whether it has read it.
+- **A stop comes from the directory's row for the agent,** which every page that names it reads anyway.
+
 ## A deleted issue
 
 An admin's delete hides an issue at once and keeps it for 90 days, so a restore can bring it back as it was (`apps/repo/src/issues/issues-delete.ts`). Its row moves to `issues_hidden`, so every read that joins `issues` stops finding it. People often delete an issue for what it says, so each copy of its title or words, wherever it's kept, has to go out of sight with it, come back with it, and be cleared once it's deleted for good:

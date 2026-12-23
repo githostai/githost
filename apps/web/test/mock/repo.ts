@@ -3782,6 +3782,7 @@ export class RepoDomain {
         labels: { items: [BUG, DOCS], total: 2 },
         milestones: { items: milestones, total: 1 },
         // Blocked by one open issue and one done; blocks another, closed as not planned.
+        quiet: it.number === 5 ? [QUIET_BUILDER] : [],
         dependencies: {
           blockedBy: [
             dependency(8, "Decide what an empty row is", "open", null),

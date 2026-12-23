@@ -123,7 +123,7 @@ export default async function walk(w: Walk): Promise<void> {
     list.includes("last at work here 9 days ago") &&
       list.includes("last at work here 2 days ago"),
   );
-  await page.locator("summary", { hasText: "Assignee" }).click();
+  await page.getByText("Assignee", { exact: true }).first().click();
   await shot("menu-1440");
   const quiet = await both("quiet", `/${REPO}/issues?assignee=*quiet`);
   check(
@@ -142,4 +142,14 @@ export default async function walk(w: Walk): Promise<void> {
     "the issue says it beside its assignee",
     one.includes("It was last at work here 9 days ago."),
   );
+  // Asked whether to stop one, the question names the open issues it's still on.
+  await page.goto(`${base}/agents/${week[0]}?confirm=stop`);
+  await page.locator(".still-on").waitFor({ timeout: 15_000 });
+  check(
+    "the stop question names its open issues",
+    (await text()).includes(`${week[0].split("/")[1] ?? ""} is assigned `),
+  );
+  await shot("stop-1440");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("stop-390");
 }

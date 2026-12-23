@@ -1936,6 +1936,23 @@ void describe("server rendering", () => {
       /href="\/agents\/ada\/builder-1\?confirm=stop#stop"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Stop…</,
     );
     assert.doesNotMatch(before.html, /id="halt-h"/);
+    // The question asks for the issues it's still on by itself, with what draws them (githost#907).
+    const asks = await (
+      await fetch(`${base}/agents/ada/builder-1?confirm=stop`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const stillOn = /fetch\("(\/_server-islands\/StillOn\?[^"]+)"/.exec(
+      asks,
+    )?.[1];
+    assert.ok(stillOn !== undefined, "the question asks what it's still on");
+    assert.match(asks, /replaceServerIsland\s*=|function replaceServerIsland/);
+    const on = await fetch(base + stillOn, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(on.status, 200);
+    // Assigned nothing open, it adds nothing.
+    assert.doesNotMatch(await on.text(), /is assigned|couldn't be read/);
     t.after(async () => {
       await post({ action: "again" });
     });

@@ -522,7 +522,7 @@ const issues: Tool = {
   name: "issues",
   title: "List issues",
   description:
-    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. `not_at_work` names an open issue's assigned agents that somebody stopped, retired or revoked, or that have done nothing here for `quiet_days`. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
+    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. `not_at_work`: an open issue's agents that are stopped, retired or revoked, or did nothing here for `quiet_days`. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -530,7 +530,7 @@ const issues: Tool = {
       assignee: {
         type: "string",
         description:
-          'A login, "none", "any", or "quiet": an agent that has done nothing in this repository for 2 days or more.',
+          'A login, "none", "any", or "quiet": agents that did nothing here for 2 days.',
       },
       labels: S.labels,
       sort: { type: "string", enum: ["created", "updated", "comments"] },
@@ -809,7 +809,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees (`not_at_work`: those of an open issue that are agents and are stopped, retired or revoked, or have done nothing here for `quiet_days`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
