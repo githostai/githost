@@ -1959,6 +1959,8 @@ describe("MergePath", () => {
           { method: "merge" },
           T0,
         );
+        // What it lands later by itself doesn't say its agent was at work here (githost#907).
+        context.sql.exec("DELETE FROM agent_acted").toArray();
         for (const type of ["merge/compute", "merge/auto"] as const)
           await MergeActor.receive(
             { context: access.context },
@@ -1966,17 +1968,19 @@ describe("MergePath", () => {
           );
         return {
           tip: tipOf(access),
+          atWork: context.sql.exec("SELECT * FROM agent_acted").toArray(),
           auto: MergeSql.selectAutoMerge(context.sql, n),
           off: EventsSql.selectAfter(context.sql, 0, 1000)
             .map((e) => e.type)
             .filter((t) => t.startsWith("merge.auto_merge_")),
         };
       });
-    expect((await attempt("write")).tip).toBe(C);
+    expect(await attempt("write")).toMatchObject({ tip: C, atWork: [] });
     // Narrowed since: nothing lands, and auto-merge is off, disabled as GitHub says it when
     // whoever turned it on loses write, not refused.
     expect(await attempt("read")).toEqual({
       tip: A,
+      atWork: [],
       auto: null,
       off: ["merge.auto_merge_enabled", "merge.auto_merge_disabled"],
     });

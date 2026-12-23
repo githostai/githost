@@ -1,6 +1,7 @@
 // The issues aspect's tables (migrations/issues). Only this module writes them. Every cursor is
 // read (`.one()` / `.toArray()`), so no RETURNING is left unread to break the next transaction.
 // Tables hold no repo_id: the Domain is the repository, so reads fill `repoId` from the caller.
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import { errorText } from "@githost/lib/http-error";
@@ -1901,14 +1902,16 @@ function selectIssues(
   sql: SqlStorage,
   repoId: number,
   query: Issues.Query,
+  now: number,
   limit: number,
   skip = 0,
-): Issues.List<Issues.Val> {
+): Issues.Listed {
   const { numbers, next, counts } = IssuesListSql.listIssues(
     sql,
     query,
     limit,
     skip,
+    now,
   );
   const rows = new Map(
     sql
@@ -1921,13 +1924,19 @@ function selectIssues(
       .toArray()
       .map((row) => [row.number, row]),
   );
+  const items = numbers.flatMap((number) => {
+    const row = rows.get(number);
+    return row === undefined ? [] : [fromIssueRow(sql, repoId, row)];
+  });
   return {
-    items: numbers.flatMap((number) => {
-      const row = rows.get(number);
-      return row === undefined ? [] : [fromIssueRow(sql, repoId, row)];
-    }),
+    items,
     next,
     counts,
+    quiet: ActedSql.selectQuiet(
+      sql,
+      items.flatMap((i) => i.assignees),
+      now,
+    ),
   };
 }
 
