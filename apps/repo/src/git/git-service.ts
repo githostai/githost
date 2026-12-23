@@ -1041,13 +1041,13 @@ async function judgePush(
 ): Promise<PushHooks.Verdict | null> {
   if (a.kind !== "received" || a.error !== null) return null;
   const h = s.hooks;
-  if (h.registration === null && a.hooks?.githost === undefined) return null;
+  if (h.mods.length === 0 && a.hooks?.githost === undefined) return null;
   if (!s.engine.commands.some((c) => PushHooksJudge.judged(c.ref, h.isPublic)))
     return null;
   return PushHooksJudge.judge({
     leaf: { hooks: leaf, key: h.key, now: Date.now() },
-    reg: h.registration,
-    code: h.code,
+    mods: h.mods,
+    codes: h.codes,
     engine: PushHooksJudge.engineHooksOf(a.hooks),
     // refs/for refs become pull requests, never refs: hooks judge branches (judged()).
     updates: s.engine.commands,

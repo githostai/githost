@@ -186,11 +186,7 @@ function covers(p: Uint8Array, s: Uint8Array): boolean {
 }
 
 /** The hooks of `mod` that hear `event`, by index: a push's, those whose `ref` covers the one it moved. */
-function hearers(
-  mod: Mod,
-  event: string,
-  ref: string | null,
-): number[] {
+function hearers(mod: Mod, event: string, ref: string | null): number[] {
   return mod.hooks.flatMap((h, i) =>
     reactsTo(h, event) &&
     (ref === null || h.ref === null || h.ref.some((p) => refMatches(p, ref)))
@@ -327,8 +323,11 @@ async function register(
     if (m.source === undefined)
       return `${m.name}: ${m.error ?? "it couldn't be read"}`;
     // Only a registering update evaluates the stripper: no cost to any other request.
-    const stripped = (await import("./pushhooks-strip.ts")).strip(m.source);
-    if ("error" in stripped) return `${m.name}: ${stripped.error}`;
+    const stripped = (await import("./pushhooks-strip.ts")).strip(
+      m.source,
+      m.name,
+    );
+    if ("error" in stripped) return stripped.error;
     fresh.push({ file: m.name, bundle: m.oid, code: stripped.code });
   }
   if (registering.count + fresh.length > registering.limit)
@@ -438,8 +437,9 @@ const reasonOf = (refuse: string): string => {
 
 const ngOf = (v: { refuse: string; by: string }): string => {
   const said = reasonOf(v.refuse);
-  const base =
-    v.by.includes("/") ? `refused by mod ${v.by}` : `refused: ${v.by} failed`;
+  const base = v.by.includes("/")
+    ? `refused by mod ${v.by}`
+    : `refused: ${v.by} failed`;
   return said === "" ? base : `${base}: ${said}`;
 };
 
@@ -473,7 +473,8 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     } catch (e) {
       made = `they couldn't be registered: ${e instanceof Error ? e.message : String(e)}`;
     }
-    if (typeof made === "string") refuse(g.ref, { refuse: made, by: "the mods" });
+    if (typeof made === "string")
+      refuse(g.ref, { refuse: made, by: "the mods" });
     else {
       write = made.write;
       registered = made.loaded;
@@ -560,9 +561,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
       if (j === undefined || j.h.partial) return [];
       const { h } = j;
       if (cut.has(i))
-        return [
-          { j, why: "over 1,000 changed paths, or too large a tree" },
-        ];
+        return [{ j, why: "over 1,000 changed paths, or too large a tree" }];
       const om = h.content
         ? changes.find((c) => c.m.includes(i) && c.omitted !== undefined)
         : undefined;

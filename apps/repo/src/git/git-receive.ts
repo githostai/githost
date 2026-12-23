@@ -64,7 +64,7 @@ import * as PushHooksJudge from "../pushhooks/pushhooks-judge.ts";
 import * as PushHooksOps from "../pushhooks/pushhooks-ops.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
-import type { Registration } from "@githost/hooks/types";
+import type { Mod } from "@githost/hooks/types";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import { pusherOf } from "../repo/acting.ts";
@@ -574,7 +574,7 @@ async function openReceive(
         key,
         commands: allowed,
         head: headOid === undefined ? null : { ref: headRef, oid: headOid },
-        hooks: PushHooksJudge.specOf(hooks.registration),
+        hooks: PushHooksJudge.specOf(hooks.mods),
         pathGrant: engineScopes(paths.scopes),
         // Push protection, for githost's own tokens and other services' keys: those this pusher took a bypass for
         // don't refuse it, and with the repository's push protection off none does (githost's are still revoked).
@@ -760,7 +760,7 @@ async function commitChecked(
   const { context } = access;
   const o = req.outcome;
   const sent = await leakedSent(access, o);
-  const before = PushHooksSql.selectRegistration(context.sql);
+  const before = PushHooksSql.selectMods(context.sql);
   const reserved = PacksSql.receiveReserved(context.sql, req.id);
   if (
     reserved === null ||
@@ -799,23 +799,18 @@ async function commitChecked(
 }
 
 /**
- * The report, with a line for each start of a named agent that the register.ts this push put in place
+ * The report, with a line for each start of a named agent that the mods this push put in place
  * would have refused now (PushHooksStartable.landingLines: none when it put none in place; else the
  * directory 1 and each owner's home ≤ 3). The push has landed whatever they say.
  */
 async function withStarts(
   access: Repo.ContextAccess,
-  before: Registration | null,
+  before: readonly Mod[],
   report: Report,
 ): Promise<Report> {
-  const { sql } = access.context;
   const lines = await PushHooksStartable.landingLines(
     access,
     before,
-    () => ({
-      registration: PushHooksSql.selectRegistration(sql),
-      landing: PushHooksSql.selectLanding(sql)?.act ?? null,
-    }),
     PushHooksStartable.readerOf(access),
   );
   return lines.length === 0
@@ -1049,7 +1044,7 @@ function applyReceive(
       );
     const hookLines = [...PushHooksOps.messagesOf(hooked)];
     const hookRefused = new Map(hooked?.refused ?? []);
-    // Every run the leaf made is recorded, and a new register.ts counted, whatever then applies.
+    // Every run the leaf made is recorded, and each new file counted, whatever then applies.
     if (hooked !== null)
       PushHooksOps.recordVerdict(
         sql,
@@ -1219,11 +1214,9 @@ function applyReceive(
             session,
           }),
         );
-    // The registration this push makes, only with its default branch's update (main's applied(ref)).
+    // The mods this push leaves, only with its default branch's update (main's applied(ref)).
     if (hooked !== null) {
-      const registered = applied.find(
-        (u) => u.name === hooked.registration?.ref,
-      );
+      const registered = applied.find((u) => u.name === hooked.write?.ref);
       if (registered !== undefined) {
         PushHooksOps.registerIfApplied(
           sql,

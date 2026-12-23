@@ -1,29 +1,29 @@
 // Push hooks in Repo (docs/contributing/mods.md): a repository's
-// `.githost/register.ts` registers hooks that run in the hooks leaf (apps/hooks) and can refuse a
-// ref update. Named `pushhooks` apart from webhooks. The registration and its runs are this
+// mods (`.githost/mods/*.ts`) register hooks that run in the hooks leaf (apps/hooks) and can refuse a
+// ref update. Named `pushhooks` apart from webhooks. The mods registered and their runs are this
 // aspect's tables (migrations/pushhooks); the shapes the hooks leaf, the engine and repo share are
 // @githost/hooks/types.
 //
-// Where it runs: RepoDomain's push start hands RepoService the registration (`Start`); RepoService
+// Where it runs: RepoDomain's push start hands RepoService the mods (`Start`); RepoService
 // calls the leaf between the engine's answer and commit (≤ 1 register and 1 judge call), and
 // commit applies the verdict (`Verdict`) in its one transaction, with no call.
 import type {
   DoorCall,
   Every,
+  Mod,
   ModsPermissions,
-  Registration,
+  RegisteredHook,
   Run,
 } from "@githost/hooks/types";
 import type * as Acts from "../acts/acts.ts";
 
-/** Matchers, and globs per matcher, at most (crates/engine pushhooks.rs MATCHERS, GLOBS). */
+/** Hooks over all of a repository's mods, and globs a hook, at most (crates/engine pushhooks.rs MATCHERS, GLOBS). */
 const MAX_MATCHERS = 64;
 const MAX_GLOBS = 32;
-/** The matchers' JSON, at most (a registration past it is refused when pushed). */
+/** The JSON of the matchers that judge pushes, at most (mods past it are refused when pushed). */
 const MAX_SPEC = 4096;
 /** The push option an admin skips the program's hooks with. */
 const SKIP_OPTION = "githost.hooks";
-const MODULE = "register.ts";
 /** githost itself, for its own refusals (who may change the hooks). */
 const HOST = "githost";
 
@@ -32,13 +32,13 @@ const RUNS_MAX = 10_000;
 /** Runs one push may record (refs × hooks, each bounded: 21 refs, 64 hooks), at most. */
 const RUNS_PER_PUSH = 21 * 64;
 /**
- * New register.ts files a repository may register a UTC day: each loads a new isolate in the
+ * New or changed mods a repository may register a UTC day: each loads a new isolate in the
  * Worker Loader, billed per unique Worker per day, so a stranger's repository can't make them
- * without end. An admin's ways out (removing register.ts, `-o githost.hooks=skip`) register nothing.
+ * without end. An admin's ways out (taking a mod out, `-o githost.hooks=skip`) register nothing.
  */
 const REGISTERING_PER_DAY = 100;
 /**
- * Different register.ts files a repository may try a UTC day (pushhooks-try.ts), counted apart from
+ * Different files a repository may try a UTC day (pushhooks-try.ts), counted apart from
  * those it registers, so trying one never keeps a push out. Bounded for the same reason.
  */
 const TRIED_PER_DAY = 100;
@@ -59,17 +59,17 @@ interface Registering {
 }
 
 /**
- * What a push's start hands RepoService for judging: the stored registration and its code, the
+ * What a push's start hands RepoService for judging: the mods registered and the code of those that judge, the
  * day's registrations, the repository's key (the leaf's isolate id), and the pusher. RepoService
- * calls the leaf only when the engine's answer or the registration gives it something to judge.
+ * calls the leaf only when the engine's answer or the mods give it something to judge.
  */
 interface Start {
   readonly key: string;
   /** Who pushes, as a hook sees them. */
   readonly pusher: { readonly name: string; readonly kind: string };
-  readonly registration: Registration | null;
-  /** register.ts's stripped code for `registration.bundle`; null when it has none. */
-  readonly code: string | null;
+  readonly mods: readonly Mod[];
+  /** The stripped code of each file that judges pushes, by its name. */
+  readonly codes: Readonly<Record<string, string>>;
   readonly registering: Registering;
   /** The pusher is an admin. */
   readonly admin: boolean;
@@ -80,33 +80,34 @@ interface Start {
 }
 
 /**
- * What a judged write hands commit: the registration it was judged by (commit refuses the push
- * when the stored one changed meanwhile), the refs refused with their report-status reason, the
- * pusher's lines, the runs to record, and the registration to write if its ref applies.
+ * What a judged write hands commit: the mods it was judged by (commit refuses the push
+ * when those registered changed meanwhile), the refs refused with their report-status reason, the
+ * pusher's lines, the runs to record, and the mods to write if its ref applies.
  */
 interface Verdict {
-  /** The registration judged by: its tree and bundle; null: none was stored. */
-  readonly judgedBy: {
-    readonly tree: string;
-    readonly bundle: string | null;
-  } | null;
+  /** The files judged by, each at its version (PushHooksJudge.versionOf). */
+  readonly judgedBy: readonly string[];
   readonly refused: readonly (readonly [ref: string, reason: string])[];
   readonly lines: readonly string[];
   readonly runs: readonly Run[];
-  readonly registration: RegistrationWrite | null;
-  /** A new register.ts was loaded to register: counted against the day's. */
-  readonly registered: boolean;
+  /** The mods the push leaves, where it changes `.githost/` on the default branch. */
+  readonly write: ModsWrite | null;
+  /** How many files were loaded to register them: counted against the day's. */
+  readonly registered: number;
 }
 
-/** The registration a push to the default branch writes with its update (null: `.githost/` removed). */
-interface RegistrationWrite {
-  readonly ref: string;
-  readonly registration: Registration | null;
-  /** register.ts's stripped code; null keeps the stored code (a config-only change). */
+/** One mod an update leaves: `code` is its stripped code, null for a file the update didn't change. */
+interface ModWrite extends Mod {
   readonly code: string | null;
 }
 
-/** How the registered register.ts got onto the default branch. */
+/** Every mod an update of the default branch leaves: one that isn't here is taken out. */
+interface ModsWrite {
+  readonly ref: string;
+  readonly mods: readonly ModWrite[];
+}
+
+/** How a mod's file, as it's registered, got onto the default branch. */
 interface Landing {
   /** The act that landed it: who answers for its hooks. */
   readonly act: Acts.Def;
@@ -188,7 +189,7 @@ interface HookStart {
   readonly problem: string | null;
 }
 
-/** How the registered register.ts landed, for its readers: names, never a credential. */
+/** How a mod landed, for its readers: names, never a credential. */
 interface Landed {
   readonly by: string | null;
   readonly pull: number | null;
@@ -198,30 +199,44 @@ interface Landed {
   readonly starts: readonly HookStart[];
 }
 
+/** One mod, for its readers. */
+interface ListedMod {
+  readonly file: string;
+  readonly bundle: string;
+  readonly hooks: readonly RegisteredHook[];
+  /** What it may do, as the repository's own bot: what it declares, or the default. */
+  readonly permissions: ModsPermissions;
+  /** Who landed it, and so answers for it. Null: not recorded. */
+  readonly landed: Landed | null;
+  /**
+   * Its code with the types taken out, where asked for (`code=1`): each line and comment where the file has it,
+   * so a page can say what its author says it does without reading the file.
+   */
+  readonly code?: string | undefined;
+}
+
 /**
- * GET /push-hooks: the registration (null: none), the day's registrations, and the newest runs, at
+ * GET /push-hooks: the mods, the day's registrations, and the newest runs, at
  * most `limit` + 1 (one more says there are more).
  */
 interface Listing {
-  readonly registration: Registration | null;
-  /** What its mods may do, as the repository's own bot: what it declares, or the default. Null: none registered. */
-  readonly permissions: ModsPermissions | null;
-  /** Who landed it, and so answers for it. Null: not recorded. */
-  readonly landed: Landed | null;
+  readonly mods: readonly ListedMod[];
   readonly registering: Registering;
   /** Its schedule hooks: when each is next due, and its last run. */
   readonly schedules: readonly Scheduled[];
   readonly runs: readonly RunRow[];
   /** Each hook's latest run that stopped partway, wherever it is among the runs kept. */
   readonly stopped: readonly RunRow[];
-  /** Each hook's latest run that failed, in the past week and by this register.ts, whatever ran since. */
+  /** Each hook's latest run that failed, in the past week and by its file as it is, whatever ran since. */
   readonly failed: readonly RunRow[];
   readonly limit: number;
 }
 
-/** A secret a repository's mods may send, as it's listed: its name and where it may go, never its value. */
+/** A secret some of a repository's mods may send, as it's listed: which, and where it may go, never its value. */
 interface ModSecretGrant {
   readonly name: string;
+  /** The files that may use it: `triage.ts`. One that's renamed is another. */
+  readonly mods: readonly string[];
   readonly origins: readonly string[];
   readonly updatedAt: number;
 }
@@ -292,6 +307,8 @@ interface PastTrial extends Pick<Trial, "file" | "answers"> {
 /** What a trial answers. */
 interface Trial {
   readonly file: {
+    /** `triage.ts`. */
+    readonly name: string;
     readonly from: "code" | "ref" | "registered";
     readonly permissions: ModsPermissions;
   };
@@ -326,7 +343,9 @@ export type {
   Landing,
   Listing,
   Registering,
-  RegistrationWrite,
+  ListedMod,
+  ModsWrite,
+  ModWrite,
   RunRow,
   Scheduled,
   Start,
@@ -339,7 +358,6 @@ export {
   MAX_GLOBS,
   MAX_MATCHERS,
   MAX_SPEC,
-  MODULE,
   REGISTERING_PER_DAY,
   RUNS_MAX,
   RUNS_PER_PUSH,

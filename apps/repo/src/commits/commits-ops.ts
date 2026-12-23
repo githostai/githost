@@ -459,7 +459,7 @@ async function commitFiles(
     Date.now(),
   );
   const ref = onto === null ? branchRef : onto.ref;
-  const before = PushHooksSql.selectRegistration(sql);
+  const before = PushHooksSql.selectMods(sql);
   const tipNow = (): Repo.Oid | null =>
     onto === null ? (RefsSql.select(sql, ref)?.oid ?? null) : onto.head(sql);
   if (onto === null)
@@ -824,14 +824,10 @@ async function commitFiles(
       if (done.end === "staged") throw stagedGone();
       if (done.end === "refused") fail(409, "conflict", done.reason);
       if (req.starts !== true) return done.committed;
-      // Where it put a register.ts in place, a line for each named start it would refuse now.
+      // Where it put a mod in place, a line for each named start it would refuse now.
       const starts = await PushHooksStartable.landingLines(
         access,
         before,
-        () => ({
-          registration: PushHooksSql.selectRegistration(sql),
-          landing: PushHooksSql.selectLanding(sql)?.act ?? null,
-        }),
         PushHooksStartable.readerOf(access),
       );
       return starts.length === 0

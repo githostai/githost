@@ -13,7 +13,7 @@
 import type * as Acts from "../acts/acts.ts";
 import type { HookChanges } from "@githost/engine/contract";
 import { hooksService, type HooksService } from "@githost/hooks/client";
-import type { Registration } from "@githost/hooks/types";
+import type { Mod } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
 import { grantWith } from "../code/code-ops.ts";
 import { storageKey } from "../git/git-fetch.ts";
@@ -25,11 +25,7 @@ import { registrationProblem } from "./pushhooks-check.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
 import * as PushHooksOps from "./pushhooks-ops.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
-import {
-  type Landing,
-  type RegistrationWrite,
-  type Verdict,
-} from "./pushhooks.ts";
+import { type Landing, type ModsWrite, type Verdict } from "./pushhooks.ts";
 
 const GITHOST_DIR = ".githost";
 
@@ -59,7 +55,7 @@ type WriteJudged =
  * may change `.githost/` on the default branch (which may register hooks). Pure.
  */
 function writeJudged(
-  reg: Registration | null,
+  mods: readonly Mod[],
   ref: string,
   defaultRef: string,
   paths: readonly string[] | null,
@@ -72,13 +68,16 @@ function writeJudged(
       paths.some((p) => p === GITHOST_DIR || p.startsWith(`${GITHOST_DIR}/`)))
   )
     return true;
-  if (reg === null) return false;
-  // One that fails its checks is judged, so judge() refuses for it (an admin's way out stands).
-  if (registrationProblem(reg) !== null) return true;
-  return reg.hooks.some(
-    (h) =>
-      h.event === "pre-receive" &&
-      (h.ref === null || h.ref.some((p) => PushHooksJudge.refMatches(p, ref))),
+  return mods.some(
+    (m) =>
+      // One that fails its checks is judged, so judge() refuses for it (an admin's way out stands).
+      registrationProblem(m) !== null ||
+      m.hooks.some(
+        (h) =>
+          h.event === "pre-receive" &&
+          (h.ref === null ||
+            h.ref.some((p) => PushHooksJudge.refMatches(p, ref))),
+      ),
   );
 }
 
@@ -91,12 +90,12 @@ function leafOf(context: Repo.Context): HooksService {
 async function engineAnswer(
   access: Repo.ContextAccess,
   w: Write,
-  reg: Registration | null,
+  mods: readonly Mod[],
 ): Promise<HookChanges | string> {
   const { context } = access;
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headOid = RefsSql.select(context.sql, headRef)?.oid;
-  const spec = PushHooksJudge.specOf(reg);
+  const spec = PushHooksJudge.specOf(mods);
   const got = await context.ports.engine.code<HookChanges>(
     await grantWith(context, null, "code", w.pack == null ? [] : [w.pack]),
     "push-hooks",
@@ -121,19 +120,19 @@ async function judgeWrite(
 ): Promise<WriteJudged> {
   const { context } = access;
   const now = Date.now();
-  const reg = PushHooksSql.selectRegistration(context.sql);
+  const mods = PushHooksSql.selectMods(context.sql);
   const defaultRef = "refs/heads/" + context.entity.defaultBranch;
   const isPublic = context.entity.visibility === "public";
   if (
     w.given == null &&
-    !writeJudged(reg, w.ref, defaultRef, w.paths ?? null, isPublic)
+    !writeJudged(mods, w.ref, defaultRef, w.paths ?? null, isPublic)
   )
     return { verdict: null };
   const failed = (why: string): WriteJudged => ({
     refused: `githost refused ${w.ref}:\n  the hooks couldn't read this change (${why}); try again`,
   });
   if (w.given?.error !== undefined) return failed(w.given.error);
-  const answer = w.given ?? (await engineAnswer(access, w, reg));
+  const answer = w.given ?? (await engineAnswer(access, w, mods));
   if (typeof answer === "string") return failed(answer);
   const subject = subjectOf(access);
   const agent = subject.login ?? "anonymous";
@@ -143,8 +142,8 @@ async function judgeWrite(
       key: storageKey(context.entity.repoId),
       now,
     },
-    reg,
-    code: PushHooksSql.selectCode(context.sql),
+    mods,
+    codes: PushHooksOps.judgeCodes(context.sql, mods),
     engine: PushHooksJudge.engineHooksOf(answer),
     updates: [{ ref: w.ref, old: w.old, new: w.new }],
     pusher: { name: agent, kind: subject.kind === "agent" ? "agent" : "user" },
@@ -166,13 +165,13 @@ interface Switch {
   /** The tips it was read at: the old default branch's, or ZERO_OID; and the new one's. */
   readonly from: string;
   readonly to: string;
-  readonly judgedBy: Registration | null;
-  readonly write: RegistrationWrite;
-  readonly loaded: boolean;
+  readonly judgedBy: readonly string[];
+  readonly write: ModsWrite;
+  readonly loaded: number;
 }
 
 /**
- * The default branch is about to be `branch`, whose register.ts then counts: registered here as a
+ * The default branch is about to be `branch`, whose mods then count: registered here as a
  * push of it would be, and refused as one when it doesn't load. The same for a group the merge
  * queue is about to land on it (`at`). Engine 1, the hooks leaf ≤ 1.
  */
@@ -190,7 +189,7 @@ async function judgeSwitch(
   const from =
     RefsSql.select(sql, "refs/heads/" + context.entity.defaultBranch)?.oid ??
     ZERO_OID;
-  const reg = PushHooksSql.selectRegistration(sql);
+  const mods = PushHooksSql.selectMods(sql);
   const got = await context.ports.engine.code<HookChanges>(
     await grantWith(context, null, "code", []),
     "push-hooks",
@@ -208,8 +207,8 @@ async function judgeSwitch(
   const made =
     g === undefined
       ? {
-          write: { ref, registration: null, code: null },
-          loaded: false,
+          write: { ref, mods: [] },
+          loaded: 0,
         }
       : await PushHooksJudge.register(
           {
@@ -218,13 +217,20 @@ async function judgeSwitch(
             now,
           },
           g,
-          reg,
+          mods,
           PushHooksSql.selectRegistering(sql, now),
         );
   if (typeof made === "string")
-    return { refused: `${branch}'s hooks can't be registered: ${made}` };
+    return { refused: `${branch}'s mods can't be registered: ${made}` };
   const { write, loaded } = made;
-  return { ref, from, to, judgedBy: reg, write, loaded };
+  return {
+    ref,
+    from,
+    to,
+    judgedBy: PushHooksJudge.versionOf(mods),
+    write,
+    loaded,
+  };
 }
 
 /** The switch's registration, inside the caller's transaction; whoever switched, by `act`, landed it. */
@@ -237,18 +243,17 @@ function commitSwitch(
   pull: number | null = null,
 ): void {
   const { sql } = access.context;
-  const reg = PushHooksSql.selectRegistration(sql);
+  const mods = PushHooksSql.selectMods(sql);
   if (
     (RefsSql.select(sql, s.ref)?.oid ?? ZERO_OID) !== s.to ||
-    reg?.tree !== s.judgedBy?.tree ||
-    reg?.bundle !== s.judgedBy?.bundle
+    PushHooksJudge.versionOf(mods).join() !== s.judgedBy.join()
   )
     throw new HttpError({
       status: 409,
       type: "conflict",
       message: "the branch or the push hooks changed meanwhile; try again",
     });
-  if (s.loaded) PushHooksSql.countRegistering(sql, now);
+  if (s.loaded > 0) PushHooksSql.countRegistering(sql, s.loaded, now);
   PushHooksOps.register(
     sql,
     s.write,

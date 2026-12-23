@@ -1,8 +1,9 @@
 // Push hooks (githost's own, GitHub has none; docs/using/mods.md): what the repository's
-// .githost/register.ts registered, the day's registrations, and every hook run githost witnessed,
+// mods (.githost/mods/) registered, the day's registrations, and every hook run githost witnessed,
 // newest first. Main's v3-pushhooks.ts shape. The Repo object checks contents:read and the page.
 import { repoByName } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
+import { MODS_DIR } from "@githost/hooks/types";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import type { Trial, TriedHook } from "@githost/repo/pushhooks";
 import type { Deps } from "./deps.ts";
@@ -41,7 +42,7 @@ const shapeRun = (r: Listed["runs"][number]) => ({
   outcome: r.outcome,
   message: r.message,
   duration_ms: r.ms,
-  register_sha: r.bundle,
+  mod_sha: r.bundle,
   // Null, as ref and cause are, for a reader who can't write here.
   pusher: r.agent === "" ? null : { login: r.agent },
   created_at: iso(r.at),
@@ -82,32 +83,30 @@ export async function pushHooksOf(
   });
   const runs = got.runs.slice(0, got.limit);
   const last = runs.at(-1);
-  const reg = got.registration;
   return {
     body: {
-      registration:
-        reg === null
-          ? null
-          : {
-              githost_tree: reg.tree,
-              register_sha: reg.bundle,
-              hooks: reg.hooks,
-              // What its mods may do, as the repository's own bot: what it declares, or the default.
-              permissions: got.permissions,
-              // Who answers for them: whoever landed register.ts.
-              landed:
-                got.landed === null
-                  ? null
-                  : {
-                      by: named(got.landed.by),
-                      pull_request: got.landed.pull,
-                      start_problem: got.landed.startProblem,
-                      // Each hook that starts a named agent, and whether that start would be refused now,
-                      // as the reader may know: nothing of an agent they couldn't start by hand.
-                      starts: got.landed.starts,
-                    },
-            },
-      // New register.ts files registered today (UTC), of the day's limit.
+      // Each file in .githost/mods/ on the default branch, by name.
+      mods: got.mods.map((m) => ({
+        file: m.file,
+        path: `${MODS_DIR}/${m.file}`,
+        sha: m.bundle,
+        hooks: m.hooks,
+        // What it may do, as the repository's own bot: what it declares, or the default.
+        permissions: m.permissions,
+        // Who answers for it: whoever landed it as it is.
+        landed:
+          m.landed === null
+            ? null
+            : {
+                by: named(m.landed.by),
+                pull_request: m.landed.pull,
+                start_problem: m.landed.startProblem,
+                // Each hook that starts a named agent, and whether that start would be refused now,
+                // as the reader may know: nothing of an agent they couldn't start by hand.
+                starts: m.landed.starts,
+              },
+      })),
+      // New and changed files registered today (UTC), of the day's limit.
       registering: {
         today: got.registering.count,
         limit: got.registering.limit,
@@ -132,7 +131,7 @@ export async function pushHooksOf(
       runs: runs.map(shapeRun),
       // Each hook's latest run that stopped partway, however old: someone has to look at what it did.
       stopped: got.stopped.map(shapeRun),
-      // Each hook's latest run that failed, in the past week and by this register.ts, whatever ran since.
+      // Each hook's latest run that failed, in the past week and by its file as it is, whatever ran since.
       failed: got.failed.map(shapeRun),
     },
     next:
@@ -169,7 +168,7 @@ const triedHook = (h: TriedHook) => ({
 });
 
 /**
- * `POST /repos/:owner/:repo/mods/try`: what a register.ts would do about one event, or on its schedule, with
+ * `POST /repos/:owner/:repo/mods/try`: what a mod would do about one event, or on its schedule, with
  * nothing done. 2 calls: the repository, the Repo's POST /push-hooks/try, which says who may.
  */
 export async function tryMod(

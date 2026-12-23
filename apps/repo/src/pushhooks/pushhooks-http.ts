@@ -1,6 +1,6 @@
 // The push hooks aspect's HTTP surface: can() at the edge, over one Tenant answer
 // (readerMayWrite), then local SQL.
-import type { Registration } from "@githost/hooks/types";
+import { fileOf, type Mod } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
@@ -20,7 +20,7 @@ import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
 import * as PushHooksStartable from "./pushhooks-startable.ts";
 import * as PushHooksTry from "./pushhooks-try.ts";
-import type { Landed, Landing, Listing, RunRow } from "./pushhooks.ts";
+import type { ListedMod, Listing, RunRow } from "./pushhooks.ts";
 
 /** A page of runs, when per_page doesn't say. */
 const PER_PAGE = 30;
@@ -93,36 +93,59 @@ const said =
       : { ...run, refusal: null };
 
 /**
- * How the registration landed, as its readers see it: names, never a credential, and how each named
- * start stands now for this reader (PushHooksStartable: the directory 1, each owner's home ≤ 3). What
- * was wrong with the credential it landed with is for those who can put it right (`hears`).
+ * The mods, as their readers see them: how each landed, by name and never a credential, and how each named
+ * start stands now for this reader (PushHooksStartable: the directory 1, each owner's home ≤ 3, for them all).
+ * What was wrong with the credential one landed with is for those who can put it right (`hears`).
  */
-async function landedOf(
+async function listed(
   access: Repo.ContextAccess,
-  registration: Registration | null,
-  landing: Landing | null,
+  mods: readonly Mod[],
   hears: boolean,
-): Promise<Landed | null> {
-  if (landing === null || landing.act.accountId === null) return null;
-  const credential = PushHooksLanding.cannotStart(landing.act);
+  withCode: boolean,
+): Promise<ListedMod[]> {
+  const { context } = access;
+  const landed = mods.map((mod) => ({
+    mod,
+    landing: PushHooksSql.selectLanding(context.sql, mod.file),
+  }));
   const starts = await PushHooksStartable.startsOf(
-    access.context,
-    registration,
-    landing.act,
+    context,
+    landed.flatMap(({ mod, landing }) =>
+      landing === null ? [] : [{ mods: [mod], landing: landing.act }],
+    ),
     PushHooksStartable.readerOf(access),
   );
-  return {
-    by: landing.act.login,
-    pull: landing.pull,
-    startProblem:
-      hears && registration?.hooks.some((h) => h.start !== undefined) === true
-        ? credential
-        : null,
-    starts:
-      hears || credential === null
-        ? starts
-        : starts.map((s) => ({ ...s, checked: false, problem: null })),
-  };
+  return landed.map(({ mod, landing }) => {
+    const credential =
+      landing === null ? null : PushHooksLanding.cannotStart(landing.act);
+    const theirs = starts.filter((s) => fileOf(s.hook) === mod.file);
+    return {
+      ...mod,
+      ...(withCode
+        ? { code: PushHooksSql.selectCode(context.sql, mod.file) ?? undefined }
+        : {}),
+      permissions: PushHooksLanding.permissionsOf(mod),
+      landed:
+        landing === null || landing.act.accountId === null
+          ? null
+          : {
+              by: landing.act.login,
+              pull: landing.pull,
+              startProblem:
+                hears && mod.hooks.some((h) => h.start !== undefined)
+                  ? credential
+                  : null,
+              starts:
+                hears || credential === null
+                  ? theirs
+                  : theirs.map((s) => ({
+                      ...s,
+                      checked: false,
+                      problem: null,
+                    })),
+            },
+    };
+  });
 }
 
 /** A mod's secrets (pushhooks-secrets.ts): whoever may change Actions secrets here. */
@@ -158,11 +181,11 @@ async function routeSecrets(
       });
     return new Response(null, { status: 204 });
   }
-  const origins = PushHooksSecrets.parseGrant(
+  const granted = PushHooksSecrets.parseGrant(
     await request.json(),
     access.context.env.PUBLIC_ORIGIN,
   );
-  const { created } = PushHooksSecrets.grant(access, name, origins, Date.now());
+  const { created } = PushHooksSecrets.grant(access, name, granted, Date.now());
   return created ? json({}, 201) : new Response(null, { status: 204 });
 }
 
@@ -217,16 +240,11 @@ async function routePushHooks(
   const hears = hearsRuns(access, writes);
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
-  const registration = PushHooksSql.selectRegistration(sql);
+  const mods = PushHooksSql.selectMods(sql);
   const runs = PushHooksSql.selectRuns(sql, limit, before, writes);
   const stopped = PushHooksSql.selectStopped(sql, writes);
-  const failed = PushHooksSql.selectFailed(
-    sql,
-    registration,
-    writes,
-    Date.now(),
-  );
-  // The directory 1 and each owner's home ≤ MAX_HOMES, as landedOf asks too: at most 8 calls here.
+  const failed = PushHooksSql.selectFailed(sql, mods, writes, Date.now());
+  // The directory 1 and each owner's home ≤ MAX_HOMES, as listed asks too: at most 8 calls here.
   const could = hears
     ? await PushHooksStartable.startableBy(
         access.context,
@@ -237,16 +255,11 @@ async function routePushHooks(
       )
     : new Set<string>();
   const listing: Listing = {
-    registration,
-    permissions:
-      registration === null
-        ? null
-        : PushHooksLanding.permissionsOf(registration),
-    landed: await landedOf(
+    mods: await listed(
       access,
-      registration,
-      PushHooksSql.selectLanding(sql),
+      mods,
       hears,
+      url.searchParams.get("code") === "1",
     ),
     registering: PushHooksSql.selectRegistering(sql, Date.now()),
     schedules: PushHooksSchedule.scheduled(sql),

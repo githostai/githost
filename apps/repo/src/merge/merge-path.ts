@@ -481,9 +481,7 @@ async function engineMerge(
   const baseRef = fullRef(pre.baseRef);
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
-  const spec = PushHooksJudge.specOf(
-    PushHooksSql.selectRegistration(context.sql),
-  );
+  const spec = PushHooksJudge.specOf(PushHooksSql.selectMods(context.sql));
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     // A fork's head not stored here: the grant borrows its packs (forks/lend), and `carry` puts what the head
     // has and the base lacks into the merge's pack, so the base holds every object it now
@@ -841,9 +839,7 @@ async function queueGroup(
   const baseRef = fullRef(ask.base);
   const headRef = "refs/heads/" + repo.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
-  const spec = PushHooksJudge.specOf(
-    PushHooksSql.selectRegistration(context.sql),
-  );
+  const spec = PushHooksJudge.specOf(PushHooksSql.selectMods(context.sql));
   const r = await context.ports.engine.code<CodeActions["merge"]["answer"]>(
     await grantWith(context, by, "push", borrowed),
     "merge",
@@ -966,7 +962,7 @@ async function queueGroup(
       // The group may never land: what it registers is the landing's (queuePrepareLand).
       judged.verdict === null
         ? null
-        : { ...judged.verdict, registration: null, registered: false },
+        : { ...judged.verdict, write: null, registered: 0 },
       {
         act: Acts.nobody,
         ref: baseRef,

@@ -1,6 +1,7 @@
 // The push hooks' part in a write's two halves (git-receive.ts): what start hands RepoService to
 // judge by, and what commit does with the verdict, inside its one transaction with no call.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Mod } from "@githost/hooks/types";
 import { storageKey } from "../git/git-fetch.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as Queue from "@githost/lib/queue";
@@ -17,7 +18,7 @@ import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import {
   SKIP_OPTION,
   type Landing,
-  type RegistrationWrite,
+  type ModsWrite,
   type Start,
   type Verdict,
 } from "./pushhooks.ts";
@@ -35,7 +36,18 @@ function optionRefusal(value: string | null, admin: boolean): string | null {
   return null;
 }
 
-/** What start hands RepoService: the registration to judge by, and what the judge needs of the pusher. */
+/** The stripped code of each of `mods` that judges pushes, by file: what the judge sends the leaf. */
+const judgeCodes = (
+  sql: SqlStorage,
+  mods: readonly Mod[],
+): Record<string, string> =>
+  Object.fromEntries(
+    mods
+      .filter((m) => m.hooks.some((h) => h.event === "pre-receive"))
+      .map((m) => [m.file, PushHooksSql.selectCode(sql, m.file) ?? ""]),
+  );
+
+/** What start hands RepoService: the mods to judge by, and what the judge needs of the pusher. */
 function startOf(
   sql: SqlStorage,
   repoId: number,
@@ -43,10 +55,11 @@ function startOf(
   gate: Pick<Start, "admin" | "skip" | "isPublic">,
   now: number,
 ): Start {
+  const mods = PushHooksSql.selectMods(sql);
   return {
     key: storageKey(repoId),
-    registration: PushHooksSql.selectRegistration(sql),
-    code: PushHooksSql.selectCode(sql),
+    mods,
+    codes: judgeCodes(sql, mods),
     registering: PushHooksSql.selectRegistering(sql, now),
     pusher,
     ...gate,
@@ -54,17 +67,14 @@ function startOf(
 }
 
 /**
- * Whether `v` was judged by the registration stored now: a registration changed between start and
- * commit (another push's) means the verdict judged by the wrong hooks, and the push goes again.
+ * Whether `v` was judged by the mods registered now: one changed between start and commit (by another push)
+ * means the verdict judged by the wrong hooks, and the push goes again.
  */
-function judgedByCurrent(sql: SqlStorage, v: Verdict): boolean {
-  const now = PushHooksSql.selectRegistration(sql);
-  if (now === null || v.judgedBy === null)
-    return now === null && v.judgedBy === null;
-  return now.tree === v.judgedBy.tree && now.bundle === v.judgedBy.bundle;
-}
+const judgedByCurrent = (sql: SqlStorage, v: Verdict): boolean =>
+  PushHooksJudge.versionOf(PushHooksSql.selectMods(sql)).join() ===
+  v.judgedBy.join();
 
-/** Record the verdict's runs and count its registration, whether or not any ref goes ahead. */
+/** Record the verdict's runs and count the files it registered, whether or not any ref goes ahead. */
 function recordVerdict(
   sql: SqlStorage,
   v: Verdict,
@@ -72,11 +82,11 @@ function recordVerdict(
   now: number,
 ): void {
   PushHooksSql.insertRuns(sql, agent, v.runs, now);
-  // The leaf loaded a new register.ts: counted, whatever then happens to the update.
-  if (v.registered) PushHooksSql.countRegistering(sql, now);
+  // The leaf loaded new files: counted, whatever then happens to the update.
+  if (v.registered > 0) PushHooksSql.countRegistering(sql, v.registered, now);
 }
 
-/** Write the verdict's registration if `landing` is its ref's update, in that update's transaction. */
+/** Write the verdict's mods if `landing` is its ref's update, in that update's transaction. */
 function registerIfApplied(
   sql: SqlStorage,
   v: Verdict,
@@ -85,46 +95,44 @@ function registerIfApplied(
   /** The caller tells whoever landed it which starts would be refused (register). */
   tells = false,
 ): void {
-  if (v.registration?.ref === landing.ref)
-    register(sql, v.registration, landing, now, tells);
+  if (v.write?.ref === landing.ref) register(sql, v.write, landing, now, tells);
 }
 
 /**
- * Write a registration with how it landed, and plan its schedule hooks. A new register.ts that names an
- * agent to start queues the check of whether it could now, told to whoever landed it
+ * Write the mods an update leaves, with how those it changed landed, and plan their schedule hooks. New or
+ * changed ones that name an agent to start queue the check of whether it could now, told to whoever landed them
  * (pushhooks-landed.ts), unless the caller `tells` them itself, as a push's `remote:` lines do.
  */
 function register(
   sql: SqlStorage,
-  write: RegistrationWrite,
+  write: ModsWrite,
   landing: Landing,
   now: number,
   tells = false,
 ): void {
-  const before = PushHooksSql.selectRegistration(sql)?.bundle;
-  PushHooksSql.writeRegistration(sql, write, landing, now);
-  const made = write.registration;
-  if (
-    !tells &&
-    made !== null &&
-    made.bundle !== null &&
-    made.bundle !== before &&
-    (landing.act.accountId ?? 0) > 0 &&
-    made.hooks.some((h) => typeof h.start === "string")
-  )
+  PushHooksSql.writeMods(sql, write, landing, now);
+  const naming = write.mods.filter(
+    (m) => m.code !== null && m.hooks.some((h) => typeof h.start === "string"),
+  );
+  if (!tells && naming.length > 0 && (landing.act.accountId ?? 0) > 0)
     QueueSql.enqueue<PushHooksLanded.LandedMessage>(
       sql,
-      { type: "pushhooks/landed", bundle: made.bundle, attempt: 1 },
+      {
+        type: "pushhooks/landed",
+        mods: naming.map(({ file, bundle }) => ({ file, bundle })),
+        attempt: 1,
+      },
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
     );
   PushHooksSql.dropStale(sql, now);
-  // Its schedule hooks planned again: local SQL only, whatever register.ts says.
-  PushHooksSchedule.plan(sql, write.registration, now);
+  // Their schedule hooks planned again: local SQL only, whatever a mod says.
+  PushHooksSchedule.plan(sql, write.mods, now);
 }
 
 /**
  * An event was recorded (RecordEvent, in its write's transaction): for each of GitHub's events it is
- * that a registered hook reacts to, queue the reaction. One no hook would run on queues nothing, so a
+ * that a registered hook reacts to, queue the reaction, one message for each mod with one: so what a request
+ * does stays the same however many mods there are, and one that's slow or fails holds up no other. One no hook would run on queues nothing, so a
  * mod costs an event it doesn't hear a row read and none written. Local SQL only. What a hook did sets
  * nothing off, nor does what no account did: githost's own acts, and a CI job's (JOB_ID), which would
  * otherwise go round with a hook and no budget between them.
@@ -141,20 +149,24 @@ function recorded(
   const { ref } = event.payload;
   const happened = WebhooksEvents.githubEvents(event);
   if (happened.length === 0) return;
-  const reg = PushHooksSql.selectRegistration(sql);
-  if (reg === null) return;
+  const mods = PushHooksSql.selectMods(sql);
+  if (mods.length === 0) return;
   const heard = happened.flatMap((w) => {
     const moved = w.event === "push" && typeof ref === "string" ? ref : null;
-    const hooks = PushHooksJudge.hearers(reg, nameOf(w), moved).flatMap((i) => {
-      const h = reg.hooks[i];
-      return h === undefined ||
-        (moved !== null &&
-          by.changed !== undefined &&
-          !PushHooksJudge.mayCover(h.paths, by.changed))
-        ? []
-        : [h];
+    return mods.flatMap((mod) => {
+      const hooks = PushHooksJudge.hearers(mod, nameOf(w), moved).flatMap(
+        (i) => {
+          const h = mod.hooks[i];
+          return h === undefined ||
+            (moved !== null &&
+              by.changed !== undefined &&
+              !PushHooksJudge.mayCover(h.paths, by.changed))
+            ? []
+            : [h];
+        },
+      );
+      return hooks.length === 0 ? [] : [{ w, file: mod.file, hooks }];
     });
-    return hooks.length === 0 ? [] : [{ w, hooks }];
   });
   if (heard.length === 0) return;
   const standing = EventsSql.standingOf(sql, by);
@@ -164,7 +176,7 @@ function recorded(
     standing === "stranger"
       ? PushHooksSql.selectLastOutcomes(sql)
       : new Map<string, string>();
-  for (const { w, hooks } of heard) {
+  for (const { w, file, hooks } of heard) {
     if (
       standing === "stranger" &&
       hooks.every((h) => h.from !== "anyone" && said.get(h.name) === "skipped")
@@ -174,6 +186,7 @@ function recorded(
       sql,
       {
         type: "pushhooks/event",
+        file,
         seq,
         event: w.event,
         action: w.action,
@@ -192,6 +205,7 @@ function messagesOf(v: Verdict | null): string[] {
 }
 
 export {
+  judgeCodes,
   judgedByCurrent,
   messagesOf,
   optionRefusal,

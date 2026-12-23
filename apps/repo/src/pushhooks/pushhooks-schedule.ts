@@ -1,14 +1,14 @@
-// register.ts's `schedule` hooks (docs/using/mods.md, "On a schedule"; program#361): a hook that runs
+// Mods' `schedule` hooks (docs/using/mods.md, "On a schedule"; program#361): a hook that runs
 // because it's time, not because something happened, as the repository's mods bot.
 //
-// Planned when a registration is written (`plan`, in that write's transaction, from register()): one
+// Planned when the mods are written (`plan`, in that write's transaction, from register()): one
 // row a schedule hook, with when it's next due, and one `pushhooks/tick` waiting in this object's own
 // actor queue for the earliest. Its alarm is the queue's.
 //
 // `pushhooks/tick`: local SQL only, no subrequest. Takes every hook due by now, moves each to its next
 // due time after now (a late run isn't followed by the ones it missed), queues one `pushhooks/schedule`
-// for them, and waits again for the earliest.
-// `pushhooks/schedule`: one run of the hooks due together: whether the agent that landed register.ts is
+// for each mod with some, and waits again for the earliest.
+// `pushhooks/schedule`: one run of a mod's hooks due together: whether the agent that landed its file is
 // suspended (its home, 1; a person isn't asked about), the names (1) and the leaf's /event (1). While it
 // is, none runs, as no scheduled workflow it last changed does.
 // A hook that may call out runs by itself instead, off the queue (pushhooks-runs.ts).
@@ -19,9 +19,10 @@ import { simpleUser } from "@githost/github-shapes/users";
 import { orgListShape } from "@githost/github-shapes/orgs";
 import { repositoryObject } from "@githost/github-shapes/webhooks";
 import {
+  fileOf,
   nextDue,
   type RegisteredHook,
-  type Registration,
+  type Mod,
   type RunCause,
   type Schedule,
 } from "@githost/hooks/types";
@@ -55,7 +56,8 @@ interface TickMessage {
 
 interface ScheduleMessage {
   readonly type: "pushhooks/schedule";
-  /** The register.ts they're registered by: another registered since has its own plan. */
+  /** The mod they're in, at the version they're registered by: another registered since has its own plan. */
+  readonly file: string;
   readonly bundle: string;
   /** The hooks due, by name, each with the time it was due. */
   readonly due: readonly { readonly hook: string; readonly at: number }[];
@@ -75,16 +77,15 @@ function waitForEarliest(sql: SqlStorage): void {
 }
 
 /**
- * Plan `reg`'s schedule hooks (null: none registered), in the transaction that writes it. A hook
+ * Plan the mods' schedule hooks, in the transaction that writes them. A hook
  * whose schedule is unchanged keeps its due time and its last run; a new or changed one is next due
  * after `now`; one gone is dropped. Local SQL only.
  */
-function plan(sql: SqlStorage, reg: Registration | null, now: number): void {
+function plan(sql: SqlStorage, mods: readonly Mod[], now: number): void {
   const want = new Map<string, Schedule>();
-  if (reg !== null && reg.bundle !== null)
-    for (const h of reg.hooks)
-      if (h.event === "schedule" && h.schedule !== undefined)
-        want.set(h.name, h.schedule);
+  for (const h of mods.flatMap((m) => m.hooks))
+    if (h.event === "schedule" && h.schedule !== undefined)
+      want.set(h.name, h.schedule);
   for (const p of PushHooksSql.selectSchedules(sql)) {
     const s = want.get(p.hook);
     if (s !== undefined && s.every === p.every && s.at === p.at)
@@ -102,7 +103,6 @@ function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
   const { sql } = context;
   const now = Date.now();
   context.storage.transactionSync(() => {
-    const bundle = PushHooksSql.selectRegistration(sql)?.bundle ?? null;
     const due = PushHooksSql.selectSchedules(sql).filter((p) => p.due <= now);
     for (const p of due)
       PushHooksSql.setScheduleDue(
@@ -110,17 +110,21 @@ function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
         p.hook,
         nextDue({ every: p.every, at: p.at }, now),
       );
-    if (bundle !== null && due.length > 0)
+    for (const [file, theirs] of Map.groupBy(due, (p) => fileOf(p.hook))) {
+      const mod = PushHooksSql.selectMod(sql, file);
+      if (mod === null) continue;
       QueueSql.enqueue<ScheduleMessage>(
         sql,
         {
           type: "pushhooks/schedule",
-          bundle,
-          due: due.map((p) => ({ hook: p.hook, at: p.due })),
+          file,
+          bundle: mod.bundle,
+          due: theirs.map((p) => ({ hook: p.hook, at: p.due })),
           attempt: 1,
         },
         { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
       );
+    }
     waitForEarliest(sql);
   });
 }
@@ -171,10 +175,10 @@ const inputOf = (
   ),
 });
 
-/** Who a schedule's runs are under: whoever landed register.ts, who answers for what it does. */
+/** Who a schedule's runs are under: whoever landed the mod, who answers for what it does. */
 interface Under {
   readonly sender: string;
-  /** The act that landed register.ts, and whose it is. */
+  /** The act that landed it, and whose it is. */
   readonly landing: Acts.Id;
   readonly accountId: number | null;
   /** How it landed, read as the run began, which its acts name; null: unknown. */
@@ -197,7 +201,7 @@ function afterSchedule(
 ): After {
   const when = `its ${EVERY_WORD[d.schedule.every]} schedule`;
   return {
-    // Whoever landed register.ts could push here when it landed; auth asks again at a start.
+    // Whoever landed it could push here when it landed; auth asks again at a start.
     standing: "writer",
     sender: u.sender,
     cause: causeOf(d.at, u),
@@ -224,7 +228,7 @@ async function prepareSchedule(
   const { schedule } = hook;
   if (hook.event !== "schedule" || schedule === undefined)
     return {
-      why: "register.ts has changed since, and this hook has no schedule now",
+      why: "its file has changed since, and this hook has no schedule now",
     };
   // Never past its next time: that has its own run.
   if (Date.now() >= nextDue(schedule, at))
@@ -254,27 +258,26 @@ async function receiveSchedule(
 ): Promise<void> {
   const { context } = access;
   const { sql } = context;
-  const reg = PushHooksSql.selectRegistration(sql);
-  const code = PushHooksSql.selectCode(sql);
-  if (reg === null || code === null || reg.bundle !== m.bundle) return;
-  const bundle = reg.bundle;
+  const mod = PushHooksSql.selectMod(sql, m.file);
+  const code = PushHooksSql.selectCode(sql, m.file);
+  if (mod === null || code === null || mod.bundle !== m.bundle) return;
+  const { bundle } = mod;
   // Each still registered, as the same schedule hook.
   const due = m.due.flatMap((d): Due[] => {
-    const i = reg.hooks.findIndex((h) => h.name === d.hook);
-    const h = reg.hooks[i];
+    const i = mod.hooks.findIndex((h) => h.name === d.hook);
+    const h = mod.hooks[i];
     return h?.event === "schedule" && h.schedule !== undefined
       ? [{ i, hook: d.hook, at: d.at, schedule: h.schedule, start: h.start }]
       : [];
   });
   if (due.length === 0) return;
-  const landed = PushHooksSql.selectLanding(sql);
+  const landed = PushHooksSql.selectLanding(sql, m.file);
   const act = landed?.act;
   const landing = act?.id ?? Acts.NOBODY;
   const lander = act?.accountId ?? null;
   if (act === undefined || lander === null) {
     // Nothing to wait for: no one who'd answer for it.
-    const why =
-      "didn't run: githost has no record of who put register.ts in place, who answers for it; push or merge it again";
+    const why = `didn't run: githost has no record of who put ${m.file} in place, who answers for it; change it and push or merge it again`;
     record(
       context,
       due,
@@ -288,7 +291,7 @@ async function receiveSchedule(
   const sender = act.login ?? "githost";
   const under: Under = { sender, landing, accountId: lander, landed };
   // One that may call out runs by itself (pushhooks-runs.ts); the rest here, together.
-  const own = due.filter((d) => reg.hooks[d.i]?.fetch !== undefined);
+  const own = due.filter((d) => mod.hooks[d.i]?.fetch !== undefined);
   const here = due.filter((d) => !own.includes(d));
   let body: Readonly<Record<string, unknown>> = {};
   let runs: CheckedReaction[];
@@ -298,7 +301,7 @@ async function receiveSchedule(
       ownerId: act.ownerId,
     });
     if (cut !== undefined) {
-      const why = `didn't run: ${sender}, who put register.ts in place, ${cut}, and its schedules wait until that's lifted or someone else pushes or merges the file`;
+      const why = `didn't run: ${sender}, who put ${m.file} in place, ${cut}, and its schedules wait until that's lifted or someone else pushes or merges the file`;
       record(
         context,
         due,
@@ -313,7 +316,7 @@ async function receiveSchedule(
       ...own.map((d) => waiting(d.hook)),
       ...(await react(
         context,
-        { ...reg, bundle },
+        mod,
         code,
         here.map((d) => d.i),
         inputOf(body, here),
@@ -434,7 +437,7 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
   "pushhooks/tick": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "register.ts's schedule hooks' alarm: one waits for the earliest due, in place of any before it. Takes the hooks due, moves each to its next due time, and queues their run; local SQL only, never throws.",
+    why: "The mods' schedule hooks' alarm: one waits for the earliest due, in place of any before it. Takes the hooks due, moves each to its next due time, and queues a run for each mod with some; local SQL only, never throws.",
     cost: 0,
     // At most 64 schedules (MAX_MATCHERS) read, and as many moved on.
     rows: { read: 250, written: 100 },
@@ -442,7 +445,7 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
   "pushhooks/schedule": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "One run of the schedule hooks due together, off the tick: the names, then the leaf's /event; each hook's run, with what it asked for queued as its own message. Schedules its own retry while the hook isn't due again, and records a failure after; never throws.",
+    why: "One run of a mod's schedule hooks due together, off the tick: the names, then the leaf's /event; each hook's run, with what it asked for queued as its own message. Schedules its own retry while the hook isn't due again, and records a failure after; never throws.",
     // The names 1, the leaf 1.
     cost: 3,
     // At most 64 hooks due together: each a run, its schedule's row, and what it asked for queued.

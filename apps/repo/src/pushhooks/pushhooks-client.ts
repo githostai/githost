@@ -4,15 +4,21 @@ import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import type { Listing, ModSecretGrant, PastTrial, Trial } from "./pushhooks.ts";
 
-/** `GET /push-hooks?per_page=&before=`: the registration, the day's count, a page of runs. */
+/** `GET /push-hooks?per_page=&before=`: the mods, the day's count, a page of runs. */
 async function listPushHooks(
   access: CollabAccess,
   repoId: number,
-  page: { readonly perPage?: number; readonly before?: number },
+  page: {
+    readonly perPage?: number;
+    readonly before?: number;
+    /** Each mod's code too, its lines and comments as the file has them. */
+    readonly code?: true;
+  },
 ): Promise<Listing> {
   const q = new URLSearchParams();
   if (page.perPage !== undefined) q.set("per_page", String(page.perPage));
   if (page.before !== undefined) q.set("before", String(page.before));
+  if (page.code === true) q.set("code", "1");
   const s = q.toString();
   return (
     await callRepo(
