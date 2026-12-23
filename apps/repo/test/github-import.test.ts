@@ -1227,9 +1227,10 @@ describe("who may see how a copy went", () => {
     }, "private");
     const ask = async (
       scopes: Readonly<Record<string, "read">>,
+      path = "/github-import",
     ): Promise<Response> =>
       env.RepoDomain.getByName("r" + String(repoId)).fetch(
-        "https://repo/github-import",
+        "https://repo" + path,
         {
           headers: {
             authorization:
@@ -1266,6 +1267,12 @@ describe("who may see how a copy went", () => {
     const one = await ask({ issues: "read" });
     expect(one.status).toBe(403);
     expect(await one.text()).toContain("pull_requests");
+    // The repository's own answer counts them, for whoever may only see it.
+    const own = await ask({ metadata: "read" }, "/");
+    expect(own.status).toBe(200);
+    const text = await own.text();
+    expect(text).toContain('"open-pull-requests":1');
+    expect(text).not.toContain("Issue 2");
   });
 });
 

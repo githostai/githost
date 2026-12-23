@@ -14,7 +14,7 @@ import ToPull from "../../../components/repo/ToPull.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
-import { editPath, framePath, linkRef, newBranchPath, shortRef, tagsPath } from "../../../lib/format";
+import { cloneUrl, editPath, framePath, linkRef, newBranchPath, shortRef, tagsPath } from "../../../lib/format";
 import { indentStyle } from "../../../lib/diff";
 import { blobPath, branchesPath, bytes, commitsPath, rawPath, refName, treePath, repoParam } from "../../../lib/format";
 import { frontMatter, outline, splitTitle } from "../../../lib/doc";
@@ -128,6 +128,7 @@ const image = /\.(png|jpe?g|gif|webp|avif|svg|ico)$/i.test(path);
 // GitHub's pencil: whoever may write edits a text file in place, on a branch (a tag or a commit has
 // none to commit to).
 const onBranch = current.startsWith("refs/heads/");
+const sends = lfs !== undefined && viewerCan(repo, "contents:write");
 const canEdit = lines !== null && lfs === undefined && onBranch && viewerCan(repo, "contents:write");
 // Where a version without the path leaves its reader: that version's files, and the default branch's copy.
 // The default branch may be stored as its full ref (refs/heads/main): named as the menu names it.
@@ -170,7 +171,8 @@ const note = flash(Astro.url);
         <Blankslate icon="file" level={2} title="This file's contents aren't on githost" bare>
           {removed !== undefined
             ? <>{removedBy === null ? "An administrator" : <Who name={removedBy.login} kind={removedBy.type} size={16} />} removed them <Time at={removed} />. What's left is the pointer Git LFS keeps in the repository ({bytes(lfs.size)}).</>
-            : <>They're kept in Git LFS ({bytes(lfs.size)}), and only a pointer to them came. From a clone that has them, <code>git lfs push --all &lt;remote&gt;</code> sends them here, once the repository's owner has room for them.</>}
+            : <>They're kept in Git LFS ({bytes(lfs.size)}), and only a pointer to them came.{sends && " To send this file and any others, run these in a clone of where they are now. They count in the storage of the repository's owner."}</>}
+          {removed === undefined && sends && <pre class="cmd" slot="action"><code>{`git lfs fetch --all\ngit lfs push --all ${cloneUrl(repo.url, Astro.url.origin)}`}</code></pre>}
         </Blankslate>
       ) : (
         <>

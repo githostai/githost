@@ -363,6 +363,7 @@ async function close(
             : 0,
         },
         at,
+        true,
       );
   }
   if (on !== null && askers.length === CLOSE_PAGE)
@@ -429,12 +430,16 @@ async function endAsk(
   WaitingSql.setKey(context.sql, { agentId, ask, on: null });
 }
 
-/** One question over, where the person it was asked reads it. */
+/**
+ * One question over, where the person it was asked reads it. `closed`: by that person, who has read it, so nothing the
+ * agent wrote to them there by then is left as news, which would keep the question on their Home (githost#886).
+ */
 async function endQuestion(
   context: Tenant.Context,
   agentId: number,
   q: ReturnType<typeof WaitingSql.selectQuestionsOf>[number],
   at: number = Date.now(),
+  closed?: true,
 ): Promise<void> {
   // Their Inbox holds an issue's newest question alone, so while another agent waits for them there, the line stands.
   if (!isAgentId(q.accountId) && q.others === 0)
@@ -456,6 +461,7 @@ async function endQuestion(
             at,
             done: false,
             gone: true,
+            closed,
           },
         ),
       );

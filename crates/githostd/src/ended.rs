@@ -877,6 +877,8 @@ fn keep_inner(
 
     // Why githost won't take a push here, once it has said so.
     let mut refused: Option<String> = None;
+    // Why githost didn't say which refs it has, in an answer that may pass: work here waits for the next try.
+    let mut untold: Option<String> = None;
     let advertised = match found
         .as_ref()
         .map(|_| patiently(ctx.until, || advertise(http, &url, ctx)))
@@ -919,7 +921,17 @@ fn keep_inner(
             refused = Some(format!("{} {NO_ACCESS}", ctx.login));
             fetched(&repo)
         }
-        Some(Err(r)) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
+        // The clone is still looked at: one with nothing beyond what it last fetched from githost has nothing to save,
+        // whatever githost says now. One that has fetched nothing from there can't show that.
+        Some(Err(r)) => {
+            let why = format!("githost refused reading {url}'s refs: {}", r.why);
+            let fetched = fetched_from(&repo, ctx.host);
+            if fetched.is_empty() {
+                return Err(why);
+            }
+            untold = Some(why);
+            fetched
+        }
     };
     let haves: Vec<ObjectId> = advertised
         .iter()
@@ -1057,11 +1069,19 @@ fn keep_inner(
         snap,
     };
     let none = HashSet::new();
-    let Some(whole) = work.ready(&repo, &none, &k.notes)? else {
+    let whole = work.ready(&repo, &none, &k.notes)?;
+    // No bundle and no branch for work githost may take on the next try. A file that was left out is work too.
+    if let Some(why) = &untold
+        && (whole.is_some() || k.notes.iter().any(|n| says_left_out(n)))
+    {
+        return Err(why.clone());
+    }
+    let Some(whole) = whole else {
         k.result = "nothing";
-        k.notes.push(match refused {
-            Some(_) => "nothing was changed since it was last fetched".into(),
-            None => "everything was pushed and the worktree was clean".into(),
+        k.notes.push(if refused.is_some() || untold.is_some() {
+            "nothing was changed since it was last fetched".into()
+        } else {
+            "everything was pushed and the worktree was clean".into()
         });
         return Ok(());
     };
@@ -1620,6 +1640,25 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
             r.peel_to_id().ok().map(|id| (name, id.detach()))
         })
         .collect()
+}
+
+/// Those it last fetched from `host`: what another remote has, githost may not.
+fn fetched_from(repo: &gix::Repository, host: &str) -> Vec<(String, ObjectId)> {
+    let host = host.trim_end_matches('/');
+    let its: Vec<String> = repo
+        .remote_names()
+        .iter()
+        .filter(|n| {
+            repo.find_remote(n.to_string().as_str())
+                .ok()
+                .and_then(|r| origin_of(r.url(gix::remote::Direction::Fetch)?))
+                .is_some_and(|from| from == host)
+        })
+        .map(|n| format!("refs/remotes/{n}/"))
+        .collect();
+    let mut all = fetched(repo);
+    all.retain(|(name, _)| its.iter().any(|i| name.starts_with(i.as_str())));
+    all
 }
 
 /// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.

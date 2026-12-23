@@ -307,9 +307,9 @@ interface SessionView {
   readonly setup: SessionSetup | null;
   /**
    * Running, and Claude refused its last turn (githost#915): it does nothing until another begins. Null for no such
-   * thing, or where its runner doesn't say.
+   * thing, or where its runner doesn't say; left out by an Account that doesn't know of it, which is the same to a reader.
    */
-  readonly failedTurn: SessionFailedTurn | null;
+  readonly failedTurn?: SessionFailedTurn | null | undefined;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
@@ -1543,6 +1543,8 @@ type SessionRow = {
 
 /** A session as kept: its view, and the last move seq applied to it. */
 interface SessionVal extends SessionView {
+  /** Always known here: null for no such thing. */
+  readonly failedTurn: SessionFailedTurn | null;
   readonly accountId: number;
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;

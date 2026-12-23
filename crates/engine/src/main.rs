@@ -3585,7 +3585,7 @@ fn count(
         db.clone(),
         Box::new(ids.into_iter().map(Ok)),
         counted.as_ref(),
-        &AtomicBool::new(false),
+        &flight::stopping(),
         gix_pack::data::output::count::objects::Options { thread_limit: Some(flight::threads()), chunk_size: 50, input_object_expansion: mode },
     )?;
     Ok(counts)
@@ -3621,7 +3621,10 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
     let mut out = Vec::new();
     // A batch at a time: a merge's comparison with its other side holds all that side changed, which
     // is never sent, so every commit's at once held far more than the fetch is weighed at.
+    let said = Said::new();
     for batch in commits.chunks(NEW_OBJECTS_BATCH) {
+        flight::wanted()?;
+        said.more(batch.len());
         for (c, added) in batch.iter().zip(batch_additions(db, batch, prefetch)?) {
             if seen.insert(*c) {
                 out.push(*c);
@@ -3634,6 +3637,22 @@ fn new_objects(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &dyn F
         }
     }
     Ok(out)
+}
+
+/// The count an R2 flight's followers hear (flight.rs `counting`), moved by a comparison as it goes: it can
+/// take minutes, and a build that says nothing new for long is taken for a stuck one (follow.ts FOLLOW_STALL_MS).
+struct Said(Option<Arc<std::sync::atomic::AtomicUsize>>);
+
+impl Said {
+    fn new() -> Self {
+        Said(flight::counting())
+    }
+
+    fn more(&self, n: usize) {
+        if let Some(c) = &self.0 {
+            c.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 /// Commits `new_objects` compares at once.
@@ -3665,6 +3684,7 @@ fn batch_additions(db: &impl gix::objs::Find, commits: &[ObjectId], prefetch: &d
     let mut adds: Vec<HashSet<ObjectId>> = vec![HashSet::new(); pairs.len()];
     let mut level: Vec<(usize, Option<ObjectId>, ObjectId)> = pairs.iter().enumerate().map(|(j, (_, old, new))| (j, *old, *new)).collect();
     while !level.is_empty() {
+        flight::wanted()?;
         let ids: Vec<ObjectId> = level.iter().filter(|(_, old, new)| *old != Some(*new)).flat_map(|(_, old, new)| old.iter().copied().chain([*new])).collect();
         prefetch(&ids);
         let mut next = Vec::new();
@@ -5268,6 +5288,7 @@ fn fly(cfg: &Cfg, start: flight::Start, head: &[u8], max: usize, size: u64, req:
     // Built whether or not the head reached its client: a retried head joins this flight.
     let flown = start.fly(&GatewayParts(cfg, None), size, build);
     match (headed, flown) {
+        (_, Err(e)) if e.to_string() == flight::CANCELLED => log(&format!("flight {hash} stopped: its client left")),
         (_, Err(e)) => log(&format!("flight {hash} failed: {e}")),
         (Err(e), Ok(())) => log(&format!("flight {hash} stored, its head not sent ({e})")),
         (Ok(()), Ok(())) => log(&format!("flight {hash} answered")),
@@ -7408,6 +7429,14 @@ mod merge_fetch_tests {
         let fetched = sent(&[side]);
         assert!(reached(&[&tip.to_string(), &format!("^{side}")]).is_subset(&fetched), "{fetched:?}");
         assert!(!fetched.contains(&side.to_string()) && fetched.len() < all.len(), "{fetched:?}");
+        // A follower hears it go on: a build that says nothing for long is taken for a stuck one.
+        let commits: Vec<ObjectId> = r.git(&["rev-list", &tip.to_string(), &format!("^{side}")]).lines().map(|l| l.parse().unwrap()).collect();
+        let (_, said) = flight::said_by(|| new_objects(&db, &commits, &|_| {}).unwrap());
+        assert!(said >= commits.len(), "{said}");
+        // Told to stop, neither the comparison nor the count goes on to its end.
+        assert!(flight::stopped(|| new_objects(&db, &commits, &|_| {})).is_err());
+        let whole = || count(&db, vec![tip], gix_pack::data::output::count::objects::ObjectExpansion::TreeContents);
+        assert!(whole().is_ok() && flight::stopped(whole).is_err());
     }
 }
 

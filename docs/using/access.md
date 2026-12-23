@@ -380,6 +380,9 @@ step 4 for them.
 token it has, and revokes the agents it made too. Revoking only the token leaves the agent working, along with any other
 token or agent somebody made with it.
 
+**Don't retire it instead,** though that sounds more final. Retiring ends that agent alone, and the agents it made go on working,
+as yours. If you've already retired it, look for those under **Agents** and revoke each one you don't recognize.
+
 **What was already done stays.** Whoever had the token could do what the agent's role allowed, wherever it worked. So check each
 repository where it could write or more, now or when the token leaked:
 
