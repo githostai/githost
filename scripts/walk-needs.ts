@@ -1,6 +1,7 @@
 // Just the agents Home counts (githost#388): "6 agents aren't getting messages" and which 6, as mara on the made-up team.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-needs.ts
+import { UNHEARD_LATE_MS } from "../packages/lib/src/unheard.ts";
 import type { Walk } from "./look.ts";
 
 interface Needs {
@@ -49,6 +50,37 @@ export default async function walk(w: Walk): Promise<void> {
           !((need === "stuck" || need === "idle") && g.lead !== null),
       )
       .reduce((sum, g) => sum + g.agents_count, 0);
+  // Home stays quiet about an agent that may come back by itself, for twenty minutes (lib's unheard.ts), longer than the team
+  // is up. To see the late ones, walk a scratch commit with that at 75 seconds: this then waits for some.
+  const late = async (): Promise<number> =>
+    counted(await read(), "unheard", "late");
+  const seesLate = UNHEARD_LATE_MS < 5 * 60_000;
+  if (seesLate) {
+    // The seed leaves only routes-tests unheard. These two took their deliveries once and nobody takes any for them now, so
+    // a message each makes them late too.
+    for (const name of ["product-head", "keys-lead"]) {
+      const sent = await fetch(`${base}/api/v3/users/harbor/${name}/messages`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ text: "Tell me when you've read this." }),
+      });
+      check(`mara writes to ${name}`, sent.ok, sent.status);
+    }
+    for (let left = 80; left > 0 && (await late()) < 2; left--)
+      await page.waitForTimeout(3000);
+    const now = await read();
+    check(
+      "some have gone too long without messages",
+      counted(now, "unheard", "late") >= 2,
+      {
+        late: counted(now, "unheard", "late"),
+        recent: counted(now, "unheard", "recent"),
+      },
+    );
+  }
   const groups = await read();
   const seen = new Set<string>();
   for (const { need, why } of groups) {
@@ -78,7 +110,11 @@ export default async function walk(w: Walk): Promise<void> {
     await page.goto(base);
     const several = page.locator('main a[href^="/agents/needs"]');
     const count = await several.count();
-    check(`Home leads to the agents it counts, at ${String(width)}`, count > 0);
+    if (seesLate)
+      check(
+        `Home leads to the agents it counts, at ${String(width)}`,
+        count > 0,
+      );
     await shot(`home-${String(width)}`, true);
     for (let i = 0; i < count; i++) {
       const link = several.nth(i);
@@ -96,6 +132,56 @@ export default async function walk(w: Walk): Promise<void> {
       );
       await page.goto(base);
     }
+  }
+
+  // One press for all that need a restart.
+  if (!seesLate) {
+    await four("none", "/agents/needs?need=stuck&why=disk-full");
+    return;
+  }
+  const deaf = "/agents/needs?need=unheard&why=late";
+  await page.goto(`${base}/agents/needs?need=unheard`);
+  check(
+    "a link without the cause leads to those late",
+    (await page.locator("h1").innerText()).includes("getting messages"),
+  );
+  const all = page.getByRole("link", {
+    name: /^Restart (all \d+|\d+ of them)…$/,
+  });
+  check("one press restarts them all", (await all.count()) === 1);
+  if ((await all.count()) === 1) {
+    await four("restart-all", `${deaf}&confirm=restart#restart`);
+    const named = await page.locator('input[name="agent"]').count();
+    await page.locator(".confirm button[type=submit]").click();
+    await page.waitForURL(/\/agents\/restarted\?/);
+    const heading = page.locator("h1");
+    const first = await heading.innerText();
+    const rows = await page.locator(".said-list > li").count();
+    check(
+      "the page after it says they're restarting, and has each of them",
+      first === `Restarting ${String(named)} agents` && rows === named,
+      { named, rows, first },
+    );
+    await shot("restarted-all-1440-light");
+    await page.setViewportSize({ width: 390, height: 900 });
+    await shot("restarted-all-390-light");
+    // Nothing runs them here, so once a start should be over the page has to say that it's taking long, by itself.
+    const then: string[] = [first];
+    for (let left = 60; left > 0; left--) {
+      await page.waitForTimeout(3000);
+      const now = await heading.innerText();
+      if (now !== then.at(-1)) then.push(now);
+      if (now.includes("still starting") || now.includes("back")) break;
+    }
+    check(
+      "left alone, the page says that they're taking long",
+      then.at(-1) !== first,
+      then,
+    );
+    await four(
+      "restarted-later",
+      new URL(page.url()).pathname + new URL(page.url()).search,
+    );
   }
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }

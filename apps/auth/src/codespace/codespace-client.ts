@@ -1,10 +1,10 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
+import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type {
   RunnerCodespaceHeldMessage,
   RunnerCodespaceUnsavedMessage,
   RunnerCodespaceMessage,
 } from "@githost/lib/inbound";
-import type { Older } from "@githost/lib/older";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
@@ -12,29 +12,6 @@ import * as Credential from "../credential/credential.ts";
 import type * as Runner from "../runner/runner.ts";
 import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
-
-/** A codespace as deploy 58 answers it: nothing said of files too large to save. */
-type OlderVal = Omit<Codespace.Val, "save"> & {
-  readonly save: Older<Codespace.Save, "left"> | null;
-};
-
-/**
- * `c` whole: for a few minutes after a deploy an object still on the version before this answers without
- * `unsaved`, or its save's `left`, and has nothing to say of it.
- */
-function whole<T extends OlderVal>(
-  c: T,
-): Omit<T, "save"> & Pick<Codespace.Val, "save" | "unsaved"> {
-  const {
-    unsaved,
-  }: { readonly unsaved?: Codespace.Val["unsaved"] | undefined } = c;
-  const { save } = c;
-  return {
-    ...c,
-    unsaved: unsaved ?? null,
-    save: save === null ? null : { ...save, left: save.left ?? null },
-  };
-}
 
 /** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
 async function listCodespaces(
@@ -54,12 +31,7 @@ async function listCodespaces(
     "/codespaces?" + params.toString(),
     null,
   );
-  const page = await response.json<
-    Omit<Codespace.Page, "codespaces"> & {
-      readonly codespaces: readonly OlderVal[];
-    }
-  >();
-  return { ...page, codespaces: page.codespaces.map((c) => whole(c)) };
+  return response.json<Codespace.Page>();
 }
 
 /** `GET /codespaces/use`: whether the person may make one on a repository now, and who decided if not. */
@@ -144,7 +116,7 @@ async function getCodespace(
     "/codespaces/" + encodeURIComponent(name),
     null,
   );
-  return whole(await response.json<OlderVal>());
+  return response.json<Codespace.Val>();
 }
 
 /** `GET /codespaces/:name?internal=1`: one, with its tunnel tokens for gh's `connection`. One subrequest. */
@@ -160,11 +132,9 @@ async function getWithTunnel(
     "/codespaces/" + encodeURIComponent(name) + "?internal=1",
     null,
   );
-  return whole(
-    await response.json<
-      OlderVal & { readonly tunnel: Session.CodespaceTunnel }
-    >(),
-  );
+  return response.json<
+    Codespace.Val & { readonly tunnel: Session.CodespaceTunnel }
+  >();
 }
 
 /**
@@ -237,7 +207,7 @@ async function makeCodespaces(
     "/codespaces",
     { json: body },
   );
-  return (await response.json<readonly OlderVal[]>()).map((c) => whole(c));
+  return response.json<readonly Codespace.Val[]>();
 }
 
 /** `PATCH /codespaces/:name`; 409 `deletes-now` unless `evenIfDue`. */
@@ -254,7 +224,7 @@ async function changeCodespace(
     "/codespaces/" + encodeURIComponent(name),
     { json: body },
   );
-  return whole(await response.json<OlderVal>());
+  return response.json<Codespace.Val>();
 }
 
 /**
@@ -368,7 +338,7 @@ async function codespaceKept(
   access: Client.AccountAccess,
   person: Account.Ref,
   id: string,
-  answer: Codespace.KeepAnswer,
+  answer: Codespace.KeepAnswer | Codespace.LastAnswer,
 ): Promise<void> {
   await Client.callAccount(
     access,
@@ -376,6 +346,49 @@ async function codespaceKept(
     "POST",
     "/codespaces/keep/" + encodeURIComponent(id),
     { json: answer },
+  );
+}
+
+/** `GET /codespaces/downloads`: what this person's deleted codespaces had that was never pushed. */
+async function listDownloads(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<readonly Codespace.DownloadSeen[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/downloads",
+    null,
+  );
+  return response.json<readonly Codespace.DownloadSeen[]>();
+}
+
+/** `GET /codespaces/downloads/:id`: its bytes, as they come. */
+async function openDownload(
+  access: Client.AccountStreamAccess,
+  person: Account.Ref,
+  id: number,
+): Promise<WorkersResponse> {
+  return await Client.callAccountStream(
+    access,
+    person,
+    "/codespaces/downloads/" + String(id),
+  );
+}
+
+/** `DELETE /codespaces/downloads/:id`: gone for good. */
+async function removeDownload(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: number,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    person,
+    "DELETE",
+    "/codespaces/downloads/" + String(id),
+    null,
   );
 }
 
@@ -426,13 +439,8 @@ async function agentSecretsOf(
     "/codespaces/agent-secrets",
     { json: { codespace, ...of } },
   );
-  const { start } = await response.json<{
-    start: Older<NonNullable<Codespace.AgentSecrets>, "worksFor"> | null;
-  }>();
-  if (start === null) return null;
-  // As Session's getStartOf fills it in.
-  const { worksFor = start.repo } = start;
-  return { ...start, worksFor };
+  const { start } = await response.json<{ start: Codespace.AgentSecrets }>();
+  return start;
 }
 
 /** `POST /codespaces/org-secrets`, on the engine's claim: keep that it's given these; whether they may be. */
@@ -541,6 +549,9 @@ export {
   changeCodespace as change,
   codespaceCredential as credential,
   codespaceKept as kept,
+  listDownloads,
+  openDownload,
+  removeDownload,
   getCodespace as get,
   getWithTunnel,
   heldIn,

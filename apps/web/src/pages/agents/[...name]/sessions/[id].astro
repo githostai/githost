@@ -21,8 +21,9 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
-import { wentWords } from "../../../../lib/account/left-work";
+import { leftOutWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
+import { isWikiRepo, PUBLISH_GUIDE } from "../../../../lib/wiki";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
@@ -31,9 +32,11 @@ import { ranWords } from "../../../../lib/runs-on";
 import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githost/lib/held-words";
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
+import { namesNobody } from "../../../../lib/started";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
+import { usedTokens } from "../../../../lib/session-words";
 import { sessionActs } from "../../../../lib/acts";
 import AgentHeader from "../../../../components/agents/AgentHeader.astro";
 import SpentPanel from "../../../../components/sessions/SpentPanel.astro";
@@ -222,12 +225,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             </span>}
           </>
         )}
-        <span class="ss-fact">{neverStarted ? "Asked for" : "Started"} <Time at={s.startedAt} /> by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{you(s.startedBy)}</a>{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {you(s.goalSetBy)} <Time at={s.goalSetAt} /></>}</span>
+        <span class="ss-fact">{neverStarted ? "Asked for" : "Started"} <Time at={s.startedAt} /> {namesNobody(s) ? "in Claude Code on its computer" : <>by <a href={s.startedBy.includes("/") ? agentPath(s.startedBy) : profilePath(s.startedBy)}>{you(s.startedBy)}</a></>}{s.goalSetBy !== null && s.goalSetAt !== null && s.goalSetAt > s.startedAt + 1000 && <>, goal set by {you(s.goalSetBy)} <Time at={s.goalSetAt} /></>}</span>
         {s.wokenBy !== null && s.wokenAt !== null && (
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
         {s.overflowed !== null && <span class="ss-fact">On {s.place === "githost" ? "githost" : "another computer"}, {overflowWords(s.overflowed, s.place !== "githost")}</span>}
-        {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
+        {usedTokens(s.usage) && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
         {ranOnWords?.differs != null && <span class="ss-fact ss-differs">{ranOnWords.differs}</span>}
       </p>
       {(asleep || s.queued || s.refused !== null || latest !== undefined) && (
@@ -284,10 +287,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
                   : <> <span class="mono">{k.ref}</span></>)}
                 {k.sha !== null && k.repository !== null && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
                 {k.result !== null && k.result !== "nothing" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
+                {(k.result === null || k.result === "nothing") && k.leftOut > 0 && <span class="ss-left">{leftOutWords(k, s.place === "githost" ? null : runner, read.notPushed !== null)}.</span>}
               </li>
             );
           })}
         </ul>}
+        {s.kept !== null && s.kept.some((k) => k.result === null && k.ref !== null && k.repository !== null && isWikiRepo(k.repository)) && <p class="ss-publish">Readers of the wiki don't see its changes until they're published. <a href={PUBLISH_GUIDE}>How to publish them</a></p>}
       </section>
     )}
     <details class="ss-details">
@@ -295,7 +300,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <dl class="facts ss-dl">
         {!neverStarted && detail !== null && <><dt>Its {Ending.placeNoun(s.place)} said</dt><dd>{detail}</dd></>}
         {!isLive && !neverStarted && <><dt>Ran</dt><dd>{span(iso(s.startedAt), iso(s.endedAt))}</dd></>}
-        {s.usage !== null && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
+        {usedTokens(s.usage) && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
         {ranOnWords !== null && <><dt>Model</dt><dd>{ranOnWords.line}</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {(s.remoteControl || linkIsDown !== null) && <><dt>Remote Control</dt><dd>{linkIsDown !== null ? <span>{linkIsDown.why}, since <Time at={linkIsDown.since} /></span> : s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
@@ -335,7 +340,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           Its conversation is kept on {keptOn}, and none of it has been sent.
           {mine !== undefined && <> <a href={`${machinePage}#transcripts`}>Choose whether it comes to githost</a>.</>}
         </p>
-      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} subagents={subagents} computer={byHandThere ? machinePage : null} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} moment={"at" in at ? { at: at.at, of: asked.get("of") } : null} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
+      ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} subagents={subagents} computer={byHandThere ? machinePage : null} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} moment={"at" in at ? { at: at.at, of: asked.get("of") } : null} since={since} acts={acts} reported={usedTokens(s.usage)} noMore={pluginOld} />}
     </section>
 
     {confirmDelete ? (
@@ -374,7 +379,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }
   .ss-h { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
-  .ss-went { margin: 0; font-size: var(--text-sm); }
+  .ss-went, .ss-publish { margin: 0; font-size: var(--text-sm); }
+  .ss-left { display: block; color: var(--fg-muted); }
   .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   /* The machine's side, folded: its computer, folder and role are there for whoever looks. */
   .ss-details { font-size: var(--text-sm); color: var(--fg-muted); border-top: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); padding: var(--space-inline) 0; }

@@ -29,6 +29,7 @@ import {
   type AskKind,
   type ReadyAnswer,
   type ReadyAsk,
+  type ReadyStep,
 } from "@githost/repo/inbox";
 import { readable, type ReadableAnswer } from "@githost/repo/reads";
 import { invalid } from "./body.ts";
@@ -113,6 +114,8 @@ function askShape(
   readonly read: boolean;
   /** A person who mentioned the caller, or an agent that can't go on without them, waits for their answer there. */
   readonly asks: boolean;
+  /** A `permission`'s: what kind of step the agent asks to take, the command or file, and whether it has stopped for the answer. */
+  readonly step: ReadyStep | null;
 } {
   const { reader, names } = said;
   const links = subjectLinks(origin, fullName, a.subject.type, a.subject.url);
@@ -125,8 +128,7 @@ function askShape(
           {
             author: names?.accounts.get(m.by)?.login ?? null,
             quote,
-            html_url:
-              links.html_url + (m.wrote === null ? "" : anchorOf(m.wrote)),
+            html_url: links.html_url + anchorOf(m.wrote),
           },
         ];
   });
@@ -143,6 +145,7 @@ function askShape(
     mention: mentions[0] ?? null,
     read: a.read,
     asks: a.asks,
+    step: a.step,
   };
 }
 
@@ -153,6 +156,7 @@ const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   by: null,
   mentions: [],
   asks: false,
+  step: null,
 });
 
 export type ReadyItem = ReturnType<typeof askShape>;

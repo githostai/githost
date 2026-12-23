@@ -36,7 +36,9 @@ mod history;
 pub mod join;
 pub mod kept_zip;
 pub mod kit;
+pub mod last_zips;
 mod left_here;
+pub mod lfs;
 pub mod machine_door;
 pub mod memory;
 pub mod own_codespace;
@@ -74,6 +76,7 @@ pub mod tunnel_grpc;
 pub mod tunnel_log;
 #[cfg(unix)]
 pub mod tunnel_sshd;
+pub mod uninstall;
 pub mod unpushed;
 pub mod unsaved;
 pub mod util;

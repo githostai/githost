@@ -13,7 +13,7 @@ import type { TasksShown, TimerShown } from "../../lib/account/agent-header";
 import { namedKeys, type AgentKeys } from "../../lib/account/agent-keys";
 import type { TimeUsed } from "../../lib/account/time-used";
 import type { AgentSession } from "../../lib/sessions";
-import type { Started } from "../../lib/started";
+import { namesNobody, type Started } from "../../lib/started";
 import { AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
 import { gist } from "../../lib/feedrows";
 import { agentPath, dayOf, orgPath, profilePath, sessionsPath } from "../../lib/format";
@@ -25,6 +25,8 @@ interface Props {
   /** Who made it, for one with no session yet. */
   creator: string | null;
   newest?: Started | undefined;
+  /** Where that session is, after "started by ada": "on laptop"; null where the viewer isn't told. */
+  on?: string | null | undefined;
   /** Who it answers to, and the organization it's for. */
   person: string | null;
   org: string | null;
@@ -41,12 +43,12 @@ interface Props {
   revoked: boolean;
   retired: boolean;
 }
-const { login, viewer, creator, newest, person, org, app, tasks, timer, uses, setup, timeUsed, revoked, retired } = Astro.props;
+const { login, viewer, creator, newest, on = null, person, org, app, tasks, timer, uses, setup, timeUsed, revoked, retired } = Astro.props;
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 const who = (l: string) => (l === viewer ? "you" : l);
 // Whose it is, to everyone signed in who sees the page, wherever the row doesn't already say so by naming them as
-// its starter. Whoever assigned it is named there too; a rule's line names the rule, not a person.
-const starter = newest !== undefined ? (newest.cause?.kind === "rule" ? null : newest.startedBy) : creator;
+// its starter. Whoever assigned it is named there too; a rule's line names the rule, not a person, and one begun in a window names nobody.
+const starter = newest !== undefined ? (newest.cause?.kind === "rule" || namesNobody(newest) ? null : newest.startedBy) : creator;
 const forWhom = person !== null && person !== starter ? person : null;
 const inOrg = org !== null && !login.startsWith(`${org}/`) ? org : null;
 // The row names two keys at most, then counts the rest: What it may do, further down, lists them all.
@@ -64,12 +66,14 @@ const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
   {keys.length > 0 && !revoked && !retired && <div><dt>Keys</dt><dd>{keys.slice(0, 2).map((k, i) => <>{i > 0 && " and "}<span class="mono">{k.name}</span>{k.in?.length === 1 && ` in ${k.in[0]}`}</>)}{moreKeys}. <a href={`${agentPath(login)}#may-keys`}>See {keys.length === 1 && moreKeys === "" ? "it" : "them all"}</a></dd></div>}
   {setup?.skipped !== undefined && <div><dt>Setup</dt><dd>{setup.skipped} The agent was told. If its work needs something from that file, ask the agent to install it. <a href="/docs/using/devcontainer#whose-repositories-its-applied-from">When a setup runs</a></dd></div>}
   {setup?.failed !== undefined && <div><dt>Setup</dt><dd>{setup.failed}, so the rest of its repository's setup didn't run on this machine. The agent was told. Its next machine tries the setup again. <a href="/docs/using/devcontainer#when-a-setup-fails">When a setup fails</a></dd></div>}
+  {setup?.getting === true && <div><dt>Setup</dt><dd>Getting the repository's newest files. The agent begins once they're here.</dd></div>}
+  {setup?.settings !== undefined && <div><dt>Settings</dt><dd>{setup.settings} The agent was told. <a href="/docs/using/claude-code-settings">How a repository's settings are used</a></dd></div>}
   {setup?.size !== undefined && <div><dt>Machine</dt><dd>{AGENT_SIZE_WORDS[setup.size]}, as its repository asks. <a href="/docs/using/devcontainer#whats-honored">How it's chosen</a></dd></div>}
   {timeUsed !== null && <div><dt>Time used</dt><dd>{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && ", "}{timeUsed.ci}{timeUsed.below && ", with the agents below it"}{timeUsed.since !== null && <>, since <Time at={timeUsed.since} format="date" /></>}</dd></div>}
   {(newest !== undefined || creator !== null || forWhom !== null || inOrg !== null) && (
     <div>
       <dt>{newest !== undefined ? "Session" : "Made by"}</dt>
-      <dd>{newest !== undefined ? <StartedBy s={newest} viewer={viewer} short lower /> : creator !== null && <a href={whoHref(creator)}>{who(creator)}</a>}{forWhom !== null && <>, for <a href={profilePath(forWhom)}>{who(forWhom)}</a></>}{inOrg !== null && <>, in <a href={orgPath(inOrg)}>{inOrg}</a></>}</dd>
+      <dd>{newest !== undefined ? <><StartedBy s={newest} viewer={viewer} short lower />{on !== null && `, ${on}`}</> : creator !== null && <a href={whoHref(creator)}>{who(creator)}</a>}{forWhom !== null && <>, for <a href={profilePath(forWhom)}>{who(forWhom)}</a></>}{inOrg !== null && <>, in <a href={orgPath(inOrg)}>{inOrg}</a></>}</dd>
     </div>
   )}
 </dl>

@@ -150,7 +150,7 @@ export function needsYou(
 ): boolean {
   if (a.retired) return false;
   const t = a.trouble;
-  if (t !== null)
+  if (t !== null && t.kind !== "away")
     return t.kind === "unheard" || (t.kind === "fault" && t.until === null);
   return (
     asksYou(a, selfId) ||
@@ -229,10 +229,10 @@ export interface HeldAsk {
  * A start held on a codespace or computer, in the words every page says it with (settings-pages' heldWords
  * heads): the viewer's own, with where to go to move it; their organization's computer, named and nobody's in
  * particular (githost#763); or somebody else's machine, unnamed, whose person `person` names where the page
- * knows them. Null for any other ask.
+ * knows them. Null for any other ask. `asleep`: its wake is what's held.
  */
 export function heldAsk(
-  asks: Spoke["asks"],
+  { asks, asleep }: Pick<Spoke, "asks" | "asleep">,
   selfId: number | null,
   person: string | null = null,
 ): HeldAsk | null {
@@ -248,6 +248,7 @@ export function heldAsk(
     name: name ?? null,
     person,
     mine,
+    asleep,
   });
   return {
     head: words.head,
@@ -336,6 +337,7 @@ export function whenRead(a: Spoke, viewer: string | null): string {
     return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
+  if (t?.kind === "away") return `It reads this when ${t.computer} is back.`;
   if (t?.kind === "fault") {
     if (t.cause === "budget" || t.cause === "budget-spent")
       return "It's out of budget. It reads this once it's funded.";
@@ -408,6 +410,12 @@ export type Trouble =
     }
   /** Something holds it, and the viewer isn't told what: whoever answers for it is. */
   | { readonly kind: "unavailable" }
+  /** It waits for its computer, which is offline, and goes on by itself once that's back (githost#944). */
+  | {
+      readonly kind: "away";
+      readonly computer: string;
+      readonly since: number | null;
+    }
   /** It runs, and nothing sent to it is reaching it. */
   | { readonly kind: "unheard"; readonly since: number | null };
 

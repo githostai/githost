@@ -98,12 +98,12 @@ When you keep an issue's title or words somewhere new, add it here.
 
 ## Copied from GitHub
 
-A GitHub repository's labels, milestones, issues, pull requests, comments and reviews can be copied into a repository that has no
+A GitHub repository's labels, milestones, issues, pull requests, comments, reviews and releases can be copied into a repository that has no
 numbers of its own yet (`apps/repo/src/github-import`, githost#605).
 
 - **One queued message a page** (`github-import/step`): it asks whether whoever began it still may, asks
   GitHub for up to 100 items, and writes them with the address of the next page in one transaction. So a
-  step makes two calls however large the repository is, and one that dies or runs twice brings nothing
+  step makes at most five calls however large the repository is, and one that dies or runs twice brings nothing
   twice. GitHub's limit and its trouble are waited out from the queue. Anything else stops the copy, with why.
 - **Quiet:** `issues-copied.ts` writes the rows and records no event, mention or subscription. The owner's
   lists and search hear of them once, at the end, through the same retell a restore uses.
@@ -118,7 +118,17 @@ numbers of its own yet (`apps/repo/src/github-import`, githost#605).
   `let_go_at` is set, as a removal sets it, and `let_go_why` is `copied`. Whatever says so to a person reads
   the reason (`Pulls.CommitsGone`). One still open comes only where `openPull` would open it, and is never
   written as closed. It's computed for conflicts as one opened here is, with its code owners marked as asked.
+- **Releases** (`releases-copied.ts`) are written without making their tags, and their files are only counted
+  (`outside_files`). GitHub lists them newest first, and one may come after a release made here, so ids don't say
+  which is newer: they're listed by `created_at`. Which one is the latest isn't in GitHub's list, so the step that
+  reads the last page asks for it.
 - **A copied review is nobody's act** and has no row in `review_verdicts`, so it can't approve anything here.
+- **Without a token, githost asks as its own app at github.com** (`as-the-app.ts`, then auth's `github-page-ops.ts`): by
+  address GitHub answers 60 an hour, and githost.ai's were used up. It's the app people sign in with, and GitHub may ban one that asks on
+  past its limit, so the secret stays in auth and goes to `api.github.com` alone, githost stops at 4,000 of the 5,000 an hour, and each
+  account gets 1,000 of them. When GitHub says to stop, or has under 1,000 left, `LimitDomain` closes the
+  app's limit until GitHub's hour starts over, and every copy waits. An instance that signs in at a GitHub Enterprise Server, or
+  not with GitHub, asks by address.
 - **The token** is sealed for that repository and that run, and removed as the copy ends or stops.
 - **What didn't come is counted,** by kind, on the import's row, and shown with why.
 

@@ -139,7 +139,7 @@ function runnerWorld(): FakeWorld {
                         status: 200,
                         body: { token: null, why: "not-allowed", by: 9 },
                       }
-                    : s.path === "/codespaces/keep/k-1"
+                    : s.path.startsWith("/codespaces/keep/k-")
                       ? { status: 204, body: null }
                       : undefined,
     runnerQueue: (s) =>
@@ -233,6 +233,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/keep/:id",
     "/api/runner/keep/k-1",
     { clones: [{ path: "/workspaces/harbor", nothing: true }] },
+    true,
+  ],
+  [
+    "POST",
+    "/api/runner/keep/:id",
+    "/api/runner/keep/k-2",
+    { downloads: [] },
     true,
   ],
   [
@@ -3413,6 +3420,19 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  ...(["GET", "DELETE"] as const).map((method) => ({
+    method,
+    route: "/api/v3/agents/:owner/:name/repositories/all",
+    name: "an owner asks for, or takes away, an agent's role on every repository",
+    exact: false,
+    async run() {
+      const w = fakeWorld({ tenant: () => ({ status: 200, body: null }) });
+      await call(w, method, "/api/v3/agents/acceptance/w/repositories/all", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      return w;
+    },
+  })),
   {
     method: "PUT",
     route: "/api/v3/agents/:owner/:name/may_start",

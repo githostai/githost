@@ -9,7 +9,8 @@ import { CAUSES, causeRow, isCause } from "@githost/lib/causes";
  * What an agent needs:
  * - `stuck`: it can't go on until somebody acts.
  * - `asks`: it asked somebody, or says its goal is done, and waits for their word.
- * - `idle`: it stopped with its goal not met and nothing it waits on, and nobody has written to it since.
+ * - `idle`: it stopped with its goal not met and nothing it waits on, and nobody has written to it since. Not while
+ *   it's at work again, as when a timer or another agent woke it: its goal stays idle until it's worked a while.
  * - `waits`: it goes on by itself, at `until` where that's known. Past `until` it's as good as stuck.
  * - `unheard`: it's running, but nothing takes what's sent to it (auth's session.ts unheardAt). It may still be at work.
  */
@@ -25,6 +26,8 @@ interface NeedFacts {
   readonly incidentCause: string | null;
   readonly incidentUntil: number | null;
   readonly runState: string;
+  /** Since when it's between turns, while its session is up. */
+  readonly runResting: number | null;
   readonly runAsks: number | null;
   /** The reason a start is held on somebody's machine, or what it asked on. */
   readonly runAsksOn: string | null;
@@ -52,6 +55,12 @@ const heldForRoom = (f: NeedFacts): boolean =>
   (f.runAsksOn === "codespace" || f.runAsksOn === "computer") &&
   f.runAsksThing === "full";
 
+/** Whether an agent is in a turn: one between turns, asleep or never started isn't. */
+const inTurn = (f: {
+  readonly runState: string;
+  readonly runResting: number | null;
+}): boolean => f.runState === "running" && f.runResting === null;
+
 /**
  * What an agent needs, from its row: the one place that says so. Nothing, while somebody's own stop or
  * revocation stands on it, since they chose that.
@@ -74,6 +83,7 @@ function needOf(f: NeedFacts): Needed {
     return { need: "asks", who: f.goalSetBy };
   // Not getting messages comes first: a word to it wouldn't arrive.
   if (f.runState === "unheard") return only("unheard");
+  if (f.runState === "starting" || inTurn(f)) return NOTHING;
   return f.goalIdleSince !== null && f.goalSetBy !== null
     ? { need: "idle", who: f.goalSetBy }
     : NOTHING;
@@ -89,12 +99,6 @@ const canAct = (f: {
   f.revokedAt === null &&
   (f.needs === null || f.needs === "asks" || f.needs === "idle");
 
-/** Whether an agent is in a turn: one between turns, asleep or never started isn't. */
-const inTurn = (f: {
-  readonly runState: string;
-  readonly runResting: number | null;
-}): boolean => f.runState === "running" && f.runResting === null;
-
 /** One agent a person is told of: ids and reasons, never names or words, which are read as it's shown. */
 interface NeedsAgent {
   readonly agentId: number;
@@ -102,7 +106,10 @@ interface NeedsAgent {
   /** Why: a cause (lib's causes.ts), or for `asks` what it asked on ("goal" for whether its goal is met); null: not known. */
   readonly why: string | null;
   readonly since: number;
-  /** When it goes on by itself, where that's known. */
+  /**
+   * When it goes on by itself, where that's known. For `unheard`, until when it may come back by itself; null in a word
+   * told before this was said. Past it, whoever reads this says so: nothing is told again as time passes.
+   */
   readonly until: number | null;
   /** The agent whose move it would be, if it could act: said once for all of those it made. */
   readonly lead: number | null;
@@ -117,6 +124,8 @@ interface NeedsAgent {
    * Inbox, which has its words. Null for any other, where it isn't here yet, and in a word told before this was said.
    */
   readonly message: string | null;
+  /** For one that asked: how many more of its questions the person hasn't answered. Absent in a word told before this was said. */
+  readonly others?: number | undefined;
 }
 
 /**
@@ -131,7 +140,7 @@ interface NeedsGroup {
   /** Since the first of them. */
   readonly since: number;
   /**
-   * When the first and the last of those that wait go on by themselves; null where none says. For one cause either
+   * When the first and the last of those that wait go on by themselves, or of those unheard are late; null where none says. For one cause either
    * all of them say or none does (`limit` always, `no-place` never), so past `lastUntil` every one is late.
    */
   readonly firstUntil: number | null;

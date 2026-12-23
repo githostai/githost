@@ -54,7 +54,7 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The refs a client sees, HEAD and repo's capabilities: read for upload-pack, write for receive-pack. In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
-    // A push reads a row for each earlier tip it's told of (selectEarlierTips): 23 past a thousand
+    // A push reads a row for each earlier tip it's told of (selectEarlierTips): 38 past a thousand
     // moves of the default branch, some 45 at the most.
     rows: { read: 60, written: 4 },
   },
@@ -118,7 +118,7 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     accepts: [service(["git"], "push")],
     subrequests: 7,
     summary:
-      "A push's commit (ReceiveCommit → {report}, or {again}: a pack it was checked against was rewritten, nothing applied, and a grant to check it once more): when the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1); the rest of the bytes reserved when the pack is bigger than its start reserved (the Tenant, ≤1); then the engine's answer checked, the refs applied with their CAS, the pack recorded and the settle enqueued, in one transaction. A push that put a register.ts in place whose hooks start named agents then asks whether each would start now (the directory 1, each owner's home ≤ 3), for a line on each that wouldn't. A refusal for githost tokens writes instead a placeholder for each (≤ 32, each with its 2 index entries: 96) and prunes expired ones (≤ 32, 96).",
+      "A push's commit (ReceiveCommit → {report}, or {again}: a pack it was checked against was rewritten, nothing applied, and a grant to check it once more): when the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1); the rest of the bytes reserved when the pack is bigger than its start reserved (the Tenant, ≤1); then the engine's answer checked, the refs applied with their CAS, the pack recorded and the settle enqueued, in one transaction. A push that put mods in place whose hooks start named agents then asks whether each would start now (the directory 1, each owner's home ≤ 3), for a line on each that wouldn't. A refusal for githost tokens writes instead a placeholder for each (≤ 32, each with its 2 index entries: 96) and prunes expired ones (≤ 32, 96).",
     // A push to a branch with an open pull request reads the most: the pull, its revision, its issue
     // event and who follows it, on top of a plain push's 100 or so; measured at 178, and 252 beside
     // 144 branches and 48 pull requests, where the packs table it reads whole is longer.

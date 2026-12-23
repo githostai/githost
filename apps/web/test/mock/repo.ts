@@ -2406,6 +2406,26 @@ const ciLiveJobs = [
     ],
   }),
 ];
+/** Where a refused job says the limit is raised, as the test last said it (`__billing`): this githost's own address. */
+let ciBilling = "";
+/** Run 14's one job, which the month's limit on machines kept from starting. */
+const ciRefused = () =>
+  ciCheck(26, {
+    runId: 14,
+    suiteId: 14,
+    key: "publish",
+    name: "publish",
+    conclusion: "failure",
+    output: {
+      title: "Not started: this month's machine limit is reached",
+      summary:
+        "acceptance's cloud machines have reached their limit for the month. Billing, for acceptance: " +
+        ciBilling,
+      text: null,
+      annotations: 0,
+      annotationsDropped: 0,
+    },
+  });
 /** Each one's parts, as many as its live log has: one line a part. */
 const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["23", ["##[group]Run ship\n", "pushing\n", "stopped mid"]],
@@ -2563,7 +2583,9 @@ function ciAnswer(url: URL): Response | undefined {
             r.runId === 11 &&
             Number(url.searchParams.get("attempt") ?? r.attempt) <= r.attempt
               ? ciJobs
-              : [];
+              : r.runId === 14
+                ? [ciRefused()]
+                : [];
           const failed = items.filter((j) => j.conclusion === "failure");
           return json({
             items,
@@ -2643,7 +2665,7 @@ function ciAnswer(url: URL): Response | undefined {
   if (job !== null) {
     const id = Number(job[2]);
     const found =
-      [...ciJobs, ...ciLiveJobs].find((j) => j.checkId === id) ??
+      [...ciJobs, ...ciLiveJobs, ciRefused()].find((j) => j.checkId === id) ??
       (job[1] === "checks"
         ? [ciLint, ciOverlaps].find((c) => c.checkId === id)
         : undefined);
@@ -2848,6 +2870,10 @@ export class RepoDomain {
     if (new URL(request.url).pathname === "/__answer") {
       this.silent = false;
       this.empty = true;
+      return new Response(null, { status: 204 });
+    }
+    if (new URL(request.url).pathname === "/__billing") {
+      ciBilling = await request.text();
       return new Response(null, { status: 204 });
     }
     // The test's switch over atlas: "silent" answers nothing; "lost" makes what's sent, and never says so.
@@ -5164,7 +5190,7 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false, quiet: 0 },
+        led: { agents: [], more: false, quiet: 0, away: [] },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -5651,7 +5677,7 @@ const TENANTS: Record<
     }
     // The org's audit log: ada accepts an invitation, gives scout Write on one branch, takes it from core.
     if (method === "GET" && url.pathname === "/audit")
-      return json(auditPage(now));
+      return json(auditPage(now, url.searchParams.get("by")));
     // The teams granted atlas: core, to write.
     // Who gets access back with its deleted retired: Core, and every member.
     if (method === "GET" && url.pathname === "/reach/repos/12/returning")
@@ -5929,9 +5955,9 @@ const TENANTS: Record<
       return json({
         period: "2026-12",
         endsAt: Date.UTC(2027, 0, 1),
-        limitMicros: 20_000_000,
+        limitMicros: machineLimit,
         siteLimitMicros: null,
-        ownLimitMicros: 20_000_000,
+        ownLimitMicros: machineLimit,
         usedMicros: 4_310_000,
         running: 2,
         most: [
@@ -6096,6 +6122,7 @@ const TENANTS: Record<
             }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
+              held: { ...held, sentence: "The ledger adds up every night" },
               spend: {
                 spent: 5_000_000,
                 budget: 5_000_000,
@@ -6112,6 +6139,14 @@ const TENANTS: Record<
           ],
           more: false,
           quiet: 0,
+          // Its computer has been gone three days, and its goal is still open (githost#944).
+          away: [
+            {
+              accountId: BUILDER + 8,
+              computer: "studio",
+              since: Date.now() - 3 * 86_400_000,
+            },
+          ],
         },
       } satisfies Listing.Said);
     }
@@ -6440,6 +6475,7 @@ const TENANTS: Record<
             fullName: "acceptance/atlas",
             // Another owner's repository, which wasn't asked: the page still offers its box.
             mayTakeAway: null,
+            hasRole: null,
             keys: [
               {
                 key: "r7.2",
@@ -6782,6 +6818,8 @@ function agentsSpent(url: URL): Response {
   });
 }
 
+/** What a month of cloud machines may cost, as the test last set it (`__machine-limit`). */
+let machineLimit = 20_000_000;
 export class TenantDomain {
   readonly name: string;
   constructor(state: { id: { name?: string } }) {
@@ -6791,6 +6829,10 @@ export class TenantDomain {
     const url = new URL(request.url);
     // The test's switch: {method, path, status}, a status of null putting the read back, and 0 leaving it
     // unanswered; method ANY with path * is every read.
+    if (url.pathname === "/__machine-limit") {
+      machineLimit = Number(await request.text());
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/__fail" && request.method === "PUT") {
       const b: unknown = await request.json();
       const { method, path, status } = b as {
@@ -7187,6 +7229,7 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 by: null,
+                step: null,
                 mentions: [],
                 read: false,
                 asks: false,
@@ -7212,6 +7255,7 @@ export class InboxDomain {
                 by: BUILDER,
                 read: true,
                 asks: true,
+                step: null,
                 mentions: [
                   {
                     by: BUILDER,
@@ -7880,8 +7924,8 @@ function ownAuditPage(
   }
 }
 
-/** A page of the org's audit log as its Tenant answers it, newest first. */
-function auditPage(now: number): Audit.Page {
+/** A page of the org's audit log as its Tenant answers it, newest first: account `by`'s entries, or everybody's. */
+function auditPage(now: number, by: string | null): Audit.Page {
   const atlas = { kind: "repository", id: 7 } as const;
   const read = { role: "read", refs: null, paths: null };
   const entry = (
@@ -7957,7 +8001,7 @@ function auditPage(now: number): Audit.Page {
         before: read,
         after: null,
       }),
-    ],
+    ].filter((l) => by === null || String(l.entry.by?.id) === by),
     next: null,
   };
 }

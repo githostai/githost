@@ -76,7 +76,7 @@ export interface HeaderFacts extends Pick<
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: Session.Lost | null;
-  /** The computer it sleeps on is offline, from the same list; null where it isn't, or githost couldn't ask. */
+  /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: Session.Offline | null;
   readonly sessions: Pick<
     ProfileSessions,
@@ -95,7 +95,7 @@ export interface AgentHead {
   readonly asksNow: {
     readonly login: string;
     readonly since: number;
-    readonly asked: RestClause;
+    readonly asked: RestClause & { readonly message: string | null };
   } | null;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
   readonly wroteBack: { readonly login: string; readonly at: number } | null;
@@ -115,7 +115,7 @@ export interface AgentHead {
   readonly nextOnYourLogin: boolean | undefined;
   /** Its start waits on its computer, or gave up waiting: said in place of Working (heldOf). */
   readonly held: HeldShown | null;
-  /** Its computer, by name, where it sleeps on one that has gone offline: what's written waits for that (waitsFor). */
+  /** Its computer, by name, where that has gone offline: what's written waits for that (waitsFor). */
   readonly offline: string | null;
   /** The next of its own timers, where it can still come to it (timerOf). */
   readonly timer: TimerShown | null;
@@ -297,7 +297,15 @@ export function headerOf(
     gone || halt !== null || personLeft
       ? null
       : (heldOf(live, newest, runners, viewer.login) ??
-        askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator));
+        // Its computer went offline without a word: `lost` says so, and whether it moves elsewhere.
+        (a.lost !== null && a.machineHeld?.reason === "offline"
+          ? null
+          : askedOf(
+              live,
+              a.machineHeld,
+              viewer.id,
+              a.chain.at(-1) ?? a.creator,
+            )));
   // Stopped (githost#146) is the agent's own state, whatever its machine is doing: "Stopped by <who> ·
   // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
   const shown: AgentState =
@@ -544,7 +552,7 @@ export function timerOf(
 /**
  * When it reads what's written to it now, or what that waits for: said by its box, before anyone expects an
  * answer, in the words a list's box has (spoke-words.ts whenRead). Null where the page doesn't know, or says
- * why it isn't working beside it.
+ * why it isn't working beside it. `canMove` false: waiting for its computer, there's nowhere else it could go.
  */
 export function waitsFor(
   h: Pick<
@@ -561,6 +569,9 @@ export function waitsFor(
     | "offline"
     | "wroteBack"
   >,
+  canMove = true,
+  /** Where its first words start it (where.ts startsWhere); null where the page doesn't know. */
+  startsOn: string | null = null,
 ): string | null {
   if (h.personLeft)
     return `${h.short} reads this once somebody has taken ${h.short} over and started it.`;
@@ -574,13 +585,15 @@ export function waitsFor(
       return `${needsAWay(h.short)} Send this, and ${h.short} starts by itself once that's set up.`;
     return h.budget?.exhausted === true
       ? `${h.short} hasn't started yet, and its budget is spent. It reads this once it's funded and started.`
-      : `${h.short} hasn't started yet. Sending this starts it.`;
+      : `${h.short} hasn't started yet. Sending this starts it${startsOn === null ? "" : ` ${startsOn}`}.`;
   }
   // A start held for a machine: on no step yet, and it reads what's sent as it starts.
   if (h.held !== null)
     return h.held.didnt
       ? `${h.short} reads this when it's started again.`
-      : `${h.short} reads this once it starts.`;
+      : h.held.offOn !== undefined
+        ? `${h.short} reads this once ${h.held.offOn} is back.`
+        : `${h.short} reads this once it starts.`;
   if (h.state.went !== undefined)
     return `${h.short} reads this once it's started again.`;
   if (h.state.windowEnded === true)
@@ -596,12 +609,12 @@ export function waitsFor(
     // Waiting for a sign-in, it asked nobody anything: what's written waits for the sign-in too (githost#639).
     return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
-    return `${h.short} reads this when ${h.state.lost.computer} is back, or when it starts somewhere else.`;
+    return `${h.short} reads this when ${h.state.lost.computer} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   // What's sent has githost try sooner than it was going to.
   if (h.state.trying === true)
     return `Once you send this, githost tries to start ${h.short} again, within a minute or so.`;
   if (!h.stateKnown || h.state.why !== null) return null;
-  // Asleep, or woken and not started: either way it starts on a computer that isn't there (githost#926).
+  // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
     return `${h.short}'s computer, ${h.offline}, is offline. ${h.short} reads this once ${h.offline} is back, or when it starts somewhere else.`;
   // Answered, and not yet read: this goes with it.
@@ -661,6 +674,8 @@ export interface HeldShown {
   readonly limited?: true | undefined;
   /** The viewer's own codespace it waits in, which is locked: pressing for it puts it back as it was. */
   readonly putBack?: MachineNamed | undefined;
+  /** It's asleep on this computer, which is off, and goes on there: what's sent is read once it's back. */
+  readonly offOn?: string | undefined;
   /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
   readonly elsewhere?: "githost" | undefined;
 }
@@ -769,6 +784,7 @@ export function askedOf(
     name: machine?.displayName ?? null,
     person,
     mine,
+    asleep: live.state === "asleep",
   });
   if (machine === null) return { words, yours: false, didnt: false };
   const name = machine.displayName;
@@ -777,6 +793,9 @@ export function askedOf(
     // Room is nobody's to give, and a setup ends by itself.
     yours: mine && !asksNobody(held.reason),
     didnt: false,
+    ...(held.reason === "offline" && live.state === "asleep"
+      ? { offOn: name }
+      : {}),
     ...(held.reason === "limit" ? { limited: true } : {}),
     ...(mine && held.reason === "locked" ? { putBack: machine } : {}),
     ...(held.on === "codespace" && !asksNobody(held.reason)

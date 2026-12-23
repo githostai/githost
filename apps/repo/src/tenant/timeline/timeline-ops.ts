@@ -67,10 +67,12 @@ function recordedOf(v: unknown): Timeline.Recorded {
     (v.via !== undefined &&
       v.via !== null &&
       (!isStr(v.via) || v.via === "")) ||
-    typeof v.steering !== "boolean"
+    typeof v.steering !== "boolean" ||
+    (v.answers !== undefined && !isStr(v.answers)) ||
+    (v.covers !== undefined && !isInt(v.covers))
   )
     return contract(
-      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering, asks?}",
+      "each message is {id, at, accountId, direction, fromId, fromKind, toId, toKind, text, session, via?, steering, asks?, answers?, covers?}",
     );
   if ((v.direction === "sent" ? v.fromId : v.toId) !== v.accountId)
     return contract("a message is the agent's own: sent by it or to it");
@@ -88,6 +90,8 @@ function recordedOf(v: unknown): Timeline.Recorded {
     via: v.via ?? null,
     steering: v.steering,
     ...(typeof v.asks === "boolean" ? { asks: v.asks } : {}),
+    ...(v.answers === undefined ? {} : { answers: v.answers }),
+    ...(v.covers === undefined ? {} : { covers: v.covers }),
   };
 }
 
@@ -151,8 +155,13 @@ function record(
       if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId) continue;
       if (!TimelineSql.insertMessage(sql, m)) continue;
       recorded++;
-      if (m.direction === "received")
+      TimelineSql.endQuestions(sql, m);
+      if (m.direction === "received") {
         ListingSql.wroteTo(sql, m.fromId, [m.accountId], m.at);
+        // They may have answered one question of several: the next is theirs now (githost#955).
+        if (m.fromKind === "user")
+          ListingSql.tellPerson(sql, m.fromId, Date.now());
+      }
       // The person may have been told that it asks before this was here to say in which message (needs-ops.ts).
       else if (m.asks === true && m.toKind === "user")
         ListingSql.tellPerson(sql, m.toId, Date.now());
@@ -160,6 +169,77 @@ function record(
     for (const h of body.heard) TimelineSql.hear(sql, h);
   });
   return { recorded };
+}
+
+/** `POST /timeline/answers`'s body. */
+function parseAnswered(body: Json): Timeline.Answered {
+  if (
+    !isObject(body) ||
+    !isStr(body.id) ||
+    body.id === "" ||
+    !isInt(body.by) ||
+    !isStr(body.text) ||
+    new TextEncoder().encode(body.text).length > Timeline.MAX_TEXT ||
+    (body.via !== null && (!isStr(body.via) || body.via === "")) ||
+    !isInt(body.at) ||
+    !isInt(body.heardAt) ||
+    !isStr(body.session) ||
+    body.session === ""
+  )
+    return contract("an answer is {id, by, text, via, at, heardAt, session}");
+  return {
+    id: body.id,
+    by: body.by,
+    text: body.text,
+    via: body.via,
+    at: body.at,
+    heardAt: body.heardAt,
+    session: body.session,
+  };
+}
+
+/**
+ * `POST /timeline/answers` (auth, for the agent `agentId`): what a person answered to a question of its own, among its
+ * messages. The agent has heard it, so nothing waits on it; and it's the word an idle goal waits for no more than it
+ * answers what else the agent asked, so its row in the lists isn't touched (record's wroteTo).
+ */
+function keepAnswer(
+  context: Tenant.Context,
+  agentId: number,
+  a: Timeline.Answered,
+): void {
+  const { sql, entity, storage } = context;
+  const agent = DirectorySql.selectAccount(sql, agentId);
+  if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId)
+    throw new HttpError({
+      status: 404,
+      type: "not_found",
+      message: "No such agent here",
+    });
+  storage.transactionSync(() => {
+    TimelineSql.insertMessage(sql, {
+      id: a.id,
+      at: a.at,
+      accountId: agentId,
+      direction: "received",
+      fromId: a.by,
+      fromKind: "user",
+      toId: agentId,
+      toKind: "agent",
+      text: a.text,
+      session: null,
+      via: a.via,
+      steering: true,
+      // Only what its Claude Code asked: a question the agent sent them in a message stands (githost#955).
+      covers: 0,
+    });
+    TimelineSql.hear(sql, {
+      id: a.id,
+      accountId: agentId,
+      at: a.heardAt,
+      session: a.session,
+    });
+  });
 }
 
 /** A kind's place among events at the same millisecond: higher first. */
@@ -452,6 +532,7 @@ function list(
           session: m.session,
           via: m.via,
           steering: m.steering === 1,
+          question: m.question,
           heard:
             m.heardAt === null
               ? null
@@ -553,4 +634,4 @@ function list(
   };
 }
 
-export { foldVisits, list, parseRecord, record };
+export { foldVisits, keepAnswer, list, parseAnswered, parseRecord, record };

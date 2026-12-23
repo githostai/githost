@@ -12,8 +12,7 @@
 // Interleaving: the awaits are an administrator's check, the owner's pick, a seal's signing, the
 // RunnerQueue's enqueue and the home Tenant's delivery. After each, what
 // a write rests on is read again, and the writes run in one synchronous transaction. A start is
-// recorded before its enqueue and undone here when the enqueue fails (POST /session/undo is the
-// same undo, for a start whose request didn't live to do it).
+// recorded before its enqueue and undone here when the enqueue fails (failPrepare).
 //
 // A goal or role set anew by someone else is a line in the agent's Inbox (the gateway's, reason
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
@@ -315,17 +314,6 @@ function parseGoalBody(body: unknown): Session.GoalBody {
 function parseRoleBody(body: unknown): Session.RoleBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
   return { role: parseRole(body.role) };
-}
-
-/** POST /session/undo's body. */
-function parseUndoBody(body: unknown): Session.UndoBody {
-  if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { session, why } = body;
-  if (typeof session !== "string" || session === "" || session.length > 128)
-    throw invalid("session: a session's id");
-  if (typeof why !== "string" || why.length > 500)
-    throw invalid("why: at most 500 characters");
-  return { session, why };
 }
 
 const isId = (value: unknown): value is number =>
@@ -1140,6 +1128,7 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      ...restsOf(compact, resting, live, rest),
       cause: compact.cause,
       last: compact.last,
       ...(held !== null
@@ -1176,6 +1165,42 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/** Told by what else its rest says: what it started, and when it wakes. */
+const TOLD_APART: ReadonlySet<string> = new Set(["background", "wake"]);
+
+/** While it's told as between turns: what it waits on. Nothing where its plugin hasn't said. */
+function restsOf(
+  compact: Session.Run,
+  resting: number | null,
+  live: Session.Val | undefined,
+  rest: Session.Rest | null,
+): { readonly rests?: NonNullable<Ingest.AccountRunEvent["rests"]> } {
+  const doing = live?.doing ?? null;
+  if (
+    compact.state !== "running" ||
+    resting === null ||
+    doing?.activity !== "idle"
+  )
+    return {};
+  const { started, wakeAt } = doing;
+  return {
+    rests: {
+      on:
+        rest?.as === "waiting" ? rest.on.filter((k) => !TOLD_APART.has(k)) : [],
+      until: wakeAt,
+      // A plugin that said only that something still runs didn't count it: one at least.
+      started:
+        started !== null || (doing.waits === "started" && wakeAt === null)
+          ? {
+              count: started?.count ?? 1,
+              kind: started?.kind ?? null,
+              since: started?.since ?? null,
+            }
+          : null,
+    },
+  };
 }
 
 /** What the session that just ended said at its last turn's end, with none live. */
@@ -1300,7 +1325,7 @@ function takeAnswers(
         ? wrote.find(
             (x) =>
               x.by === w.account &&
-              x.at >= (w.at ?? rest.at) &&
+              answersIt(x, w, w.at ?? rest.at) &&
               (x.on === null ||
                 (x.on.repoId === w.repoId &&
                   String(x.on.number) === w.thing?.split("/")[1])),
@@ -1313,6 +1338,22 @@ function takeAnswers(
     if (what.some((w, i) => w !== rest.what[i]))
       setRest(context, live, { ...rest, what });
   });
+}
+
+/**
+ * Whether what somebody wrote, `x`, can answer `w`, asked `at`. A message says what it answers where it was written
+ * under one question, or on a page that showed those by then (githost#955): another still waits, since they may never
+ * have seen it. Else whatever they wrote since does.
+ */
+function answersIt(
+  x: Inbound.WakeWrote,
+  w: Session.RestOn,
+  at: number,
+): boolean {
+  if (x.answers === undefined || w.on !== "message")
+    return (x.covers ?? x.at) >= at;
+  // One kept before a question had an id: any answer counts.
+  return w.thing === null || w.thing === "message/" + x.answers;
 }
 
 /** Whether two things waited on are the same thing, whenever each was said. */
@@ -1447,6 +1488,15 @@ function activityMoved(
   if (row.restingSince !== null)
     SessionSql.setResting(context.sql, ref.accountId, null);
   recordNow(context);
+}
+
+/**
+ * A session between turns said again what it still has going: its home, told already that it's between turns,
+ * hears that too.
+ */
+function restsMoved(context: Account.Context, ref: Session.Ref): void {
+  const row = SessionSql.selectState(context.sql, ref.accountId);
+  if (row !== undefined && row.restingSince !== null) recordNow(context);
 }
 
 /**
@@ -3462,7 +3512,7 @@ function onlyRepo(
 /**
  * A start's job with the repository it clones, where it named none and its goal names none, as one begun by a message:
  * the one its agent works in, where its home knows of exactly one (Views.Writes' `only`: 1), read now as the agent may
- * (its id's name, 1; its Repo's GET /starts/devcontainer, 1), so a name it may no longer see isn't told it. With several
+ * (its id's name, 1; its Repo's GET /starts/unasked, 1), so a name it may no longer see isn't told it. With several
  * there's no one to choose: nothing is cloned, and githostd says so in its first words. A resumed conversation has its
  * folder already, so nothing is chosen for it.
  */
@@ -3496,7 +3546,7 @@ async function withOnlyRepo(
     if (only === null) return job;
     repo = (await reposByIds(context.directory, [only])).get(only);
     if (repo === undefined) return job;
-    await StartsClient.readDevcontainer(
+    await StartsClient.readUnasked(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,
@@ -3517,7 +3567,7 @@ async function withOnlyRepo(
 
 /**
  * A start's job with its goal repository's devcontainer.json (lib's devcontainer.ts), read now as the
- * agent may read it, with its chain (2: the repository's id, then its Repo's GET /starts/devcontainer). A goal that names
+ * agent may read it, with its chain (2: the repository's id, then its Repo's GET /starts/unasked). A goal that names
  * no repository reads the one repository the start clones, as a codespace is always of one; with several
  * there's no one to choose, and it starts on the default image. githostd
  * applies it in the container, and its hostRequirements raise the container's size, never lower it.
@@ -3558,9 +3608,9 @@ async function withDevcontainer(
     acting: { for: agent.accountId },
     rid,
   });
-  let read: Awaited<ReturnType<typeof StartsClient.readDevcontainer>>;
+  let read: Awaited<ReturnType<typeof StartsClient.readUnasked>>;
   try {
-    read = await StartsClient.readDevcontainer(
+    read = await StartsClient.readUnasked(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,
@@ -3579,18 +3629,32 @@ async function withDevcontainer(
     }
     throw error;
   }
-  if (read === null) return job;
-  if (read.size !== undefined) noteMachineSizeAtLeast(context, read.size);
+  // Whose settings and instructions its session begins with, where it clones this repository and no other (#942).
+  const url = reposOf([of], null, context.env.PUBLIC_ORIGIN)?.[0]?.url;
+  const only = spec.repos?.length === 1 && spec.repos[0]?.url === url;
+  const begun: PrepareJob =
+    url === undefined || !only || read.stranger === undefined
+      ? job
+      : {
+          ...job,
+          spec: {
+            ...spec,
+            begins_in: { url, stranger: read.stranger ?? undefined },
+          },
+        };
+  const setup = read.devcontainer;
+  if (setup === null) return begun;
+  if (setup.size !== undefined) noteMachineSizeAtLeast(context, setup.size);
   return {
-    ...job,
-    spec: { ...spec, devcontainer: read.devcontainer },
+    ...begun,
+    spec: { ...begun.spec, devcontainer: setup.devcontainer },
     container: {
       ...container,
-      ...(read.size === undefined ? {} : { sizeAtLeast: read.size }),
+      ...(setup.size === undefined ? {} : { sizeAtLeast: setup.size }),
       // An image the start named wins over the file's, as a machine type named at create does.
-      ...(read.image === undefined || container.image !== undefined
+      ...(setup.image === undefined || container.image !== undefined
         ? {}
-        : { image: read.image }),
+        : { image: setup.image }),
     },
   };
 }
@@ -3675,7 +3739,7 @@ function withKit(job: PrepareJob, kit: SessionGuideKit["kit"]): PrepareJob {
 
 /**
  * A preparation that can't be done: a start's session ends `failed: <why>` (the one it renewed goes
- * back as undoStart puts it), so no start is left starting; a recast is let go, its session keeping
+ * back to asleep, or to starting if its runner never answered its start), so no start is left starting; a recast is let go, its session keeping
  * the role it had. Its row goes either way. Whoever made the agent hears (1), as of a start its
  * runner refuses: the caller was answered 202 long before, and nobody else is looking.
  */
@@ -4445,7 +4509,7 @@ function assignWhy(error: HttpError, login: string): string {
 }
 
 /**
- * A mod's start, as whoever landed its register.ts, who must be able to start this agent by hand
+ * A mod's start, as whoever landed its file, who must be able to start this agent by hand
  * (StopOps.standingsOf, 1; an agent that may start agents, ≤ 1): landing the file is what
  * makes its hooks theirs, whoever wrote it. A mod lifts no stop, and starts only an agent with a
  * budget and something left of it. The session hears the hook's words under a line saying what started it, and keeps
@@ -5247,13 +5311,17 @@ async function pickRunner(
     : { ...at, on, ...moved };
 }
 
-/** The computer its live session sleeps on, while that's offline, as the computer's queue says (1 call). */
+/**
+ * The computer its live session is on, while that's offline, as the computer's queue says (1 call). Asked of one at
+ * work or between turns too: it's put to sleep only once its computer has been gone for five minutes (repo's
+ * link-actor.ts), and until then what's written to it isn't read either (githost#926).
+ */
 async function offlineOf(
   access: Account.ContextAccess,
   open: Session.Val | undefined,
 ): Promise<Session.Offline | null> {
   if (
-    open?.state !== "asleep" ||
+    (open?.state !== "asleep" && open?.state !== "running") ||
     open.place !== "computer" ||
     Machine.onMachine(open.runner)
   )
@@ -7482,45 +7550,6 @@ async function stopCodespace(
     });
   }
   return await codespaceFor(access, opener);
-}
-
-/**
- * POST /session/undo: undo a start whose enqueue failed (auth `session`, for this agent). Only a
- * session still starting; the one it renewed goes back to asleep, which its runner's next report
- * corrects if it's running, or to starting if its runner never answered its start (no native id).
- * Done twice, the second changes nothing.
- */
-function undoStart(
-  access: Account.ContextAccess,
-  body: Session.UndoBody,
-  now: number,
-): void {
-  const { context } = access;
-  requireActingFor(access, context.entity.accountId);
-  const agent = refreshAgent(context);
-  const ref = { accountId: agent.accountId, id: body.session };
-  const session = SessionSql.select(context.sql, ref);
-  if (session === undefined || session.state !== "starting") return;
-  const renewed =
-    session.renews === null
-      ? undefined
-      : SessionSql.select(context.sql, {
-          accountId: agent.accountId,
-          id: session.renews,
-        });
-  undo(
-    context,
-    ref,
-    body.why,
-    renewed === undefined
-      ? null
-      : {
-          ref: renewed,
-          state: renewed.nativeId === null ? "starting" : "asleep",
-          since: now,
-        },
-    now,
-  );
 }
 
 /**
@@ -11197,6 +11226,8 @@ export {
   recordNow,
   requireMachineOpener,
   requireMachineOpenerFor,
+  refusedIt,
+  standingId,
   tunnelOf,
   startCodespace,
   stopCodespace,
@@ -11223,7 +11254,6 @@ export {
   parseStopBody,
   parseStartBody,
   parseProgramStart,
-  parseUndoBody,
   parseWakeCheckBody,
   putListed,
   relist,
@@ -11293,9 +11323,9 @@ export {
   turnStage,
   tellListed,
   tellListing,
-  undoStart,
   wakeCheck,
   activityMoved,
+  restsMoved,
   tellResting,
   covered,
   wakeSession,

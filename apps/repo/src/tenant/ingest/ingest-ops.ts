@@ -57,7 +57,7 @@ import type * as Directory from "../directory/directory.ts";
 import * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
-import type * as Listing from "../listing/listing.ts";
+import * as Listing from "../listing/listing.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
@@ -528,6 +528,8 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting,
+            // Said in a shape this doesn't know, it isn't known.
+            rests: Listing.restsOf(v.rests),
             // A cause this table doesn't have yet is read as none.
             cause: causeOfWire(v.cause),
             last: v.last,
@@ -1105,6 +1107,7 @@ function applyEvent(
         since: e.since,
         session: e.session,
         resting: e.state === "running" ? e.resting : null,
+        rests: e.rests,
         cause: e.cause,
         last: e.state === "none" ? e.last : null,
       };
@@ -1420,6 +1423,9 @@ function applyEvent(
         UsageOps.forget(sql, e.repoId),
         Date.now(),
       );
+      // Before the rows go, while they say how far the feed got: agents' activity keeps its rows about a repository
+      // that left, and no word of a commit removed there later reaches this account.
+      FeedTitles.cleared(context, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       ReviewsActor.removed(sql);
@@ -1631,6 +1637,12 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "wiki/page",
   "wiki/page-removed",
 ]);
+
+/** A refused event as it's kept: a push without its title, since clearing titles doesn't reach what's kept here. */
+const withoutPushTitle = (raw: unknown): unknown =>
+  isObject(raw) && raw["type"] === "feed/event" && raw["kind"] === "refs.pushed"
+    ? { ...raw, title: null }
+    : raw;
 
 /** The event type in a raw body, if it carries one as a string. */
 function rawEventType(raw: unknown): string | undefined {
@@ -1878,7 +1890,13 @@ function applyBatch(
     // Record an event this version won't apply as refused (kept for a site administrator and replay),
     // and ack past it.
     const reject = (at: number, body: unknown, note: string): void => {
-      IngestSql.insertRejected(context.sql, batch.stream, at, now, body);
+      IngestSql.insertRejected(
+        context.sql,
+        batch.stream,
+        at,
+        now,
+        withoutPushTitle(body),
+      );
       RetentionOps.written(context, now);
       console.error(
         "tenant t" +

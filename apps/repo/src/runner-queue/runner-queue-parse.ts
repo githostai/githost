@@ -19,6 +19,7 @@ import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
   jobDevcontainerOf,
   type JobDevcontainer,
+  type Stranger,
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import { causeOfWire } from "@githost/lib/causes";
@@ -52,6 +53,7 @@ import {
   type Goal,
   type JobKind,
   type JobKey,
+  type JobBeginsIn,
   type JobWiki,
   type JobKit,
   type JobResult,
@@ -180,10 +182,6 @@ function parseCodespace(body: Json): CodespaceBody {
 function parseKeep(body: Json): KeepBody {
   if (!upTo(MAX_ID)(body.id) || body.id === "")
     return contract("id must be a string");
-  if (!upTo(MAX_PATH)(body.ref) || !body.ref.startsWith("refs/heads/ended/"))
-    return contract("ref must be a ref under refs/heads/ended/");
-  if (!upTo(MAX_ID)(body.token) || body.token === "")
-    return contract("token must be a string");
   const author = body.author;
   if (
     !isObject(author) ||
@@ -191,6 +189,19 @@ function parseKeep(body: Json): KeepBody {
     !upTo(MAX_ID)(author.email)
   )
     return contract("author must be {name, email}");
+  if (body.downloads !== undefined) {
+    if (!upTo(MAX_PATH)(body.downloads) || body.downloads === "")
+      return contract("downloads must be what its person calls it");
+    return {
+      id: body.id,
+      downloads: body.downloads,
+      author: { name: author.name, email: author.email },
+    };
+  }
+  if (!upTo(MAX_PATH)(body.ref) || !body.ref.startsWith("refs/heads/ended/"))
+    return contract("ref must be a ref under refs/heads/ended/");
+  if (!upTo(MAX_ID)(body.token) || body.token === "")
+    return contract("token must be a string");
   return {
     id: body.id,
     ref: body.ref,
@@ -315,6 +326,21 @@ function devcontainerOf(v: unknown): JobDevcontainer | undefined {
   return typeof d === "string" ? contract("spec." + d) : d;
 }
 
+const isStranger = (v: unknown): v is Stranger =>
+  v === "other" || v === "agent" || v === "fork";
+
+/** The one repository a start clones, which its session begins in. */
+function beginsInOf(v: unknown): JobBeginsIn | undefined {
+  if (v === undefined) return undefined;
+  if (
+    !isObject(v) ||
+    !isText(v.url) ||
+    (v.stranger !== undefined && !isStranger(v.stranger))
+  )
+    return contract("spec.begins_in must be {url, stranger?}");
+  return { url: v.url, stranger: v.stranger };
+}
+
 /** A repository's wiki, beside its code. */
 function wikiOf(v: unknown): JobWiki | undefined {
   if (v === undefined) return undefined;
@@ -434,6 +460,7 @@ function specOf(v: unknown): JobSpec {
     kit: kitOf(v.kit),
     devcontainer: devcontainerOf(v.devcontainer),
     wiki: wikiOf(v.wiki),
+    begins_in: beginsInOf(v.begins_in),
     path: v.kind === "remove" ? removePathOf(v.path) : undefined,
     key: v.kind === "key" ? jobKeyOf(v.key) : undefined,
     by_id:

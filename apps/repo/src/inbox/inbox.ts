@@ -77,7 +77,13 @@ type SubjectType =
    * A computer of the person's asking whether its agents' transcripts come to githost (`id` is the
    * computer's): no repository, answered on the computer's own page (githost#481).
    */
-  | "TranscriptAsk";
+  | "TranscriptAsk"
+  /**
+   * An agent's question to its person that nothing holds: may it take this step? One an agent (`id` is the agent's), no
+   * repository, answered on the agent's page (githost#918). Its facets: `ask`, "1" while one is open; `wants`, what kind
+   * of step ("run a command"); `step`, the command or the file; `waits`, "1" once the agent has stopped with it open.
+   */
+  | "PermissionAsk";
 
 interface Subject {
   readonly type: SubjectType;
@@ -102,6 +108,12 @@ interface Subject {
         readonly uncounted?: string | undefined;
       }
     | undefined;
+  /**
+   * A Message subject's: which of the agent's questions it answers (githost#955). `answers`: the one it was written
+   * under, by its id. `covers`: all it had asked its writer by then. Neither: all by the time it was sent.
+   */
+  readonly answers?: string | undefined;
+  readonly covers?: number | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
@@ -248,7 +260,7 @@ type Change =
       readonly globs?: readonly string[] | undefined;
     }
   | { readonly kind: "next"; readonly on: boolean }
-  /** A register.ts's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
+  /** A mod's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
   | {
       readonly kind: "said";
       readonly hook: string;
@@ -570,6 +582,21 @@ interface Waiter {
    * githost's plugin says so on each. A wait that doesn't, such as a script's, is told nothing of them.
    */
   readonly questions?: boolean | undefined;
+}
+
+/**
+ * `POST /person-said` (auth): what a person said to this agent on its page, by a press rather than by writing it, such
+ * as a yes to what it asked for (githost#918). It's delivered as a message from them.
+ */
+interface PersonSaid {
+  /** The message's id: said again, it lands once. */
+  readonly id: string;
+  readonly by: {
+    readonly id: number;
+    readonly login: string;
+    readonly via?: string | undefined;
+  };
+  readonly text: string;
 }
 
 /** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
@@ -1040,6 +1067,7 @@ type AskKind =
   | "approval"
   | "key"
   | "transcripts"
+  | "permission"
   | "invitation"
   | "assigned"
   | "mention"
@@ -1055,6 +1083,7 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "approval",
   "key",
   "transcripts",
+  "permission",
   "invitation",
   "assigned",
   "mention",
@@ -1088,13 +1117,25 @@ interface ReadyAsk {
    * without it. Read or not, until they write there (asks.ts awaited).
    */
   readonly asks: boolean;
+  /** What an agent asks to be allowed, for a `permission`; null for any other kind. */
+  readonly step: ReadyStep | null;
+}
+
+/** A step an agent asks its person to allow. */
+interface ReadyStep {
+  /** After "asks to": "run a command". */
+  readonly wants: string;
+  /** The command, or the file; "" where it isn't known. Shown on a signed-in page, and never on a phone's lock screen. */
+  readonly what: string;
+  /** The agent has stopped, and waits for the answer; false while it goes on with other work. */
+  readonly waits: boolean;
 }
 
 interface ReadyMention {
   readonly by: number;
   readonly passages: readonly string[];
-  /** Which comment, review comment or review it is: a link opens there. Null where the Inbox doesn't say. */
-  readonly wrote: { readonly what: WroteWhat; readonly id: number } | null;
+  /** Which comment, review comment or review it is: a link opens there. */
+  readonly wrote: { readonly what: WroteWhat; readonly id: number };
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */
@@ -1142,6 +1183,8 @@ interface AskedThere extends AskedOn {
 interface AskedMessage {
   readonly id: string;
   readonly text: string;
+  /** When they answered it: they've written to its sender since, and had seen it by then. Whether the sender has read that isn't known here. */
+  readonly answeredAt: number | null;
 }
 
 /** `GET /asked`: those of the asked that hold any such words, or where a question is over, and the messages asked for. */
@@ -1163,6 +1206,7 @@ export type {
   AskKind,
   ReadyAsk,
   ReadyMention,
+  ReadyStep,
   ReadyGroup,
   ReadyAnswer,
   Wrote,
@@ -1230,6 +1274,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   Waiter,
+  PersonSaid,
   QuestionAnsweredBody,
   QuestionAnsweredAnswer,
   AsleepBody,

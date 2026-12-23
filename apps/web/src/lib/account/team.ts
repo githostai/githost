@@ -108,7 +108,7 @@ export type Tally =
 export function tallyOf(a: TeamAgent): Tally {
   const s = a.condition;
   if (s.state === "running" || s.state === "starting") return "working";
-  if (s.state === "asleep") return "asleep";
+  if (s.state === "asleep" || s.state === "away") return "asleep";
   if (s.state === "unheard") return "unheard";
   if (s.state === "exhausted") return "budget";
   if (s.chosen) return "chosen";
@@ -257,6 +257,7 @@ export async function readMembers(
   };
   const waitOf = (
     x: NonNullable<(typeof page.agents)[number]["asks"]>,
+    asleep: boolean,
   ): TeamWait => {
     const repo = x.repoId === null ? undefined : places.get(x.repoId);
     const href = repo === undefined ? null : askedHref(repo, x.thing);
@@ -266,12 +267,15 @@ export async function readMembers(
       held:
         heldAsk(
           {
-            id: x.account,
-            since: x.at,
-            on: x.on,
-            repoId: x.repoId,
-            thing: x.thing,
-            machine: machineOf(x),
+            asks: {
+              id: x.account,
+              since: x.at,
+              on: x.on,
+              repoId: x.repoId,
+              thing: x.thing,
+              machine: machineOf(x),
+            },
+            asleep,
           },
           s.viewerId,
           who,
@@ -290,12 +294,13 @@ export async function readMembers(
     .filter(({ a }) => a.revokedAt === null)
     .map(({ a, own }): TeamAgent => {
       const st = a.status;
+      const condition = conditionOf(a, viewer);
       return {
         id: a.accountId,
         login: `${owner.login}/${a.login}`,
         depth: a.depth,
         started: a.created,
-        condition: conditionOf(a, viewer),
+        condition,
         said:
           st === null || st.text === ""
             ? null
@@ -309,7 +314,10 @@ export async function readMembers(
               },
         wordsWithheld: a.statusWithheld,
         withheld: a.spendWithheld,
-        waits: a.asks === null || over(a.asks) ? null : waitOf(a.asks),
+        waits:
+          a.asks === null || over(a.asks)
+            ? null
+            : waitOf(a.asks, condition.state === "asleep"),
         spent: a.spend === null ? null : micro(a.spend.spent),
         recent: own === undefined ? null : micro(own),
         budget:

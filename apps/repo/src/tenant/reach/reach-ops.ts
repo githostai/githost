@@ -54,6 +54,9 @@ import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import {
   MAX_BULK_GRANTS,
+  type EverywhereAnswer,
+  type LosingAnswer,
+  type LosingBy,
   type NamedAnswer,
   type NamedBody,
   type WritersBringAnswer,
@@ -2830,10 +2833,12 @@ function changedFrom(
   return { role: part("role"), refs: part("refs"), paths: part("paths") };
 }
 
-/** Where an agent is giving a role, the first agent of its tree (the one a person made); else null. */
+/**
+ * Where an agent is giving a role, the first agent of its tree (the one a person made); else null. A front
+ * acting on the agent's own seal is that agent: mcp's set_access gives no other way.
+ */
 function giverRoot(access: Tenant.ContextAccess): number | null {
-  const claims = access.opened?.claims;
-  if (claims === undefined || claims.kind === "service") return null;
+  if (!TenantAuth.actsAsPrincipal(access)) return null;
   const p = TenantAuth.principalOf(access);
   return rootOf([p.id, ...p.chain]);
 }
@@ -3051,24 +3056,60 @@ async function putAgentAll(
 }
 
 /**
- * `DELETE /reach/agents/:accountId/all`: "all of <owner>'s repositories" taken from an agent, and
- * from every agent below it, in the same act (one mark on every repository here). The owner, as for
- * PUT. Its own collaborator rows stay. Whether it had one.
+ * Who may take "all of" from an agent, and see who below loses what by it: the owner (the person, or an
+ * organization's owner), and any agent above it, as on one repository (requireMayRemove): taking away only narrows,
+ * and an agent's makers decide what it works on. Never the agent itself. A credential kept to some repositories
+ * says nothing of all of them, so it doesn't do this. `path`: the agent's here.
  */
-function removeAgentAll(
+function requireMayTakeAll(
   access: Tenant.ContextAccess,
   accountId: number,
-): boolean {
-  const { context } = access;
-  const caller = TenantAuth.requireOwner(access, "write");
-  if (caller.id === accountId)
+  path: string | null,
+): ReturnType<typeof TenantAuth.principalOf> {
+  const p = TenantAuth.principalOf(access);
+  if (p.id === accountId)
     refuse(403, "forbidden", "An agent never changes its own access");
+  const above =
+    p.kind === "agent" &&
+    isAgentId(accountId) &&
+    path !== null &&
+    idsOf(path).includes(p.id);
+  if (!above) return TenantAuth.requireOwner(access, "write");
+  if (p.token !== null && p.token.repos !== "all")
+    refuse(
+      403,
+      "forbidden",
+      "This token is kept to some repositories, and this is about all of them",
+    );
+  return p;
+}
+
+/** An agent's path for its "all of" here: its row's, else found (the directory, 1, where this Tenant can't say). */
+const allPath = async (
+  context: Tenant.Context,
+  accountId: number,
+): Promise<string | null> =>
+  AccessSetSql.selectAgentAll(context.sql, accountId)?.creatorPath ??
+  (await AccessSetOps.pathOf(context, accountId));
+
+/**
+ * `DELETE /reach/agents/:accountId/all`: "all of <owner>'s repositories" taken from an agent, and
+ * what it held by that from every agent below it, in the same act (one mark on every repository here). Its own
+ * collaborator rows stay, and so do those below it on the same repositories. Whether it had one.
+ */
+async function removeAgentAll(
+  access: Tenant.ContextAccess,
+  accountId: number,
+): Promise<boolean> {
+  const { context } = access;
+  const path = await allPath(context, accountId);
+  // After the await: the caller's standing is read with the write.
+  const caller = requireMayTakeAll(access, accountId, path);
   return AuditActs.byCaller(access, Date.now(), () => {
     const now = Date.now();
     const held = AccessSetSql.deleteAgentAll(context.sql, accountId);
     if (held === undefined) return false;
-    if (held.creatorPath !== null)
-      AccessSetOps.withdrawBelow(context, 0, held.creatorPath, null, now);
+    if (path !== null) AccessSetOps.withdrawBelow(context, 0, path, null, now);
     ReachAgentToldOps.queue(context, {
       repoId: null,
       accountId,
@@ -3081,6 +3122,181 @@ function removeAgentAll(
     ViewsOps.standingChanged(context, accountId, now);
     return true;
   });
+}
+
+/** Agents a page of losing() looks at. */
+const LOSING_PAGE = 50;
+/** Repositories losing() counts for one agent, at most. */
+const LOSING_COUNTED = 100;
+/** Repositories losing() names, of those that go and of those that stay, at most each. */
+const LOSING_NAMED = 20;
+
+/** The same losers by repository, and what the agent itself keeps. */
+function losingBy(
+  { sql }: Tenant.Context,
+  accountId: number,
+  goes: readonly (readonly number[])[],
+): LosingBy {
+  const agents = new Map<number, number>();
+  for (const id of goes.flat()) agents.set(id, (agents.get(id) ?? 0) + 1);
+  // The most agents first, and otherwise the repository made first.
+  const most = [...agents]
+    .toSorted(([a], [b]) => a - b)
+    .toSorted(([, a], [, b]) => b - a);
+  const loses = most.slice(0, LOSING_NAMED).flatMap(([id, n]) => {
+    const repo = DirectorySql.selectRepoFull(sql, id);
+    return repo === undefined ? [] : [{ name: repo.name, agents: n }];
+  });
+  const kept = AccessSetSql.namesOfOwnRows(sql, accountId, LOSING_NAMED + 1);
+  return {
+    loses,
+    more: Math.max(0, most.length - LOSING_NAMED),
+    keeps: kept.slice(0, LOSING_NAMED).toSorted(),
+    keepsMore: kept.length > LOSING_NAMED,
+  };
+}
+
+/**
+ * `GET /reach/agents/:accountId/all/losing`: before "all of" is taken from an agent, who below it loses what
+ * (removeAgentAll), for whoever may take it (githost#906). A page looks at LOSING_PAGE
+ * agents and leaves out those that lose nothing, so one can be short, or empty, with more after it.
+ */
+async function losing(
+  access: Tenant.ContextAccess,
+  accountId: number,
+  after: string | null,
+): Promise<LosingAnswer> {
+  const { context } = access;
+  const { sql } = context;
+  const path = await allPath(context, accountId);
+  const caller = requireMayTakeAll(access, accountId, path);
+  const all = AccessSetSql.selectAgentAll(sql, accountId);
+  if (all === undefined)
+    return {
+      role: null,
+      givenAt: null,
+      agents: [],
+      next: null,
+      by: null,
+      known: true,
+    };
+  const named = caller.kind !== "agent" && after === null;
+  const known = AccessSetSql.pathless(sql, 0, 1).length === 0;
+  const answer = { role: all.role, givenAt: all.givenAt };
+  if (path === null)
+    return {
+      ...answer,
+      agents: [],
+      next: null,
+      by: named ? losingBy(context, accountId, []) : null,
+      known: false,
+    };
+  if (after !== null && !(after > path && after.startsWith(path)))
+    refuse(400, "contract", "Bad cursor");
+  const rows = AccessSetSql.losingBelow(
+    sql,
+    path,
+    after,
+    LOSING_PAGE,
+    LOSING_COUNTED,
+  );
+  const losers = rows
+    .map((r) => ({
+      ...r,
+      goes: JSON.parse(r.repoIds) as readonly number[],
+    }))
+    .filter((r) => r.role !== null || r.goes.length > 0);
+  const ids = losers.map((r) => idsOf(r.path).at(-1) ?? 0);
+  const names = new Map(
+    DirectorySql.selectAccounts(sql, ids).map((a) => [a.accountId, a.login]),
+  );
+  return {
+    ...answer,
+    agents: losers.map((r, i) => ({
+      accountId: ids[i] ?? 0,
+      login: names.get(ids[i] ?? 0) ?? null,
+      role: r.role,
+      repositories: r.goes.length,
+    })),
+    next: rows.length === LOSING_PAGE ? (rows.at(-1)?.path ?? null) : null,
+    by: named
+      ? losingBy(
+          context,
+          accountId,
+          losers.map((r) => r.goes),
+        )
+      : null,
+    known,
+  };
+}
+
+/** Agents a page of everywhere() has, at most. */
+const EVERYWHERE_PAGE = 100;
+
+/** An everywhere() cursor: `<rank>.<accountId>.<login lowered>`. */
+function everywhereKey(cursor: string | null): ReachSql.EverywhereKey | null {
+  if (cursor === null || cursor === "") return null;
+  const m = /^([1-5])\.(\d+)\.(.*)$/.exec(cursor);
+  const accountId = Number(m?.[2]);
+  if (m === null || !Number.isSafeInteger(accountId))
+    return refuse(400, "contract", "Bad cursor");
+  return { rank: Number(m[1]), accountId, login: m[3] ?? "" };
+}
+
+/**
+ * `GET /reach/everywhere`: the agents given a role on every repository here, those made later too, the highest role
+ * first and then by login, with who made each and when it was given (githost#906). For anyone inside.
+ */
+function everywhere(
+  access: Tenant.ContextAccess,
+  cursor: string | null,
+  limit: number,
+): EverywhereAnswer {
+  TenantAuth.requireInside(access);
+  const { sql, entity } = access.context;
+  const rows = ReachSql.selectEverywhere(sql, everywhereKey(cursor), limit + 1);
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  // An organization's agent has the organization at the top of its path, and the person who made it only in its chain.
+  const makers = page.map((r) => {
+    const chain = AccessSetSql.selectLineage(sql, r.accountId)?.chain;
+    const above = r.path === null ? undefined : idsOf(r.path).at(-2);
+    return (
+      chain?.[0] ??
+      (above === undefined ||
+      (above === entity.tenantId && entity.kind === "Organization")
+        ? null
+        : above)
+    );
+  });
+  const ids = [...page.map((r) => r.accountId), ...makers].filter(
+    (id) => id !== null,
+  );
+  const names = new Map(
+    [ids.slice(0, EVERYWHERE_PAGE), ids.slice(EVERYWHERE_PAGE)]
+      .flatMap((some) => DirectorySql.selectAccounts(sql, some))
+      .map((a) => [a.accountId, a.login]),
+  );
+  return {
+    agents: page.map((r, i) => {
+      const maker = makers[i] ?? null;
+      return {
+        accountId: r.accountId,
+        login: names.get(r.accountId) ?? null,
+        role: AccessSetOps.roleAt(r.rank) ?? "read",
+        maker:
+          maker === null
+            ? null
+            : { accountId: maker, login: names.get(maker) ?? null },
+        givenAt: r.givenAt,
+      };
+    }),
+    total: ReachSql.countEverywhere(sql),
+    next:
+      rows.length > limit && last !== undefined
+        ? [last.rank, last.accountId, last.login].join(".")
+        : null,
+  };
 }
 
 /** `GET /reach/agents/:accountId/all`: the agent's "all of" row here, or null. Anyone inside the Tenant. */
@@ -4819,7 +5035,14 @@ async function accept(
   return answer;
 }
 
-export { agentAll, putAgentAll, removeAgentAll };
+export {
+  EVERYWHERE_PAGE,
+  agentAll,
+  everywhere,
+  losing,
+  putAgentAll,
+  removeAgentAll,
+};
 export type { MembersPage };
 export {
   blockedRoles,

@@ -2,7 +2,7 @@
 // its own page to change it on, and whether it holds the owner's claude.ai sign-in; a refused part left out.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
-import { keysAfter, shownOf } from "../src/lib/account/agent-keys.ts";
+import { keysAfter, keysBack, shownOf } from "../src/lib/account/agent-keys.ts";
 
 const AGENT = 2 ** 40 + 7;
 const given = (name: string, number: number, lastUsedAt: number | null) => ({
@@ -28,12 +28,14 @@ void test("each key is a row with its repository, who gave it, when it was last 
           repoId: 12,
           fullName: "rhea/ledger",
           mayTakeAway: true,
+          hasRole: false,
           keys: [given("SITE_TOKEN", 7, 2_000), given("MAPS_KEY", 3, null)],
         },
         {
           repoId: 13,
           fullName: null,
           mayTakeAway: null,
+          hasRole: null,
           keys: [given("GONE", 1, null)],
         },
       ],
@@ -61,6 +63,11 @@ void test("each key is a row with its repository, who gave it, when it was last 
       ],
       ["GONE", null, null, "rhea", null],
     ],
+  );
+  // It has no role in the ledger, so can't use what's there; of the one that's gone, nobody said.
+  deepStrictEqual(
+    shown.keys.map((k) => k.noRole),
+    [true, true, false],
   );
   strictEqual(shown.next, 13);
   strictEqual(shown.claudeLogin, null);
@@ -90,6 +97,7 @@ void test("a key given by name is first, and its page is linked for whoever may 
           repoId: 12,
           fullName: "rhea/ledger",
           mayTakeAway: true,
+          hasRole: true,
           keys: [given("A_TOKEN", 7, null)],
         },
       ],
@@ -172,7 +180,7 @@ void test("the sign-in is shown where it's kept: held by this agent until when, 
 });
 
 void test("before a repository is taken away, it says which keys go with it and which stay", () => {
-  const key = (name: string, repository: string | null) => ({
+  const key = (name: string, repository: string | null, noRole = false) => ({
     at: { repoId: 1 },
     href: null,
     name,
@@ -180,6 +188,7 @@ void test("before a repository is taken away, it says which keys go with it and 
     repository,
     ...(repository === null ? { account: "harbor" } : {}),
     mayTakeAway: true,
+    noRole,
     givenBy: null,
     givenAt: 1,
     until: null,
@@ -208,6 +217,37 @@ void test("before a repository is taken away, it says which keys go with it and 
   strictEqual(
     keysAfter(uses, () => true, true),
     "It loses DB_URL, TIDE_TABLES_KEY, NPM_TOKEN, and 1 other key, which it had only there. It keeps CLOUDFLARE_API_TOKEN.",
+  );
+  // One it can't use as it is, having no role there, neither goes nor stays.
+  strictEqual(
+    keysAfter(
+      { ...uses, keys: [...uses.keys, key("OLD_KEY", "harbor/old", true)] },
+      (r) => r === "harbor/host",
+      true,
+    ),
+    "It loses DB_URL and TIDE_TABLES_KEY, which it had only there. It keeps CLOUDFLARE_API_TOKEN, NPM_TOKEN, and MAPS_KEY in harbor/web.",
+  );
+  // Added to that repository again, it can use the key there again, and the page says so before and after.
+  const gone = { keys: [...uses.keys, key("OLD_KEY", "harbor/old", true)] };
+  strictEqual(
+    keysBack(gone, ["Harbor/Old"], false),
+    "Added there, it can use OLD_KEY in harbor/old, given to it earlier.",
+  );
+  strictEqual(keysBack(gone, ["harbor/old"], true), "");
+  strictEqual(
+    keysBack(uses, ["harbor/host", ""], true),
+    "It can use DB_URL in harbor/host, given to it earlier.",
+  );
+  strictEqual(keysBack(uses, ["harbor/host"], false), "");
+  // After a sentence on the repositories it keeps, "there" would be those.
+  strictEqual(
+    keysAfter(
+      { ...uses, next: 7 },
+      (r) => r === "harbor/host",
+      true,
+      "in the others",
+    ),
+    "It loses DB_URL and TIDE_TABLES_KEY, which it had only in the others. Any other key it has only in the others goes too. It keeps CLOUDFLARE_API_TOKEN, NPM_TOKEN, and MAPS_KEY in harbor/web.",
   );
   // Where not all could be named it says so, and a person's agent has none through repositories.
   const none = { ...uses, keys: [], through: null };

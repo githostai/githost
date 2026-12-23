@@ -863,7 +863,15 @@ function asked(
     if (!body.asks) {
       if (before === null) return;
       const what = before.what.filter(
-        (w) => !body.what.some((a) => SessionOps.sameWait({ ...a }, w)),
+        (w) =>
+          !body.what.some(
+            (a) =>
+              SessionOps.sameWait({ ...a }, w) ||
+              // In a message, all it had asked them in one.
+              (a.on === "message" &&
+                w.on === "message" &&
+                a.account === w.account),
+          ),
       );
       // The kinds it still names, and those it was never told whose they are.
       const gone = new Set(body.what.map((a) => a.on));
@@ -1008,6 +1016,10 @@ function rest(
  * an asleep one is woken for. Its plugin asks githost afresh and gives it the nudge it was due, or,
  * with a turn under way, leaves it to that turn's end. Anything since that ended in a newer rest, a
  * call or a stop makes this one say nothing.
+ *
+ * Asleep, it isn't woken for what it had left running alone: that stopped with its machine, and it would start the same
+ * server again and rest on it, time after time (githost#984). Where its computer is only offline, a wake would start it
+ * somewhere else. It's idle, and whoever set its goal hears.
  */
 function lookAgain(
   context: Account.Context,
@@ -1016,16 +1028,35 @@ function lookAgain(
   const { sql, entity } = context;
   const live = SessionSql.selectLive(sql, entity.accountId);
   const goal = GoalSql.select(sql, entity.accountId);
+  const rest = live === undefined ? null : GoalSql.selectRest(sql, live);
   if (
     entity.type !== "Bot" ||
     live === undefined ||
     live.id !== message.session ||
     goal?.state !== "working" ||
     StopOps.markOf(context) !== undefined ||
-    GoalSql.selectRest(sql, live)?.lookAt !== message.at
+    rest?.lookAt !== message.at
   )
     return;
+  const gone =
+    live.state === "asleep" &&
+    rest.on.length > 0 &&
+    rest.on.every((k) => k === "background");
   context.storage.transactionSync(() => {
+    if (gone) {
+      const now = Date.now();
+      GoalSql.setState(sql, entity.accountId, "idle", now);
+      GoalToldOps.changed(context, now);
+      enqueueNews(
+        context,
+        goal,
+        now,
+        entity.login +
+          " is asleep with its goal unmet. It was waiting only for something it had left running: " +
+          goal.sentence,
+      );
+      return;
+    }
     TellingOps.enqueueLine(context, {
       kind: "look",
       session: live.id,

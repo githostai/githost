@@ -177,6 +177,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly session: string | null;
   /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
   readonly resting: number | null;
+  /** With `resting`: what it waits on, as Listing.Run's `rests`; absent where it isn't known. */
+  readonly rests?: Listing.Rests | undefined;
   /** Why its run isn't working, as Listing.Run's `cause`; null for nothing, or nothing named. */
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */
@@ -469,8 +471,7 @@ interface RepoTagsReplacedEvent extends StreamEventBase {
 
 /**
  * A commit of the repository was removed for good: what its pushes so far were titled goes from the feed and from
- * agents' activity, since any may be that commit's words (feed-titles.ts). Received from release 59 on, and sent from
- * the one after: an account stops at a kind of event it doesn't know.
+ * agents' activity, since any may be that commit's words (feed-titles.ts).
  */
 interface RepoTitlesClearedEvent extends StreamEventBase {
   readonly type: "repo/titles-cleared";

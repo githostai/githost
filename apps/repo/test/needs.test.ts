@@ -7,6 +7,7 @@ import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Principal } from "@githost/lib/claims";
 import { goalMessageId } from "@githost/lib/inbound";
+import { UNHEARD_LATE_MS } from "@githost/lib/unheard";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -497,7 +498,14 @@ describe("how a person's agents stand", () => {
     expect(await brief(ADA)).toEqual([[ORG, WORKER, "stuck", "limit", null]]);
     // Its machine not heard from: nobody knows, so it's said, and never as stuck.
     await say(ORG, WORKER, run({ state: "unheard" }));
-    expect(await brief(ADA)).toEqual([[ORG, WORKER, "unheard", null, null]]);
+    const [heard] = (await told(ADA)).standings;
+    // Until when it may hear again by itself, so whoever reads this can say when that's past.
+    expect(heard?.agents[0]).toMatchObject({
+      need: "unheard",
+      why: null,
+      until: (heard?.agents[0]?.since ?? 0) + UNHEARD_LATE_MS,
+    });
+    expect(heard?.groups[0]?.lastUntil).toBe(heard?.agents[0]?.until);
   });
 
   it("tells once for a hundred that stop together, in rows that hold to its policy, and nothing when nothing changed", async () => {
@@ -925,6 +933,23 @@ describe("an agent that stopped with its goal not done", () => {
     await say(ORG, WORKER, goal({ setBy: ADA }), turn({ since: 1_700 }));
     await say(ORG, WORKER, turn({ since: 1_700, resting: 1_800 }));
     expect(await brief(ADA)).toEqual([]);
+  });
+
+  it("isn't said while it's at work again, whoever woke it, and is once that turn ends (githost#981)", async () => {
+    const up = (over: Partial<Ingest.AccountRunEvent> = {}): Said =>
+      run({ state: "running", since: 1_000, waits: false, ...over });
+    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }));
+    const since = await idleOn(ORG, WORKER);
+    expect(await brief(ADA)).toEqual(quiet);
+    // A timer or another agent woke it: nobody it answers to has written, and its goal still stands as idle.
+    await say(ORG, WORKER, up({ state: "starting" }));
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, WORKER, up());
+    expect(await brief(ADA)).toEqual([]);
+    expect(await idleOn(ORG, WORKER)).toBeNull();
+    await say(ORG, WORKER, up({ resting: 1_100 }));
+    expect(await brief(ADA)).toEqual(quiet);
+    expect(await idleOn(ORG, WORKER)).toBe(since);
   });
 
   it("is its lead's where the lead set the goal, and the person's only while that lead can't act", async () => {

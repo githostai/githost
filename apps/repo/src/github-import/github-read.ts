@@ -1,4 +1,4 @@
-// One page of a GitHub repository's issues, comments, labels or milestones, asked for and read. The
+// One page of a GitHub repository's issues, pull requests, releases or what's on them, asked for and read. The
 // import (github-import) asks for one page a step, so a step costs one call however large the
 // repository is, and the address of the next page is all it has to keep to go on.
 //
@@ -13,6 +13,8 @@ import { HttpError } from "@githost/lib/http-error";
 const API = "https://api.github.com";
 /** GitHub's most items a page. */
 const PER_PAGE = 100;
+/** Releases a page: each lists every file attached to it, and a hundred of electron's are 15.9 MB. */
+const RELEASES_PER_PAGE = 30;
 /**
  * A page's most bytes. Its text and what's parsed from it are in memory together, in a Worker with 128 MB
  * that other repositories may share. A full page of ky's comments is 0.2 MB, and 100 bodies of GitHub's
@@ -40,6 +42,7 @@ type GithubList =
   | "milestones"
   | "pulls"
   | "line-comments"
+  | "releases"
   | "reviews";
 
 /** Whoever GitHub says wrote something: its id for them, which a rename keeps, and their login then. */
@@ -154,7 +157,24 @@ interface GithubReview {
   readonly submittedAt: number;
 }
 
+interface GithubRelease {
+  readonly tag: string;
+  readonly target: string;
+  readonly name: string | null;
+  readonly body: string | null;
+  readonly prerelease: boolean;
+  /** Null: an account that's gone from GitHub. */
+  readonly author: GithubPerson | null;
+  readonly createdAt: number;
+  /** Null for a draft, which GitHub shows only to those who may write there. */
+  readonly publishedAt: number | null;
+  /** How many files are attached to it. */
+  readonly files: number;
+  readonly reactions: number;
+}
+
 interface GithubItems {
+  readonly releases: GithubRelease;
   readonly pulls: GithubPull;
   readonly "line-comments": GithubLineComment;
   readonly reviews: GithubReview;
@@ -221,7 +241,12 @@ function repositoryOf(text: string): GithubRepository | undefined {
 }
 
 const LISTS: {
-  readonly [L in GithubList]: { readonly path: RegExp; readonly first: string };
+  readonly [L in GithubList]: {
+    readonly path: RegExp;
+    readonly first: string;
+    /** Items a page, where it isn't PER_PAGE. */
+    readonly per?: number;
+  };
 } = {
   // Oldest first, so what's opened meanwhile lands on a page still to come and moves nothing.
   issues: {
@@ -242,16 +267,27 @@ const LISTS: {
     path: /^pulls\/comments$/,
     first: "pulls/comments?sort=created&direction=asc&",
   },
+  // Newest first: GitHub takes no order for these. One published meanwhile moves the rest along by one, and one
+  // read twice comes once.
+  releases: {
+    path: /^releases$/,
+    first: "releases?",
+    per: RELEASES_PER_PAGE,
+  },
   // One pull request's (reviewsPage): GitHub has no list of a repository's.
   reviews: { path: /^pulls\/\d+\/reviews$/, first: "pulls/0/reviews?" },
 };
 
-const address = ({ owner, name }: GithubRepository, rest: string): string =>
-  `${API}/repos/${owner}/${name}/${rest}per_page=${String(PER_PAGE)}`;
+const address = (
+  { owner, name }: GithubRepository,
+  rest: string,
+  per = PER_PAGE,
+): string => `${API}/repos/${owner}/${name}/${rest}per_page=${String(per)}`;
 
 /** A list's first page. */
 function firstPage(repository: GithubRepository, list: GithubList): string {
-  return address(repository, LISTS[list].first);
+  const { first, per } = LISTS[list];
+  return address(repository, first, per);
 }
 
 /** The first page of pull request `number`'s reviews. */
@@ -262,9 +298,30 @@ const reviewsPage = (repository: GithubRepository, number: number): string =>
 const reviewedAt = (url: string): number =>
   Number(/\/pulls\/(\d+)\/reviews\?/.exec(url)?.[1] ?? 0);
 
+/** The release GitHub calls the latest. */
+const latestAddress = ({ owner, name }: GithubRepository): string =>
+  `${API}/repos/${owner}/${name}/releases/latest`;
+
 /** The newest issue or pull request alone, whose number is the highest: a page of `issues`. */
 const newestPage = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}/issues?state=all&sort=created&direction=desc&per_page=1`;
+
+/** An address on GitHub's API, as fetch reads it, and what follows the repository in its path; undefined for any other. */
+function onApi(
+  text: string,
+): { readonly href: string; readonly rest: string } | undefined {
+  if (!URL.canParse(text)) return undefined;
+  const url = new URL(text);
+  const rest = /^\/(?:repositories\/\d+|repos\/[^/]+\/[^/]+)\/(.+)$/.exec(
+    url.pathname,
+  )?.[1];
+  return url.origin === API &&
+    url.username === "" &&
+    url.password === "" &&
+    rest !== undefined
+    ? { href: url.href, rest }
+    : undefined;
+}
 
 /**
  * The next page's address in a Link header, null when there's none. GitHub names the repository by its
@@ -277,23 +334,23 @@ function nextOf(
 ): string | null | undefined {
   const next = /<([^>]*)>\s*;\s*rel="next"/.exec(link ?? "")?.[1];
   if (next === undefined) return null;
-  let url: URL;
-  try {
-    url = new URL(next);
-  } catch {
-    return undefined;
-  }
-  const { path } = LISTS[list];
-  const here =
-    url.origin === API &&
-    url.username === "" &&
-    url.password === "" &&
-    path.test(
-      /^\/(?:repositories\/\d+|repos\/[^/]+\/[^/]+)\/(.+)$/.exec(
-        url.pathname,
-      )?.[1] ?? "",
-    );
-  return here ? url.href : undefined;
+  const at = onApi(next);
+  return at !== undefined && LISTS[list].path.test(at.rest)
+    ? at.href
+    : undefined;
+}
+
+/**
+ * The address to fetch for `url` where it's one a copy reads: a page of a list, or a repository's latest release.
+ * auth asks for nothing else as githost's own app (its github-page-ops.ts).
+ */
+function copied(url: string): string | undefined {
+  const at = onApi(url);
+  return at !== undefined &&
+    (at.rest === "releases/latest" ||
+      Object.values(LISTS).some(({ path }) => path.test(at.rest)))
+    ? at.href
+    : undefined;
 }
 
 // ---- what a page holds ----
@@ -500,6 +557,25 @@ function reviewOf(v: unknown): GithubReview | null {
   };
 }
 
+function releaseOf(v: unknown): GithubRelease | null {
+  const tag = textOf(at(v, "tag_name"));
+  const createdAt = timeOf(at(v, "created_at"));
+  if (tag === null || tag === "" || createdAt === null) return null;
+  const publishedAt = timeOf(at(v, "published_at"));
+  return {
+    tag,
+    target: textOf(at(v, "target_commitish")) ?? "",
+    name: textOf(at(v, "name")),
+    body: textOf(at(v, "body")),
+    prerelease: at(v, "prerelease") === true,
+    author: personOf(at(v, "author")),
+    createdAt,
+    publishedAt: at(v, "draft") === true ? null : (publishedAt ?? createdAt),
+    files: listOf(at(v, "assets")).length,
+    reactions: reactionsOf(v),
+  };
+}
+
 const READERS: {
   readonly [L in GithubList]: (v: unknown) => GithubItems[L] | null;
 } = {
@@ -510,6 +586,7 @@ const READERS: {
   pulls: pullOf,
   "line-comments": lineCommentOf,
   reviews: reviewOf,
+  releases: releaseOf,
 };
 
 // ---- asking ----
@@ -552,15 +629,19 @@ function refusalOf(status: number): GithubRefusal {
   }
 }
 
-/** The page of `list` at `url`, which firstPage or an earlier page gave. One call. */
-async function readPage<L extends GithubList>(
+type GithubAnswer = Awaited<ReturnType<GithubSend>>;
+
+/** What `url` answers with 200, or why it gave nothing. One call. */
+async function ask(
   send: GithubSend,
-  list: L,
   url: string,
   token: string | null,
   now: number,
-): Promise<GithubPage<GithubItems[L]>> {
-  let res: Awaited<ReturnType<GithubSend>>;
+): Promise<
+  | { readonly kind: "answer"; readonly res: GithubAnswer }
+  | Exclude<GithubPage<never>, { readonly kind: "page" }>
+> {
+  let res: GithubAnswer;
   try {
     res = await send(url, {
       headers: {
@@ -592,6 +673,20 @@ async function readPage<L extends GithubList>(
       ? { kind: "wait", at: now + PAUSE_MS, limited: false }
       : { kind: "refused", why: refusalOf(res.status) };
   }
+  return { kind: "answer", res };
+}
+
+/** The page of `list` at `url`, which firstPage or an earlier page gave. One call. */
+async function readPage<L extends GithubList>(
+  send: GithubSend,
+  list: L,
+  url: string,
+  token: string | null,
+  now: number,
+): Promise<GithubPage<GithubItems[L]>> {
+  const got = await ask(send, url, token, now);
+  if (got.kind !== "answer") return got;
+  const { res } = got;
   const next = nextOf(res.headers.get("link"), list);
   let page: unknown;
   try {
@@ -615,6 +710,37 @@ async function readPage<L extends GithubList>(
   return { kind: "page", items, unread: all.length - items.length, next };
 }
 
+/**
+ * The tag of the release GitHub calls the latest: undefined where none is, or GitHub won't say. Or that it
+ * asks to wait. One call.
+ */
+async function readLatest(
+  send: GithubSend,
+  repository: GithubRepository,
+  token: string | null,
+  now: number,
+): Promise<
+  | { readonly kind: "latest"; readonly tag: string | undefined }
+  | Extract<GithubPage<never>, { readonly kind: "wait" }>
+> {
+  const got = await ask(send, latestAddress(repository), token, now);
+  if (got.kind === "wait") return got;
+  if (got.kind === "refused") return { kind: "latest", tag: undefined };
+  try {
+    const text = await textWithin(got.res, MAX_PAGE_BYTES, {
+      status: 413,
+      type: "too-large",
+      message: "GitHub's release is too large",
+    });
+    const latest: unknown = text === null ? null : JSON.parse(text);
+    return { kind: "latest", tag: textOf(at(latest, "tag_name")) ?? undefined };
+  } catch (e) {
+    return e instanceof HttpError || e instanceof SyntaxError
+      ? { kind: "latest", tag: undefined }
+      : { kind: "wait", at: now + PAUSE_MS, limited: false };
+  }
+}
+
 export type {
   GithubComment as Comment,
   GithubIssue as Issue,
@@ -627,14 +753,18 @@ export type {
   GithubPerson as Person,
   GithubPull as Pull,
   GithubRefusal as Refusal,
+  GithubRelease as Release,
   GithubRepository as Repository,
   GithubReview as Review,
+  GithubAnswer as Answer,
   GithubSend as Send,
 };
 export {
+  copied,
   firstPage,
   newestPage,
   nextOf,
+  readLatest,
   readPage,
   repositoryOf,
   reviewedAt,

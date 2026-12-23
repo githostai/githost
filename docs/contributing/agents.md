@@ -86,9 +86,12 @@ Why it's built this way:
 - **A lead waits for the agents at work on goals it set** ([#834](https://githost.ai/githost/githost/issues/834)). When such a goal is said to be done, or its agent goes idle, githost messages whoever set the goal, so the lead is woken then. An agent that's stuck, stopped or waiting for that lead doesn't count, or the two would rest waiting for each other. An agent counts for a day after its run, goal or status last changed, and then the lead is asked to look at its own goal again. It's read only when nothing else is pending (`selectWorkingFor`).
 - **The agent says when it's asking** (`asks` on `send`, or on a `comment` that @mentions whom it asks), since only the sender knows a question from a report. The rest's `what` carries it, with whom it asked. A question to a person stands until they answer, the issue closes, or the agent takes it back with `asks: false`, however long that is ([#886](https://githost.ai/githost/githost/issues/886)): a later word that says neither leaves it, since agents add details and progress under their own questions. So a question has no second look. A person's Inbox holds one an issue, the newest: taking one back ends it there only where it's that agent's own and no other agent's is left. With no goal, a last word that didn't say so doesn't count as waiting: that's usually a report that it's done, and its page would say it waits for its person all day.
 - **A person can close a question without answering** ([#886](https://githost.ai/githost/githost/issues/886)), beside it on Home, the Agents list and the agent's page (`POST /waiting/closed`), or by Done in their Inbox. The Tenant that keeps the question sends the agent a message from that person, then ends the question (`waiting-actor.ts` close), in that order so that a failure is tried again whole. The message says it's not a yes, because an agent that asked for permission mustn't read silence as leave. The person's own Inbox hears that they closed it, and counts what the agent had written to them there as read, so the question leaves Home whether or not they had opened the issue. The button closes one agent's question, and Done, which is on the issue's one entry, every agent's there. The agent's own account hears some seconds later, so the page the person comes back to says that it's closed from its own address meanwhile (`closed-question.ts`).
+- **Home says nothing of an offline computer for a day,** then one quiet line a computer, where a goal is still open on it or a message of the reader's is unread (`led.away` in `GET /agents/said`, githost/githost#944). The agents go on by themselves, so there's nothing to press.
+- **A step an agent asks to take, and goes on without, stands in its person's Inbox until it's answered** (`PermissionAsk`, githost/githost#918). It's one line an agent. Sent `quiet`, it's on Home at once and tells nobody; sent again with `waits` once the agent has done what it could, it rings. The command is a facet (`step`) and never the title, because the title shows on a locked phone.
 - **An agent that asked for a key waits for its person, for a week** (`key_asked`). The key's own object keeps the ask, and tells the agent's home when it's made and when it's over, so a turn's end reads it where it reads the rest. After a week with no answer, the agent is asked to look at its goal again. The row stays until the ask is over, however old it is, because it's also how the asks of an agent that's gone are found and ended.
 - **With no goal, githost keeps the rest itself** (`restWithNoGoal`). There's nothing for the plugin to decide, but its person still wants to know that it waits for them. A turn that ends with nothing pending clears the last one.
-- **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **githost keeps the time for the second look.** A rest says when the last thing it waits on stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **A command left running counts for two hours** ([#984](https://githost.ai/githost/githost/issues/984)), from when the last of them began (`countsUntil`). Claude Code reports a build and a web server alike, and a server never ends, so an agent that started one and stopped early would rest on it for good. Two hours and ten minutes after its turn, the agent is asked to look at its goal again (`COMMAND_LOOK_MS`). That's just past the two hours after which githost's own machines stop a quiet command and wake the agent to say so: asked any earlier, it would take a turn, and the machine's two hours would start over. A helper ends by itself and a watch was chosen, so both count until they're over. If the agent is asleep by then, waking it could start the same server again, and so on, or start it on another computer while its own is offline. So its goal goes idle, and whoever set the goal hears that instead (`lookAgain`).
 - **What Claude Code asks a person can be answered on githost** ([#841](https://githost.ai/githost/githost/issues/841), `apps/auth/src/question/`). Such an answer lets a command run where the agent works, often a person's own computer. So:
   - **Who answers** is whoever may type there already (`requireAnswerer`): the machine rule, and on a person's own computer or codespace only that person. Never an agent. They alone read what's asked. Everyone else who sees the agent reads that it's waiting.
   - **What's allowed is what was read.** The input travels as one string, and a yes names its digest. Nobody can allow what's masked or cut, or a tool whose start the plugin can't hear (`answersTo`).
@@ -197,6 +200,11 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
 
+**An agent between turns may still wait for something.** Its row says for what in `run.rests`, told with `resting`: the kinds of
+thing it waits `on`, when it wakes if it set itself a time (`until`), and what it `started` that still runs. Three empty ones say it
+waits for nothing. `rests` is absent where nobody has said: read that as "not known", never as a no. A command left running may be a
+test run or a web server, and githost can't tell which, so a page says that it runs, and not that the agent waits for it.
+
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So `GET /user/home/stops` says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
 **Whether an agent needs somebody is told to its person, wherever it is** (githost/githost#157). A person's agents can
@@ -207,10 +215,15 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   somebody acts, `asks` for somebody's word, `idle` when it stopped with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
   it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
   may well be at work. Nothing for an agent somebody stopped.
+- **An `unheard` agent is `recent` for 20 minutes, then `late`** (`packages/lib/src/unheard.ts`, githost/githost#388). Of the 48 on
+  githost.ai that heard again by themselves in a week, 46 did within 5 minutes and none after 19. So Home says "just stopped getting
+  messages" first, with nothing asked, and counts it with what's gone wrong once it's late. Going from one to the other is only time
+  passing, so nothing is told: the row carries until when (`until`), and `homeNeeds` in `@githost/rest` reads the two as two whys.
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
-  nothing the agent waits on (`stoppedAgain`): Home says how things stand, so "none of your agents is stuck" stays true.
+  nothing the agent waits on (`stoppedAgain`). While it's in a turn or starting, it isn't `idle` whoever woke it, though
+  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so "none of your agents is stuck" stays true.
   The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
@@ -226,8 +239,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   clear it, which is why "none is stuck" is read from here and not from notifications.
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
-  (`apps/web/src/lib/home/waiting.ts`). A question on an issue is over as soon as the reader's Inbox says so (`over` in `GET /asked`),
-  since the agent's account hears only when the agent takes the answer. Only an agent that's asking is told of again as its turns
+  (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for
+  one asked in a message), since the agent's account hears only when the agent takes the answer. What they write under one
+  message answers that one, whatever else they'd read. What they write on the agent's page answers all that it had sent when
+  the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
+  then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
 
@@ -239,13 +255,18 @@ the middle of a turn too, since it may ask and go on with something else for an 
 ([#157](https://githost.ai/githost/githost/issues/157)). The tool that asks tells the agent's account (`POST /goal/asked`),
 which keeps the question in its rest beside what the last turn's end said, with its own `at`. `take_delivery` tells the
 account what others wrote as it hands it over (`POST /goal/answered`), and that ends each question asked of them before
-they wrote. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
+they wrote. **Each question asked in a message stands or ends by itself** ([#955](https://githost.ai/githost/githost/issues/955)):
+its `thing` is `message/<id>`. A message ends what it answers as the home keeps it (`over_at`, `TimelineSql.endQuestions`), so the open ones are read alone. The rest and the home keep up to 3 of them, oldest first, and a list shows the oldest one still open and
+how many more there are (`others`). A person's message says which it answers: `answers`, the one message it was written under,
+or `covers`, the time up to which it answers all, which is when the page they wrote on was drawn. With neither, it answers all sent before
+it. So nothing ends a question the person can't have seen. A `covers` of 0 answers none. `asks: false` in a message takes back all that the
+agent had asked them in messages, and **Close without answering** ends only the question shown, by its id, settled as the button is pressed. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
 past the questions from before it, until it ends: the person may have answered in the agent's own window, which githost
 doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
 that window ends the question only when the agent takes it back (`asks: false`), as the answer to its own `asks: true` tells
 it to (`standsWords`). `turn_end` names its 3 newest questions to people (`questions`), and the plugin says each once beside what
-somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
-to them (one more index seek, for those rows only), so a list shows what it asked. An answer
+somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its oldest open question
+to them and never what it sent them since (looked for among its questions alone, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
 unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the
 comment it asked in. The Account tells it with `account/run`, again only

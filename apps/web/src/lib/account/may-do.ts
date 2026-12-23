@@ -6,7 +6,9 @@
 import type * as Agents from "@githost/auth/agents";
 import type { Role } from "@githost/lib/agent-roles";
 import { ROLES } from "@githost/lib/agent-roles";
+import type * as Tenant from "@githost/repo/tenant";
 import { startsOnWords } from "../runs-on.ts";
+import { names } from "./removal.ts";
 
 /** One thing it may or may not do. */
 export interface MaySentence {
@@ -35,6 +37,8 @@ export interface RolesRead {
 
 /** What the page shows; null for no section. */
 export interface MayDo {
+  /** Its role on every repository of its owner's; null for none, or where the viewer isn't shown it. */
+  readonly every: Role | null;
   readonly works: MayPart | null;
   /** Whether it makes and starts agents. */
   readonly starts: (MayPart & { readonly may: boolean }) | null;
@@ -163,6 +167,7 @@ export function mayDo(
       ? startsOnWords({ models: starts.models, effortMax: starts.effort })
       : null;
   return {
+    every: roles?.every ?? null,
     works: roles === null ? null : works(roles, owner),
     starts:
       starts === null
@@ -177,4 +182,78 @@ export function mayDo(
             limits: on === null ? [] : [said(on.replace(/\.$/, ""))],
           },
   };
+}
+
+/** Where the agents below lose a role, and how many do: one is named. */
+export interface LosesAt {
+  readonly where: string;
+  readonly words: string;
+}
+
+/** The question before an agent's role on every repository goes, in what it changes: what the agent keeps, and where those below lose a role. */
+export function takingWords(
+  taking: Tenant.Reach.LosingAnswer,
+  short: string,
+  owner: string,
+): {
+  readonly keeps: string;
+  /** Whether its role in a repository (`owner/name`) goes; null where not every one it keeps is known. */
+  readonly goes: ((repo: string) => boolean) | null;
+  /** Those it goes in, as a sentence after `keeps` calls them. */
+  readonly there: string;
+  readonly at: readonly LosesAt[];
+} {
+  const { agents, by } = taking;
+  const [only] = agents;
+  const one =
+    agents.length === 1 && taking.next === null ? (only?.login ?? null) : null;
+  const lose = (n: number): string =>
+    n > 1
+      ? `${String(n)} agents lose their role`
+      : `${one ?? "1 agent"} loses its role`;
+  const every = agents.filter((a) => a.role !== null).length;
+  const kept = (by?.keeps ?? []).map((name) => `${owner}/${name}`);
+  const stays = new Set(kept.map((name) => name.toLowerCase()));
+  return {
+    goes:
+      by === null || by.keepsMore
+        ? null
+        : (repo) => {
+            const name = repo.toLowerCase();
+            return (
+              name.startsWith(`${owner.toLowerCase()}/`) && !stays.has(name)
+            );
+          },
+    there: kept.length === 0 ? "there" : "in the others",
+    keeps:
+      by === null
+        ? `${short} has a role only where it was added by name`
+        : kept.length === 0
+          ? `${short} has no role in any of ${owner}'s repositories`
+          : by.keepsMore
+            ? `${short} keeps its role only where it was added by name, in more than ${String(kept.length)} repositories`
+            : `${short} keeps its role only in ${names(kept)}`,
+    at: [
+      ...(every > 0 ? [{ where: "Every repository", words: lose(every) }] : []),
+      ...(by?.loses ?? []).map((l) => ({
+        where: `${owner}/${l.name}`,
+        words: lose(l.agents),
+      })),
+    ],
+  };
+}
+
+/** What an agent below loses when one above it no longer has a role on every repository: "Write on every repository". */
+export function losesWords(loser: {
+  readonly role: Role | null;
+  readonly repositories: number;
+}): string {
+  const { role, repositories: n } = loser;
+  const own =
+    n === 0
+      ? ""
+      : `its role in ${n >= 100 ? "100 or more repositories" : n === 1 ? "1 repository" : `${String(n)} repositories`}`;
+  if (role === null) return own;
+  const every = `${role.charAt(0).toUpperCase()}${role.slice(1)} on every repository`;
+  return own === "" ? every : `${every}, and ${own}`;
 }

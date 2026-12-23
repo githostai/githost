@@ -111,8 +111,10 @@ async function receiveAccountMessage(
     case "budget/told":
       return await BudgetActor.receive(access, message);
     case "codespace/ask":
+    case "codespace/drop":
     case "codespace/expire":
     case "codespace/keep":
+    case "codespace/last":
     case "codespace/look":
     case "codespace/save-notice":
     case "codespace/tell":
@@ -128,7 +130,9 @@ async function receiveAccountMessage(
     case "left/drop":
     case "left/forget":
       return await LeftActor.receive(access, message);
+    case "question/keep":
     case "question/look":
+    case "question/said":
     case "question/tell":
       return await QuestionActor.receive(access, message);
     case "timer/look":

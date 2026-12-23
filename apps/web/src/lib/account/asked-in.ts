@@ -3,8 +3,9 @@
 // Inbox, whether or not they've read it (githost#653, #666, #681). A row links the issue or pull request it asked
 // on, and says nothing of a repository the viewer can't read.
 //
-// Bounds, in subrequests: the Inbox's words on those issues and pull requests (1), and which of their
-// repositories the viewer reads (1); none where no row asked in a comment.
+// Bounds, in subrequests: the Inbox's words on those issues and pull requests and in those
+// messages (1), and which of their repositories the viewer reads (1, only where one asked in a comment); none where no
+// row asked.
 import { readableRepos } from "../home/read";
 import type { Services } from "../services/request";
 import { asksYou, type Spoke } from "./spoke-words";
@@ -15,9 +16,9 @@ import {
   type AskedThere,
   type AskWords,
 } from "./ask-words.ts";
-import { askedThere } from "./asked-there.ts";
+import { askedWords, NOTHING_ASKED } from "./asked-there.ts";
 
-export { askShown, atWrote } from "./ask-words.ts";
+export { askedHref, askShown, atWrote } from "./ask-words.ts";
 
 /** Where the rows asked the viewer: repositories by id, named as they read them, and each agent's question by login. */
 export interface AskedIn {
@@ -63,16 +64,27 @@ export async function askedIn(
       : null;
     return on === null ? [] : [{ agent: r, on }];
   });
-  if (asking.length === 0) return NONE_ASKED;
-  const [there, repos] = await Promise.all([
+  // Its question's id comes with the reader's own conversation with it.
+  const inMessage = rows.flatMap((r) => {
+    const id =
+      asksYou(r, accountId) && r.asks?.on === "message"
+        ? r.withMe?.asked?.id
+        : undefined;
+    return id === undefined ? [] : [{ agent: r, id }];
+  });
+  if (asking.length + inMessage.length === 0) return NONE_ASKED;
+  const [{ asked: there, answered }, repos] = await Promise.all([
     // Without the words, a row still says where it asked.
-    askedThere(
+    askedWords(
       s,
       asking.map((a) => a.on),
-    ).catch(() => []),
-    readableRepos(s, [...new Set(asking.map((a) => a.on.repoId))]).catch(
-      () => null,
-    ),
+      inMessage.map((a) => a.id),
+    ).catch(() => NOTHING_ASKED),
+    asking.length === 0
+      ? null
+      : readableRepos(s, [...new Set(asking.map((a) => a.on.repoId))]).catch(
+          () => null,
+        ),
   ]);
   const names = repos?.names ?? new Map<number, string>();
   const words = new Map<string, AskWords>();
@@ -85,12 +97,10 @@ export async function askedIn(
       : null;
     if (w !== null) words.set(agent.login.toLowerCase(), w);
   }
+  for (const { agent, id } of inMessage) {
+    const at = answered.get(id);
+    if (at !== undefined)
+      over.set(agent.login.toLowerCase(), { at, answered: true });
+  }
   return { names, words, over };
-}
-
-/** Where a comment it asked in is: an issue's or a pull request's page, or null for anything else. */
-export function askedHref(repo: string, thing: string | null): string | null {
-  const m = /^(issue|pull)\/(\d+)$/.exec(thing ?? "");
-  if (m === null) return null;
-  return `/${repo}/${m[1] === "pull" ? "pull" : "issues"}/${m[2] ?? ""}`;
 }

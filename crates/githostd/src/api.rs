@@ -138,6 +138,10 @@ pub struct Job {
     /// For `keep`: the credential for that push and no other, held only in memory.
     #[serde(default)]
     pub token: Option<Secret>,
+    /// For `keep`, in place of the ref and the credential: what its person calls the codespace, whose work goes to
+    /// downloads of its (last_zips.rs), as nobody has used it for so long that it's deleted soon.
+    #[serde(default)]
+    pub downloads: Option<String>,
     /// For `keep`: whose work it is, for the commit.
     #[serde(default)]
     pub author: Option<Author>,
@@ -198,6 +202,9 @@ pub struct Job {
     /// later jobs, which don't carry it.
     #[serde(default)]
     pub devcontainer: Option<crate::devcontainer::Devcontainer>,
+    /// On a start, fresh or resume that clones one repository, on githost's own machine: its session begins in that clone.
+    #[serde(default)]
+    pub begins_in: Option<BeginsIn>,
     /// On a start, fresh or resume: the repository's wiki, where it has pages (githost/program#477).
     #[serde(default)]
     pub wiki: Option<Wiki>,
@@ -241,6 +248,16 @@ impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Secret(..)")
     }
+}
+
+/// The one repository a start clones (githost#942).
+#[derive(Deserialize, Clone, Debug)]
+pub struct BeginsIn {
+    pub url: String,
+    /// Whose files it has, where its agent's owner hasn't accepted them (`other`, `agent`, `fork`): its Claude Code
+    /// settings aren't used then, as its devcontainer.json isn't.
+    #[serde(default)]
+    pub stranger: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

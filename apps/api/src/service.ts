@@ -115,6 +115,20 @@ const notFound = (): never => {
   throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
 };
 
+/**
+ * No route answers this address: said so, since a hidden repository's plain "Not Found" is also a 404 and whoever
+ * guessed the address can't tell which it was. Agents ask for one by its owner and name under /agents, where only what's
+ * done to one is.
+ */
+const noAddress = (path: string): HttpError =>
+  new HttpError({
+    status: 404,
+    type: "not-found",
+    message: /^\/?v3\/agents\/[^/]+\/[^/]+\/?$/.test(path)
+      ? "Not Found: the API has no such address. An agent is at /api/v3/users/OWNER/NAME"
+      : "Not Found: the API has no such address. documentation_url lists those it has",
+  });
+
 const notAllowed = (): never => {
   throw new HttpError({
     status: 405,
@@ -718,6 +732,17 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     act === "repositories"
   )
     return await post(() => PrincipalsOps.postAgentRepositories(call, b, c));
+  if (
+    s.length === 5 &&
+    a === "agents" &&
+    b !== undefined &&
+    c !== undefined &&
+    act === "repositories" &&
+    s[4] === "all"
+  )
+    return routing.request.method === "DELETE"
+      ? await PrincipalsOps.deleteAgentEverywhere(call, b, c)
+      : await get(() => PrincipalsOps.getAgentEverywhere(call, b, c));
   if (
     s.length === 4 &&
     a === "agents" &&
@@ -2868,6 +2893,7 @@ async function routeApi(routing: ApiRouting): Promise<Response> {
           },
           RestOps.READ_METER,
         );
+        if (error.status === 404) throw noAddress(routing.path);
       }
       throw error;
     }

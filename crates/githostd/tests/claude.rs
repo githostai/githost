@@ -451,7 +451,6 @@ fn a_claude_code_that_refuses_to_start_says_why() {
 #[test]
 #[ignore = "needs Claude Code, and a Mac nobody uses"]
 fn a_sign_in_in_the_keychain_is_left_alone() {
-    use std::process::Command;
     if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
         println!("not one of GitHub's machines: not tried");
         return;
@@ -462,6 +461,31 @@ fn a_sign_in_in_the_keychain_is_left_alone() {
         .map(|k| (k.to_string(), std::env::var(k).unwrap()))
         .collect();
     let (user, name) = (std::env::var("USER").unwrap(), "Claude Code-credentials");
+    // Ended after 30 seconds, as where macOS asks somebody in a window: its exit code, and what it said.
+    let run = |program: &str, args: &[&str]| -> (Option<i32>, String) {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(program)
+            .args(args)
+            .env_clear()
+            .envs(env.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while child.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        let o = child.wait_with_output().unwrap();
+        let said = [o.stdout, o.stderr].concat();
+        (
+            o.status.code(),
+            String::from_utf8_lossy(&said).trim().to_string(),
+        )
+    };
+    let security = |args: &[&str]| run("security", args);
     let put = |hours: i64| {
         let at = githostd::util::now_ms() + hours * 3_600_000;
         let sign_in = json!({ "claudeAiOauth": {
@@ -469,20 +493,22 @@ fn a_sign_in_in_the_keychain_is_left_alone() {
             "scopes": ["user:inference", "user:profile"], "subscriptionType": "max",
         } })
         .to_string();
-        let put = Command::new("security")
-            .args(["add-generic-password", "-U", "-A", "-a", &user, "-s", name])
-            .args(["-w", &sign_in])
-            .status();
-        assert!(put.unwrap().success());
+        // Not changed where it is, which macOS asks somebody about in a window.
+        let _ = security(&["delete-generic-password", "-a", &user, "-s", name]);
+        let (put, said) = security(&[
+            "add-generic-password",
+            "-A",
+            "-a",
+            &user,
+            "-s",
+            name,
+            "-w",
+            &sign_in,
+        ]);
+        assert_eq!(put, Some(0), "{said}");
         sign_in
     };
-    let kept = || {
-        let o = Command::new("security")
-            .args(["find-generic-password", "-a", &user, "-s", name, "-w"])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&o.stdout).trim().to_string()
-    };
+    let kept = || security(&["find-generic-password", "-a", &user, "-s", name, "-w"]).1;
     for hours in [8, -1] {
         let sign_in = put(hours);
         // Claude Code reads it: this is where it keeps one.
@@ -495,21 +521,14 @@ fn a_sign_in_in_the_keychain_is_left_alone() {
         assert_eq!(githostd::claude_code::signed_in(&claude, &env), Some(true));
         assert_eq!(kept(), sign_in, "{hours} h left");
         // The same question asked as the person, for comparison: what this keeps from happening.
-        let o = Command::new(&claude)
-            .args(["-p", "", "--strict-mcp-config"])
-            .env_clear()
-            .envs(env.iter().cloned())
-            .stdin(std::process::Stdio::null())
-            .output();
+        let (code, _) = run(&claude, &["-p", "", "--strict-mcp-config"]);
         println!(
             "{hours} h left: asked as the person ({:?}), it's as it was: {}",
-            o.map(|o| o.status.code()),
+            code,
             kept() == sign_in
         );
     }
-    let _ = Command::new("security")
-        .args(["delete-generic-password", "-a", &user, "-s", name])
-        .output();
+    let _ = security(&["delete-generic-password", "-a", &user, "-s", name]);
 }
 
 /// An agent works with nobody there, in Claude Code as it is: its commands run, its Write tool writes, git
@@ -814,7 +833,10 @@ fn tries_the_limits(
         home,
         seen,
     } = bare(&fake, &claude, "g", "works", None, |_| {
-        PathBuf::from(env!("CARGO_BIN_EXE_githost-runner"))
+        PathBuf::from(
+            std::env::var("GITHOSTD")
+                .unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into()),
+        )
     });
     let person = base.join("p");
     for (at, what) in [

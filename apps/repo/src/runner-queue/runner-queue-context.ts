@@ -83,8 +83,11 @@ interface RunnerQueuePorts {
    * or 404 (githost#780). auth decided who may have it before it asked.
    */
   left(runner: RunnerQueueBoot, name: string): Promise<Response>;
-  /** Delete one; the engine's answer. */
-  dropLeft(runner: RunnerQueueBoot, name: string): Promise<Response>;
+  /** Delete one, or with no name all of them; the engine's answer. */
+  dropLeft(
+    runner: RunnerQueueBoot,
+    name: string | undefined,
+  ): Promise<Response>;
   /** Have a codespace that's up go by its new idle limit; whether the engine took it. Never throws. */
   idle(runner: RunnerQueueBoot): Promise<boolean>;
   /**

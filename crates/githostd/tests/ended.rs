@@ -33,9 +33,11 @@ fn ctx<'a>(fake: &'a Fake, token: &'a str, branch: &'a str) -> Ctx<'a> {
         limits: Limits::default(),
         until: Instant::now() + Duration::from_secs(60),
         bundle: true,
+        into: None,
         agents_own: false,
         taken: Box::leak(Box::default()),
         digests_until: Some(Instant::now() + Duration::from_secs(20)),
+        apart: &[],
     }
 }
 
@@ -893,6 +895,57 @@ fn work_in_a_repository_the_agent_may_only_read_is_bundled_with_githosts_reason(
     let _ = std::fs::remove_dir_all(&wd);
 }
 
+/// A repository with a branch and no default one, or with none yet: its clone has no commit checked out and an empty
+/// folder. That's nothing to save, whoever may push there, and a file put in it is.
+#[test]
+fn a_clone_with_no_commit_checked_out_has_only_what_was_put_in_it() {
+    for (none, reads) in [(false, false), (false, true), (true, false), (true, true)] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let url = fake.repo("r-unborn");
+        let bare = fake.bare("r-unborn");
+        if none {
+            git(&bare, &["update-ref", "-d", "refs/heads/main"]);
+        } else {
+            git(&bare, &["branch", "-m", "main", "topic"]);
+            git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        }
+        let wd = tmp("wd");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        assert!(!repo.join("README.md").exists());
+        if reads {
+            let mut state = fake.state.0.lock().unwrap();
+            state.read_only.insert("alice".into());
+        }
+        let case = format!("no branch: {none}, only reads: {reads}");
+        let branch = "ended/alice/20261223T200000Z";
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        assert_eq!(
+            (k.result, &k.ref_name, &k.bundle),
+            ("nothing", &None, &None),
+            "{case}: {k:?}"
+        );
+
+        std::fs::write(repo.join("notes.md"), "work\n").unwrap();
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        if reads {
+            assert_eq!(k.result, "failed", "{case}: {k:?}");
+            let file = wd.join(k.bundle.as_deref().unwrap());
+            let from = file.to_str().unwrap();
+            git(
+                &repo,
+                &["fetch", "-q", from, &format!("refs/heads/{branch}:kept")],
+            );
+            assert_eq!(git(&repo, &["show", "kept:notes.md"]), "work", "{case}");
+        } else {
+            assert_eq!(k.result, "kept", "{case}: {k:?}");
+            let saved = git(&bare, &["show", &format!("{branch}:notes.md")]);
+            assert_eq!(saved, "work", "{case}");
+        }
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
 /// githost doesn't say which refs it has: its token is refused (401), or githost can't answer (503). A clone with
 /// nothing beyond what it last fetched has nothing to save, and any work in one waits where it is for another try,
 /// with no bundle written and no branch named.
@@ -1136,4 +1189,37 @@ fn linked_worktrees_are_found_and_keep_their_own_work() {
     assert!(k.notes[0].contains("outside the agent's folder"), "{k:?}");
     let _ = std::fs::remove_dir_all(&wd);
     let _ = std::fs::remove_dir_all(&other);
+}
+
+/// git-lfs puts a file where git holds a pointer to it, so the two always differ (githost#956).
+#[test]
+fn a_file_kept_in_git_lfs_is_work_only_once_somebody_changes_it() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("lfs");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let pointer = "version https://git-lfs.github.com/spec/v1\n\
+                   oid sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\nsize 5\n";
+    std::fs::write(repo.join("a.png"), pointer).unwrap();
+    git(&repo, &["add", "a.png"]);
+    git(&repo, &["commit", "-qm", "a picture"]);
+    let authed = url.replacen("http://", "http://alice:t1@", 1);
+    git(&repo, &["push", "-q", &authed, "main"]);
+    let keep = |branch: &str| ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+
+    std::fs::write(repo.join("a.png"), "hello").unwrap();
+    let k = keep("ended/alice/20261213T000001Z");
+    assert_eq!(k.result, "nothing", "{k:?}");
+
+    // As long as it was, and not what it was.
+    std::fs::write(repo.join("a.png"), "jello").unwrap();
+    let branch = "ended/alice/20261213T000002Z";
+    let k = keep(branch);
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(
+        git(&fake.bare("lfs"), &["show", &format!("{branch}:a.png")]),
+        "jello"
+    );
+    let _ = std::fs::remove_dir_all(&wd);
 }

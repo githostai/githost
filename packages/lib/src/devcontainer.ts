@@ -121,6 +121,22 @@ interface DevcontainerStart {
   readonly imageAsked?: ImageAsked | undefined;
 }
 
+/**
+ * Whose files a repository's are, where that's somebody the agent's owner hasn't accepted (repo's starts-from.ts): its
+ * own account, another agent that made it, or, in a fork, whoever it was forked from.
+ */
+type Stranger = "other" | "agent" | "fork";
+
+/**
+ * What of a repository's own runs with nobody asked, for an agent that starts in it: what its devcontainer.json asks
+ * (null: there's none), and whose files it is all from, where that's a stranger's, so nothing of it runs. Its Claude
+ * Code settings go by the same word (githost/githost#942).
+ */
+interface RunsUnasked {
+  readonly devcontainer: DevcontainerStart | null;
+  readonly stranger: Stranger | null;
+}
+
 /** Thrown inside the read for what makes it a recovery; its message is the note. */
 class Broken extends Error {}
 
@@ -529,10 +545,7 @@ const unapplied = (
  * rest of its owner's work, before it has read a line; and a larger machine is its owner's cost. The agent can still
  * read the file and run what it judges right, which its launch says.
  */
-const withheld = (
-  start: DevcontainerStart,
-  why: "other" | "agent" | "fork",
-): DevcontainerStart =>
+const withheld = (start: DevcontainerStart, why: Stranger): DevcontainerStart =>
   unapplied(
     start.devcontainer,
     start.devcontainer.path +
@@ -719,6 +732,8 @@ export type {
   DevcontainerStart,
   ImageAsked,
   JobDevcontainer,
+  RunsUnasked,
+  Stranger,
   WaitFor,
 };
 export {

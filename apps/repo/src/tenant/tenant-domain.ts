@@ -312,13 +312,16 @@ function closerOf(access: Tenant.ContextAccess): number {
 function closedIn({
   asker,
   on,
+  message,
 }: Readonly<Record<string, unknown>>): Waiting.Closed {
   if (asker !== null && !isId(asker))
     return contract("asker: an agent's id, or null");
+  if (message !== undefined && typeof message !== "string")
+    return contract("message: the message it was asked in");
   if (on === null)
     return asker === null
       ? contract("asker: whose messages, where on is null")
-      : { asker, on };
+      : { asker, on, message };
   return isObject(on) && isId(on["repoId"]) && isId(on["number"])
     ? { asker, on: { repoId: on["repoId"], number: on["number"] } }
     : contract("on: {repoId, number}, or null");
@@ -1256,10 +1259,7 @@ class TenantDomain extends DurableObject<Env> {
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
-                  // Not asked for by a web still on the version before this, for a few minutes after a deploy.
-                  url.searchParams.has("month")
-                    ? SpentOps.boundsOf(url.searchParams, Date.now(), "month")
-                    : null,
+                  SpentOps.boundsOf(url.searchParams, Date.now(), "month"),
                   // Since when what a merge got done counts: absent or not a time, as far back as it's kept.
                   sinceOf(url.searchParams.get("since")),
                   Date.now(),
@@ -2256,8 +2256,24 @@ class TenantDomain extends DurableObject<Env> {
         );
       }
       case "DELETE /reach/agents/:accountId/all":
-        ReachOps.removeAgentAll(access, param(params, "accountId"));
+        await ReachOps.removeAgentAll(access, param(params, "accountId"));
         return noContent();
+      case "GET /reach/agents/:accountId/all/losing":
+        return json(
+          await ReachOps.losing(
+            access,
+            param(params, "accountId"),
+            url.searchParams.get("after"),
+          ),
+        );
+      case "GET /reach/everywhere":
+        return json(
+          ReachOps.everywhere(
+            access,
+            url.searchParams.get("after"),
+            limitParam(url, ReachOps.EVERYWHERE_PAGE),
+          ),
+        );
       case "GET /reach/approvers":
         return json(
           ReachOps.approvers(
@@ -2496,6 +2512,14 @@ class TenantDomain extends DurableObject<Env> {
           TimelineOps.parseRecord(await readObject(request)),
         ),
       );
+    if (key === "POST /timeline/answers") {
+      TimelineOps.keepAnswer(
+        access.context,
+        TenantAuth.claimedAgentId(access),
+        TimelineOps.parseAnswered(await readObject(request)),
+      );
+      return noContent();
+    }
     const id = (name: string): number | null =>
       url.searchParams.has(name) ? requiredIntParam(url, name) : null;
     const agentId = id("accountId");

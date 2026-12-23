@@ -220,6 +220,7 @@ export function gitEvent(
       ref,
       old,
       new: now,
+      title: e.title === "" ? null : e.title,
       // Why it moved, as the ref log says it; a pull request's own ref is its bookkeeping. A bypasser's
       // push is a push, said as past the rule; a bypasser's restore names what it put back.
       reason: PULL_REF.test(ref)

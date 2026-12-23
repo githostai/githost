@@ -5,6 +5,8 @@
  * steps, an agent as the other way in. A reader sees what's here to clone; an archived repository, only that it's empty
  * (writer is false there: lib/can.ts). One started from a template says how its files are doing instead (RepoStarting).
  *
+ * Where githost saved what somebody hadn't pushed, that leads (SavedStart): it's the one thing that's here.
+ *
  * @example <RepoStart name={name} repo={repo} url={url} />
  */
 import Button from "../Button.astro";
@@ -15,14 +17,20 @@ import type { RepoDetail } from "../../lib/api";
 import { COPY } from "../../lib/brand-copy";
 import { viewerCan } from "../../lib/can";
 import { addFilePath, settingsPath } from "../../lib/format";
+import type { SavedWork } from "../../lib/repo/saved";
+import SavedStart from "./SavedStart.astro";
 import RepoStarting from "./RepoStarting.astro";
 import { AGENT_IS, SIGN_IN_AS_YOU } from "../../lib/start";
 interface Props {
   name: string;
   repo: RepoDetail;
   url: string;
+  /** The branches githost saved unpushed work to, where the repository has no others. */
+  saved?: readonly SavedWork[];
 }
-const { name, repo, url } = Astro.props;
+const { name, repo, url, saved = [] } = Astro.props;
+const title = saved.length === 0 ? COPY.emptyRepo.title : viewerCan(repo, "contents:write") ? "Or start with your own" : "Nothing pushed yet";
+const lede = !repo.archived ? COPY.emptyRepo.body : saved.length === 0 ? "It was archived before anything was pushed, so it's empty and read-only." : "It was archived before anything was pushed, so it's read-only.";
 const writer = viewerCan(repo, "contents:write");
 // A commit from the page makes the default branch, which is still unnamed only where there are no refs
 // at all. Where a rule guards a branch, the first commit may not be anyone's to make directly.
@@ -30,10 +38,12 @@ const canStart = writer && repo.defaultBranch === null && repo.protected.length 
 const admin = viewerCan(repo, "administration:write");
 ---
 {repo.starting !== undefined ? <RepoStarting name={name} starting={repo.starting} /> : (
+<>
+{saved.length > 0 && <SavedStart name={name} repo={repo} saved={saved} />}
 <section class="sheet start" aria-labelledby="start-h">
-  <h2 id="start-h">{COPY.emptyRepo.title}</h2>
+  <h2 id="start-h">{title}</h2>
   {/* Archived, nobody can push: it says it holds nothing, without telling anyone how to push. */}
-  <p class="start-lede">{repo.archived ? "It was archived before anything was pushed, so it's empty and read-only." : COPY.emptyRepo.body}</p>
+  <p class="start-lede">{lede}</p>
   {canStart && (
     <div class="start-way start-readme">
       <div>
@@ -64,6 +74,7 @@ const admin = viewerCan(repo, "administration:write");
     </div>
   </>)}
 </section>
+</>
 )}
 <style>
   .start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }

@@ -24,6 +24,28 @@ type ListingRunState =
   | "unheard"
   | "none";
 
+/** What an agent between turns waits on, as its last turn's end said. */
+interface ListingRests {
+  /** The kinds of thing it waits on that it didn't start, such as `review`, `check` or `message`; empty for none. */
+  readonly on: readonly string[];
+  /** When it wakes, where it set itself a time; null for none. */
+  readonly until: number | null;
+  /** What it started that still runs; null for nothing. */
+  readonly started: ListingStarted | null;
+}
+
+/**
+ * Commands, helpers or watches it left running. Whether one will ever end isn't known: a test run and a web
+ * server look the same.
+ */
+interface ListingStarted {
+  readonly count: number;
+  /** What they all are; null when they differ, or nobody said. */
+  readonly kind: "command" | "helper" | "watch" | null;
+  /** When it began, for one alone whose start was seen; null otherwise. */
+  readonly since: number | null;
+}
+
 interface ListingRun {
   readonly state: ListingRunState;
   readonly since: number | null;
@@ -33,6 +55,11 @@ interface ListingRun {
    * session/resting): a list says it's resting. Null in a turn, and for any state but running.
    */
   readonly resting: number | null;
+  /**
+   * While it's `resting`: what it waits on. Absent where that isn't known, which isn't a no (githost#981), and while
+   * it isn't resting. Withheld, as `asks` is, from whoever isn't told why it waits.
+   */
+  readonly rests?: ListingRests | undefined;
   /**
    * Why it isn't working, as a key of lib's causes table: with no live session, why its newest ended;
    * asleep, why its last wake was refused. Null otherwise, and where nobody named a cause.
@@ -155,6 +182,18 @@ interface ListingLed {
   readonly more: boolean;
   /** Of those looked at, how many are stopped or done and have been still a day or more: not shown. */
   readonly quiet: number;
+  /**
+   * Of those looked at, the ones asleep on a computer that has been offline a day or more, with something of the
+   * caller's waiting there: a goal still open, or a message they haven't read (githost#944).
+   */
+  readonly away: readonly ListingAway[];
+}
+
+/** An agent asleep on a computer that's offline, by name, and since when. */
+interface ListingAway {
+  readonly accountId: number;
+  readonly computer: string;
+  readonly since: number;
 }
 
 /** Its spend, in micro-dollars: budget null is unlimited. */
@@ -511,7 +550,7 @@ interface ListingRows {
   readonly agents: readonly ListingListed[];
 }
 
-/** The most agents one POST /agents/startable asks about: as many as one register.ts has hooks. */
+/** The most agents one POST /agents/startable asks about: as many hooks as a repository's mods have. */
 const MAX_STARTABLE = 64;
 
 /** A person or an agent, as a start names them. */
@@ -522,7 +561,7 @@ interface ListingStartableWho {
 
 /** POST /agents/startable's body: whether a mod `lander` put in place could start these agents now, told to `reader`. */
 interface ListingStartableBody {
-  /** Whoever put register.ts in place, whose standing a mod's start takes. */
+  /** Whoever put the mod in place, whose standing a mod's start takes. */
   readonly lander: ListingStartableWho;
   /** Who is told; null: no one githost knows, who is told nothing. */
   readonly reader: ListingStartableWho | null;
@@ -532,7 +571,7 @@ interface ListingStartableBody {
 /**
  * How a mod's start of one agent would go now. `unseen`: the reader couldn't start it by hand, so
  * nothing more is said, the same whether it's stopped, retired or not here at all. `lander`: whoever
- * put register.ts in place couldn't start it by hand. An agent lander's own switch to start agents
+ * put the mod in place couldn't start it by hand. An agent lander's own switch to start agents
  * isn't judged here: auth asks it when a hook starts one.
  */
 type ListingStartableState =
@@ -559,6 +598,55 @@ const RUN_WITHHELD: ListingRun = {
   last: null,
 };
 
+/** `run` for a reader: nothing of it where all they're told is that it isn't available, and what it waits on only where they're `told` why. */
+function runTo(
+  { rests, ...run }: ListingRun,
+  told: boolean,
+  unavailable: boolean,
+): ListingRun {
+  if (unavailable) return RUN_WITHHELD;
+  return told && rests !== undefined ? { ...run, rests } : run;
+}
+
+const RESTS_ON = /^[a-z_]{1,32}$/;
+const MAX_RESTS_ON = 16;
+const isCount = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const field = (v: unknown, name: string): unknown =>
+  Reflect.get(Object(v), name);
+
+/** What `v` says an agent waits on, from its Account or its row; undefined where it doesn't say, or in a shape not known here. */
+function restsOf(v: unknown): ListingRests | undefined {
+  const on = field(v, "on");
+  const until = field(v, "until") ?? null;
+  if (
+    !Array.isArray(on) ||
+    on.length > MAX_RESTS_ON ||
+    !on.every((k): k is string => typeof k === "string" && RESTS_ON.test(k)) ||
+    !(until === null || isCount(until))
+  )
+    return undefined;
+  const started = field(v, "started") ?? null;
+  if (started === null) return { on, until, started };
+  const count = field(started, "count");
+  const kind = field(started, "kind");
+  const since = field(started, "since");
+  return isCount(count) && count > 0
+    ? {
+        on,
+        until,
+        started: {
+          count,
+          kind:
+            kind === "command" || kind === "helper" || kind === "watch"
+              ? kind
+              : null,
+          since: isCount(since) ? since : null,
+        },
+      }
+    : undefined;
+}
+
 /** Whether something holds it, whatever that is: a stop, a spent budget, a fault, a computer that's offline, or its creator having left. */
 function isHeld(
   row: Pick<
@@ -582,11 +670,13 @@ export {
   isHeldOn,
   isLiveRun,
   isRunState,
-  RUN_WITHHELD,
+  restsOf,
+  runTo,
 };
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
+  ListingAway as Away,
   ListingAsks as Asks,
   ListingWroteBack as WroteBack,
   ListingChoice as Choice,
@@ -606,6 +696,7 @@ export type {
   ListingQuery as Query,
   ListingRow as Row,
   ListingRows as Rows,
+  ListingRests as Rests,
   ListingRun as Run,
   ListingRunState as RunState,
   ListingSpend as Spend,

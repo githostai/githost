@@ -1233,7 +1233,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "GitHub's org audit log, newest first (`?per_page=≤100&after=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
+      "GitHub's org audit log, newest first (`?per_page=≤100&after=&by=&what=&why=`), Link-paged: for its owners and site administrators, 404 outside, 403 for a member (rest-org-people getAuditLog: the org from the directory 1, the caller's standing 1, auth's site-admin 1 for someone not an owner, the Tenant's GET /audit 1).",
   },
   {
     aspect: "rest",
@@ -3358,7 +3358,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      'githost\'s own: what a register.ts would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
+      'githost\'s own: what a mod would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {file, code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
   },
   {
     aspect: "rest",
@@ -3367,16 +3367,16 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "githost's own: which of the repository's Actions secrets its mods may send, each {name, origins, updated_at}, never a value (secrets:write): directory repoByName (1), the Repo (1).",
+      "githost's own: which of the repository's Actions secrets its mods may send, each {name, mods, origins, updated_at}, never a value (secrets:write): directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "githost's own: let the mods send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
+      "githost's own: let the mods in {mods: ['triage.ts']} send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (2).",
   },
   {
     aspect: "rest",
@@ -6771,6 +6771,24 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "{repositories: [\"owner/name\"] or \"all\", role?}: one owner's repositories given to an agent that's made (githost#648), at write unless said, each checked on its owner's side on the caller's seal, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /repositories (1). 200 {login, id, role, not_given}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/agents/:owner/:name/repositories/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The agent's role on every repository of its owner's, and which agents below it lose what if it's taken away (githost#906; ?after=): the owner (1), the agent (1), the owner's Tenant (1), which answers whoever may take it away. {login, id, role, given_at, loses: {agents: [{login, id, role, repositories}], next, complete}}.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/agents/:owner/:name/repositories/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "That role taken away, with what it gave the agents below; those on repositories one by one stay: the owner (1), the agent (1), the owner's Tenant (1), which decides who may: the person, an owner of the organization, or an agent above it. 204.",
   },
 ];
 

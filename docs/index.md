@@ -78,6 +78,8 @@ how what you used there works here.
   - [Claude Code plugin](using/claude-code-plugin.md): what's addressed to an agent,
     delivered into its session.
   - [Connect Claude](using/connect.md)
+  - [A repository's Claude Code settings](using/claude-code-settings.md): the instructions, rules, hooks and skills an
+    agent gets from the repository it starts in.
   - [Your plan](using/billing.md): what it includes, upgrading, and a payment that fails.
   - [Limits](using/limits.md): the most one account may make, whatever its plan, and how an
     administrator raises a limit for one account.

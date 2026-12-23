@@ -52,6 +52,11 @@ const PACK_GONE: &str = " is missing";
 /// Clones a restore left that aren't back yet: each folder as it was saved, and where it goes now
 /// (the same, unless something was made there first), relative to the memory's root.
 type Pending = std::sync::Arc<std::sync::Mutex<BTreeMap<String, String>>>;
+/// Clones that are back but for their history, by the folder each is in, relative to the memory's root: the saved files
+/// of it that aren't in their place yet. None left: they're there, and git is still to be told ([`Memory::whole`]).
+type Late = std::sync::Arc<std::sync::Mutex<BTreeMap<String, Vec<String>>>>;
+/// A clone whose history is smaller comes back in one: that takes seconds.
+const HISTORY_APART: u64 = if cfg!(test) { 1 } else { 32 << 20 };
 const MANIFEST: &str = "manifest";
 const VERSION: u32 = 1;
 
@@ -409,6 +414,9 @@ pub struct Memory {
     /// Clones (their folders, relative to the root) a restore left for [`Behind`] that aren't back
     /// yet: a save carries their saved entries over as they were, and walks none of them.
     pending: Pending,
+    /// The histories that are to come after their clones ([`Memory::history_of`]). A save carries their saved entries
+    /// over too, or a wake cut short here would leave only half of a clone saved.
+    late: Late,
     /// The saved manifest's version as this githostd last read or wrote it. Its next manifest is
     /// written only over that one, so two githostds saving one agent (an old container still
     /// draining as a new one wakes) can't both win, and the one that loses deletes nothing.
@@ -772,6 +780,7 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
 pub struct Coming {
     root: PathBuf,
     pending: Pending,
+    late: Late,
 }
 
 impl Coming {
@@ -797,13 +806,25 @@ impl Coming {
             .map(|c| self.root.join(path_of(c)))
             .collect()
     }
+
+    /// The folders of the clones that are there without their history, which is still to come.
+    pub fn histories(&self) -> Vec<PathBuf> {
+        self.late
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .map(|c| self.root.join(path_of(c)))
+            .collect()
+    }
 }
 
-/// A clone put back whole by [`Behind`], in a folder beside where it goes: [`Memory::place`] moves it
+/// A clone put back by [`Behind`], in a folder beside where it goes: [`Memory::place`] moves it
 /// there. One that isn't placed goes with this, so a disk it filled is free again.
 pub struct Staged {
     folder: PathBuf,
     entries: Vec<(String, Entry)>,
+    /// The files of its history, where they come after ([`Memory::history_of`]).
+    late: Vec<String>,
 }
 
 impl Drop for Staged {
@@ -843,36 +864,41 @@ impl Behind {
     pub fn stage(&self, rel: &str) -> Option<(Res<Staged>, Restored)> {
         let (_, entries) = self.clones.iter().find(|(c, _)| c == rel)?;
         let clock = std::time::Instant::now();
-        let bytes = entries
-            .iter()
-            .map(|(_, e)| match e {
-                Entry::File { size, .. } => *size,
-                _ => 0,
-            })
-            .sum();
-        let free = crate::disk::free(&self.root);
-        let r = if free < bytes {
-            Err(format!(
-                "{NO_ROOM} ({} needed, {} free)",
-                crate::disk::human(bytes),
-                crate::disk::human(free)
-            ))
-        } else {
-            self.one(rel, entries.clone())
+        let mut took = size_of(entries);
+        let r = room_for(&self.root, took.bytes).and_then(|()| self.one(rel, entries.clone()));
+        if let Ok(staged) = &r {
+            took = size_of(&staged.entries);
+        }
+        took.ms = clock.elapsed().as_millis();
+        Some((r, took))
+    }
+
+    /// Which of a clone's saved files are its history's, that come after it. None, where they're few or there's no telling.
+    fn history(&self, rel: &str, entries: &[(String, Entry)]) -> Vec<String> {
+        let of = |tail: &str| {
+            let name = format!("{rel}/.git/{tail}");
+            entries.iter().find(|(r, _)| *r == name).map(|(_, e)| e)
         };
-        let files = entries
+        let (Some(Entry::File { parts, .. }), None) = (of(crate::history::PACKS), of("shallow"))
+        else {
+            return Vec::new();
+        };
+        let Ok(packs) = read_parts(self.store.as_ref(), parts) else {
+            return Vec::new();
+        };
+        let packs = String::from_utf8_lossy(&packs);
+        let within = format!("{rel}/.git/objects/pack/");
+        let late: Vec<&(String, Entry)> = entries
             .iter()
-            .filter(|(_, e)| matches!(e, Entry::File { .. }))
-            .count();
-        Some((
-            r,
-            Restored {
-                files,
-                bytes,
-                ms: clock.elapsed().as_millis(),
-                ..Restored::default()
-            },
-        ))
+            .filter(|(r, _)| {
+                r.strip_prefix(&within)
+                    .is_some_and(|file| crate::history::comes_after(&packs, file))
+            })
+            .collect();
+        if size_of(late.iter().copied()).bytes < HISTORY_APART {
+            return Vec::new();
+        }
+        late.into_iter().map(|(r, _)| r.clone()).collect()
     }
 
     fn one(&self, rel: &str, mut entries: Vec<(String, Entry)>) -> Res<Staged> {
@@ -889,21 +915,108 @@ impl Behind {
         let mut staged = Staged {
             folder: staging.clone(),
             entries: Vec::new(),
+            late: self.history(rel, &entries),
+        };
+        let put = |entries: &mut Vec<(String, Entry)>| -> Res<Restored> {
+            let mut at: Vec<(PathBuf, &mut Entry)> = Vec::new();
+            for (r, e) in entries.iter_mut() {
+                let tail = r.strip_prefix(rel).unwrap_or("").trim_start_matches('/');
+                at.push((
+                    if tail.is_empty() {
+                        staging.clone()
+                    } else {
+                        staging.join(path_of(tail))
+                    },
+                    e,
+                ));
+            }
+            put_back(self.store.as_ref(), &mut at)
+        };
+        let mut rest: Vec<(String, Entry)> = Vec::new();
+        if !staged.late.is_empty() {
+            (rest, entries) = entries
+                .into_iter()
+                .partition(|(r, _)| staged.late.contains(r));
+        }
+        put(&mut entries)?;
+        // What it's to be worked on with, seen before anybody is in it. Where that's not enough, it all comes now.
+        if !rest.is_empty() && !crate::history::cut_short(&staging).unwrap_or(false) {
+            put(&mut rest)?;
+            entries.append(&mut rest);
+            staged.late.clear();
+        }
+        // One saved while its history was on its way, which has come with it now.
+        if staged.late.is_empty() {
+            let _ = crate::history::whole_again(&staging);
+        }
+        staged.entries = entries;
+        Ok(staged)
+    }
+}
+
+/// How many files these are, and their bytes.
+fn size_of<'a>(entries: impl IntoIterator<Item = &'a (String, Entry)>) -> Restored {
+    let mut all = Restored::default();
+    for (_, e) in entries {
+        if let Entry::File { size, .. } = e {
+            all.files += 1;
+            all.bytes += *size;
+        }
+    }
+    all
+}
+
+/// An error where the disk hasn't this much room.
+fn room_for(root: &Path, bytes: u64) -> Res<()> {
+    let free = crate::disk::free(root);
+    if free < bytes {
+        return Err(format!(
+            "{NO_ROOM} ({} needed, {} free)",
+            crate::disk::human(bytes),
+            crate::disk::human(free)
+        ));
+    }
+    Ok(())
+}
+
+/// The history of a clone that's back without it ([`Memory::history_of`]), read as [`Behind`] reads a clone: without the
+/// memory's lock.
+pub struct History {
+    store: std::sync::Arc<dyn Store>,
+    clone: PathBuf,
+    entries: Vec<(String, Entry)>,
+}
+
+impl History {
+    /// Its files, in a folder of the clone's `.git` that no save looks in, for [`Memory::place_history`].
+    pub fn stage(&self) -> (Res<Staged>, Restored) {
+        let clock = std::time::Instant::now();
+        let mut took = size_of(&self.entries);
+        let r = room_for(&self.clone, took.bytes).and_then(|()| self.all());
+        took.ms = clock.elapsed().as_millis();
+        (r, took)
+    }
+
+    fn all(&self) -> Res<Staged> {
+        let folder = self.clone.join(".git").join(format!("history{RESTORING}"));
+        let _ = fs::remove_dir_all(&folder);
+        // Not the folders above it: the clone may have been taken away.
+        fs::create_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let mut staged = Staged {
+            folder,
+            entries: self.entries.clone(),
+            late: Vec::new(),
         };
         let mut at: Vec<(PathBuf, &mut Entry)> = Vec::new();
-        for (r, e) in entries.iter_mut() {
-            let tail = r.strip_prefix(rel).unwrap_or("").trim_start_matches('/');
+        for (r, e) in &mut staged.entries {
             at.push((
-                if tail.is_empty() {
-                    staging.clone()
-                } else {
-                    staging.join(path_of(tail))
-                },
+                staged
+                    .folder
+                    .join(path_of(r.rsplit('/').next().unwrap_or(r))),
                 e,
             ));
         }
         put_back(self.store.as_ref(), &mut at)?;
-        staged.entries = entries;
         Ok(staged)
     }
 }
@@ -968,6 +1081,7 @@ impl Memory {
             first: |_| false,
             store: std::sync::Arc::from(store),
             pending: std::sync::Arc::default(),
+            late: std::sync::Arc::default(),
             last: Manifest::default(),
             tag: Expect::Any,
             lean_from: None,
@@ -1178,11 +1292,94 @@ impl Memory {
             let tail = r.strip_prefix(rel).unwrap_or("");
             self.last.entries.insert(format!("{to}{tail}"), e);
         }
+        if !staged.late.is_empty() {
+            let late = staged
+                .late
+                .iter()
+                .map(|r| format!("{to}{}", r.strip_prefix(rel).unwrap_or("")))
+                .collect();
+            // Before the clone is no longer coming: nobody finds it whole in between.
+            self.late
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(to, late);
+        }
         self.pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(rel);
         Ok(dest)
+    }
+
+    /// The history of the clone at `clone`, to put back. None: there's none to come, or the clone isn't there any more.
+    pub fn history_of(&mut self, clone: &Path) -> Option<History> {
+        let of = self.rel(clone)?;
+        self.let_go_of_moved();
+        let late = self.late.lock().unwrap_or_else(|e| e.into_inner());
+        let entries = late
+            .get(&of)?
+            .iter()
+            .filter_map(|r| Some((r.clone(), self.last.entries.get(r)?.clone())))
+            .collect();
+        Some(History {
+            store: self.store.clone(),
+            clone: clone.into(),
+            entries,
+        })
+    }
+
+    /// Move a clone's history into it, each pack's index last, as git finds a pack by it. git is still to be told:
+    /// [`crate::history::whole_again`], and then [`Memory::whole`]. False: the clone isn't there any more.
+    pub fn place_history(&mut self, clone: &Path, mut staged: Staged) -> Res<bool> {
+        self.let_go_of_moved();
+        let of = self.rel(clone).unwrap_or_default();
+        let mut late = self.late.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(left) = late.get_mut(&of) else {
+            return Ok(false);
+        };
+        let mut entries = std::mem::take(&mut staged.entries);
+        entries.sort_by_key(|(r, _)| r.ends_with(".idx"));
+        for (r, mut e) in entries {
+            let file = r.rsplit('/').next().unwrap_or(&r);
+            // git's index over several packs is of those there were as it was saved. git makes it again.
+            if !file.starts_with("multi-pack-index") {
+                let to = under(&self.root, &r)?;
+                let said = |e: std::io::Error| format!("{}: {e}", to.display());
+                fs::rename(staged.folder.join(path_of(file)), &to).map_err(said)?;
+                // The move changed it, and the next save would send it all again.
+                if let Entry::File { ctime: c, .. } = &mut e {
+                    *c = ctime(&fs::symlink_metadata(&to).map_err(said)?);
+                }
+                self.last.entries.insert(r.clone(), e);
+            }
+            left.retain(|l| *l != r);
+        }
+        Ok(true)
+    }
+
+    /// The clone at `clone` has its history, and git knows.
+    pub fn whole(&mut self, clone: &Path) {
+        if let Some(of) = self.rel(clone) {
+            self.late
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&of);
+        }
+    }
+
+    /// A clone that was moved or taken away before its history came gets none: what's at its path, if anything is, is
+    /// another. What its agent did in it is all there, and githost has the rest.
+    fn let_go_of_moved(&self) {
+        self.late
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|clone, _| {
+                self.root
+                    .join(path_of(clone))
+                    .join(".git")
+                    .join(crate::history::NAMES)
+                    .exists()
+            });
     }
 
     /// `p` relative to the root, if it's inside.
@@ -1207,6 +1404,21 @@ impl Memory {
             .collect();
         pending.retain(|_, to| !gone.contains(to));
         let mut bytes = 0;
+        // Of one that's back, only what isn't on the disk is counted here.
+        self.late
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|clone, files| {
+                let goes = under_rel(clone, &path);
+                if goes {
+                    for f in files {
+                        if let Some(Entry::File { size, .. }) = self.last.entries.remove(f) {
+                            bytes += size;
+                        }
+                    }
+                }
+                !goes
+            });
         self.last.entries.retain(|rel, e| {
             let goes = gone.iter().any(|g| under_rel(rel, g));
             if let (true, Entry::File { size, .. }) = (goes, e) {
@@ -1264,6 +1476,7 @@ impl Memory {
         Coming {
             root: self.root.clone(),
             pending: self.pending.clone(),
+            late: self.late.clone(),
         }
     }
 
@@ -1358,6 +1571,7 @@ impl Memory {
     /// Keep the memory as it is now. Sends nothing when nothing changed.
     pub fn save(&mut self) -> Res<Saved> {
         self.step_aside();
+        self.let_go_of_moved();
         let (found, mut unread) = self.walk()?;
         // Clones not back yet: their saved entries, as they were.
         let coming: Vec<String> = self
@@ -1367,12 +1581,23 @@ impl Memory {
             .values()
             .cloned()
             .collect();
+        // And their histories, but for what's in its place by now.
+        let late: BTreeSet<String> = self
+            .late
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .flatten()
+            .filter(|r| !found.contains_key(*r))
+            .cloned()
+            .collect();
         let carried: Vec<(String, Entry)> = self
             .last
             .entries
             .iter()
             .filter(|(rel, _)| {
                 coming.iter().any(|c| under_rel(rel, c))
+                    || late.contains(*rel)
                     || (unread.names.iter().any(|u| under_rel(rel, u)) && !found.contains_key(*rel))
             })
             .map(|(r, e)| (r.clone(), e.clone()))
@@ -1907,6 +2132,155 @@ mod tests {
         // Saved from then on as any folder is: unchanged, nothing sent.
         let saved = m.save().unwrap();
         assert_eq!(saved.changed, 0, "{saved:?}");
+    }
+
+    /// The clone `home_with_a_clone` made, as one that began with its newest commits, with its history joined and a
+    /// commit of its agent's on top. Its commits, newest first.
+    fn with_history(a: &Path) -> String {
+        let (seed, clone) = (a.join("cache/seed"), a.join(CLONE));
+        fs::create_dir_all(&seed).unwrap();
+        git(&seed, &["init", "-q", "-b", "main"]);
+        for n in ["one", "two", "three"] {
+            fs::write(seed.join("a.txt"), n).unwrap();
+            git(&seed, &["add", "."]);
+            git(&seed, &["commit", "-qm", n]);
+        }
+        git(&seed, &["tag", "v1", "HEAD~1"]);
+        fs::remove_dir_all(&clone).unwrap();
+        let url = format!("file://{}", seed.display());
+        let [set, packs] = crate::history::IN_PACKS;
+        let (to, whole) = (clone.display().to_string(), a.join("cache/whole"));
+        git(a, &[set, packs, "clone", "-q", "--depth=1", &url, &to]);
+        let by = whole.display().to_string();
+        git(a, &[set, packs, "clone", "-q", "--bare", &url, &by]);
+        assert_eq!(crate::history::join(&clone, &whole), Ok(true));
+        crate::history::keep_apart(&clone.join(".git"));
+        fs::write(clone.join("mine.txt"), "mine").unwrap();
+        git(&clone, &["add", "."]);
+        git(&clone, &["commit", "-qm", "mine"]);
+        all_there(&clone);
+        git(&clone, &["log", "--format=%s"])
+    }
+
+    const CLONE: &str = "githostd/agents/o/n/repo";
+
+    fn all_there(clone: &Path) {
+        assert!(!clone.join(".git/shallow").exists());
+        git(clone, &["fsck", "--full"]);
+        assert_eq!(git(clone, &["tag"]).trim(), "v1");
+    }
+
+    /// A home whose clone is back but for its history.
+    fn back_without_history(b: &Path, store: &Fake) -> Memory {
+        let mut m = mem(b, store);
+        assert!(but_clones(&mut m, b));
+        let (staged, _) = m.behind().unwrap().stage(CLONE).unwrap();
+        let at = m.place(CLONE, staged.unwrap()).unwrap();
+        assert_eq!(at, b.join(CLONE));
+        assert_eq!(m.coming().histories(), vec![at.clone()]);
+        assert!(m.clones_coming().is_empty());
+        assert_eq!(git(&at, &["log", "--format=%s"]).trim(), "mine\nthree");
+        assert_eq!(git(&at, &["status", "--porcelain"]).trim(), "");
+        m
+    }
+
+    #[test]
+    fn a_clone_is_back_to_work_in_before_its_history_and_whole_after() {
+        let (a, b, c, store) = (dir("a"), dir("b"), dir("c"), Fake::default());
+        home_with_a_clone(&a);
+        let commits = with_history(&a);
+        mem(&a, &store).save().unwrap();
+
+        let mut m = back_without_history(&b, &store);
+        let clone = b.join(CLONE);
+        m.save().unwrap();
+        // Saved with its history on the way, half read: nothing of that is walked, and none of the packs go.
+        let (staged, took) = m.history_of(&clone).unwrap().stage();
+        assert!(took.bytes > 0);
+        assert_eq!(m.save().unwrap().changed, 0);
+        assert_eq!(m.place_history(&clone, staged.unwrap()), Ok(true));
+        assert_eq!(m.coming().histories(), vec![clone.clone()]);
+        // Where it was put, it's as it was saved: a gigabyte isn't sent again.
+        assert_eq!(m.save().unwrap().changed, 0);
+        assert!(crate::history::whole_again(&clone).unwrap().whole);
+        m.whole(&clone);
+        assert!(m.coming().histories().is_empty());
+        all_there(&clone);
+        assert_eq!(git(&clone, &["log", "--format=%s"]), commits);
+        assert!(!clone.join(format!(".git/history{RESTORING}")).exists());
+        m.save().unwrap();
+        assert!(mem(&c, &store).restore().unwrap());
+        all_there(&c.join(CLONE));
+    }
+
+    #[test]
+    fn a_wake_cut_short_before_the_history_is_back_loses_nothing() {
+        // Saved before any of it is there, once it's there and git isn't told, and with only some of it there.
+        for when in ["before", "placed", "partly"] {
+            let (a, b, c, store) = (dir("a"), dir("b"), dir("c"), Fake::default());
+            home_with_a_clone(&a);
+            let commits = with_history(&a);
+            mem(&a, &store).save().unwrap();
+            let mut m = back_without_history(&b, &store);
+            let clone = b.join(CLONE);
+            fs::write(clone.join("more.txt"), "more").unwrap();
+            git(&clone, &["add", "."]);
+            git(&clone, &["commit", "-qm", "more"]);
+            if when != "before" {
+                let (staged, _) = m.history_of(&clone).unwrap().stage();
+                let staged = staged.unwrap();
+                if when == "partly" {
+                    let index = staged
+                        .entries
+                        .iter()
+                        .find_map(|(r, _)| r.ends_with(".idx").then(|| r.rsplit('/').next()))
+                        .flatten()
+                        .unwrap();
+                    fs::remove_file(staged.folder.join(index)).unwrap();
+                    assert!(m.place_history(&clone, staged).is_err());
+                } else {
+                    assert_eq!(m.place_history(&clone, staged), Ok(true));
+                }
+            }
+            m.save().unwrap();
+            drop(m);
+            // The next wake, on another machine.
+            let mut m = mem(&c, &store);
+            assert!(but_clones(&mut m, &c));
+            let (staged, _) = m.behind().unwrap().stage(CLONE).unwrap();
+            m.place(CLONE, staged.unwrap()).unwrap();
+            assert!(m.coming().histories().is_empty(), "{when}");
+            let clone = c.join(CLONE);
+            all_there(&clone);
+            assert_eq!(
+                git(&clone, &["log", "--format=%s"]),
+                format!("more\n{commits}"),
+                "{when}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clone_moved_or_let_go_before_its_history_came_gets_none() {
+        for let_go in [false, true] {
+            let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+            home_with_a_clone(&a);
+            with_history(&a);
+            mem(&a, &store).save().unwrap();
+            let mut m = back_without_history(&b, &store);
+            let clone = b.join(CLONE);
+            let (staged, took) = m.history_of(&clone).unwrap().stage();
+            if let_go {
+                assert_eq!(m.forget(&clone), took.bytes);
+                fs::remove_dir_all(&clone).unwrap();
+            } else {
+                fs::rename(&clone, b.join("moved")).unwrap();
+            }
+            assert_eq!(m.place_history(&clone, staged.unwrap()), Ok(false));
+            assert!(m.history_of(&clone).is_none() && !clone.exists());
+            m.save().unwrap();
+            assert!(m.coming().histories().is_empty());
+        }
     }
 
     #[test]

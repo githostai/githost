@@ -51,6 +51,10 @@ interface TimelineRecorded {
   readonly steering: boolean;
   /** For one sent: the agent said it can't go on without an answer; false: it takes back the one it asked. Absent: it didn't say. */
   readonly asks?: boolean | undefined;
+  /** For one received: the agent's question it was written under, by its id, which it answers alone (githost#955). */
+  readonly answers?: string | undefined;
+  /** For one received: the time up to which it answers what the agent had asked its writer. Neither: when it was sent. */
+  readonly covers?: number | undefined;
 }
 
 /** That the agent heard a message it received: its session acknowledged the delivery carrying it. */
@@ -101,6 +105,8 @@ interface TimelineMessage extends TimelineBase {
   readonly via: string | null;
   /** For one received: whether it steers the agent (from a person or its chain). */
   readonly steering: boolean;
+  /** For one sent that asked something (`send`'s asks): the message's own id, by which its reader's Inbox knows it. Null otherwise. */
+  readonly question: string | null;
   /** When the agent heard one it received, and in which session; null while it hasn't. */
   readonly heard: TimelineHeardAt | null;
 }
@@ -250,9 +256,28 @@ interface TimelinePage {
   readonly made: readonly Status.Val[];
 }
 
+/**
+ * `POST /timeline/answers`: what a person answered on githost to a question of the agent's own, which its Claude Code
+ * went on with (githost/githost#948). Kept as their message to the agent, heard already.
+ */
+interface TimelineAnswered {
+  /** The question's, so that it's kept once. */
+  readonly id: string;
+  /** The person who answered. */
+  readonly by: number;
+  readonly text: string;
+  /** The program they answered through, by its token's name; null for none. */
+  readonly via: string | null;
+  readonly at: number;
+  readonly heardAt: number;
+  /** The session that asked. */
+  readonly session: string;
+}
+
 export type {
   TimelineAccountKind as AccountKind,
   TimelineAct as Act,
+  TimelineAnswered as Answered,
   TimelineEvent as Event,
   TimelineHeard as Heard,
   TimelineHeardAt as HeardAt,
