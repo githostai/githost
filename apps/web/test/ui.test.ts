@@ -6538,11 +6538,14 @@ void describe("server rendering", () => {
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
     );
-    // Nobody there can send a transcript, so the page doesn't ask about them.
-    assert.match(studio, /No transcripts from [\s\S]{0,40}? come to githost\./);
+    // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
+    assert.match(studio, /id="transcripts"/);
+    assert.doesNotMatch(studio, /No transcripts from/);
+    const attic = await get("/settings/runners/computers/attic-0001");
+    assert.match(attic, /No transcripts from [\s\S]{0,40}? come to githost\./);
     assert.doesNotMatch(
-      studio,
-      /Keep transcripts from|haven(?:&#39;|')t said yet/,
+      attic,
+      /Keep transcripts from|haven(?:&#39;|')t said yet|value="githost"/,
     );
     // And what that covers, and what it doesn't.
     assert.match(studio, /Any agents it made were revoked too\./);
