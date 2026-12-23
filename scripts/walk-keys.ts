@@ -114,6 +114,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("me-nobody");
   await press(/^Give it to an agent$/);
+  await page.fill("#key-agent", "scout");
+  await page.press("#key-agent", "Tab");
+  await page.waitForFunction(
+    'document.querySelector("#key-agent").value === "mara/scout"',
+  );
   await press(/^See who could use/);
   await says("who can have it use the key", /mara/);
   await four("me-give");

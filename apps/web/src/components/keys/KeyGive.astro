@@ -5,12 +5,14 @@
  * key" shows, before giving it, everyone who tells the agent chosen what to do, or which agents have it in
  * the repository chosen.
  *
- * @example <KeyGive here={here} name={key.name} any={false} agents={["ada/builder-1"]} more={false} agent="" until="" problems={problems} />
+ * @example <KeyGive here={here} name={key.name} any={false} agents={{ of: "ada" }} having={[]} agent="" until="" problems={problems} />
  */
 import type { Steerer } from "../../lib/account/who-steers";
 import { dateValue, repoPath } from "../../lib/format";
 import { IN, type KeyProblems } from "../../lib/keys-form";
+import type { AgentsFrom } from "../../lib/people-box/login-text";
 import Button from "../Button.astro";
+import LoginBox from "../LoginBox.astro";
 import KeyWhy from "./KeyWhy.astro";
 import WhoSteers from "./WhoSteers.astro";
 
@@ -20,10 +22,10 @@ interface Props {
   name: string;
   /** Any request is allowed, so whoever uses it may be able to get the key itself. */
   any: boolean;
-  /** The agents it can still be given to, by login. */
-  agents: readonly string[];
-  /** There are more than these: the field is typed in, with these suggested. */
-  more: boolean;
+  /** The agents it can be given to. */
+  agents: AgentsFrom;
+  /** Who has it already, by login. */
+  having: readonly string[];
   /** An organization's repositories it can still be given to. */
   repositories?: readonly string[];
   /** What was chosen, as the form was sent. */
@@ -34,7 +36,7 @@ interface Props {
   /** The way to put right why the agent couldn't be given it. */
   fix?: { readonly href: string; readonly text: string } | undefined;
 }
-const { here, name, any, agents, more, repositories = [], agent, until, problems, steers, fix } = Astro.props;
+const { here, name, any, agents, having, repositories = [], agent, until, problems, steers, fix } = Astro.props;
 /** With repositories to choose too, the hint can't be about one agent. */
 const hint = repositories.length > 0
   ? any ? "Agents hear the name to use the key by. Any request is allowed, so an agent may be able to get the key itself." : "Agents hear the name to use the key by, and never get the key."
@@ -46,14 +48,7 @@ const hint = repositories.length > 0
   <div class="set-body">
     <div class="field">
       <label for="key-agent">{repositories.length > 0 ? "Who gets it" : "Agent"}</label>
-      {more ? (
-        <>
-          <input id="key-agent" name="to" type="text" class="mono" list="key-agents" required autocomplete="off" spellcheck="false" placeholder="owner/name" value={agent} aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load />
-          <datalist id="key-agents">{agents.map((l) => <option value={l} />)}{repositories.map((l) => <option value={`${IN}${l}`} />)}</datalist>
-        </>
-      ) : (
-        <select id="key-agent" name="to" required aria-describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} aria-invalid={problems.agent === undefined ? undefined : "true"} data-focus-on-load>{agents.map((l) => <option value={l} selected={l === agent}>{l}</option>)}{repositories.length > 0 && <optgroup label="Any agent working in">{repositories.map((l) => <option value={`${IN}${l}`} selected={`${IN}${l}` === agent}>{l}</option>)}</optgroup>}</select>
-      )}
+      <LoginBox id="key-agent" name="to" required focus agents={agents} others={repositories.map((l) => `${IN}${l}`)} having={having} value={agent} invalid={problems.agent !== undefined} describedby={problems.agent === undefined ? "key-agent-hint" : "key-agent-why key-agent-hint"} />
       <KeyWhy id="key-agent-why" why={problems.agent} link={fix} />
       <span class="hint" id="key-agent-hint">{hint}</span>
     </div>

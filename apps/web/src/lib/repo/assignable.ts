@@ -94,20 +94,31 @@ export async function assignable(
   };
 }
 
-/** The agents who can work in `fullName` whose login or own name starts with `q`, by login. */
+/**
+ * The agents who can work in `fullName` whose login or own name starts with `q`, by login; with `readers`, those
+ * who only read there too.
+ */
 export async function assignableAgents(
   s: Services,
   fullName: string,
   q: string,
+  readers = false,
 ): Promise<{
   readonly agents: readonly Assignable[];
   /** The list stopped at its limit, so one that isn't in it may still be able to. */
   readonly more: boolean;
 }> {
-  const { assignees, more } = await read(s, true, fullName, q, undefined);
+  const { assignees, reviewers, more } = await read(
+    s,
+    true,
+    fullName,
+    q,
+    readers ? q : undefined,
+  );
+  const listed = readers ? (reviewers ?? assignees) : assignees;
   return {
-    agents: assignees.filter((a) => a.type === "Bot"),
-    more: more || assignees.length >= ASSIGNABLE_LISTED,
+    agents: listed.filter((a) => a.type === "Bot"),
+    more: more || listed.length >= ASSIGNABLE_LISTED,
   };
 }
 

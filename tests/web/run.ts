@@ -18813,7 +18813,12 @@ jobs:
       await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200, [
         aheadOfMain,
       ]);
+      await asked(
+        "/-/read/agents?repo=ada%2Fwhere-ahead&readers=1&text=a",
+        200,
+      );
       await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);
+      await asked("/-/read/agents?of=ada&text=ada", 200, [adaRuns]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read

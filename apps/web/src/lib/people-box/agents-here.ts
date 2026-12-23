@@ -1,17 +1,18 @@
-// Which agents can work in a repository, for a box that asks for one (components/LoginBox.astro's `agentsIn`,
-// pages/-/read/agents.ts), and what each last said it's doing, so somebody can tell which is the right one in a
-// team of a hundred (githost#900). Who can work there is who may be assigned there. An agent's words and
-// budget are read from its home as this viewer may read them: where they may not, its name stands alone.
+// Which agents can work in a repository, or belong to an account, for a box that asks for one
+// (components/LoginBox.astro's `agents`, pages/-/read/agents.ts), and what each last said it's doing, so somebody
+// can tell which is the right one in a team of a hundred (githost#900). Who can work in a repository is who may be
+// assigned there. An agent's words and budget are read from its home as this viewer may read them: where they may
+// not, its name stands alone.
 //
-// Bounds, in subrequests: 3 (who may be assigned, the owner's id, its Tenant's rows for at most MOST agents).
-import { accountByLogin } from "@githost/directory/read";
+// Bounds, in subrequests: 3 (the agents, their owner's id, its Tenant's rows for at most MOST of them).
+import { accountByLogin, suggested } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
 import type { Listing } from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
 import { assignableAgents } from "../repo/assignable";
 import type { Services } from "../services/request";
 import { statusWords } from "../status-html";
-import type { Suggestion } from "./login-text";
+import type { AgentsFrom, Suggestion } from "./login-text";
 
 /** The most suggested at once. */
 const MOST = 10;
@@ -31,14 +32,28 @@ function heldOf(row: Listing.Listed): string | undefined {
   return row.spend.exhaustedAt === null ? undefined : "budget spent";
 }
 
-/** Agents who can work in `repo` (`owner/name`) whose login or own name starts with `typed`, by name. */
+/** `owner`'s agents whose login or own name starts with `typed`, by name. */
+async function agentsOf(s: Services, owner: string, typed: string) {
+  const [first = "", name] = typed.split("/");
+  if (name !== undefined && first !== owner.toLowerCase()) return [];
+  s.budget.spend("directory suggested");
+  const from = `${owner.toLowerCase()}/${name ?? first}`;
+  return (await suggested(await s.directory(), from, [])).others;
+}
+
+/** The agents of `from` whose login or own name starts with `typed`, by name. */
 export async function agentsHere(
   s: Services,
-  repo: string,
+  from: AgentsFrom,
   typed: string,
 ): Promise<Suggestion[]> {
-  const owner = repo.split("/")[0] ?? "";
-  const found = (await assignableAgents(s, repo, typed)).agents.slice(0, MOST);
+  const owner = "of" in from ? from.of : (from.in.split("/")[0] ?? "");
+  const found = (
+    "of" in from
+      ? await agentsOf(s, owner, typed)
+      : (await assignableAgents(s, from.in, typed, from.readers === true))
+          .agents
+  ).slice(0, MOST);
   const home = found.filter(
     (a) => a.login.split("/")[0]?.toLowerCase() === owner.toLowerCase(),
   );
