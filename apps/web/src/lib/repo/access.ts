@@ -95,7 +95,7 @@ export interface AccessView {
   readonly groups: readonly AccessGroup[];
   /** Agents among them with a role on every repository of the owner's; null where not everyone was read. */
   readonly everywhere: number | null;
-  /** Of those who can write here, how many can write to the default branch and how many only to others; null where not everyone was read. */
+  /** Of those who can write here, how many can write to the default branch and how many only to others; undefined where not everyone was read. */
   readonly writers: Tenant.Reach.PeopleByRoleAnswer["writers"];
   /** Agents given all of the owner's repositories, but shut out of this one. */
   readonly shutOut: readonly {
@@ -296,7 +296,7 @@ export async function accessView(
           ];
     }),
     everywhere: people.everywhere,
-    writers: people.writers ?? null,
+    writers: people.writers,
     shutOut: people.shutOut.flatMap((a) => {
       const who = named(a.accountId);
       return who === undefined || retired(a.accountId)

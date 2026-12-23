@@ -45,12 +45,14 @@ function portsOf(v: unknown): MachinePorts {
       const program = field(p, "program");
       const since = field(p, "since");
       const address = field(p, "address");
+      const agent = field(p, "agent");
       return typeof port === "number"
         ? [
             {
               port,
               program: typeof program === "string" ? program : null,
               since: typeof since === "number" ? since : null,
+              agent: typeof agent === "string" ? agent : null,
               address: typeof address === "string" ? address : null,
             },
           ]
@@ -275,6 +277,7 @@ function Again({
 
 export function Running({
   whose,
+  its,
   held,
   showApp,
   pressed,
@@ -284,6 +287,8 @@ export function Running({
   onStarted,
 }: {
   whose: Whose;
+  /** The agent whose place this is, by login. */
+  its: string | undefined;
   /** The agents here, by login, that wait since their person stopped them. */
   held: readonly string[];
   showApp: ShowApp | undefined;
@@ -392,6 +397,10 @@ export function Running({
         const words = (
           <>
             <span>{hides === p.port ? "Hide" : "Open"}</span>
+            {/* In its agent's own place that goes without saying. */}
+            {p.agent !== null && p.agent !== its && (
+              <span>{p.agent.split("/").at(-1)}'s</span>
+            )}
             <span className="ws-app-what">{what}</span>
             <span className="ws-app-port">{String(p.port)}</span>
           </>

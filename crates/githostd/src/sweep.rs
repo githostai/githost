@@ -101,6 +101,39 @@ pub(crate) fn at_work(nonce: &str, folder: &Path) -> Vec<(i32, Vec<String>)> {
         .collect()
 }
 
+/// Which of `pids` are at work for one of these sessions, each a login with its session's nonce and folder. What a
+/// session started goes before what only works in its folder.
+#[cfg(unix)]
+pub(crate) fn whose(
+    pids: &[u32],
+    sessions: &[(String, String, std::path::PathBuf)],
+) -> std::collections::HashMap<u32, String> {
+    if pids.is_empty() || sessions.is_empty() {
+        return Default::default();
+    }
+    let of: Vec<_> = sessions
+        .iter()
+        .map(|(login, nonce, folder)| {
+            let folder = folder.real().unwrap_or_else(|_| folder.clone());
+            (login, format!("GITHOST_SESSION={nonce}"), folder)
+        })
+        .collect();
+    processes()
+        .into_iter()
+        .filter_map(|p| {
+            let pid = u32::try_from(p.pid).ok().filter(|x| pids.contains(x))?;
+            let by = |env: bool| {
+                of.iter()
+                    .find(|(_, marker, folder)| {
+                        known(&p, marker, folder).is_some_and(|by| (by == "env") == env)
+                    })
+                    .map(|(login, _, _)| (*login).clone())
+            };
+            Some((pid, by(true).or_else(|| by(false))?))
+        })
+        .collect()
+}
+
 /// Find and stop the session's leftover processes. `keep` are pids never touched (the session's
 /// own process while it still runs).
 pub fn sweep(nonce: &str, folder: &Path, keep: &[i32], grace: Duration) -> Vec<Swept> {
@@ -349,6 +382,42 @@ mod tests {
         let d = std::env::temp_dir().join(format!("githostd-sweep-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d.real().unwrap()
+    }
+
+    // On Linux, as githost's machines are: macOS tells nobody the environment of a program of its own, such as sleep.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_is_said_to_be_the_agents_whose_session_started_it() {
+        let (ada, ben) = (folder("ada"), folder("ben"));
+        let sleep = |at: &std::path::Path, nonce: Option<&str>| {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("30").current_dir(at).env_remove("GITHOST_SESSION");
+            if let Some(n) = nonce {
+                c.env("GITHOST_SESSION", n);
+            }
+            c.spawn().unwrap()
+        };
+        // One in its own folder, one its agent started in the other's, and one of nobody's.
+        let mut all = [
+            sleep(&ada, None),
+            sleep(&ada, Some("n-ben")),
+            sleep(std::path::Path::new("/"), None),
+        ];
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let pids: Vec<u32> = all.iter().map(|p| p.id()).collect();
+        let sessions = [
+            ("x/ada".to_string(), "n-ada".to_string(), ada.clone()),
+            ("x/ben".to_string(), "n-ben".to_string(), ben.clone()),
+        ];
+        let whose = super::whose(&pids, &sessions);
+        for p in &mut all {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
+        let _ = std::fs::remove_dir_all(&ada);
+        let _ = std::fs::remove_dir_all(&ben);
+        let of = |i: usize| whose.get(&pids[i]).map(String::as_str);
+        assert_eq!((of(0), of(1), of(2)), (Some("x/ada"), Some("x/ben"), None));
     }
 
     #[cfg(unix)]

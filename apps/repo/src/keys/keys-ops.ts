@@ -215,7 +215,7 @@ function takenOf(
   if (who === null) return null;
   return {
     who,
-    all: nobody ? takenWith(ended) : null,
+    all: nobody ? takenWith(ended) : undefined,
     by: entry.by?.id ?? null,
     at: entry.at,
     why: entry.from?.why === "repository-transferred" ? entry.from.why : null,
