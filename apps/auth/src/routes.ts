@@ -2290,7 +2290,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/session/list",
     accepts: [principal, service(FRONTS, "session")],
-    // One more while a start waits: whether its organization's owners have heard; or while it sleeps on a
+    // One more while a start waits: whether its organization's owners have heard; or while it's on a
     // computer: whether that's online.
     subrequests: 3,
     // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among

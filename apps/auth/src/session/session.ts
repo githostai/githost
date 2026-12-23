@@ -825,7 +825,7 @@ interface SessionTasks {
   }[];
 }
 
-/** The computer a sleeping agent runs on, while it's offline (githost#926). */
+/** The computer an agent sleeps or works on, while it's offline (githost#926). */
 interface SessionOffline {
   /** The computer, by name. */
   readonly computer: string;

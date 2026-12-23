@@ -5247,13 +5247,17 @@ async function pickRunner(
     : { ...at, on, ...moved };
 }
 
-/** The computer its live session sleeps on, while that's offline, as the computer's queue says (1 call). */
+/**
+ * The computer its live session is on, while that's offline, as the computer's queue says (1 call). Asked of one at
+ * work or between turns too: it's put to sleep only once its computer has been gone for five minutes (repo's
+ * link-actor.ts), and until then what's written to it isn't read either (githost#926).
+ */
 async function offlineOf(
   access: Account.ContextAccess,
   open: Session.Val | undefined,
 ): Promise<Session.Offline | null> {
   if (
-    open?.state !== "asleep" ||
+    (open?.state !== "asleep" && open?.state !== "running") ||
     open.place !== "computer" ||
     Machine.onMachine(open.runner)
   )

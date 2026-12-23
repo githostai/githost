@@ -2241,6 +2241,40 @@ describe("starting", () => {
     expect(await said()).toBeNull();
   });
 
+  it("one still open says that its computer is offline, before it's put to sleep for that (githost#926)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    const said = async (
+      online: boolean,
+      gone: { name: string; at: number } | null,
+    ): Promise<unknown> => {
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName("rr1"),
+        (_i, state) =>
+          state.storage.put("placement", {
+            online,
+            room: 2,
+            cannotStart: null,
+            gone,
+          }),
+      );
+      const { body } = await call(
+        AGENT,
+        await seal("person"),
+        "GET",
+        "/session/list",
+        null,
+      );
+      return Reflect.get(Object(body), "offline");
+    };
+    expect(await said(true, null)).toBeNull();
+    expect(await said(false, { name: "laptop", at: 1_000 })).toEqual({
+      computer: "laptop",
+      since: 1_000,
+    });
+  });
+
   it("its home is told it waits for its computer, not that it stopped, and that it rests once the computer is back (githost#944)", async () => {
     await world();
     const id = await started({ runner: "r1" });
