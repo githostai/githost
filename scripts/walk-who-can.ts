@@ -5,6 +5,7 @@
 //   SEED_ACCESS=1 node scripts/look.ts --walk scripts/walk-who-can.ts
 
 import type { Walk } from "./look.ts";
+import { goBack, remembering } from "./remembering.ts";
 
 export const minutes = 25;
 
@@ -66,11 +67,11 @@ export default async function walk(w: Walk): Promise<void> {
   await four("key-asked");
   await press(/^Take CLOUDFLARE_API_TOKEN from everyone/);
   await says("it says it's done", /Taken from everyone/);
+  const said = await page.getByText("Taken from everyone.").boundingBox();
   check(
     "and that's on the screen, not above it",
-    await page
-      .getByText("Taken from everyone.")
-      .evaluate((e) => e.getBoundingClientRect().top >= 0),
+    said !== null && said.y >= 0 && said.y < 900,
+    said,
   );
   await says("and who it was taken from", /You took it from 19 agents/);
   await page.getByText("Who had it", { exact: true }).click();
@@ -81,33 +82,58 @@ export default async function walk(w: Walk): Promise<void> {
   await four("agent-lead");
 
   // One agent, one repository, come to from the repository's list.
-  await open("/harbor/host/settings/access?find=box-trial-9");
-  await says("Collaborators has it as Admin", /harbor\/box-trial-9/);
-  await page.evaluate("globalThis.wasHere = true");
-  await page
-    .locator("main")
-    .getByRole("link", { name: "harbor/box-trial-9" })
-    .first()
-    .click();
-  await page.waitForURL(/\/agents\/harbor\/box-trial-9/);
+  await open("/agents/harbor/box-trial-9");
   await says("its page says it administers", /harbor\/host Administers/);
   await four("agent");
   await press(/^Take away… harbor\/host/);
   await four("agent-asked");
-  await press(/^Take harbor\/host away/);
-  await says("it says it's gone", /has no role in harbor\/host now/);
-  // Back to the list it came from: as it is now, though the browser kept it as it was.
-  for (let back = 0; back < 6; back++) {
-    if (/\/harbor\/host\/settings\/access/.test(page.url())) break;
-    await page.evaluate("history.back()").catch(() => undefined);
-    await page.waitForTimeout(1500);
-  }
-  await page.waitForLoadState("load");
-  await says(
-    "going back shows Collaborators without it",
-    /^(?!.*harbor\/box-trial-9)/,
-  );
-  await shot("back-to-collaborators", true);
+  await remembering(w.context, async (own) => {
+    await own.setViewportSize({ width: 390, height: 844 });
+    const text = async () =>
+      (await own.locator("main").innerText()).replace(/\s+/g, " ");
+    // From memory, unless the page was read again: then the mark on it is gone.
+    const kept = async () =>
+      (await own.evaluate("window.wasHere === true")) === true;
+    const list = `${base}/harbor/host/settings/access?find=box-trial-9`;
+    await own.goto(list);
+    await own.evaluate("window.wasHere = true");
+    check("the list has it", (await text()).includes("harbor/box-trial-9"));
+    await own.goto(`${base}/agents/harbor/box-trial-9`);
+    await goBack(own);
+    await own.waitForTimeout(1500);
+    check("with nothing changed, Back shows the page as it was", await kept());
+    await own.goto(`${base}/agents/harbor/box-trial-9`);
+    await own
+      .locator("main")
+      .getByRole("link", { name: /^Take away… harbor\/host/ })
+      .or(
+        own
+          .locator("main")
+          .getByRole("button", { name: /^Take away… harbor\/host/ }),
+      )
+      .first()
+      .click();
+    await own
+      .locator("main")
+      .getByRole("button", { name: /^Take harbor\/host away/ })
+      .click();
+    await own.getByText("has no role in harbor/host now").waitFor();
+    check(
+      "it says it's gone",
+      /has no role in harbor\/host now/.test(await text()),
+      (await text()).slice(0, 600),
+    );
+    for (let i = 0; i < 6 && own.url() !== list; i++) {
+      await goBack(own);
+      await own.waitForTimeout(2500);
+    }
+    check(
+      "and going back to the list, it isn't there",
+      own.url() === list && !(await text()).includes("harbor/box-trial-9"),
+      { at: own.url(), text: (await text()).slice(0, 600) },
+    );
+    await shot("back-to-collaborators", true, own);
+  });
   const role = await api(
     "GET",
     "/api/v3/repos/harbor/host/collaborators/harbor%2Fbox-trial-9/permission",

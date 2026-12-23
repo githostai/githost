@@ -355,12 +355,15 @@ export async function accountKey(
             byViewer: taken.by === s.viewerId,
             at: taken.at,
             transferred: false,
-            all: taken.all
-              ? {
-                  agents: taken.all.agents.map((id) => n.login(id)),
-                  repositories: taken.all.repositories.map((id) => n.repo(id)),
-                }
-              : null,
+            all:
+              taken.all != null
+                ? {
+                    agents: taken.all.agents.map((id) => n.login(id)),
+                    repositories: taken.all.repositories.map((id) =>
+                      n.repo(id),
+                    ),
+                  }
+                : null,
           },
     restored: k.restored,
   };

@@ -43,14 +43,13 @@ export function freshWhenBack(answered: boolean): void {
     if (!e.persisted) return;
     const was = shown;
     shown = Date.now();
-    if (
-      !answered &&
-      isStale(
-        was,
-        stored((tab) => tab.getItem(CHANGED)),
-      ) &&
-      ![...document.forms].some((form) => typedIn(form, false).length > 0)
-    )
-      location.reload();
+    // Once the page's own handlers have run: a box empties itself of words that were sent (box-keep.ts).
+    setTimeout(() => {
+      const changed = stored((tab) => tab.getItem(CHANGED));
+      const typing = [...document.forms].some(
+        (form) => typedIn(form, false).length > 0,
+      );
+      if (!answered && isStale(was, changed) && !typing) location.reload();
+    });
   });
 }
