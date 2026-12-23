@@ -29,6 +29,7 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   halted: false,
   held: null,
   limited_until: null,
+  unheard_since: null,
   ...over,
 });
 const words = (login: string, r: ReachRead, here: ReachHere | null) =>
@@ -130,6 +131,16 @@ void test("a mention asks it to look now, and the line says what that does", () 
   assert.equal(
     words("ines/scout", read({ state: "asleep" }), null),
     "ines/scout is asleep. It starts on its runner and reads this first.",
+  );
+  // Running with nothing taking its messages: no step of it ends in reading this.
+  const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
+  assert.equal(
+    words("ines/scout", read(unheard), null),
+    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it does.",
+  );
+  assert.equal(
+    words("ines/scout", read({ ...unheard, manage: true }), null),
+    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it does. Restart it…",
   );
   // On a person's own machine githost can't wake it, so the line doesn't say it does.
   assert.equal(

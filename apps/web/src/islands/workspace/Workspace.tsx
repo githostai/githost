@@ -746,7 +746,12 @@ export default function Workspace({
       if (inTerminal && !e.metaKey && e.key !== "`") return;
       if (e.ctrlKey && e.key === "`") {
         // From anywhere else it goes to the terminal, open or not, so that what's typed next is never put in a file.
-        if (inTerminal) putAway();
+        // Where no terminal is open yet, the button that opens one stands for it.
+        const there =
+          inTerminal ||
+          (e.target instanceof Element &&
+            e.target.closest("[data-opens-terminal]") !== null);
+        if (there) putAway();
         else toTerminal();
       } else if (cmd && !e.altKey && e.shiftKey && e.key.toLowerCase() === "f")
         search();

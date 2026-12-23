@@ -81,7 +81,7 @@ export function ownersIn(
 }
 
 /** One of them alone, however many the person answers for; 404 where it isn't theirs to answer for. */
-function onlyOwner({ ids, past }: Owners, owner: number): Owners {
+export function onlyOwner({ ids, past }: Owners, owner: number): Owners {
   if (!ids.includes(owner) && !past.includes(owner))
     throw new HttpError({
       status: 404,
@@ -162,7 +162,7 @@ function aboutShape(
 }
 
 /** A time that's always there, as the answer writes it. */
-const whenOf = (ms: number): string => iso(ms) ?? "";
+export const whenOf = (ms: number): string => iso(ms) ?? "";
 
 /** The one act beside a cause, and whether githost takes it by itself. */
 function nextShape(cause: string, until: number | null) {
@@ -184,7 +184,7 @@ interface OwnersRead<T> {
  * One call to each owner's Tenant, at once, with the owners' names beside them. An owner whose call
  * fails is left out by name; if every one fails, so does the read.
  */
-async function eachOwner<T>(
+export async function eachOwner<T>(
   deps: Deps,
   what: string,
   { ids, past }: Owners,
@@ -201,7 +201,7 @@ async function eachOwner<T>(
 }
 
 /** An owner's login as an answer says it; its id where the directory no longer has it. */
-const loginIn =
+export const loginIn =
   (r: OwnersRead<unknown>) =>
   (id: number): string =>
     r.names.get(id)?.login ?? String(id);
@@ -440,8 +440,14 @@ export function dayStart(zone: string, at: number, back: number): number {
   return midnight - offsetAt(zone, midnight - offsetAt(zone, midnight));
 }
 
+/** The date of the reader's day that starts at `start`, as 2026-12-01. */
+export const dateOf = (zone: string, start: number): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(
+    new Date(start + 1),
+  );
+
 /** The reader's IANA time zone, or 422. */
-function zoneOf(zone: string | null): string {
+export function zoneOf(zone: string | null): string {
   if (zone === null || zone === "") return "UTC";
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
@@ -455,7 +461,7 @@ function zoneOf(zone: string | null): string {
   }
 }
 
-const usd = (micro: number): number => Math.round(micro) / 1_000_000;
+export const usd = (micro: number): number => Math.round(micro) / 1_000_000;
 
 /**
  * `GET /user/home/spend?time_zone=`: what the agents the person answers for spent today and on each of
@@ -561,13 +567,7 @@ function spendShape(
 ) {
   const { read, leftOut } = r;
   const login = loginIn(r);
-  const dates = bounds
-    .slice(0, -1)
-    .map((b) =>
-      new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(
-        new Date(b + 1),
-      ),
-    );
+  const dates = bounds.slice(0, -1).map((b) => dateOf(zone, b));
   const daysOf = (list: readonly number[]) =>
     dates.map((date, i) => ({ date, usd: usd(list[i] ?? 0) }));
   const days = dates.map((_, i) =>
