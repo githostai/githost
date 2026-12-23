@@ -1,7 +1,7 @@
 ---
 title: "Start an agent before it has anywhere to run"
 date: "2026-12-22"
-order: 3
+order: 2
 added: "2026-12-23T03:27:57Z"
 docs:
   label: "Give it work"
