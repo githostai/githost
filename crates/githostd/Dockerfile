@@ -59,12 +59,9 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* && gh --version
-# git-lfs, for a repository that keeps large files with it: with a git that doesn't know it, they'd be committed whole
-# (githost/githost#956). At its own release and not Debian's, since the devcontainer bases differ, and some have one too
-# old to list files as lfs.rs asks. `git lfs install` tells every git on the machine of it.
-ARG GIT_LFS=3.8.1
-COPY crates/githostd/git-lfs.sh /tmp/git-lfs.sh
-RUN sh /tmp/git-lfs.sh ${GIT_LFS} && rm /tmp/git-lfs.sh
+# No git-lfs, on purpose: a save sends an ended agent's commits and not the files they keep in Git LFS, so one it had
+# committed could go with the machine (githost/githost#975). Without it an agent's git refuses to add such a file
+# (lfs.rs), and a save takes it whole.
 # ...gh signed in to githost as the session's agent, with git's own credential for it, asked at each call
 # (gh.sh): ahead of /usr/bin/gh on PATH.
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
@@ -192,10 +189,13 @@ RUN apt-get update \
 # image Cloudflare can't prepare ("runtime image build failed", githost/githost#724): the folder has to be gone
 # in the layer before.
 RUN ln -s /home/agent /home/vscode
-# As the agent stage's.
-ARG GIT_LFS=3.8.1
-COPY crates/githostd/git-lfs.sh /tmp/git-lfs.sh
-RUN sh /tmp/git-lfs.sh ${GIT_LFS} && rm /tmp/git-lfs.sh
+# No git-lfs, as in the agent stage: a base may bring its own, and settings for every git here that call it.
+RUN if dpkg -s git-lfs > /dev/null 2>&1; then apt-get purge -y git-lfs; fi \
+ && rm -f /usr/local/bin/git-lfs /usr/bin/git-lfs \
+ && if git config --system --get-regexp '^filter\.lfs\.' > /dev/null 2>&1; then \
+      git config --system --remove-section filter.lfs; \
+    fi \
+ && ! command -v git-lfs
 # As the agent stage: sshd takes keys only, and a gh ssh session's environment comes from githostd.
 COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
 RUN sed -i '1i . /etc/profile.d/githost-ssh-env.sh' /etc/bash.bashrc
