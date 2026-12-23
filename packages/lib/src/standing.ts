@@ -113,7 +113,7 @@ interface StandingFacts<W extends Who = Who> {
   /** A stop somebody pressed that still stands. */
   readonly stopped: StandingSince | null;
   readonly hold: StandingHold | null;
-  readonly ask: StandingAsk<W> | null;
+  readonly ask: StandingAsk<W> | null | undefined;
   readonly goal: StandingGoal<W> | null | undefined;
   readonly session: {
     /** `none`: it had one, and none is live. `never`: it hasn't had one. */
@@ -220,7 +220,8 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   )
     return heldBy(f.hold, now);
 
-  const { ask, session, turn } = f;
+  const { session, turn } = f;
+  const ask = f.ask ?? null;
   const goal = f.goal ?? null;
   const inTurn = session.state === "running" && turn?.in === true;
   if (ask !== null) {

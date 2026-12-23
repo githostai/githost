@@ -3,13 +3,14 @@
 // the agent is with it as it's shown. The agent's own account has a reader of its own; what the row doesn't have is
 // `undefined` here, not known.
 import { isCause } from "@githost/lib/causes";
+import { asksNobody } from "@githost/lib/held-words";
 import {
   standsOf,
   type StandingFacts,
   type Stands,
 } from "@githost/lib/standing";
 
-import type * as Listing from "./listing.ts";
+import * as Listing from "./listing.ts";
 
 /** What of a row says how its agent stands. */
 interface RowFacts {
@@ -31,15 +32,12 @@ interface RowFacts {
   readonly incident: Pick<Listing.Incident, "cause" | "since" | "until"> | null;
   /** As a listed row says it: absent on the home's own, whose reader is told everything. */
   readonly unavailable?: boolean | undefined;
-  /** The reader isn't told its goal, so `held` null says nothing. Absent on the home's own. */
+  /** The reader isn't told its goal or whom it asked, so null says nothing of either. Absent on the home's own. */
   readonly spendWithheld?: boolean | undefined;
 }
 
 /** Asked in its session, as a question open there: its turn goes on, and does nothing until that's answered. */
 const IN_SESSION = "session";
-
-/** What holds a start on a machine with no room: it starts when another there finishes, and asks nobody anything. */
-const FULL = "full";
 
 const SESSION: Readonly<
   Record<
@@ -56,6 +54,10 @@ const SESSION: Readonly<
   ended: "none",
   none: "none",
 };
+
+/** There's none, to a reader who'd be told of one; to any other, it isn't known. */
+const noneTold = (r: RowFacts): null | undefined =>
+  r.spendWithheld === true ? undefined : null;
 
 function factsOf(r: RowFacts): StandingFacts<number> {
   const { run, asks, held, incident } = r;
@@ -75,20 +77,17 @@ function factsOf(r: RowFacts): StandingFacts<number> {
           },
     ask:
       asks === null
-        ? null
+        ? noneTold(r)
         : {
             who: asks.account,
             since: asks.at,
             holds: asks.on === IN_SESSION,
-            forRoom:
-              (asks.on === "codespace" || asks.on === "computer") &&
-              asks.thing === FULL,
+            // A start held for a reason that's nobody's to act on, such as no room, or a codespace being set up.
+            forRoom: Listing.isHeldOn(asks.on) && asksNobody(asks.thing),
           },
     goal:
       held === null
-        ? r.spendWithheld === true
-          ? undefined
-          : null
+        ? noneTold(r)
         : {
             state: held.state,
             setBy: held.setBy,

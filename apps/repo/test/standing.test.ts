@@ -87,9 +87,15 @@ describe("how an agent stands, from its row", () => {
       "Waiting for you",
     );
     const full = { ...asks, on: "computer", thing: "full" };
-    expect(says({ asks: full, run: run({ state: "asleep" }) })[1]).toBe(
-      "waits",
-    );
+    const held = { state: "asleep", resting: null, rests: undefined } as const;
+    // Nobody's to do anything about: a machine with no room, and a codespace being set up.
+    for (const thing of ["full", "setup"])
+      expect(says({ asks: { ...full, thing }, run: run(held) })[1], thing).toBe(
+        "waits",
+      );
+    expect(
+      says({ asks: { ...full, thing: "offline" }, run: run(held) }),
+    ).toEqual(["Waiting for you", "asks", 55]);
   });
 
   it("tells a session that ended from one that never was", () => {
@@ -108,7 +114,11 @@ describe("how an agent stands, from its row", () => {
   it("never says to somebody who isn't told why what isn't so", () => {
     // A stranger, of one that can't run: its run is withheld, which isn't a session that ended.
     const stranger = {
-      run: Listing.RUN_WITHHELD,
+      run: Listing.runTo(
+        { ...run({}), session: "s1", cause: null },
+        false,
+        true,
+      ),
       held: null,
       spendWithheld: true,
     };
