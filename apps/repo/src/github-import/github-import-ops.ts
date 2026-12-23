@@ -92,9 +92,10 @@ function add<K extends string>(
   return JSON.stringify(sum);
 }
 
-function view(context: Repo.Context): GithubImport.View | null {
-  const row = GithubImportSql.select(context.sql);
-  if (row === undefined) return null;
+function standingOf(
+  context: Repo.Context,
+  row: GithubImportSql.Row,
+): GithubImport.Standing {
   return {
     repository: row.repository,
     state: row.state,
@@ -108,8 +109,23 @@ function view(context: Repo.Context): GithubImport.View | null {
     missed: countsOf(row.missed),
     pulls: row.pulls === 1,
     reviewed: row.reviewed,
-    elsewhere: elsewhereOf(row.elsewhere),
   };
+}
+
+/** How it stands, without the titles that `view` has. */
+function standing(context: Repo.Context): GithubImport.Standing | null {
+  const row = GithubImportSql.select(context.sql);
+  return row === undefined ? null : standingOf(context, row);
+}
+
+function view(context: Repo.Context): GithubImport.View | null {
+  const row = GithubImportSql.select(context.sql);
+  return row === undefined
+    ? null
+    : {
+        ...standingOf(context, row),
+        elsewhere: elsewhereOf(row.elsewhere),
+      };
 }
 
 function queueStep(context: Repo.Context, run: string, at: number): void {
@@ -574,4 +590,4 @@ async function step(
 }
 
 export type { GithubImportStepMessage as StepMessage };
-export { start, step, stop, view };
+export { standing, start, step, stop, view };
