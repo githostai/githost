@@ -80,7 +80,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "Change… opens its role there",
     (await page.inputValue("#grant [name=login]")) === "harbor/box-trial-9" &&
-      (await page.inputValue("#grant [name=permission]")) === "admin",
+      (await page.inputValue("#grant [name=permission]:checked")) === "admin",
     page.url(),
   );
   await four("agent-change");

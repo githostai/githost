@@ -110,7 +110,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
     </li>
   ) : (
     <li class="set-row may-row">
-      <div class="set-row-main"><a class="mono may-repo" href={repoPath(r)}>{r}</a> <span class="may-role">{ROLE_NAME[role]}</span></div>
+      <div class="set-row-main"><p class="may-key"><a class="mono may-repo" href={repoPath(r)}>{r}</a> <span class="may-role">{ROLE_NAME[role]}</span></p></div>
       {(manages || mayChange) && <div class="set-row-side may-acts">{mayChange && <Button size="sm" href={`${repoSettingsPath(r, "access")}?${new URLSearchParams({ edit: login })}#grant`} aria-label={`Change… ${short}'s role in ${r}`}>Change…</Button>}{manages && <Button size="sm" href={`${page}?${new URLSearchParams({ confirm: "take-away", repo: r })}#take-away`} aria-label={`Take away… ${r} from ${short}`}>Take away…</Button>}</div>}
     </li>
   ))}

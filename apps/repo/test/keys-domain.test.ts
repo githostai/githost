@@ -1279,6 +1279,8 @@ describe("every key an agent has", () => {
     expect((await usesOf(agent)).body).toEqual({
       accounts: [],
       moreAccounts: false,
+      // A person's: no organization's keys to have through a repository.
+      through: null,
       repos: [],
       next: null,
     });
