@@ -108,6 +108,8 @@ fn wont_start_with(
 ) -> Option<String> {
     let folder = std::env::temp_dir().join(format!("githost-runner-asks-{}", crate::util::uuid()));
     let mut new = std::fs::DirBuilder::new();
+    // Fails if it's there: never somebody else's.
+    new.recursive(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
