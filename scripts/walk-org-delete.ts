@@ -40,7 +40,16 @@ export default async function walk(w: Walk): Promise<void> {
       ["its files, over REST", "/api/v3/repos/harbor/trials/contents"],
       ["git", "/harbor/trials.git/info/refs?service=git-upload-pack"],
     ] as const) {
-      const got = await fetch(base + path, { redirect: "manual" });
+      let got = await fetch(base + path, { redirect: "manual" });
+      // The facts a stranger is judged by hear of a repository made public a few seconds later. A 404 is never waited for.
+      for (
+        let left = 15;
+        left > 0 && want === 200 && got.status !== want;
+        left--
+      ) {
+        await new Promise((next) => setTimeout(next, 1000));
+        got = await fetch(base + path, { redirect: "manual" });
+      }
       check(
         `a public repository, signed out, ${when}: ${what} answers ${String(want)}`,
         // git asks who's there before it says a repository isn't.
