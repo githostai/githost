@@ -1,0 +1,40 @@
+---
+/**
+ * Who took a key away, from whom and when, once nobody has it: one by name, several counted, with each of their names to
+ * open. It answers "who had it?" after a key is taken from everyone at once, when the list above it is empty.
+ *
+ * @example <KeyTakenFrom taken={key.taken}><b>Nobody has it.</b></KeyTakenFrom>
+ */
+import { accountPath, plural, repoPath } from "../../lib/format";
+import { takenFrom, type KeyTaken } from "../../lib/keys-held";
+import Time from "../Time.astro";
+
+interface Props {
+  taken: KeyTaken;
+}
+const { taken } = Astro.props;
+const { agents, repositories } = takenFrom(taken);
+const several = agents.length + repositories.length > 1;
+const GONE = "an agent that's gone";
+const HIDDEN = "a repository you can't open";
+const from = new Intl.ListFormat("en").format([
+  ...(agents.length > 1 ? [plural(agents.length, "agent")] : agents.map((a) => a ?? GONE)),
+  ...(repositories.length > 2 ? [plural(repositories.length, "repository", "repositories")] : repositories.map((r) => r ?? HIDDEN)),
+]);
+---
+<p class="kt"><slot /> {taken.transferred ? <>{from} lost it when the repository changed hands, <Time at={taken.at} />.</> : <>{taken.byViewer ? "You" : (taken.by ?? "Someone who's gone")} took it from {from} <Time at={taken.at} />.</>}</p>
+{several && (
+  <details class="key-more kt-who">
+    <summary>Who had it</summary>
+    <ul class="kt-list ink-links">
+      {agents.map((a) => <li>{a === undefined ? "An agent that's gone" : <a href={accountPath(a, "Bot")}>{a}</a>}</li>)}
+      {repositories.map((r) => <li>Any agent working in {r === undefined ? HIDDEN : <a href={repoPath(r)}>{r}</a>}</li>)}
+    </ul>
+  </details>
+)}
+<style>
+  .kt { margin: 0; }
+  .kt-who { margin-top: var(--space-inline); }
+  .kt-list { margin: var(--space-pair) 0 0; padding: 0; list-style: none; columns: 20rem; }
+  .kt-list li { overflow-wrap: anywhere; break-inside: avoid; }
+</style>

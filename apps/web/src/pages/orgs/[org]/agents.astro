@@ -9,6 +9,7 @@
 import AgentStatus from "../../../components/agents/AgentStatus.astro";
 import AgentsSaid from "../../../components/agents/AgentsSaid.astro";
 import { askedIn, NONE_ASKED, type AskedIn } from "../../../lib/account/asked-in";
+import FindAgent from "../../../components/agents/FindAgent.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
 import OrgFacts from "../../../components/OrgFacts.astro";
@@ -95,6 +96,7 @@ const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toSt
             {owner && <Button href={orgAgentsSettingsPath(o.login)}>Manage agents</Button>}
           </div>
         </div>
+        <FindAgent />
         <AgentsSaid page={page} links={links} askedIn={askedRepos} stopped={stopped} questions={questions} before={before} self={self} selfId={services.viewerId} only={o.login} mayActOn={(x) => owner && x.toLowerCase() === o.login.toLowerCase()} here={here} called={answer} steer={{ writerAgent: self.includes("/"), open: steered.open, anyone, sent: steered.sent }}>
           <Blankslate slot="empty" icon="cpu" title={`${o.login} has no agents yet`} level={2}>
             {owner ? <><a href={orgAgentsSettingsPath(o.login, { new: "1" })}>Make one</a>, and say where it works and what to do.</> : <>Its owners start them.</>}

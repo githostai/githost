@@ -1,0 +1,41 @@
+---
+/**
+ * Agents found by name (lib/account/find-agents.ts), as the rows every list of agents has: whose each is, whether it's at
+ * work, and what it last said, which is what tells box-trial-9 from box-trial-8. On Search `brief` keeps each to its first
+ * sentence, since the repositories come after. Under them, what isn't here and how to get to it.
+ *
+ * @example <AgentsFound found={found} text="box" labelledby="found-h" />
+ */
+import type { FoundAgents } from "../../lib/account/find-agents";
+import { findAgentsPath } from "../../lib/format";
+import AgentStatus from "./AgentStatus.astro";
+
+interface Props {
+  found: FoundAgents;
+  /** What was typed. */
+  text: string;
+  /** The heading that names the list. */
+  labelledby: string;
+  brief?: boolean;
+}
+const { found, text, labelledby, brief = false } = Astro.props;
+const { me, services } = Astro.locals;
+const self = me?.name?.toLowerCase() ?? "";
+const part = text.trim().replace(/^.*\//, "");
+const and = new Intl.ListFormat("en-US").format(found.unread);
+---
+{found.agents.length > 0 && (
+  <ol class="said-list" aria-labelledby={labelledby}>
+    {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restUnderMore={brief} />)}
+  </ol>
+)}
+{((found.more && !brief) || found.also.length > 0 || found.unread.length > 0) && (
+  <p class="af-note ink-links" role="status">
+    {found.more && !brief && <>More agents have this in their name. Type more of the name to find the rest. </>}
+    {found.also.length > 0 && <>Also in {found.also.map((o, i) => <>{i > 0 && (i === found.also.length - 1 ? " and " : ", ")}<a href={findAgentsPath(`${o}/${part}`)}>{o}</a></>)}. </>}
+    {found.unread.length > 0 && <>{and}'s agents couldn't be read just now. Reload to try again.</>}
+  </p>
+)}
+<style>
+  .af-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>
