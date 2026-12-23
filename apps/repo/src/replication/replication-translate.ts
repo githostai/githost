@@ -445,8 +445,21 @@ function translate(
   };
   const subjectId = Number(event.subject.id);
   const named = Number.isSafeInteger(subjectId) && subjectId > 0;
+  // What a closed issue offers to try, from its last comments (githost#716): the Tenant judges whose.
+  const offers =
+    titled === undefined
+      ? undefined
+      : IssuesOffers.offersOf(sql, origin, titled, event.type, now);
+  const entry = about ? [review(sql, repoId, number, added)] : [];
   const out: Outgoing[] = about
-    ? [feed, review(sql, repoId, number, added)]
+    ? [
+        feed,
+        ...entry.map((e) =>
+          offers === undefined || e.type !== "review/upsert"
+            ? e
+            : { ...e, offers },
+        ),
+      ]
     : event.subject.kind === "label" && named
       ? [feed, ...label(sql, repoId, subjectId)]
       : event.subject.kind === "milestone" && named
@@ -462,12 +475,6 @@ function translate(
       authorHome: words.author.ownerId,
       excerpt: words.excerpt,
     });
-  // What a closed issue offers to try, from its last comments (githost#716): the Tenant judges whose.
-  const offering =
-    titled === undefined
-      ? undefined
-      : IssuesOffers.offering(sql, origin, repoId, titled, event.type, now);
-  if (offering !== undefined) out.push({ type: "issue/offers", ...offering });
   return out;
 }
 
