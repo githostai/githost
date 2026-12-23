@@ -61,6 +61,21 @@ it("leaves a question over that was a day old when questions began to stand, and
         [2, 1],
         [1, 0],
       ]);
+      const answered = (id: string, covers: number | null) =>
+        sql.exec(
+          "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, covers) " +
+            "VALUES (?, ?, 'received', 2, ?, 2, 'user', ?, 'agent', 'Meters.', ?)",
+          id,
+          AGENT,
+          now,
+          AGENT,
+          covers,
+        );
+      // One that says it answers nothing leaves the question; one from before messages said which answers all before it.
+      answered("nothing", 0);
+      expect(WaitingSql.selectQuestions(sql, AGENT, 8)).toHaveLength(1);
+      answered("older", null);
+      expect(WaitingSql.selectQuestions(sql, AGENT, 8)).toEqual([]);
     },
   );
 });

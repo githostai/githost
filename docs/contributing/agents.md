@@ -242,12 +242,17 @@ the middle of a turn too, since it may ask and go on with something else for an 
 ([#157](https://githost.ai/githost/githost/issues/157)). The tool that asks tells the agent's account (`POST /goal/asked`),
 which keeps the question in its rest beside what the last turn's end said, with its own `at`. `take_delivery` tells the
 account what others wrote as it hands it over (`POST /goal/answered`), and that ends each question asked of them before
-they wrote. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
+they wrote. **Each question asked in a message stands or ends by itself** ([#955](https://githost.ai/githost/githost/issues/955)):
+its `thing` is `message/<id>`, the rest and the home keep up to 3 of them, oldest first, and a list shows the oldest one still open and
+how many more there are (`others`). A person's message says which it answers: `answers`, the one message it was written under,
+or `covers`, the time up to which it answers all, which is when the page they wrote on was drawn. With neither, it answers all sent before
+it. So nothing ends a question the person can't have seen. A `covers` of 0 answers none. `asks: false` in a message takes back all that the
+agent had asked them in messages, and **Close without answering** ends only the question shown. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
 past the questions from before it, until it ends: the person may have answered in the agent's own window, which githost
 doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
 that window ends the question only when the agent takes it back (`asks: false`), as the answer to its own `asks: true` tells
 it to (`standsWords`). `turn_end` names its 3 newest questions to people (`questions`), and the plugin says each once beside what
-somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest question
+somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its oldest open question
 to them and never what it sent them since (looked for among its questions alone, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
 unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the

@@ -213,7 +213,11 @@ function standing(
         // Since the one it shows was asked, whatever it has asked since.
         since: a.why === "message" ? (open.message?.at ?? a.since) : a.since,
         message: messageOf(sql, a, person, open),
-        others: Math.max(0, open.count - 1),
+        // Its goal, a key or a start that waits isn't one of its questions, so nothing is counted beside those.
+        others:
+          a.why === "message" || a.why === "mention"
+            ? Math.max(0, open.count - 1)
+            : 0,
       };
     }),
     groups: Needs.groupsOf(groups),

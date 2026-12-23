@@ -13803,7 +13803,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     });
     // Each question ends by itself (githost#955): one written under alone, whatever was asked before it.
     const things = async (): Promise<unknown> =>
-      ((await answer()) as Waiting.Waiting).waiting.map((w) => w.what.thing);
+      (await answer()).waiting.map((w) => w.what.thing);
     await say("q1", hours(0.149), true, "person", true);
     await say("q2", hours(0.148), true, "person", true);
     expect(await things()).toEqual(["message/q1", "message/q2"]);
