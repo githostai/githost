@@ -26,7 +26,7 @@ export default async function walk(w: Walk): Promise<void> {
     const back = async (page: Page, name: string): Promise<void> => {
       const box = page.locator("#comment-body");
       const id = page.locator('form:has(#comment-body) input[name="sent_id"]');
-      const posted = page.locator(".markdown-body", { hasText: SENT });
+      const posted = page.locator(".comment-body", { hasText: SENT });
       await page.goto(issue);
       const before = await posted.count();
       await page.evaluate("window.wasHere = true");
