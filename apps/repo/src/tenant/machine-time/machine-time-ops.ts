@@ -347,12 +347,14 @@ type Starts = "agent" | "job";
  */
 const jobRefused = (
   payer: Payer,
-  { site, until }: { readonly site: boolean; readonly until: string },
+  {
+    site,
+    until,
+  }: { readonly site: boolean; readonly until: string | undefined },
 ): string =>
   payer.login +
   "'s cloud machines have reached their limit for the month, so no workflow job starts on one until " +
-  until +
-  " (UTC), or until " +
+  (until === undefined ? "" : until + " (UTC), or until ") +
   (site
     ? "whoever runs this githost"
     : payer.organization
@@ -383,7 +385,11 @@ function refusal(
     type: "over-limit",
     message:
       starts === "job"
-        ? jobRefused(payer, { site, until })
+        ? // $0 stays reached as the month turns.
+          jobRefused(payer, {
+            site,
+            until: limitMicros === 0 ? undefined : until,
+          })
         : "this account's cloud machines have reached their limit for the month, " +
           dollars(limitMicros) +
           (site ? "" : ", which the account set itself") +

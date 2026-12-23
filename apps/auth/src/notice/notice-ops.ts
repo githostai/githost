@@ -272,7 +272,8 @@ function usage(
     context.entity.login +
       ": " +
       (n.metric === "machine" ? machineWords(context, n) : planWords(n)),
-    null,
+    // The section of the page that has the limit (web's askOf offers it as a button).
+    n.metric === "machine" ? planPage(context.entity) + "#machines" : null,
     now,
   );
   if (n.metric !== "storage" && n.level !== 0)

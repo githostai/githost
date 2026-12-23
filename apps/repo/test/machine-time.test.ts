@@ -353,6 +353,9 @@ describe("machine time", () => {
       );
       MachineTimeOps.setLimit(sql, "site", { limitMicros: 1 }, T0);
       expect(said(PAYER)).toMatch(/until whoever runs this githost raises it/);
+      // $0 is still $0 next month: only raising it starts anything.
+      MachineTimeOps.setLimit(sql, "own", { limitMicros: 0 }, T0);
+      expect(said(PAYER)).toMatch(/starts on one until ann raises it/);
       expect(said(PAYER)).not.toContain("$");
     });
   });
