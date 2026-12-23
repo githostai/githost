@@ -1347,9 +1347,7 @@ function askOf(
 ): Ask | null {
   if (rest === null) return null;
   const since =
-    live?.usage?.activity === "working"
-      ? (live.usage.activitySince ?? Infinity)
-      : 0;
+    live?.usage?.activity === "working" ? live.usage.activitySince : 0;
   const asks = rest.what.flatMap(
     ({ asks, account, answeredAt, on, repoId, thing, at = rest.at }) =>
       asks === true &&
