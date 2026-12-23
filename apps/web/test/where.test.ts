@@ -468,8 +468,7 @@ void describe("any of a person's own codespaces", () => {
   const here = "/codespaces/wren-1";
 
   void it("says what a start there does now, and links the one to act on", () => {
-    const never =
-      " Never on your own computer, or in a container of githost's.";
+    const never = " The agent never runs anywhere else.";
     const ready = { state: "ready", at, ...fresh } as const;
     assert.equal(
       line({ ...ready, wakes: false })?.detail,
@@ -499,7 +498,7 @@ void describe("any of a person's own codespaces", () => {
     const none = line({ state: "not-standing-by", at, ...fresh });
     assert.match(
       none?.detail ?? "",
-      /^Agents can't work in any of them now\. Never/,
+      /^Agents can't work in any of them now\. The agent never/,
     );
     assert.deepEqual(none?.link, {
       href: here,

@@ -61,6 +61,8 @@
 // PAGE); the rest are the alarm's.
 import type { DurableObjectState, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
+import * as AlarmStuck from "@githost/lib/alarm-stuck";
+import type { StuckMessage } from "@githost/lib/stuck-message";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import {
   getAuthClaims,
@@ -874,29 +876,65 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   override async alarm(): Promise<void> {
+    let forget: boolean | undefined;
     try {
-      await this.turn();
+      forget = await this.turn();
     } finally {
-      await this.listDisks();
+      const disks = await this.listDisks();
+      await this.sayStuck(forget, disks);
     }
   }
 
-  /** Put the next few forgotten disks on the instance's list, and come back until it has them all. */
-  private async listDisks(): Promise<void> {
-    if (this.disk?.owes() !== true) return;
+  /** What of the alarm's has been failing for half an hour, sent to repo; each argument: whether that failed. */
+  private async sayStuck(
+    forget: boolean | undefined,
+    disks: boolean,
+  ): Promise<void> {
+    const { ctx, env } = this;
+    await AlarmStuck.sayStuck(ctx.storage.kv, {
+      entity: "container:" + (ctx.id.name ?? ctx.id.toString()),
+      steps: [
+        // The folder of a retired agent or a deleted codespace.
+        { type: "container/forget", means: "stored", failing: forget },
+        // Until a forgotten disk is on the list, nobody knows to remove it.
+        { type: "container/disks", means: "stored", failing: disks },
+        {
+          type: "container/spend",
+          means: "money",
+          failing: this.outbox.failing(),
+        },
+      ],
+      retryMs: FORGET_AGAIN_MS,
+      now: Date.now(),
+      tell: async (steps) => {
+        await env.StuckQueue.send({
+          object: ctx.id.toString(),
+          steps,
+        } satisfies StuckMessage);
+      },
+    });
+  }
+
+  /** Put the next few forgotten disks on the instance's list, and come back until it has them all: whether it failed. */
+  private async listDisks(): Promise<boolean> {
+    if (this.disk?.owes() !== true) return false;
     try {
       if (await this.disk.listNext()) await this.alarmBy(Date.now());
+      return false;
     } catch (error) {
       console.error("forgotten disks: not listed", this.ctx.id.name, error);
       await this.alarmBy(Date.now() + FORGET_AGAIN_MS);
+      return true;
     }
   }
 
-  /** What the alarm is for but the forgotten disks. */
-  private async turn(): Promise<void> {
+  /** What the alarm is for but the forgotten disks: whether deleting the folder failed. */
+  private async turn(): Promise<boolean> {
     const { kv } = this.ctx.storage;
+    let failed = false;
     if (kv.get(FORGOTTEN) === "due")
       await this.forgetPage().catch(async (error: unknown) => {
+        failed = true;
         console.error("container forget", this.ctx.id.name, error);
         await this.ctx.storage.setAlarm(Date.now() + FORGET_AGAIN_MS);
       });
@@ -904,9 +942,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (kv.get(FORGOTTEN) === "done") {
       if (!(await this.outbox.close()))
         await this.alarmBy(Date.now() + FORGET_AGAIN_MS);
-      return;
+      return false;
     }
-    if (kv.get(FORGOTTEN) === "due") return;
+    if (kv.get(FORGOTTEN) === "due") return failed;
     await checkThenDrain({
       checkAt: this.checkAt,
       now: Date.now(),
@@ -916,6 +954,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       checkLater: (ms) => this.alarmBy(ms),
       drain: () => this.outbox.drain(),
     });
+    return false;
   }
 
   /** Have the alarm go at `ms`, or sooner if it's already set for sooner. */

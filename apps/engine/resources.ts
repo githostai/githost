@@ -1,6 +1,7 @@
 // The engine Worker's resources (config/resources.ts): the Containers, their
 // egress, and R2, which it declares (packs, archives, CI logs and artifacts). It holds nothing
-// else, and calls nothing in the platform: its pack-job reports go to repo by queue.
+// else, and calls nothing in the platform: its pack-job reports, and what's stuck in
+// a container's object, go to repo by queue.
 import {
   LOCAL_ORIGIN,
   NONE,
@@ -25,7 +26,10 @@ export const resources: ResourcesOf = (mode) => ({
     { binding: "folders", name: "githost-folders" },
   ],
   queues: {
-    producers: [{ binding: "PackJobQueue", queue: "githost-pack-jobs" }],
+    producers: [
+      { binding: "PackJobQueue", queue: "githost-pack-jobs" },
+      { binding: "StuckQueue", queue: "githost-stuck" },
+    ],
     consumers: [],
   },
   // Locally the native engine and runner stand in (ENGINE_URL, RUNNER_URL).
