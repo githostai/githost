@@ -591,6 +591,7 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
       return contract("kept.notes must be at most 20 strings");
     const repository = optStr(k, "repository", MAX_REPO);
     const download = Inbound.leftDownloadOf(k.download);
+    const leftOut = Inbound.leftOutCountOf(k.left_out);
     return {
       repo: k.repo,
       ...(repository !== undefined && isRepositoryName(repository)
@@ -605,6 +606,7 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
           ? undefined
           : notes.slice(0, MAX_NOTES).map((n: string) => n.slice(0, MAX_NOTE)),
       ...(download === undefined ? {} : { download }),
+      ...(leftOut === undefined ? {} : { left_out: leftOut }),
     };
   });
 }

@@ -8923,6 +8923,7 @@ describe("a container runner", () => {
           repository: "ann/site",
           ref: "ended/ann/1",
           sha: "a".repeat(40),
+          left_out: 2,
         },
         { repo: "odd", repository: "../etc", result: "failed" },
       ],
@@ -8947,6 +8948,7 @@ describe("a container runner", () => {
           ref: "ended/ann/1",
           result: null,
           notes: [],
+          leftOut: 2,
         },
         // A name that isn't a repository's shape is dropped, not passed on as a link.
         { repo: "odd", repository: null, result: "failed" },
