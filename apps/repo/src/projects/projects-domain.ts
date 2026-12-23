@@ -313,6 +313,7 @@ async function standingOf(
     cap: mine.cap,
     membersOnly: mine.membersOnly,
     teams: mine.teams,
+    rolesEndedAt: mine.rolesEndedAt,
     readable: [
       ...mine.readable.filter((id) => own.includes(id)),
       ...others.flatMap(([id, ids]) => {
@@ -438,6 +439,20 @@ function portsOf(
         if (a.retiredAt !== undefined) gone.set(id, "retired");
         else if (a.revoked) gone.set(id, "revoked");
       return gone;
+    },
+    rolesEnded: async (ownerId, ids) => {
+      const { ended } = await TenantClient.rolesEnded(
+        {
+          TenantDomain: env.TenantDomain,
+          token: await mintRepoSeal(env.SERVICE_KEYS, {
+            sub: { kind: "service", purpose: "roles-ended", anonymous: true },
+            rid: crypto.randomUUID(),
+          }),
+        },
+        { tenantId: ownerId },
+        ids,
+      );
+      return new Map(ended.map((e) => [e.accountId, e.at]));
     },
     accounts: async (logins) => {
       const asking = peopleQueries([], logins);

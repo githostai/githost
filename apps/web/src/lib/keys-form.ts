@@ -142,6 +142,18 @@ function hostOf(text: string): string {
   return (url?.[1] ?? text).toLowerCase();
 }
 
+/** The field each of repo's names for one is about, as its words for what's wrong begin. */
+const FIELD_OF: ReadonlyMap<string, KeyField> = new Map([
+  ["name", "name"],
+  ["value", "key"],
+  ["hosts", "hosts"],
+  ["headers", "header"],
+  ["calls", "requests"],
+  ["until", "until"],
+  ["agents", "agent"],
+  ["repositories", "agent"],
+]);
+
 /** Repo's words for a field ("calls: "/a//b" has an empty segment") as a sentence. */
 const sentence = (why: string): string => {
   const text = why.replace(/^\w+: /, "");
@@ -373,7 +385,11 @@ export function refusal(
       };
     case "users-full":
       return {
-        form: `${at.key} has 100 agents, which is the most it can have. Take it from one first.`,
+        agent: `${at.key} has 100 agents, which is the most it can have. Take it from one first.`,
+      };
+    case "repositories-full":
+      return {
+        agent: `${e.message}. Take ${at.key} from one first.`,
       };
     case "claude-key":
       return {
@@ -402,7 +418,11 @@ export function refusal(
       return {
         form: "This githost isn't set up to keep keys. Whoever runs it can set that up.",
       };
-    default:
-      return { form: e.message + "." };
+    default: {
+      const field = FIELD_OF.get(/^(\w+): /.exec(e.message)?.[1] ?? "");
+      return field === undefined
+        ? { form: e.message + "." }
+        : { [field]: sentence(e.message) };
+    }
   }
 }

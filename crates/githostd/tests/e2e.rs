@@ -408,6 +408,10 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     // helpers ran.
     let lines = lines.seen();
     let nonce = settings["env"]["GITHOST_SESSION"].as_str().unwrap();
+    // It isn't the session's id, which the plugin once took it for (githost#861; its real-githost.ts, `timers`).
+    assert_ne!(nonce, "s-alice-1");
+    // On a person's computer the plugin says whether a data rule keeps what's said there.
+    assert!(settings["env"]["GITHOST_DATA_RULES"].is_string());
     // GitHub's machines set CI, and there it has to have looked.
     if lines.is_empty() && std::env::var_os("CI").is_none() {
         eprintln!("command lines not checked: they can't be read here, as in an agent's sandbox");
@@ -1495,6 +1499,11 @@ fn a_stop_waits_for_githost_to_take_the_end_of_the_conversation_and_what_it_spen
     within(30, "nothing noted", &|| {
         folder.join("uncounted.json").exists()
     });
+    // Work it hadn't pushed is saved before the wait, so not at the first try.
+    let clone = work.join("app");
+    let token = fake.state.0.lock().unwrap().tokens["erin"].clone();
+    clone_at(&fake.repo("app"), "erin", &token, &clone);
+    std::fs::write(clone.join("unpushed.txt"), "not pushed").unwrap();
     fake.state.0.lock().unwrap().cant_take = true;
     fake.push_job(job("w2", "stop"));
     within(60, "it never waited", &|| {
@@ -1508,6 +1517,10 @@ fn a_stop_waits_for_githost_to_take_the_end_of_the_conversation_and_what_it_spen
     assert_eq!(a["ok"], true, "{a}");
     assert_eq!(a["uncounted"]["reports"], 1, "{a}");
     assert!(a["unsent"].is_null(), "{a}");
+    let kept: Vec<_> = a["kept"].as_array().unwrap().iter().collect();
+    assert_eq!(kept.len(), 1, "{a}");
+    assert_eq!(kept[0]["result"], "kept", "{a}");
+    assert_eq!(a["work"], "saved", "{a}");
     assert_eq!(fake.calls("/api/v3/user/sessions/s-erin-1/usage").len(), 1);
     let g = fake.state.0.lock().unwrap();
     assert_eq!(g.finals, ["s-erin-1"]);
@@ -4181,6 +4194,8 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
             let mut sorted = secrets.clone();
             sorted.sort_unstable();
             assert_eq!(sorted, has, "{session}: {}", p.display());
+            // An agent's own machine: nothing asks about data rules, and the plugin keeps its timers on githost.
+            assert!(!env.contains("GITHOST_DATA_RULES="), "{session}");
         }
         before.extend(seen);
     }
@@ -4600,6 +4615,65 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
         fake.state.0.lock().unwrap().jobs.len(),
         1,
         "a job taken after a keep"
+    );
+}
+
+/// Its person's access ended while an agent was at work there: what the agent wrote last is kept too, since it's
+/// asleep before its work is read (githost#876).
+#[test]
+fn a_codespace_closed_with_an_agent_at_work_keeps_all_it_wrote() {
+    let fake = Fake::start();
+    fake.agent("mara", "keep-once");
+    fake.agent("ivy", "x");
+    let work = fake.repo("work");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_IDLE_SECS", "3600"),
+        ],
+    );
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    let writing = "while :; do echo more >> work/log; sleep 0.05; done";
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "waitFor": ["work"], "leave": ["/bin/sh", "-c", writing], "busyMs": 120_000 })
+            .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy", "repos": [{ "url": work }] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let log = folder.join("work/log");
+    let until = Instant::now() + Duration::from_secs(60);
+    while std::fs::metadata(&log).map_or(0, |m| m.len()) < 100 {
+        assert!(Instant::now() < until, "the agent never began to write");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let whole = "refs/heads/ended/mara/cs1/20261221T000000Z";
+    fake.push_job(json!({ "id": "k1", "kind": "keep", "ref": whole, "token": "keep-once", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
+    let answer = fake.wait_call(120, |c| c.1 == "/api/runner/keep/k1").2;
+    let at = answer["clones"]
+        .as_array()
+        .and_then(|c| c.iter().find_map(|c| c["kept"]["ref"].as_str()))
+        .unwrap_or_else(|| panic!("nothing kept: {answer}"));
+    let kept = git(&fake.bare("work"), &["show", &format!("{at}:log")]);
+    let there = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(kept.lines().count(), there.lines().count(), "{answer}");
+    // Told as cut off, so the agent goes on where it was if access comes back.
+    let state = "/api/runner/sessions/s-ivy/state";
+    assert!(
+        fake.calls(state).iter().any(|c| c.2["state"] == "asleep"),
+        "{:?}",
+        fake.calls(state)
     );
 }
 

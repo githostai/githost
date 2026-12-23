@@ -211,6 +211,21 @@ void test("each refusal lands on its field; one with no words here is said as re
   strictEqual(field("own-address"), "hosts");
   strictEqual(field("agent-stopped"), "agent");
   strictEqual(field("agent-no-access"), "agent");
+  strictEqual(field("users-full"), "agent");
+  strictEqual(field("repositories-full"), "agent");
+  // Repo's own checks begin with the field's name.
+  const said = (message: string) =>
+    refusal({ type: "validation", message }, at);
+  deepStrictEqual(said("value: the key, on one line"), {
+    key: "The key, on one line.",
+  });
+  deepStrictEqual(said("hosts: 1 to 10"), { hosts: "1 to 10." });
+  deepStrictEqual(said('calls: "/a//b" has an empty segment'), {
+    requests: '"/a//b" has an empty segment.',
+  });
+  deepStrictEqual(said("workflows: true or false"), {
+    form: "workflows: true or false.",
+  });
   deepStrictEqual(refusal({ type: "conflict", message: "As repo says" }, at), {
     form: "As repo says.",
   });

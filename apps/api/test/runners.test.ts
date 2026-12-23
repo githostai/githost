@@ -346,6 +346,21 @@ describe("REST v3 runners", () => {
       ["repo", "DELETE", "/ci/computers/" + ID],
     ]);
 
+    // Offered under that name before too, by one renamed since: the repository it names now is taken off.
+    offered.push(
+      { repoId: 650, fullName: "mona/diary" },
+      { repoId: 700, fullName: "mona/diary" },
+    );
+    n = w.sent.length;
+    expect(
+      (await call(w, "DELETE", base + "/mona/diary", { auth })).status,
+    ).toBe(204);
+    expect(writes(n)[0]).toEqual([
+      "runner-queue",
+      "DELETE",
+      "/workflows/repos/700",
+    ]);
+
     // A repository nobody can see, and one that isn't there, answer alike, before anything is written.
     n = w.sent.length;
     expect(
