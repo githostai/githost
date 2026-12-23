@@ -189,7 +189,7 @@ const data = await load(Astro, async () => {
         ...(checksRead?.people ?? []),
         ...(baseRead?.people ?? []),
         ...sessions.map((x) => x.agentId),
-        ...page.verdicts.items.map((r) => r.author.accountId),
+        ...page.verdicts.items.flatMap((r) => authorIds(r.author)),
         ...overlapIds(overlaps),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
@@ -362,7 +362,7 @@ const NOT_COUNTED = "Doesn't count toward merging: only reviews from those with 
 // Whose verdict the gate leaves out: only reviews from people with write access decide a merge. Said only
 // while a merge is still to be decided: what the gate would say now of a merged pull's isn't what let it in.
 const leftOut = new Set(pull.state === "open" ? data.box.notCounted : []);
-const uncounted = new Set(page.verdicts.items.filter((v) => leftOut.has(v.author.accountId)).map((v) => who(v.author.accountId).login));
+const uncounted = new Set(page.verdicts.items.flatMap((v) => authorIds(v.author)).filter((id) => leftOut.has(id)).map((id) => who(id).login));
 const counting = standing.filter((r) => !uncounted.has(r.user.login));
 const notCounting = standing.filter((r) => uncounted.has(r.user.login));
 // The viewer's own review would count: they may write here.
