@@ -273,10 +273,17 @@ export default async function walk(w: Walk): Promise<void> {
   await turn("working");
   await upload([...d, ...works("e")]);
   await turn("idle");
+  // Its last words may still be on their way for 30 seconds: until then nobody is told that there are none.
   await shows(
-    "a turn with nothing said is told as that",
+    "just over, its words may still come",
+    "Thanks. Nothing more for now.",
+    /has finished\. What it said may still be on its way/,
+  );
+  await shows(
+    "a turn with nothing said is told as that, once they'd be here",
     "Thanks. Nothing more for now.",
     /said nothing here/,
+    60_000,
   );
   await four("answers-4-all");
 

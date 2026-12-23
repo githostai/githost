@@ -14,6 +14,7 @@ import { NOBODY } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import type { Principal } from "@githost/lib/claims";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
+import makerMigration from "../migrations/projects/0037-maker.sql";
 import type { ProjectDomain } from "../src/projects/projects-domain.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import * as ProjectsAudit from "../src/projects/projects-audit.ts";
@@ -732,6 +733,72 @@ describe("a deleted Project (githost/githost#885)", () => {
         used,
       ]);
     }
+  });
+});
+
+describe("who made a Project (githost/githost#885)", () => {
+  it("is listed for one an agent made, from the start and once told of one made before, there and deleted", async () => {
+    const { org, login } = await makeOrg();
+    await grantAgent(org);
+    const agent = await seal({
+      kind: "agent",
+      id: AGENT,
+      login: login + "/tidy",
+      owner: org,
+      chain: [OWNER],
+      token: {
+        id: "t1",
+        scopes: { organization_projects: "write" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+      grantVersion: 0,
+    });
+    const makerOf = async (id: number, table = "projects") =>
+      (
+        await env.directory
+          .prepare(`SELECT maker_id FROM ${table} WHERE id = ?`)
+          .bind(id)
+          .first<{ maker_id: number | null }>()
+      )?.maker_id;
+    const mine = await makeProject("A person's", { id: org, login });
+    const { status, body } = await post(tenantOf(org), "/projects", agent, {
+      title: "Its agent's",
+      ownerLogin: login,
+    });
+    expect(status).toBe(201);
+    const { id } = body as Projects.ProjectVal;
+    expect(await makerOf(id)).toBe(AGENT);
+    expect(await makerOf(mine.id)).toBeNull();
+    // As one made before the directory had the column, once its migration has run.
+    for (const p of [id, mine.id]) {
+      await ring(p);
+      await env.directory
+        .prepare("UPDATE projects SET maker_id = NULL WHERE id = ?")
+        .bind(p)
+        .run();
+      await runInDurableObject(projectOf(p), (o: ProjectDomain) => {
+        o.sql.exec(makerMigration);
+      });
+      await ring(p);
+    }
+    expect(await makerOf(id)).toBe(AGENT);
+    expect(await makerOf(mine.id)).toBeNull();
+    const owner = await signedIn();
+    await ok(call(projectOf(id), owner, "DELETE", "/"));
+    expect(await makerOf(id, "deleted_projects")).toBe(AGENT);
+    expect(
+      (
+        await ok<Projects.DeletedProjectVal>(
+          call(projectOf(id), owner, "GET", "/deleted"),
+        )
+      ).creator,
+    ).toMatchObject({ id: AGENT, type: "Bot" });
+    await ok(call(projectOf(id), owner, "POST", "/restore"));
+    expect(await makerOf(id)).toBe(AGENT);
   });
 });
 

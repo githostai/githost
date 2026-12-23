@@ -1304,9 +1304,10 @@ interface CommentPost {
   readonly teamMentions?: Notify.TeamMentions | undefined;
   /**
    * Its author can't go on until those it mentions answer: whoever waits on an agent reads it
-   * (tenant/waiting). Only the author knows a question from a report (githost/githost#653).
+   * (tenant/waiting). Only the author knows a question from a report (githost/githost#653). False: it takes back
+   * what it asked them here. Absent, it says neither, and a question it asked them stands (githost/githost#886).
    */
-  readonly asks?: true | undefined;
+  readonly asks?: boolean | undefined;
 }
 
 /** Whom an act asks to look now, as its row keeps it and as its event's payload says it. */
@@ -1393,13 +1394,13 @@ function commentOn(
       },
     );
     IssuesSql.insertMentions(context.sql, post.number, post.mentions);
-    if (isAgentId(acting.actor.accountId))
+    if (isAgentId(acting.actor.accountId) && post.asks !== undefined)
       IssuesSql.setAsked(
         context.sql,
         post.number,
         acting.actor.accountId,
         post.mentions,
-        post.asks === true,
+        post.asks,
       );
     IssuesXref.outgoing(
       context,
@@ -1426,7 +1427,7 @@ function commentOn(
       {
         issue: post.number,
         isPull: row.isPull !== 0,
-        ...(post.asks === true ? { asks: true } : {}),
+        ...(post.asks === undefined ? {} : { asks: post.asks }),
         // How each mentioned agent hears it, for notify: {"<account id>": "now" | "send"}.
         // A mod's says how everyone else does too.
         ...payload,
