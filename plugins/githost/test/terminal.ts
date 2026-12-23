@@ -1,5 +1,9 @@
 // A real Claude Code at a terminal, for the checks that type into one (two-windows.ts, question.ts).
 
+import assert from "node:assert/strict";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 // ---- a window: Claude Code at a pseudo-terminal, typed into on a schedule ----
 // A small Python driver (as crates/githostd/tests/claude.rs's probe has), since Node has no terminal of
 // its own. It types each [seconds, text] when its time comes, and keeps everything the window showed.
@@ -55,4 +59,19 @@ export function plain(shown: string): string {
     if (ch === "\n" || ch >= " ") s += ch;
   }
   return s;
+}
+
+/**
+ * The plugin, but told that no data rule applies: with a made-up sign-in Claude Code can't say, and lets no other
+ * plugin say it. So what a check with it doesn't show is Claude Code's own answer, which the unit tests give the plugin.
+ */
+export function withoutRules(plugin: string, base: string): string {
+  const copy = join(base, "plugin");
+  cpSync(plugin, copy, { recursive: true });
+  const file = join(copy, "hooks", "register.ts");
+  const source = readFileSync(file, "utf8");
+  const asks = "(await $.session.info()).dataRules";
+  assert.equal(source.split(asks).length, 2, "asked in one place");
+  writeFileSync(file, source.replace(asks, "[] as string[]"));
+  return copy;
 }

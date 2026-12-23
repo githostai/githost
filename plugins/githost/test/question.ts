@@ -10,7 +10,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startModel } from "./made-up-model.ts";
 import { startStub, type Stub } from "./stub.ts";
-import { DRIVER, plain } from "./terminal.ts";
+import { DRIVER, plain, withoutRules } from "./terminal.ts";
 
 const CLAUDE = process.env.CLAUDE ?? "claude";
 const PLUGIN = realpathSync(join(import.meta.dirname, ".."));
@@ -167,21 +166,6 @@ const CASES: Case[] = [
   },
 ];
 
-/**
- * The plugin, but told that no data rule applies: with a made-up sign-in Claude Code can't say, and lets no other
- * plugin say it. So what these cases don't show is Claude Code's own answer, which the unit tests give the plugin.
- */
-function withoutRules(base: string): string {
-  const copy = join(base, "plugin");
-  cpSync(PLUGIN, copy, { recursive: true });
-  const file = join(copy, "hooks", "register.ts");
-  const source = readFileSync(file, "utf8");
-  const asks = "(await $.session.info()).dataRules";
-  assert.equal(source.split(asks).length, 2, "asked in one place");
-  writeFileSync(file, source.replace(asks, "[] as string[]"));
-  return copy;
-}
-
 async function run(c: Case): Promise<string | undefined> {
   const base = mkdtempSync(join(tmpdir(), "question-"));
   const config = join(base, "config");
@@ -233,7 +217,7 @@ async function run(c: Case): Promise<string | undefined> {
       mcpServers: { githost: { type: "http", url: stub.url } },
     }),
     "--plugin-dir",
-    c.window === true ? withoutRules(base) : PLUGIN,
+    c.window === true ? withoutRules(PLUGIN, base) : PLUGIN,
     "--debug-file",
     join(base, "debug.log"),
   ];
