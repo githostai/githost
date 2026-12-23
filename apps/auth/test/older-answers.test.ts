@@ -88,7 +88,7 @@ void describe("an Account on the version before", () => {
     const page = await PageClient.getPage(
       answering({ goal: closed, sessions: { value: list } }),
       ref,
-      { sessions: 1, ledger: 1, tokens: false },
+      { sessions: 1, ledger: 1, tokens: false, spentSince: null },
     );
     assert.deepEqual(page.sessions, { value: whole });
   });
