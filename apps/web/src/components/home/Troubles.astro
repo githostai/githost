@@ -48,6 +48,8 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
   // Running, with nothing taking its messages: Restart is on its page (githost#888).
   : t.act.kind === "renew" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: agentPath(t.act.agent) }
+  // Its last turn refused, up or asleep: Wake is on its page (githost#915).
+  : t.act.kind === "wake" ? { text: `Wake ${nameOf(t.act.agent)}`, verb: "Wake", href: agentPath(t.act.agent) }
   // Its page, at the box to write in.
   : t.act.kind === "write" ? { text: `Write to ${nameOf(t.act.agent)}`, verb: "Write", href: `${agentPath(t.act.agent)}#write-text` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
