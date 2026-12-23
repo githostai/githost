@@ -249,21 +249,21 @@ void describe("an organization removed for good", () => {
     ready = Date.now();
   }
 
-  /** An agent given a role in somebody else's repository: its owner says yes to the invitation. */
+  /** Somebody, or an agent, given a role in another's repository: who answers for them says yes. */
   async function invite(
     from: string,
     repo: string,
-    agent: string,
-    owner: string,
+    who: string,
+    answers: string,
   ): Promise<void> {
     const sent = await did(
       from,
       "PUT",
-      `/api/v3/repos/${repo}/collaborators/${encodeURIComponent(agent)}`,
+      `/api/v3/repos/${repo}/collaborators/${encodeURIComponent(who)}`,
       { permission: "push" },
     );
     await did(
-      owner,
+      answers,
       "PATCH",
       `/api/v3/user/repository_invitations/${String(field(sent, "id"))}`,
     );
@@ -414,6 +414,7 @@ void describe("an organization removed for good", () => {
       auto_init: true,
     });
     await did(ada.token, "POST", "/api/v3/user/agents", { name: "scout" });
+    await invite(bob.token, `${ORG}/boats`, ADMIN, ada.token);
     await invite(bob.token, `${ORG}/boats`, `${ADMIN}/scout`, ada.token);
     const theirs = await did(
       cal.token,
@@ -438,6 +439,8 @@ void describe("an organization removed for good", () => {
       name: "porter",
       repositories: [`${ORG}/boats`],
     });
+    // Its person too: an agent may do no more than who it works for.
+    await invite(cal.token, `${MEMBER}/home`, OWNER, bob.token);
     await invite(cal.token, `${MEMBER}/home`, AGENT, bob.token);
     const at = `/api/v3/users/${encodeURIComponent(AGENT)}`;
     const session = String(
