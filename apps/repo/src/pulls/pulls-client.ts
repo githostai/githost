@@ -97,6 +97,7 @@ async function readPullPage(
         query({
           timeline_after: params.timelineAfter ?? null,
           timeline_from: params.timelineFrom ?? null,
+          since: params.since ?? null,
           placed: params.placed === true ? "1" : null,
         }),
     )
