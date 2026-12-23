@@ -23,6 +23,17 @@ export default async function walk(w: Walk): Promise<void> {
         await page.emulateMedia({ colorScheme });
         await page.goto(mods);
         await ready();
+        // The whole list can be seen and pressed: nothing around it cuts it off.
+        const cut = await page.evaluate<boolean>(`(() => {
+          const all = document.querySelectorAll("#mod-agent-list [role=option]");
+          const row = all[all.length - 1];
+          row.scrollIntoView({ block: "nearest" });
+          const at = row.getBoundingClientRect();
+          const hit = document.elementFromPoint(at.x + 20, at.y + at.height / 2);
+          all[0].scrollIntoView({ block: "nearest" });
+          return !row.contains(hit);
+        })()`);
+        check(`${name}: the last one offered can be pressed`, !cut);
         const wide = await page.evaluate<number>(
           "document.documentElement.scrollWidth - innerWidth",
         );
@@ -39,14 +50,14 @@ export default async function walk(w: Walk): Promise<void> {
   check("ten are offered before anything is typed", first.length === 10, first);
 
   await four("typed", async () => {
-    await box.fill("work");
+    await box.fill("docs");
     await rows.first().waitFor();
     await page.waitForTimeout(500);
   });
   const typed = await rows.allInnerTexts();
   check(
     "each one offered starts so",
-    typed.length > 0 && typed.every((t) => t.startsWith("harbor/work")),
+    typed.length > 0 && typed.every((t) => t.startsWith("harbor/docs")),
     typed,
   );
 
@@ -67,14 +78,22 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   // One past the first hundred by name, by its own name alone.
-  await box.fill("wiki-pages");
+  await box.fill("team-pages");
   await box.press("Tab");
   await page.waitForTimeout(1000);
-  const past = (await box.inputValue()) === "harbor/wiki-pages";
   check(
-    "a name alone is made whole, or the box says nobody has it",
-    past || (await picked.innerText()).startsWith("No agent called"),
+    "a name alone is made whole, though it's past the first hundred",
+    (await box.inputValue()) === "harbor/team-pages",
     [await box.inputValue(), await picked.innerText()],
+  );
+
+  // A name nobody has is answered as it's typed.
+  await box.fill("zz");
+  await picked.waitFor();
+  check(
+    "nobody by that name is said",
+    (await picked.innerText()).startsWith("No agent that can work"),
+    await picked.innerText(),
   );
 
   // One who can't work here: said on the way, and refused with the words kept.

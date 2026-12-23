@@ -184,6 +184,11 @@ const { id, name = "login", value, required = false, describedby, org, agentsIn,
       const whole = people.find((s) => s.login.toLowerCase() === typed);
       // A login typed whole says who it is, as one picked does.
       if (whole !== undefined) void nameIt(whole.login, whole);
+      // Nobody to offer is said, or an empty box looks like one that's still looking.
+      if (agentsIn !== undefined && typed !== undefined && answer !== undefined && people.length === 0) {
+        picked!.replaceChildren(words("login-picked-w", `No agent that can work in ${agentsIn} has a name starting “${input!.value.trim()}”.`));
+        picked!.hidden = false;
+      }
       suggestions.show(whole !== undefined && people.length === 1 ? [] : people);
     }
 

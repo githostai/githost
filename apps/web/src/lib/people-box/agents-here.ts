@@ -18,6 +18,12 @@ const MOST = 10;
 /** As much of what one said as a row shows. */
 const SAID_MOST = 140;
 
+/** `said`, cut after a whole word where it's longer than a row shows. */
+const shortened = (said: string): string =>
+  said.length <= SAID_MOST
+    ? said
+    : `${said.slice(0, SAID_MOST).replace(/\s+\S*$/, "")}…`;
+
 function heldOf(row: Listing.Listed): string | undefined {
   if (row.stop !== null) return "stopped";
   if (row.spend === null) return undefined;
@@ -46,7 +52,7 @@ export async function agentsHere(
       login,
       agent: true,
       here: false,
-      ...(said === "" ? {} : { doing: said.slice(0, SAID_MOST) }),
+      ...(said === "" ? {} : { doing: shortened(said) }),
       ...(row === undefined ? {} : { held: heldOf(row) }),
     };
   });

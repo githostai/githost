@@ -18747,11 +18747,6 @@ jobs:
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // A login box, on an organization's page: its members and everybody, then who one login is.
-      // The agents who can work in a repository of ada's; one nobody can see has none.
-      await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200, [
-        aheadOfMain,
-      ]);
-      await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);
       await at("/-/read/people", [guild], async () => {
         const { id } = await api<{ id: number }>("GET", "/api/v3/orgs/guild");
         await asked(`/-/read/people?text=ad&org=${String(id)}`, 200);
@@ -18814,6 +18809,11 @@ jobs:
       await asked("/-/read/where?repo=ada%2Fwhere-ahead&branch=ahead", 200, [
         aheadOfMain,
       ]);
+      // The agents who can work in a repository of ada's; one nobody can see has none.
+      await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200, [
+        aheadOfMain,
+      ]);
+      await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read
