@@ -8382,7 +8382,7 @@ describe("what a move writes (#373)", () => {
     // An end looks for a transcript to let go only when its own has days set (#765): 12 R before.
     // Each keeps what its maker has to put right, and queues the word of it, in the same step (#821): 9 R / 5 W
     // and 11 R / 7 W before, with the word sent from the request, and lost where that failed. 1 R of each looks for
-    // a timer the agent set itself (githost#861).
+    // a timer the agent set itself (githost#861). 2 R of the end look for subagents it left at work (githost#884).
     await told();
     await delivered();
     const failed = await rowsOf(
@@ -8395,7 +8395,7 @@ describe("what a move writes (#373)", () => {
     );
     expect([failed, ended].map((m) => [m.read, m.written])).toEqual([
       [14, 8],
-      [16, 8],
+      [18, 8],
     ]);
   });
 

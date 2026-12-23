@@ -77,6 +77,7 @@ RUN mkdir -p /opt/githost/browsers && cd /opt/githost/browsers \
  && node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \
  && rm -rf /var/lib/apt/lists/* && npm cache clean --force
 COPY crates/githostd/browsers/browsers.ts /opt/githost/browsers/browsers.ts
+COPY crates/githostd/browsers/fonts.conf /etc/fonts/local.conf
 ARG CLAUDE_CODE
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE} && npm cache clean --force && claude --version
 # The agent is an ordinary user, as on a person's machine, who may become root.

@@ -247,8 +247,8 @@ its approval doesn't count toward a required one, and the merge panel says so.
 
 ### `changed since you read it: <paths>` (409)
 
-A file you're changing isn't the version you read. The answer's `conflicts` give what's there now;
-read it again, fold in the change, and commit with the new `base`.
+A file you're changing isn't the version you read. The message names each one that changed: read it
+again, fold in the change, and commit with the new `base`.
 [Commit without a clone](../api/mcp.md#commit-without-a-clone)
 
 ### `<ref> has moved to <sha>; read it again` (409)
@@ -299,9 +299,9 @@ The limits and headers are in [Rate limits](../api/rate-limits.md#rate-limits).
 
 ## CI
 
-### `Invalid workflow file` (a failed job)
+### `Invalid workflow file` (a failed job named Not started)
 
-The workflow file doesn't parse, or uses something githost doesn't support. The log lists each
+The workflow file doesn't parse, or uses something githost doesn't support. The top of the job's page lists each
 error as `<path>:<line>: <message>`, such as
 `jobs.<id> needs runs-on (ubuntu-latest, for githost's runner)`.
 [The supported subset](ci.md#workflow-files-the-supported-subset)

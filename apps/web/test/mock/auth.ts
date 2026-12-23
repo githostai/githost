@@ -754,6 +754,7 @@ export class AccountDomain {
               },
               lastCall: null,
               met: null,
+              rest: null,
               mayCall: true,
             }),
           )
@@ -1209,7 +1210,8 @@ async function runnerRoutes(
   // A start in each state its page has before the lead is there, by its id's one digit repeated: 1 nothing made
   // yet, 2 its repository made, 3 stopped on its files, 4 stopped on the lead's name. Its files in a pull request
   // (mock/repo.ts has them): 5 waiting and can't be merged yet, 6 merged a moment ago, 7 closed, 8 theirs to merge.
-  const start = /^\/proposals\/([1-8])\1{31}$/.exec(path);
+  // 9 is under way in acceptance/atlas, led by builder-1.
+  const start = /^\/proposals\/([1-9])\1{31}$/.exec(path);
   if (method === "GET" && start !== null) {
     const which = Number(start[1]);
     const had = which === 3 || which > 4;
@@ -1239,8 +1241,8 @@ async function runnerRoutes(
           understood: null,
           repository: {
             ownerId: 101,
-            owner: "ada",
-            name: had ? "field-guide" : "valley-birds",
+            owner: which === 9 ? "acceptance" : "ada",
+            name: which === 9 ? "atlas" : had ? "field-guide" : "valley-birds",
             visibility: "private",
             repoId: had ? 7 : null,
           },
@@ -1250,17 +1252,25 @@ async function runnerRoutes(
             "roles/worker.md",
             "roles/project-lead.md",
           ],
-          lead: "lead",
+          lead: which === 9 ? "builder-1" : "lead",
           budget: 20_000_000,
           place: { place: "githost", runner: null },
         },
         pressedAt: Date.now(),
         made:
-          pull !== undefined
-            ? { repoId: 7, byPull: true, pull }
-            : which === 2 || which === 4
-              ? { repoId: 8, commit: "none" }
-              : {},
+          which === 9
+            ? {
+                repoId: 7,
+                commit: "none",
+                issue: 1,
+                agentId: 2 ** 40 + 1,
+                sessionId: "s2",
+              }
+            : pull !== undefined
+              ? { repoId: 7, byPull: true, pull }
+              : which === 2 || which === 4
+                ? { repoId: 8, commit: "none" }
+                : {},
         stopped:
           which === 3 || which === 4 || which === 7
             ? {
@@ -2214,6 +2224,24 @@ async function sessionRoutes(
         ),
         begun: true,
         afresh: at.name === `a${String(TIDY)}`,
+        // builder-1 has six subagents at work.
+        tasks:
+          at.name === `a${String(2 ** 40 + 1)}`
+            ? {
+                count: 6,
+                longest: [
+                  "Try the wikis page",
+                  "Try the issues page",
+                  "Try the codespaces page on a phone, in the dark",
+                  "Try the runners page",
+                  "Check every link in the docs",
+                ].map((words, i) => ({
+                  callId: `toolu_${String(i)}`,
+                  words,
+                  at: Date.now() - (14 - 2 * i) * 60_000,
+                })),
+              }
+            : null,
         // ledger-bot, asleep, comes back for a build; builder-1, at work, looks at its open work each hour.
         timer:
           at.name === `a${String(2 ** 40 + 5)}`

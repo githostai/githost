@@ -4996,7 +4996,7 @@ describe("push hooks on a push", () => {
       ),
     );
     expect(got).toContain('"error":"refused: register.ts failed: ');
-    expect(got).toContain("the hooks timed out after 5 s");
+    expect(got).toContain("the hook no-secrets timed out after 5 s");
   });
 
   it("takes -o githost.hooks=skip from an admin only, refusing a writer's or any other value before reserving", async () => {

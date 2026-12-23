@@ -2267,6 +2267,21 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     };
   };
 
+  it("is found for a message given beside the prompt that began the turn, in the order Claude Code writes them", async () => {
+    await world();
+    await doing("working");
+    const write = writer();
+    // Written while the agent was starting for the first time: its brief begins the turn, and the message is next.
+    await write(
+      line("user", 0, { message: { content: "Look after the ferns." } }) +
+        midTurn(0, words(1, "Tell me about tides")) +
+        says(10, "Tides are the sea's answer to the moon."),
+    );
+    expect(await brief([1])).toEqual([
+      [1, "Tides are the sea's answer to the moon.", undefined, false],
+    ]);
+  });
+
   it("isn't over as the agent rests, but once its last lines have had time to come", async () => {
     await world();
     await doing("working");

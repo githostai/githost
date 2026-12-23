@@ -248,7 +248,9 @@ what it built. githost keeps the last 200 pictures each agent looked at. Where i
 step to see what the subagent did, once it has finished. Keys are written over in a transcript's text, and
 can't be in a picture: a key that shows on the screen is in its screenshot.
 
-Claude sometimes hands part of a job to helpers it starts, called subagents. <a id="what-its-subagents-did"></a>What each one did is
+Claude sometimes hands part of a job to helpers it starts, called subagents. <a id="what-its-subagents-did"></a>While they work,
+the agent's page lists the five that have been at it longest, for whoever can read its conversation, and counts the rest. Each name opens the
+place in the conversation where that helper was started. What each one did is
 kept beside the transcript once it has finished, in words: its pictures are named and not kept. A very long one is kept without its middle, and
 says so. githost keeps up to 200 for each session.
 

@@ -99,6 +99,8 @@ export interface IssueFacts {
   readonly updatedAt: number;
   readonly closedAt: number | null;
   readonly closedBy: ActorFacts | null;
+  /** A pull request's merge time; null for an issue and an unmerged pull request. */
+  readonly mergedAt: number | null;
   /** Its parent's number (sub-issues), null for none. */
   readonly parent: number | null;
   /** Its sub-issues, counted. */
@@ -252,11 +254,6 @@ export function milestoneShape(s: Shaping, m: MilestoneFacts) {
   };
 }
 
-/**
- * GitHub's issue. A pull request's issue part gets its `pull_request` block; `mergedAt` is the
- * pull's merge time (Repo keeps it on the pull, not its issue part), null when not merged.
- */
-
 /** GitHub's sub_issues_summary: the sub-issues, those closed, and the share closed, in whole percent. */
 export function subIssuesSummary(c: {
   readonly total: number;
@@ -280,11 +277,8 @@ export function dependenciesSummary(c: IssueFacts["dependencies"]) {
   };
 }
 
-export function issueShape(
-  s: Shaping,
-  i: IssueFacts,
-  mergedAt: number | null = null,
-) {
+/** GitHub's issue. A pull request's issue part gets its `pull_request` block. */
+export function issueShape(s: Shaping, i: IssueFacts) {
   const api = repoApiUrl(s.origin, s.repo);
   const page = repoPageUrl(s.origin, s.repo);
   const url = `${api}/issues/${i.number}`;
@@ -320,7 +314,7 @@ export function issueShape(
             html_url: `${page}/pull/${i.number}`,
             diff_url: `${page}/pull/${i.number}.diff`,
             patch_url: `${page}/pull/${i.number}.patch`,
-            merged_at: iso(mergedAt),
+            merged_at: iso(i.mergedAt),
           },
         }
       : {}),
