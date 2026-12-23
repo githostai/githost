@@ -1165,6 +1165,7 @@ async function downloadAsset(
 }
 
 export {
+  askingOnce,
   notesSpan,
   notesPulls,
   ALREADY_EXISTS,

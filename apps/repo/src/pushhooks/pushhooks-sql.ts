@@ -26,10 +26,12 @@ import migration0016 from "../../migrations/pushhooks/0016-running.sql";
 import migration0017 from "../../migrations/pushhooks/0017-secrets.sql";
 import migration0018 from "../../migrations/pushhooks/0018-failed.sql";
 import migration0019 from "../../migrations/pushhooks/0019-start-words.sql";
+import migration0020 from "../../migrations/pushhooks/0020-trials.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
   RUNS_PER_PUSH,
+  TRIED_PER_DAY,
   type Landing,
   type Registering,
   type RegistrationWrite,
@@ -65,6 +67,7 @@ const pushhooksMigrations: readonly Migration[] = [
   { aspect: "pushhooks", version: 17, name: "secrets", sql: migration0017 },
   { aspect: "pushhooks", version: 18, name: "failed", sql: migration0018 },
   { aspect: "pushhooks", version: 19, name: "start-words", sql: migration0019 },
+  { aspect: "pushhooks", version: 20, name: "trials", sql: migration0020 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -668,6 +671,26 @@ function countRegistering(sql: SqlStorage, now: number): void {
   sql.exec("DELETE FROM push_hook_registering WHERE day < ?", day - 7);
 }
 
+/**
+ * Count `code` (its digest) as tried today, in the caller's transaction: false past TRIED_PER_DAY others, and
+ * then nothing is counted. The same file tried again is no new isolate. Keeps today's.
+ */
+function countTried(sql: SqlStorage, code: string, now: number): boolean {
+  const day = dayOf(now);
+  const { had, n } = sql
+    .exec<{ had: number; n: number }>(
+      "SELECT coalesce(sum(code = ?), 0) AS had, count(*) AS n FROM push_hook_tried WHERE day = ?",
+      code,
+      day,
+    )
+    .one();
+  if (had > 0) return true;
+  if (n >= TRIED_PER_DAY) return false;
+  sql.exec("INSERT INTO push_hook_tried (day, code) VALUES (?, ?)", day, code);
+  if (n === 0) sql.exec("DELETE FROM push_hook_tried WHERE day < ?", day);
+  return true;
+}
+
 /** How many things `hook` asked for about `cause` today and yesterday (UTC). */
 function selectSpent(
   sql: SqlStorage,
@@ -798,6 +821,7 @@ export {
   refuseStart,
   startsSince,
   countRegistering,
+  countTried,
   addSpent,
   dropStale,
   selectSpent,

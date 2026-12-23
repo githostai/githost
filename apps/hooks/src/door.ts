@@ -11,7 +11,7 @@
 // Every refusal is an answer (`{error}`), never a throw: a rejection that crosses the sandbox is
 // reported as unhandled even when it's awaited.
 import { DOOR_CALLS, type ModSecret } from "./contract.ts";
-import type { DoorAnswer, FetchTarget } from "./types.ts";
+import type { DoorAnswer, DoorCall, FetchTarget } from "./types.ts";
 
 /** How long githost gets to answer one. */
 const CALL_MS = 10_000;
@@ -59,6 +59,34 @@ export interface DoorAccess {
   readonly to: readonly FetchTarget[];
   /** The secrets it may send, each only to its own origins. Never handed to the hook. */
   readonly secrets: readonly ModSecret[];
+  /**
+   * A trial (CallRequest.trial). githost is still asked for a write, so that the trial says whether the
+   * mod may make it; the repository stops it there (its trial's own checks), whatever this side does.
+   */
+  readonly trial?: boolean | undefined;
+}
+
+/** What a trial says of a call to an outside address, which it never makes. */
+const NOT_SENT =
+  "not sent: a trial calls no outside address, since nothing could take that back";
+const UNANSWERED = "githost hadn't answered when the run ended";
+/** The most of what githost said of a write that a trial repeats. */
+const SAID_CHARS = 500;
+
+/** What the hook asked to send, as the hook wrote it: a secret is still its placeholder. */
+const askedBody = (ask: unknown): string | null =>
+  isObject(ask) && typeof ask.body === "string" ? ask.body : null;
+
+/** GitHub's `message` in an error's body, or null. */
+function messageIn(body: string): string | null {
+  try {
+    const v: unknown = JSON.parse(body);
+    return isObject(v) && typeof v.message === "string"
+      ? v.message.slice(0, SAID_CHARS)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** How a hook names a secret: `${{ secrets.NAME }}`, put in by the door. */
@@ -141,6 +169,8 @@ export interface Door {
   fetch(ask: unknown): Promise<DoorAnswer>;
   /** The run ended: what's under way is given up, and nothing more goes out. */
   shut(): void;
+  /** A trial's calls so far, in order. */
+  calls(): readonly DoorCall[];
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -327,12 +357,16 @@ export function openDoor(access: DoorAccess): Door {
   const over = new AbortController();
   const ended = (): boolean => over.signal.aborted;
   let calls = 0;
+  const made: DoorCall[] = [];
+  /** A trial's write or outside call: nothing more goes out. */
+  let stopped = false;
   // Every answer is scrubbed of every secret the run holds, not only those its request carried:
   // what one call stores at an allowed address, another could read back.
   const held = heldOf(access.secrets);
   return {
     async fetch(ask) {
       if (ended()) return { error: "this run has ended" };
+      if (stopped) return { stopped: true };
       if (calls >= DOOR_CALLS)
         return { error: `a run can make ${String(DOOR_CALLS)} calls` };
       const late = AbortSignal.timeout(CALL_MS);
@@ -344,12 +378,35 @@ export function openDoor(access: DoorAccess): Door {
       if (typeof built === "string") return { error: built };
       // Only a call that goes out counts: the limit is on Worker invocations, and a refusal here makes none.
       calls++;
+      const { method, url } = built.request;
+      const reads = method === "GET" || method === "HEAD";
+      const ends = access.trial === true && (built.to === "outside" || !reads);
+      // Before anything is awaited, so a second call made beside this one goes nowhere, and one the hook
+      // doesn't wait for is told of too.
+      stopped = ends;
+      const told: DoorCall = {
+        method,
+        url,
+        body: ends ? askedBody(ask) : null,
+        to: built.to,
+        status: null,
+        message: built.to === "outside" ? NOT_SENT : UNANSWERED,
+        stopped: ends,
+      };
+      if (access.trial === true) {
+        made.push(told);
+        if (built.to === "outside") return { stopped: true };
+      }
       try {
         const res =
           built.to === "githost"
             ? await access.api.fetch(built.request)
             : await outsideAnswer(access, built.request, built.carries);
         const body = await textOf(res);
+        told.status = res.status;
+        told.message =
+          res.status < 400 || body === null ? null : messageIn(body);
+        if (ends) return { stopped: true };
         if (body === null)
           return {
             error: `the answer is over ${String(ANSWER_BYTES / 1024 / 1024)} MiB: ask for less, as with per_page`,
@@ -368,6 +425,7 @@ export function openDoor(access: DoorAccess): Door {
       } catch (error) {
         // Logged for us; the hook hears nothing of what's inside githost.
         const slow = late.aborted;
+        if (ends) return { stopped: true };
         const who = built.to === "githost" ? "githost" : "the address";
         if (!ended() && !slow && built.to === "githost")
           console.error("hooks: a mod's call to api failed:", error);
@@ -383,5 +441,6 @@ export function openDoor(access: DoorAccess): Door {
     shut() {
       over.abort();
     },
+    calls: () => made,
   };
 }

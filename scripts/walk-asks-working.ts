@@ -223,9 +223,10 @@ export default async function walk(w: Walk): Promise<void> {
   await live.host.mcp.call("githost", "turn_end", { session: id });
   await everywhere("once its turn is over", true);
 
-  // A turn that starts is past what it asked before; it ends with the question still open.
+  // A new turn may be about something else: asked on an issue, the question is on her own list until she answers it there,
+  // and Home says it from there.
   await turn(2, "working");
-  await says("a new turn is past it", "/", WAITS, true);
+  await says("a new turn leaves it open", "/", WAITS);
   await turn(2, "idle");
   await live.host.mcp.call("githost", "turn_end", { session: id });
   await says("and it still waits once that's over", "/", WAITS);

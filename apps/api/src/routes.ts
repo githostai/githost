@@ -3281,6 +3281,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/mods/try",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      'githost\'s own: what a register.ts would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/mods/secrets",
     accepts: [raw],
