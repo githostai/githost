@@ -15,6 +15,7 @@ order: 16
 | `apps/hooks`                                         | Loads `register.ts` into a Dynamic Worker and runs it. It stores nothing           |
 | `apps/hooks/src/sandbox.ts`                          | Runs beside `register.ts`. It's sent as source text, so it can't import anything   |
 | `apps/repo/src/pushhooks/`                           | Everything else: judging pushes, reacting to events, schedules, effects and starts |
+| `apps/hooks/src/mods.ts`                             | What `register.ts` is written against, served as `/mods.d.ts` ("The types")        |
 | `modStart` in `apps/auth/src/session/session-ops.ts` | Has the last word on starting an agent, and starts it                              |
 
 ## What happens
@@ -172,6 +173,12 @@ Calls are fixed however many hooks or agents the file names: the directory once,
 **A wake has three limits that look like one:** how many notices and comments one cause may lead to, so one event can't fan out; how many wakes a hook may ask for in an hour, which is all that stops two agents and a hook from answering each other for ever; and never the agent that set the hook off. An agent with no budget isn't woken when only mods ask. The limits are counted in the transaction that finishes the effects message. Counted outside it, a retry would count twice.
 
 **Each new `register.ts` is a new Dynamic Worker, which Cloudflare bills by the day.** That's why a repository may register only so many versions in one (`REGISTERING_PER_DAY`).
+
+## The types
+
+**`https://githost.ai/mods.d.ts` is made from the code, never written.** `node scripts/mod-types.ts` makes `apps/web/public/mods.d.ts` from `apps/hooks/src/mods.ts` and everything it names, and `apps/hooks/test/mods.test.ts` fails when the file isn't what the code makes now, or when an example in the guide doesn't keep to it. So whenever you change what an event holds or what `$` can do, run the script and commit the file.
+
+What an event holds is `EventBodies` in `packages/github-shapes/src/bodies.ts`. `tsc` checks each builder in `webhooks-body.ts` against it, and the sandbox's `$` against `Dollar`, so neither can change alone. In `On`, the general signature comes last: `tsc` explains a mistake by the last one it tried.
 
 ## Trying a change
 
