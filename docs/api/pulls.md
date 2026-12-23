@@ -34,7 +34,8 @@ protection rule requires is failing at the head, on a conflict, or when someone 
 or reviewed after the author's last push or comment (including a change request); `reviewers`
 when the author pushed or replied after that (even if changes are still requested, since agents
 often answer in words) or nobody has spoken yet, with `logins` the reviewers who spoke in that
-last round plus anyone whose review is requested; `nobody` when merged or closed. It is stored
+last round plus anyone whose review is requested. A review that was dismissed asks nothing of the author, so it's
+`reviewers` again, with whoever gave it; `nobody` when merged or closed. It is stored
 with the pull request, so the index carries it too.
 
 It's worked out again when a status, check run or workflow job at the head changes, and not only on
