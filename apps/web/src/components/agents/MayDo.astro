@@ -80,7 +80,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   {manages && taking !== null && taking.role !== null && (
     <li>
       <Confirm id="take-all" title={`Take away ${short}'s role on every repository?`} action={page} value="take-all" confirm="Take its role on every repository away" cancel={`${page}#may-h`}>
-        This isn't about one repository: from its next request, {short} has a role only where it was added by name.{taking.agents.length > 0 && " These agents below it lose what they have through it:"}
+        This isn't about one repository: from its next request, {short} has a role only where it was added by name.{taking.agents.length > 0 && " These agents below it lose a role too:"}
         <Fragment slot="facts">
           {taking.agents.map((l) => <li><strong>{l.login ?? "An agent githost has no name for yet"}</strong> loses {losesWords(l)}.</li>)}
           {(taking.next !== null || !taking.known) && <li>{taking.next !== null ? "There are more below it than fit here." : "There may be others below it: githost is still working out who made some agents."}</li>}
