@@ -9,7 +9,7 @@ import Flash from "../../../../components/Flash.astro";
 import MachineAgents from "../../../../components/runners/MachineAgents.astro";
 import MachineFacts from "../../../../components/runners/MachineFacts.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { answerMachine, readMachine, removeMachine, usesOf } from "../../../../lib/account/machines";
+import { answerMachine, readMachine, removeMachine } from "../../../../lib/account/machines";
 import { withAdders } from "../../../../lib/account/runners";
 import { agentsPath, plural } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
@@ -47,7 +47,7 @@ if (Astro.request.method === "POST") {
 
 const m = await readMachine(services, id);
 if (m === null) return Astro.rewrite("/404");
-const uses = usesOf(m);
+const uses = m.used;
 const { nameOf } = await withAdders(services, { runners: [], addedBy: new Map() }, uses.map((u) => u.agentId));
 const used = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId) }));
 /** Removing the computer loses who was used on it, so the question says whose tokens to end first. */
