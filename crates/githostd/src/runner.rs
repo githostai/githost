@@ -12892,9 +12892,8 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
     );
     let work = saves_line(from).map_or(work, str::to_owned);
     format!(
-        "\nYou moved here because {why}. You were in the middle of your work, and this is a new \
-         conversation in a new folder. {work} See what's already pushed before you do anything \
-         again.{}",
+        "\nYou moved here because {why}. This is a new conversation in a new folder. {work} If you \
+         were in the middle of something, see what's already pushed before you do any of it again.{}",
         left_there(from, login)
     )
 }
