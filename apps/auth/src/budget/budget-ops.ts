@@ -378,9 +378,16 @@ function isHalted(context: Account.Context): boolean {
   );
 }
 
-/** A tell's tries before it's passed over, the wait doubling from TELL_RETRY_MS. */
-const TELL_TRIES = 6;
-const TELL_RETRY_MS = 5_000;
+const NEWS_RETRY_MS = 5_000;
+const NEWS_RETRY_CAP_MS = 3_600_000;
+
+/** How long news an agent must hear waits after its `tries`th failure: doubling to an hour, and never given up. */
+const newsRetryMs = (tries: number): number =>
+  Math.min(NEWS_RETRY_MS * 2 ** (tries - 1), NEWS_RETRY_CAP_MS);
+
+/** Whether `error` is an answer, which asking again won't change, and not the lack of one. */
+const isRefused = (error: unknown): boolean =>
+  error instanceof HttpError && error.status < 500;
 
 /**
  * Whether the agent's live session is asleep for want of budget, as its last turn was refused so: a
@@ -414,7 +421,7 @@ function noteTell(
   );
 }
 
-/** The budget/tell message: tell its Inbox (1 call); a failure queues its own successor, then is passed over. */
+/** The budget/tell message: tell its Inbox (1 call); unanswered, it queues its own successor until it is; refused, it's over. */
 async function receiveTell(
   context: Account.Context,
   message: Budget.TellMessage,
@@ -427,17 +434,20 @@ async function receiveTell(
   )
     return;
   const news: BudgetNews = { to, news: what, by, title, at };
-  if (await tell({ context, rid: crypto.randomUUID() }, news)) return;
+  const { told, refused } = await tellOnce(
+    { context, rid: crypto.randomUUID() },
+    news,
+  );
+  if (told || refused) return;
   const tries = (message.tries ?? 0) + 1;
-  if (tries < TELL_TRIES)
-    QueueSql.enqueue<Budget.TellMessage>(
-      context.sql,
-      { ...message, tries },
-      {
-        priority: Queue.PRIORITY_BACKGROUND,
-        scheduled: Date.now() + TELL_RETRY_MS * 2 ** (tries - 1),
-      },
-    );
+  QueueSql.enqueue<Budget.TellMessage>(
+    context.sql,
+    { ...message, tries },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + newsRetryMs(tries),
+    },
+  );
 }
 
 /** What a budget delivery says. */
@@ -499,9 +509,17 @@ function settleAsk(context: Account.Context): void {
  * (settleAsk). A courtesy: a failure is logged and answered false, not thrown.
  */
 async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
+  return (await tellOnce(access, news)).told;
+}
+
+/** As tell, and whether the Inbox refused it, so asking again is no use. */
+async function tellOnce(
+  access: TellAccess,
+  news: BudgetNews,
+): Promise<{ readonly told: boolean; readonly refused: boolean }> {
   const { context } = access;
   const { entity } = context;
-  if (entity.type !== "Bot") return true;
+  if (entity.type !== "Bot") return { told: true, refused: false };
   // A person opens its fund box (program#393: the line's one act); the agent itself, its budget.
   const url =
     "/agents/" +
@@ -577,10 +595,10 @@ async function tell(access: TellAccess, news: BudgetNews): Promise<boolean> {
         LedgerSql.setAsk(context.sql, entity.accountId, ask);
         settleAsk(context);
       });
-    return true;
+    return { told: true, refused: false };
   } catch (error) {
     console.error("budget: news for " + String(news.to) + ": " + String(error));
-    return false;
+    return { told: false, refused: isRefused(error) };
   }
 }
 
@@ -681,6 +699,9 @@ export {
   settleAsk,
   spentTitle,
   tell,
+  tellOnce,
+  isRefused,
+  newsRetryMs,
   treeOf,
   waitsOnBudget,
 };

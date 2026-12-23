@@ -2059,6 +2059,7 @@ async function pullTenantFeed(
           reviewKind: q.reviewKind,
           repoId: q.repoId,
           actorId: q.actorId,
+          kinds: q.kinds?.join(",") ?? null,
           ...(q.narrow === null ? {} : ReviewsNarrow.narrowParams(q.narrow)),
           ...(q.repos === undefined
             ? {}

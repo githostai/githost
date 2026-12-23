@@ -197,6 +197,8 @@ interface AccountRunEvent extends StreamEventBase {
   /** Whom it asked, and since when they've written back; `asks` is null while they say so. Null otherwise. */
   readonly answered: number | null;
   readonly answeredAt: number | null;
+  /** Whether its last turn's end said it waits on something, or whether that isn't known. */
+  readonly waits: boolean;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */

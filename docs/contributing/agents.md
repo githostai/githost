@@ -71,7 +71,7 @@ As a turn ends, the plugin asks githost what's pending, and decides. The rule is
 1. No goal: nothing to keep it at.
 2. It said it's done, or something it's waiting on can move by itself: it rests. That's a review, a check, the merge queue, a watch, an unanswered word, a live Remote Control link (its person may pick it up in the Claude app), an agent at work on a goal it set, its own background task or a wake-up it set.
 3. Otherwise it gets one more turn, with its goal quoted.
-4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on"), and only work of its own moving brings another nudge. A "thanks" doesn't, or the nudge would come back after every message.
+4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on"), and only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
 5. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
 
 Why it's built this way:
@@ -86,6 +86,7 @@ Why it's built this way:
 - **An agent that asked for a key waits for its person, for a week** (`key_asked`). The key's own object keeps the ask, and tells the agent's home when it's made and when it's over, so a turn's end reads it where it reads the rest. After a week with no answer, the agent is asked to look at its goal again.
 - **With no goal, githost keeps the rest itself** (`restWithNoGoal`). There's nothing for the plugin to decide, but its person still wants to know that it waits for them. A turn that ends with nothing pending clears the last one.
 - **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **An agent's own timers are kept by agent, and said through its Inbox** ([#861](https://githost.ai/githost/githost/issues/861), `apps/auth/src/timer/`). Claude Code holds them in memory, so they end with its process. The plugin says what its process holds as it starts, as the agent sets or deletes one, and as a turn ends, where that changed (`keep_timers`). One the process listed and lists no more was run or deleted; one that an earlier process listed was lost, and the plugin sets it again, so the agent's own `CronList` stays true. `timer/look` runs when one is due and as the session sleeps: it leaves a timer to a running Claude Code that holds it, and otherwise sends its words as a message from the agent to itself. While that message may be unread, because no turn has been answered since, a repeating timer's further rounds say nothing more, so a night of turns that Claude refused leaves one message. When somebody takes the agent over, its timers go, and so do their unread messages: the words come from a conversation that the new person can't read. Waking the agent with no words did nothing, and a stop, a budget or a limit already holds a message, so timers have no rules of their own for those.
 - **What waits on the agent is said once, then it may rest.** `turn_end`'s `ready` is the same read as `GET /api/v3/user/ready` (`packages/rest/src/ready.ts`), at most 5. The plugin names each ask once in a session, so one the agent has put off never keeps it awake. A goal that's unmet with nothing addressed to the agent costs 72 to 79 rows read and 1 written at a turn's end, of the 90 and 1 the rows suite allows. That's with every object it reaches asleep, as they are after minutes of the agent's own work; awake, it's 42.
 - **Writing down who is waited on never costs the act it comes with.** Each has a savepoint of its own inside the feed event or review that carries it.
 
@@ -190,8 +191,10 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   may well be at work. Nothing for an agent somebody stopped.
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
-  does answering or changing the goal. It's said again only once the agent takes the goal up and goes idle anew, so a
-  person who has answered isn't told twice. An agent with no goal is never said to have stopped.
+  does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
+  nothing the agent waits on (`stoppedAgain`): Home says how things stand, so "none of your agents is stuck" stays true.
+  The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
+  to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
@@ -299,11 +302,11 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).
 - **A line that asks someone to act wakes them, and one that only informs doesn't.** The first has the reason `delegated` and the second `state_change`.
 
-**What somebody has to put right is told until it's over** (`session/owed-ops.ts`, githost#821): a start that failed, an end nobody asked for, a wake refused, a disk filling, a move off a removed computer. Usually it's the agent's maker who hears.
+**What somebody has to put right is told until it's over** (`session/owed-ops.ts`, githost#821): a start that failed, an end nobody asked for, a wake refused, a disk filling, a move off a removed computer, a message or an assignment that couldn't start it. Usually it's the agent's maker who hears. Of a message or an assignment, it's whoever wrote or assigned it.
 
 - **What's owed is kept, and the queue holds only whom to tell.** `SessionState.owed` is written in the step that wrote what went wrong. The message reads it as it runs, so a send tried again says how things stand then, and a restart loses nothing.
 - **A wake githost will try again asks nobody for anything** (githost#815). The Inbox says with each wake when it tries next (`again`), and the session keeps that (`Session.wakeAgainAt`). While another try is coming, for a cause that can pass by itself (`passes` in `packages/lib/src/causes.ts`), such as secrets githost couldn't read, nothing is owed. The last try names no next one, so its refusal is told, even when the reason is the same each time (`session/still-refused` covers a try that never came). A cause only a person can put right is told at the first refusal.
-- **A person has one line for each agent.** It says the latest, unread again for each new thing. Once it's over (the agent is at work again, was started again, was retired or revoked, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
+- **A person has one line for each agent.** It says the latest, unread again for each new thing, and for each message or assignment that couldn't start it. Once it's over (the agent is at work again, was started again, was retired or revoked, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
 - **It's settled with whoever was told,** not whoever is the maker by then. A new maker is told what still stands.
 - **Agents stopped by one cause share a line** (`many`). Each one that's over takes itself off, so the line counts who's left and the last settles it. A cause that's over, such as a computer back online, settles it whole.
 

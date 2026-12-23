@@ -21,6 +21,7 @@ import { allows, can, canNow } from "../repo/can.ts";
 import { canOrProgram, programPerson } from "../repo/program.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as CommentOrder from "./comment-order.ts";
 import * as IssuesClosing from "./issues-closing.ts";
 import * as IssuesFinished from "./issues-finished.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
@@ -1144,10 +1145,12 @@ async function routeIssues(
     }
     case "GET /issues/comments": {
       await allows(access, "issues:read");
+      const { order, after } = CommentOrder.commentOrderOf(url);
       const page = IssuesSql.selectRepoComments(
         sql,
         repoId,
-        Parse.queryAfter(url),
+        order,
+        after,
         Parse.queryLimit(url, DEFAULT_LIMIT),
         skipParam(url),
         Parse.queryInt(url, "since") ?? 0,

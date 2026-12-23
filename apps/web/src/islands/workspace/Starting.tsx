@@ -4,7 +4,6 @@
 // had open in this tab, those with something unsaved saying it waits for the machine. Nothing here writes: once
 // the machine answers with the repository cloned there, islands/Machine.tsx puts the workspace itself in its place, which reopens those tabs.
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -24,8 +23,9 @@ import { safeMarkdown } from "../../lib/workspace/safe-markdown";
 import type { LimitWords } from "../../lib/limit-words";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { Ico } from "./Ico.tsx";
+import { late } from "../late.tsx";
 
-const MachineShell = lazy(() => import("../MachineShell.tsx"));
+const MachineShell = late(() => import("../MachineShell.tsx"));
 
 interface Props {
   whose: Whose;
@@ -323,6 +323,7 @@ export default function Starting(props: Props): ReactNode {
                 short={short}
                 reach="up"
                 wants
+                login={login}
                 shown
                 full={terminal === "full"}
                 onFill={() => setTerminal("full")}

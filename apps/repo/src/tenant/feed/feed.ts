@@ -63,6 +63,8 @@ interface PullQuery {
   readonly repoId: number | null;
   /** Events only (null otherwise, and then all): one actor's. */
   readonly actorId: number | null;
+  /** A page of events only: the kinds wanted; absent, every kind. */
+  readonly kinds?: readonly string[] | undefined;
   /** Reviews only (null otherwise): a search's qualifiers. */
   readonly narrow: Reviews.Narrow | null;
   /** Search only: its qualifiers. */
@@ -122,6 +124,8 @@ interface EventsQuery {
   readonly actorId: number | null;
   /** One repository's events; null: all. */
   readonly repoId: number | null;
+  /** The kinds wanted, so a page is filled with them and not cut down to them; absent, every kind. */
+  readonly kinds?: readonly string[] | undefined;
 }
 
 interface EventsAnswer {
@@ -211,4 +215,25 @@ export type {
  */
 const EVENTS_PAGE_DEEP = 400;
 
-export { EVENTS_PAGE_DEEP, MAX_AGENTS, MAX_PULL_SCAN, NO_SIG, REPOS_COUNTED };
+/** The most kinds one page of events is narrowed to. */
+const MAX_KINDS = 20;
+const KINDS_SAID = `kinds must be at most ${String(MAX_KINDS)} comma-separated feed kinds`;
+
+/** Kinds as a query or a body gives them, comma-separated; undefined for what isn't. */
+function kindsOf(raw: string): readonly string[] | undefined {
+  const kinds = raw.split(",");
+  return kinds.length <= MAX_KINDS &&
+    kinds.every((k) => /^[A-Za-z0-9_.-]{1,64}$/.test(k))
+    ? kinds
+    : undefined;
+}
+
+export {
+  EVENTS_PAGE_DEEP,
+  KINDS_SAID,
+  kindsOf,
+  MAX_AGENTS,
+  MAX_PULL_SCAN,
+  NO_SIG,
+  REPOS_COUNTED,
+};

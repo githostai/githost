@@ -7515,6 +7515,10 @@ void describe("server rendering", () => {
     });
     const bioPage = await bio.text();
     assert.equal(bio.status, 409);
+    assert.match(
+      bioPage,
+      /This description of ledger-bot changed while you were editing it\./,
+    );
     assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
     assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
     assert.equal(
@@ -10614,7 +10618,7 @@ void describe("server rendering", () => {
       });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
-      assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
+      assert.doesNotMatch(form, /is left\.|data-left=|isn't billed/);
       // A start refused for it comes back to the note, and says nothing failed.
       const start = await ask("/codespaces", {
         action: "start",
@@ -11044,6 +11048,16 @@ void describe("server rendering", () => {
         ["said", "atlas"],
       ),
       /done=atlas is back, asleep as it was\./,
+    );
+    // One that was up says which it was, so its row answers before its queue has heard.
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["said", "atlas"],
+        ["up", "1"],
+      ),
+      /back=atlas-8{16}/,
     );
     // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.

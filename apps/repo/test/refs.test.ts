@@ -1415,6 +1415,18 @@ describe("refs", () => {
         .status,
     ).toBe(422);
     expect((await restore(999, {}, await owner())).status).toBe(404);
+    // Whether the name is taken is for writers to know.
+    expect((await restore(force?.seq, { absent: true }, {})).status).toBe(401);
+    // Asked for only while the ref is gone: it's there again, so it stays where it is.
+    const madeAgain = await restore(
+      force?.seq,
+      { absent: true },
+      await owner(),
+    );
+    expect(madeAgain.status).toBe(409);
+    expect((await madeAgain.json<{ message: string }>()).message).toContain(
+      "refs/heads/main exists again",
+    );
     // Over its own ref: a force, so C is kept in turn and the restore is undone the same way.
     const undo = await restore(force?.seq, {}, await owner());
     expect(await undo.json()).toEqual({ ref: "refs/heads/main", oid: A });

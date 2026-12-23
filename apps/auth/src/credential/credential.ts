@@ -391,7 +391,7 @@ const DEFAULT_TOKEN_MS = 90 * 24 * 3600 * 1000;
  * A web session a person opened by signing in ends after this long unused: each use slides its end
  * forward (SLIDE_MS), so someone who keeps using githost stays signed in, as on GitHub. Sign-out and
  * every revocation still delete the row at once. A session a token opened ends with that token, and
- * never later than this after it opened.
+ * never later than this after it opened; one a token's link opened, within 12 hours (openSession).
  */
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 /**
@@ -478,6 +478,12 @@ interface CredentialViewer {
   readonly siteAdmin: boolean;
   /** The token that opened it; null where they signed in. A way to sign in added here keeps it. */
   readonly openedBy: string | null;
+  /**
+   * The time zone kept for the person (Account.zone), "" for none yet: a page they open says the browser's when it's
+   * another. Null where a page says nothing: an agent's, and one in a browser that a token opened, which is as often
+   * a program's, on a machine they aren't at. A stand-in's page says it, since a token is its only way in.
+   */
+  readonly zone: string | null;
 }
 
 /**

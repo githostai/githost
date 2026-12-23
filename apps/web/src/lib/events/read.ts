@@ -50,6 +50,9 @@ export const SHOWN_KINDS: ReadonlySet<string> = new Set([
   "pulls.merged",
   "pulls.review_submitted",
   "pulls.review_comment_created",
+  "issues.opened",
+  "issues.closed",
+  "issues.reopened",
   "issues.comment_created",
 ]);
 
@@ -68,6 +71,8 @@ export function readEvents(
       limit: ask.limit,
       repoId: null,
       actorId: ask.actorId ?? null,
+      // A page is filled with what's shown, however many labels and checks lie between (githost#869).
+      kinds: ask.after === null ? [...SHOWN_KINDS] : undefined,
     });
   });
 }
@@ -308,6 +313,16 @@ export function gitEvent(
         path: str(p.path),
         line: num(p.line),
         body: bodyOf(p.excerpt),
+      };
+    case "issues.opened":
+    case "issues.closed":
+    case "issues.reopened":
+      return {
+        ...base,
+        ...about,
+        pull: false,
+        type: "issues",
+        action: e.kind.slice("issues.".length),
       };
     case "issues.comment_created":
       return {
