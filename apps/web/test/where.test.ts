@@ -175,7 +175,7 @@ void describe("what a form offers", () => {
   });
   void it("says what's wrong on a computer where no agent can start, after one that can (githost#639)", () => {
     for (const [cannotStart, wrong] of [
-      ["claude-missing", /Claude Code isn't installed, or it's too old/],
+      ["claude-missing", /Claude Code is missing, too old or won't start/],
       ["not-trusted", /run on it/],
       ["signing-in", /a sign-in to Claude is open in its terminal/],
     ] as const) {
@@ -372,7 +372,7 @@ void describe("a choice", () => {
     assert.equal(overflowWords("full"), "because its computer was full");
     assert.equal(
       overflowWords("claude-missing"),
-      "because Claude Code was missing or too old on its computer",
+      "because Claude Code was missing, too old or wouldn't start on its computer",
     );
   });
 });
