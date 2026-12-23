@@ -191,6 +191,10 @@ A new fact about an agent is a row, unless somebody has to act on it.
   askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
   **Waiting** on them, never the machine or why, which auth tells that person alone. An organization's
   computer is named to them all, as a plain **Waiting**.
+- **A wake held on a computer that's off promises no end.** Repo gives up on a start after 15 minutes, and never on a
+  wake, so where the session is asleep the line ends "It carries on by itself then." (`held-words.ts`), and the box
+  says that what's written is read once the computer is back. A computer that went offline without a word is `lost`,
+  which says instead whether the agent moves (githost#932).
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
   "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
   or its chain does that (githost#279), and Start it again beside it does the same. Taken over since its last

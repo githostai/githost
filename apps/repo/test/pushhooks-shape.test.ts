@@ -1,18 +1,18 @@
 // A registered hook crosses two parsers on its way to the Repo's table: the leaf's answer, checked
 // (pushhooks-check.ts), and a push's verdict, read back from RepoService's body (pushhooks-messages.ts).
 // Each copies field by field, so a field one leaves out is lost without a word: `start` was, for a
-// register.ts landed by git push (every start then said its matcher named no agent). The hook below
+// mod landed by git push (every start then said its matcher named no agent). The hook below
 // has every field, so a new one fails to compile here until it's added, and a parser that drops it
 // fails the comparison. Some fields belong to one event (`work` to a push, `schedule` to a schedule):
 // each is checked on a hook of its own event.
 import { describe, expect, it } from "vitest";
-import type { RegisteredHook } from "@githost/hooks/types";
+import { nameIn, type RegisteredHook } from "@githost/hooks/types";
 import { checkRegistered } from "../src/pushhooks/pushhooks-check.ts";
+import { judge } from "../src/pushhooks/pushhooks-judge.ts";
 import { parseVerdict } from "../src/pushhooks/pushhooks-messages.ts";
 
 const EVERY: Required<RegisteredHook> = {
-  module: "register.ts",
-  name: "fix",
+  name: "triage/fix",
   event: "push",
   ref: ["refs/heads/main"],
   paths: ["src/**"],
@@ -30,22 +30,22 @@ const EVERY: Required<RegisteredHook> = {
 const { schedule: _schedule, ...ON_PUSH } = EVERY;
 const ON_SCHEDULE: RegisteredHook = {
   ...EVERY,
-  name: "tick",
+  name: "triage/tick",
   event: "schedule",
   work: false,
 };
 const HOOKS: readonly RegisteredHook[] = [ON_PUSH, ON_SCHEDULE];
 
-/** What register.ts declares: each permission a mod can be given, at a level of its own. */
+/** What a mod declares: each permission a mod can be given, at a level of its own. */
 const PERMISSIONS = {
   contents: "none",
   issues: "write",
   pull_requests: "read",
 } as const;
 
-describe("a registered hook's every field, and what register.ts declares", () => {
+describe("a registered hook's every field, and what its file declares", () => {
   it("survives the leaf's answer, checked", () => {
-    const answered = HOOKS.map(({ module: _module, ...h }) => h);
+    const answered = HOOKS.map((h) => ({ ...h, name: nameIn(h.name) }));
     expect(
       checkRegistered({ hooks: answered, permissions: PERMISSIONS }),
     ).toEqual({ hooks: answered, permissions: PERMISSIONS });
@@ -53,25 +53,97 @@ describe("a registered hook's every field, and what register.ts declares", () =>
 
   it("survives a push's verdict, read back", () => {
     const verdict = parseVerdict({
-      judgedBy: null,
+      judgedBy: [],
       refused: [],
       lines: [],
       runs: [],
-      registration: {
+      write: {
         ref: "refs/heads/main",
-        registration: {
-          tree: "a".repeat(40),
-          bundle: "b".repeat(40),
-          hooks: HOOKS,
-          permissions: PERMISSIONS,
-        },
-        code: null,
+        mods: [
+          {
+            file: "triage.ts",
+            bundle: "b".repeat(40),
+            hooks: HOOKS,
+            permissions: PERMISSIONS,
+            code: null,
+          },
+        ],
       },
-      registered: true,
+      registered: 1,
     });
-    expect(verdict?.registration?.registration).toMatchObject({
+    expect(verdict?.write?.mods[0]).toMatchObject({
       hooks: HOOKS,
       permissions: PERMISSIONS,
     });
+  });
+});
+
+describe("a push whose file's size couldn't be read", () => {
+  it("is refused for a hook that would have seen it, content or not, unless it takes part of a push", async () => {
+    const hook: RegisteredHook = {
+      name: "sizes/small",
+      event: "pre-receive",
+      ref: null,
+      paths: null,
+      content: false,
+      partial: false,
+      work: false,
+      catches: false,
+      from: null,
+    };
+    const ref = "refs/heads/main";
+    const asked: string[] = [];
+    const verdictOf = (partial: boolean, size?: number) =>
+      judge({
+        leaf: {
+          key: "k",
+          now: 0,
+          hooks: {
+            fetch: (url) => {
+              asked.push(url);
+              return Promise.resolve(Response.json([]));
+            },
+          },
+        },
+        mods: [
+          {
+            file: "sizes.ts",
+            bundle: "b",
+            hooks: [{ ...hook, partial }],
+            permissions: null,
+          },
+        ],
+        codes: { "sizes.ts": "" },
+        engine: {
+          refs: [
+            {
+              ref,
+              changes: [
+                {
+                  path: "big.bin",
+                  status: "A",
+                  m: [0],
+                  size,
+                  omitted: "unreadable",
+                },
+              ],
+            },
+          ],
+        },
+        updates: [{ ref, old: "0".repeat(40), new: "1".repeat(40) }],
+        pusher: { name: "cy", kind: "user" },
+        admin: false,
+        skip: false,
+        isPublic: false,
+        registering: { count: 0, limit: 100, resets: 0 },
+      });
+    const blind = await verdictOf(false);
+    expect(blind.runs.map((r) => r.outcome)).toEqual(["cut"]);
+    expect(blind.lines.join()).toContain("big.bin couldn't be read");
+    expect(asked).toEqual([]);
+    // Its text alone, which this hook never asked for, or a hook that takes part of a push: they're run.
+    await verdictOf(false, 5);
+    await verdictOf(true);
+    expect(asked).toHaveLength(2);
   });
 });

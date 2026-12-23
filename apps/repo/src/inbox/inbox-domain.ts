@@ -492,6 +492,34 @@ function questionAnsweredOf(body: Json): Inbox.QuestionAnsweredBody {
   };
 }
 
+function personSaidOf(body: Json): Inbox.PersonSaid {
+  const { id, by, text } = body;
+  if (
+    isStr(id) &&
+    MESSAGE_ID.test(id) &&
+    isStr(text) &&
+    typeof by === "object" &&
+    by !== null &&
+    "id" in by &&
+    isInt(by.id) &&
+    "login" in by &&
+    isStr(by.login)
+  ) {
+    const via = "via" in by ? by.via : undefined;
+    if (via === undefined || isStr(via))
+      return {
+        id,
+        by: {
+          id: by.id,
+          login: by.login,
+          ...(via === undefined ? {} : { via }),
+        },
+        text,
+      };
+  }
+  return contract("person-said takes {id, by: {id, login, via?}, text}");
+}
+
 function waitsBodyOf(body: Json): Inbox.WaitsBody {
   const waits = body["waits"];
   if ((waits !== null && !isStr(waits)) || !isInt(body.at))
@@ -1491,6 +1519,28 @@ class InboxDomain extends DurableObject<Env> {
           await this.message(context, senderOf(principal), body, how, null),
           201,
         );
+      }
+      case "POST /person-said": {
+        const said = personSaidOf(await readObject(request));
+        // It's about what this agent asked for, so nobody who stands in for it has a use for it.
+        if (context.entity.retiredAt !== null) return noContent();
+        const how = await ThreadsOps.requireMessageable(context);
+        ThreadsOps.message(
+          context,
+          {
+            ...said.by,
+            kind: "user",
+            owner: null,
+            chain: [],
+            session: null,
+          },
+          // They answered that one alone: whatever else it asked them stands (githost#955).
+          ThreadsOps.messageOf({ text: said.text, repoId: null, shownAt: 0 }),
+          how,
+          null,
+          said.id,
+        );
+        return noContent();
       }
       case "GET /messages/:messageId": {
         if (principal === undefined) return notFound();

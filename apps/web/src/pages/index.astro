@@ -17,6 +17,7 @@ import { AGENT_IS } from "../lib/start";
 import Time from "../components/Time.astro";
 import { statusWords } from "../lib/status-html";
 import Layout from "../layouts/Layout.astro";
+import AwayComputers from "../components/home/AwayComputers.astro";
 import LedAgents from "../components/home/LedAgents.astro";
 import MyRepos from "../components/home/MyRepos.astro";
 import Spend from "../components/home/Spend.astro";
@@ -249,11 +250,12 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <div class="sec-head"><h2 id="order-none">What comes first</h2></div>
           <CouldntRead what="the order your work is in" />
         </section>
-      ) : goalsFirst ? (atWork.length === 0 && !home.agentsUnread && home.led.quiet === 0 && !home.led.more ? null : (
+      ) : goalsFirst ? (atWork.length === 0 && !home.agentsUnread && home.led.quiet === 0 && home.led.away.length === 0 && !home.led.more ? null : (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
           <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
           {atWork.length > 0 && <LedAgents agents={atWork} goals me={me} who={home.who} />}
+          <AwayComputers computers={home.led.away} who={home.who} />
           {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
           {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
           {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
@@ -366,11 +368,12 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
           {atWork.length > 0 ? (
             <LedAgents agents={atWork} goals={false} me={me} who={home.who} />
-          ) : led.length > 0 ? null : home.agentsUnread ? null : home.led.quiet > 0 ? null : anyAgents ? (
+          ) : led.length > 0 ? null : home.agentsUnread ? null : home.led.quiet > 0 || home.led.away.length > 0 ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (
             <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents?new=1">Make an agent</a>, and say where it works and what to do.</p>
           )}
+          <AwayComputers computers={home.led.away} who={home.who} />
           {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
           {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
         </section>

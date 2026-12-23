@@ -77,7 +77,13 @@ type SubjectType =
    * A computer of the person's asking whether its agents' transcripts come to githost (`id` is the
    * computer's): no repository, answered on the computer's own page (githost#481).
    */
-  | "TranscriptAsk";
+  | "TranscriptAsk"
+  /**
+   * An agent's question to its person that nothing holds: may it take this step? One an agent (`id` is the agent's), no
+   * repository, answered on the agent's page (githost#918). Its facets: `ask`, "1" while one is open; `wants`, what kind
+   * of step ("run a command"); `step`, the command or the file; `waits`, "1" once the agent has stopped with it open.
+   */
+  | "PermissionAsk";
 
 interface Subject {
   readonly type: SubjectType;
@@ -254,7 +260,7 @@ type Change =
       readonly globs?: readonly string[] | undefined;
     }
   | { readonly kind: "next"; readonly on: boolean }
-  /** A register.ts's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
+  /** A mod's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
   | {
       readonly kind: "said";
       readonly hook: string;
@@ -576,6 +582,21 @@ interface Waiter {
    * githost's plugin says so on each. A wait that doesn't, such as a script's, is told nothing of them.
    */
   readonly questions?: boolean | undefined;
+}
+
+/**
+ * `POST /person-said` (auth): what a person said to this agent on its page, by a press rather than by writing it, such
+ * as a yes to what it asked for (githost#918). It's delivered as a message from them.
+ */
+interface PersonSaid {
+  /** The message's id: said again, it lands once. */
+  readonly id: string;
+  readonly by: {
+    readonly id: number;
+    readonly login: string;
+    readonly via?: string | undefined;
+  };
+  readonly text: string;
 }
 
 /** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
@@ -1046,6 +1067,7 @@ type AskKind =
   | "approval"
   | "key"
   | "transcripts"
+  | "permission"
   | "invitation"
   | "assigned"
   | "mention"
@@ -1061,6 +1083,7 @@ const ASK_KIND_NAMES: readonly AskKind[] = [
   "approval",
   "key",
   "transcripts",
+  "permission",
   "invitation",
   "assigned",
   "mention",
@@ -1094,6 +1117,18 @@ interface ReadyAsk {
    * without it. Read or not, until they write there (asks.ts awaited).
    */
   readonly asks: boolean;
+  /** What an agent asks to be allowed, for a `permission`; null for any other kind. */
+  readonly step: ReadyStep | null;
+}
+
+/** A step an agent asks its person to allow. */
+interface ReadyStep {
+  /** After "asks to": "run a command". */
+  readonly wants: string;
+  /** The command, or the file; "" where it isn't known. Shown on a signed-in page, and never on a phone's lock screen. */
+  readonly what: string;
+  /** The agent has stopped, and waits for the answer; false while it goes on with other work. */
+  readonly waits: boolean;
 }
 
 interface ReadyMention {
@@ -1171,6 +1206,7 @@ export type {
   AskKind,
   ReadyAsk,
   ReadyMention,
+  ReadyStep,
   ReadyGroup,
   ReadyAnswer,
   Wrote,
@@ -1238,6 +1274,7 @@ export type {
   AgainAnswer,
   TakeAnswer,
   Waiter,
+  PersonSaid,
   QuestionAnsweredBody,
   QuestionAnsweredAnswer,
   AsleepBody,
