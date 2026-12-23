@@ -182,7 +182,14 @@ export default async function walk(w: Walk): Promise<void> {
     await heading(/What came/);
     await page.reload();
     await both("8-done");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await both("8-done-dark");
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto(base + repo);
+    check(
+      "the front page says what didn't come",
+      await page.getByText("7 pull requests and more didn't come.").isVisible(),
+    );
     await both("9-front-done");
 
     const list = (await (

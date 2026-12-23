@@ -92,6 +92,15 @@ export const missedWords = (
     return n === 0 ? [] : [{ what: count(n, one, many), why }];
   });
 
+/** That something didn't come, in a line, by the most telling of it: undefined where all of it came. */
+export const missingLine = (
+  missed: GithubImport.View["missed"],
+): string | undefined => {
+  const [first, ...rest] = missedWords(missed);
+  if (first === undefined) return undefined;
+  return `${first.what}${rest.length > 0 ? " and more" : ""} didn't come.`;
+};
+
 /** Why it stopped, and what going on takes. */
 export const STOPPED: Readonly<
   Record<NonNullable<GithubImport.View["stopped"]>, string>
