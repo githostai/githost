@@ -1,11 +1,11 @@
 // An open agent's page asks this every few seconds, same origin: `GET /-/read/agent?agent=<owner/name>`
 // answers {stamp, at} (lib/account/agent-now.ts), and the page reads itself again when the stamp has
-// changed (components/agents/KeepsUp.astro). It asks about the agent, not one session of it, so a
-// session that starts while the page is open is seen too.
+// changed (components/agents/KeepsUp.astro). It asks about the agent and whichever session is its newest, so
+// one that starts while the page is open is seen too.
 //
 // An agent whose statuses the viewer can't read answers 404; signed out, 401 (the middleware).
 //
-// Bounds, in subrequests: 2 (the directory, its home).
+// Bounds, in subrequests: 3 (the directory, its home, its session).
 import { HttpError } from "@githost/lib/http-error";
 import type { APIRoute } from "astro";
 import { agentNow } from "../../../lib/account/agent-now";
