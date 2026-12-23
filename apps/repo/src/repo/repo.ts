@@ -158,6 +158,8 @@ interface RepoVal extends RepoDef, RepoVersioned {
   readonly wikiOf: number | null;
   /** In a repository whose wiki has been made, the wiki's id; null otherwise. */
   readonly wikiId: number | null;
+  /** The agent that made it; null for a person, and in one made before this was kept. */
+  readonly madeBy: number | null;
 }
 
 interface RepoSettings {

@@ -34,7 +34,7 @@ interface Making {
   readonly agent: Usage.MakingAgent | undefined;
   /**
    * An agent making it, then its whole chain as its seal has it (creator first, up to the person). The
-   * new repository's Tenant makes the maker its admin when it's its own agent, and records them all.
+   * new repository's Tenant gives the maker its role there when it's its own agent (ReachOps.made).
    */
   readonly makers: readonly number[];
   /** The site administrator making it under its owner: who `repo.created` says made it. */
@@ -51,12 +51,14 @@ const OWN_MAKING: Omit<Making, "cause"> = {
 /**
  * How `caller` makes a repository under `ownerId`. Under its own account, nothing is checked and no
  * one added: ownership is the role. An owned agent owns no repositories and creates in its owner's
- * account, where ownership gives an agent nothing, so it's made the repository's
- * admin. Only it: the agents above it don't lower its rank there (ReachSql's linkRank), and a chain
- * answers for an agent without owning what it makes. Anyone else is the Tenant's to
- * let in.
+ * account, where ownership gives an agent nothing, so it's given a role there (AccessSetOps.madeRole). Only
+ * it: a chain answers for an agent without owning what it makes. Anyone else is the Tenant's to let in.
  */
-function makingUnder(caller: Principal, ownerId: number): Making {
+function makingUnder(
+  caller: Principal,
+  ownerId: number,
+  makes: Usage.Makes,
+): Making {
   const cause = Audit.causeOf(caller);
   if (caller.id === ownerId) return { ...OWN_MAKING, cause };
   if (caller.owner === ownerId)
@@ -66,6 +68,8 @@ function makingUnder(caller: Principal, ownerId: number): Making {
         id: caller.id,
         grantVersion: caller.grantVersion,
         chain: caller.chain,
+        makes,
+        moved: false,
       },
       makers: [caller.id, ...caller.chain],
       cause,

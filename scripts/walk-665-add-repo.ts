@@ -3,7 +3,8 @@
 // seeded team: an agent of harbor's made to work in harbor/host; under What it may do, Add a repository…; a name
 // harbor has no repository by, refused beside its box; then harbor/books, added, and its Repositories tab lists it.
 // Then taken away: the confirmation in place, then its role there removed, and gone from its Repositories tab. Last,
-// ines, who can push to harbor/trials and doesn't administer it, takes it away from her own agent there.
+// ines, who can push to harbor/trials and doesn't administer it, takes it away from her own agent there, and adds it
+// to another of hers to read, then to write (#894).
 // Only made-up people and repositories.
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
@@ -16,6 +17,14 @@ export default async function walk(w: Walk): Promise<void> {
   const says = async (what: string, re: RegExp): Promise<void> => {
     const text = await main();
     check(what, re.test(text), text.slice(0, 1200));
+  };
+  /** As `says`, for a role just given: its person's own list hears of it a moment after the form answers. */
+  const saysSoon = async (what: string, re: RegExp): Promise<void> => {
+    for (let i = 0; i < 20 && !re.test(await main()); i++) {
+      await page.waitForTimeout(500);
+      await page.reload();
+    }
+    await says(what, re);
   };
   const four = async (name: string): Promise<void> => {
     for (const width of [1440, 390])
@@ -76,7 +85,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator("#add-repo-1").fill("harbor/books");
   await page.locator('button[value="add-repos"]').click();
   await page.waitForLoadState("load");
-  await says("it says what was added", /Added harbor\/books\./);
+  await says("it says what was added", /wren now has Write in harbor\/books\./);
   check("the form is closed", (await page.locator("#add-repo").count()) === 0);
   await four("added");
   await page.goto(`${base}/agents/harbor/wren?tab=repositories`);
@@ -194,5 +203,48 @@ export default async function walk(w: Walk): Promise<void> {
       "its own person, not an administrator there, takes it away",
       /kit has no role in harbor\/trials now\. Add it again/,
     );
+
+    // She changes her mind: it was she who took it off, so she may add it again (githost#898).
+    await page.getByRole("link", { name: "Add it again" }).click();
+    await page.waitForLoadState("load");
+    await page.locator('button[value="add-repos"]').click();
+    await page.waitForLoadState("load");
+    await saysSoon("she adds it to kit again", /harbor\/trials Writes/);
+
+    // 6. She adds the same repository to another agent of hers, to read alone (githost#894): she has no
+    // Collaborators page there.
+    await page.goto(`${base}/settings/agents?new=1`);
+    await page.locator("#agent-login").fill("tern");
+    await page.locator('button[value="create"]').click();
+    await page.waitForLoadState("load");
+    const settings = await page.goto(`${base}/harbor/trials/settings/access`);
+    check(
+      "harbor/trials has no Collaborators page for ines",
+      settings?.status() === 404,
+      settings?.status(),
+    );
+    await page.goto(`${base}/agents/ines/tern?add=1`);
+    check(
+      "write is chosen to begin with",
+      await page.locator('input[name="gives"][value="write"]').isChecked(),
+    );
+    await page.locator("#add-repo-1").fill("harbor/nowhere");
+    await page.locator('input[name="gives"][value="read"]').check();
+    await page.locator('button[value="add-repos"]').click();
+    await page.waitForLoadState("load");
+    check(
+      "a refusal keeps the role chosen",
+      await page.locator('input[name="gives"][value="read"]').isChecked(),
+    );
+    await four("role-kept");
+    await page.locator("#add-repo-1").fill("harbor/trials");
+    await page.locator('button[value="add-repos"]').click();
+    await page.waitForLoadState("load");
+    await saysSoon("tern reads there, and no more", /harbor\/trials Reads/);
+    await page.goto(`${base}/agents/ines/tern?add=1`);
+    await page.locator("#add-repo-1").fill("harbor/trials");
+    await page.locator('button[value="add-repos"]').click();
+    await page.waitForLoadState("load");
+    await saysSoon("named again, its role changes", /harbor\/trials Writes/);
   }
 }
