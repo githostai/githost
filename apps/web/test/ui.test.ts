@@ -2252,6 +2252,21 @@ void describe("server rendering", () => {
     const today = await page("?mine=1&days=1");
     assert.match(today, /today so far/);
     assert.doesNotMatch(today, /class="sd-day/);
+    // This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
+    assert.match(week, /href="\/agents\/spend\?mine=1&(?:amp;)?days=month"/);
+    const bar =
+      /href="(\/agents\/spend\?mine=1&(?:amp;|#38;)?day=[\d-]+)"/.exec(
+        week,
+      )?.[1];
+    assert.ok(bar !== undefined, "no day is a link");
+    const day = await page(
+      bar.replace("/agents/spend", "").replace(/&(?:amp;|#38;)/, "&"),
+    );
+    assert.match(day, /aria-current="true"/);
+    assert.equal(day.match(/class="sd-day/g)?.length, 7);
+    assert.match(day, />All 7 days<\/a>/);
+    assert.match(day, /\$4\.00/);
+    assert.doesNotMatch(day, /Tidy the|pull request merged/);
     assert.equal(
       (await fetch(`${base}/agents/spend?org=nobodys`, { headers })).status,
       404,
@@ -2304,11 +2319,19 @@ void describe("server rendering", () => {
       /href="\/agents\/tree\?under=ada%2F[^"]+"[^>]*>Show the \d+ agents? [^<]+ started</,
     );
     const below = await fetch(`${base}/agents/tree?under=ada%2Fledger-bot`, {
-      headers,
+      headers: { cookie: `${headers.cookie}; tz=UTC` },
     });
     assert.equal(below.status, 200);
     const belowPage = await below.text();
     assert.match(belowPage, /<h1[^>]*>Started by ledger-bot</);
+    // What they all spent, as Spend says it: more than those listed did, since one has retired.
+    assert.match(
+      belowPage,
+      /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // And each row is what that agent spent of it, not all it ever has.
+    assert.match(belowPage, /spent <\/span>\$96\.80</);
+    assert.match(belowPage, /spent <\/span>\$30\.40</);
     assert.match(belowPage, />csv-reader<\/a>[\s\S]*?>csv-writer<\/a>/);
     assert.equal(
       (await fetch(`${base}/agents/tree?under=ada%2Fnobody`, { headers }))
