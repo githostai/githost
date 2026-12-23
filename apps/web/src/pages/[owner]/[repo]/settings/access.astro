@@ -282,6 +282,8 @@ const FEW = 10;
                     const may = c.acts;
                     const every = isEverywhere(c);
                     const by = c.sources[0];
+                    // The heading says the role; the row, only what's other than that: 160 rows that repeat it hide the few that differ.
+                    const limited = may !== null && writes(may) && c.lifted === undefined && ((c.refPatterns?.length ?? 0) > 0 || (c.paths?.length ?? 0) > 0);
                     return <li class="ac-row">
                       <div class="set-row">
                         <div class="set-who">
@@ -291,14 +293,9 @@ const FEW = 10;
                             {/* What it can do here, which for an agent its person's own role may hold below what it was given. */}
                             {may === null ? (
                               <p class="set-row-d"><Label variant="attention" size="sm">{isPublic ? "only reads" : "no access"}</Label></p>
-                            ) : (
+                            ) : limited && (
                               <p class="set-row-d">
-                                <span class="ac-perm">{permissionLabel(may)}</span>
-                                {" · "}
-                                {!writes(may) ? PERMISSIONS.find((p) => p.key === may)?.hint : c.refPatterns?.length && c.lifted === undefined ? (
-                                  <>limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</>
-                                ) : "pushes to any branch"}
-                                {c.paths?.length && writes(may) && c.lifted === undefined ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
+                                {c.refPatterns?.length ? <>Limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</> : "Any branch"}{c.paths?.length ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
                               </p>
                             )}
                             {/* Where it comes from, unless it was given here. */}
