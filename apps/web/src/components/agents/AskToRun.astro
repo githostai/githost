@@ -57,7 +57,7 @@ const by = stands.kind === "allowed" || stands.kind === "refused" ? stands.by : 
 const upFirst = (t: string): string => t.slice(0, 1).toUpperCase() + t.slice(1);
 const ID = `ask-${ask.id}`;
 ---
-<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind}`}>
+<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${!answerable ? "" : may.allow ? "yes no" : "no"}`}>
   <header class="ask-head">
     <span class:list={["ask-mark", stands.kind === "allowed" ? "is-allowed" : open && "is-open"]}><Icon name={stands.kind === "allowed" ? "check-circle" : open ? (runs.path === null ? "terminal" : "pencil") : "info"} /></span>
     <div class="ask-title">
@@ -74,7 +74,7 @@ const ID = `ask-${ask.id}`;
     </div>
   </header>
   {stands.kind === "unreached" && <p class="ask-note" role="status"><Icon name="alert" /><span>The answer given here didn't reach {short}, so {short} still waits.{away === null && ` Try again, or answer on ${there}.`}</span></p>}
-  {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken: what {short} asks has changed. Read it again.</span></p>}
+  {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken. This still waits, so you can answer it now.</span></p>}
   {(runs.shown.length > 0 || open) && <div class="ask-body">
     {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}

@@ -1091,7 +1091,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} />}
       <SinceLooked agent={login} />
-      {a.sessions !== null && !gone && <AskedHere asked={asked} named={Astro.url.searchParams.has("question")} short={short} on={askedOn} about={lastAsked?.kind === "note" ? gist(lastAsked.text) : null} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
+      {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} about={lastAsked?.kind === "note" ? gist(lastAsked.text) : null} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (

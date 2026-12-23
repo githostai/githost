@@ -87,8 +87,8 @@ answer again when it's sent, so the page never offers what would be refused. Wha
   and value, and each character nobody sees as its code (`@githost/lib/unseen`). The answer carries the digest of what was shown.
 - **A question stays where it is.** `AskedHere.astro` puts its id in the address, and the open page keeps asking for that
   one. The next one comes by a press of its own, where neither answer was.
-- **A tap on its way lands on nothing.** Presses are held back for 0.7 seconds after the page has opened at a question or
-  changed one by itself, and the card keeps its height.
+- **A tap on its way lands on nothing.** Presses are held back for 0.7 seconds after a page with a question on it has opened, and
+  each time one appears, changes or moves by itself, and the card keeps its height.
 - **No buttons where nobody would hear.** With the agent's computer not connected, or nothing on it listening, the card says so
   in place of them, and looks again every 15 seconds.
 - **Nothing is said before it's known.** An answer is "sending" until the agent's side takes it, and "Allowed" once the step has
