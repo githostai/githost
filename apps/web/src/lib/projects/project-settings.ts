@@ -15,7 +15,6 @@ import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { formText } from "../form";
-import { ownerProjectsPath } from "../format";
 
 export interface SettingsPage {
   readonly view: ProjectView;
@@ -109,7 +108,7 @@ const said = (
 
 /**
  * A settings form's write, then where to go: the settings again with what happened, or, once the
- * Project is deleted, its owner's Projects list. A refused save of something typed is answered with it
+ * Project is deleted, the page that restores it. A refused save of something typed is answered with it
  * (RefusedSave), for the page to show again. Undefined when the route names no Project the viewer sees.
  */
 export async function settingsWrite(
@@ -152,14 +151,11 @@ export async function settingsWrite(
           { confirm: "delete" },
           "#danger",
         );
-      const was = await onProject(s, "project delete", (a) =>
+      await onProject(s, "project delete", (a) =>
         ProjectsClient.remove(a, found.id),
       );
-      return said(
-        ownerProjectsPath(route.kind, was.project.ownerLogin),
-        "done",
-        `${was.project.title} is deleted.`,
-      );
+      // Its own page, which says so, and how to bring it back (deleted-projects.ts).
+      return `${base}/deleted`;
     }
     const patch: ProjectPatch =
       action === "about"

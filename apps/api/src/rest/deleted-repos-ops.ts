@@ -20,20 +20,25 @@ import {
 } from "./rest-ops.ts";
 import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 
-/** A list's caller: a full credential's. A fine-grained token names repositories, and none of these. */
-async function lister(call: RestCall): Promise<Deps> {
+/** A list's caller: a full credential's. A fine-grained token names repositories, and none of what's deleted. */
+async function lister(
+  call: RestCall,
+  what: "repositories" | "Projects" = "repositories",
+): Promise<Deps> {
   const caller = await callerOf(call, READ_METER);
   if ((caller.principal?.token ?? null) !== null)
     throw new HttpError({
       status: 403,
       type: "forbidden",
       message:
-        "fine-grained tokens can't list deleted repositories; use a session or a full-access token",
+        "fine-grained tokens can't list deleted " +
+        what +
+        "; use a session or a full-access token",
     });
   return await depsFor(call, caller);
 }
 
-/** A repository's id in a path; 404 for anything that can't be one. */
+/** A repository's or a Project's id in a path; 404 for anything that can't be one. */
 function idOf(id: string): number {
   const n = /^\d{1,16}$/.test(id) ? Number(id) : 0;
   if (!Number.isSafeInteger(n) || n <= 0)
@@ -86,6 +91,8 @@ async function deleteForGood(call: RestCall, id: string): Promise<Response> {
 }
 
 export {
+  idOf,
+  lister,
   deleteForGood,
   getOrgDeletedRepos,
   getUserDeletedRepos,

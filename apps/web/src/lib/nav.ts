@@ -31,6 +31,7 @@ import {
   repoIssuesPath,
   repoPath,
   repoPullsPath,
+  modsPath,
   repoSettingsPath,
   reposPath,
   settingsPath,
@@ -616,6 +617,7 @@ export type RepoSettingsKey =
   | "keys"
   | "mirror"
   | "hooks"
+  | "mods"
   | "security_analysis"
   | "secrets-actions"
   | "secrets-codespaces";
@@ -684,6 +686,15 @@ export function repoSettingsNav(
       icon: "webhook",
       href: repoSettingsPath(repo, "hooks"),
       enabled: detail === undefined || viewerCan(detail, "hooks:admin"),
+    },
+    {
+      // Readers see the page too, without this menu (ModsFrame.astro): here because it changes what the repository does, and a
+      // repository without mods has no other way to it.
+      key: "mods",
+      label: "Mods",
+      icon: "code",
+      href: modsPath(repo),
+      enabled: detail !== undefined && viewerCan(detail, "contents:write"),
     },
     {
       key: "security_analysis",

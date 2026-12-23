@@ -1,0 +1,16 @@
+---
+// A deleted Project (target URL `/users/<user>/projects/<n>/deleted`), for its admins: who deleted it, and Restore
+// (lib/projects/deleted-projects.ts). Its forms post here.
+import DeletedProject from "../../../../../components/projects/DeletedProject.astro";
+import { deletedPage, deletedWrite } from "../../../../../lib/projects/deleted-projects";
+
+const { services, me } = Astro.locals;
+const route = { kind: "users" as const, owner: Astro.params.user ?? "", number: Astro.params.n ?? "" };
+if (Astro.request.method === "POST") {
+  const to = await deletedWrite(services, route, Astro.request);
+  return to === undefined ? Astro.rewrite("/404") : Astro.redirect(to, 303);
+}
+const project = await deletedPage(services, route);
+if (project === undefined) return Astro.rewrite("/404");
+---
+<DeletedProject project={project} url={Astro.url} viewer={me?.name} person={me?.kind === "user"} />
