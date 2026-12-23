@@ -5,14 +5,42 @@
 //! see each of these files as changed, and commit it whole, into the history of everybody who clones.
 //! [`settings`] are for the agent's own git: with git-lfs where it's installed, and where it isn't, a refusal
 //! ([`clean`]) that says why.
+//!
+//! **A clone githost-runner makes brings pointers, and the files after** ([`ready`], then [`bring`]), so nobody waits
+//! for them to begin. Up to [`LIMIT`] of them come by themselves. [`NOTE`], in the clone's `.git`, is there while any
+//! of them isn't, and says which and what to do.
 
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+type Res<T> = Result<T, String>;
 
 /// A clone, a pull or a switch goes on when a file isn't on githost, leaving its pointer. git-lfs would stop there,
 /// and an agent would have no repository for want of one picture.
 pub const GO_ON: (&str, &str) = ("GIT_LFS_SKIP_DOWNLOAD_ERRORS", "1");
+
+/// A clone brings pointers alone.
+pub const POINTERS: (&str, &str) = ("GIT_LFS_SKIP_SMUDGE", "1");
+
+/// How much a clone brings by itself, in all. A repository may hold far more than its agent's work needs, or its disk
+/// has room for. Past this none come, so nobody has to work out which did.
+const LIMIT: u64 = 1_000_000_000;
+
+/// In a clone's `.git`, while a file kept in Git LFS isn't in it: which, and what to do, for whoever works there.
+pub const NOTE: &str = "githost-large-files";
+/// How it begins while they're on their way.
+const COMING: &str =
+    "githost-runner is bringing this repository's large files now, in the background.";
+/// What's at a path until its file is there.
+const POINTER_THERE: &str =
+    "What's at the path of one that isn't here is a pointer: a few lines of text that name it.";
+
+/// Files and folders named in a note, at most.
+const NAMED: usize = 20;
 
 /// A pointer is under this, as git-lfs has it.
 const MAX_POINTER: usize = 1024;
@@ -164,6 +192,251 @@ fn held_whole(path: &str) -> bool {
         return false;
     };
     bytes >= MAX_POINTER || git("blob").is_some_and(|held| pointer(&held).is_none())
+}
+
+/// git in a clone, as githost-runner runs it there, with `env`.
+fn git_in(work: &Path, env: &[(String, String)], args: &[&str]) -> Command {
+    let mut c = Command::new("git");
+    c.args(crate::clones::UNTRUSTED)
+        .args(args)
+        .current_dir(work)
+        .env(crate::clones::PROTOCOLS.0, crate::clones::PROTOCOLS.1)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null());
+    c
+}
+
+/// A clone just made with [`POINTERS`], before anybody works in it: where it uses Git LFS, git-lfs's own hooks, without
+/// which a push would send a pointer and never its file, and the note that its files are still to come.
+pub fn ready(work: &Path) {
+    let git_dir = work.join(".git");
+    // It fails where nothing matches, and where nothing has been committed.
+    let attributes = ["grep", "-q", "filter=lfs", "HEAD", "--", "*.gitattributes"];
+    if crate::clones::git(&git_dir, &attributes, &[], None).is_err() {
+        return;
+    }
+    // The clone is good without its note, on a disk too full to write one.
+    let note = |said: &str| {
+        let _ = std::fs::write(git_dir.join(NOTE), format!("{said}\n{POINTER_THERE}\n"));
+    };
+    if !installed(&std::env::var("PATH").unwrap_or_default()) {
+        return note(
+            "This repository keeps files in Git LFS, and git-lfs isn't installed here. With it (https://git-lfs.com), \
+             `git lfs pull` brings them.",
+        );
+    }
+    // Its own folder, over any the person's settings name for all their repositories.
+    let hooks = format!("core.hooksPath={}", git_dir.join("hooks").display());
+    let done = git_in(work, &[], &["-c", &hooks, "lfs", "update"]).output();
+    let failed = match &done {
+        Ok(o) if o.status.success() => return note(COMING),
+        Ok(o) => String::from_utf8_lossy(&o.stderr).trim().to_string(),
+        Err(e) => e.to_string(),
+    };
+    note(&format!(
+        "This repository keeps files in Git LFS, and git-lfs couldn't be set up in this clone ({failed}). Before you \
+         push one, run `git lfs update` here. `git lfs pull` brings them."
+    ));
+}
+
+/// Whether the files of the clone at `work` are still to be brought.
+pub fn to_come(work: &Path) -> bool {
+    std::fs::read_to_string(work.join(".git").join(NOTE)).is_ok_and(|n| n.starts_with(COMING))
+}
+
+/// One file kept in Git LFS, as `git lfs ls-files` tells of it.
+#[derive(serde::Deserialize)]
+struct Listed {
+    name: String,
+    size: u64,
+    oid: String,
+    /// It's in the working tree, and not its pointer.
+    checkout: bool,
+}
+
+fn listed(work: &Path) -> Res<Vec<Listed>> {
+    #[derive(serde::Deserialize)]
+    struct Files {
+        files: Option<Vec<Listed>>,
+    }
+    let o = git_in(work, &[], &["lfs", "ls-files", "--json"])
+        .output()
+        .map_err(|e| format!("git lfs ls-files: {e}"))?;
+    if !o.status.success() {
+        let said = String::from_utf8_lossy(&o.stderr);
+        return Err(format!("git lfs ls-files: {}", said.trim()));
+    }
+    let files: Files =
+        serde_json::from_slice(&o.stdout).map_err(|e| format!("git lfs ls-files: {e}"))?;
+    Ok(files.files.unwrap_or_default())
+}
+
+/// How a clone's files came.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Came {
+    /// There were none to bring.
+    Nothing,
+    All(u64),
+    /// Not all of them, and the note says which: how many of how many bytes aren't there.
+    Not(usize, u64),
+}
+
+/// The files of the clone at `work` whose note says they're to come, with `env`'s credentials. Somebody may be working
+/// there: git-lfs replaces a pointer nobody has changed, and nothing else. `keep`: git-lfs's own copies stay too. Without
+/// them it fetches one again when it's next asked for it, and the clone is half as large to save.
+pub fn bring(
+    work: &Path,
+    env: &[(String, String)],
+    keep: bool,
+    live: &dyn Fn() -> bool,
+) -> Res<Came> {
+    if !to_come(work) {
+        return Ok(Came::Nothing);
+    }
+    let note = work.join(".git").join(NOTE);
+    let write = |said: String| std::fs::write(&note, said).map_err(|e| format!("{NOTE}: {e}"));
+    let files = match listed(work) {
+        Ok(files) => files,
+        Err(e) => {
+            write(format!(
+                "This repository keeps files in Git LFS, and githost-runner couldn't tell how much: {e}\n\
+                 `git lfs pull` brings them.\n{POINTER_THERE}\n"
+            ))?;
+            return Err(e);
+        }
+    };
+    let away: Vec<&Listed> = files.iter().filter(|f| !f.checkout).collect();
+    let bytes = bytes_of(&away);
+    if bytes > LIMIT {
+        write(too_much(&away, bytes))?;
+        return Ok(Came::Not(away.len(), bytes));
+    }
+    let failed = pull(work, env, live)?;
+    let files = listed(work)?;
+    let away: Vec<&Listed> = files.iter().filter(|f| !f.checkout).collect();
+    if !keep {
+        for f in files.iter().filter(|f| f.checkout && f.oid.len() == 64) {
+            let at = work.join(".git/lfs/objects");
+            let _ = std::fs::remove_file(at.join(&f.oid[..2]).join(&f.oid[2..4]).join(&f.oid));
+        }
+    }
+    if away.is_empty() {
+        std::fs::remove_file(&note).map_err(|e| format!("{NOTE}: {e}"))?;
+        return Ok(Came::All(bytes));
+    }
+    write(missing(&away, failed.as_deref()))?;
+    Ok(Came::Not(away.len(), bytes_of(&away)))
+}
+
+/// `git lfs pull`, stopped when `live` says so. What it said when not every file came.
+fn pull(work: &Path, env: &[(String, String)], live: &dyn Fn() -> bool) -> Res<Option<String>> {
+    let mut child = git_in(work, env, &["lfs", "pull"])
+        .env(GO_ON.0, GO_ON.1)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git lfs pull: {e}"))?;
+    let stderr = child.stderr.take();
+    let said = std::thread::spawn(move || {
+        let mut said = Vec::new();
+        if let Some(mut e) = stderr {
+            let _ = e.read_to_end(&mut said);
+        }
+        String::from_utf8_lossy(&said).into_owned()
+    });
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| format!("git lfs pull: {e}"))? {
+            break status;
+        }
+        if !live() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("its session ended first".into());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let said = said.join().unwrap_or_default();
+    Ok((!status.success()).then_some(said))
+}
+
+/// One file at two paths is fetched once.
+fn bytes_of(files: &[&Listed]) -> u64 {
+    let each: BTreeMap<&str, u64> = files.iter().map(|f| (f.oid.as_str(), f.size)).collect();
+    each.values().sum()
+}
+
+fn count(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "file" } else { "files" })
+}
+
+/// In thousands, as githost's pages count.
+fn size(bytes: u64) -> String {
+    let (unit, over) = match bytes {
+        0..1_000 => return format!("{bytes} B"),
+        1_000..1_000_000 => ("KB", 1e3),
+        1_000_000..1_000_000_000 => ("MB", 1e6),
+        _ => ("GB", 1e9),
+    };
+    format!("{:.1} {unit}", bytes as f64 / over)
+}
+
+/// The note where there's more than comes by itself: how much, by the folders at the top.
+fn too_much(away: &[&Listed], bytes: u64) -> String {
+    let mut folders: BTreeMap<&str, Vec<&Listed>> = BTreeMap::new();
+    for f in away {
+        let folder = f.name.split_once('/').map_or("", |(top, _)| top);
+        folders.entry(folder).or_default().push(f);
+    }
+    let mut folders: Vec<(&str, usize, u64)> = folders
+        .into_iter()
+        .map(|(name, files)| (name, files.len(), bytes_of(&files)))
+        .collect();
+    folders.sort_by_key(|(_, _, bytes)| std::cmp::Reverse(*bytes));
+    let mut said = format!(
+        "This repository keeps {}, {}, in Git LFS: more than githost-runner brings by itself, so none came.\n\
+         {POINTER_THERE}\n\
+         To bring the ones you need, by folder or by name: git lfs pull --include 'folder/**'\n\n",
+        count(away.len()),
+        size(bytes)
+    );
+    for (name, files, bytes) in folders.iter().take(NAMED) {
+        let at = if name.is_empty() {
+            "at the top".into()
+        } else {
+            format!("{name}/")
+        };
+        said += &format!("- {at}: {}, {}\n", count(*files), size(*bytes));
+    }
+    if folders.len() > NAMED {
+        said += &format!("- and {} more folders\n", folders.len() - NAMED);
+    }
+    said
+}
+
+/// The note where some were asked for and didn't come.
+fn missing(away: &[&Listed], failed: Option<&str>) -> String {
+    let mut said = format!(
+        "{} kept in Git LFS didn't come.\n{POINTER_THERE}\n\
+         Try again with: git lfs pull\n\
+         One that isn't on githost has to be sent by somebody who has it, from their clone: git lfs push --all <address>\n\n",
+        count(away.len())
+    );
+    let names: BTreeSet<&str> = away.iter().map(|f| f.name.as_str()).collect();
+    for name in names.iter().take(NAMED) {
+        said += &format!("- {name}\n");
+    }
+    if names.len() > NAMED {
+        said += &format!("- and {} more\n", names.len() - NAMED);
+    }
+    if let Some(why) = failed.map(str::trim).filter(|w| !w.is_empty()) {
+        let last: Vec<&str> = why.lines().rev().take(3).collect();
+        said += "\nWhat git-lfs said:\n";
+        for line in last.into_iter().rev() {
+            said += &format!("{line}\n");
+        }
+    }
+    said
 }
 
 /// The settings as a section of a git config file, each value quoted by `quoted`.

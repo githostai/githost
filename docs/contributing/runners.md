@@ -143,6 +143,13 @@ In a container there's one agent, and the container is its own machine and its b
 
 **An agent's git has settings of its own, so it has to be told of git-lfs** (`lfs.rs`, githost/githost#956). git ignores a filter it has no settings for, and says nothing. Every file kept in Git LFS then looks changed, and `git add -A` puts it whole into the history. So where git-lfs is on the person's PATH, the session's git has the settings `git lfs install` writes. Where it isn't, adding such a file is refused, and the refusal says what to do. A file git already holds whole is let through, because refusing it would stop even `git status`. A clone, a pull or a switch goes on when a file isn't on githost, and leaves its pointer. `tests/lfs.rs` tries all of it with the real programs.
 
+**A clone githostd makes brings pointers, and the files after** (`lfs::ready`, `lfs::bring`). Nobody waits for them to begin, and none that's missing fails a start:
+
+- **Up to 1 GB comes by itself** (`LIMIT`). Past that none do, so nobody has to work out which did.
+- **`.git/githost-large-files` is there while any file isn't.** It says which, and what to do, and the agent's first words name it. A file that says they're still coming is how the next wake knows to bring them.
+- **The clone gets git-lfs's own hooks.** githostd clones with hooks off, and without `pre-push` a push sends a pointer and never its file.
+- **Where a folder is saved, git-lfs's own copies go** once the files are in place, or each would be saved twice. git-lfs fetches one again when it's asked for.
+
 ## Sleeping
 
 A session sleeps once it has been idle for its timeout, and its container shuts down. Where a runner has every place taken and githost says an agent waits for one (`wants_room`, on each take's and report's answer), the agent that has been finished longest gives its place up after half a minute, one at a time; one set never to sleep keeps it. **The rule is that a machine may shut down only if everything that reaches it can start it again.** What comes through githost can: a delivery, the agent's page, `gh codespace ssh`. A client githost can't hear can't. Under Remote Control, for example, its person talks to it from the Claude app, not through githost. So while that's on, githost sends a timeout of 0, never sleep (`jobs/idle-timeout.ts`). The timeout belongs to the session and comes with its job. Idle is counted from the newest write to _any_ of the session's conversation files, since Claude Code sometimes moves to a new one.

@@ -2,7 +2,9 @@
 //! changed by nobody; without it, one is never added whole. Tried with git, git-lfs and githost-runner themselves.
 #![cfg(unix)]
 
+use githostd::lfs;
 use githostd::session_env::{Paths, vars};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -36,7 +38,10 @@ fn session(name: &str, lfs: bool) -> Tried {
             .map(|d| d.join(program))
             .find(|p| p.is_file())
             .unwrap_or_else(|| panic!("these tests need {program}"));
-        std::os::unix::fs::symlink(at, bin.join(program)).unwrap();
+        // Not a link: git looks for its other programs from where it's called.
+        let to = bin.join(program);
+        std::fs::write(&to, format!("#!/bin/sh\nexec '{}' \"$@\"\n", at.display())).unwrap();
+        std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let person = |k: &str| match k {
         "PATH" => Some(bin.display().to_string()),
@@ -150,7 +155,12 @@ fn with_git_lfs_a_new_large_file_goes_in_as_a_pointer() {
     let picture = b"a picture";
     let origin = t.origin(picture);
     // The file isn't anywhere the clone can fetch it from: it goes on, with the pointer.
-    t.git(&t.root, &["clone", "-q", origin.to_str().unwrap(), "clone"]);
+    let o = t.run(
+        &t.root,
+        &["clone", "-q", origin.to_str().unwrap(), "clone"],
+        &[],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let clone = t.root.join("clone");
     assert!(
         std::fs::read_to_string(clone.join("kept.png"))
@@ -166,4 +176,152 @@ fn with_git_lfs_a_new_large_file_goes_in_as_a_pointer() {
     let held = t.git(&clone, &["cat-file", "-p", ":new.png"]);
     assert!(held.starts_with("version https://git-lfs"), "{held}");
     assert!(held.ends_with("size 2000"), "{held}");
+}
+
+/// A bare repository beside the session, at a `file://` address, holding `files` kept in Git LFS and each one's file.
+fn kept(t: &Tried, files: &[(&str, &[u8])]) -> (PathBuf, String) {
+    let (from, bare) = (t.root.join("from"), t.root.join("bare.git"));
+    let address = format!("file://{}", bare.display());
+    t.git(&t.root, &["init", "-q", "--bare", "-b", "main", "bare.git"]);
+    t.git(&t.root, &["init", "-q", "-b", "main", "from"]);
+    std::fs::write(
+        from.join(".gitattributes"),
+        "*.png filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    for (name, holds) in files {
+        let at = from.join(name);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, holds).unwrap();
+    }
+    t.git(&from, &["add", "-A"]);
+    t.git(&from, &["commit", "-qm", "first"]);
+    t.git(&from, &["push", "-q", &address, "main"]);
+    (bare, address)
+}
+
+/// A clone as githost-runner makes one, ready for its files.
+fn cloned(t: &Tried, address: &str) -> PathBuf {
+    let o = t.run(
+        &t.root,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "clone",
+            "-q",
+            address,
+            "clone",
+        ],
+        &[lfs::POINTERS],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let clone = t.root.join("clone");
+    lfs::ready(&clone);
+    clone
+}
+
+fn bring(t: &Tried, clone: &Path) -> lfs::Came {
+    let mut env = t.env.clone();
+    env.push(("GIT_ALLOW_PROTOCOL".into(), "file".into()));
+    lfs::bring(clone, &env, false, &|| true).unwrap()
+}
+
+fn note(clone: &Path) -> Option<String> {
+    std::fs::read_to_string(clone.join(".git").join(lfs::NOTE)).ok()
+}
+
+#[test]
+fn a_clones_large_files_come_after_it_and_a_push_sends_new_ones() {
+    let t = session("bring", true);
+    let (bare, address) = kept(&t, &[("a.png", b"one picture"), ("art/b.png", b"another")]);
+    let clone = cloned(&t, &address);
+    assert!(lfs::to_come(&clone), "{:?}", note(&clone));
+    let there = |name: &str| std::fs::read(clone.join(name)).unwrap();
+    assert!(there("a.png").starts_with(b"version https://git-lfs"));
+
+    assert_eq!(bring(&t, &clone), lfs::Came::All(18));
+    assert_eq!(there("a.png"), b"one picture");
+    assert_eq!(there("art/b.png"), b"another");
+    assert_eq!(note(&clone), None);
+    assert_eq!(t.git(&clone, &["status", "--porcelain"]), "");
+    // Asked again, as at a wake, there's nothing to do.
+    assert_eq!(bring(&t, &clone), lfs::Came::Nothing);
+    // git-lfs's own copies are gone, and it fetches one again when a file is.
+    std::fs::remove_file(clone.join("a.png")).unwrap();
+    t.git(&clone, &["checkout", "-q", "--", "a.png"]);
+    assert_eq!(there("a.png"), b"one picture");
+
+    // A push sends a new file, by the hook the clone was given.
+    std::fs::write(clone.join("new.png"), "a new one").unwrap();
+    t.git(&clone, &["add", "new.png"]);
+    t.git(&clone, &["commit", "-qm", "new"]);
+    t.git(&clone, &["push", "-q", "origin", "main"]);
+    let held = t.git(&clone, &["cat-file", "-p", "HEAD:new.png"]);
+    let oid = held.split("sha256:").nth(1).unwrap()[..64].to_string();
+    let sent = bare
+        .join("lfs/objects")
+        .join(&oid[..2])
+        .join(&oid[2..4])
+        .join(&oid);
+    assert_eq!(std::fs::read(sent).unwrap(), b"a new one");
+}
+
+#[test]
+fn a_large_file_that_isnt_there_is_named_and_the_others_come() {
+    let t = session("missing", true);
+    let (bare, address) = kept(&t, &[("a.png", b"one picture"), ("b.png", b"another")]);
+    let held = t.git(&t.root.join("from"), &["cat-file", "-p", "HEAD:b.png"]);
+    let oid = &held.split("sha256:").nth(1).unwrap()[..64];
+    std::fs::remove_file(
+        bare.join("lfs/objects")
+            .join(&oid[..2])
+            .join(&oid[2..4])
+            .join(oid),
+    )
+    .unwrap();
+    let clone = cloned(&t, &address);
+    assert_eq!(bring(&t, &clone), lfs::Came::Not(1, 7));
+    assert_eq!(std::fs::read(clone.join("a.png")).unwrap(), b"one picture");
+    let said = note(&clone).unwrap();
+    assert!(
+        said.contains("- b.png\n") && !said.contains("- a.png"),
+        "{said}"
+    );
+    assert!(said.contains("git lfs push --all"), "{said}");
+    assert!(!lfs::to_come(&clone));
+}
+
+#[test]
+fn more_than_comes_by_itself_is_left_and_said_by_folder() {
+    let t = session("much", true);
+    let (_, address) = kept(&t, &[("a.png", b"one picture")]);
+    let from = t.root.join("from");
+    std::fs::create_dir_all(from.join("video")).unwrap();
+    std::fs::write(
+        from.join("video/film.png"),
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 12000000000\n",
+            "ab".repeat(32)
+        ),
+    )
+    .unwrap();
+    t.git(&from, &["add", "-A"]);
+    t.git(&from, &["commit", "-qm", "film"]);
+    t.git(&from, &["push", "-q", "--no-verify", &address, "main"]);
+    let clone = cloned(&t, &address);
+    assert_eq!(bring(&t, &clone), lfs::Came::Not(2, 12_000_000_011));
+    let said = note(&clone).unwrap();
+    assert!(said.contains("2 files, 12.0 GB"), "{said}");
+    assert!(
+        said.contains("- video/: 1 file, 12.0 GB\n- at the top: 1 file, 11 B"),
+        "{said}"
+    );
+    assert!(
+        std::fs::read(clone.join("a.png"))
+            .unwrap()
+            .starts_with(b"version")
+    );
+    // As it says to.
+    t.git(&clone, &["lfs", "pull", "--include", "a.png"]);
+    assert_eq!(std::fs::read(clone.join("a.png")).unwrap(), b"one picture");
 }
