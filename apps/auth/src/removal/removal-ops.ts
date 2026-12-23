@@ -165,7 +165,12 @@ function queue(
   QueueSql.enqueue<RemovalMessage>(
     context.sql,
     { type: "removal/step", act, attempt },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled,
+      // An attempt is counted only where the one before it failed.
+      failing: attempt > 0 ? true : undefined,
+    },
   );
 }
 

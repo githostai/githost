@@ -92,6 +92,7 @@ interface UnquoteMessage {
 
 const unquotePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "stored",
   why:
     "Lost, a deleted issue's words stay on the lines of the issues its comments named. It reads DO SQL " +
     "only and calls nothing, so it has nothing to retry.",

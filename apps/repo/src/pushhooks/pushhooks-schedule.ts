@@ -432,6 +432,7 @@ function scheduled(sql: SqlStorage): Scheduled[] {
 const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
   "pushhooks/tick": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "register.ts's schedule hooks' alarm: one waits for the earliest due, in place of any before it. Takes the hooks due, moves each to its next due time, and queues their run; local SQL only, never throws.",
     cost: 0,
     // At most 64 schedules (MAX_MATCHERS) read, and as many moved on.
@@ -439,6 +440,7 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
   },
   "pushhooks/schedule": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "One run of the schedule hooks due together, off the tick: the names, then the leaf's /event; each hook's run, with what it asked for queued as its own message. Schedules its own retry while the hook isn't due again, and records a failure after; never throws.",
     // The names 1, the leaf 1.
     cost: 3,

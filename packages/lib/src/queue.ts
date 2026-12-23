@@ -96,12 +96,23 @@ interface QueueClaimed<M extends QueueMessage> extends QueueMessageRef {
   readonly latest: number | null;
   /** When the hold it had ends (one that failed before), or null. */
   readonly heldUntil: number | null;
+  /** Since when it has been failing, or null. */
+  readonly failing: number | null;
 }
 
 /** Where a message waits: its priority, and when it's due (now when undefined). */
 interface QueueEnqueueParams {
   readonly priority: QueuePriority;
   readonly scheduled?: number | undefined;
+  /**
+   * Set by a receiver whose call failed, on the message that tries it again: true, or since when, where
+   * one message serves many and the receiver keeps each one's time. The queue keeps the time of the
+   * first failure from one try to the next, whatever their payloads, and whoever runs the instance is
+   * told once it's half an hour old (queue-ops.ts drain). Never for waiting on something that's only
+   * slow: that isn't a failure. `still` goes on with a walk that comes back to what failed, where this
+   * step didn't meet it: it keeps the time there was, if there was one.
+   */
+  readonly failing?: true | "still" | number | undefined;
 }
 
 /**
@@ -123,9 +134,38 @@ const QUEUE_RETRY: QueueRetry = { attempts: 6, baseMs: 2_000, capMs: 60_000 };
 /** Whether losing a message costs anything the next cause won't redo. */
 type QueueKind = "may-be-dropped" | "must-not-be-lost";
 
+/**
+ * What it may mean to people that a step is stuck, worst first: what an administrator is told, in the
+ * words packages/directory's stuck.ts and Home have for each. The first that's true of a step is its
+ * own.
+ */
+const QUEUE_IF_STUCK = [
+  /** Access that somebody ended may still work. */
+  "access",
+  /** An agent that was stopped may still be running. */
+  "running",
+  /** Something that was deleted may still be stored. */
+  "stored",
+  /** An agent or a check that should have gone on may be waiting. */
+  "waiting",
+  /** What somebody used or paid for may not be counted right. */
+  "money",
+  /** Somebody may not have been told something meant for them. */
+  "untold",
+  /** A change to a repository may be only partly done. */
+  "unfinished",
+  /** Nothing a person would notice soon: a list out of date, or tidying up. */
+  "tidying",
+] as const;
+type QueueIfStuck = (typeof QUEUE_IF_STUCK)[number];
+
+/** A type's kind, and for one that must not be lost, what it may mean to people when it's stuck. */
+type QueueKept =
+  | { readonly kind: "may-be-dropped"; readonly ifStuck?: undefined }
+  | { readonly kind: "must-not-be-lost"; readonly ifStuck: QueueIfStuck };
+
 /** What the drain needs of a message type, declared beside it. */
-interface QueueTypePolicy {
-  readonly kind: QueueKind;
+type QueueTypePolicy = QueueKept & {
   /** Why it's that kind, and why it's queued at all (ordered or scheduled): read in review. */
   readonly why: string;
   /** The most subrequests one receive may make: the drain runs it only when that much is left. */
@@ -137,7 +177,7 @@ interface QueueTypePolicy {
   readonly rows?: RowCeiling | undefined;
   /** Undefined: QUEUE_RETRY. A type that needs another says why in `why`. */
   readonly retry?: QueueRetry | undefined;
-}
+};
 
 /**
  * Every message type of a Domain, to its policy. Keyed by the Domain's message union's `type`s, so a
@@ -193,6 +233,7 @@ export type {
   QueueRetry as Retry,
   QueueKind as Kind,
   QueueTypePolicy as TypePolicy,
+  QueueIfStuck as IfStuck,
   QueuePolicies as Policies,
   QueueContext as Context,
   QueueReceiveAccess as ReceiveAccess,
@@ -203,6 +244,7 @@ export {
   QUEUE_PRIORITY_IDLE as PRIORITY_IDLE,
   QUEUE_PRIORITIES as PRIORITIES,
   QUEUE_RETRY as RETRY,
+  QUEUE_IF_STUCK as IF_STUCK,
   UnknownQueueMessage,
   unknownQueueMessage as unknownMessage,
 };

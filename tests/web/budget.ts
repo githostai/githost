@@ -330,7 +330,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/invitation.astro": 5, // the caller's pending memberships (one call); answering is one more, then a redirect
   // An org's settings pages (SettingsLayout's org scope): the org (3), the sign-in info's switches for
   // the nav's Billing entry (1), the shell's 2, then each page's own.
-  "orgs/[org]/settings.astro": 7, // General: saving its description is one write, then a redirect
+  "orgs/[org]/settings.astro": 9, // General: saving its description is one write, then a redirect; asked to delete it, its counts, its computers and its plan (3)
   "orgs/[org]/settings/member-privileges.astro": 8, // the org with its base permissions (4); saving them is one write
   "orgs/[org]/settings/codespaces.astro": 11, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), a page of the codespaces there and their names (2), the shell's 2; adding one, or stopping a codespace, is 2, then a redirect
   "orgs/[org]/settings/billing.astro": 11, // its plan, its cloud machines' month (1) and the names of who used the most (1), and with billing its subscription; a billing action is Stripe's redirect instead

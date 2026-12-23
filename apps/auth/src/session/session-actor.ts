@@ -245,18 +245,21 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/unheard": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the mark's own time, so a repeat lands once.",
     cost: 2,
     rows: { read: 6, written: 4 },
   },
   "session/owed": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "An agent that can't go on is one account's to put right, and this line is all that tells them; lost once it's over, it asks for good for what nobody has to do. Ensured in the step that writes what it's about, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs, so a try again can't bring old news; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it went wrong, so a repeat lands once.",
     cost: 3,
     rows: { read: 14, written: 6 },
   },
   "session/about": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A line about the agent that its Inbox or its people's didn't take when it was said, such as that it stopped because its repository was deleted. Nothing else says it, so lost, nobody hears. The receiver never throws: a send that may pass later queues its own successor with backoff, for an hour, after which it's old news; one refused for good is logged and let go. Its event is when it was said, so a repeat lands once.",
     cost: 1,
     // The message itself, or its successor queued.
@@ -264,6 +267,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/link": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A person who works with an agent in the Claude app can't see that its link is down until they try it, and only this tells them. Lost, they aren't told; or, once told, the line stays when the link is back. Scheduled for a while after the link went down, so one that comes back by itself says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. Its event is the link's own time, so a repeat lands once.",
     cost: 1,
     // The open session, the agent's state and stop read; the told mark, or a successor, written.
@@ -271,6 +275,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/coming-up": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Nothing took what was sent to a session that had only just come up, and it's looked at once it has had a minute. For a turn its plugin never reported, or the last message sent to it, nothing else may look again: lost, an agent whose plugin never reaches githost looks at work on every page. It reads the session as it stands and marks it only if nothing has taken for it since, so a repeat changes nothing.",
     cost: 0,
     // The open session and the agent's state read; the mark, its home's record and session/unheard written.
@@ -278,6 +283,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/prepare": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
     // A role's guide read (2), then what follows it. For a start: what its maker runs on (1), its devcontainer (2) and
     // its job (1), and its stop where it ended meanwhile (1). For a role changed as the agent sleeps, its wake, which is more.
@@ -286,12 +292,14 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/listed": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Pick counts the agent on the computer it was last told, and nothing else tells it if this is lost: an agent whose last change was its end would count there for good. So the mark stays set until the owner has the generation told. Queued because a failed push is tried again with backoff. The receiver never throws: a failed or overtaken push queues its own successor.",
     cost: 1,
     rows: { read: 40, written: 10 },
   },
   "session/told": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Ensured with a runner's move, one at a time per agent, to tell its home's lists, REST's run and Home what the move did. Lost, they'd say what the agent last did before it until its next change: a session that ended would show as working. It carries nothing, since the moved sessions are marked untold on their rows and the next telling of any kind (this, or a change that tells in place) tells them, each end once; so a repeat tells nothing new. The receiver writes in one transaction and never calls out or throws.",
     cost: 0,
     // The open session, the untold ends, the state row, what stops it, and the home's stream record:
@@ -303,6 +311,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/line": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "The line is how a running agent hears its goal or role changed, and how an asleep one's Inbox may wake it; nothing sends it again if this is lost. Queued so PUT /session/goal and /session/role make no call for it, and so a failed send is tried again with backoff. The receiver never throws: a send that may pass later (a 5xx, 408, 429, or no answer) queues its own successor; one refused for good is logged and let go. Its event id makes a repeat land once.",
     cost: 1,
     // The message itself, or its successor queued: the line goes to the agent's Inbox.
@@ -310,6 +319,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/asleep": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Queued with a session's move to asleep or to its end, or with the end of a stop that held it asleep: only this tells the agent's Inbox that the take its plugin held is dead, so the Inbox judges what waits and asks for a wake. Lost, a message handed to that take waits for good and nothing wakes the agent (githost#279). The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
     cost: 1,
     // The message itself, or its successor queued.
@@ -317,6 +327,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/left": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued with a start that goes on from another session (githost#742): only this tells the agent's Inbox what that one took in and this one can't know of. Lost, what the agent was asked on a computer that went offline is never said to it again. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
     cost: 1,
     // The message itself, or its successor queued.
@@ -324,6 +335,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/waits": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued when why a message to the agent would wait changes (recompact, githost#200): only this tells its Inbox, which says it to whoever writes to the agent. Lost, writers are told a stale reason until the next change. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox keeps the newest by `at`, so a late repeat changes nothing.",
     cost: 1,
     // The message itself, or its successor queued.
@@ -331,6 +343,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/stop-mark": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued when someone stops the agent or starts it again (recompact, githost#200): only this copies it into the directory, which a comment that mentions the agent reads to say it won't be read yet. Lost, commenters are told a stale reason until the next stop or start. The receiver never throws: a write that may pass later queues its own successor with backoff. The directory keeps the newest by `at`, so a late repeat changes nothing.",
     cost: 1,
     // The message itself, or its successor queued.
@@ -338,6 +351,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/stop": {
     kind: "must-not-be-lost",
+    ifStuck: "running",
     why: "Queued with whatever ends the agent's work, for its session and any that one was renewing (askToStop): it's what makes sure the runner hears, so if this is lost the session may go on working and spending on its computer, cut off from githost. The receiver never throws: a failed send queues its own successor with backoff until the session has ended.",
     // Its runner told; and past its hour, who above it should hear looked up, or its person told.
     cost: 2,
@@ -347,6 +361,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/waited": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Scheduled for when its owner's Claude limit resets: an agent asleep on it is woken only by this, since its Inbox's wakes are held until then. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good ends the wait.",
     cost: WAKE_COST,
     // The session, stop and budget read, and the wake's mark written; or, the budget spent, the wait
@@ -355,6 +370,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/move": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Scheduled for when an agent something woke has waited long enough for its computer: the wake it has is held there until the computer is back, so without this it stays put for as long as that takes. A send that fails throws, and is tried again.",
     cost: 1,
     // Its session read; the wake is sent on.
@@ -362,6 +378,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/still-refused": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Scheduled for just after githost's next try at waking an agent, while whoever answers for it is told nothing. Where no try comes (what waited was read, say), nothing else tells them, and its page goes on from an old time. The receiver never throws, and does nothing where a newer try has been said.",
     cost: 0,
     // Its session read; or what it's owed and what its home is told written.
@@ -369,6 +386,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/cut": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
     cost: WAKE_COST,
     // Its session, stop, goal and budget read, the wake's mark written, and a successor queued; or the
@@ -377,6 +395,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/rested": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Queued with the line that asks an agent to look at its goal again (goal/look): asleep, it takes no line, and only this starts it. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
     cost: WAKE_COST,
     // As session/waited's, and its rest read.
@@ -384,6 +403,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   },
   "session/retire": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Queued with an agent's retire, or its start somewhere else, for a machine that has a folder of its: nothing else tells its runner, so if this is lost the folder stays there for good, or what it hadn't pushed isn't saved. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good (the runner removed, say) is logged and let go.",
     // The job, or what became of the work told to the agent.
     cost: 2,

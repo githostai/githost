@@ -8,7 +8,7 @@
 // With `?agent=<owner/name>`, an agent's place in it: the agent's own folder, what it does as it does it, and its session.
 // Of one that has left, the folder it left there, where its person works as themselves.
 //
-// Calls: 6 at most (lib/own-codespace.ts), beyond the page's own: 1, 1 for whether a limit stops it, 2 for who's there, and 2 while it isn't running; 1 for an agent that isn't there.
+// Calls: 6 at most (lib/own-codespace.ts), beyond the page's own: 1, 1 for whether a limit stops it, 2 for who's there, and 2 for its repository's name; 1 for an agent that isn't there.
 import { HttpError } from "@githost/lib/http-error";
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
@@ -21,7 +21,7 @@ import { agentPath } from "../../lib/format";
 import { placeInCodespace } from "../../lib/machine-view";
 import { TOP_LEVEL } from "../../lib/nav";
 import { safeNext } from "../../lib/next";
-import { agentsThere, ownCodespace, standInOf } from "../../lib/own-codespace";
+import { agentsThere, ownCodespace, repoOf, standInOf } from "../../lib/own-codespace";
 import "../../styles/components/machine.css";
 import "../../styles/components/workspace.css";
 
@@ -69,7 +69,8 @@ const left = folder === undefined || folder.session ? undefined : {
 };
 const mark = agent === undefined ? critter(left?.login ?? codespace.name, false, 64, critterId()) : critter(agent.login, false, 64, critterId());
 // Not running: its files show from its repository while it starts, so opening it is never an empty page.
-const standIn = shut ? undefined : await standInOf(services, codespace);
+const repo = shut ? undefined : await repoOf(services, codespace);
+const standIn = shut ? undefined : standInOf(codespace, repo);
 ---
 <Layout title={left !== undefined ? `${awayName}'s folder in ${short}` : away !== undefined ? `${awayName} isn't in ${short}` : agent === undefined ? `Codespace ${short}` : `${agent.name} in ${short}`} section={null} bare>
   {left !== undefined ? (
@@ -89,7 +90,7 @@ const standIn = shut ? undefined : await standInOf(services, codespace);
       <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a>{gone !== undefined && <a class="btn" href={agentPath(gone.login)}>{awayName}'s page</a>}</div>
     </section>
   ) : agent === undefined ? (
-    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} agents={agents} limited={limit} />
+    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes repo={repo} standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} agents={agents} limited={limit} />
   ) : (
     <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} back={home} backTo={short} mark={mark} limited={limit} />
   )}

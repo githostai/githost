@@ -69,6 +69,7 @@ const JUDGE: JudgeMessage = { type: "wake/judge" };
 
 const judgePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "waiting",
   why:
     "An agent with work waiting and nothing listening is woken only by this. Scheduled: at the next " +
     "moment the answer can change. A failed send is unmarked and retried by its successor, never thrown.",

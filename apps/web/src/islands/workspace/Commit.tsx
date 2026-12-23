@@ -4,6 +4,15 @@ import type { Whose } from "../../lib/machine-view";
 import { useId, useState, type ReactNode } from "react";
 import { commit, outcome, type Done } from "../../lib/workspace/commit";
 
+/** A commit or a push that went well. The clone may leave the list with it, so the list says it. */
+export interface Went {
+  readonly clone: string;
+  readonly text: string;
+  /** The commit made, where one was; and whether it's in the repository on githost. */
+  readonly commit: string | null;
+  readonly pushed: boolean;
+}
+
 export function Commit({
   whose,
   clone,
@@ -12,6 +21,7 @@ export function Commit({
   waiting,
   pushes,
   before,
+  onWent,
   onDone,
 }: {
   whose: Whose;
@@ -25,6 +35,8 @@ export function Commit({
   pushes: boolean;
   /** Puts what's typed into the files first; what it answers is why that can't be done. */
   before: () => Promise<string | undefined>;
+  /** One begins, or went well: what's said of the one before goes. */
+  onWent: (went: Went | undefined) => void;
   onDone: () => void;
 }): ReactNode {
   const id = useId();
@@ -36,7 +48,6 @@ export function Commit({
   const [came, setCame] = useState<
     | {
         readonly text: string;
-        readonly good: boolean;
         readonly printed: boolean;
       }
     | undefined
@@ -48,10 +59,11 @@ export function Commit({
     setGoing(what);
     setSaid("");
     setCame(undefined);
+    onWent(undefined);
     const stop = what === "commit" ? await before() : undefined;
     if (stop !== undefined) {
       setGoing(undefined);
-      setCame({ text: stop, good: false, printed: false });
+      setCame({ text: stop, printed: false });
       return;
     }
     const done: Done = await commit(
@@ -66,7 +78,15 @@ export function Commit({
       (t) => setSaid((had) => (had + t).slice(-20_000)),
     );
     setGoing(undefined);
-    setCame(outcome(done, on));
+    const result = outcome(done, on);
+    if (result.good)
+      onWent({
+        clone,
+        text: result.text,
+        commit: done.commit,
+        pushed: done.pushed,
+      });
+    else setCame(result);
     if (done.commit !== null) {
       setMessage("");
       setFresh(undefined);
@@ -162,9 +182,7 @@ export function Commit({
         )
       )}
       <div role="status">
-        {came !== undefined && (
-          <p className={came.good ? "ws-good" : "ws-bad"}>{came.text}</p>
-        )}
+        {came !== undefined && <p className="ws-bad">{came.text}</p>}
       </div>
       {(going !== undefined || came?.printed === true) &&
         said.trim() !== "" && <pre>{said.trimEnd()}</pre>}

@@ -78,6 +78,7 @@ async function receivePullsMessage(
 const pullsPolicies: Queue.Policies<PullsMessage> = {
   "pulls/sweep": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "The sweep's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would keep every later version and tombstone past the window, counted against the payer.",
     cost: 0,
     // A page of versions and review comments, with SWEEP_ATTACHED reactions: measured at 4,899 read and
@@ -86,6 +87,7 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
   },
   "pulls/lines": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "Queued because the transaction that moves a pull's head or base can't read the engine. Lost, review comments would keep the line they had before the push and show against the wrong text, until the next push. A failed read schedules its own retry, and the last one outdates the comments it couldn't place.",
     // The engine's lines call for a page of comments, and a fork head's loan.
     cost: 2,
@@ -98,6 +100,7 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
   },
   "pulls/files": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "Queued because the transaction that moves a pull's head or base can't read the engine. Lost, a comment on a whole file would read as current after the file left the pull request, until the next push. A failed read schedules its own retry.",
     // The mergeability call that reads the pull's paths, and a fork head's loan.
     cost: 2,
@@ -105,6 +108,7 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
   },
   "pulls/commits": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A page of a merged pull's commits, kept so each names the pull: queued in the merge's transaction, a page a step, PULL_COMMITS_MAX in all. A failed read is asked again, and after five its pull is passed over. Lost, those commits wouldn't name it until the next merge.",
     // A fork head's loan and the engine's log.
     cost: 2,

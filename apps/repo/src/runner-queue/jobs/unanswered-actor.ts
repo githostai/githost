@@ -77,6 +77,7 @@ function receiveUnansweredMessage(
 const unansweredPolicies: Queue.Policies<UnansweredActorMessage> = {
   "jobs/unanswered": {
     kind: "must-not-be-lost",
+    ifStuck: "running",
     why: "A stop nobody answers leaves its session `stopping`, and the agent can't start again: nothing else ends it.",
     cost: 0,
     // Nearly always the job was answered, and it reads 1. One that fails a stop or retire also prunes
@@ -87,6 +88,7 @@ const unansweredPolicies: Queue.Policies<UnansweredActorMessage> = {
   },
   "jobs/overdue": {
     kind: "must-not-be-lost",
+    ifStuck: "running",
     why: "A stop or retire that waited while its codespace was locked has no other bound left, and its session stays `stopping`.",
     cost: 0,
     // A page of 20 ends, each pruning as any answer does.

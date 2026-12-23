@@ -1337,10 +1337,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name.",
-    // The repositories' count, the agents' counts as one row, and GET /usage's limits and meters
-    // (up to RELEASE (10) expired reservations released, usage/expired queued past them).
-    rows: { read: 40, written: 20 },
+      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, and their budget not yet spent.",
+    // The repositories' count, and the agents' counts as one row.
+    rows: { read: 40, written: 0 },
   },
   // projects (GitHub's Projects: src/projects)
   {
@@ -1932,7 +1931,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 1,
     summary:
-      "One page ranked for the reader (?kind=&cursor=&limit=), scanning ≤2,000 rows, with the reader's (sig, epoch).",
+      "One page ranked for the reader (?kind=&cursor=&limit=; events also ?kinds=, comma-separated, at most 20), scanning ≤2,000 rows, with the reader's (sig, epoch).",
     // Its costliest kind is one actor's events, read as GET /feed/events does. Reviews (and waiting) are
     // the same ReviewsOps.list as GET /reviews, at most REVIEWS_PAGE_READ, and repositories read as the
     // directory's own routes do.

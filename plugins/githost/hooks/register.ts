@@ -2351,7 +2351,7 @@ export function renderNudge(
     `${quoteWords(goal.sentence)}${at}`,
     ...(unanswered === undefined ? [] : [unanswered]),
     "If it's met, say so with `goal_done` and what shows it.",
-    "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what with `status`, then stop. You won't be asked again about the same wait.",
+    "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what with `status`, then stop. You won't be asked again until you've worked for a while and stopped.",
     ...(asks.length === 0 ? [] : ["This also waits on you:", ...asks]),
     "Otherwise, keep going.",
   ].join("\n");

@@ -23,6 +23,7 @@ const PAGE = 100;
 const orgCodespacesPolicies: Queue.Policies<OrgCodespacesMessage> = {
   "codespaces/look": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued in the transaction of the change: how a codespace shuts within moments of its person losing the repository, and opens again as soon as it's back. Lost, it would wait for the Account's own ask, an hour or a day on. What's left to tell is in org_codespaces_due, so a failed send throws and the drain tries it again.",
     cost: 1,
     // Its items are the codespaces of a page: each read by its index and its row, and marked where a

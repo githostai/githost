@@ -277,7 +277,7 @@
   margin: 0 var(--space-pair);
   font-size: var(--text-sm);
 }
-.ws-changes .ws-commit .ws-good {
+.ws-changes .ws-good {
   color: var(--fg-success);
 }
 .ws-changes .ws-commit .ws-bad {
