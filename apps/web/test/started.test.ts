@@ -21,6 +21,14 @@ void test("by hand, or by its lead: Started by whoever, linked", () => {
     "Started by you",
   );
   assert.equal(startedText({ startedBy: "", cause: null }), "Started");
+  // On somebody's own computer githost knows whose token it was, not who sat there.
+  assert.equal(
+    startedText(
+      { startedBy: "mona", cause: null, runner: "machine:m1" },
+      { viewer: "mona" },
+    ),
+    "Started in Claude Code on its computer",
+  );
 });
 
 void test("by an assignment: who assigned it, and the issue by title where there's room", () => {
