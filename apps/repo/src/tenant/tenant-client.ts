@@ -1367,6 +1367,58 @@ async function putAccessByAdmin(
   );
 }
 
+/** `DELETE /reach/agents/:accountId/all`: its role on every repository of the Tenant's, taken from it. */
+async function deleteTenantAgentAll(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "DELETE",
+    "/reach/agents/" + seg(accountId) + "/all",
+  );
+}
+
+/** `GET /reach/agents/:accountId/all/losing`: that role, and a page of who below loses what with it. */
+async function getTenantLosing(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  after: string | null,
+): Promise<Reach.LosingAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/agents/" +
+        seg(accountId) +
+        "/all/losing" +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Reach.LosingAnswer>();
+}
+
+/** `GET /reach/everywhere`: a page of the agents with a role on every repository of the Tenant's. */
+async function getTenantEverywhere(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  page: { readonly after: string | null; readonly limit: number },
+): Promise<Reach.EverywhereAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/everywhere?limit=" +
+        String(page.limit) +
+        (page.after === null ? "" : "&after=" + encodeURIComponent(page.after)),
+    )
+  ).json<Reach.EverywhereAnswer>();
+}
+
 /** `DELETE /reach/access/:repoId/:accountId`. */
 async function deleteTenantAccess(
   access: Tenant.DomainAccess,
@@ -1503,6 +1555,13 @@ async function tenantRecordMessages(
   ).json<Timeline.RecordAnswer>();
 }
 
+type OlderPage = Omit<Timeline.Page, "events"> & {
+  readonly events: readonly (
+    | Exclude<Timeline.Event, Timeline.Message>
+    | Older<Timeline.Message, "question">
+  )[];
+};
+
 /** An agent's timeline read, or one account's agents' together (`creatorId`). */
 type TenantTimelineAsk = Omit<Timeline.Query, "of" | "what"> & {
   /** Acts only of these `what`s; absent or empty for every act. */
@@ -1542,7 +1601,7 @@ async function tenantAgentTimeline(
   ref: Tenant.Ref,
   q: TenantTimelineAsk,
 ): Promise<Timeline.Page> {
-  return (
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -1564,7 +1623,13 @@ async function tenantAgentTimeline(
           limit: q.limit,
         }),
     )
-  ).json<Timeline.Page>();
+  ).json<OlderPage>();
+  return {
+    ...page,
+    events: page.events.map((e) =>
+      e.kind === "message" ? { ...e, question: e.question ?? null } : e,
+    ),
+  };
 }
 
 /**
@@ -2331,14 +2396,10 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "month" | "machines">>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  ).json<Older<Listing.Home, "month">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it. Nothing
   // used is said as nothing.
-  return {
-    ...home,
-    month: home.month ?? [],
-    machines: home.machines ?? { period: "", usedMicros: 0 },
-  };
+  return { ...home, month: home.month ?? [] };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -3177,6 +3238,9 @@ export {
   noteTenantRestore as noteRestore,
   tellTenantOwners as tellOwners,
   putTenantBase as putBase,
+  deleteTenantAgentAll as deleteAgentAll,
+  getTenantEverywhere as getEverywhere,
+  getTenantLosing as getLosing,
   putTenantMember as putMember,
   putTenantTeam as putTeam,
   putTenantTeamGrant as putTeamGrant,

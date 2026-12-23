@@ -297,6 +297,44 @@ export function bearing(
   return { run: [...run].sort(), shared };
 }
 
+/** A typed client of one Worker's object, which other Workers call it through. */
+const CLIENT = /^(apps\/[^/]+)\/src\/.*-client\.ts$/;
+
+/**
+ * The other apps whose code runs a client among `files`, itself or through others, each with those clients. What such
+ * an app's tests hold is what its routes answer, asked over HTTP with a stand-in for the other Worker, so no import
+ * leads from the client to them: auth's codespace client read a field that api's stand-in left out, and 11 of
+ * api's tests failed on main past every check (githost#904).
+ */
+export function callersOf(
+  root: string,
+  files: readonly string[],
+): Map<string, string[]> {
+  const by = importers(root).run;
+  const callers = new Map<string, string[]>();
+  for (const file of files) {
+    const own = CLIENT.exec(file)?.[1];
+    if (own === undefined) continue;
+    const apps = new Set<string>();
+    const seen = new Set([file]);
+    for (let level = [file]; level.length > 0;) {
+      const next: string[] = [];
+      for (const f of level)
+        for (const i of by.get(f) ?? [])
+          if (!seen.has(i)) {
+            seen.add(i);
+            next.push(i);
+            const app = /^(apps\/[^/]+)\/src\//.exec(i)?.[1];
+            if (app !== undefined && app !== own) apps.add(app);
+          }
+      level = next;
+    }
+    for (const app of apps)
+      callers.set(app, [...(callers.get(app) ?? []), file]);
+  }
+  return callers;
+}
+
 /** Where the web's pages are: tests/web/pages.json names them from here. */
 const PAGES = "apps/web/src/pages/";
 /** More pages than this, and a change is to what every page shares: the whole web suite runs. */

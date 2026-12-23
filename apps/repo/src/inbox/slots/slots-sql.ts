@@ -11,6 +11,7 @@ import migration0012 from "../../../migrations/slots/0012-asks-filled.sql";
 import migration0013 from "../../../migrations/slots/0013-written-at.sql";
 import migration0014 from "../../../migrations/slots/0014-assigned-read.sql";
 import migration0015 from "../../../migrations/slots/0015-newest-asked.sql";
+import migration0016 from "../../../migrations/slots/0016-answered-at.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
 import { scopeTerm } from "../inbox-scope.ts";
@@ -28,6 +29,7 @@ const slotsMigrations: readonly Migration[] = [
   { aspect: "slots", version: 13, name: "written-at", sql: migration0013 },
   { aspect: "slots", version: 14, name: "assigned-read", sql: migration0014 },
   { aspect: "slots", version: 15, name: "newest-asked", sql: migration0015 },
+  { aspect: "slots", version: 16, name: "answered-at", sql: migration0016 },
 ];
 
 /**
@@ -85,12 +87,14 @@ type SlotRow = {
   readonly ask: string | null;
   /** When it was last asked; null for no ask. */
   readonly askAt: number | null;
+  /** When the owner wrote under this one message; null for none. */
+  readonly answeredAt: number | null;
 };
 
 const COLUMNS =
   "key, repo, subject, reason, seen_facets AS seen, now_facets AS now, actor, by, watch, " +
   "retired_mention_id AS retiredMentionId, retired_mention_at AS retiredMentionAt, admin, first_at AS firstAt, due, attempts, at, " +
-  "(fired IS NOT NULL AND delivered IS NOT NULL AND delivered = fired) AS heard, reach, asked, ask_done AS askDone, ask, ask_at AS askAt";
+  "(fired IS NOT NULL AND delivered IS NOT NULL AND delivered = fired) AS heard, reach, asked, ask_done AS askDone, ask, ask_at AS askAt, answered_at AS answeredAt";
 
 /**
  * What's ready on the slot (slots/asks.ts askOf), set beside the facets it's read from, as a SET term
@@ -116,6 +120,16 @@ function selectSlot(sql: SqlStorage, key: string): SlotRow | undefined {
   return sql
     .exec<SlotRow>("SELECT " + COLUMNS + " FROM slots WHERE key = ?", key)
     .toArray()[0];
+}
+
+/** The owner wrote under this message of `from`'s, first at `at`. */
+function answer(sql: SqlStorage, key: string, from: number, at: number): void {
+  sql.exec(
+    "UPDATE slots SET answered_at = ? WHERE key = ? AND answered_at IS NULL AND json_extract(actor, '$.accountId') = ?",
+    at,
+    key,
+    from,
+  );
 }
 
 /** What a delivery writes into its slot. */
@@ -1049,6 +1063,7 @@ export type {
 };
 
 export {
+  answer,
   askOutside,
   dropSlots as dropAll,
   pageSlots as page,
