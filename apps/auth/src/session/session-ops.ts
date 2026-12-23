@@ -10252,7 +10252,7 @@ async function tellLink(
         Date.now(),
         line,
         told.since,
-        true,
+        { settled: true },
       );
       SessionSql.setLinkTold(sql, accountId, null);
       return;
@@ -10673,6 +10673,7 @@ export {
   recompact,
   requireRunnable,
   personOf,
+  mayStillOpen,
   goOnAfterStop,
   chainOf,
   enqueueRestedWake,

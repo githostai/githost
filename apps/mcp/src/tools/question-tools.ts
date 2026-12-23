@@ -1,10 +1,9 @@
 // `carry_question`: githost's plugin says what Claude Code asks the agent's person, takes the answer somebody gives
 // on githost, and says how it ended (githost/githost#841). auth keeps it and decides; this only carries it.
 import * as QuestionClient from "@githost/auth/question-client";
-import { MAX_INPUT, SAID } from "@githost/auth/question";
+import { HIDDEN, MAX_INPUT, SAID } from "@githost/auth/question";
 import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
 
-const HIDDEN = ["masked", "long"] as const;
 const DIGEST = /^[0-9a-f]{64}$/;
 
 /** What Claude Code asks, as auth takes it; undefined where it isn't. */

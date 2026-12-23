@@ -24,6 +24,7 @@ import type * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as Question from "./question.ts";
+import * as QuestionNoticeOps from "./question-notice-ops.ts";
 import * as QuestionSql from "./question-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -69,7 +70,8 @@ function parseOpenBody(body: unknown): Question.OpenBody {
   const from = parseFrom(body);
   const b = isRecord(body) ? body : {};
   const { step, tool, input, digest } = b;
-  const hidden = b.hidden ?? null;
+  const said = b.hidden ?? null;
+  const hidden = Question.HIDDEN.find((h) => h === said) ?? null;
   if (!isName(step) || !isName(tool)) throw invalid("step and tool: names");
   if (
     typeof input !== "string" ||
@@ -79,8 +81,14 @@ function parseOpenBody(body: unknown): Question.OpenBody {
       "input: a string of at most " + String(Question.MAX_INPUT) + " bytes",
     );
   if (!isDigest(digest)) throw invalid("digest: input's SHA-256, in hex");
-  if (hidden !== null && hidden !== "masked" && hidden !== "long")
-    throw invalid("hidden: masked or long");
+  if (hidden !== said) throw invalid("hidden: " + Question.HIDDEN.join(", "));
+  // Its person hasn't turned on answering from here: nothing of what's asked is to be kept.
+  const off = hidden === "off";
+  if (off && input !== "") throw invalid("input: empty where hidden is off");
+  const words = (name: "reason" | "folder" | "helper"): string | null => {
+    const given = wordsIn(b[name], name, Question.MAX_REASON);
+    return off ? null : given;
+  };
   return {
     ...from,
     step,
@@ -88,9 +96,9 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     input,
     digest,
     hidden,
-    reason: wordsIn(b.reason, "reason", Question.MAX_REASON),
-    folder: wordsIn(b.folder, "folder", Question.MAX_REASON),
-    helper: wordsIn(b.helper, "helper", Question.MAX_REASON),
+    reason: words("reason"),
+    folder: words("folder"),
+    helper: words("helper"),
     noRule: b.noRule === true,
   };
 }
@@ -161,14 +169,16 @@ function overBy(
 /** When a question still open is next to be looked at. */
 const nextOf = (q: Question.Val, now: number): number => {
   if (q.takenAt !== null) return q.takenAt + Question.ENDS_WITHIN_MS;
-  return q.answeredAt !== null && Question.stateOf(q, now) === "sending"
-    ? q.answeredAt + Question.TAKE_WITHIN_MS
-    : q.askedAt + Question.OPEN_FOR_MS;
+  if (q.answeredAt !== null && Question.stateOf(q, now) === "sending")
+    return q.answeredAt + Question.TAKE_WITHIN_MS;
+  const tellAt = QuestionNoticeOps.tellAt(q);
+  return now < tellAt ? tellAt : q.askedAt + Question.OPEN_FOR_MS;
 };
 
 /**
  * The open questions as they stand now, in the caller's transaction: what's over ends, an answer nobody took is
- * withdrawn, and the session says since when it waits for somebody. Whether that last changed, so the agent's home is
+ * withdrawn, whoever may answer is told once it has stood a while (QuestionNoticeOps.look), and the session says since
+ * when it waits for somebody. Whether that last changed, so the agent's home is
  * to hear. Called as the agent's run changes (SessionOps.recompact), and after each write here (`wrote`).
  */
 function settle(
@@ -202,6 +212,7 @@ function settle(
     );
   // The last one waiting ends it, whichever of the agent's helpers asked.
   const waiting = left.filter((q) => q.takenAt === null);
+  QuestionNoticeOps.look(context, live, waiting, now);
   return (
     live !== undefined &&
     SessionSql.setQuestionSince(sql, live, waiting[0]?.askedAt ?? null)

@@ -12,7 +12,8 @@ CREATE TABLE Question (
   -- The step's input as one string, exactly as a person reads it, and that string's SHA-256.
   input TEXT,
   digest TEXT NOT NULL,
-  -- 'masked' or 'long' where a part of the real input isn't in it: then it can't be allowed here.
+  -- 'masked' or 'long' where a part of the real input isn't in it: then it can't be allowed here. 'off': answering
+  -- from githost isn't turned on there, so none of it is.
   hidden TEXT,
   reason TEXT,
   folder TEXT,
@@ -32,6 +33,16 @@ CREATE TABLE Question (
   ended TEXT,
   endedAt INTEGER,
   UNIQUE (session, step)
+) STRICT;
+
+-- Who has been told that the agent waits for them, or is about to be: one row a person, until they've been told that
+-- it's over (src/question/question-notice-ops.ts).
+CREATE TABLE QuestionNotice (
+  person INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  sent INTEGER NOT NULL,
+  over INTEGER NOT NULL
 ) STRICT;
 
 CREATE INDEX QuestionOpen ON Question (askedAt) WHERE endedAt IS NULL;

@@ -14,13 +14,19 @@ const MAX_OPEN = 8;
 const TAKE_WITHIN_MS = 30_000;
 /** Taken, and nothing said of how it ended by then: the words go, and how it ended isn't known. */
 const ENDS_WITHIN_MS = 5 * 60_000;
+/** Nobody has answered by then: the person who may hears of it, on their phone too. */
+const TELL_AFTER_MS = 30_000;
 /** A computer that died without a word: its question is over then, as its session is. */
 const OPEN_FOR_MS = 12 * 60 * 60_000;
 /** The newest kept of those a person answered, and as many of the others. */
 const KEPT = 100;
 
-/** Why the input isn't all of what the step would do: something was masked in it, or it was too long. */
-type QuestionHidden = "masked" | "long";
+/**
+ * Why the input isn't all of what the step would do: something was masked in it, it was too long, or answering from
+ * githost is `off` in that window, so nothing of it came and only the terminal can answer.
+ */
+const HIDDEN = ["masked", "long", "off"] as const;
+type QuestionHidden = (typeof HIDDEN)[number];
 type QuestionAnswer = "yes" | "no";
 
 /**
@@ -129,6 +135,15 @@ interface QuestionVal {
   readonly endedAt: number | null;
 }
 
+/** Whom the agent's question was told to, or is to be, until they've heard that it's over. */
+interface QuestionNotice {
+  readonly person: number;
+  readonly at: number;
+  readonly title: string;
+  readonly sent: boolean;
+  readonly over: boolean;
+}
+
 /** One as a person who may answer it reads it. */
 interface QuestionView extends Omit<
   QuestionVal,
@@ -189,6 +204,7 @@ function answersTo(
   const state = stateOf(q, now);
   if (
     askedTool(q.tool, null).kind === "other" ||
+    q.hidden === "off" ||
     (state !== "open" && state !== "missed")
   )
     return [];
@@ -205,6 +221,7 @@ export type {
   QuestionFrom as From,
   QuestionHidden as Hidden,
   QuestionList as List,
+  QuestionNotice as Notice,
   QuestionOpenBody as OpenBody,
   QuestionOpened as Opened,
   QuestionOverBody as OverBody,
@@ -217,6 +234,7 @@ export type {
 };
 export {
   ENDS_WITHIN_MS,
+  HIDDEN,
   KEPT,
   MAX_INPUT,
   MAX_OPEN,
@@ -225,6 +243,7 @@ export {
   OPEN_FOR_MS,
   SAID,
   TAKE_WITHIN_MS,
+  TELL_AFTER_MS,
   answersTo,
   stateOf,
 };

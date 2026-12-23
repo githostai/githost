@@ -129,7 +129,8 @@ async function receiveAccountMessage(
     case "left/forget":
       return await LeftActor.receive(access, message);
     case "question/look":
-      return QuestionActor.receive(access);
+    case "question/tell":
+      return await QuestionActor.receive(access, message);
     case "timer/look":
       return TimerActor.receive(access);
     case "machine/ask":

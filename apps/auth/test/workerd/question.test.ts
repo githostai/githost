@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Question from "../../src/question/question.ts";
+import * as QuestionNoticeOps from "../../src/question/question-notice-ops.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
@@ -350,6 +351,16 @@ describe("an agent's question, answered on githost", () => {
       });
       expect(await kept(part)).toMatchObject({ answer: null });
     }
+    // Off in that window: none of it came, and there's nothing to answer here.
+    expect(await asks({ step: "off", hidden: "off" })).toMatchObject({
+      status: 422,
+    });
+    const off = await asked({ step: "off", hidden: "off", input: "" });
+    expect(await kept(off)).toMatchObject({ reason: null, folder: null });
+    for (const answer of ["yes", "no"])
+      expect(
+        await press(off, { answer, digest: await digestOf("") }),
+      ).toMatchObject({ status: 409, body: { type: "not-here" } });
     // Not what a command is given: nobody could have read it as one.
     const odd = await asked({ step: "toolu_4", input: '{"cmd":"ls"}' });
     expect(
@@ -570,6 +581,97 @@ describe("an agent's question, answered on githost", () => {
   });
 });
 
+interface Heard {
+  readonly subject: { readonly id?: string; readonly title: string };
+  readonly push?: string;
+  readonly settled: boolean;
+}
+
+/** What somebody was told of the agent's questions, oldest first, once what's queued to tell them has run. */
+const heard = async (who: number = ACCOUNTS.person) => {
+  await runInDurableObject(stubOf("agent"), async (instance, state) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("no context");
+    const context = instance.view(reads(env.directory), reads(env.signin));
+    if (context === undefined) throw new Error("no context");
+    const { sql } = state.storage;
+    const people = sql
+      .exec<{ person: number }>(
+        "SELECT payload ->> 'person' AS person FROM actor_queue WHERE type = 'question/tell'",
+      )
+      .toArray();
+    sql.exec("DELETE FROM actor_queue WHERE type = 'question/tell'");
+    for (const { person: to } of people)
+      await QuestionNoticeOps.tell(context, to, 0);
+  });
+  return (await sentTo(env.InboxDomain, "i" + String(who)))
+    .filter((s) => s.path === "/deliver")
+    .map((s) => s.body as Heard)
+    .filter((d) => d.subject.id?.startsWith("question:") === true)
+    .map((d) => ({
+      title: d.subject.title,
+      push: d.push ?? null,
+      settled: d.settled,
+    }));
+};
+const WAITS = {
+  title: "It wants to run a command",
+  push: "mona/scout is waiting for you",
+  settled: false,
+};
+const OVER = {
+  title: "mona/scout isn't waiting for you any more",
+  push: null,
+  settled: true,
+};
+
+describe("the notice that an agent waits for its person", () => {
+  it("is sent once a question has stood 30 seconds, once for all of them, and is over with the last", async () => {
+    const one = await asked();
+    await lookIn(29_000);
+    expect(await heard()).toEqual([]);
+    expect(await looksIn()).toEqual([30]);
+    await lookIn(31_000);
+    expect(await heard()).toEqual([WAITS]);
+    // Another while it waits rings nobody again.
+    const two = await asked({ step: "toolu_2", tool: "Write" });
+    await lookIn(62_000);
+    await over(one, "allowed_there");
+    expect(await heard()).toEqual([WAITS]);
+    await over(two, "refused_there");
+    expect(await heard()).toEqual([WAITS, OVER]);
+    // The next one is news again, and never says what the agent calls its tool.
+    await asked({ step: "toolu_3", tool: "mcp__bank__pay" });
+    await lookIn(31_000);
+    expect(await heard()).toEqual([
+      WAITS,
+      OVER,
+      { ...WAITS, title: "It wants to use a tool" },
+    ]);
+    await moveTo("asleep");
+    expect((await heard()).at(-1)).toEqual(OVER);
+  });
+
+  it("isn't sent for one just answered, or where only somebody else may answer", async () => {
+    await inboxSays("next");
+    const id = await asked();
+    await press(id);
+    // Asked 32 seconds before, answered 1 second before.
+    await inAgent((c) =>
+      c.sql.exec("UPDATE Question SET askedAt = askedAt - 31000"),
+    );
+    await lookIn(1000);
+    expect(await heard()).toEqual([]);
+    await take(id);
+    await lookIn(31_000);
+    expect(await heard()).toEqual([]);
+    await runsOn("computer", ACCOUNTS.stranger);
+    await asked({ step: "toolu_3", noRule: true });
+    await lookIn(31_000);
+    expect(await heard()).toEqual([]);
+    expect(await heard(ACCOUNTS.stranger)).toEqual([]);
+  });
+});
+
 describe("a question asked in a window on a person's own computer", () => {
   const NATIVE = "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f";
   const machine = {
@@ -605,6 +707,10 @@ describe("a question asked in a window on a person's own computer", () => {
       body: { moved: true },
     });
     const id = await asked({ live, noRule: true }, seal);
+    await lookIn(31_000);
+    expect(await heard()).toEqual([
+      { ...WAITS, title: "It wants to run a command on studio" },
+    ]);
     // Whose computer it is, and not whoever the agent answers to.
     await inAgent((c) =>
       c.sql.exec("UPDATE SessionMachine SET askedId = ?", ACCOUNTS.stranger),

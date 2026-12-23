@@ -193,16 +193,48 @@ function setEnded(sql: SqlStorage, id: string, ended: Question.Said): void {
   );
 }
 
+type NoticeRow = {
+  readonly [K in keyof Question.Notice]: Question.Notice[K] extends boolean
+    ? number
+    : Question.Notice[K];
+};
+
+/** Everybody told, or to be: one person, and one before them where the agent changed hands. */
+function selectNotices(sql: SqlStorage): readonly Question.Notice[] {
+  return sql
+    .exec<NoticeRow>("SELECT person, at, title, sent, over FROM QuestionNotice")
+    .toArray()
+    .map((n) => ({ ...n, sent: n.sent === 1, over: n.over === 1 }));
+}
+
+function setNotice(sql: SqlStorage, n: Question.Notice): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO QuestionNotice (person, at, title, sent, over) VALUES (?, ?, ?, ?, ?)",
+    n.person,
+    n.at,
+    n.title,
+    n.sent ? 1 : 0,
+    n.over ? 1 : 0,
+  );
+}
+
+function deleteNotice(sql: SqlStorage, person: number): void {
+  sql.exec("DELETE FROM QuestionNotice WHERE person = ?", person);
+}
+
 export {
+  deleteNotice,
   end,
   insert,
   questionMigrations as migrations,
   select,
   selectEnded,
+  selectNotices,
   selectOpen,
   selectStep,
   setAnswer,
   setEnded,
+  setNotice,
   setTaken,
   withdraw,
 };

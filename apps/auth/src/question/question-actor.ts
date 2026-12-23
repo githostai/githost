@@ -1,6 +1,7 @@
 // The question aspect's queued work: what became of an agent's open questions with nobody saying (question-ops.ts).
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as QuestionNoticeOps from "./question-notice-ops.ts";
 import * as QuestionOps from "./question-ops.ts";
 
 /** Withdraw what wasn't taken and end what's over. It reads which as it runs. */
@@ -8,22 +9,51 @@ interface QuestionLook {
   readonly type: "question/look";
 }
 
-const questionPolicies: Queue.Policies<QuestionLook> = {
+/** The person who may answer hears that the agent waits for them, or no longer does. */
+interface QuestionTell {
+  readonly type: "question/tell";
+  readonly person: number;
+  /** Failures before this try. */
+  readonly attempt?: number | undefined;
+}
+
+type QuestionMessage = QuestionLook | QuestionTell;
+
+const questionPolicies: Queue.Policies<QuestionMessage> = {
   "question/look": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
     why: "Scheduled for when an answer nobody took is withdrawn, or a question its plugin never ended is over: if this is lost, what was asked and what a person wrote with their answer are kept after both have done their work, and the agent shows as waiting for somebody when it isn't. Whether an answer may be taken never rests on it.",
     cost: 0,
-    // Question.MAX_OPEN at most, each written; and its home told once that none waits.
-    rows: { read: 120, written: 80 },
+    // Question.MAX_OPEN at most, each written; whoever was told; and its home told once that none waits.
+    rows: { read: 130, written: 90 },
+  },
+  "question/tell": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "An agent stands still until its person answers, and this is all that tells somebody who isn't looking; lost once it's over, their list says for good that it waits. Ensured in the step that keeps whom to tell, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it was first to be told, so a repeat lands once.",
+    cost: 1,
+    rows: { read: 10, written: 8 },
   },
 };
 
-function receiveQuestionMessage(
+async function receiveQuestionMessage(
   access: Queue.ReceiveAccess<Account.Context>,
-): void {
-  QuestionOps.lookNow(access.context, Date.now());
+  message: QuestionMessage,
+): Promise<void> {
+  switch (message.type) {
+    case "question/look":
+      return QuestionOps.lookNow(access.context, Date.now());
+    case "question/tell":
+      return await QuestionNoticeOps.tell(
+        access.context,
+        message.person,
+        message.attempt ?? 0,
+      );
+    default:
+      return Queue.unknownMessage(message);
+  }
 }
 
-export type { QuestionLook as Message };
+export type { QuestionMessage as Message };
 export { questionPolicies as policies, receiveQuestionMessage as receive };
