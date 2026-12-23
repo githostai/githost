@@ -1192,6 +1192,7 @@ class TenantDomain extends DurableObject<Env> {
                 access,
                 ListingOps.idsOf(url.searchParams),
                 ListingOps.withMeAsked(url.searchParams),
+                ListingOps.retiredAsked(url.searchParams),
               ),
             )
           : key === "GET /agents/home"

@@ -3,7 +3,9 @@
 //
 //   node scripts/look.ts --walk scripts/walk-back-after-comment.ts
 //
-// Chrome never keeps these pages in memory, since they're marked not to be stored. Safari may, which this doesn't walk.
+// Chrome keeps a page in memory when it was left by a link, though it's marked not to be stored, and reads it again when
+// it was left by an address (page.goto). Each box is walked both ways, and which one it was is checked, since a page that
+// was kept runs nothing again but `pageshow`.
 import type { Walk } from "./look.ts";
 
 const SENT = "Sent once, and only once.";
@@ -17,6 +19,14 @@ export default async function walk(w: Walk): Promise<void> {
     await page.evaluate("void setTimeout(() => history.back(), 0)");
     await page.waitForTimeout(2000);
   };
+  /** Leaves by the page's own link to Agents, as a person does: Chrome then keeps the page as it was left. */
+  const follow = async (): Promise<void> => {
+    await page.evaluate("window.__left = true");
+    await page.locator('a[href="/agents"]').first().evaluate("a => a.click()");
+    await page.waitForURL(`${base}/agents`);
+  };
+  const kept = (): Promise<boolean> =>
+    page.evaluate<boolean>("window.__left === true");
   const boxes = [
     {
       name: "comment",
@@ -58,6 +68,35 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await box.scrollIntoViewIfNeeded();
     await shot(`back-${name}`);
+    // The same by links alone, so that the page they come back to is the one they left.
+    await page.goto(at);
+    await box.fill(SENT);
+    const second = await id.inputValue();
+    await page.locator(`${form} ${send}`).first().click();
+    await page.waitForURL(/done=/);
+    await follow();
+    await back();
+    check(`${name}: the browser kept the page it was sent from`, await kept());
+    check(
+      `${name}: kept, the box is empty and what's next is another`,
+      (await box.inputValue()) === "" && (await id.inputValue()) !== second,
+      await box.inputValue(),
+    );
+    await back();
+    check(
+      `${name}: and so is the one it was typed on`,
+      page.url() === at && (await box.inputValue()) === "",
+      { box: await box.inputValue(), at: page.url() },
+    );
+    await box.fill(UNSENT);
+    await follow();
+    await back();
+    check(
+      `${name}: kept, words that weren't sent are still there`,
+      (await box.inputValue()) === UNSENT,
+      await box.inputValue(),
+    );
+    await box.fill("");
     await box.fill(UNSENT);
     await page.goto(`${base}/agents`);
     await back();

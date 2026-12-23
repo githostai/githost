@@ -8,11 +8,13 @@
 // over. `?repo=` (the header's scope chip) goes straight to that repository's search. Wikis: the pages
 // of every wiki the reader may read, by exact words (searchWikis), ten a page to the best 100, with no
 // count; a `repo:` there goes to that wiki's own search, which also finds a word's other forms.
+import AgentsFound from "../../components/agents/AgentsFound.astro";
 import SearchView, { type SearchKind } from "../../components/SearchView.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
+import { findAgents, nameTyped, NONE_FOUND, type FoundAgents } from "../../lib/account/find-agents";
 import type { SearchIssue, SearchPage, SearchRepo } from "../../lib/api";
-import { profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
+import { findAgentsPath, profilePath, repoHandle, repoSearchPath, searchPath } from "../../lib/format";
 import { load, loadFound } from "../../lib/page";
 import { leftOutWhy, wikiNamed, type WikiResults } from "../../lib/wiki-search";
 import { SEARCH_LISTED, involvingYou, issueQuery, leftOut, ownerNamed, recentRepos, repoQuery, searchIssues, searchRepos, searchWikis, wikiQuery, WIKI_PAGES, WIKIS_LISTED, type Counted } from "../../lib/search/read";
@@ -83,6 +85,10 @@ let wikisTotal: Counted | undefined;
 const asWikis = wikiQuery(q);
 /** The person or organization the query's one word names: their repositories are a link away. */
 let owner: string | null = null;
+/** Agents whose name has the query in it, over the repositories: a name is the first thing somebody has (githost#922). */
+let agents: FoundAgents = NONE_FOUND;
+/** As many of them as show here. */
+const AGENTS = 3;
 let issues: SearchPage<SearchIssue> | null = null;
 let unknown: readonly string[] = [];
 // Involving you, unless the query names a repository or an owner (involvingYou). With nothing
@@ -99,12 +105,23 @@ if (moved === null && q.length > MAX_QUERY) {
   unknown = r.unknown;
 } else if (moved === null && type === "repositories" && q !== "") {
   const word = cursor === null && asRepos.owner === null && /^[a-z\d](?:[a-z\d-]*[a-z\d])?$/i.test(asRepos.words) ? asRepos.words : null;
-  const [r, named] = await Promise.all([loadFound(Astro, "This search", () => searchRepos(s, asRepos, cursor)), word === null ? null : ownerNamed(s, word)]);
+  // Words alone, on the first page: "box trial 9" is box-trial-9. One letter is in nearly every name.
+  const asName = cursor === null && q.length > 1 && (word !== null || full !== null || /^[\w. -]+$/.test(q)) ? nameTyped(q) : undefined;
+  const [r, named, theirs] = await Promise.all([
+    loadFound(Astro, "This search", () => searchRepos(s, asRepos, cursor)),
+    word === null ? null : ownerNamed(s, word),
+    // The repositories stand without them.
+    asName === undefined ? NONE_FOUND : findAgents(s, asName, Astro.locals.me?.name, AGENTS).catch((e: unknown) => {
+      console.error("search: agents", e);
+      return NONE_FOUND;
+    }),
+  ]);
   if (r instanceof Response) return r;
   repos = r.page;
   next = r.next;
   counted = r.total ?? undefined;
   owner = named;
+  agents = theirs;
 } else if (type === "wikis" && q !== "") {
   const r = await load(Astro, () => searchWikis(s, asWikis, wikisPage));
   if (r instanceof Response) return r;
@@ -143,6 +160,13 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     label={type === "issues" ? "Search issues and pull requests that involve you" : type === "wikis" ? "Search wikis" : "Search repositories"}
     start={type === "wikis" ? { title: "Find a wiki page", text: "Type words from the page." } : { title: "Find a repository", text: "Type part of its name, its owner's name or a word from its description." }}
   >
+    {(agents.agents.length > 0 || agents.also.length > 0) && (
+      <section slot="first" class="se-agents" aria-labelledby="agents-h">
+        <h2 id="agents-h">Agents</h2>
+        <AgentsFound found={agents} text={q} labelledby="agents-h" brief />
+        {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All agents with “{q}” in their name</a></p>}
+      </section>
+    )}
     {owner !== null && (
       <p slot="lines" class="sr-line"><a href={`${profilePath(owner)}?tab=repositories`}>See {owner}'s repositories</a></p>
     )}
@@ -164,3 +188,8 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     )}
   </SearchView>
 </Layout>
+<style>
+  .se-agents { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .se-agents h2 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .se-all { margin: 0; font-size: var(--text-sm); }
+</style>

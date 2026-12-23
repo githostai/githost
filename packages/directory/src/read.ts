@@ -929,6 +929,89 @@ export async function agentsWithin(
   });
 }
 
+/** An agent found by its name: live, retired or revoked. */
+export interface AgentNamed {
+  readonly id: number;
+  /** `owner/name`. */
+  readonly login: string;
+  readonly ownerId: number;
+  readonly owner: string;
+  readonly ownerType: AccountType;
+  readonly retired: boolean;
+  readonly revoked: boolean;
+}
+
+interface NamedRow {
+  id: number;
+  name: string;
+  owner_id: number;
+  owner: string;
+  owner_type: AccountType;
+  retired_at: number | null;
+  revoked: number;
+}
+
+/** What finds agents by name (`agentsNamed`). */
+export interface NameAsked {
+  /** Whose agents any part of a name finds, by account id (≤ MAX_LOOKUP). */
+  readonly owners: readonly number[];
+  readonly part: string;
+  /** The whole of a login, `owner/name`, whoever's it is; undefined where none was typed. */
+  readonly whole: string | undefined;
+  /** At most this many of each owner's. */
+  readonly each: number;
+}
+
+/**
+ * Agents with `part` anywhere in their name, over `owners` together: the name itself first, then those that start so;
+ * live before retired; then the shortest, so bench-2 comes before bench-10. Beside them, the one whose whole login was
+ * typed. Who may be told of them is the caller's to ask, as for agentsWithin. One batch.
+ */
+export async function agentsNamed(
+  r: Reads,
+  { owners, part, whole, each }: NameAsked,
+): Promise<{
+  readonly within: readonly AgentNamed[];
+  readonly exact: AgentNamed | undefined;
+}> {
+  const rank =
+    "(CASE WHEN g.name_lc = ?2 THEN 0 WHEN substr(g.name_lc, 1, length(?2)) = ?2 THEN 1 ELSE 2 END)";
+  const within: Query<NamedRow[]> = {
+    sql:
+      "SELECT id, name, owner_id, owner, owner_type, retired_at, revoked FROM (" +
+      "SELECT g.id, g.name, g.name_lc, g.owner_id, a.login AS owner, a.type AS owner_type, g.retired_at, g.revoked, " +
+      rank +
+      " AS near, row_number() OVER (PARTITION BY g.owner_id ORDER BY " +
+      rank +
+      ", g.retired_at IS NOT NULL, length(g.name_lc), g.name_lc) AS n " +
+      "FROM json_each(?1) o JOIN accounts a ON a.id = o.value JOIN agents g ON g.owner_id = a.id " +
+      "WHERE a.deleted_at IS NULL AND g.placeholder = 0 AND instr(g.name_lc, ?2) > 0) " +
+      "WHERE n <= ?3 ORDER BY near, retired_at IS NOT NULL, length(name_lc), name_lc, owner",
+    params: [JSON.stringify(capped(owners)), part.toLowerCase(), each],
+  };
+  const [found, exact] = await batch(r, [
+    within,
+    agentsByLoginsQuery(whole === undefined ? [] : [whole], "retired-too"),
+  ]);
+  const named = (x: NamedRow): AgentNamed => ({
+    id: x.id,
+    login: x.owner + "/" + x.name,
+    ownerId: x.owner_id,
+    owner: x.owner,
+    ownerType: x.owner_type,
+    retired: x.retired_at !== null,
+    revoked: x.revoked !== 0,
+  });
+  // Of two by one name, the one at work: a retired agent's name can be taken again.
+  const one =
+    exact.find((x) => x.retired_at === null && x.placeholder === 0) ??
+    exact.find((x) => x.placeholder === 0);
+  return {
+    within: found.map(named),
+    exact: one === undefined ? undefined : named(one),
+  };
+}
+
 /**
  * Whom a login box suggests for what's typed: `owner/` and part of a name asks for that owner's
  * agents, anything else for people. `first` (≤ MAX_LOOKUP ids, whom the caller read as already here)

@@ -131,6 +131,9 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
     <slot name="scope" />
   </form>
 
+  {/* What was found that isn't one of the kinds, before them. */}
+  <slot name="first" />
+
   {/* A cursor pages ranked results forward (Previous, Next) and the rest newest first; a count of
      results pages by number. */}
   <Pagination label="Result pages"

@@ -2233,12 +2233,13 @@ async function tenantStartable(
 }
 
 /** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out.
- *  `withMe`: each with the caller's own conversation with it. */
+ *  `withMe`: each with the caller's own conversation with it. `retired`: those that have retired too. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
   withMe = false,
+  retired = false,
 ): Promise<Listing.Rows> {
   return (
     await callTenant(
@@ -2247,7 +2248,8 @@ async function tenantListingRows(
       "GET",
       "/agents/listing/rows?ids=" +
         ids.join(",") +
-        (withMe ? "&with_me=1" : ""),
+        (withMe ? "&with_me=1" : "") +
+        (retired ? "&retired=1" : ""),
     )
   ).json<Listing.Rows>();
 }
