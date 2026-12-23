@@ -429,6 +429,8 @@ export async function homeNeeds(
       asked_on: a.on === null ? null : askedOn(a.on),
       // Or the message it asked in, by its id in the reader's own Inbox.
       message_id: a.message,
+      // How many more questions of its own wait for the reader, in messages and comments.
+      other_questions_count: a.others ?? 0,
     })),
   };
 }

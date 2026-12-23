@@ -312,13 +312,16 @@ function closerOf(access: Tenant.ContextAccess): number {
 function closedIn({
   asker,
   on,
+  message,
 }: Readonly<Record<string, unknown>>): Waiting.Closed {
   if (asker !== null && !isId(asker))
     return contract("asker: an agent's id, or null");
+  if (message !== undefined && typeof message !== "string")
+    return contract("message: the message it was asked in");
   if (on === null)
     return asker === null
       ? contract("asker: whose messages, where on is null")
-      : { asker, on };
+      : { asker, on, message };
   return isObject(on) && isId(on["repoId"]) && isId(on["number"])
     ? { asker, on: { repoId: on["repoId"], number: on["number"] } }
     : contract("on: {repoId, number}, or null");

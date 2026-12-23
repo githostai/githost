@@ -8,6 +8,7 @@ import { goalMessageId } from "@githost/lib/inbound";
 import { UNHEARD_LATE_MS } from "@githost/lib/unheard";
 import type * as Tenant from "../tenant.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
+import * as WaitingOps from "../waiting/waiting-ops.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as NeedsSql from "./needs-sql.ts";
 import * as Needs from "./needs.ts";
@@ -88,21 +89,28 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
         ? { repoId: row.asksRepo, thing: row.asksThing }
         : null,
     message: null,
+    others: 0,
   };
 }
 
-/** The message `person` has of what `agent` asks them, by its id: at most a fixed number of its newest questions read. */
+/**
+ * The message its person has of what `agent` asks them, by its id: the oldest they haven't answered, of those `open`, or the newest where
+ * it hasn't read their answer yet, which their Inbox knows of (githost#953). */
 function messageOf(
   sql: SqlStorage,
   agent: Needs.Agent,
   person: number,
+  open: ReturnType<typeof WaitingOps.openTo>,
 ): string | null {
   if (agent.need !== "asks") return null;
   if (agent.why === Needs.GOAL)
     return goalMessageId(agent.agentId, agent.since);
-  return agent.why === "message"
-    ? (TimelineSql.selectQuestionTo(sql, agent.agentId, person, 0)?.id ?? null)
-    : null;
+  if (agent.why !== "message") return null;
+  return (
+    open.message?.id ??
+    TimelineSql.selectQuestionTo(sql, agent.agentId, person, 0)?.id ??
+    null
+  );
 }
 
 /**
@@ -204,7 +212,21 @@ function standing(
   return {
     agents: Needs.NEEDS.flatMap((need) =>
       theirs.filter((a) => a.need === need).slice(0, Needs.MAX_NAMED),
-    ).map((a) => ({ ...a, message: messageOf(sql, a, person) })),
+    ).map((a) => {
+      if (a.need !== "asks") return a;
+      const open = WaitingOps.openTo(sql, a.agentId, person);
+      return {
+        ...a,
+        // Since the one it shows was asked, whatever it has asked since.
+        since: a.why === "message" ? (open.message?.at ?? a.since) : a.since,
+        message: messageOf(sql, a, person, open),
+        // Its goal, a key or a start that waits isn't one of its questions, so nothing is counted beside those.
+        others:
+          a.why === "message" || a.why === "mention"
+            ? Math.max(0, open.count - 1)
+            : 0,
+      };
+    }),
     groups: Needs.groupsOf(groups),
     more:
       below.length === most ||
