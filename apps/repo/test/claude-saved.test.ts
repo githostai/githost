@@ -126,6 +126,7 @@ async function agent(
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     },
   ]);
 }

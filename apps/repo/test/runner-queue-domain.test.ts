@@ -3328,11 +3328,15 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     return {
       said: f.sent.slice(before),
       placement: await ok(RN1, "GET", "/placement", session("session")),
+      // Whose Account hears once the computer is back.
+      hears: await inside((_instance, state) =>
+        RunnerQueueSql.selectLost(state.storage.sql, 10).map((l) => l.agentId),
+      ),
     };
   }
 
   it("an agent asleep as its computer went offline is said to wait for it once something wakes it, 15 minutes on (githost#926)", async () => {
-    const { said, placement } = await wokenWhileGone(
+    const { said, placement, hears } = await wokenWhileGone(
       LinkActor.SAY_GONE_MS + 1_000,
       "network changed",
     );
@@ -3348,6 +3352,56 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
       online: false,
       gone: { name: "studio", at: expect.any(Number) as unknown },
     });
+    expect(hears).toEqual([A.agent]);
+  });
+
+  it("says so again the next time the computer goes, though nothing woke its agent in between (githost#944)", async () => {
+    const f = await buildWorld();
+    const first = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    first.ws.close(4003, "dropped");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    const told = f.sent.map((m) => m.incident).filter((i) => i !== undefined);
+    expect(told).toHaveLength(1);
+    // Back, with its session asleep there and its agent's Account told so. Then gone again, and written to twice.
+    const back = await connect();
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+    });
+    await inside((_instance, state) => {
+      state.storage.sql.exec("DELETE FROM link_lost");
+    });
+    back.ws.close(4003, "dropped");
+    await settle();
+    await inside((instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE runner SET left_at = left_at - ?",
+        LinkActor.SAY_GONE_MS + 1_000,
+      );
+      instance.context = undefined;
+    });
+    await drain();
+    const before = f.sent.length;
+    for (const _ of [1, 2]) {
+      await ok(RN1, "POST", "/jobs", session("session"), {
+        spec: { kind: "wake", agent, session: "s-1" },
+        agentId: A.agent,
+        ownerId: A.person,
+      });
+      await drain();
+    }
+    const next = f.sent.slice(before).map((m) => m.incident);
+    expect(next).toHaveLength(1);
+    expect(next).not.toEqual(told);
   });
 
   it("says nothing of a computer gone for less, or one its person stopped (githost#926)", async () => {
