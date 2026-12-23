@@ -80,6 +80,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_id: "account",
     author_owner_id: "account",
     deleted_by: "account",
+    pinned_by: "account",
   },
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },

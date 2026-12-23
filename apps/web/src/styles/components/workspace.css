@@ -688,6 +688,17 @@
   border-top: 1px solid var(--border-muted);
 }
 
+/* How the keyboard leaves the editor, said while it's in there. */
+.ws-way-out {
+  display: none;
+  margin-inline-start: auto;
+}
+@media (hover: hover) {
+  .ws-ed:has(.cm-content:focus) .ws-way-out {
+    display: inline;
+  }
+}
+
 /* The terminals, below the file. */
 .ws-split {
   flex: none;
@@ -880,6 +891,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--fg-muted);
+}
+.ws-find > .btn {
+  margin: 0 var(--gap-rows) var(--gap-rows);
 }
 .ws-find-none:empty {
   display: none;
