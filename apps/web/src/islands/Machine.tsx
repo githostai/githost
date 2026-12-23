@@ -1433,13 +1433,24 @@ function Open({
     itself === undefined
       ? agents.find((a) => a.session === whose.as)
       : undefined;
+  /** Restarted under this page: it's at work here again, in a session this page doesn't follow. */
+  const next =
+    over === undefined
+      ? undefined
+      : here.agents.find(
+          (a) => a.login === over.login && a.state !== "stopping",
+        );
   /** Started again since this page opened the folder it had left: it works there, and its place is where to follow it. */
   const again =
     left === undefined
       ? undefined
       : here.agents.find((a) => a.login === left.login);
   const trouble =
-    over !== undefined ? "session ended" : (itself?.trouble ?? null);
+    next !== undefined
+      ? "started again"
+      : over !== undefined
+        ? "session ended"
+        : (itself?.trouble ?? null);
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
@@ -1570,7 +1581,7 @@ function Open({
           <WhoIsHere
             codespace={whose.codespace}
             agents={here.agents}
-            except={whose.as}
+            except={next?.session ?? whose.as}
             up={up.kind === "up"}
           />
         )}
@@ -1646,7 +1657,17 @@ function Open({
           onDone={here.look}
         />
       )}
-      {over !== undefined && (
+      {next !== undefined && (
+        <p className="mc-note" role="status">
+          <b>{short} has started again,</b> in a new session. Save what you've
+          typed here first, then{" "}
+          <a href={placeInCodespace(whose.codespace ?? "", next.login)}>
+            go on beside it
+          </a>
+          .
+        </p>
+      )}
+      {over !== undefined && next === undefined && (
         <p className="mc-note" role="status">
           <b>{short}'s session here has ended.</b> Its folder stays as it left
           it, with what it hadn't committed. Start it in{" "}
