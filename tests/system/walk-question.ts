@@ -339,7 +339,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         await shot(picture, true);
       };
       const slept = Date.now();
-      let [early, read, readAgain] = [false, false, false];
+      let [early, read, given, readAgain] = [false, false, false, false];
       docker("pause", BOX);
       docker("network", "disconnect", "bridge", BOX);
       const wakes = Date.now() + ASLEEP_S * 1000;
@@ -364,6 +364,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
             { text: TO_RESTING },
           );
           check("a message to it is taken", sent.status === 201, sent.status);
+        }
+        // By now githost has given its session up.
+        if (resting !== undefined && !given && gone >= 10 * 60_000) {
+          given = true;
+          await rests("ten minutes in", "rest-1b-given-up");
         }
         if (resting !== undefined && !readAgain && gone >= 23 * 60_000) {
           readAgain = true;
