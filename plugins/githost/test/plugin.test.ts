@@ -3734,7 +3734,8 @@ void describe("in Claude Code", () => {
             model: isObj(e) ? e.model : undefined,
             input_tokens: 10,
             output_tokens: 2,
-            cache_read_input_tokens: 100,
+            cache_read_input_tokens:
+              isObj(e) && typeof e.cached === "number" ? e.cached : 100,
             cache_creation_input_tokens: 40,
             ephemeral_5m_input_tokens: 10,
             ephemeral_1h_input_tokens: 30,
@@ -3745,6 +3746,10 @@ void describe("in Claude Code", () => {
         { model: "claude-opus-5-5" },
         { model: "claude-opus-5-5" },
         { model: "claude-haiku-5-5", agentId: "sub" },
+        // A prompt of 100,000 tokens in all isn't long; one more is (githost#737).
+        { model: "claude-haiku-5-5", agentId: "sub", cached: 99_950 },
+        { model: "claude-haiku-5-5", agentId: "sub", cached: 99_951 },
+        { model: "claude-haiku-5-5", agentId: "sub", cached: 150_000 },
       ]) {
         const events: unknown[] = [];
         const run = step(h, e, request);
@@ -3775,11 +3780,18 @@ void describe("in Claude Code", () => {
         },
         {
           model: "claude-haiku-5-5",
-          input_tokens: 10,
-          output_tokens: 2,
-          cache_read_input_tokens: 100,
-          cache_creation_input_tokens: 40,
-          ephemeral_1h_input_tokens: 30,
+          input_tokens: 40,
+          output_tokens: 8,
+          cache_read_input_tokens: 350_001,
+          cache_creation_input_tokens: 160,
+          ephemeral_1h_input_tokens: 120,
+          long_prompts: {
+            input_tokens: 20,
+            output_tokens: 4,
+            cache_read_input_tokens: 249_951,
+            cache_creation_input_tokens: 80,
+            ephemeral_1h_input_tokens: 60,
+          },
         },
       ]);
 
