@@ -653,6 +653,7 @@ describe("issues: every change can be undone", () => {
         before,
         again,
         two: two.map((p) => p.comment.commentId),
+        after: two.map((p) => p.after),
         placedFirst: placed?.items[0],
         placedAt: placed?.from,
         // Its place, counted the long way.
@@ -683,6 +684,8 @@ describe("issues: every change can be undone", () => {
     // The one refused as it was posted wasn't posted.
     expect(out.before).toBe(61);
     expect(out.two).toEqual(out.ids);
+    // Of the 61 comments, the 35 and 30 after the 26th and the 31st: the pins' own events aren't counted.
+    expect(out.after).toEqual([35, 30]);
     // Pinned already: it keeps who and when.
     expect(out.again).toEqual({ at: T0 + 161, by: PERSON });
     expect(out.placedFirst).toMatchObject({

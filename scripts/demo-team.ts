@@ -126,6 +126,10 @@ if (!again) {
   });
   await down(serve);
   await run("scripts/seed-team-clock.ts", [state, join(work, "seed.json")]);
+  // For the page that says where the money went: their spend over a month, where the rest is a day's story.
+  const spendDays = process.env["SEED_SPEND_DAYS"];
+  if (spendDays !== undefined)
+    await run("scripts/seed-spend-days.ts", [state, spendDays]);
   serve = await up();
 }
 turn.release();

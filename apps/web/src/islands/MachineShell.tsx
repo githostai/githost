@@ -357,6 +357,7 @@ export default function MachineShell({
             <button
               ref={opener}
               type="button"
+              data-opens-terminal
               className="btn btn-sm"
               onClick={() => open("", true)}
             >
