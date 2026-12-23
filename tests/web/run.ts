@@ -1427,7 +1427,7 @@ jobs:
     ["/acceptance/atlas.wiki", ["Home.md"]],
     ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     [
-      "/acceptance/atlas.wiki/compare/main...draft",
+      "/acceptance/atlas.wiki/compare?base=main&head=draft",
       ["a wiki takes no pull requests", "How to publish a branch"],
     ],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
@@ -1589,7 +1589,7 @@ jobs:
       [
         "Atlas 1.0",
         "atlas-linux.tar.gz",
-        "2.0 KB",
+        "2 kB",
         "Source code (zip)",
         "<strong>Quote-aware</strong>",
         "Initial commit",
@@ -10819,6 +10819,10 @@ export function register(on) {
           (p) => p.state === "closed",
           `its pull request #${number} closed`,
         );
+      // Asked for again now there's a second branch and a deleted one. The list reads open pull requests only once
+      // there's a branch besides the default, and names only once one was deleted: a call or two each, however many
+      // there are, and more than MORE_TO_SHOW together.
+      expect((await b.get(form)).status === 200, `${form}, asked again`);
       // Never the default branch, whatever is posted.
       r = await b.post(here, { action: "delete", branch: "main" });
       expect(

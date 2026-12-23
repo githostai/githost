@@ -803,8 +803,20 @@ describe("an Inbox started without its name", () => {
   });
 });
 
+/** The directory names the agent, so that a message may reach it. */
+async function listAgent(): Promise<void> {
+  await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+  await env.directory
+    .prepare(
+      "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+    )
+    .bind(A.agent, A.person)
+    .run();
+}
+
 describe("the Inbox against its contract fixtures", () => {
   beforeEach(buildWorld);
+  beforeEach(listAgent);
   for (const [key, f] of Object.entries(INBOX_FIXTURES))
     it(key + ": " + f.name, async () => {
       await replayAgainstDomain(f);
@@ -933,6 +945,30 @@ describe("the Inbox's edge", () => {
     // Read since, it's still the one that arrived.
     const late = await send(as("agent"), "The build is green.", "one");
     expect(late.sentBefore).toEqual({ same: true });
+  });
+
+  it("takes what its person pressed as their message, once, and only from auth (githost#918)", async () => {
+    const name = await fresh("agent");
+    await listAgent();
+    const body = {
+      id: "5c8d15a04e8d25ff3c7aa",
+      by: { id: A.person, login: LOGINS.person },
+      text: "Allowed, once, until tomorrow: `make deploy`.",
+    };
+    const say = () =>
+      ok(name, "POST", "/person-said", auth("person-said"), body);
+    await say();
+    await say();
+    await settle(name);
+    const said = (await threadsOf(name, "agent")).threads;
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({ reason: "message", text: body.text });
+    for (const other of [as("person"), as("agent"), auth("deliver")]) {
+      const no = await call(name, "POST", "/person-said", other, body);
+      expect(no.status).toBeGreaterThanOrEqual(400);
+      // Left unread, it would hold the object, and a later test couldn't evict it.
+      await no.text();
+    }
   });
 
   it("takes a message from anyone, its own account and a stranger included, as a Message thread", async () => {
@@ -2495,6 +2531,12 @@ describe("the Inbox's edge", () => {
         repoId: null,
         ...says,
       });
+    // What they pressed on githost answers that alone (githost#918).
+    await ok(bot, "POST", "/person-said", auth("person-said"), {
+      id: "5c8d15a04e8d25ff3c7ab",
+      by: { id: A.person, login: LOGINS.person },
+      text: "Allowed.",
+    });
     await settle(bot, 2 * 60_000);
     const kept = fake.recorded.flatMap((r) => r.body.messages);
     expect(
@@ -2506,6 +2548,7 @@ describe("the Inbox's edge", () => {
       "Go on.": [undefined, t - 60_000],
       "Both.": [undefined, true],
       "Hello.": [undefined, undefined],
+      "Allowed.": [undefined, 0],
     });
   });
 
@@ -12081,6 +12124,15 @@ describe("what each of the Inbox's uses costs", () => {
           sessionId: "s-1",
           live: 7,
           until: now() + 30_000,
+        }),
+    },
+    {
+      key: "POST /person-said",
+      run: (n) =>
+        ok(n, "POST", "/person-said", auth("person-said"), {
+          id: "5c8d15a04e8d25ff3c7aa",
+          by: { id: A.person, login: LOGINS.person },
+          text: "Allowed, once, until tomorrow: `make deploy`.",
         }),
     },
     {
