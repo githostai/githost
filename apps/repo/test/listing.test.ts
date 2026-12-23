@@ -4001,12 +4001,13 @@ describe("the owner's listing row", () => {
           }
           for (let k = 0; k <= since; k++)
             sql.exec(
-              "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text) VALUES (?, ?, ?, ?, ?, 1, 'user', 2, 'agent', 'words')",
+              "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) VALUES (?, ?, ?, ?, ?, 1, 'user', 2, 'agent', 'words', ?)",
               String(id) + "." + String(k),
               id,
               k === 0 ? "received" : "sent",
               A.person,
               10 + k,
+              k === 1 ? 1 : 0,
             );
         }
         const m = metered(sql);
@@ -4016,12 +4017,12 @@ describe("the owner's listing row", () => {
             TimelineSql.selectLastFrom(m.sql, id, A.person, 1_200)?.at,
           ).toBe(10);
           TimelineSql.selectFirstTo(m.sql, id, A.person, [10, 0], 1_200);
-          // What it asked, where it waits for the reader (githost#653): its newest, however many.
+          // What it asked, where it waits for the reader (githost#653), and never what it sent them since (githost#953).
           expect(
-            TimelineSql.selectLastTo(m.sql, id, A.person, 1_200),
+            TimelineSql.selectQuestionTo(m.sql, id, A.person, 1_200),
           ).toMatchObject({
-            id: String(id) + "." + String(since),
-            at: 10 + since,
+            id: String(id) + ".1",
+            at: 11,
           });
         }
         return m.rows().read;
