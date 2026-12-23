@@ -47,6 +47,7 @@ import { SEARCH_ROUTES } from "./search/search-routes.ts";
 import { NETWORK_ROUTES } from "./network/network-routes.ts";
 import { PROJECTS_ROUTES } from "./projects/projects-routes.ts";
 import { DEAD_CONSUMERS } from "./dead/dead-table.ts";
+import { STUCK_CONSUMERS } from "./stuck/stuck-table.ts";
 import { PACKS_CONSUMERS, PACKS_OBJECT_ROUTES } from "./packs/jobs-table.ts";
 import { MERGE_QUEUE_ROUTES } from "./merge-queue/merge-queue-routes.ts";
 import { PROTECTION_ROUTES } from "./protection/protection-routes.ts";
@@ -177,13 +178,13 @@ const ALARM_BUDGETS = {
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, the people
    * auto-archive's filter names 1, the directory told what it may not have (projects-ops.ts relist) 1,
    * and the found() retry of the alarm's one Reads (it has no queue: the whole alarm is one
-   * unit); and the directory told what's stuck (alarm-stuck.ts).
+   * unit); and the directory told what's stuck (lib alarm-stuck.ts).
    */
   ProjectDomain: 3 + FOUND_RETRIES + TELL_STUCK_COST,
   /**
    * A page of its audit log's copies to the owner's Tenant (keys-audit.ts) 1, what a home hasn't heard of its
    * agents' keys (keys-homes.ts) 1, and how one ask ended (keys-asks-tell.ts): each person told, their home, who said
-   * no, with found()'s retry, and the agent; and the directory told what's stuck (alarm-stuck.ts).
+   * no, with found()'s retry, and the agent; and the directory told what's stuck (lib alarm-stuck.ts).
    */
   KeysDomain: 2 + Keys.MAX_LINES + 3 + FOUND_RETRIES + TELL_STUCK_COST,
 } as const satisfies Readonly<Record<string, number>>;
@@ -194,6 +195,7 @@ const BEACON_SUBREQUESTS = 2;
 /** The queues the Worker consumes. */
 const CONSUMERS: readonly Consumer[] = [
   ...PACKS_CONSUMERS,
+  ...STUCK_CONSUMERS,
   ...WEBHOOKS_CONSUMERS,
   ...PUSH_HOOKS_CONSUMERS,
   ...DEAD_CONSUMERS,

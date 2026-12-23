@@ -34,7 +34,8 @@ import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as RepoClient from "../repo/repo-client.ts";
 import { matchRoute, requireAccepted, type Matched } from "../route-guard.ts";
-import * as AlarmStuck from "../alarm-stuck.ts";
+import * as AlarmStuck from "@githost/lib/alarm-stuck";
+import { tellStuck } from "@githost/directory/stuck";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
@@ -568,12 +569,10 @@ class ProjectDomain extends DurableObject<Env> {
     const { storage } = this.ctx;
     const project = ProjectsSql.selectProject(this.sql);
     if (project === undefined) return;
-    await AlarmStuck.sayStuck(
-      storage,
-      this.env.directory,
-      { kind: "project", number: project.id },
-      this.ctx.id.toString(),
-      [
+    const now = Date.now();
+    await AlarmStuck.sayStuck(storage.kv, {
+      entity: "project:p" + String(project.id),
+      steps: [
         // The directory may still list it to people who may no longer read it.
         {
           type: "project/relist",
@@ -587,9 +586,20 @@ class ProjectDomain extends DurableObject<Env> {
         },
         { type: "project/archive", means: "tidying", failing: archive },
       ],
-      ProjectsAudit.RETRY_CAP_MS,
-      Date.now(),
-    );
+      retryMs: ProjectsAudit.RETRY_CAP_MS,
+      now,
+      tell: (stuck) =>
+        tellStuck(
+          this.env.directory,
+          {
+            object: this.ctx.id.toString(),
+            kind: "project",
+            number: project.id,
+          },
+          stuck,
+          now,
+        ),
+    });
   }
 
   /**

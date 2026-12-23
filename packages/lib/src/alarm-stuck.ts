@@ -1,18 +1,15 @@
-// What's stuck in an object that has an alarm of its own and no queue (a Project's, a keys object's), told to the
-// directory as a queue tells what's stuck in it (lib queue-ops.ts drain, githost/githost#854). Each thing such an
+// What's stuck in an object that has an alarm of its own and no queue (a Project's, a keys object's, an agent's
+// container's), told to the directory as a queue tells what's stuck in it (queue-ops.ts drain, githost/githost#854). Each thing such an
 // alarm sends keeps what it has left and counts its own failures, so after an alarm it says whether it's failing;
 // when it began to is kept here. While nothing fails this writes nothing and calls nothing.
-import type {
-  D1Database,
-  DurableObjectStorage,
-} from "@cloudflare/workers-types";
-import { tellStuck, type StuckObject } from "@githost/directory/stuck";
-import type * as Queue from "@githost/lib/queue";
+import type { SyncKvStorage } from "@cloudflare/workers-types";
+import type * as Queue from "./queue.ts";
 import {
   STUCK_AFTER_MS,
   STUCK_COUNTS_MS,
   STUCK_TELL_MS,
-} from "@githost/lib/queue-ops";
+  type QueueStuck,
+} from "./stuck-step.ts";
 
 /** One thing the alarm does that must not be lost. */
 interface Step {
@@ -37,19 +34,21 @@ const KEPT = "alarm-stuck";
 /**
  * After an alarm: tell the directory what's been failing here for half an hour, when that changed and at least every
  * STUCK_TELL_MS that it's tried, and that none of it is any more. `retryMs` is the longest any of `steps` waits
- * between its tries, so what's told counts until the next. At most one subrequest (TELL_STUCK_COST). Never throws: a
+ * between its tries, so what's told counts until the next. At most one `tell`, with all of it. Never throws: a
  * telling that failed is made by the next try, or stops counting.
  */
 async function sayStuck(
-  storage: DurableObjectStorage,
-  directory: D1Database,
-  from: Omit<StuckObject, "object">,
-  object: string,
-  steps: readonly Step[],
-  retryMs: number,
-  now: number,
+  kv: SyncKvStorage,
+  params: {
+    /** The object, for the log. */
+    readonly entity: string;
+    readonly steps: readonly Step[];
+    readonly retryMs: number;
+    readonly now: number;
+    readonly tell: (stuck: readonly QueueStuck[]) => Promise<void>;
+  },
 ): Promise<void> {
-  const { kv } = storage;
+  const { entity, steps, retryMs, now } = params;
   const was = kv.get<Kept>(KEPT);
   const failing = steps.filter(
     (s) => s.failing ?? was?.since[s.type] !== undefined,
@@ -74,16 +73,15 @@ async function sayStuck(
     (told === undefined || now - told.at < STUCK_TELL_MS)
   )
     return keep(told);
-  const who = from.kind + " " + String(from.number);
   for (const s of stuck)
     console.error(
-      `STUCK ${who}: ${s.type} has failed for ${String(Math.round((now - s.since) / 60_000))} minutes (kept, and tried again)`,
+      `STUCK ${entity}: ${s.type} has failed for ${String(Math.round((now - s.since) / 60_000))} minutes (kept, and tried again)`,
     );
   try {
-    await tellStuck(directory, { ...from, object }, stuck, now);
+    await params.tell(stuck);
     keep(what === "" ? undefined : { what, at: now });
   } catch (error) {
-    console.error(`${who}: what's stuck wasn't told`, error);
+    console.error(`${entity}: what's stuck wasn't told`, error);
     keep(told);
   }
 }

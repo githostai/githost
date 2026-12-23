@@ -68,6 +68,8 @@ class SpendOutbox {
   /** The last answered since this object started; its row may still be there (the newest's is). */
   #answered = 0;
   #wait = AGAIN_MS;
+  /** Whether the last thing told githost failed; undefined until this object has told it something. */
+  #failing: boolean | undefined;
   /** The drain under way: whether what was kept as it finished is still to send. */
   #draining: Promise<boolean> | undefined;
 
@@ -78,6 +80,11 @@ class SpendOutbox {
   /** Whether anything may be waiting: the newest counts, until this object has heard it's answered. */
   waits(): boolean {
     return this.#next() !== undefined;
+  }
+
+  /** Whether githost keeps failing on what it's told; undefined when this object hasn't tried since it started. */
+  failing(): boolean | undefined {
+    return this.#failing;
   }
 
   /** Keep a report: `drain` sends it. Handed over again at once, its first answer lost, it's one. */
@@ -123,7 +130,9 @@ class SpendOutbox {
     if (this.waits()) return false;
     try {
       await over(stream.of, stream.id);
+      this.#failing = false;
     } catch (error) {
+      this.#failing = true;
       console.error("spend outbox: closing", stream.of.agentId, error);
       return false;
     }
@@ -163,11 +172,13 @@ class SpendOutbox {
           next.seq,
           error,
         );
+        this.#failing = true;
         await wakeAt(now() + this.#wait);
         this.#wait = Math.min(this.#wait * 2, AGAIN_MAX_MS);
         return false;
       }
       this.#wait = AGAIN_MS;
+      this.#failing = false;
       this.#answered = next.seq;
       if (this.#newest()?.seq !== next.seq) kv.delete(keyOf(next.seq));
     }

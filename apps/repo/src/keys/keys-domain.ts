@@ -25,7 +25,8 @@ import * as KeysParse from "./keys-parse.ts";
 import { KEYS_ROUTES } from "./keys-routes.ts";
 import * as KeysSql from "./keys-sql.ts";
 import { Shared } from "./shared.ts";
-import * as AlarmStuck from "../alarm-stuck.ts";
+import * as AlarmStuck from "@githost/lib/alarm-stuck";
+import { tellStuck } from "@githost/directory/stuck";
 import * as Codespaces from "../codespaces/codespaces.ts";
 import * as CodespacesHttp from "../codespaces/codespaces-http.ts";
 import { CODESPACES_ROUTES } from "../codespaces/codespaces-routes.ts";
@@ -312,14 +313,10 @@ class KeysDomain extends DurableObject<Env> {
     const { storage } = this.ctx;
     const scope = Codespaces.scopeOf(this.name());
     if (scope === undefined) return;
-    await AlarmStuck.sayStuck(
-      storage,
-      this.env.directory,
-      scope.kind === "repository"
-        ? { kind: "repository", number: scope.repoId }
-        : { kind: "account", number: scope.accountId },
-      this.ctx.id.toString(),
-      [
+    const now = Date.now();
+    await AlarmStuck.sayStuck(storage.kv, {
+      entity: "keys:" + this.name(),
+      steps: [
         // The Tenant starts the agents that wait for a Claude secret by these, besides keeping the record.
         {
           type: "keys/audit",
@@ -338,9 +335,21 @@ class KeysDomain extends DurableObject<Env> {
           failing: this.keysSchema.built() && KeysSql.tellFailing(storage.sql),
         },
       ],
-      KeysAlarm.RETRY_CAP_MS,
-      Date.now(),
-    );
+      retryMs: KeysAlarm.RETRY_CAP_MS,
+      now,
+      tell: (stuck) =>
+        tellStuck(
+          this.env.directory,
+          {
+            object: this.ctx.id.toString(),
+            ...(scope.kind === "repository"
+              ? { kind: "repository", number: scope.repoId }
+              : { kind: "account", number: scope.accountId }),
+          },
+          stuck,
+          now,
+        ),
+    });
   }
 
   /** What a request left to send: the alarm set for it. Every request asks, so what a migration left goes too. */
