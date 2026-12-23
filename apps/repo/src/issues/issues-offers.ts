@@ -1,5 +1,7 @@
 // What a closed issue offers to try (githost/githost#716): the repository reads its last comments and
-// sends what they offer to its owner's Tenant (tenant/outcomes), which knows who may write here.
+// sends what they offer with the issue's review entry to its owner's Tenant (tenant/outcomes), which knows
+// who may write here. A field of an event every Tenant takes, and no event of its own: one still on the
+// older code reads the entry and leaves the field, where a kind it doesn't know would hold the stream.
 import { isAgentId } from "@githost/directory/read";
 import { offerOf } from "@githost/lib/offer";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -32,14 +34,13 @@ const CHANGES: ReadonlyMap<Events.Def["type"], "adds" | "rewrites"> = new Map<
  * closed over 9 days ago, and a close or a new comment with no offer; an edit, a delete or a restore
  * says so too, since it may have taken one back.
  */
-function offering(
+function offersOf(
   sql: SqlStorage,
   origin: string,
-  repoId: number,
   issue: IssuesSql.IssueRow,
   type: Events.Def["type"],
   now: number,
-): Outcomes.Offering | undefined {
+): readonly Outcomes.Offered[] | undefined {
   const change = CHANGES.get(type);
   const { closedAt } = issue;
   if (
@@ -63,15 +64,7 @@ function offering(
     const offer = offerOf(c.body, origin);
     if (offer !== null) offers.push({ authorId: c.authorId, ...offer });
   }
-  if (offers.length === 0 && change === "adds") return undefined;
-  return {
-    repoId,
-    issue: issue.number,
-    title: issue.title,
-    openedBy: issue.authorId,
-    closedAt,
-    offers,
-  };
+  return offers.length === 0 && change === "adds" ? undefined : offers;
 }
 
-export { offering };
+export { offersOf };

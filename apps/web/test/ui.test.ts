@@ -1936,6 +1936,23 @@ void describe("server rendering", () => {
       /href="\/agents\/ada\/builder-1\?confirm=stop#stop"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Stop…</,
     );
     assert.doesNotMatch(before.html, /id="halt-h"/);
+    // The question asks for the issues it's still on by itself, with what draws them (githost#907).
+    const asks = await (
+      await fetch(`${base}/agents/ada/builder-1?confirm=stop`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const stillOn = /fetch\("(\/_server-islands\/StillOn\?[^"]+)"/.exec(
+      asks,
+    )?.[1];
+    assert.ok(stillOn !== undefined, "the question asks what it's still on");
+    assert.match(asks, /replaceServerIsland\s*=|function replaceServerIsland/);
+    const on = await fetch(base + stillOn, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(on.status, 200);
+    // Assigned nothing open, it adds nothing.
+    assert.doesNotMatch(await on.text(), /is assigned|couldn't be read/);
     t.after(async () => {
       await post({ action: "again" });
     });
@@ -5567,6 +5584,26 @@ void describe("server rendering", () => {
     const rows = list.split('class="lr ').slice(1);
     assert.equal(rows.filter((r) => />Blocked</.test(r)).length, 1);
     assert.match(rows.find((r) => />Blocked</.test(r)) ?? "", /Empty input/);
+  });
+
+  void test("an open issue says when its agent was last at work here, on its page and in the list (githost#907)", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const said = /last at work here 4 days ago/;
+    const page = await get("/acceptance/atlas/issues/5");
+    const side = page.split('id="side-assignees"')[1]?.split("</section>")[0];
+    assert.match(side ?? "", /It was last at work here 4 days ago\./);
+    const list = await get("/acceptance/atlas/issues?state=all");
+    const rows = list.split('class="lr ').slice(1);
+    assert.equal(rows.filter((r) => said.test(r)).length, 1);
+    assert.match(rows.find((r) => said.test(r)) ?? "", /Empty input/);
+    const quiet = await get("/acceptance/atlas/issues?assignee=*quiet");
+    assert.match(quiet, /Assignee: Quiet agent/);
+    assert.match(quiet, /Empty input/);
   });
 
   void test("editing or uploading on what isn't a branch names the default branch to use", async () => {
@@ -9500,7 +9537,22 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
       /Let acceptance\/courier back in<\/h2>/,
     );
-    assert.doesNotMatch(page, /grace<\/a>/);
+    // Everyone who can reach it, by role, whatever way they came by it: grace by her team, with nothing to press here.
+    assert.match(
+      page,
+      /class="sheet-group-h"[^>]*>Write<[\s\S]*grace<\/a>[\s\S]*?Through the <a[^>]*>core<\/a> team/,
+    );
+    assert.doesNotMatch(page, /aria-label="Remove grace's access"/);
+    // One of them, by name, and nobody else.
+    const found = await get(
+      "/acceptance/atlas/settings/access?find=acceptance%2Fscout",
+    );
+    assert.match(found, /aria-label="Change acceptance\/scout's access"/);
+    assert.doesNotMatch(found, /grace<\/a>/);
+    assert.match(
+      await get("/acceptance/atlas/settings/access?find=zzz"),
+      /Nobody with “zzz” in their login can reach this repository\./,
+    );
     assert.match(page, /2 waiting to accept/);
     assert.match(page, /hopper/);
     // builder-1 is ada's, who has no role here: it can do nothing until they have, and here's how to give one.
