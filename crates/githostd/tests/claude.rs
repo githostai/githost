@@ -502,6 +502,117 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     drop(c);
 }
 
+/// An agent goes to sleep by itself once it's idle, and wakes in the same conversation: the one Claude Code gave it,
+/// which 2.1.356 names itself, and however githost-runner's folder is reached.
+#[test]
+#[ignore = "needs Claude Code"]
+fn an_agent_sleeps_and_wakes_in_its_own_conversation() {
+    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let built =
+        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
+    for linked in [false, true] {
+        if linked && cfg!(windows) {
+            continue;
+        }
+        let fake = Fake::start();
+        fake.agent("works", "unused-until-minted");
+        let b = bare(&fake, &claude, "g", "works", None, |base| {
+            #[cfg(unix)]
+            if linked {
+                std::fs::rename(base.join("g"), base.join("elsewhere")).unwrap();
+                std::os::unix::fs::symlink(base.join("elsewhere"), base.join("g")).unwrap();
+            }
+            let _ = base;
+            PathBuf::from(&built)
+        });
+        let agent =
+            json!({ "login": "works", "name": "works", "email": "1+works@noreply.githost.test" });
+        let conversation = |id: &str| {
+            std::fs::read_dir(b.base.join("c/projects"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .find_map(|d| std::fs::read_to_string(d.path().join(format!("{id}.jsonl"))).ok())
+        };
+        let now_is = |state: &str, n: usize| {
+            within(240, || {
+                fake.calls("/api/runner/sessions/s-works/state")
+                    .iter()
+                    .filter(|c| c.2["state"] == state)
+                    .count()
+                    >= n
+            })
+        };
+        let said = || {
+            last_of(&b.home.join("records.jsonl"), 30);
+            last_of(&b.home.join("githostd.log"), 15);
+        };
+        let a = answer(&fake, "start-1", || {
+            fake.push_job(json!({ "id": "start-1", "kind": "start", "session": "s-works", "message": "Say hello.",
+                "by": "owner", "agent": agent, "repos": [], "idle_timeout_minutes": 1 }));
+        });
+        assert_eq!(a["ok"], true, "starting it: {a}");
+        let first = a["native_id"].as_str().unwrap().to_string();
+        let there = within(60, || {
+            conversation(&first).is_some_and(|c| c.contains("Done."))
+        });
+        println!(
+            "  linked {linked}: githost was told of {first}, and its conversation is there: {there}"
+        );
+        if !there {
+            said();
+        }
+        assert!(there, "githost was told of a conversation that isn't there");
+        let listed = || {
+            Command::new(&claude)
+                .args(["agents", "--json", "--all"])
+                .env_clear()
+                .envs(b.c.env.iter().cloned())
+                .stdin(Stdio::null())
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default()
+        };
+        let slept = now_is("asleep", 1);
+        if !slept {
+            said();
+        }
+        assert!(slept, "it didn't go to sleep");
+        for n in 1..=2 {
+            let job = format!("wake-{n}");
+            let a = answer(&fake, &job, || {
+                fake.push_job(
+                    json!({ "id": job, "kind": "wake", "session": "s-works", "by": "owner", "agent": agent, "idle_timeout_minutes": 1 }),
+                );
+            });
+            assert_eq!(a["ok"], true, "waking it: {a}");
+            assert_eq!(
+                a["native_id"],
+                json!(first),
+                "it woke in another conversation"
+            );
+            let went_on = within(120, || {
+                serde_json::from_str::<Value>(&listed())
+                    .unwrap_or_default()
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|r| r["sessionId"] == json!(first) && !r["pid"].is_null())
+            });
+            if !went_on {
+                said();
+            }
+            assert!(went_on, "it isn't running after its wake");
+            let slept = now_is("asleep", n + 1);
+            if !slept {
+                said();
+            }
+            assert!(slept, "it didn't go to sleep again");
+        }
+        drop(b);
+    }
+}
+
 /// The permission modes Claude Code says it worked in, in every conversation under `projects`.
 fn modes_in(projects: &Path) -> BTreeSet<String> {
     let folders = std::fs::read_dir(projects).unwrap().flatten();
