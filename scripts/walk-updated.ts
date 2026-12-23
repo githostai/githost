@@ -142,8 +142,8 @@ export default async function walk(w: Walk): Promise<void> {
     (await said.count()) === 1,
   );
   check(
-    "with nothing typed, it says nothing is lost",
-    /Nothing here is lost\.$/.test(await said.innerText()),
+    "with nothing typed, it says nothing will be lost",
+    /You won't lose anything here\.$/.test(await said.innerText()),
     await said.innerText(),
   );
   await pass(3);

@@ -81,7 +81,8 @@ const say = (): void => {
   words.className = "flash-body";
   words.textContent = [
     "githost was updated to fix a problem in this page. Reload to get the fix.",
-    keeps ?? (typed === undefined ? "Nothing here is lost." : undefined),
+    keeps ??
+      (typed === undefined ? "You won't lose anything here." : undefined),
     typed,
   ]
     .filter((s) => s !== undefined)
