@@ -603,7 +603,7 @@ const log: Tool = {
   name: "log",
   title: "History",
   description:
-    "Commits from a ref, newest first (author, committer, message, and who pushed each); with path, the history of that file or directory. With mods, how the repository's mods (`.githost/register.ts`) ran instead, newest first: each run's outcome and what it said, and why one failed or was stopped. Page with `after` (no path) or `cursor` (with path), from the previous result.",
+    "Commits from a ref, newest first (author, committer, message, and who pushed each); with path, the history of that file or directory. With mods, how the repository's mods (`.githost/mods/`) ran instead, newest first: each run's outcome and what it said, and why one failed or was stopped. Page with `after` (no path) or `cursor` (with path), from the previous result.",
   inputSchema: object(
     {
       repo: S.repo,

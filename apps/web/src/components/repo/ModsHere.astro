@@ -3,7 +3,8 @@
  * "Mods", in a repository's sidebar beside About, as GitHub stacks Releases and Deployments there
  * (githost#114, githost#574): the short form of its Mods page, which it opens. What acts with nobody at the
  * keyboard comes first: each mod on a schedule with when it next runs, then each that starts an agent with whom
- * it starts and what that spent this week. The rest are counted. Hidden where there are none.
+ * it starts and what that spent this week. A mod with several hooks shows its first by that order. The rest are
+ * counted. Hidden where there are none.
  *
  * Spend is said only to a reader who may see those agents' budgets (lib/repo/rules-here.ts), "of what
  * you can see" when some of them it can't, so a part never reads as the whole.
@@ -20,7 +21,7 @@ import Time from "../Time.astro";
 import ModStarts from "./ModStarts.astro";
 import { modsPath } from "../../lib/format";
 import { modsShort } from "../../lib/repo/mods-here";
-import { scheduledOf } from "../../lib/repo/mods-words";
+import { leadOf } from "../../lib/repo/mods-words";
 import { dollars } from "../../lib/spend/spent";
 
 interface Props {
@@ -41,9 +42,13 @@ const mods = await modsShort(Astro.locals.services, repoId)
     return [];
   });
 const SHOWN = 5;
-const alone = [...scheduledOf(mods), ...mods.filter((m) => m.kind !== "schedule" && m.starts !== null)];
+const led = mods.flatMap((mod) => {
+  const m = leadOf(mod);
+  return m === undefined ? [] : [{ file: mod.file, m, others: mod.hooks.length - 1 }];
+});
+const alone = led.filter(({ m }) => m.kind === "schedule" || m.starts !== null);
 // None acts alone: the first few still say what runs here.
-const shown = (alone.length > 0 ? alone : mods).slice(0, SHOWN);
+const shown = (alone.length > 0 ? alone : led).slice(0, SHOWN);
 const more = mods.length - shown.length;
 const page = modsPath(name);
 const now = Date.now();
@@ -52,12 +57,13 @@ const now = Date.now();
   <section class="panel panel-pad stack" aria-labelledby="mods-here-h">
     <div class="section-head"><h2 id="mods-here-h">Mods</h2><a class="small" href={page}>{more > 0 ? `All ${mods.length} mods` : "What they do"}</a></div>
     <ul class="mh-list">
-      {shown.map((m) => (
+      {shown.map(({ file, m, others }) => (
         <li>
-          <a class="mh-name" href={`${page}#${encodeURIComponent(m.name)}`}>{m.name}</a>
+          <a class="mh-name" href={`${page}#${encodeURIComponent(m.id)}`}>{file}</a>
           <div class="small muted facts-line">
             <span>{m.when}</span>
             {m.next !== null && <span>next {m.next > now ? <Time at={m.next} /> : "any moment"}</span>}
+            {others > 0 && <span>and {others} more</span>}
           </div>
           {m.starts !== null && (
             <div class="small muted facts-line">

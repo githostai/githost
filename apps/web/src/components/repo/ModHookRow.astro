@@ -1,31 +1,31 @@
 ---
 /**
- * One mod on a repository's Mods page (githost#574): its author's words for what it does, then what githost
- * knows of it: what sets it off, whom it starts and what that spent, and how its last run went. A mod on a
- * schedule has when it next runs at the side, in the reader's own zone.
+ * One hook of a mod on a repository's Mods page (githost#574): its author's words for what it does, then what
+ * githost knows of it: what sets it off, whom it starts and what that spent, and how its last run went. A hook on
+ * a schedule has when it next runs at the side, in the reader's own zone.
  *
- * @example <ModRow mod={m} repo="acme/web" allRuns={true} file="/acme/web/blob?ref=main&path=…" />
+ * @example <ModHookRow hook={h} repo="acme/web" allRuns={true} file="/acme/web/blob?ref=main&path=…" />
  */
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 import ModStarts from "./ModStarts.astro";
 import { currentZone, issuePath, pullPath, releasePath } from "../../lib/format";
-import type { Mod } from "../../lib/repo/mods-words";
+import type { ModHook } from "../../lib/repo/mods-words";
 import { dollars } from "../../lib/spend/spent";
 
 interface Props {
-  mod: Mod;
+  hook: ModHook;
   /** owner/name. */
   repo: string;
   /** Every run the repository keeps was read: one without a run hasn't run yet. */
   allRuns: boolean;
-  /** register.ts, on the default branch. */
+  /** Its mod's file, on the default branch. */
   file: string;
 }
-const { mod: m, repo, allRuns, file } = Astro.props;
+const { hook: m, repo, allRuns, file } = Astro.props;
 const now = Date.now();
 const whom = m.starts !== null && "agent" in m.starts ? m.starts.agent : "an agent";
-type On = NonNullable<Mod["failed"]>["on"];
+type On = NonNullable<ModHook["failed"]>["on"];
 /** What a run was about, where that has a page. */
 const aboutOf = (on: On) =>
   on === null ? null
@@ -37,7 +37,7 @@ const about = aboutOf(m.failed?.on ?? null);
 const left = aboutOf(m.stopped?.on ?? null);
 const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 ---
-<li class="mod" id={m.name}>
+<li class="mod-hook" id={m.id}>
   <div class="mod-main">
     <h3 class="mod-name"><a class="item-title" href={m.line === null ? file : `${file}#L${m.line}`}>{m.name}</a></h3>
     {m.says !== null && <p class="mod-says">{m.says}</p>}
@@ -68,9 +68,9 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   )}
 </li>
 <style>
-  .mod { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-inline) var(--gap-columns); padding: var(--gap-rows) var(--pad-inline); scroll-margin-top: var(--space-5); }
-  .mod + :global(.mod) { border-top: 1px solid var(--border-muted); } /* global: the next row is another instance of this component */
-  .mod:target { background: var(--bg-subtle); }
+  .mod-hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-inline) var(--gap-columns); padding: var(--gap-rows) var(--pad-inline); scroll-margin-top: var(--space-5); }
+  .mod-hook + :global(.mod-hook) { border-top: 1px solid var(--border-muted); } /* global: the next row is another instance of this component */
+  .mod-hook:target { background: var(--bg-subtle); }
   .mod-main { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .mod-name { margin: 0; font-size: inherit; line-height: inherit; }
   .mod-says { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
@@ -81,7 +81,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   .mod-next-h, .mod-in { font-size: var(--text-meta); color: var(--fg-muted); }
   .mod-at { font-weight: var(--fw-medium); }
   @media (max-width: 40rem) {
-    .mod { grid-template-columns: minmax(0, 1fr); }
+    .mod-hook { grid-template-columns: minmax(0, 1fr); }
     .mod-next { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-inline); }
   }
 </style>

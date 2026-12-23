@@ -20,7 +20,7 @@ import type { HookChanges } from "@githost/engine/contract";
 import type { HooksService } from "@githost/hooks/client";
 import { sandboxRuntime } from "@githost/hooks/sandbox";
 import type { Run, SandboxEventInput } from "@githost/hooks/types";
-import { EVENTS } from "@githost/hooks/types";
+import { EVENTS, hookId } from "@githost/hooks/types";
 import type { Account } from "@githost/github-shapes/users";
 import { WEBHOOK_EVENTS } from "@githost/github-shapes/webhooks";
 import type * as Events from "../src/events/events.ts";
@@ -207,11 +207,13 @@ async function inWorld<T>(
             return {
               ok: true,
               status: 200,
-              json: async () => ({
-                ran: true,
-                ms: 1,
-                result: await sandboxRuntime(EVENTS).register({ register }),
-              }),
+              json: async () => [
+                {
+                  ran: true,
+                  ms: 1,
+                  result: await sandboxRuntime(EVENTS).register({ register }),
+                },
+              ],
             };
           const { input } = JSON.parse(init.body) as {
             readonly input: SandboxEventInput;
@@ -419,17 +421,22 @@ async function land(
   );
   if ("error" in hooks) throw new Error(hooks.error);
   const { sql } = w.access.context;
-  PushHooksSql.writeRegistration(
+  PushHooksSql.writeMods(
     sql,
     {
       ref: "refs/heads/main",
-      registration: {
-        tree: "c".repeat(40),
-        bundle: BUNDLE,
-        permissions: hooks.permissions,
-        hooks: hooks.hooks.map((h) => ({ ...h, module: "register.ts" })),
-      },
-      code: "the test's leaf runs the function itself",
+      mods: [
+        {
+          file: "triage.ts",
+          bundle: BUNDLE,
+          permissions: hooks.permissions,
+          hooks: hooks.hooks.map((h) => ({
+            ...h,
+            name: hookId("triage.ts", h.name),
+          })),
+          code: "the test's leaf runs the function itself",
+        },
+      ],
     },
     landing,
     Date.now(),
@@ -522,7 +529,7 @@ const push = (
 
 /** What opens a mod's comment: which mod, where, on what by whom, and who answers for it. */
 const modLine = (hook: string, on: string, by: string, lander: string) =>
-  `<sub>mod [${hook}](http://127.0.0.1:8787/octo/flows/blob/${LANDED.new}/.githost/register.ts) in octo/flows, on ${on} by ${by} · ${lander} answers for it</sub>`;
+  `<sub>mod [${hook}](http://127.0.0.1:8787/octo/flows/blob/${LANDED.new}/.githost/mods/triage.ts) in octo/flows, on ${on} by ${by} · ${lander} answers for it</sub>`;
 
 const comments = (w: World): { by: number | null; body: string }[] =>
   w.access.context.sql
@@ -592,7 +599,9 @@ describe("a hook on an issue", () => {
       }
       const calls = w.log;
       const by = w.access.context.sql
-        .exec<{ id: number }>("SELECT id FROM acts WHERE hook = 'triage'")
+        .exec<{ id: number }>(
+          "SELECT id FROM acts WHERE hook = 'triage/triage'",
+        )
         .toArray()
         .map((r) => ActsSql.select(w.access.context.sql, r.id));
       return { comments: comments(w), runs: runs(w), calls, types, by };
@@ -601,14 +610,14 @@ describe("a hook on an issue", () => {
       {
         by: MODS_ID,
         body:
-          modLine("triage", "issues.labeled", "wren", "ada") +
+          modLine("triage/triage", "issues.labeled", "wren", "ada") +
           "\n\nA bug: It breaks",
       },
     ]);
     // The opening sets off no hook on `issues.labeled`.
     expect(got.runs).toEqual([
       {
-        hook: "triage",
+        hook: "triage/triage",
         event: "issues.labeled",
         outcome: "pass",
         message: null,
@@ -635,7 +644,7 @@ describe("a hook on an issue", () => {
     expect(got.types).toEqual(["pushhooks/event", "pushhooks/effects"]);
   });
 
-  it("after a push names whoever landed register.ts, never whoever pushed, as who answers", async () => {
+  it("after a push names whoever landed the mod, never whoever pushed, as who answers", async () => {
     const onPush: Register = (on) => {
       on("push", function thanks($: Dollar) {
         $.comment({ issue: 1 }, "Landed");
@@ -652,7 +661,7 @@ describe("a hook on an issue", () => {
     expect(got).toEqual([
       {
         by: MODS_ID,
-        body: modLine("thanks", "push", "ada", "wren") + "\n\nLanded",
+        body: modLine("triage/thanks", "push", "ada", "wren") + "\n\nLanded",
       },
     ]);
   });
@@ -697,14 +706,16 @@ describe("a hook on an issue", () => {
       await react(w);
       return { runs: runs(w), comments: comments(w) };
     });
-    expect(got.runs.filter((r) => r.hook === "ours")).toMatchObject([
+    expect(got.runs.filter((r) => r.hook === "triage/ours")).toMatchObject([
       {
         outcome: "skipped",
         message: expect.stringContaining('add from: "anyone"') as unknown,
       },
     ]);
     expect(
-      got.runs.filter((r) => r.hook === "everyones").map((r) => r.outcome),
+      got.runs
+        .filter((r) => r.hook === "triage/everyones")
+        .map((r) => r.outcome),
     ).toEqual(["pass", "pass"]);
     expect(got.comments.map((c) => c.by)).toEqual([MODS_ID, MODS_ID]);
   });
@@ -738,7 +749,8 @@ describe("a hook on an issue", () => {
       reach: "send",
       state: {
         now: {
-          "said:tell": "when wren opened #1 · ada answers for it\nlook at #1",
+          "said:triage/tell":
+            "when wren opened #1 · ada answers for it\nlook at #1",
         },
       },
     });
@@ -785,7 +797,7 @@ describe("a hook on an issue", () => {
       const later = await opened(WRITER);
       const runs = w.access.context.sql
         .exec<{ outcome: string; message: string | null }>(
-          "SELECT outcome, message FROM push_hook_runs WHERE hook = 'ask' ORDER BY seq",
+          "SELECT outcome, message FROM push_hook_runs WHERE hook = 'triage/ask' ORDER BY seq",
         )
         .toArray();
       return { first, own, last, over, later, runs };
@@ -853,7 +865,7 @@ describe("a hook on an issue", () => {
       };
     });
     expect(got.body).toBe(
-      modLine("x\\<\\!--", "issues.labeled", "wren", "ada") +
+      modLine("triage/x\\<\\!--", "issues.labeled", "wren", "ada") +
         "\n\nada says so\n\n<!--",
     );
     expect(got.told).toEqual([[`inbox:${String(WRITER)}`, "send"]]);
@@ -944,7 +956,7 @@ describe("a hook on an issue", () => {
   });
 });
 
-describe("what register.ts may write", () => {
+describe("what a mod may write", () => {
   /** Label a bug with the file landed so: the run's message, and whether it commented. */
   const attempt = (
     landing: Landing,
@@ -998,7 +1010,7 @@ describe("what register.ts may write", () => {
       const got = await as(none);
       expect(got.commented).toBe(false);
       expect(got.message).toContain(
-        "register.ts's permissions don't include issues:write",
+        "triage.ts's permissions don't include issues:write",
       );
     }
     const token = landedBy(ADMIN, {
@@ -1016,7 +1028,7 @@ describe("what register.ts may write", () => {
   it("is nothing while no one is known to answer for it", async () => {
     const got = await attempt({ ...LANDED, act: Acts.nobody });
     expect(got.commented).toBe(false);
-    expect(got.message).toContain("doesn't know who put register.ts in place");
+    expect(got.message).toContain("doesn't know who put its file in place");
   });
 
   it("is refused as it's registered when it declares what no mod is given", async () => {
@@ -1043,24 +1055,23 @@ describe("what register.ts may write", () => {
 });
 
 describe("a landing", () => {
-  it("stays register.ts's own when someone changes only the config, and goes with a new one", async () => {
+  it("stays the file's own when someone changes only the config, and goes with a new one", async () => {
     const got = await inWorld(onBug, async (w) => {
       await land(w, onBug);
       const { sql } = w.access.context;
-      const stored = PushHooksSql.selectRegistration(sql);
+      const stored = PushHooksSql.selectMod(sql, "triage.ts");
       if (stored === null) throw new Error("nothing registered");
       const write = (bundle: string, code: string | null) => {
-        PushHooksSql.writeRegistration(
+        PushHooksSql.writeMods(
           sql,
           {
             ref: "refs/heads/main",
-            registration: { ...stored, bundle },
-            code,
+            mods: [{ ...stored, bundle, code }],
           },
           landedBy(WRITER),
           Date.now(),
         );
-        return PushHooksSql.selectLanding(sql)?.act.login;
+        return PushHooksSql.selectLanding(sql, "triage.ts")?.act.login;
       };
       return [write(BUNDLE, null), write("d".repeat(40), "new")];
     });
@@ -1105,7 +1116,7 @@ describe("making another branch the default", () => {
     };
   };
 
-  it("registers its register.ts, landed by whoever switched it", async () => {
+  it("registers its mods, landed by whoever switched it", async () => {
     const got = await inWorld(onBug, async (w) => {
       await land(w, onBug, landedBy(WRITER));
       const access = ready(w);
@@ -1113,10 +1124,13 @@ describe("making another branch the default", () => {
         ref: "refs/heads/next",
         tree: TREE,
         outside: true,
-        register: {
-          oid: "e".repeat(40),
-          source: "export function register() {}",
-        },
+        mods: [
+          {
+            name: "triage.ts",
+            oid: "e".repeat(40),
+            source: "export function register() {}",
+          },
+        ],
       };
       const s = await PushHooksWrite.judgeSwitch(access, "next", 5);
       if ("refused" in s) throw new Error(s.refused);
@@ -1124,15 +1138,15 @@ describe("making another branch the default", () => {
       const { sql } = access.context;
       return {
         asked: w.asked[0],
-        tree: PushHooksSql.selectRegistration(sql)?.tree,
-        landed: PushHooksSql.selectLanding(sql),
+        mods: PushHooksSql.selectMods(sql).map((m) => [m.file, m.bundle]),
+        landed: PushHooksSql.selectLanding(sql, "triage.ts"),
       };
     });
     expect(got.asked).toEqual({
       commands: [["refs/heads/next", ZERO_OID, NEW]],
       head: ["refs/heads/next"],
     });
-    expect(got.tree).toBe(TREE);
+    expect(got.mods).toEqual([["triage.ts", "e".repeat(40)]]);
     expect(got.landed).toMatchObject({
       act: { accountId: ADMIN, login: "ada" },
       ref: "refs/heads/next",
@@ -1151,10 +1165,13 @@ describe("making another branch the default", () => {
         ref: "refs/heads/next",
         tree: TREE,
         outside: true,
-        register: {
-          oid: "e".repeat(40),
-          source: "export function register() {}",
-        },
+        mods: [
+          {
+            name: "triage.ts",
+            oid: "e".repeat(40),
+            source: "export function register() {}",
+          },
+        ],
       };
       const s = await PushHooksWrite.judgeSwitch(access, "next", 5);
       if ("refused" in s) throw new Error(s.refused);
@@ -1162,7 +1179,11 @@ describe("making another branch the default", () => {
       return take<PushHooksLanded.LandedMessage>(w, "pushhooks/landed");
     });
     expect(got).toEqual([
-      { type: "pushhooks/landed", bundle: "e".repeat(40), attempt: 1 },
+      {
+        type: "pushhooks/landed",
+        mods: [{ file: "triage.ts", bundle: "e".repeat(40) }],
+        attempt: 1,
+      },
     ]);
   });
 
@@ -1174,22 +1195,28 @@ describe("making another branch the default", () => {
         ref: "refs/heads/next",
         tree: TREE,
         outside: true,
-        register: { oid: "e".repeat(40), source: "export const = 1" },
+        mods: [
+          {
+            name: "triage.ts",
+            oid: "e".repeat(40),
+            source: "export const = 1",
+          },
+        ],
       };
       const broken = await PushHooksWrite.judgeSwitch(access, "next", 5);
       w.githost.here = undefined;
       const s = await PushHooksWrite.judgeSwitch(access, "next", 5);
       if ("refused" in s) throw new Error(s.refused);
       PushHooksWrite.commitSwitch(access, s, LANDED.act, 5);
-      return [broken, PushHooksSql.selectRegistration(access.context.sql)];
+      return [broken, PushHooksSql.selectMods(access.context.sql)];
     });
     expect(got).toEqual([
       {
         refused: expect.stringContaining(
-          "next's hooks can't be registered",
+          "next's mods can't be registered: triage.ts",
         ) as unknown,
       },
-      null,
+      [],
     ]);
   });
 });
@@ -1453,9 +1480,14 @@ describe("everything a webhook is told", () => {
       };
     });
     expect(got.said).toEqual([
-      modLine("issue\\_comment", "issue\\_comment.created", "wren", "ada"),
-      modLine("push", "push", "wren", "ada"),
-      modLine("create", "create", "wren", "ada"),
+      modLine(
+        "triage/issue\\_comment",
+        "issue\\_comment.created",
+        "wren",
+        "ada",
+      ),
+      modLine("triage/push", "push", "wren", "ada"),
+      modLine("triage/create", "create", "wren", "ada"),
     ]);
     expect(got.after).toBe(0);
   });
@@ -1542,9 +1574,9 @@ describe("a push", () => {
       return runs(w).map((r) => [r.hook, r.outcome, r.message]);
     });
     expect(got).toEqual([
-      ["some", "pass", "some: truncated true"],
+      ["triage/some", "pass", "some: truncated true"],
       [
-        "docs",
+        "triage/docs",
         "cut",
         expect.stringContaining("couldn't see all of this push") as unknown,
       ],
@@ -1948,7 +1980,7 @@ describe("a hook that starts an agent", () => {
         kind: "mod-start",
         agentId: FIXER,
         repo: { name: "octo/flows" },
-        hook: "fix",
+        hook: "triage/fix",
         lander: { id: ADMIN, kind: "user", login: "ada" },
         goal: 1,
         message: "Find the cause.",
@@ -1972,7 +2004,7 @@ describe("a hook that starts an agent", () => {
         { key: sent.key, session: null, why: "no budget" },
         now,
       );
-      expect(runs(w).find((r) => r.hook === "fix")).toMatchObject({
+      expect(runs(w).find((r) => r.hook === "triage/fix")).toMatchObject({
         outcome: "pass",
         message: "asked githost to start octo/fixer (session s1)",
       });
@@ -1992,7 +2024,7 @@ describe("a hook that starts an agent", () => {
         Date.now(),
       );
       // Why is kept apart: it tells of the agent, so only whoever could start it by hand reads it.
-      expect(runOf(w, "fix")).toMatchObject({
+      expect(runOf(w, "triage/fix")).toMatchObject({
         message: "didn't start octo/fixer",
         startRefused: true,
         refusal: { agent: "octo/fixer", why: "octo/fixer has no budget" },
@@ -2040,7 +2072,7 @@ describe("a hook that starts an agent", () => {
         const kept = w.access.context.sql
           .exec<{ words: string | null }>("SELECT words FROM push_hook_starts")
           .toArray();
-        return { told, kept, run: runOf(w, "fix") };
+        return { told, kept, run: runOf(w, "triage/fix") };
       });
 
     it("tells it the hook's words whole, once, and wakes it, each start a thread of its own", async () => {
@@ -2053,7 +2085,7 @@ describe("a hook that starts an agent", () => {
         ["hook", "now"],
       ]);
       expect(new Set(got.told.map((d) => d.subject.id)).size).toBe(2);
-      expect(got.told[0]?.state?.now["said:fix"]).toBe(
+      expect(got.told[0]?.state?.now["said:triage/fix"]).toBe(
         "when wren labeled #1 · ada answers for it\n" +
           "This would have started you on octo/flows#1, but you were already at work, so your goal is still the one you had\n\n" +
           long,
@@ -2105,7 +2137,7 @@ describe("a hook that starts an agent", () => {
       await react(w);
       expect(queued(w, "pushhooks/start")).toEqual([]);
       // Noted on the run, which passed: the hook did what it should.
-      expect(runs(w).find((r) => r.hook === "fix")).toMatchObject({
+      expect(runs(w).find((r) => r.hook === "triage/fix")).toMatchObject({
         outcome: "pass",
         message:
           "didn't start octo/fixer: wren can't push here, and only someone who can sets off a start",
@@ -2129,7 +2161,7 @@ describe("a hook that starts an agent", () => {
       );
       bug(w, WRITER);
       await react(w);
-      const run = runs(w).find((r) => r.hook === "fix");
+      const run = runs(w).find((r) => r.hook === "triage/fix");
       return {
         starts: queued(w, "pushhooks/start").length,
         outcome: run?.outcome,
@@ -2152,7 +2184,7 @@ describe("a hook that starts an agent", () => {
       { kind: "token", id: "t", limited: false, ...granted },
       anAgents,
     ],
-  ] as const)("starts it when register.ts was landed with %s", async (...c) => {
+  ] as const)("starts it when its file was landed with %s", async (...c) => {
     const got = await startedBy(c[1], c[2]);
     expect([got.starts, got.outcome]).toEqual([1, "pass"]);
     expect(got.message).not.toContain("didn't start");
@@ -2182,10 +2214,10 @@ describe("a hook that starts an agent", () => {
       "no one githost knows",
       {},
       { accountId: null, login: null },
-      "doesn't know who put register.ts in place",
+      "doesn't know who put its file in place",
     ],
   ] as const)(
-    "starts nothing when register.ts was landed with %s, and the run says why",
+    "starts nothing when its file was landed with %s, and the run says why",
     async (_, credential, over, why) => {
       const got = await startedBy(credential, over);
       // The hook did what it should, so its run passes.
@@ -2246,7 +2278,7 @@ describe("a hook that starts an agent", () => {
         },
         Date.now(),
       );
-      expect(runOf(w, "fix")).toMatchObject({
+      expect(runOf(w, "triage/fix")).toMatchObject({
         outcome: "pass",
         message: "didn't start octo/fixer; fix: asking for a fixer",
         refusal: {
@@ -2279,7 +2311,7 @@ describe("a hook that starts an agent", () => {
       await react(w);
       await starting(w);
       expect(w.sent).toEqual([]);
-      expect(runOf(w, "fix")).toMatchObject({
+      expect(runOf(w, "triage/fix")).toMatchObject({
         message: "didn't start octo/nobody",
         refusal: { agent: "octo/nobody", why: "there's no such agent" },
       });
@@ -2359,7 +2391,7 @@ describe("a hook that starts the agent the event names", () => {
       await react(w);
       await starting(w);
       return {
-        message: runs(w).find((r) => r.hook === "go")?.message,
+        message: runs(w).find((r) => r.hook === "triage/go")?.message,
         sent: w.sent,
       };
     });
@@ -2383,7 +2415,7 @@ describe("a hook that starts the agent the event names", () => {
         { key: sent?.key ?? "", session: "s1", why: null },
         Date.now(),
       );
-      expect(runs(w).find((r) => r.hook === "go")?.message).toBe(
+      expect(runs(w).find((r) => r.hook === "triage/go")?.message).toBe(
         "asked githost to start octo/fixer (session s1)",
       );
     });
@@ -2653,7 +2685,7 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
     });
     const said = new Map(got.runs.map((r) => [r.hook, r.message]));
     // A pull request into main is exactly who should hear main moved: one line of work or not.
-    expect(said.get("all")).toBe(
+    expect(said.get("triage/all")).toBe(
       [
         "all: false",
         `flow ${String(got.n)} wren src/a.ts 0`,
@@ -2661,8 +2693,10 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
         "feat null octo/fixer src/a.ts 0",
       ].join(" "),
     );
-    expect(said.get("renamed")).toBe("renamed: ren null wren src/old.ts 0");
-    expect(said.get("deaf")).toBe("deaf: false");
+    expect(said.get("triage/renamed")).toBe(
+      "renamed: ren null wren src/old.ts 0",
+    );
+    expect(said.get("triage/deaf")).toBe("deaf: false");
     // One engine read for the paths, and one call for the logins of all the work.
     expect(got.calls.filter((c) => c === "logins")).toEqual(["logins"]);
     expect(got.calls.filter((c) => c === "engine push-hooks")).toEqual([
@@ -2748,7 +2782,7 @@ describe("assigning an issue to an agent", () => {
       await IssuesAssignStart.receive(w.access.context, m);
   };
 
-  it("starts each agent a writer assigned, as them, with the issue as its goal, with no register.ts at all", async () => {
+  it("starts each agent a writer assigned, as them, with the issue as its goal, with no mods at all", async () => {
     await inWorld(
       () => {},
       async (w) => {
@@ -2957,7 +2991,7 @@ describe("who reads what a mod's run said", () => {
           ref: "refs/heads/secret-plan",
           old: OLD,
           new: NEW,
-          hook: "noKeys",
+          hook: "triage/noKeys",
           event: "pre-receive",
           outcome: "refuse",
           message: `config.ts:3 has a key: ${KEY}`,
@@ -3001,17 +3035,26 @@ describe("who reads what a mod's run said", () => {
         PushHooksSql.insertRuns(
           sql,
           "wren",
-          [{ ...run, hook: "out", outcome: "stopped", message: `out: ${KEY}` }],
+          [
+            {
+              ...run,
+              hook: "triage/out",
+              outcome: "stopped",
+              message: `out: ${KEY}`,
+            },
+          ],
           0,
         );
-        sql.exec("UPDATE push_hook_runs SET wrote = 1 WHERE hook = 'out'");
+        sql.exec(
+          "UPDATE push_hook_runs SET wrote = 1 WHERE hook = 'triage/out'",
+        );
         if (failed)
           PushHooksSql.insertRuns(
             sql,
             "wren",
             [
-              { ...run, hook: "fix", outcome: "threw" },
-              { ...run, hook: "fix", outcome: "pass", message: null },
+              { ...run, hook: "triage/fix", outcome: "threw" },
+              { ...run, hook: "triage/fix", outcome: "pass", message: null },
             ],
             Date.now(),
           );
@@ -3080,14 +3123,14 @@ describe("who reads what a mod's run said", () => {
     for (const [claims, role] of readers) {
       const got = await listed(claims, role);
       expect(got.runs.map((r) => [r.hook, r.outcome, r.message])).toEqual([
-        ["out", "stopped", null],
-        ["noKeys", "pass", null],
-        ["noKeys", "threw", null],
-        ["noKeys", "refuse", null],
+        ["triage/out", "stopped", null],
+        ["triage/noKeys", "pass", null],
+        ["triage/noKeys", "threw", null],
+        ["triage/noKeys", "refuse", null],
       ]);
       expect(got.stopped).toEqual([
         expect.objectContaining({
-          hook: "out",
+          hook: "triage/out",
           outcome: "stopped",
           wrote: true,
         }),
@@ -3106,9 +3149,14 @@ describe("who reads what a mod's run said", () => {
       );
       expect(JSON.stringify(got)).not.toContain(KEY);
       expect(JSON.stringify(got)).not.toContain("budget");
-      expect(got.landed?.startProblem).toBeNull();
-      expect(got.landed?.starts).toEqual([
-        { hook: "fix", agent: "octo/fixer", checked: false, problem: null },
+      expect(got.mods[0]?.landed?.startProblem).toBeNull();
+      expect(got.mods[0]?.landed?.starts).toEqual([
+        {
+          hook: "triage/fix",
+          agent: "octo/fixer",
+          checked: false,
+          problem: null,
+        },
       ]);
     }
   });
@@ -3118,34 +3166,38 @@ describe("who reads what a mod's run said", () => {
       (await listed(person(id), undefined, "unseen", [], true)).failed;
     expect(await as(WRITER)).toEqual([
       expect.objectContaining({
-        hook: "fix",
+        hook: "triage/fix",
         outcome: "threw",
         message: `config.ts:3 has a key: ${KEY}`,
       }),
     ]);
     const told = await as(STRANGER);
     expect(told).toEqual([
-      expect.objectContaining({ ...NOTHING, hook: "fix", outcome: "threw" }),
+      expect.objectContaining({
+        ...NOTHING,
+        hook: "triage/fix",
+        outcome: "threw",
+      }),
     ]);
     expect(JSON.stringify(told)).not.toMatch(/secret-plan|wren|cause/);
   });
 
-  it("keeps each registered hook's latest failure for a week, until register.ts changes", async () => {
+  it("keeps each registered hook's latest failure for a week, until its file changes", async () => {
     await inWorld(quiet, async (w) => {
       await land(w, quiet, landedBy(ADMIN));
       const { sql } = w.access.context;
-      const registered = PushHooksSql.selectRegistration(sql);
+      const registered = PushHooksSql.selectMods(sql);
       const now = Date.now();
       const run = {
         ref: "",
         old: "",
         new: "",
-        hook: "fix",
+        hook: "triage/fix",
         event: "issues.labeled",
         outcome: "pass",
         message: null,
         ms: 1,
-        bundle: registered?.bundle ?? null,
+        bundle: registered[0]?.bundle ?? null,
       } as const;
       const put = (runs: readonly Partial<Run>[], at = now) =>
         PushHooksSql.insertRuns(
@@ -3156,7 +3208,11 @@ describe("who reads what a mod's run said", () => {
         );
       const found = (drafts = false, at = now, r = registered) =>
         PushHooksSql.selectFailed(sql, r, drafts, at).map((x) => x.seq);
-      put([{}, { hook: "gone", outcome: "threw" }, { outcome: "skipped" }]);
+      put([
+        {},
+        { hook: "triage/gone", outcome: "threw" },
+        { outcome: "skipped" },
+      ]);
       expect(found()).toEqual([]);
       const [threw] = put([{ outcome: "threw" }, {}, {}]);
       expect(found()).toEqual([threw]);
@@ -3175,15 +3231,13 @@ describe("who reads what a mod's run said", () => {
         found(
           true,
           now,
-          registered === null
-            ? null
-            : { ...registered, bundle: "e".repeat(40) },
+          registered.map((m) => ({ ...m, bundle: "e".repeat(40) })),
         ),
       ).toEqual([]);
       // Found by the hook, never by reading every run.
       put(Array.from({ length: 500 }, () => ({})));
       const cursor = sql.exec(
-        `SELECT seq FROM push_hook_runs WHERE hook = 'fix'
+        `SELECT seq FROM push_hook_runs WHERE hook = 'triage/fix'
            AND (outcome IN ('threw', 'cut', 'timeout') OR substr(message, 1, 12) = 'didn''t start')
          ORDER BY seq DESC LIMIT 1`,
       );
@@ -3225,7 +3279,9 @@ describe("who reads what a mod's run said", () => {
       [false, null],
     ]);
     expect(JSON.stringify(got)).not.toContain("budget");
-    expect(got.landed?.startProblem).toContain("no one's own credential");
+    expect(got.mods[0]?.landed?.startProblem).toContain(
+      "no one's own credential",
+    );
     // Asked of octo's home, as a mod the reader put in place would be.
     expect(asked).toEqual([
       {
@@ -3254,7 +3310,7 @@ describe("who reads what a mod's run said", () => {
         ref: "refs/heads/main",
         old: OLD,
         new: NEW,
-        hook: "fix",
+        hook: "triage/fix",
         event: "push",
         outcome: "pass",
         ms: 1,
@@ -3340,17 +3396,13 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       await land(w, names);
       const asked: TenantListing.StartableBody[] = [];
       const access = answering(w, STATES, asked);
-      const read = () => ({
-        registration: PushHooksSql.selectRegistration(w.access.context.sql),
-        landing: PushHooksSql.selectLanding(w.access.context.sql)?.act ?? null,
-      });
-      const lines = await PushHooksStartable.landingLines(access, null, read, {
+      const lines = await PushHooksStartable.landingLines(access, [], {
         id: ADMIN,
         kind: "user",
       });
       expect(lines).toEqual([
-        "register.ts's hook fix won't start octo/fixer now: octo/fixer is stopped, and a mod can't start it until someone starts it again",
-        "register.ts's hook haunt won't start octo/ghost now: there's no agent of that name that you can start, and a mod can only start agents that the person who put it in place can",
+        "mod triage/fix won't start octo/fixer now: octo/fixer is stopped, and a mod can't start it until someone starts it again",
+        "mod triage/haunt won't start octo/ghost now: there's no agent of that name that you can start, and a mod can only start agents that the person who put it in place can",
       ]);
       // One home, both agents of it at once; the one there's no such agent of isn't asked about.
       expect(asked).toEqual([
@@ -3363,8 +3415,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       // The same bundle as before: nothing landed, nothing said, nothing asked.
       const again = await PushHooksStartable.landingLines(
         access,
-        read().registration,
-        read,
+        PushHooksSql.selectMods(w.access.context.sql),
         { id: ADMIN, kind: "user" },
       );
       expect(again).toEqual([]);
@@ -3394,12 +3445,27 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
             },
           );
           expect(response.status).toBe(200);
-          return (await response.json<Listing>()).landed?.starts;
+          return (await response.json<Listing>()).mods[0]?.landed?.starts;
         };
         const quiet = [
-          { hook: "fix", agent: "octo/fixer", checked: false, problem: null },
-          { hook: "help", agent: "octo/helper", checked: false, problem: null },
-          { hook: "haunt", agent: "octo/ghost", checked: false, problem: null },
+          {
+            hook: "triage/fix",
+            agent: "octo/fixer",
+            checked: false,
+            problem: null,
+          },
+          {
+            hook: "triage/help",
+            agent: "octo/helper",
+            checked: false,
+            problem: null,
+          },
+          {
+            hook: "triage/haunt",
+            agent: "octo/ghost",
+            checked: false,
+            problem: null,
+          },
         ];
         expect(
           await shown({
@@ -3438,7 +3504,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
               },
             )
           ).json<Listing>()
-        ).landed?.starts.find((s) => s.hook === "fix");
+        ).mods[0]?.landed?.starts.find((s) => s.hook === "triage/fix");
       const ada = {
         kind: "user" as const,
         id: ADMIN,
@@ -3463,7 +3529,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
           credential: { kind: "token", id: "t1", expiresAt: null },
         }),
       ).toEqual({
-        hook: "fix",
+        hook: "triage/fix",
         agent: "octo/fixer",
         checked: false,
         problem: null,
@@ -3488,15 +3554,14 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
   ): Promise<void> => {
     await land(w, names);
     const { sql } = w.access.context;
-    const registration = PushHooksSql.selectRegistration(sql);
-    if (registration === null) throw new Error("nothing registered");
-    sql.exec("DELETE FROM push_hook_registration");
+    const mod = PushHooksSql.selectMod(sql, "triage.ts");
+    if (mod === null) throw new Error("nothing registered");
+    sql.exec("DELETE FROM push_hook_mods");
     PushHooksOps.register(
       sql,
       {
         ref: "refs/heads/main",
-        registration: { ...registration, bundle },
-        code: "the test's",
+        mods: [{ ...mod, bundle, code: "the test's" }],
       },
       landing,
       Date.now(),
@@ -3506,9 +3571,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
   /** The notices waiting to go out: to whom, and what they carry. */
   const noticed = (w: World) =>
     ReplicationOps.pending(w.access.context)
-      .filter(
-        (r) => r.dest.startsWith("inbox:") && r.event.includes("register.ts"),
-      )
+      .filter((r) => r.dest.startsWith("inbox:") && r.event.includes('"Hook"'))
       .map((r) => ({
         to: r.dest.split("@")[0],
         delivery: (JSON.parse(r.event) as { delivery: Inbox.Delivery })
@@ -3534,14 +3597,14 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
         subject: {
           type: "Hook",
           title:
-            "fix won't start octo/fixer: octo/fixer is stopped; haunt won't start octo/ghost: there's no agent of that name that you can start",
+            "triage/fix won't start octo/fixer: octo/fixer is stopped; triage/haunt won't start octo/ghost: there's no agent of that name that you can start",
           url: expect.stringMatching(/^\/repos\/\d+\/mods$/) as unknown,
         },
         state: {
           now: {
-            "said:fix":
-              "as #7 put register.ts in place\nwon't start octo/fixer now: octo/fixer is stopped, and a mod can't start it until someone starts it again",
-            "said:haunt": expect.stringContaining(
+            "said:triage/fix":
+              "as #7 put triage.ts in place\nwon't start octo/fixer now: octo/fixer is stopped, and a mod can't start it until someone starts it again",
+            "said:triage/haunt": expect.stringContaining(
               "there's no agent of that name that you can start",
             ) as unknown,
           },
@@ -3567,13 +3630,13 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       const asked: TenantListing.StartableBody[] = [];
       await PushHooksLanded.receiveLanded(answering(w, STATES, asked), m);
       expect(noticed(w)[0]?.delivery.subject.title).toMatch(
-        /^3 of register\.ts's hooks won't start their agents: register\.ts was put in place with no one's own credential/,
+        /^3 mods won't start their agents: .*with no one's own credential/,
       );
       expect(asked).toEqual([]);
     });
   });
 
-  it("says nothing when every start could go ahead, or a newer register.ts has landed since", async () => {
+  it("says nothing when every start could go ahead, or a newer version has landed since", async () => {
     await inWorld(names, async (w) => {
       await landAs(w, landedBy(WRITER));
       const [m] = landed(w);
@@ -3581,7 +3644,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       const asked: TenantListing.StartableBody[] = [];
       await PushHooksLanded.receiveLanded(answering(w, STATES, asked), {
         ...m,
-        bundle: "9".repeat(40),
+        mods: [{ file: "triage.ts", bundle: "9".repeat(40) }],
       });
       expect(asked).toEqual([]);
       const one: Register = (on) => {
@@ -3599,10 +3662,13 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       await landAs(w, landedBy(WRITER), { tells: true });
       expect(landed(w)).toEqual([]);
       const { sql } = w.access.context;
-      const registration = PushHooksSql.selectRegistration(sql);
+      const mods = PushHooksSql.selectMods(sql).map((m) => ({
+        ...m,
+        code: null,
+      }));
       PushHooksOps.register(
         sql,
-        { ref: "refs/heads/main", registration, code: null },
+        { ref: "refs/heads/main", mods },
         landedBy(ADMIN),
         Date.now(),
       );
@@ -3691,13 +3757,21 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       };
       const got = await PushHooksStartable.startsOf(
         access.context,
-        PushHooksSql.selectRegistration(w.access.context.sql),
-        LANDED.act,
+        [
+          {
+            mods: PushHooksSql.selectMods(w.access.context.sql),
+            landing: LANDED.act,
+          },
+        ],
         { id: ADMIN, kind: "user" },
       );
-      const real = got.find((s) => s.hook === "real");
-      const madeup = got.find((s) => s.hook === "madeup");
-      expect(real).toEqual({ ...madeup, hook: "real", agent: "dot/real" });
+      const real = got.find((s) => s.hook === "triage/real");
+      const madeup = got.find((s) => s.hook === "triage/madeup");
+      expect(real).toEqual({
+        ...madeup,
+        hook: "triage/real",
+        agent: "dot/real",
+      });
       expect(madeup).toMatchObject({ checked: false, problem: null });
       // Neither is even looked up.
       expect(looked.flat()).not.toContain("dot/real");
@@ -3720,26 +3794,35 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       );
       const got = await PushHooksStartable.startsOf(
         access.context,
-        PushHooksSql.selectRegistration(w.access.context.sql),
-        landedBy(WRITER).act,
+        [
+          {
+            mods: PushHooksSql.selectMods(w.access.context.sql),
+            landing: landedBy(WRITER).act,
+          },
+        ],
         { id: ADMIN, kind: "user" },
       );
       expect(got).toEqual([
         {
-          hook: "fix",
+          hook: "triage/fix",
           agent: "octo/fixer",
           checked: true,
           problem:
-            "wren, who put register.ts in place, can't start octo/fixer by hand, and a mod starts only an agent that whoever put it in place could",
+            "wren, who put the mod in place, can't start octo/fixer by hand, and a mod starts only an agent that whoever put it in place could",
         },
         {
-          hook: "help",
+          hook: "triage/help",
           agent: "octo/helper",
           checked: true,
           problem:
             "octo/helper has no budget, and a mod starts only an agent with one",
         },
-        { hook: "haunt", agent: "octo/ghost", checked: false, problem: null },
+        {
+          hook: "triage/haunt",
+          agent: "octo/ghost",
+          checked: false,
+          problem: null,
+        },
       ]);
     });
   });
@@ -3818,13 +3901,13 @@ describe("a hook that may call out", () => {
     await inWorld(outAndIn, async (w) => {
       await land(w, outAndIn, LANDED, MAY);
       const m = await setOff(w);
-      expect(outcomes(w)).toEqual(["here pass", "out running"]);
+      expect(outcomes(w)).toEqual(["triage/here pass", "triage/out running"]);
       expect(w.going).toEqual([
         {
           kind: "mod-run",
           repoId: w.access.context.entity.repoId,
           run: m.run,
-          hook: "out",
+          hook: "triage/out",
           of: {
             kind: "event",
             seq: expect.any(Number) as unknown,
@@ -3850,10 +3933,10 @@ describe("a hook that may call out", () => {
       // Again, as a queue may: nothing more is done, and the run isn't begun again.
       await endWith(w, outAndIn, m.run, began);
       expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
-      expect(outcomes(w)).toEqual(["here pass", "out pass"]);
+      expect(outcomes(w)).toEqual(["triage/here pass", "triage/out pass"]);
       await react(w);
       expect(comments(w).map((c) => c.body)).toEqual([
-        modLine("out", "issues.labeled", "wren", "ada") + "\n\nLabeled",
+        modLine("triage/out", "issues.labeled", "wren", "ada") + "\n\nLabeled",
       ]);
     });
   });
@@ -3873,7 +3956,7 @@ describe("a hook that may call out", () => {
       expect(second.attempt).toBe(2);
       // The try it took the place of changes nothing.
       await endWith(w, outAndIn, m.run, first);
-      expect(outcomes(w)).toContain("out running");
+      expect(outcomes(w)).toContain("triage/out running");
 
       CallsSql.markWrote(sql, m.run);
       later(w);
@@ -3881,13 +3964,13 @@ describe("a hook that may call out", () => {
       const [stopped] = PushHooksSql.selectStopped(sql, false);
       expect(stopped).toMatchObject({
         seq: m.run,
-        hook: "out",
+        hook: "triage/out",
         outcome: "stopped",
         wrote: true,
         message: expect.stringContaining("isn't run again") as unknown,
       });
       await endWith(w, outAndIn, m.run, second);
-      expect(outcomes(w)).toContain("out stopped");
+      expect(outcomes(w)).toContain("triage/out stopped");
     });
   });
 
@@ -3915,7 +3998,7 @@ describe("a hook that may call out", () => {
       const [stopped] = PushHooksSql.selectStopped(w.access.context.sql, false);
       expect(stopped).toMatchObject({
         seq: m.run,
-        hook: "out",
+        hook: "triage/out",
         outcome: "stopped",
         wrote: true,
       });
@@ -3940,7 +4023,7 @@ describe("a hook that may call out", () => {
         PushHooksSecrets.grant(
           w.access,
           "TOKEN",
-          ["https://api.example.com"],
+          { mods: ["triage.ts"], origins: ["https://api.example.com"] },
           1,
         );
       }).rejects.toMatchObject({ status: 404 });
@@ -3959,18 +4042,28 @@ describe("a hook that may call out", () => {
         [],
       ])
         expect(() =>
-          PushHooksSecrets.parseGrant({ origins: bad }, origin),
+          PushHooksSecrets.parseGrant(
+            { mods: ["triage.ts"], origins: bad },
+            origin,
+          ),
         ).toThrow();
-      const origins = PushHooksSecrets.parseGrant(
-        { origins: ["https://api.example.com/", "https://api.example.com"] },
+      const granted = PushHooksSecrets.parseGrant(
+        {
+          mods: ["triage.ts"],
+          origins: ["https://api.example.com/", "https://api.example.com"],
+        },
         origin,
       );
-      expect(origins).toEqual(["https://api.example.com"]);
-      expect(PushHooksSecrets.grant(w.access, "TOKEN", origins, 2)).toEqual({
+      const { origins } = granted;
+      expect(granted).toEqual({
+        mods: ["triage.ts"],
+        origins: ["https://api.example.com"],
+      });
+      expect(PushHooksSecrets.grant(w.access, "TOKEN", granted, 2)).toEqual({
         created: true,
       });
       expect(PushHooksSecrets.selectGrants(w.access.context.sql)).toEqual([
-        { name: "TOKEN", origins, updatedAt: 2 },
+        { name: "TOKEN", mods: ["triage.ts"], origins, updatedAt: 2 },
       ]);
       const m = await setOff(w);
       expect(await PushHooksRuns.begin(w.access, m)).toMatchObject({
@@ -3978,14 +4071,20 @@ describe("a hook that may call out", () => {
         to: ["https"],
         secrets: [{ name: "TOKEN", value: "s3cr3t", origins }],
       });
+      // Another mod's run has none of it.
+      expect(
+        await PushHooksSecrets.forRun(w.access.context, "other.ts"),
+      ).toEqual([]);
       // Taken back: the next run has nothing to send.
       expect(PushHooksSecrets.revoke(w.access, "TOKEN", 3)).toBe(true);
       expect(PushHooksSecrets.revoke(w.access, "TOKEN", 4)).toBe(false);
-      expect(await PushHooksSecrets.forRun(w.access.context)).toEqual([]);
+      expect(
+        await PushHooksSecrets.forRun(w.access.context, "triage.ts"),
+      ).toEqual([]);
     });
   });
 
-  it("runs as register.ts is now: not without its hook, and with no way out once it doesn't say so", async () => {
+  it("runs as its file is now: not without its hook, and with no way out once it doesn't say so", async () => {
     await inWorld(outAndIn, async (w) => {
       await land(w, outAndIn, LANDED, MAY);
       const kept = await setOff(w);
@@ -4002,7 +4101,7 @@ describe("a hook that may call out", () => {
       expect(await PushHooksRuns.begin(w.access, kept)).toEqual({
         state: "done",
       });
-      expect(runs(w).find((r) => r.hook === "out")).toMatchObject({
+      expect(runs(w).find((r) => r.hook === "triage/out")).toMatchObject({
         outcome: "skipped",
         message: expect.stringContaining("has no such hook now") as unknown,
       });
@@ -4050,9 +4149,9 @@ describe("a hook that may call out", () => {
       const m = await setOff(w);
       const began = ran(await PushHooksRuns.begin(w.access, m));
       PushHooksRuns.end(w.access.context, { run: m.run, gaveUp: "gave up" });
-      expect(outcomes(w)).toContain("out running");
+      expect(outcomes(w)).toContain("triage/out running");
       await endWith(w, outAndIn, m.run, began);
-      expect(outcomes(w)).toContain("out pass");
+      expect(outcomes(w)).toContain("triage/out pass");
 
       const next = await setOff(w);
       ran(await PushHooksRuns.begin(w.access, next));
@@ -4086,10 +4185,10 @@ describe("a hook that may call out", () => {
       const m = await setOff(w);
       w.suspended.add(MATE);
       expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
-      expect(runs(w).find((r) => r.hook === "out")).toMatchObject({
+      expect(runs(w).find((r) => r.hook === "triage/out")).toMatchObject({
         outcome: "skipped",
         message: expect.stringMatching(
-          /octo\/mate, who put register.ts in place, was stopped by octo/,
+          /octo\/mate, who put triage.ts in place, was stopped by octo/,
         ) as unknown,
       });
     });
@@ -4104,7 +4203,7 @@ describe("a hook that may call out", () => {
       for (let i = 1; i <= PushHooksRuns.GOING_MAX; i++)
         CallsSql.begin(
           sql,
-          { run: 1000 + i, hook: "out", landing, cause: null, line: "" },
+          { run: 1000 + i, hook: "triage/out", landing, cause: null, line: "" },
           Date.now(),
         );
       expect(await PushHooksRuns.begin(w.access, m)).toEqual({
@@ -4130,19 +4229,20 @@ describe("a hook that may call out", () => {
       const { sql } = w.access.context;
       await land(w, daily, LANDED, MAY);
       const now = Date.now();
-      PushHooksSchedule.plan(sql, PushHooksSql.selectRegistration(sql), now);
+      PushHooksSchedule.plan(sql, PushHooksSql.selectMods(sql), now);
       const at = now - 60_000;
       await PushHooksSchedule.receiveSchedule(w.access, {
         type: "pushhooks/schedule",
+        file: "triage.ts",
         bundle: BUNDLE,
         due: [
-          { hook: "out", at },
-          { hook: "here", at },
+          { hook: "triage/out", at },
+          { hook: "triage/here", at },
         ],
         attempt: 1,
       });
       const last = (): (string | undefined)[] =>
-        ["out", "here"].map(
+        ["triage/out", "triage/here"].map(
           (hook) =>
             PushHooksSchedule.scheduled(sql).find((s) => s.hook === hook)?.last
               ?.outcome,
@@ -4159,7 +4259,7 @@ describe("a hook that may call out", () => {
       });
       await endWith(w, daily, m.run, began);
       expect(last()).toEqual(["pass", "pass"]);
-      expect(runs(w).find((r) => r.hook === "out")?.message).toBe(
+      expect(runs(w).find((r) => r.hook === "triage/out")?.message).toBe(
         "out: a day on",
       );
     });
@@ -4171,7 +4271,7 @@ describe("githost-mod-runs' consumer", () => {
     kind: "mod-run",
     repoId: 7,
     run: 3,
-    hook: "out",
+    hook: "triage/out",
     of: { kind: "schedule", at: 0 },
   };
   /** One delivery, its `attempts`th: what the repository and the hooks Worker were asked, and what came of it. */
@@ -4240,7 +4340,7 @@ describe("githost-mod-runs' consumer", () => {
     to: ["githost"],
     secrets: [],
     request: { key: "r7", bundle: "b", code: "", input: {} },
-    hook: { name: "out" },
+    hook: { name: "triage/out" },
     after: {},
   };
   const answered = () =>
@@ -4278,7 +4378,7 @@ describe("githost-mod-runs' consumer", () => {
         queue: "githost-mod-runs",
         repo: MESSAGE.repoId,
         run: MESSAGE.run,
-        hook: "out",
+        hook: "triage/out",
         attempt: 2,
         tries: 1,
         outcome: "done",
