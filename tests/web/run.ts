@@ -17205,17 +17205,73 @@ jobs:
         verify: "Tools 2027",
         expect: "Tools 2027",
       });
-      expect(to.startsWith("/orgs/pt-tools/projects?"), `after delete: ${to}`);
-      const listed = await b.get(to);
+      // It says so on a page of its own, and brings it back (githost#885).
+      const deleted = `${base}/deleted`;
+      expect(to === deleted, `after delete: ${to}`);
+      const said = await b.get(deleted);
       expect(
-        listed.status === 200 && shows(listed.html, "Tools 2027 is deleted."),
-        `${to}: ${listed.status}, or it doesn't say what was deleted`,
+        said.status === 200 &&
+          shows(said.html, "Tools 2027 is deleted") &&
+          shows(said.html, "It can be restored until"),
+        `${deleted}: ${said.status}, or it doesn't say how long it can be restored`,
       );
-      inBudget("/orgs/pt-tools/projects", listed);
+      inBudget(deleted, said);
+      v = await audit(deleted, said.html);
+      expect(v.length === 0, v.join("\n    "));
+      const final = await b.get(`${deleted}?confirm=end`);
+      v = await audit(`${deleted}?confirm=end`, final.html);
+      expect(v.length === 0, v.join("\n    "));
+      for (const old of [here, base]) {
+        const moved = await b.get(old);
+        expect(
+          moved.status === 302 && moved.location === deleted,
+          `${old}, deleted: ${moved.status} ${moved.location ?? ""}`,
+        );
+        inBudget(old, moved);
+      }
+      const listed = await b.get("/orgs/pt-tools/settings/repositories");
       expect(
-        (await b.get(here)).status === 404,
-        "the deleted Project's settings still answer",
+        listed.status === 200 && shows(listed.html, "Tools 2027"),
+        "the organization's deleted Projects don't list it",
       );
+      inBudget("/orgs/pt-tools/settings/repositories", listed);
+      v = await audit("/orgs/pt-tools/settings/repositories", listed.html);
+      expect(v.length === 0, v.join("\n    "));
+      const wrong = await b.post(deleted, { action: "end", verify: "Tools" });
+      expect(
+        wrong.location?.includes("confirm=end") === true,
+        `a wrong name: ${wrong.location ?? ""}`,
+      );
+      const back = await b.post(deleted, { action: "restore" });
+      inBudget(deleted, back);
+      expect(back.status === 303, `restore: ${back.status}`);
+      const again = await b.get(here);
+      expect(
+        again.status === 200 && shows(again.html, "Tools 2027"),
+        `restored, its settings: ${again.status}`,
+      );
+      expect(
+        (await b.get(deleted)).status === 404,
+        "a Project that's there says it's deleted",
+      );
+      await post({
+        action: "delete",
+        verify: "Tools 2027",
+        expect: "Tools 2027",
+      });
+      const ended = await b.post(deleted, {
+        action: "end",
+        verify: "Tools 2027",
+      });
+      expect(
+        ended.location?.startsWith("/orgs/pt-tools/projects?") === true,
+        `deleted for good: ${ended.location ?? ""}`,
+      );
+      for (const old of [here, deleted])
+        expect(
+          (await b.get(old)).status === 404,
+          `${old} still answers for a Project deleted for good`,
+        );
 
       // A person's Project: its settings and item routes.
       const { viewer } = await gql<{ viewer: { id: string } }>(
@@ -17293,6 +17349,17 @@ jobs:
       });
       expect(hp.status === 303, `${home}/items/${note}: ${hp.status}`);
       inBudget(`${home}/items/${note}`, hp);
+      await b.post(`${home}/settings`, {
+        action: "delete",
+        verify: "Desk",
+        expect: "Desk",
+      });
+      const hd = await b.get(`${home}/deleted`);
+      expect(
+        hd.status === 200 && shows(hd.html, "Desk is deleted"),
+        `${home}/deleted: ${hd.status}`,
+      );
+      inBudget(`${home}/deleted`, hd);
     },
   );
 
