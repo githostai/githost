@@ -1,6 +1,7 @@
 // The goal aspect's types: the one goal an agent has, set by whoever it answers to, claimed done by
 // the agent and called done or not yet by its supervisor (docs/contributing/agents.md#the-goal). The goal is the
 // agent's, so it outlives its sessions; the live session's goal follows it (session-ops.ts).
+import type * as Inbound from "@githost/lib/inbound";
 import * as Session from "../session/session.ts";
 
 /** Most characters of a goal's sentence: what a session's goal takes. */
@@ -171,6 +172,23 @@ interface GoalRestBody extends Pick<
   readonly version: number | null;
 }
 
+/** POST /goal/asked: whom it just said it can't go on without (`send`'s or `comment`'s asks), its turn going on. */
+interface GoalAskedBody {
+  /** Each a message or a mention, named as its home names it (`GET /waiting`). */
+  readonly what: readonly GoalAsk[];
+  /** When the message or the comment was written: an answer may come before this does. */
+  readonly at: number;
+}
+
+interface GoalAsk extends Pick<Session.RestOn, "on" | "repoId" | "thing"> {
+  readonly account: number;
+}
+
+/** POST /goal/answered: what others wrote that a delivery just handed the agent. */
+interface GoalAnsweredBody {
+  readonly wrote: readonly Inbound.WakeWrote[];
+}
+
 /** GET /goal. */
 interface GoalView {
   /** Null when it has none now: never set, cleared, or called done. */
@@ -330,6 +348,9 @@ export type {
   GoalIssue as Issue,
   GoalLastCall as LastCall,
   GoalRestBody as RestBody,
+  GoalAsk as Ask,
+  GoalAskedBody as AskedBody,
+  GoalAnsweredBody as AnsweredBody,
   GoalSetBody as SetBody,
   GoalTurn as Turn,
   GoalTurnBody as TurnBody,

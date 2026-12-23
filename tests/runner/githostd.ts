@@ -323,6 +323,7 @@ interface Runner {
 }
 interface Session {
   id: string;
+  runner: string;
   state: string;
   ended_why: string | null;
   ended_by: string | null;
@@ -2140,13 +2141,16 @@ async function main(): Promise<void> {
       );
       const cloud = await choose("githost");
       must(cloud.includes("Saved"), `choosing githost: ${cloud}`);
-      // No Claude credential is kept here, so a start on githost is refused, never sent to the computer.
-      const refused = await call("POST", secondPath, person.token, {
-        message: "Nowhere to go.",
-      });
+      // No Claude credential is kept here, so a start on githost waits, and is never sent to the computer.
+      const waiting = await ok<{ id: string | null; state: string }>(
+        "POST",
+        secondPath,
+        person.token,
+        { repos: [repo.full_name], message: "Leave something behind." },
+      );
       must(
-        refused.status === 422,
-        `a start on githost with no credential: ${String(refused.status)}`,
+        waiting.id === null && waiting.state === "waiting",
+        `a start on githost with no credential: ${JSON.stringify(waiting)}`,
       );
       const back = await choose("computer-or-githost");
       must(back.includes("Saved"), `choosing both: ${back}`);
@@ -2156,21 +2160,13 @@ async function main(): Promise<void> {
   await check(
     "leave: refused while githostd runs with the same folder, and nothing changes",
     async () => {
-      // No runner named: it goes where it's chosen to run, the computer, which is on and has room.
-      const s = await ok<Session & { place: string; waits: string | null }>(
-        "POST",
-        secondPath,
-        person.token,
-        {
-          repos: [repo.full_name],
-          message: "Leave something behind.",
-        },
+      // The start that waited is made by itself, since the computer may run it again: it's on and has room.
+      const s = await until("the start that waited", 60, async () =>
+        (await ok<Sessions>("GET", secondPath, person.token)).sessions.find(
+          (x) => x.runner === runner.id && x.state !== "ended",
+        ),
       );
       secondSession = s.id;
-      must(
-        s.place === "computer" && s.waits === null,
-        `placed on ${s.place}, waiting for ${String(s.waits)}`,
-      );
       await until("running", 120, async () =>
         (await ok<Sessions>("GET", secondPath, person.token)).sessions[0]
           ?.state === "running"
