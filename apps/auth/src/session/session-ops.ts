@@ -5042,6 +5042,8 @@ const onSomebodys = (open: Session.Val): boolean =>
 interface HandedOver {
   /** Whose Claude sign-in it ran on under Remote Control, off now. */
   readonly loginOf: number | undefined;
+  /** It had a session, which stopped, wherever it was. */
+  readonly stopped: boolean;
   /** It was stopped on a computer: the computer's name, where it's known, and why, where it's one of these. */
   readonly stoppedOn:
     | {
@@ -5098,14 +5100,14 @@ function handOver(
     person !== to.was &&
     onSomebodys(open) &&
     !(loginOf === undefined && there?.takes === true);
-  if (
+  const stopped =
     open !== undefined &&
     (refused ||
       windowEnds ||
       (loginOf !== undefined &&
         open.place === "githost" &&
-        open.state !== "asleep"))
-  ) {
+        open.state !== "asleep"));
+  if (stopped) {
     // By the new person, so a message starts it again as after any stop (goesOnAfter).
     stopEnded(context, { id: person, login: to.by }, now);
   }
@@ -5115,10 +5117,15 @@ function handOver(
       { type: "session/asleep", session: window.session, at: now, ended: true },
       { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
     );
-    return { loginOf, stoppedOn: { name: window.name, why: "window" } };
+    return {
+      loginOf,
+      stopped,
+      stoppedOn: { name: window.name, why: "window" },
+    };
   }
   return {
     loginOf,
+    stopped,
     stoppedOn: refused
       ? {
           name: there?.name,

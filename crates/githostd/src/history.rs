@@ -370,6 +370,8 @@ mod tests {
         fs::remove_dir_all(&t).unwrap();
     }
 
+    // A codespace's: none is on Windows.
+    #[cfg(unix)]
     #[test]
     fn one_stopped_once_its_packs_were_in_is_finished_by_the_next() {
         let (t, origin, work) = begun("stopped", "main");

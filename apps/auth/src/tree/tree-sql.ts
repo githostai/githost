@@ -6,6 +6,7 @@ import migration0011 from "../../migrations/tree/0011-tables.sql";
 import migration0012 from "../../migrations/tree/0012-no-narrow.sql";
 import migration0013 from "../../migrations/tree/0013-cascade-cause.sql";
 import migration0014 from "../../migrations/tree/0014-revoked-with-org.sql";
+import migration0015 from "../../migrations/tree/0015-stopped-below.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import handBack0002 from "../../migrations/hand-back/0002-above.sql";
 import handBack0003 from "../../migrations/hand-back/0003-retirer.sql";
@@ -18,6 +19,7 @@ const treeMigrations: readonly Migration[] = [
   { aspect: "tree", version: 12, name: "no-narrow", sql: migration0012 },
   { aspect: "tree", version: 13, name: "cascade-cause", sql: migration0013 },
   { aspect: "tree", version: 14, name: "revoked-with-org", sql: migration0014 },
+  { aspect: "tree", version: 15, name: "stopped-below", sql: migration0015 },
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
   { aspect: "hand-back", version: 2, name: "above", sql: handBack0002 },
   { aspect: "hand-back", version: 3, name: "retirer", sql: handBack0003 },
