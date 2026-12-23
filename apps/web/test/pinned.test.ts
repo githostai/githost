@@ -8,6 +8,7 @@ const rows = (bodies: readonly string[], held: readonly number[] = []) =>
     bodies.map((body, i) => ({
       comment: { id: i + 1, body, created_at: "2026-12-20T10:00:00Z" },
       before: `7.c.${String(i)}.30`,
+      after: 20 + bodies.length - 1 - i,
     })),
     (c) => c,
     new Set(held),
@@ -81,6 +82,13 @@ void test("the earlier one quotes what the later one says where it links", () =>
     "Decided today The count stays. Monday, not what I said.",
   );
   assert.ok(saysOf(`Monday, not ${link}. ${before}`, 1).length <= 141);
+});
+
+void test("only the last says how many comments came since", () => {
+  assert.deepEqual(
+    rows(["a", "b", "c"]).map((r) => r.since),
+    [0, 0, 20],
+  );
 });
 
 void test("a pinned copy loses its ids and nothing else", () => {

@@ -21,6 +21,11 @@ export interface PinnedRow<C extends Told = IssueComment> {
   readonly href: string;
   /** The last pinned after it that links to it, and its words there: what this one says may have changed. */
   readonly later: { readonly c: C; readonly says: string } | undefined;
+  /**
+   * On the last of them, how many comments came after it. Somebody who has read what was decided reads on to see that
+   * it still holds: this says how much that is, and 0 that there's nothing.
+   */
+  readonly since: number;
 }
 
 /** Whether `body` is a line or two: it shows whole, with nothing to press. */
@@ -68,13 +73,21 @@ export function saysOf(body: string, id: number): string {
  * conversation; `placed` is the page that opens at a timeline cursor.
  */
 export function pinnedRows<P, C extends Told>(
-  pinned: readonly { readonly comment: P; readonly before: string }[],
+  pinned: readonly {
+    readonly comment: P;
+    readonly before: string;
+    readonly after: number;
+  }[],
   comment: (c: P) => C,
   held: ReadonlySet<number>,
   placed: (cursor: string) => string,
 ): PinnedRow<C>[] {
-  const all = pinned.map((p) => ({ c: comment(p.comment), before: p.before }));
-  return all.map(({ c, before }, i) => {
+  const all = pinned.map((p) => ({
+    c: comment(p.comment),
+    before: p.before,
+    after: p.after,
+  }));
+  return all.map(({ c, before, after }, i) => {
     const later = all.slice(i + 1).findLast((l) => linksTo(l.c.body, c.id))?.c;
     return {
       c,
@@ -87,6 +100,7 @@ export function pinnedRows<P, C extends Told>(
         later === undefined
           ? undefined
           : { c: later, says: saysOf(later.body, c.id) },
+      since: i === all.length - 1 ? after : 0,
     };
   });
 }
