@@ -882,6 +882,35 @@ function baseDeleted(
 }
 
 /**
+ * The branch `number` comes from was deleted, by `by`: it closes, and its timeline says why. Its base
+ * branch is answered, for what follows from closing it.
+ */
+function branchDeleted(
+  access: Repo.ContextAccess,
+  by: Issues.Acting | null,
+  number: number,
+  now: number,
+): { readonly baseRef: string } {
+  const row = mustPullRow(access, number);
+  IssuesSql.insertEvent(
+    access.context.sql,
+    number,
+    by?.actor ?? null,
+    { event: "head_ref_deleted", ref: row.headRef },
+    now,
+  );
+  IssuesOps.setState(
+    access,
+    by,
+    mustIssueRow(access, number),
+    { state: "closed", stateReason: null },
+    now,
+  );
+  refreshWaiting(access, number);
+  return { baseRef: row.baseRef };
+}
+
+/**
  * PATCH /pulls/:n. Title, body and state through the issue part's rules (the author or triage);
  * base and draft: the author or write. Letting the base's maintainers push to the branch is the author's
  * alone, since it opens their fork; taking that back is also anyone's who may write here, and the
@@ -3469,6 +3498,7 @@ export {
   openProposal,
   editPull,
   baseDeleted,
+  branchDeleted,
   mayJudge,
   moveHead,
   recordFacts,

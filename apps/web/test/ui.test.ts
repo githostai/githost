@@ -1192,6 +1192,11 @@ void describe("server rendering", () => {
       ledger,
       /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
     );
+    // What it said in its session is under the message it answers: first and last, and the way to the rest (githost#874).
+    assert.match(
+      ledger,
+      /Balance March, then open a pull request\.[\s\S]*?data-answer[\s\S]*?I(?:'|&#39;)ll start with March\.[\s\S]*?March is <strong>balanced<\/strong>\. Its largest line is…[\s\S]*?<a href="\/agents\/ada\/ledger-bot\/sessions\/s14\?at=\d+&(?:amp;|#38;)?of=answer#tx-here"[^>]*>Read the rest<\/a>/,
+    );
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
     // Never an empty reason: it would stand where the words for why an agent isn't working go (#470).
     assert.doesNotMatch(ledger, /<p class="on-why"[^>]*>\s*<\/p>/);
@@ -2898,6 +2903,16 @@ void describe("server rendering", () => {
     });
     assert.equal(notice.status, 303);
     assert.equal(notice.headers.get("location"), "/settings/billing");
+    // One about an issue opens the issue, not its repository.
+    const unstarted = await fetch(`${base}/notifications/461`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unstarted.status, 303);
+    assert.match(
+      unstarted.headers.get("location") ?? "",
+      /^\/acceptance\/atlas\/issues\/5$/,
+    );
     const gone = await fetch(`${base}/notifications/999`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });

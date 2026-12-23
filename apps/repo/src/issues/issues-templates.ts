@@ -58,6 +58,9 @@ function pickedOf(names: readonly string[]): {
   };
 }
 
+/** A Project as a form names it: its owner and its number. */
+const PROJECT = /^[^\s/]+\/[1-9]\d{0,8}$/;
+
 /** A file as it was read: its text, null where it can't be, and its blob. */
 interface Held {
   readonly text: string | null;
@@ -98,6 +101,9 @@ function templateOf(
       labels: listOf(form.labels),
       assignees: listOf(form.assignees).slice(0, Issues.MAX_ASSIGNEES),
       type: form.type === "" ? null : form.type,
+      projects: listOf(form.projects)
+        .filter((p) => PROJECT.test(p))
+        .slice(0, Issues.MAX_TEMPLATE_PROJECTS),
       body: "",
       form: { version: held.oid, fields: form.fields },
     };
@@ -120,6 +126,8 @@ function templateOf(
     labels: listOf(front.labels),
     assignees: listOf(front.assignees).slice(0, Issues.MAX_ASSIGNEES),
     type: type === "" ? null : type,
+    // GitHub reads `projects` in a form alone.
+    projects: [],
     body: body.slice(0, Issues.MAX_BODY),
     form: null,
   };

@@ -25,7 +25,7 @@ import { loadFound } from "../../../../lib/page";
 import { labelOf, milestoneOf, onRepo } from "../../../../lib/repo/collab";
 import { openIssue } from "../../../../lib/repo/collab-writes";
 import { typesToSet } from "../../../../lib/account/issue-types";
-import { addOpened, linkedOpen, MAX_ADDED_TO } from "../../../../lib/projects/repo-projects";
+import { addOpened, linkedOpen, MAX_ADDED_TO, namedOpen, seenBy } from "../../../../lib/projects/repo-projects";
 import { addOpenedTo } from "../../../../lib/projects/project-write";
 import { backAsked, backPairs, placeName, viewBack } from "../../../../lib/projects/view-back";
 import { repoPage } from "../../../../lib/repo/page";
@@ -103,9 +103,12 @@ const plain = asks !== undefined && !linked;
 // the templates too (1). A YAML form is drawn from its file, and its answers are read by it.
 const postedFile = posted?.get("template");
 const templateFile = typeof postedFile === "string" ? postedFile : asks !== undefined || (more && fromAt !== undefined) ? (Astro.url.searchParams.get("template") ?? "") : "";
-const templates = asks !== undefined || templateFile !== "" ? await readTemplates(s, found.repoId) : null;
+const templates = asks !== undefined || templateFile !== "" ? await readTemplates(s, found.repoId, templateFile === "" ? undefined : templateFile) : null;
 if (plain && chooses(templates) && (asks.get("blank") !== "1" || !templates.blank)) return Astro.redirect(choosePath(name), 303);
 const template = templateFile === "" ? undefined : templates?.templates.find((x) => x.file === templateFile);
+// What of it can be set here: a label or a type that doesn't exist, and somebody who can't be assigned,
+// are left out before the form shows them, or says the template sets them.
+const sets = template === undefined ? undefined : (templates?.sets ?? template);
 const form = template?.form ?? undefined;
 const answers: Answers = form === undefined ? new Map() : posted === undefined ? startAnswers(form.fields, asks) : postedAnswers(form.fields, posted);
 let wrong: ReadonlyMap<string, string> = new Map();
@@ -120,9 +123,9 @@ if (asks !== undefined) {
     ...values,
     title: (asks.get("title") ?? template?.title ?? "").slice(0, 1024),
     body: asks.get("body") ?? template?.body ?? single?.body ?? "",
-    labels: (asks.has("labels") ? listed("labels") : [...(template?.labels ?? [])]).join(", "),
-    assignees: asks.has("assignees") ? listed("assignees") : [...(template?.assignees ?? [])],
-    type: template?.type ?? "",
+    labels: (asks.has("labels") ? listed("labels") : [...(sets?.labels ?? [])]).join(", "),
+    assignees: asks.has("assignees") ? listed("assignees") : [...(sets?.assignees ?? [])],
+    type: sets?.type ?? "",
   };
 }
 
@@ -165,6 +168,12 @@ if (posted !== undefined) {
       // It's open now, whatever its Projects answer: a refusal is said on its page.
       // Without triage no Project was offered to tick, so the starting one is the only one.
       const others = toFrom && !can.can_label.ok ? [] : values.projects.filter((id) => !toFrom || id !== from?.back.projectId);
+      // The form's own Projects, for somebody not offered them: as GitHub does, it joins those they can
+      // write to, and the rest are left out without a word.
+      if (!can.can_label.ok && template !== undefined && template.projects.length > 0)
+        await namedOpen(s, { ownerId: found.view.repo.ownerId }, template.projects)
+          .then((all) => addOpened(s, all.map((p) => p.id).filter((id) => !toFrom || id !== from?.back.projectId), { repoId: found.repoId, full: repo.full_name ?? repo.name, number }))
+          .catch(() => []);
       const refused = await addOpened(s, others, { repoId: found.repoId, full: repo.full_name ?? repo.name, number });
       const full = repo.full_name ?? name;
       const back = toFrom && from !== undefined ? await addOpenedTo(s, from.back, { repoId: found.repoId, owner: full.split("/")[0] ?? "", repo: full.split("/")[1] ?? "", number }) : undefined;
@@ -194,7 +203,8 @@ if (posted !== undefined) {
 
 const at = { repoId: found.repoId, ownerId: found.view.repo.ownerId };
 // The first 100 labels, open milestones and people who can be assigned (3), each narrowed by what its
-// field searched for, and for who may choose them the types (1) and the linked Projects (2), in parallel.
+// field searched for, and for who may choose them the types (1), the linked Projects (2) and the form's own
+// (1), in parallel.
 const data = await loadFound(Astro, "This repository's labels and milestones", () =>
   Promise.all([
     onRepo(s, "repo labels", (a) =>
@@ -205,7 +215,9 @@ const data = await loadFound(Astro, "This repository's labels and milestones", (
     onRepo(s, "repo milestones", (a) => IssuesClient.pickMilestones(a, found.repoId, q.milestones, 100, "open")),
     assignable(s, me !== null, repo.full_name ?? name, q.assignees),
     can.can_label.ok ? typesToSet(s, at.ownerId) : [],
-    can.can_label.ok ? linkedOpen(s, at) : [],
+    can.can_label.ok
+      ? seenBy(s, at.ownerId).then((seen) => Promise.all([linkedOpen(s, at, seen), namedOpen(s, at, template?.projects ?? [], seen)]))
+      : [[], []],
   ]),
 );
 if (data instanceof Response) return data;
@@ -219,14 +231,19 @@ const searchOf = (k: "labels" | "milestones" | "assignees", shown: number, total
 const types = data[3];
 // A template's type that isn't one of the organization's is left unchosen, as an unknown label would be.
 if (values.type !== "" && !types.some((t) => t.name === values.type)) values = { ...values, type: "" };
-// The Project it was started from is offered too, linked or not.
-const projects = from === undefined || data[4].some((p) => p.id === from.project.id) ? data[4] : [from.project, ...data[4]];
+// The Project it was started from is offered too, linked or not, and so are the form's own, chosen as
+// the form is first drawn.
+const [linkedHere, formProjects] = data[4];
+const projects = [...(from === undefined || linkedHere.some((p) => p.id === from.project.id) ? [] : [from.project]), ...formProjects.filter((p) => !linkedHere.some((x) => x.id === p.id)), ...linkedHere];
+if (asks !== undefined) values = { ...values, projects: formProjects.map((p) => p.id) };
+// Somebody a template names in other letters is still the person listed.
+values = { ...values, assignees: values.assignees.map((a) => people.items.find((u) => u.login.toLowerCase() === a.toLowerCase())?.login ?? a) };
 // What a form says in Markdown, rendered in one call (1); as written where it can't be.
 const formHtml = form === undefined ? [] : await s.code().then((code) => code.markdown(name, { docs: shownMarkdown(form.fields) })).then((r) => r.html, () => []);
 // What's typed is kept for the template it was typed in, so one's title never fills another's.
 const keepAs = (box: string) => (template === undefined ? box : `${template.file}:${box}`);
 // What the template sets when this is opened by someone who can't choose it themselves.
-const sets = template === undefined ? [] : [...(template.labels.length > 0 ? ["labels"] : []), ...(template.assignees.length > 0 ? ["assignees"] : []), ...(template.type !== null ? ["type"] : [])];
+const setsWhat = sets === undefined ? [] : [...(sets.labels.length > 0 ? ["labels"] : []), ...(sets.assignees.length > 0 ? ["assignees"] : []), ...(sets.type !== null ? ["type"] : [])];
 const owner = name.split("/")[0] ?? name;
 // An agent of the repository's owner reads by its own name ("walker", not "githost/walker").
 const shown = (u: User) => (kindOf(u) === "agent" ? agentShown(u.login, owner) : u.login);
@@ -269,7 +286,7 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
               <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
             </div>
           )}
-          {!can.can_label.ok && <p class="hint">{template !== undefined && sets.length > 0 ? <>The <strong>{template.name}</strong> template sets this issue's {sets.length < 3 ? sets.join(" and ") : "labels, assignees and type"}.</> : can.can_label.why}</p>}
+          {!can.can_label.ok && <p class="hint">{template !== undefined && setsWhat.length > 0 ? <>The <strong>{template.name}</strong> template sets this issue's {setsWhat.length < 3 ? setsWhat.join(" and ") : "labels, assignees and type"}.</> : can.can_label.why}</p>}
           <div class="btn-group">
             <Button type="submit" variant="primary">Open issue</Button>
             <Button href={from !== undefined ? from.back.path : repoIssuesPath(name)} data-keep-cancel="">{opened !== undefined ? "Done" : "Cancel"}</Button>

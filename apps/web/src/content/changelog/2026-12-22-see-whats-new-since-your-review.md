@@ -1,7 +1,7 @@
 ---
 title: "See what changed since your review"
 date: "2026-12-22"
-order: 10
+order: 12
 added: "2026-12-22T21:04:12Z"
 docs:
   label: "Review"

@@ -113,7 +113,13 @@ function pullOf(
     draft: p.draft,
     reviewState: p.reviewState,
     mergeable: p.mergeable,
-    waitingOn: { kind: p.waitingOn.kind, accounts: p.waitingOn.accounts },
+    waitingOn: {
+      kind: p.waitingOn.kind,
+      accounts: p.waitingOn.accounts,
+      ...(p.waitingOn.kind === "reviewers" && p.requestedTeams.length > 0
+        ? { teams: p.requestedTeams.length }
+        : {}),
+    },
     additions: p.additions,
     deletions: p.deletions,
     changedFiles: p.changedFiles,

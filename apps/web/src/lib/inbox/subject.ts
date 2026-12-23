@@ -4,8 +4,8 @@
 /**
  * The act a notice about an agent asks, named by the page it opens: githost says it in the link it
  * gives (apps/auth telling-ops `failure`), so the line can offer it as a button (program#393). A
- * Claude login to sign in again, an agent to start again or to fund; undefined for anything else,
- * and for anything in a repository, whose title says what it asks.
+ * Claude login to sign in again, an agent to start again or to fund, or only the page to do it on;
+ * undefined for anything else.
  */
 export function askOf(subject: {
   readonly type: string;
@@ -15,14 +15,23 @@ export function askOf(subject: {
     return undefined;
   const url = new URL(subject.html_url, "https://githost.invalid");
   // Work a retired agent left, now the reader's (apps/auth tree-ops OPEN_WORK).
-  if (url.pathname === "/search") return "See your open work";
+  if (url.pathname === "/search")
+    return url.searchParams.get("q")?.includes("assignee:") === true
+      ? "See its open work"
+      : "See your open work";
   if (url.pathname === "/settings/runners") return "Sign it in again";
   if (url.pathname === "/settings/codespaces") return "Set it again";
+  const number = /^\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)$/.exec(
+    url.pathname,
+  )?.[1];
+  if (number !== undefined) return `Open #${number}`;
   if (!url.pathname.startsWith("/agents/")) return undefined;
   if (url.searchParams.has("fund")) return "Fund";
   // An organization's agents wait for a way to use Claude, which its owners can give them (waiting-start-line-ops).
   if (url.searchParams.has("ways")) return "Set one up";
   if (url.searchParams.has("start")) return "Start it again";
+  if (url.searchParams.get("tab") === "sessions")
+    return `${url.pathname.split("/").at(-1) ?? ""}'s page`;
   return undefined;
 }
 

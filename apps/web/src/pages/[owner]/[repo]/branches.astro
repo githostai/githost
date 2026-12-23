@@ -163,7 +163,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   )}
   {deleting !== undefined && (
     <Confirm id="delete" title={`Delete ${refName(deleting.name)}?`} action={here()} value="delete" confirm="Delete branch" cancel={here()} level={2}>
-      {deleting.pull && <><a href={pullPath(name, deleting.pull.number)}>#{deleting.pull.number} {deleting.pull.title}</a> is open from this branch, and stays open with the commits it has. </>}The branch is kept for {RESTORE_WINDOW_DAYS} days, so you can restore it.
+      {deleting.pull && <><a href={pullPath(name, deleting.pull.number)}>#{deleting.pull.number} {deleting.pull.title}</a> is open from this branch, so deleting the branch closes it. </>}The branch is kept for {RESTORE_WINDOW_DAYS} days, so you can restore it.
       <input slot="fields" type="hidden" name="branch" value={refName(deleting.name)} />
     </Confirm>
   )}

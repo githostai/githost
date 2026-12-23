@@ -55,6 +55,7 @@ import { onRepo } from "../../../lib/repo/collab";
 import { openPull } from "../../../lib/repo/collab-writes";
 import { NO_CHOICES, choices, forkNamed, headBranches, headOf, headRepo, headSpec } from "../../../lib/repo/compare-forks";
 import { repoPage } from "../../../lib/repo/page";
+import { queueRef } from "../../../lib/queueref";
 import { pullSince } from "../../../lib/pull-since";
 import { readRefs } from "../../../lib/repo/read";
 
@@ -123,7 +124,8 @@ const listed = await loadFound(Astro, "This repository's branches", () =>
 );
 if (listed instanceof Response) return listed;
 const [{ refs, capped }, there, offered] = listed;
-const branches = refs.filter((r) => r.name.startsWith("refs/heads/")).map((r) => refName(r.name));
+// The merge queue's own branches aren't work to compare; one the address names still is.
+const branches = refs.filter((r) => r.name.startsWith("refs/heads/") && !queueRef(r.name)).map((r) => refName(r.name));
 const tags = refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => refName(r.name));
 const commitsPage = Math.min(Math.max(Math.trunc(Number(q.get("commits"))) || 1, 1), 100_000);
 const file = q.get("file") || null;
@@ -213,7 +215,7 @@ const picker = (id: string, label: string, value: string, b: readonly string[], 
 });
 const pickers = [
   picker("base", "base", base, branches, tags, capped),
-  from.elsewhere === null ? picker("head", "compare", from.ref, branches, tags, capped) : picker("head", "compare", from.ref, there?.branches?.names ?? [], [], { branches: there?.branches?.capped ?? false, tags: false }),
+  from.elsewhere === null ? picker("head", "compare", from.ref, branches, tags, capped) : picker("head", "compare", from.ref, (there?.branches?.names ?? []).filter((b) => !queueRef(b)), [], { branches: there?.branches?.capped ?? false, tags: false }),
 ];
 // A fork typed that isn't one: the picker stays as it was, and this says why.
 const forkWhy =

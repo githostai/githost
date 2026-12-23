@@ -32,6 +32,7 @@ import { viewerCan } from "../../../../lib/can";
 import { withParam } from "../../../../lib/paging";
 import { cameOf, pressed, pressedAt } from "../../../../lib/press";
 import { manualInputs, runWorkflow, runsPage, type RunsAsk } from "../../../../lib/ci/read";
+import { noRuns } from "../../../../lib/ci/starts";
 import { repoPage } from "../../../../lib/repo/page";
 
 const PER_PAGE = 25;
@@ -77,6 +78,8 @@ const note = flash(Astro.url);
 const defaultBranch = found.view.empty ? null : found.view.repo.defaultBranch;
 const inputs = wf !== undefined && defaultBranch !== null && viewerCan(repo, "actions:write") ? await load(Astro, () => manualInputs(Astro.locals.services, name, defaultBranch, wf.path)) : null;
 if (inputs instanceof Response) return inputs;
+/** What its page says while it has no runs. */
+const unrun = wf === undefined ? undefined : noRuns(wf, inputs !== null);
 let refused: { error: string; ref: string; values: Record<string, string> } | undefined;
 if (Astro.request.method === "POST" && wf !== undefined && inputs !== null) {
   const form = await Astro.request.formData();
@@ -161,8 +164,8 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
             <label for="f-actor" class="sr-only">Actor</label><input id="f-actor" type="text" name="actor" value={filter.actor} class="input" placeholder="Actor" autocomplete="off" spellcheck="false" />
             <Button type="submit" size="sm" icon="filter">Filter</Button>{narrowed && <Button size="sm" variant="invisible" href={at({ branch: "", actor: "" })}>Clear</Button>}
           </form>
-          <Blankslate slot="empty" level={2} icon="play" title={filter.status || narrowed ? "No runs match" : "No workflow runs yet"}>
-            {filter.status || narrowed ? "Try another filter, or clear them." : wf ? (!wf.can_start ? "It can't run until its file asks for an event githost starts workflows for." : inputs !== null ? "Run it with the button above, or wait for the events in its file." : "It runs on the events in its file.") : workflows.length > 0 ? "A workflow runs on the events in its file. Open one to see which, or to run it by hand if its file allows that." : <>Add a workflow under <code>.github/workflows/</code> and push: it runs on the push, and its jobs report here and as check runs on the commit.</>}
+          <Blankslate slot="empty" level={2} icon="play" title={filter.status || narrowed ? "No runs match" : (unrun?.title ?? "No workflow runs yet")}>
+            {filter.status || narrowed ? "Try another filter, or clear them." : unrun !== undefined ? unrun.text : workflows.length > 0 ? "A workflow runs on the events in its file. Open one to see which, or to run it by hand if its file allows that." : <>Add a workflow under <code>.github/workflows/</code> and push: it runs on the push, and its jobs report here and as check runs on the commit.</>}
           </Blankslate>
           {runs.map((r) => {
             const st = ciState(r.status, r.conclusion);

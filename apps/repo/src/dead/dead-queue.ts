@@ -19,10 +19,14 @@
 // One kind is also told: a wake lost on its way to auth goes back to its agent's Inbox, which asks
 // again later (githost#668). Otherwise a message waiting for an agent waits until something new
 // comes, though saying it once should be enough. One call a lost wake, at most a batch's.
+//
+// And a start somebody asked for: whoever asked is told it didn't happen and what they can do
+// (lost-starts.ts), and the message is acked once they are.
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import type { Env } from "../cloudflare.ts";
 import * as InboxClient from "../inbox/inbox-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
+import * as LostStarts from "./lost-starts.ts";
 
 const STORAGE_KEY = /^r[0-9]+$/;
 /** An id or name of ours, or a GitHub event's: nothing that could carry a sentence, a path or a URL. */
@@ -59,6 +63,11 @@ function describe(body: unknown): string {
       return `a mod's run: repository ${id("repoId")}, run ${id("run")}`;
     case "codespace-look":
       return `word to ask again who may use a codespace: account ${id("accountId")}, codespace ${name("codespaceId")}`;
+    case "mod-start":
+    case "assign-start":
+    case "message-start":
+    case "asked-start":
+      return `a start (${name("kind")}): agent ${id("agentId")}`;
     case "usage-notice":
       return `a usage notice: account ${id("tenantId")}, ${name("metric")} ${id("level")}%`;
     case "credential-leaked": {
@@ -187,7 +196,7 @@ function lostWakesPort(env: Env): LostWakes {
 
 /**
  * One batch: each message logged, what ends somebody's access put back on its queue, each agent with a
- * lost wake told once, and the rest acked as it returns.
+ * lost wake told once, whoever asked for a lost start told, and the rest acked as it returns.
  * A telling that fails is let go: the wake was lost already, and the next thing that comes for the
  * agent wakes it.
  */
@@ -195,8 +204,10 @@ async function processBatch(
   batch: MessageBatch<unknown>,
   lost: LostWakes,
   back: PutBack,
+  tell: LostStarts.Tell,
 ): Promise<void> {
   const agents = new Set<number>();
+  const starts: { message: Message<unknown>; start: LostStarts.Start }[] = [];
   for (const message of batch.messages) {
     log(message);
     const { body } = message;
@@ -206,8 +217,14 @@ async function processBatch(
     }
     const agentId = lostWakeOf(message.body);
     if (agentId !== undefined) agents.add(agentId);
+    if (LostStarts.isStart(body)) starts.push({ message, start: body });
   }
   if (agents.size > 0) await lost([...agents]);
+  if (starts.length === 0) return;
+  const told = await tell(starts.map((s) => s.start));
+  for (const [i, { message }] of starts.entries())
+    if (told[i] === true) message.ack();
+    else message.retry({ delaySeconds: backDelay(message.attempts) });
 }
 
 export type { LostWakes, PutBack };

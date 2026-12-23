@@ -77,6 +77,8 @@ Where a walk has got to is one row for each base, and the message only wakes it.
 
 **When a base is deleted,** its pull requests follow it to where it was merged, if nothing was pushed to it after. If that branch was merged and deleted too, they follow it on, through at most 20. Otherwise they close, because moving them would bring along commits nobody merged (`merge-base-gone.ts`).
 
+**When a branch is deleted,** the pull requests that come from it close, five a step (`merge-head-gone.ts`). The step looks for the branch again first, because scripts delete a branch and push it again within seconds, and that shouldn't close anything. For a fork's branch, the fork is asked. Only a deletion queues the step, so a pull request whose branch went before githost did this stays open.
+
 ## The merge queue
 
 Two changes that each pass can fail together, so the queue checks the result of merging before it merges.

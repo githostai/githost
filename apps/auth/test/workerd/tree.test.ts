@@ -190,6 +190,42 @@ describe("revoking and restoring an agent", () => {
     expect(twice.status).toBe(409);
   });
 
+  it("shows a restored agent's new token though its home can't be reached, since it's shown only once", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const { id } = await makeAgent("builder");
+    await call(agentStub(id), "person", "POST", "/revoke");
+    const home = env.TenantDomain.getByName("t" + String(ACCOUNTS.person));
+    const fails = (on: boolean) =>
+      runInDurableObject(home, (_instance, state) => {
+        void state.storage.put("deliverFails", on);
+      });
+    await fails(true);
+    const restored = await call(agentStub(id), "person", "POST", "/restore");
+    await fails(false);
+    expect(restored.status).toBe(200);
+    const fresh = field(restored.body, "token", "token");
+    if (typeof fresh !== "string") throw new Error("no token");
+    expect(await verifies(id, fresh)).toBe(true);
+    // Its home hears from the queue.
+    for (let i = 0; i < 8; i++)
+      if (!(await runDurableObjectAlarm(agentStub(id)))) break;
+    const last = (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person)))
+      .filter((sent) => sent.path === "/replication/deliver")
+      .flatMap((sent) => {
+        const events: unknown = field(sent.body, "events");
+        return Array.isArray(events)
+          ? events.map((e: unknown): unknown => e)
+          : [];
+      })
+      .filter(
+        (e) =>
+          field(e, "type") === "account/standing" &&
+          field(e, "accountId") === id,
+      )
+      .at(-1);
+    expect(field(last, "state")).toBe("live");
+  });
+
   it("refuses a stranger, and a restore of a person", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const { id } = await makeAgent("builder");
@@ -1341,14 +1377,19 @@ describe("retiring an agent", () => {
     const settled = await state();
     expect(settled.tree.workPending).toBe(false);
     expect(settled.due).toEqual([]);
-    // What it left there is said, not passed over in silence.
+    // Whoever retired it hears that it still has work, though nothing came to them, and the line opens it.
     const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
       .map((sent) => JSON.stringify(sent.body))
       .filter((body) => body.includes("was retired"));
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(
-      "mona/lead was retired: 1 item couldn't be handed to anyone, so nobody is on it now",
+      "mona/lead was retired, but githost couldn't hand over all of its open issues and pull requests. " +
+        "Some are still assigned to mona/lead. Assign them to somebody else",
     );
+    expect(told[0]).toContain(
+      '"url":"/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Flead%20involves%3Amona%2Flead"',
+    );
+    expect(told[0]).toContain('"reason":"account"');
   });
 
   it("moves up a child that joins while a page of its children is being moved, whatever its id", async () => {

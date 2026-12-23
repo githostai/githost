@@ -136,6 +136,7 @@ export function waitOf(p: WaitInput): Wait | null {
     };
   }
   const me = p.me;
+  const teams = w.teams ?? [];
   // As the pull request page's Next band says it: named, or open to anyone who may review and didn't write it.
   // Requested of them by name, it says so; open to anyone, it is ready for review (PRINCIPLES.md), never
   // "requested" when nobody asked.
@@ -148,7 +149,9 @@ export function waitOf(p: WaitInput): Wait | null {
     return {
       text: w.logins.includes(me)
         ? "Review requested from you"
-        : "Ready for review",
+        : teams.length > 0
+          ? `Ready for ${names([...teams])} to review`
+          : "Ready for review",
       tone: "reviewers",
       icon: "eye",
       mine: true,
@@ -166,11 +169,14 @@ export function waitOf(p: WaitInput): Wait | null {
   const able = ableTo(w.logins, cant, bare, todo);
   if (w.kind === "reviewers")
     return {
+      // A team asked can still review it when every person asked is gone.
       text:
-        able.nobody ??
-        (able.logins.length > 0
-          ? `Ready for ${names(able.logins.map(bare))} to review`
-          : "Ready for review"),
+        teams.length > 0
+          ? `Ready for ${names([...able.logins.map(bare), ...teams])} to review`
+          : (able.nobody ??
+            (able.logins.length > 0
+              ? `Ready for ${names(able.logins.map(bare))} to review`
+              : "Ready for review")),
       tone: "reviewers",
       icon: "eye",
       mine: false,

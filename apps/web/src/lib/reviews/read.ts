@@ -8,7 +8,7 @@
 import { reposByIds } from "@githost/directory/read";
 import * as ReadsClient from "@githost/repo/reads";
 import type { Kind } from "../api";
-import { shownOwner, type User, type WaitingOn } from "../collab";
+import { shownOwner, teamsCounted, type User, type WaitingOn } from "../collab";
 import { people, waitingOf, type People } from "../repo/collab";
 import type { Services } from "../services/request";
 
@@ -125,7 +125,13 @@ export function reviewRows(
         repo: r,
         author: namedOf(who(entry.authorId)),
         waitingOn:
-          entry.pull === null ? null : waitingOf(entry.pull.waitingOn, who),
+          entry.pull === null
+            ? null
+            : waitingOf(
+                entry.pull.waitingOn,
+                who,
+                teamsCounted(entry.pull.waitingOn.teams ?? 0),
+              ),
       },
     ];
   });

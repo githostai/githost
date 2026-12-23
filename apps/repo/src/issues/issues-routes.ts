@@ -96,9 +96,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/issues/templates",
     accepts: read,
-    subrequests: 4,
+    subrequests: 7,
     summary:
-      "What the New issue page offers, at the default branch's tip (Issues.Templates), for whoever may read the repository's files (contents:read, 1): the Markdown templates and YAML forms in .github/ISSUE_TEMPLATE/ by file name, at most 90, each with the name, about, title, labels, assignees and type it names, and its text or its fields; config.yml's blank_issues_enabled and contact_links; a lone ISSUE_TEMPLATE.md where the folder offers no template; and each file left out, with why (the engine's tree and blobs, 2). None before a first commit.",
+      "What the New issue page offers, at the default branch's tip (Issues.Templates), for whoever may read the repository's files (contents:read, 1): the Markdown templates and YAML forms in .github/ISSUE_TEMPLATE/ by file name, at most 90, each with the name, about, title, labels, assignees and type it names, and its text or its fields; config.yml's blank_issues_enabled and contact_links; a lone ISSUE_TEMPLATE.md where the folder offers no template; and each file left out, with why (the engine's tree and blobs, 2). ?sets=, one of them by file name, adds `sets`: the labels, assignees and type of it that are here to be set, for the page to say or choose (the assignees' ids, whether they may be assigned, and the organization's types where they're not held, 3). None before a first commit.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -170,9 +170,9 @@ const ISSUES_ROUTES: readonly Route[] = [
     method: "PATCH",
     path: "/issues/:number(\\d+)",
     accepts: writeMods,
-    subrequests: 17,
+    subrequests: 18,
     summary:
-      "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value.",
+      "Edit: title, body and state for the author or triage; labels, assignees and milestone for triage. Each changed field keeps its prior value. Reopening a pull request from a fork asks the fork where its branch is (1).",
     // Rows: measured at most 189 R / 34 W past the floor (rows, system and api suites, 2026-12-20: api-1 83/17, api-2 189/34, api-3 70/23, rows 90/19, system 74/22). Closing an issue that blocks
     // Issues.MAX_DEPENDENCIES others costs more, for the count it moves on each: 520 R / 67 W, and 521 / 69 when that
     // unblocks them all, which queues one issues/unblocked (issue-deps.test.ts, 2026-12-21). That, and a quarter more.

@@ -21,6 +21,7 @@ import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsParse from "../src/pulls/pulls-parse.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import type * as Issues from "../src/issues/issues.ts";
+import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import * as Pulls from "../src/pulls/pulls.ts";
 import * as MergeQueueOps from "../src/merge-queue/merge-queue-ops.ts";
 import * as Path from "../src/merge-queue/merge-queue-path.ts";
@@ -165,6 +166,7 @@ describe("pulls: opening", () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
       sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)", A);
+      sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/one', ?)", B);
       const seen: number[] = [IssuesSql.countOpenPulls(sql)];
       IssuesOps.openIssue(
         access,
@@ -2657,6 +2659,10 @@ describe("pulls: what a closed, merged or draft pull keeps", () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
       sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)", A);
+      sql.exec(
+        "INSERT INTO refs (name, oid) VALUES ('refs/heads/feature', ?)",
+        B,
+      );
       sql.exec("INSERT INTO refs (name, oid) VALUES ('refs/heads/dev', ?)", C);
       const n = open(access).number;
       const edit = (patch: Pulls.Patch) =>
@@ -2975,8 +2981,9 @@ describe("pulls: what a closed, merged or draft pull keeps", () => {
   it("reopens through the issue route only under MAX_TRACKING open pulls on its head branch", async () => {
     const out = await withCollab((access) => {
       access.context.sql.exec(
-        "INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)",
+        "INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?), ('refs/heads/feature', ?)",
         A,
+        B,
       );
       const n = open(access).number;
       PullsOps.editPull(
@@ -3620,6 +3627,51 @@ describe("pulls: whose move it is, as the Tenant hears it", () => {
     });
     expect(out.before).toBe("reviewers");
     expect(out.after).toBe("author");
+  });
+
+  it("says how many teams it waits on too, and not once it's the author's move", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access).number;
+      const repo = RepoSql.select(sql);
+      if (repo === undefined) throw new Error("no repository row");
+      const dest = "tenant:" + String(repo.tenantId);
+      const last = () =>
+        ReplicationOps.pending(access.context)
+          .filter((r) => r.dest === dest)
+          .map(
+            (r) =>
+              JSON.parse(r.event) as {
+                readonly type: string;
+                readonly entry?: Reviews.Entry;
+              },
+          )
+          .filter((v) => v.type === "review/upsert")
+          .at(-1)?.entry?.pull?.waitingOn;
+      const teams = (mode: "add" | "remove", ids: number[]) => {
+        PullsOps.requestReviewers(
+          access,
+          owner,
+          { number: n, accounts: [], teams: ids, mode },
+          T0 + 1,
+        );
+        return last();
+      };
+      const asked = teams("add", [31, 32]);
+      const one = teams("remove", [31]);
+      IssuesOps.commentOn(
+        access,
+        owner,
+        { number: n, body: "Which other dialects?", mentions: [] },
+        PullsOps.turnAt(access, n, T0 + 5),
+      );
+      PullsOps.refreshWaiting(access, n);
+      return { asked, one, turned: last() };
+    });
+    expect(out.asked).toEqual({ kind: "reviewers", accounts: [], teams: 2 });
+    expect(out.one).toEqual({ kind: "reviewers", accounts: [], teams: 1 });
+    expect(out.turned?.kind).toBe("author");
+    expect(out.turned).not.toHaveProperty("teams");
   });
 });
 

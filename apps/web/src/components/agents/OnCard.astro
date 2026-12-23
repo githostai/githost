@@ -18,12 +18,14 @@
 import { codespaceSecretsPath, issuePath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
 import { REACH, TRYING_READS, atRest, notHeard, type AgentState } from "../../lib/account/agent-state";
+import type { Under } from "../../lib/account/answers";
 import type { SaidTo } from "../../lib/said-to";
 import { closedThere, linkDown, type AgentSession } from "../../lib/sessions";
 import Button from "../Button.astro";
 import IdentityMark from "../IdentityMark.astro";
 import StateLabel from "../StateLabel.astro";
 import StatusText from "../StatusText.astro";
+import Answer from "./Answer.astro";
 import SaidAt from "./SaidAt.astro";
 import Time from "../Time.astro";
 import Via from "../Via.astro";
@@ -54,6 +56,8 @@ interface Props {
   yourLogin?: boolean | undefined;
   /** Notes to it since `before`, newest first, with whether it heard them. */
   notes?: readonly Extract<StreamEntry, { kind: "note" }>[] | undefined;
+  /** What it said back to those it read, by the note's id. */
+  under?: ReadonlyMap<string, Under> | undefined;
   /** The viewer's comments to it on the issue its status names, with whether it heard them. */
   comments?: readonly SaidTo[] | undefined;
   /** Its live session, for Remote Control: Talk live where its runner has said the link. */
@@ -61,7 +65,7 @@ interface Props {
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], comments = [], before = null, live } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, comments = [], before = null, live } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -72,8 +76,8 @@ const remote = !gone && up && live.remoteControl && down === null ? live.remoteC
 const rcDown = live !== undefined && live.remoteControl && !up;
 // What was said to it, messages and the viewer's comments alike, newest first; a comment says where.
 const lines = [
-  ...notes.map((n) => ({ from: n.from, via: n.via, at: n.at, words: n.text, heard: n.heard, on: null })),
-  ...comments.map((x) => ({ from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
+  ...notes.map((n) => ({ id: n.id, answer: under?.get(n.id), from: n.from, via: n.via, at: n.at, words: n.text, heard: n.heard, on: null })),
+  ...comments.map((x) => ({ id: "", answer: undefined, from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
 ].sort((a, b) => b.at - a.at);
 // A line it hasn't taken yet, newest, with nothing said since: received at once; past REACH's
 // typical time, on its way; past its worst, githost couldn't bring it back (githost#145), or it's been
@@ -145,6 +149,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
             : reaching && !late ? <span class="on-heard" data-reaching={String(n.at)} data-typical={String(REACH.typicalMs)} data-worst={String(REACH.worstMs)} role="status">{pendingWords(n.at)}</span>
             : <span class="on-heard is-not">{notHeard(shown, n.at)}</span>
           ) : <span class:list={["on-heard", { "is-not": n.heard === null, "ran-on": n.heard === null && status !== null && status.at > n.at }]}>{n.heard === null ? notHeard(shown, n.at) : <>{n.heard.session !== null ? <a href={sessionAtPath(login, n.heard.session, n.heard.at, "message")}>Read</a> : "Read"} <Time at={n.heard.at} /></>}</span>}</p>
+          {n.answer !== undefined && <div class="on-answer"><Answer under={n.answer} of={n.id} login={login} short={short} /></div>}
         </li>
       ))}
     </ul>
@@ -207,6 +212,8 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-note { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-inline); align-items: start; font-size: var(--text-sm); }
   .on-note p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
   .on-note strong { font-weight: var(--fw-semibold); }
+  .on-answer { grid-column: 2; min-width: 0; }
+  .on-note .on-answer :global(p) { white-space: normal; }
   .on-heard { color: var(--fg-muted); margin-left: var(--space-pair); }
   /* Not read yet is a fact, in ink; attention only where it said something newer without taking the note in. */
   .on-heard.is-not { color: var(--fg-default); font-weight: var(--fw-medium); }

@@ -231,6 +231,14 @@ const why = (w: World, runId: number) =>
       .map((r) => r.message),
   );
 
+/** The pushes were made today, years before the schedule fires: their own runs are over by then. */
+const forgetPushes = (w: World) =>
+  withAccess(w, (a) =>
+    a.context.sql.exec(
+      "DELETE FROM ci_dispatches WHERE json_extract(body, '$.event') = 'push'",
+    ),
+  );
+
 const nextRuns = (w: World) =>
   withAccess(w, (a) =>
     a.context.sql
@@ -387,6 +395,7 @@ describe("the default branch's events", () => {
     ]);
     expect(w.engineCalls).toHaveLength(calls);
     // Planned with only that workflow and its part of `github.event`, its run the owner's, named for it.
+    await forgetPushes(w);
     await drive(w, fired);
     expect(starts(w)).toMatchObject([
       {
@@ -452,6 +461,7 @@ describe("the default branch's events", () => {
       await drain(w, t0);
       w.homes.set(agent.accountId, home);
       await drain(w, fired);
+      await forgetPushes(w);
       await drive(w, fired);
       expect((await allRuns(w)).map((r) => r?.event)).toEqual(["schedule"]);
       expect(w.started).toHaveLength(runs);
@@ -605,6 +615,80 @@ describe("the default branch's events", () => {
     ]);
   });
 
+  it("tries the tip for as long as it can't be read, so its schedule isn't lost", async () => {
+    const t0 = at("2031-03-01T00:00:00Z");
+    const w = await withFiles([]);
+    await drain(w, t0);
+    w.files = null;
+    await moveMain(w, B, who(77));
+    for (let m = 0; m <= 9 * 60; m += 5) await drain(w, t0 + m * 60_000);
+    w.files = [{ path: NIGHTLY, content: nightly("0 4 * * *") }];
+    await drain(w, t0 + 10 * 3600_000);
+    expect((await nextRuns(w)).map((s) => [s.path, s.actor])).toEqual([
+      [NIGHTLY, 77],
+    ]);
+  });
+
+  it("says on a failed run that an issue's workflows couldn't be started in 6 hours", async () => {
+    const t0 = Date.now() + 60_000;
+    const w = await withFiles([{ path: TRIAGE, content: "on: [issues]" }]);
+    await drain(w, t0);
+    w.files = null;
+    await moveMain(w, B, who(77));
+    const number = await open(w, "It breaks", 78);
+    for (let m = 0; m <= 370; m += 5) await drain(w, t0 + m * 60_000);
+    const [run, ...rest] = await allRuns(w);
+    expect(rest).toEqual([]);
+    expect(run).toMatchObject({
+      workflowPath: ".github/workflows",
+      event: "issues",
+      conclusion: "failure",
+      actor: { accountId: 78 },
+    });
+    // Nothing of it can be run again, and the page leaves the button out for the same reason.
+    await expect(
+      withAccess(w, (a) =>
+        CiControlOps.rerun(
+          a,
+          ownerAnswer,
+          run?.runId ?? 0,
+          { kind: "all" },
+          t0 + 7 * 3600_000,
+        ),
+      ),
+    ).rejects.toThrow("no workflow of this run started");
+    expect((await why(w, run?.runId ?? 0))[0]).toMatch(
+      new RegExp(
+        `^The workflows this change to #${String(number)} starts didn't start\\. githost tried for 6 hours\\.`,
+      ),
+    );
+    // Once, and it isn't started late.
+    w.files = [{ path: TRIAGE, content: "on: [issues]" }];
+    await drain(w, t0 + 8 * 3600_000);
+    expect(await made(w)).toEqual([]);
+    expect(await allRuns(w)).toHaveLength(1);
+  });
+
+  it("says once for a tip it can't read, and not for each comment, where no workflow is known to listen", async () => {
+    const t0 = Date.now() + 60_000;
+    const w = await withFiles([]);
+    await drain(w, t0);
+    w.files = null;
+    await moveMain(w, B, who(77));
+    for (const title of ["One", "Two", "Three"]) await open(w, title, 78);
+    for (let m = 0; m <= 370; m += 5) await drain(w, t0 + m * 60_000);
+    const [run, ...rest] = await allRuns(w);
+    expect(rest).toEqual([]);
+    expect(run).toMatchObject({
+      workflowPath: ".github/workflows",
+      headOid: B,
+      conclusion: "failure",
+    });
+    expect((await why(w, run?.runId ?? 0))[0]).toContain(
+      "it can't say whether this change to #1, or anything on an issue since, should have started one",
+    );
+  });
+
   it("fails a run whose account is gone after a few tries, saying so, and plans nothing", async () => {
     const w = await withFiles([
       { path: NIGHTLY, content: nightly("0 4 * * *") },
@@ -618,7 +702,9 @@ describe("the default branch's events", () => {
       { state: "failed", error: "The account it would run as doesn't exist" },
     ]);
     expect(starts(w)).toEqual([]);
-    expect(await allRuns(w)).toEqual([]);
+    expect(await allRuns(w)).toMatchObject([
+      { headOid: B, conclusion: "failure" },
+    ]);
   });
 
   it("keeps sooner and later schedules on one clock, each with its own cron", async () => {

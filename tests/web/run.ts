@@ -18558,8 +18558,12 @@ jobs:
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
-      // An open agent's page asking whether it's fallen behind: the agent, its home's row, then its session.
-      await asked("/-/read/agent?agent=ada%2Fada-runs", 200, [adaRuns]);
+      // An open agent's page asking whether it's fallen behind: the agent, its home's row, then its session and its answers.
+      await asked(
+        `/-/read/agent?agent=ada%2Fada-runs&of=${"0".repeat(20)}.${"0".repeat(8)}`,
+        200,
+        [adaRuns],
+      );
       // The changelog's "since you last looked": every read moves the reader's mark (the Inbox, once).
       await at("/-/read/changelog", [], async () => {
         const body = new TextEncoder().encode(

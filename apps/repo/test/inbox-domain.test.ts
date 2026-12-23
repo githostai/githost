@@ -180,7 +180,7 @@ interface Fake {
   mentionsHeard: { repoId: number; heard: readonly unknown[] }[];
   /** Starts asked of auth (githost#813), and whether the next send fails. */
   starts: unknown[];
-  startFails: boolean;
+  startFails: number;
   /** Each session's state on its runner's queue, by session (githost#229); "fails" throws. */
   runnerStates: Map<string, string>;
   /** Runs while the runner's queue is asked, before it answers (githost#229's race). */
@@ -216,7 +216,7 @@ const freshFake = (): Fake => ({
   recorded: [],
   mentionsHeard: [],
   starts: [],
-  startFails: false,
+  startFails: 0,
   runnerStates: new Map(),
   whileAsked: undefined,
   recordFails: null,
@@ -291,8 +291,8 @@ const ports: Ctx.Ports = {
   },
   starts: {
     async send(message) {
-      if (fake.startFails) {
-        fake.startFails = false;
+      if (fake.startFails > 0) {
+        fake.startFails--;
         throw new Error("the queue is down");
       }
       fake.starts.push(message);
@@ -1101,7 +1101,7 @@ describe("the Inbox's edge", () => {
       .run();
     const name = await fresh("agent");
     fake.starts = [];
-    fake.startFails = true;
+    fake.startFails = 1;
     const write = async (from: Account): Promise<string> =>
       (
         (await ok(name, "POST", "/messages", as(from), {
@@ -1147,6 +1147,20 @@ describe("the Inbox's edge", () => {
     });
     await settle(person);
     expect(fake.starts).toHaveLength(2);
+  });
+
+  it("asks for that start until the asking goes, however long it takes (githost#854)", async () => {
+    const name = await fresh("agent");
+    fake.starts = [];
+    fake.startFails = 15;
+    await ok(name, "POST", "/messages", as("person"), {
+      text: "Look at the build.",
+      repoId: null,
+    });
+    for (let i = 0; i < 15; i++) await settle(name, 1_800_000);
+    expect(fake.starts).toEqual([]);
+    await settle(name, 1_800_000);
+    expect(fake.starts).toHaveLength(1);
   });
 
   it("costs an acknowledgment as much again for each mention it hears, and hears a line's newest 20", async () => {

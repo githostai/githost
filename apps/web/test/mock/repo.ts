@@ -6112,7 +6112,13 @@ const TENANTS: Record<
         session: "s14",
         via: null,
         steering: !sent,
-        heard: sent ? null : { at: Date.now() - 9 * 60_000, session: "s14" },
+        heard: sent
+          ? null
+          : {
+              at: Date.now() - 9 * 60_000,
+              session: "s14",
+              delivery: "1ed9e700",
+            },
       });
       return json({
         latest: null,
@@ -6161,7 +6167,11 @@ const TENANTS: Record<
         steering: received,
         heard:
           received && heard
-            ? { at: at + (mins + 1) * 60_000, session: "s2" }
+            ? {
+                at: at + (mins + 1) * 60_000,
+                session: "s2",
+                delivery: `b0b0000${id.slice(1)}`,
+              }
             : null,
       });
       const status = (
@@ -6679,6 +6689,19 @@ const unlisted = [
     retiredMentionId: 2 ** 40 + 40,
     retiredMentionAt: now - 48 * H,
   },
+  // About an issue, though it's an account's notice: the agent ada assigned wasn't started.
+  thread(461, {
+    repo: true,
+    subject: {
+      type: "AccountNotice",
+      title: "The agent you assigned to atlas#5 wasn't started",
+      url: "/repos/7/issues/5",
+    },
+    reason: "account",
+    unread: false,
+    ago: 1,
+    actor: null,
+  }),
 ];
 const threads = [
   thread(41, {

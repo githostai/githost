@@ -341,7 +341,7 @@ export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
 export const sessionPath = (login: string, id: string) =>
   `${agentPath(login)}/sessions/${seg(id)}`;
 /** What a moment in a conversation is to whoever follows a link to it: said where it opens. */
-export type MomentOf = "status" | "message" | "left";
+export type MomentOf = "status" | "message" | "answer" | "left";
 /** A session's page opened at a moment (`?at=`), marked there with what it is. */
 export const sessionAtPath = (
   login: string,

@@ -13,6 +13,7 @@ import {
   linkChoices,
   listedProjects,
   projectsByIds,
+  projectsNamed,
   MAX_PROJECTS_PAGE,
   ownerTemplates,
   type DirectoryProject,
@@ -44,6 +45,7 @@ import {
   sortOf,
   templateOf,
   TITLE_MAX,
+  visibleTo,
   type ListSearch,
 } from "./project-lists";
 
@@ -130,6 +132,34 @@ export async function linkedOpen(
     after: undefined,
   });
   return page.projects;
+}
+
+/**
+ * The open Projects an issue form adds its issues to (its `projects`, each `owner/number`), of those the
+ * viewer can see (2 subrequests: the viewer's standing with the repository's owner, where the caller
+ * hasn't asked, then the directory's names; none where it names none). As GitHub does, one the form
+ * names that isn't there for them is left out.
+ */
+export async function namedOpen(
+  s: Services,
+  repo: { readonly ownerId: number },
+  names: readonly string[],
+  known?: { viewerId: number | undefined; insideOf: number | undefined },
+): Promise<readonly DirectoryProject[]> {
+  if (names.length === 0) return [];
+  const [dir, seen] = await Promise.all([
+    s.directory(),
+    known ?? seenBy(s, repo.ownerId),
+  ]);
+  s.budget.spend("directory projects named");
+  const projects = await projectsNamed(
+    dir,
+    names.map((n) => ({
+      owner: n.slice(0, n.indexOf("/")),
+      number: Number(n.slice(n.indexOf("/") + 1)),
+    })),
+  );
+  return projects.filter((p) => !p.closed && visibleTo(seen, p));
 }
 
 /**

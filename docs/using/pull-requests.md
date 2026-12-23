@@ -148,6 +148,9 @@ It's offered while nothing would be lost: not after a newer push to the branch, 
 comes from it. A deleted branch can be restored from the **Branches** page for 90 days. To have it done at every merge,
 check **Delete the head branch after merging** in the repository's settings.
 
+Deleting a branch closes the open pull requests that come from it, and each one's timeline says who deleted the branch.
+To go on with one, restore the branch or push it again, then reopen the pull request.
+
 When someone pushes a pull request's commits to its base with git, the pull request closes as merged,
 as on GitHub. Its page says who pushed them and that nobody merged it there. The checks that ran on
 its head are shown under that commit, and any that ran on the pushed commit under its own.

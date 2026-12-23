@@ -61,26 +61,94 @@ async function read(
   return "why" in t ? undefined : t;
 }
 
+/** Somebody a template assigns, by the login it writes. */
+interface Named {
+  readonly login: string;
+  readonly id: Repo.AccountId;
+}
+
 /** Those of `logins` who may be assigned here, in the template's order. */
 async function assignable(
   context: Repo.Context,
   logins: readonly string[],
-): Promise<Repo.AccountId[]> {
+): Promise<Named[]> {
   if (logins.length === 0) return [];
   const { entity, ports } = context;
   const ids = await ports.directory.ids(logins);
-  const named = [
-    ...new Set(logins.flatMap((l) => ids.get(l.toLowerCase()) ?? [])),
-  ];
-  if (named.length === 0) return [];
+  const named = new Map<Repo.AccountId, Named>();
+  for (const login of logins) {
+    const id = ids.get(login.toLowerCase());
+    if (id !== undefined && !named.has(id)) named.set(id, { login, id });
+  }
+  if (named.size === 0) return [];
   const answer = await ports.tenant.roles(entity.tenantId, {
     repos: [entity.repoId],
-    accounts: named,
+    accounts: [...named.keys()],
     assignable: true,
   });
   const ok = new Set(answer.roles.map((r) => r.accountId));
-  return named.filter((id) => ok.has(id));
+  return [...named.values()].filter((n) => ok.has(n.id));
 }
+
+/** What of the template `t` is here to be set. */
+async function resolved(
+  access: Repo.ContextAccess,
+  t: Issues.Template,
+  now: number,
+): Promise<{
+  readonly labels: readonly Issues.LabelVal[];
+  readonly assignees: readonly Named[];
+  readonly type: Issues.TypeVal | null;
+}> {
+  const { context } = access;
+  const assignees = await assignable(context, t.assignees);
+  await IssuesTypes.typesFor(access, t.type, now);
+  const type =
+    t.type === null ? undefined : IssuesSql.selectHeldType(context.sql, t.type);
+  const labels = new Map(
+    t.labels.flatMap((name): [number, Issues.LabelVal][] => {
+      const l = IssuesSql.selectLabelByName(
+        context.sql,
+        context.entity.repoId,
+        name,
+      );
+      return l === undefined ? [] : [[l.labelId, l]];
+    }),
+  );
+  return {
+    labels: [...labels.values()],
+    assignees,
+    type: type?.isEnabled === true ? type : null,
+  };
+}
+
+/**
+ * What New issue may say the template `t` sets here: nothing it names that would be left out. Undefined
+ * where that can't be told just now, so the page says what the file asks for.
+ */
+async function setsOf(
+  access: Repo.ContextAccess,
+  t: Issues.Template,
+  now: number,
+): Promise<Issues.TemplateSets | undefined> {
+  try {
+    const r = await resolved(access, t, now);
+    return {
+      labels: r.labels.map((l) => l.name),
+      assignees: r.assignees.map((a) => a.login),
+      type: r.type?.name ?? null,
+    };
+  } catch (error) {
+    failed(access, error);
+    return undefined;
+  }
+}
+
+const failed = (access: Repo.ContextAccess, error: unknown): void => {
+  console.warn(
+    `issue template of r${String(access.context.entity.repoId)}: ${error instanceof Error ? error.message : String(error)}`,
+  );
+};
 
 /**
  * What the template `file` sets on an issue `forId` files; null for no such template. An issue is worth
@@ -96,34 +164,17 @@ async function fromTemplate(
   try {
     const t = await read(context, file, forId);
     if (t === undefined) return null;
-    const assignees = await assignable(context, t.assignees);
-    await IssuesTypes.typesFor(access, t.type, now);
-    const type =
-      t.type === null
-        ? undefined
-        : IssuesSql.selectHeldType(context.sql, t.type);
-    const labels = new Map(
-      t.labels.flatMap((name): [number, Issues.LabelVal][] => {
-        const l = IssuesSql.selectLabelByName(
-          context.sql,
-          context.entity.repoId,
-          name,
-        );
-        return l === undefined ? [] : [[l.labelId, l]];
-      }),
-    );
+    const r = await resolved(access, t, now);
     return {
       name: shortened(t.name),
-      labels: [...labels.values()],
-      assignees,
-      type: type?.isEnabled === true ? type.typeId : null,
+      labels: r.labels,
+      assignees: r.assignees.map((a) => a.id),
+      type: r.type?.typeId ?? null,
     };
   } catch (error) {
-    console.warn(
-      `issue template of r${String(context.entity.repoId)}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    failed(access, error);
     return null;
   }
 }
 
-export { fromTemplate };
+export { fromTemplate, setsOf };

@@ -84,7 +84,8 @@ const checkRow = (c: CheckRun): Row => ({
     by: c.creator,
     run: !!c.workflow_run_id,
     // A job canceled before it began says "didn't start" beside it; its "Not started" title would say it twice.
-    detail: c.workflow_run_id && took(c) === DIDNT_START ? "" : (c.output.title ?? ""),
+    // Nor does one whose title is only its name.
+    detail: (c.workflow_run_id && took(c) === DIDNT_START) || c.output.title === c.name ? "" : (c.output.title ?? ""),
     took: took(c),
     // A run waiting for approval: the run to approve.
     ...(c.conclusion === "action_required" && c.workflow_run_id && c.name === "Approval required" ? { approve: c.workflow_run_id } : {}),

@@ -964,7 +964,8 @@ function promoteItem(
 /**
  * Reopening a pull request, by any route (PATCH /issues/:n or /pulls/:n): never a merged one, nor
  * one whose commits a removal let go of (packs/removal-ops.ts: it keeps none of them, so open it
- * would show what isn't there), nor one whose base branch is gone, and not past MAX_TRACKING open
+ * would show what isn't there), nor one whose base branch or own branch here is gone (a fork's is asked
+ * about before this: ForksOps.reopening), and not past MAX_TRACKING open
  * pulls on its head branch (a push moves each, all in that push).
  */
 function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
@@ -984,6 +985,14 @@ function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
     );
   // A proposal heads no branch, so no push moves it with others.
   if (pull.topic !== null) return;
+  if (
+    pull.headRepoId === access.context.entity.repoId &&
+    RefsSql.select(sql, "refs/heads/" + pull.headRef) === undefined
+  )
+    invalid(
+      pull.headRef +
+        " was deleted: restore it, or push it again, before reopening this pull request",
+    );
   const heads = PullsSql.selectOpenPullsWithHead(
     sql,
     pull.headRepoId,

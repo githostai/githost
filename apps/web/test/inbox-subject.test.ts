@@ -10,7 +10,16 @@ void test("a notice about an agent offers the act its link opens", () => {
   assert.equal(at("/agents/mona/scout?tab=sessions&fund=1#fund"), "Fund");
   assert.equal(at("/agents/mona/scout?tab=sessions&start=1"), "Start it again");
   assert.equal(at("/agents/mona/scout"), undefined);
+  assert.equal(at("/agents/mona/scout?tab=sessions"), "scout's page");
+  assert.equal(at("/mona/atlas/issues/12"), "Open #12");
+  assert.equal(at("/mona/atlas/pull/3"), "Open #3");
   assert.equal(at("/search?type=issues&q=is%3Aopen"), "See your open work");
+  assert.equal(
+    at(
+      "/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Fscout%20involves%3Amona%2Fscout",
+    ),
+    "See its open work",
+  );
   assert.equal(
     at("/agents/kelp/diver?tab=sessions&start=1&ways=1"),
     "Set one up",

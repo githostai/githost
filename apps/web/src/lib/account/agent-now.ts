@@ -6,12 +6,18 @@ import * as SessionClient from "@githost/auth/session-client";
 import * as Tenant from "@githost/repo/tenant";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
+import { answersStamp } from "./answers";
 import { nowOf, type AgentNow } from "./agent-stamp";
 import { onTenant } from "./on-tenant";
+import { readAnswers } from "./read-answers";
 import { agentNamed, onAccount, unlessGone } from "./sessions";
 
-/** How `login` stands now, for whoever it answers to (the row's spend isn't withheld); 404 for anyone else. 3 calls: the directory, its home, its session. */
-export async function agentNow(s: Services, login: string): Promise<AgentNow> {
+/** How `login` stands now, for whoever it answers to (the row's spend isn't withheld); 404 for anyone else. 4 calls: the directory, its home, its session, and its answers to the messages `of` names. */
+export async function agentNow(
+  s: Services,
+  login: string,
+  of: readonly string[],
+): Promise<AgentNow> {
   const agent = await agentNamed(s, login, "retired-too");
   const page = await onTenant(s, "tenant agent row", (a) =>
     Tenant.listingRows(a, { tenantId: agent.ownerId }, [agent.id], true),
@@ -24,14 +30,18 @@ export async function agentNow(s: Services, login: string): Promise<AgentNow> {
       message: "Not Found",
     });
   const { session } = row.run;
-  return nowOf(
-    row,
+  const [now, answers] = await Promise.all([
     session === null
       ? undefined
-      : await unlessGone(
+      : unlessGone(
           onAccount(s, "auth session by id", (a) =>
             SessionClient.getSessionById(a, { accountId: agent.id }, session),
           ),
         ),
-  );
+    readAnswers(s, agent.id, of),
+  ]);
+  return {
+    ...nowOf(row, now),
+    answers: of.length === 0 ? null : answersStamp(answers),
+  };
 }
