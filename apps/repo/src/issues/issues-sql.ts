@@ -1,6 +1,7 @@
 // The issues aspect's tables (migrations/issues). Only this module writes them. Every cursor is
 // read (`.one()` / `.toArray()`), so no RETURNING is left unread to break the next transaction.
 // Tables hold no repo_id: the Domain is the repository, so reads fill `repoId` from the caller.
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import { errorText } from "@githost/lib/http-error";
@@ -1919,14 +1920,16 @@ function selectIssues(
   sql: SqlStorage,
   repoId: number,
   query: Issues.Query,
+  now: number,
   limit: number,
   skip = 0,
-): Issues.List<Issues.Val> {
+): Issues.Listed {
   const { numbers, next, counts } = IssuesListSql.listIssues(
     sql,
     query,
     limit,
     skip,
+    now,
   );
   const rows = new Map(
     sql
@@ -1939,13 +1942,19 @@ function selectIssues(
       .toArray()
       .map((row) => [row.number, row]),
   );
+  const items = numbers.flatMap((number) => {
+    const row = rows.get(number);
+    return row === undefined ? [] : [fromIssueRow(sql, repoId, row)];
+  });
   return {
-    items: numbers.flatMap((number) => {
-      const row = rows.get(number);
-      return row === undefined ? [] : [fromIssueRow(sql, repoId, row)];
-    }),
+    items,
     next,
     counts,
+    quiet: ActedSql.selectQuiet(
+      sql,
+      items.flatMap((i) => i.assignees),
+      now,
+    ),
   };
 }
 
@@ -2728,6 +2737,24 @@ function selectCommentBodies(
     )
     .toArray()
     .map((r) => r.body);
+}
+
+/** An item's last `limit` live comments written by `until`, newest first: who wrote each, and its text. */
+function selectLatestTexts(
+  sql: SqlStorage,
+  number: number,
+  until: number,
+  limit: number,
+): { readonly authorId: number; readonly body: string }[] {
+  return sql
+    .exec<{ authorId: number; body: string }>(
+      "SELECT author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
+        "AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?",
+      number,
+      until,
+      limit,
+    )
+    .toArray();
 }
 
 type CommentInsert = Omit<Issues.CommentDef, "author"> & {
@@ -3887,6 +3914,84 @@ function countTimeline(sql: SqlStorage, number: number): number {
     .one().n;
 }
 
+/** How many of an issue's events after a time are looked through for reviews. */
+const FRESH_EVENTS = 1000;
+
+/**
+ * What others than `reader` wrote on an issue after `since`: live comments and, on a pull request, reviews, with
+ * the first one's key; undefined when there's nothing. Each seeks its timeline index to `since` and walks only
+ * what came after, at most FRESH_MOST comments and FRESH_EVENTS events.
+ */
+function selectFresh(
+  sql: SqlStorage,
+  number: number,
+  since: number,
+  reader: number,
+  isPull: boolean,
+): {
+  readonly comments: number;
+  readonly reviews: number;
+  readonly first: TimelineKey;
+} | null {
+  const comments = sql
+    .exec<TimelineKey>(
+      KEY_COLUMNS +
+        " AND created_at > ?2 AND author_id <> ?3 ORDER BY created_at, comment_id LIMIT ?4",
+      number,
+      since,
+      reader,
+      Issues.FRESH_MOST,
+    )
+    .toArray();
+  const reviews = !isPull
+    ? []
+    : sql
+        .exec<TimelineKey>(
+          "SELECT 'event' AS kind, event_id AS id, at FROM (" +
+            "SELECT event_id, at, event, actor_id FROM issue_events WHERE number = ?1 AND at > ?2 ORDER BY at, event_id LIMIT ?4" +
+            ") WHERE event = 'reviewed' AND actor_id IS NOT ?3 ORDER BY at, event_id",
+          number,
+          since,
+          reader,
+          FRESH_EVENTS,
+        )
+        .toArray();
+  const [comment] = comments;
+  const [review] = reviews;
+  const first =
+    comment === undefined || (review !== undefined && before(review, comment))
+      ? review
+      : comment;
+  return first === undefined
+    ? null
+    : { comments: comments.length, reviews: reviews.length, first };
+}
+
+/** How many items come before `key` in an issue's timeline, of `total`: only what's from it on is counted. */
+function countBefore(
+  sql: SqlStorage,
+  number: number,
+  key: TimelineKey,
+  total: number,
+): number {
+  // At one time comments sort before events, so an event's equals leave out the comments at its time.
+  const comment = key.kind === "comment" ? key.id : Number.MAX_SAFE_INTEGER;
+  const event = key.kind === "event" ? key.id : 0;
+  return (
+    total -
+    sql
+      .exec<{ n: number }>(
+        "SELECT (SELECT COUNT(*) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (created_at, comment_id) >= (?2, ?3)) + " +
+          "(SELECT COUNT(*) FROM issue_events WHERE number = ?1 AND (at, event_id) >= (?2, ?4)) AS n",
+        number,
+        key.at,
+        comment,
+        event,
+      )
+      .one().n
+  );
+}
+
 /** The wire form of a cursor: `<at>.<c|e>.<id>.<offset>`. */
 function timelineCursor(key: TimelineKey, offset: number): string {
   return (
@@ -4012,10 +4117,32 @@ function selectEvent(
   return row === undefined ? undefined : fromEventRow(sql, repoId, row);
 }
 
-/** Where a window's slice starts: after a cursor (`timelineAfter`), or at an offset (`timelineFrom`). */
+/**
+ * Where a window's slice starts: after a cursor (`timelineAfter`), at an offset (`timelineFrom`), or at the first
+ * item that's new to the reader (`since`), where the head and the tail don't show it all.
+ */
 type SliceFrom =
+  | { readonly new: TimelineKey }
   | { readonly after: Issues.TimelineCursor }
   | { readonly offset: number };
+
+/**
+ * The slice to read for `asked`: from the first new item as a cursor just before it, and none where the tail
+ * holds it, since everything from there on is shown already.
+ */
+function sliceFor(
+  sql: SqlStorage,
+  number: number,
+  asked: SliceFrom | undefined,
+  total: number,
+  tailFrom: number,
+): Exclude<SliceFrom, { readonly new: TimelineKey }> | undefined {
+  if (asked === undefined || !("new" in asked)) return asked;
+  const offset = countBefore(sql, number, asked.new, total);
+  return offset >= tailFrom
+    ? undefined
+    : { after: { ...asked.new, id: asked.new.id - 1, offset } };
+}
 
 /**
  * An issue's timeline window: the head, the tail, and a middle slice when asked. The slice lies
@@ -4034,7 +4161,7 @@ function selectTimelineWindow(
   sql: SqlStorage,
   repoId: number,
   number: number,
-  slice: SliceFrom | undefined,
+  asked: SliceFrom | undefined,
   maxBytes: number = Issues.TIMELINE_BYTES,
 ): Issues.TimelineWindow {
   const total = countTimeline(sql, number);
@@ -4064,6 +4191,7 @@ function selectTimelineWindow(
   const gapAfter = (last: TimelineKey, end: number): string | null =>
     end >= tailFrom ? null : timelineCursor(last, end);
   let middle: Issues.TimelineWindow["middle"] = null;
+  const slice = sliceFor(sql, number, asked, total, tailFrom);
   if (slice !== undefined) {
     let start: number;
     let from: TimelineKey;
@@ -5072,6 +5200,7 @@ export {
   insertIssue as insert,
   updateIssue as update,
   selectCommentBodies,
+  selectLatestTexts,
   selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,
@@ -5190,6 +5319,7 @@ export {
   selectReactable,
   selectReactors,
   selectTimeline,
+  selectFresh,
   selectTimelineWindow,
   selectLabelPicker,
   selectMilestonePicker,

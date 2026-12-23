@@ -2,6 +2,8 @@
 // holds, where it goes on from, what its counts say, and that it reads no more as the repository grows.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import { AGENT_IDS } from "@githost/directory/read";
+import * as ActedSql from "../src/acted/acted-sql.ts";
 import { LIST_WALK } from "../src/issues/issues-routes.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type * as Issues from "../src/issues/issues.ts";
@@ -81,7 +83,7 @@ function label(
 }
 
 const issues = (sql: SqlStorage, query: Issues.Query, limit = 3, skip = 0) => {
-  const list = IssuesSql.list(sql, 1001, query, limit, skip);
+  const list = IssuesSql.list(sql, 1001, query, T0, limit, skip);
   return {
     numbers: list.items.map((i) => i.number),
     next: list.next,
@@ -129,6 +131,49 @@ describe("a list of a large repository", () => {
       return { before, after: await read() };
     });
     expect(out.after).toEqual(out.before);
+  });
+
+  it("finds the issues of agents that went quiet from those agents, and reads no more past a page of them (#907)", async () => {
+    const out = await withCollab(async (access) => {
+      const { sql } = access.context;
+      const QUIET: Issues.Query = { assignee: "quiet" };
+      let agent = AGENT_IDS;
+      /** Agents that have been quiet for days, each on `each` issues. */
+      const quiet = (
+        agents: number,
+        each: number,
+        state: Issues.State,
+      ): void => {
+        for (let i = 0; i < agents; i++) {
+          agent++;
+          ActedSql.note(sql, agent, T0 - 5 * 86_400_000);
+          sql.exec(
+            "INSERT INTO issue_assignees (number, account_id, act) SELECT value, ?, 0 FROM json_each(?)",
+            agent,
+            JSON.stringify(add(sql, each, { state })),
+          );
+        }
+      };
+      const read = async (): Promise<number> =>
+        (await rowsIn(sql, async () => void issues(sql, QUIET), true)).read;
+      quiet(2, 1, "open");
+      add(sql, 2 * LIST_WALK);
+      const few = { list: issues(sql, QUIET), rows: await read() };
+      // A repository with years behind it: many agents gone, each with what it finished.
+      quiet(200, 10, "closed");
+      const many = await read();
+      quiet(200, 10, "closed");
+      return { few, many, more: await read() };
+    });
+    expect(out.few.list).toMatchObject({
+      numbers: [2, 1],
+      next: null,
+      counts: { open: 2, closed: 0 },
+    });
+    expect(out.few.rows).toBeLessThan(50);
+    // Those agents' first LIST_WALK, then the list's own walk and its counts.
+    expect(out.many).toBeLessThan(7 * LIST_WALK);
+    expect(out.more).toBe(out.many);
   });
 
   it("answers a filter few match exactly, however far back they are", async () => {

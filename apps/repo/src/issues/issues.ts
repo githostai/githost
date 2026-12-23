@@ -3,6 +3,7 @@
 // by issues and pull requests). Its tables: issue_numbers, issues, labels,
 // issue_labels, milestones, issue_assignees, issue_mentions, issue_comments, reactions,
 // issue_events, issues_versions (migrations/issues).
+import type * as Acted from "../acted/acted.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { Judged } from "../repo/judged.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -444,7 +445,8 @@ interface IssueQuery extends Repo.PageParams {
   readonly numbers?: readonly number[] | undefined;
   readonly state?: IssueState | "all" | undefined;
   readonly labels?: readonly string[] | undefined;
-  readonly assignee?: Repo.AccountId | "none" | "any" | undefined;
+  /** `quiet`: an agent that's been quiet here for days (acted.ts), one of several among them. */
+  readonly assignee?: Repo.AccountId | "none" | "any" | "quiet" | undefined;
   readonly author?: Repo.AccountId | undefined;
   readonly mentioned?: Repo.AccountId | undefined;
   readonly milestone?: number | "none" | "any" | undefined;
@@ -928,6 +930,19 @@ interface IssueTimelineWindow {
   readonly tail: readonly IssueTimelineItem[];
 }
 
+/** The most a page counts of what's new to its reader: past it, "500+". */
+const FRESH_MOST = 500;
+
+/**
+ * What others have written on an issue since the place its reader left off (`since`), at most FRESH_MOST of
+ * each: comments, and reviews on a pull request. `firstAt`: when the first of them was written.
+ */
+interface IssueFresh {
+  readonly comments: number;
+  readonly reviews: number;
+  readonly firstAt: number;
+}
+
 /** What a caller may do on an issue or pull page, and if not, why (the page's disabled controls). */
 type IssueViewerAction =
   | "comment"
@@ -979,6 +994,8 @@ interface IssuePageRead {
   readonly issue: IssueVal;
   readonly viewer: IssueViewer;
   readonly timeline: IssueTimelineWindow;
+  /** What's new since `since`; null when nothing is, or it wasn't asked. */
+  readonly fresh: IssueFresh | null;
   /** The label and milestone pickers (assignee candidates are the Tenant's collaborators). */
   readonly labels: IssuePicker<LabelVal>;
   readonly milestones: IssuePicker<MilestoneVal>;
@@ -986,6 +1003,8 @@ interface IssuePageRead {
   readonly types: readonly IssueTypeVal[];
   /** What blocks it and what it blocks, at most MAX_DEPENDENCIES each. */
   readonly dependencies: IssueDependencies;
+  /** Those of its assignees that are agents and have been quiet here for days. */
+  readonly quiet: readonly Acted.Quiet[];
 }
 
 /**
@@ -1016,6 +1035,11 @@ interface IssuePageParams {
    * Kept while the pages move to `timelineAfter`; it goes after.
    */
   readonly timelineFrom?: number | undefined;
+  /**
+   * When the reader left off, ms: the read says what others wrote after it (`fresh`), and, unless another slice
+   * is asked for, its middle slice starts at the first of it where that isn't in the head or the tail.
+   */
+  readonly since?: number | undefined;
 }
 
 /** How many numbers one link-facts read takes: a page's bodies' `#n` candidates. */
@@ -1090,6 +1114,12 @@ interface IssueCounts {
  */
 interface IssueList<T> extends Repo.Page<T> {
   readonly counts: IssueCounts;
+}
+
+/** GET /issues's answer. */
+interface IssueListed extends IssueList<IssueVal> {
+  /** The agents among its assignees that have been quiet here for days. */
+  readonly quiet: readonly Acted.Quiet[];
 }
 
 /** POST …/versions/:v/restore: which prior version to bring back. */
@@ -1394,12 +1424,14 @@ export type {
   IssueAllowance as Allowance,
   IssueViewer as Viewer,
   IssuePicker as Picker,
+  IssueFresh as Fresh,
   IssuePageRead as PageRead,
   IssueLists as Lists,
   IssuePageParams as PageParams,
   IssueReactionsQuery as ReactionsQuery,
   IssueCounts as Counts,
   IssueList as List,
+  IssueListed as Listed,
   IssueLinkFacts as LinkFacts,
   IssueRestore as Restore,
 };
@@ -1425,6 +1457,7 @@ export {
   MAX_LOOP_WALK,
   NO_DEPENDENCIES,
   MAX_TITLE,
+  FRESH_MOST,
   REACTIONS,
   SIMILAR_MAX,
   SIMILAR_READ,

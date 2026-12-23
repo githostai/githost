@@ -122,11 +122,12 @@ updates go through the same rules, compare-and-swap and ref log as a push, credi
 - `PUT …/imports/:id/parts/:n` with the bytes → `{partNumber, etag}`, through githost. This
   always works. `n` is 1 to `parts`, and a part of another length is `400`.
 - `POST …/imports/:id/complete` `{parts: [{partNumber, etag}], updates?: [{ref, old?, new}]}` →
-  `{results: [{ref, old, new, error}]}`: `200` when every update applied, `409` when any was
+  `{results: [{ref, old, new, error}], messages}`: `200` when every update applied, `409` when any was
   refused (each refusal says why: a branch your limits don't cover, a protected branch, a stale
   `old`, a branch pointing at something other than a commit). Without `updates`, a bundle's own
   refs are the updates, and `old` defaults to the ref's current value. Imports update refs directly:
-  for review, push to `refs/for/*` instead. A pack the engine rejects (missing objects, say) is
+  for review, push to `refs/for/*` instead. `messages` is what git prints after a push of the same, a
+  sentence each: how many files are kept in Git LFS, say. A pack the engine rejects (missing objects, say) is
   `422 import rejected: …`, and nothing is kept.
 
 Each request makes a fixed number of subrequests, whatever the size; completing makes about 7.

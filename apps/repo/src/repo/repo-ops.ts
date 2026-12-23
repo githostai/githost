@@ -83,6 +83,7 @@ function liveRow(context: Repo.Context): Repo.Val {
 interface ConstructContext {
   readonly storage: Repo.Context["storage"];
   readonly sql: Repo.Context["sql"];
+  readonly env: Pick<Repo.Context["env"], "PUBLIC_ORIGIN">;
 }
 
 /** A fork's part of construction: what its parent lent, and who forked it. */

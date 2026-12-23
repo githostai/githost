@@ -1,0 +1,70 @@
+// What a closed issue offers to try (githost/githost#716): the repository reads its last comments and
+// sends what they offer with the issue's review entry to its owner's Tenant (tenant/outcomes), which knows
+// who may write here. A field of an event every Tenant takes, and no event of its own: one still on the
+// older code reads the entry and leaves the field, where a kind it doesn't know would hold the stream.
+import { isAgentId } from "@githost/directory/read";
+import { offerOf } from "@githost/lib/offer";
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type * as Events from "../events/events.ts";
+import type * as Outcomes from "../tenant/outcomes/outcomes.ts";
+import * as IssuesSql from "./issues-sql.ts";
+
+/** The comments looked at, the issue's last ones as it closed. */
+const LAST = 5;
+/** One written this long after the close is still about it: some close first and say it after. */
+const AFTER_MS = 10 * 60_000;
+/** How long the Tenant keeps an offer (OutcomesOps.KEEP_MS): past it, nothing here is news. */
+const KEPT_MS = 9 * 86_400_000;
+
+/** The events that change what an issue offers, and those that may only have taken it away. */
+const CHANGES: ReadonlyMap<Events.Def["type"], "adds" | "rewrites"> = new Map<
+  Events.Def["type"],
+  "adds" | "rewrites"
+>([
+  ["issues.closed", "adds"],
+  ["issues.comment_created", "adds"],
+  ["issues.comment_edited", "rewrites"],
+  ["issues.comment_deleted", "rewrites"],
+  ["issues.comment_restored", "rewrites"],
+]);
+
+/**
+ * What `issue` offers after `type`, as it stands now, newest first and one an author: undefined where
+ * there's nothing to send. That's an event that offers nothing, an issue that isn't closed as done or
+ * closed over 9 days ago, and a close or a new comment with no offer; an edit, a delete or a restore
+ * says so too, since it may have taken one back.
+ */
+function offersOf(
+  sql: SqlStorage,
+  origin: string,
+  issue: IssuesSql.IssueRow,
+  type: Events.Def["type"],
+  now: number,
+): readonly Outcomes.Offered[] | undefined {
+  const change = CHANGES.get(type);
+  const { closedAt } = issue;
+  if (
+    change === undefined ||
+    issue.isPull !== 0 ||
+    issue.state !== "closed" ||
+    issue.stateReason !== "completed" ||
+    closedAt === null ||
+    closedAt < now - KEPT_MS
+  )
+    return undefined;
+  const offers: Outcomes.Offered[] = [];
+  for (const c of IssuesSql.selectLatestTexts(
+    sql,
+    issue.number,
+    closedAt + AFTER_MS,
+    LAST,
+  )) {
+    if (!isAgentId(c.authorId) || offers.some((o) => o.authorId === c.authorId))
+      continue;
+    const offer = offerOf(c.body, origin);
+    if (offer !== null) offers.push({ authorId: c.authorId, ...offer });
+  }
+  return offers.length === 0 && change === "adds" ? undefined : offers;
+}
+
+export { offersOf };

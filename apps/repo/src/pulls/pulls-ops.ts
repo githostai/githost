@@ -3458,6 +3458,7 @@ function readPullPage(
       ),
     },
     timeline: page.timeline,
+    fresh: page.fresh,
     reviews: windowReviews(access, number, page.timeline),
     verdicts: PullsSql.selectReviewerVerdicts(
       access.context.sql,
@@ -3466,6 +3467,15 @@ function readPullPage(
       Pulls.PAGE_VERDICTS,
     ),
     threads,
+    freshLines:
+      params.since === undefined || acting === null
+        ? 0
+        : PullsSql.countFreshLines(
+            access.context.sql,
+            number,
+            params.since,
+            acting.actor.accountId,
+          ),
     unresolved: PullsSql.countUnresolvedThreads(access.context.sql, number),
     pending: own ?? null,
     labels: page.labels,

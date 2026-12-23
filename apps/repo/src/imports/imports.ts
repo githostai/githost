@@ -135,9 +135,19 @@ interface ImportResult {
   readonly error: string | null;
 }
 
+/** What RepoDomain's commit answers: what the REST answer gives, and whether the import is finished with. */
+interface ImportCommitted {
+  readonly results: readonly ImportResult[];
+  /** What git would have printed after a push of the same: what the pusher should know, a sentence each. */
+  readonly messages: readonly string[];
+  readonly unpack: string;
+  readonly done: boolean;
+}
+
 export type {
   Asked,
   ImportCommit,
+  ImportCommitted,
   ImportFinish,
   ImportFinished,
   ImportResult,

@@ -70,6 +70,7 @@ import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
+import * as ActedSql from "../acted/acted-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
 import { routeStarts } from "../starts/starts-http.ts";
 import * as StartsSql from "../starts/starts-sql.ts";
@@ -198,6 +199,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...WebhooksSql.migrations,
   ...PushHooksSql.migrations,
   ...SpendSql.migrations,
+  // After the events, the statuses and what was spent, whose rows it starts from.
+  ...ActedSql.migrations,
   ...ObjectsSql.migrations,
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,
@@ -871,7 +874,7 @@ class RepoDomain extends DurableObject<Env> {
       } = Messages.parseConstruct(body);
       const sql = this.ctx.storage.sql;
       const made = RepoOps.constructRepo(
-        { storage: packsAware(this.ctx.storage, sql), sql },
+        { storage: packsAware(this.ctx.storage, sql), sql, env: this.env },
         def,
         reservationId,
         now,

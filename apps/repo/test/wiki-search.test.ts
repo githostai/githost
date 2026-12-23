@@ -9,6 +9,7 @@ import type { CodeAction, Granted } from "@githost/engine/contract";
 import { describe, expect, it } from "vitest";
 import * as Acts from "../src/acts/acts.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -36,6 +37,8 @@ interface World {
   readonly shared: Wiki.Shared[];
   /** Whether the repository refuses what it's handed. */
   refuseShare: boolean;
+  /** What the owner's Tenant says an agent may do here; null: nothing. */
+  role: "read" | null;
 }
 
 const domain = (w: World): DurableObjectStub<RepoDomain> =>
@@ -93,6 +96,7 @@ async function wiki(): Promise<World> {
     tip: ZERO_OID,
     shared: [],
     refuseShare: false,
+    role: "read",
   };
   const parentId = w.wikiId + 100_000;
   const name = "searched" + String(w.wikiId) + ".wiki";
@@ -100,6 +104,37 @@ async function wiki(): Promise<World> {
     const real = instance.portsOf(reads(env.directory));
     instance.ports = {
       ...real,
+      tenant: {
+        ...real.tenant,
+        role: () =>
+          Promise.resolve({
+            role: w.role,
+            inside: w.role !== null,
+            epoch: 1,
+            refs: [],
+            paths: [],
+            countsAs: null,
+            named: false,
+            blocked: false,
+            cappedBy: null,
+            version: null,
+            ended: false,
+            stopped: null,
+            teams: [],
+            shutOut: false,
+            org: false,
+          }),
+        standing: (_home, accountId) =>
+          Promise.resolve({
+            accountId,
+            version: 0,
+            ended: false,
+            stopped: null,
+            stoppedBy: null,
+            resumedAt: null,
+            retiredAt: null,
+          }),
+      },
       engine: {
         ...noEngine,
         code<T>(
@@ -237,6 +272,72 @@ const stored = (w: World, q: string): Promise<number> =>
         )
         .one().n,
   );
+
+describe("a wiki, as a start hears of it (GET /starts/wiki)", () => {
+  const AGENT = 44;
+  /** Asked by auth for an agent of the wiki's owner. */
+  const asked = async (w: World): Promise<Response> =>
+    domain(w).fetch("https://repo/starts/wiki?owner=11&chain=11", {
+      headers: {
+        authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: { kind: "service", purpose: "session", for: AGENT },
+          })),
+      },
+    });
+  const said = async (w: World): Promise<unknown> => {
+    const res = await asked(w);
+    expect(res.status).toBe(200);
+    return res.json();
+  };
+
+  it("is null with no commit, and once its last page is gone; else its size, with no call to the engine", async () => {
+    const w = await wiki();
+    expect(await said(w)).toBeNull();
+    await commit(w, { "Home.md": "# Home\n" });
+    // Its index hasn't read the branch yet: a wiki with a commit has pages.
+    expect(await said(w)).toEqual({ bytes: 0 });
+    await runInDurableObject(domain(w), (_: RepoDomain, state) =>
+      state.storage.transactionSync(() =>
+        PacksSql.insertPacks(
+          state.storage.sql,
+          [
+            {
+              key: "r" + String(w.wikiId) + "/a.pack",
+              objects: 10,
+              bytes: 4200,
+              duplicates: 0,
+              agent: "pusher",
+              cut: null,
+              merged: null,
+            },
+          ],
+          [],
+          Date.now(),
+        ),
+      ),
+    );
+    w.calls.length = 0;
+    expect(await said(w)).toEqual({ bytes: 4200 });
+    expect(w.calls).toEqual([]);
+    await commit(w, { "notes.txt": "no page\n" });
+    await queued(w);
+    expect(await said(w)).toBeNull();
+  });
+
+  it("isn't there for an agent that may not read its repository", async () => {
+    const w = await wiki();
+    await commit(w, { "Home.md": "# Home\n" });
+    w.visibility = "private";
+    w.role = null;
+    expect((await asked(w)).status).toBe(404);
+    w.role = "read";
+    expect((await asked(w)).status).toBe(200);
+  });
+});
 
 describe("a wiki's search", () => {
   it("finds the pages of a wiki nobody indexed, at the first search", async () => {
