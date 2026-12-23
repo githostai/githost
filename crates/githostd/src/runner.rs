@@ -3119,7 +3119,17 @@ impl Runner {
     /// SIGTERM or SIGINT: stop, saving at once rather than when the jobs and the long poll are done.
     /// Cloudflare's stop for inactivity kills the container about 5 s after its SIGTERM (measured
     /// 2026-12-15; the wiki's What-we-learned-about-Cloudflare-Containers).
+    /// Whoever is connected over ssh hears why first, which takes about two seconds, and none where nobody is.
     pub fn stop_by_signal(&self) {
+        #[cfg(unix)]
+        if let Some(door) = self.machine_door.lock().unwrap().clone() {
+            let why = if self.cfg.codespace() {
+                "This codespace is stopping."
+            } else {
+                "This machine is stopping."
+            };
+            door.leave(why, Duration::from_secs(3));
+        }
         self.stopping.store(true, Ordering::Relaxed);
         self.save();
     }
