@@ -588,6 +588,15 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // Its own line, each amount linked to the Usage page it's from.
+    assert.match(
+      text(section("spend-h")),
+      /On cloud machines this month: \$4\.20 of your own and \$12\.40 for acceptance\./,
+    );
+    assert.match(
+      section("spend-h"),
+      /href="\/orgs\/acceptance\/settings\/billing#machines"/,
+    );
     // What a merge got done (githost#218), newest first, each issue with its repository and pull
     // request; one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
@@ -5754,6 +5763,12 @@ void describe("server rendering", () => {
     const page = await get("/acceptance/atlas/issues/5");
     const side = page.split('id="side-assignees"')[1]?.split("</section>")[0];
     assert.match(side ?? "", /It was last at work here 4 days ago\./);
+    // And in the line that stands for the sidebar on a phone.
+    const facts = page.split("facts-line issue-facts")[1]?.split("</p>")[0];
+    assert.match(
+      facts ?? "",
+      /Assigned to [^<]* \(last at work here 4 days ago\)/,
+    );
     const list = await get("/acceptance/atlas/issues?state=all");
     const rows = list.split('class="lr ').slice(1);
     assert.equal(rows.filter((r) => said.test(r)).length, 1);
