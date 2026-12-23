@@ -316,6 +316,54 @@ describe("GET /api/v3/user/home/stops", () => {
     ).toBe(422);
   });
 
+  it("answers where the money went, by agent and by what for, each adding up to the total", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const r = await call(
+      w,
+      "GET",
+      "/api/v3/user/spend?time_zone=America%2FNew_York&days=30",
+      { auth },
+    );
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      time_zone: "America/New_York",
+      basis: "estimate",
+      since: "2026-12-10T00:00:00Z",
+      total_usd: 4,
+      agents: [
+        {
+          agent: { login: "mona/scout" },
+          usd: 2.5,
+          goals: [
+            {
+              on: { kind: "issue", repository: "mona/site", number: 12 },
+              usd: 2,
+            },
+            { on: { kind: "words", text: "Tidy the docs" }, usd: 0.5 },
+          ],
+        },
+        { agent: { login: null, html_url: null }, usd: 0.5, goals: [] },
+      ],
+      agents_rest_usd: 1,
+      goals: [
+        { usd: 2 },
+        { on: { kind: "none" }, usd: 1 },
+        { on: { kind: "unknown" }, usd: 0.25 },
+      ],
+      goals_rest_usd: 0.75,
+      left_out: [],
+    });
+    const { days } = r.body as { days: { date: string; usd: number }[] };
+    expect(days).toHaveLength(30);
+    expect(days.at(-1)?.usd).toBe(4);
+    for (const bad of ["0", "31", "a"])
+      expect(
+        (await call(w, "GET", "/api/v3/user/spend?days=" + bad, { auth }))
+          .status,
+      ).toBe(422);
+  });
+
   it("lists the agents of one incident in the order they were made", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
