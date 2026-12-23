@@ -1099,7 +1099,7 @@ fn handle(
         return respond(rq, 404, "text/plain", b"Repository not found\n".to_vec());
     }
     let asks = String::from_utf8_lossy(&body);
-    if asks.contains("command=fetch") && !asks.contains("deepen") {
+    if op == "git-upload-pack" && asks.contains("want ") && !asks.contains("deepen 2") {
         let (m, cv) = &**st;
         let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
         if g.holds_history.contains(repo) {

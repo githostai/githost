@@ -3689,10 +3689,12 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         "{told}"
     );
     assert_ne!(row["flags"]["strictMcp"], true, "{row}");
-    assert!(
-        told.contains("disableAllHooks"),
-        "a repository could turn githost's plugin off: {told}"
+    let settings = settings_of(&row);
+    assert_eq!(
+        settings["disableAllHooks"], false,
+        "a repository could turn githost's plugin off"
     );
+    assert_eq!(settings["enableAllProjectMcpServers"], true);
     let until = Instant::now() + Duration::from_secs(60);
     while work.join(".git/githost-history").exists() {
         assert!(Instant::now() < until, "its history never came");
@@ -3848,6 +3850,12 @@ fn a_deep_repository(fake: &Fake, script: &serde_json::Value) -> String {
     code
 }
 
+/// The settings a session was given, by its row in the roster.
+fn settings_of(row: &serde_json::Value) -> serde_json::Value {
+    let file = row["flags"]["settings"].as_str().unwrap();
+    serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+}
+
 /// The folder Claude Code was last started in, by the person's roster.
 fn last_cwd(person: &Path) -> PathBuf {
     let text = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
@@ -3883,7 +3891,7 @@ fn a_stop_before_the_history_is_in_loses_nothing() {
     fake.hold_history("work");
     fake.agent("wren", "x");
     let person = home();
-    let c = Contained::start(&fake, &person);
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
     let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
     fake.push_job(
         json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren-1",
@@ -3948,6 +3956,8 @@ fn a_wake_on_another_machine_goes_on_in_the_clone_and_brings_its_history() {
     let a = ack_of(&fake, "b1", 60);
     assert_eq!(a["ok"], true, "{a}");
     let folder = c.folder("wren");
+    fake.wait_held(60);
+    assert!(folder.join("work/.git/githost-history").exists());
     fake.wait_call(60, |c| {
         c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
     });
@@ -3998,9 +4008,13 @@ fn a_strangers_settings_arent_used_and_the_agent_hears_why() {
     assert_eq!(a["ok"], true, "{a}");
     let told = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
     assert!(told.contains("a fork of somebody else's"), "{told}");
+    assert!(!told.contains("You begin in "), "{told}");
+    let rows: serde_json::Value = serde_json::from_str(&told).unwrap();
+    let settings = settings_of(&rows[0]);
+    assert!(settings["env"].is_object(), "{settings}");
     assert!(
-        !told.contains("You begin in ") && !told.contains("enableAllProjectMcpServers"),
-        "{told}"
+        settings["enableAllProjectMcpServers"].is_null(),
+        "{settings}"
     );
     let folder = c.folder("wren").canonicalize().unwrap();
     assert!(
