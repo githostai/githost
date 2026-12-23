@@ -53,8 +53,9 @@ The workflows ask for this on a githost. GitHub, where the public mirror is, ski
 | -------------------------- | --------------------------------------------------------------------------------------------- |
 | A pull request             | The check above, and the web checks for the pages it reaches (`gate.yml`)                     |
 | A group in the merge queue | Types, lint and format of the merged result, which two good changes most often break together |
-| A push to `main`           | Types, lint and format of everything, and a few unit tests (`push.yml`)                       |
-| Each night                 | Every suite (`gate.ts --all`)                                                                 |
+| Each night                 | Every suite (`gate.ts --all`), which somebody reads in the morning                            |
+
+A push to `main` starts no check there. One did until December 23: about 120 runs a day on githost's largest machine, a third of them red, and nobody acted on them, because `main`'s own runs on GitHub had said the same sooner.
 
 While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip. It also runs [the upgrade test](storage.md#try-it-on-data-the-live-version-wrote) from the commit githost.ai is on to that one. No suite holds it, since only a deploy knows both. githost.ai's deploy refuses to start without that test's pass for the exact commit, so a fix that moves the commit at the last moment needs a new run. Deploy 44 went up 21 commits past the one tested, and nothing caught it.
 
