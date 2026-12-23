@@ -282,6 +282,7 @@ const limitPieces = (shown: string, until: string): Piece[] => [
 /** What a held start waits for, and the way to it where that's the viewer's own codespace. */
 function heldPieces(
   held: NonNullable<ReachRead["held"]>,
+  state: ReachRead["state"],
   viewer: string,
 ): Piece[] {
   const { machine, on, reason, person } = held;
@@ -291,6 +292,7 @@ function heldPieces(
     name: machine?.display_name ?? null,
     person: person === "" ? null : person,
     mine: person === viewer,
+    asleep: state === "asleep",
   }).line;
   if (machine === null || on !== "codespace" || asksNobody(reason))
     return [{ text: line }];
@@ -336,7 +338,7 @@ export function nextPieces(
   if (r.held !== null)
     return [
       { text: `${shown} isn't running yet. ` },
-      ...heldPieces(r.held, viewer),
+      ...heldPieces(r.held, r.state, viewer),
     ];
   if (r.state === "asleep" && r.limited_until !== null)
     return [
@@ -388,7 +390,10 @@ export function assignedPieces(
   if (r.state === "exhausted" || r.halted)
     return statePieces(login, r, here, viewer);
   if (r.held !== null)
-    return [{ text: " isn't running yet. " }, ...heldPieces(r.held, viewer)];
+    return [
+      { text: " isn't running yet. " },
+      ...heldPieces(r.held, r.state, viewer),
+    ];
   if (r.state === "away" || (r.state === "asleep" && r.limited_until !== null))
     return statePieces(login, r, here, viewer);
   // Assigning it is what wakes or starts it, unless whoever assigned it couldn't: then it soon says so.
@@ -448,7 +453,8 @@ export function unreadPieces(
       { text: `. ${short} is stopped.` },
       ...(r.manage ? startIt(login) : []),
     ];
-  if (r.held !== null) return [{ text: ". " }, ...heldPieces(r.held, viewer)];
+  if (r.held !== null)
+    return [{ text: ". " }, ...heldPieces(r.held, r.state, viewer)];
   if (r.state === "away")
     return [
       {

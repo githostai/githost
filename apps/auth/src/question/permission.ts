@@ -1,0 +1,69 @@
+// A question nothing holds (githost/githost#918): an agent on githost's own machine asked its person for something its
+// repository says to ask about, was refused, and went on. Its yes waits there, and one step may run on it.
+import type * as Question from "./question.ts";
+
+/** Open at once, yeses that wait included. They never count against the questions Claude Code stands still for. */
+const MAX_OPEN = 20;
+/** A yes nobody has used by then is over. */
+const GOOD_FOR_MS = 24 * 60 * 60_000;
+/** What a rule is said in, in characters. */
+const MAX_RULE = 1_000;
+
+/** How one ended after its step ran, or didn't, as the plugin saw it. */
+const RAN = ["allowed", "not_run"] as const;
+
+interface PermissionVal {
+  readonly id: string;
+  readonly session: string;
+  readonly helper: string | null;
+  readonly tool: string;
+  readonly input: string | null;
+  readonly digest: string;
+  readonly same: string | null;
+  readonly reason: string | null;
+  readonly rule: string | null;
+  readonly folder: string | null;
+  readonly askedAt: number;
+  readonly answer: "yes" | "no" | null;
+  readonly answeredBy: number | null;
+  readonly through: Question.Through | null;
+  readonly openedWith: string | null;
+  readonly answeredAt: number | null;
+  readonly usedStep: string | null;
+  readonly usedAt: number | null;
+  readonly ended: Question.Ended | null;
+  readonly endedAt: number | null;
+}
+
+/** When a yes is over by itself; null where there's none. */
+const goodUntil = (
+  q: Pick<PermissionVal, "answer" | "answeredAt">,
+): number | null =>
+  q.answer === "yes" && q.answeredAt !== null
+    ? q.answeredAt + GOOD_FOR_MS
+    : null;
+
+function stateOf(
+  q: Pick<PermissionVal, "answer" | "usedAt" | "endedAt">,
+): Question.State {
+  if (q.endedAt !== null) return "over";
+  if (q.answer === null) return "open";
+  return q.usedAt === null ? "allowed" : "taken";
+}
+
+/** What may be said to it here now. */
+function answersTo(
+  q: Pick<PermissionVal, "answer" | "usedAt" | "endedAt">,
+): readonly Question.Press[] {
+  switch (stateOf(q)) {
+    case "open":
+      return ["yes", "no"];
+    case "allowed":
+      return ["back"];
+    default:
+      return [];
+  }
+}
+
+export type { PermissionVal as Val };
+export { GOOD_FOR_MS, MAX_OPEN, MAX_RULE, RAN, answersTo, goodUntil, stateOf };

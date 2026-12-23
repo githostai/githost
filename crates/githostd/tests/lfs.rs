@@ -1,10 +1,9 @@
 //! Files kept in Git LFS, as an agent's own git meets them (githost#956): with git-lfs they're the files, and never
-//! changed by nobody; without it, one is never added whole. Tried with git, git-lfs and githost-runner themselves.
-#![cfg(unix)]
+//! changed by nobody; without it, one is never added whole. Tried with git, git-lfs and githost-runner themselves, on
+//! Windows too (claude.yml).
 
 use githostd::lfs;
 use githostd::session_env::{Paths, vars};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -19,16 +18,10 @@ impl Drop for Tried {
     }
 }
 
-/// An agent's session in a folder of its own, whose PATH has git, and git-lfs if `lfs`.
-fn session(name: &str, lfs: bool) -> Tried {
-    let root = std::env::temp_dir().join(format!("githostd-lfs-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let made = |d: &str| {
-        let at = root.join(d);
-        std::fs::create_dir_all(&at).unwrap();
-        at
-    };
-    let bin = made("bin");
+/// A PATH with git, and git-lfs if `lfs`, made in `bin`.
+#[cfg(unix)]
+fn path_with(bin: &Path, lfs: bool) -> String {
+    use std::os::unix::fs::PermissionsExt;
     let here = std::env::var("PATH").unwrap();
     for program in ["git", "sh", "cat", "git-lfs"] {
         if program == "git-lfs" && !lfs {
@@ -43,8 +36,27 @@ fn session(name: &str, lfs: bool) -> Tried {
         std::fs::write(&to, format!("#!/bin/sh\nexec '{}' \"$@\"\n", at.display())).unwrap();
         std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+    bin.display().to_string()
+}
+
+/// Git for Windows brings git-lfs with it, so the PATH is this one's.
+#[cfg(windows)]
+fn path_with(_: &Path, _: bool) -> String {
+    std::env::var("PATH").unwrap()
+}
+
+/// An agent's session in a folder of its own, whose PATH has git, and git-lfs if `lfs`.
+fn session(name: &str, lfs: bool) -> Tried {
+    let root = std::env::temp_dir().join(format!("githostd-lfs-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let made = |d: &str| {
+        let at = root.join(d);
+        std::fs::create_dir_all(&at).unwrap();
+        at
+    };
+    let path = path_with(&made("bin"), lfs);
     let person = |k: &str| match k {
-        "PATH" => Some(bin.display().to_string()),
+        "PATH" => Some(path.clone()),
         "HOME" => Some(root.display().to_string()),
         _ => None,
     };
@@ -64,16 +76,43 @@ fn session(name: &str, lfs: bool) -> Tried {
         env.push((format!("GIT_{who}_NAME"), "Agent".into()));
         env.push((format!("GIT_{who}_EMAIL"), "agent@example.invalid".into()));
     }
+    // Where git-lfs can't be taken off the PATH, its name is one nothing has.
+    if cfg!(windows) && !lfs {
+        let runner = format!("'{}'", env!("CARGO_BIN_EXE_githost-runner"));
+        let settings: Vec<_> = lfs::settings(false, &runner)
+            .into_iter()
+            .map(|(k, v)| (k, v.replace("command -v git-lfs", "command -v no-git-lfs")))
+            .collect();
+        let quoted = |v: &str| format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""));
+        let config = files.join("gitconfig");
+        let whole = std::fs::read_to_string(&config).unwrap();
+        let (before, _) = whole.split_once("[filter \"lfs\"]").unwrap();
+        std::fs::write(
+            &config,
+            format!("{before}{}", lfs::section(&settings, quoted)),
+        )
+        .unwrap();
+    }
     Tried { root, env }
+}
+
+/// A folder's address, as git reads one.
+fn address(at: &Path) -> String {
+    let at = at.display().to_string().replace('\\', "/");
+    format!("file://{}{at}", if at.starts_with('/') { "" } else { "/" })
 }
 
 impl Tried {
     fn run(&self, at: &Path, args: &[&str], more: &[(&str, &str)]) -> Output {
-        Command::new(self.root.join("bin/git"))
-            .args(args)
-            .current_dir(at)
-            .env_clear()
-            .envs(self.env.iter().map(|(k, v)| (k, v)))
+        let mut git = Command::new("git");
+        git.args(args).current_dir(at).env_clear();
+        // Windows' programs don't start without these.
+        for k in ["SystemRoot", "ComSpec", "PATHEXT", "USERPROFILE"] {
+            if let Some(v) = std::env::var_os(k).filter(|_| cfg!(windows)) {
+                git.env(k, v);
+            }
+        }
+        git.envs(self.env.iter().map(|(k, v)| (k, v)))
             .envs(more.iter().copied())
             .output()
             .unwrap()
@@ -181,7 +220,7 @@ fn with_git_lfs_a_new_large_file_goes_in_as_a_pointer() {
 /// A bare repository beside the session, at a `file://` address, holding `files` kept in Git LFS and each one's file.
 fn kept(t: &Tried, files: &[(&str, &[u8])]) -> (PathBuf, String) {
     let (from, bare) = (t.root.join("from"), t.root.join("bare.git"));
-    let address = format!("file://{}", bare.display());
+    let address = address(&bare);
     t.git(&t.root, &["init", "-q", "--bare", "-b", "main", "bare.git"]);
     t.git(&t.root, &["init", "-q", "-b", "main", "from"]);
     std::fs::write(
@@ -202,18 +241,9 @@ fn kept(t: &Tried, files: &[(&str, &[u8])]) -> (PathBuf, String) {
 
 /// A clone as githost-runner makes one, ready for its files.
 fn cloned(t: &Tried, address: &str) -> PathBuf {
-    let o = t.run(
-        &t.root,
-        &[
-            "-c",
-            "core.hooksPath=/dev/null",
-            "clone",
-            "-q",
-            address,
-            "clone",
-        ],
-        &[lfs::POINTERS],
-    );
+    let [set, hooks] = githostd::clones::no_hooks();
+    let args = [&set, &hooks, "clone", "-q", address, "clone"];
+    let o = t.run(&t.root, &args, &[lfs::POINTERS]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let clone = t.root.join("clone");
     lfs::ready(&clone);
@@ -311,9 +341,9 @@ fn more_than_comes_by_itself_is_left_and_said_by_folder() {
     let clone = cloned(&t, &address);
     assert_eq!(bring(&t, &clone), lfs::Came::Not(2, 12_000_000_011));
     let said = note(&clone).unwrap();
-    assert!(said.contains("2 files, 12.0 GB"), "{said}");
+    assert!(said.contains("2 files, 12 GB"), "{said}");
     assert!(
-        said.contains("- video/: 1 file, 12.0 GB\n- at the top: 1 file, 11 B"),
+        said.contains("- video/: 1 file, 12 GB\n- at the top: 1 file, 11 B"),
         "{said}"
     );
     assert!(
@@ -373,4 +403,65 @@ fn what_an_agent_does_while_the_files_come_is_kept() {
             .join(oid);
         assert_eq!(std::fs::read(sent).unwrap(), holds.as_bytes());
     }
+}
+
+/// An agent's own git had the index as the files came. git-lfs couldn't tell it of them, and said nothing.
+#[test]
+fn files_that_came_while_git_was_busy_dont_show_as_changed() {
+    let t = session("busy", true);
+    let (_, address) = kept(&t, &[("a.png", b"one picture"), ("b.png", b"another")]);
+    let clone = cloned(&t, &address);
+    std::fs::write(clone.join("b.png"), "changed").unwrap();
+    let lock = clone.join(".git/index.lock");
+    std::fs::write(&lock, "").unwrap();
+    let held = {
+        let (clone, lock) = (clone.clone(), lock.clone());
+        std::thread::spawn(move || {
+            while std::fs::read(clone.join("a.png")).is_ok_and(|held| held != b"one picture") {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            // Past the end of the pull, which goes on without the index.
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            std::fs::remove_file(lock).unwrap();
+        })
+    };
+    assert_eq!(bring(&t, &clone), lfs::Came::All(11));
+    held.join().unwrap();
+    // Not `git diff`, which looks inside and leaves out what's the same.
+    assert_eq!(t.git(&clone, &["status", "--porcelain"]), " M b.png");
+}
+
+/// A session's sleep stops what works in its folder, a pull too. The next wake brings what's left.
+#[cfg(unix)]
+#[test]
+fn a_pull_that_a_sleep_stops_goes_on_at_the_next_wake() {
+    let t = session("asleep", true);
+    let (_, address) = kept(&t, &[("a.png", b"one picture"), ("b.png", b"another")]);
+    let clone = cloned(&t, &address);
+    let coming = note(&clone);
+    // git-lfs stopped alone, then git with it: what stands in for git-lfs is stopped as it begins to pull.
+    let lfs = t.root.join("bin/git-lfs");
+    let real = std::fs::read_to_string(&lfs).unwrap();
+    let rest = real.strip_prefix("#!/bin/sh\n").unwrap();
+    for stop in ["kill -TERM $$", "kill -TERM $PPID $$"] {
+        std::fs::write(
+            &lfs,
+            format!("#!/bin/sh\n[ \"$1\" = pull ] && {stop}\n{rest}"),
+        )
+        .unwrap();
+        let stopped = lfs::bring(&clone, &t.env, false, &|| true);
+        assert!(stopped.is_err(), "{stop}: {stopped:?}");
+        assert_eq!(note(&clone), coming, "{stop}");
+    }
+    std::fs::write(&lfs, real).unwrap();
+    // It was writing a file in its place: whole in git-lfs's own copies, and only the start of it here.
+    t.git(&clone, &["lfs", "fetch"]);
+    std::fs::write(clone.join("a.png"), "one pic").unwrap();
+    std::fs::write(clone.join("b.png"), "mine").unwrap();
+    assert_eq!(bring(&t, &clone), lfs::Came::All(11));
+    assert_eq!(std::fs::read(clone.join("a.png")).unwrap(), b"one picture");
+    // What somebody changed isn't the start of anything, and stays.
+    assert_eq!(std::fs::read(clone.join("b.png")).unwrap(), b"mine");
+    assert_eq!(note(&clone), None);
+    assert_eq!(t.git(&clone, &["status", "--porcelain"]), " M b.png");
 }
