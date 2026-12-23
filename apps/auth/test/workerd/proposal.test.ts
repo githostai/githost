@@ -971,7 +971,7 @@ describe("the press", () => {
     const bad: readonly unknown[] = [
       { ...PLAN, budget: null },
       { ...PLAN, budget: 0 },
-      { ...PLAN, place: null },
+      { ...PLAN, place: undefined },
       { ...PLAN, words: "  " },
       { ...PLAN, lead: "two--hyphens" },
       { ...PLAN, files: ["../outside"] },

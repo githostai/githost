@@ -3,7 +3,7 @@
 //
 //   GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-start-program.ts
 //
-// It goes through what a person meets: nowhere to run yet, the key added, the press, the page a minute later before and
+// It goes through what a person meets: the press with nowhere to run yet, the key added and the lead starting by itself, the page a minute later before and
 // after the lead writes and on to Done, a repository they have already with files of its own, a repository whose default branch
 // takes changes only by pull request (the start waits for that to be merged, closed and reopened on the way), and the same form sent twice at once. After each it reads what was really made, through
 // the API. It prints what each press cost: web's own subrequests, and every Worker's and object's invocations below it.
@@ -430,7 +430,8 @@ try {
   const first = await page("/new/program");
   strictEqual(first.status, 200);
   say(`GET /new/program: ${String(first.spent)} subrequests`);
-  ok(first.html.includes("needs a Claude API key"), "says it needs a key");
+  const NEEDS = "needs a way to use Claude before it can start";
+  ok(first.html.includes(NEEDS), "says what it needs");
   await shoot("1-no-key", "/new/program");
   const unnamed = await page(
     "/new/program",
@@ -438,17 +439,33 @@ try {
   );
   strictEqual(unnamed.status, 422);
   say(`no name: ${said(unnamed.html)}`);
-  const keyless = await page(
-    "/new/program",
-    filled(unnamed.html, { words: WORDS, name: "lisbon-streets" }),
+
+  // ---- the press with nothing to run on, twice at once: everything is made, and the lead waits (githost#870) ----
+  const send = filled(unnamed.html, { words: WORDS, name: "lisbon-streets" });
+  const at = Date.now();
+  const both = await Promise.all([
+    page("/new/program", send),
+    page("/new/program", send),
+  ]);
+  for (const p of both)
+    say(
+      `press: ${String(p.status)} ${p.to ?? said(p.html)}, ${String(p.spent)} subrequests`,
+    );
+  say(`both answered in ${String(Date.now() - at)} ms`);
+  const started = both.find((p) => p.status === 303)?.to;
+  ok(started !== undefined && started !== null, "one of them started it");
+  const waiting = await settled(started);
+  say(`GET waiting: ${String(waiting.spent)} subrequests`);
+  ok(waiting.html.includes("Everything is made"), "says it's made");
+  ok(
+    waiting.html.includes("as soon as it can use Claude"),
+    "and what it waits for",
   );
-  strictEqual(keyless.status, 422);
-  say(`no key: ${said(keyless.html)}`);
-  strictEqual(
-    (await rest("GET", `/api/v3/repos/${PERSON}/lisbon-streets`, token)).status,
-    404,
-    "nothing made with nowhere to run",
-  );
+  const none = (
+    await rest("GET", `/api/v3/users/${PERSON}/lead/sessions`, token)
+  ).body;
+  strictEqual((get(none, "sessions") as unknown[]).length, 0, "no session yet");
+  await shoot("1-waits", started);
 
   // ---- the key ----
   const secrets = "/api/v3/user/codespaces/secrets";
@@ -463,24 +480,27 @@ try {
   });
   ok(put.status < 300, `the key: ${String(put.status)}`);
 
-  // ---- the press, twice at once ----
+  // ---- it starts by itself on the key, with nobody on the page ----
+  const keyed = Date.now();
+  for (;;) {
+    const { body } = await rest(
+      "GET",
+      `/api/v3/users/${PERSON}/lead/sessions`,
+      token,
+    );
+    if ((get(body, "sessions") as unknown[]).length === 1) break;
+    ok(Date.now() - keyed < 120_000, "the lead starts by itself on the key");
+    await sleep(500);
+  }
+  say(`the lead began ${String(Date.now() - keyed)} ms after the key`);
+  ok(
+    !(await page(started)).html.includes("Everything is made"),
+    "and it says so",
+  );
   const blank = await page("/new/program");
-  ok(!blank.html.includes("needs a Claude API key"), "the key is seen");
+  ok(!blank.html.includes(NEEDS), "the key is seen");
   await shoot("2-form", "/new/program");
   await shoot("2-form-filled", "/new/program", WORDS);
-  const send = filled(blank.html, { words: WORDS, name: "lisbon-streets" });
-  const at = Date.now();
-  const both = await Promise.all([
-    page("/new/program", send),
-    page("/new/program", send),
-  ]);
-  for (const p of both)
-    say(
-      `press: ${String(p.status)} ${p.to ?? said(p.html)}, ${String(p.spent)} subrequests`,
-    );
-  say(`both answered in ${String(Date.now() - at)} ms`);
-  const started = both.find((p) => p.status === 303)?.to;
-  ok(started !== undefined && started !== null, "one of them started it");
   // Nobody is on the page: what's made is made by the start's own steps.
   ok((await settled(started)).html.includes("Tell your lead"), "it's started");
   const repo = `/api/v3/repos/${PERSON}/lisbon-streets`;

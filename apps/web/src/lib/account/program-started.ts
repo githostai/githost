@@ -3,7 +3,7 @@
 // lead has written, the page says only that it's starting or reading.
 //
 // Bounds, in subrequests, the shell's 2 apart: startedPage 9 (the proposal; the issue, the session, the budget, the goal and who can read the repository together;
-// the comments' HTML 3), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
+// the comments' HTML 3; 11 while the lead waits for something to run on: what there is, 2), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import * as ProposalClient from "@githost/auth/proposal-client";
@@ -11,6 +11,7 @@ import * as BudgetClient from "@githost/auth/budget-client";
 import type * as Goal from "@githost/auth/goal";
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Proposal from "@githost/auth/proposal";
+import type * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
@@ -43,7 +44,13 @@ import {
   workingSince,
 } from "./agent-state";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
-import { pressStart, readIsPublic, readProposal } from "./start-program";
+import {
+  pressStart,
+  programPlaces,
+  readIsPublic,
+  readProposal,
+} from "./start-program";
+import { waysFor, type Way } from "../ways";
 
 /** What's been said on the issue, by the person or the lead, oldest first. */
 export interface Remark {
@@ -95,7 +102,10 @@ export interface StartedPage {
     readonly issue: number;
     /** Whether anyone can read the issue, as the repository is now; null when that can't be read. */
     readonly isPublic: boolean | null;
-    readonly session: string;
+    /** Null while its start waits for something to run on, or couldn't be made once there was. */
+    readonly session: string | null;
+    /** The ways to give it something to run on, while it waits for one; null otherwise, or where that can't be read. */
+    readonly ways: readonly Way[] | null;
     readonly agentId: number;
     readonly is: LeadIs;
     readonly stands: Stands;
@@ -234,6 +244,48 @@ async function filesPull(
   };
 }
 
+/**
+ * The lead's first session (1 call). A start that waited for something to run on kept none (`id` null), so the lead's own list says
+ * whether it still waits, or has begun since.
+ */
+async function leadsFirst(
+  s: Services,
+  ref: { readonly accountId: number },
+  id: string | null,
+): Promise<{
+  readonly session: Session.Detail | null;
+  readonly waits: boolean;
+}> {
+  if (id !== null)
+    return {
+      session: await onAccount(s, "auth session by id", (a) =>
+        SessionClient.getSessionById(a, ref, id),
+      ),
+      waits: false,
+    };
+  const { sessions, waitsToStart } = await onAccount(s, "auth sessions", (a) =>
+    SessionClient.listSessions(a, ref, { before: null, limit: 1 }),
+  );
+  const session = sessions[0] ?? null;
+  return { session, waits: session === null && waitsToStart !== null };
+}
+
+/** The ways to give a lead of `owner`'s something to run on (2 calls). */
+async function waysOf(
+  s: Services,
+  me: { readonly id: number },
+  { ownerId, owner }: Proposal.Plan["repository"],
+): Promise<readonly Way[] | null> {
+  const org = ownerId !== me.id;
+  const places = await programPlaces(s, { id: ownerId, login: owner, org });
+  return waysFor({
+    ...places,
+    codespaces: [],
+    maySet: true,
+    owner: { login: owner, org, mine: !org },
+  });
+}
+
 /** Started program `id` of the viewer's; null when there's none. */
 export async function startedPage(
   s: Services,
@@ -248,8 +300,7 @@ export async function startedPage(
     repoId === undefined ||
     issue === undefined ||
     agentId === undefined ||
-    sessionId === undefined ||
-    sessionId === null
+    sessionId === undefined
   ) {
     const waits =
       made.commit === undefined &&
@@ -268,13 +319,11 @@ export async function startedPage(
   const full = `${plan.repository.owner}/${plan.repository.name}`;
   const login = `${plan.repository.owner}/${plan.lead}`;
   const ref = { accountId: agentId };
-  const [page, detail, budget, goal, isPublic] = await Promise.all([
+  const [page, first, budget, goal, isPublic] = await Promise.all([
     onRepo(s, "repo issue page", (a) =>
       IssuesClient.page(a, repoId, issue),
     ).catch(unreadable),
-    onAccount(s, "auth session by id", (a) =>
-      SessionClient.getSessionById(a, ref, sessionId),
-    ).catch(unreadable),
+    leadsFirst(s, ref, sessionId).catch(unreadable),
     onAccount(s, "auth budget", (a) =>
       BudgetClient.getBudget(a, ref, { before: null, limit: 1 }),
     ).catch(unreadable),
@@ -283,6 +332,9 @@ export async function startedPage(
     ),
     readIsPublic(s, plan.repository).catch(unreadable),
   ]);
+  const detail = first?.session ?? null;
+  const needs = first?.waits === true;
+  const ways = needs ? await waysOf(s, me, plan.repository) : null;
   const said = (
     page === null ? [] : [...page.timeline.head, ...page.timeline.tail]
   )
@@ -324,9 +376,12 @@ export async function startedPage(
       : session.state === "asleep"
         ? session.since
         : restingSince(session);
-  const is: LeadIs =
-    state === null
-      ? "unread"
+  const is: LeadIs = needs
+    ? "needs"
+    : state === null
+      ? first !== null && first.session === null
+        ? "failed"
+        : "unread"
       : state === "failed"
         ? "failed"
         : state === "ended"
@@ -358,7 +413,8 @@ export async function startedPage(
       lead: login,
       issue,
       isPublic,
-      session: sessionId,
+      session: detail?.id ?? sessionId,
+      ways,
       agentId,
       is,
       stands: standsOf({
@@ -389,7 +445,9 @@ export async function startedPage(
       ended:
         session !== null && (is === "failed" || is === "ended")
           ? endedWords(session, null, me.login)
-          : null,
+          : is === "failed"
+            ? "It couldn't be started when there was something for it to run on"
+            : null,
       remarks,
       more: said.length > kept.length,
     },
