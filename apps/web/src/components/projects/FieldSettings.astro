@@ -253,6 +253,10 @@ const owner = project === undefined ? [] : [{ label: project.ownerLogin, href: p
     )}
   </div>
 </Layout>
+<script>
+  import { stopAtUnsaved } from "../../lib/unsaved-parts";
+  stopAtUnsaved();
+</script>
 <style>
   .pfs { max-width: 48rem; }
   :global(.pfs-flash) { margin-bottom: var(--gap-rows); }
