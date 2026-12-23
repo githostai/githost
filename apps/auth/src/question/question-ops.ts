@@ -23,6 +23,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import type * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
+import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as Question from "./question.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
 import * as QuestionSql from "./question-sql.ts";
@@ -254,8 +255,12 @@ async function open(
     return { moved: true };
   if (live.state !== "running")
     throw conflict("not-running", "The session isn't at work");
-  // What was asked is the conversation's, so it goes where the conversation may.
+  // What was asked is the conversation's, so it goes where the conversation may: not where its repository keeps none,
+  // nor once somebody has deleted what was kept.
+  const kept = TranscriptOps.transcriptOf(context, live.id);
   if (
+    kept.keepDays === 0 ||
+    kept.deletedAt !== null ||
     (live.place !== "githost" && !body.noRule) ||
     (Machine.onMachine(live.runner) &&
       MachineSql.selectSessionMachine(sql, accountId, live.id)?.transcripts !==
@@ -404,10 +409,25 @@ async function requireAnswerer(
   return { principal, live };
 }
 
-const viewOf = (q: Question.Val, now: number): Question.View => {
+/**
+ * As `reader` sees it. Once it's over, everybody who may type where the agent runs now reads that it was asked,
+ * whoever's computer it was on: so without the digest, which a guess at a short command can be tried against, and
+ * without which token or app of theirs somebody answered through, but to whoever that was.
+ */
+const viewOf = (
+  q: Question.Val,
+  now: number,
+  reader: number,
+): Question.View => {
   const { session: _s, live: _l, step: _t, words: _w, ...shown } = q;
+  const theirs = q.endedAt === null || q.answeredBy === reader;
   return {
     ...shown,
+    digest: theirs ? q.digest : null,
+    through:
+      theirs || q.through === null
+        ? q.through
+        : { kind: q.through.kind, id: null, name: null },
     state: Question.stateOf(q, now),
     can: Question.answersTo(q, now),
   };
@@ -447,7 +467,7 @@ async function list(
   access: Account.ContextAccess,
   now: number,
 ): Promise<Question.List> {
-  const { live } = await requireAnswerer(access);
+  const { live, principal } = await requireAnswerer(access);
   const { context } = access;
   const open = QuestionSql.selectOpen(context.sql).filter((q) =>
     standing(context, q, live),
@@ -461,9 +481,9 @@ async function list(
           return null;
         });
   return {
-    open: open.map((q) => viewOf(q, now)),
+    open: open.map((q) => viewOf(q, now, principal.id)),
     ended: QuestionSql.selectEnded(context.sql, ENDED_SHOWN).map((q) =>
-      viewOf(q, now),
+      viewOf(q, now, principal.id),
     ),
     there,
   };
@@ -550,7 +570,7 @@ async function answer(
   if (after === undefined) throw NOT_FOUND();
   // Taken after all: it was there.
   return {
-    question: viewOf(after, Date.now()),
+    question: viewOf(after, Date.now(), principal.id),
     there: there || after.takenAt !== null,
   };
 }

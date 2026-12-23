@@ -16,6 +16,7 @@ import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
+import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
@@ -318,6 +319,28 @@ describe("an agent's question, answered on githost", () => {
     expect(await kept(first)).toMatchObject({
       through: { kind: "token", id: "t-full" },
     });
+    // Over, only whoever answered reads which token it was, and a digest a short command could be guessed from.
+    await take(first);
+    await over(first, "allowed");
+    const read = async () =>
+      (
+        (await send(await person(), "GET", "/questions")).body as {
+          ended: unknown[];
+        }
+      ).ended[0];
+    expect(await read()).toMatchObject({
+      digest: await digestOf(INPUT),
+      through: { kind: "token", id: "t-full" },
+    });
+    await inAgent((c) =>
+      c.sql.exec("UPDATE Question SET answeredBy = ?", ACCOUNTS.stranger),
+    );
+    expect(await read()).toMatchObject({
+      answer: "yes",
+      answeredBy: ACCOUNTS.stranger,
+      digest: null,
+      through: { kind: "token", id: null, name: null },
+    });
     const second = await asked({ step: "toolu_2" });
     await press(second, {}, await principalSeal("person", "full", true));
     expect(await kept(second)).toMatchObject({
@@ -545,6 +568,25 @@ describe("an agent's question, answered on githost", () => {
       expect(
         (await send(seal, "POST", "/questions/" + id + "/take", {})).status,
       ).not.toBe(200);
+    // Its repository keeps no conversation, or somebody deleted this one.
+    const session = await liveId();
+    if (session === null) throw new Error("no live session");
+    await inAgent((c) => {
+      TranscriptSql.insertKept(c.sql, { accountId: AGENT, session }, 30);
+    });
+    for (const [set, unset] of [
+      ["keepDays = 0", "keepDays = NULL"],
+      ["deletedAt = 1", "deletedAt = NULL"],
+    ] as const) {
+      await inAgent((c) => {
+        c.sql.exec("UPDATE Transcript SET " + set);
+      });
+      expect(await asks({ step: "toolu_2" })).toMatchObject({
+        status: 409,
+        body: { type: "stays-there" },
+      });
+      await inAgent((c) => c.sql.exec("UPDATE Transcript SET " + unset));
+    }
     await runsOn("computer");
     expect(await asks({ step: "toolu_2" })).toMatchObject({
       status: 409,
