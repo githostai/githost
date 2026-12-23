@@ -7,6 +7,9 @@
 //   RUNNER=<githost-runner for Linux> CLAUDE=<folder with Claude Code's Linux `claude`> LOOK_PHONE=1 \
 //     GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> tests/system/walk-question.ts
 //
+// With ASLEEP_S=600 the computer sleeps for ten minutes while its first question waits,
+// and its person writes to the agent meanwhile, and again as it wakes (githost#936).
+//
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
 // that sign-in Claude Code can't say whether a data rule applies, and githost's plugin then sends nothing: so the
 // runner is given this checkout's plugin with that one answer made up (withoutRules), and not the copy it carries.
@@ -23,8 +26,10 @@ import type { LiveWalk } from "../../scripts/live.ts";
 import { arr, must, obj, str } from "../api/types.ts";
 import { makeCode } from "../runner/join.ts";
 
+/** How long the computer sleeps while its question waits, in seconds: 0, unless asked. */
+const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
 /** Room to join, wait out two notices and answer both. */
-export const minutes = 12;
+export const minutes = 12 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 6);
 
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -32,6 +37,8 @@ const COMPUTER = "studio";
 const ALLOWED = "touch allowed && echo it-ran";
 const REFUSED = "touch refused";
 const NO = "Leave the second file out.";
+const WHILE_ASLEEP = "Written while its computer slept.";
+const AS_IT_WAKES = "Written as its computer woke.";
 
 const docker = (...args: string[]): string =>
   execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
@@ -201,12 +208,67 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await shot("1-asks", true);
     check("nothing has run", files() === "", files());
 
+    // Its computer asleep for this long: past five minutes, githost ends the question, and it's asked again.
+    if (ASLEEP_S > 0) {
+      const stands = async (when: string): Promise<string> => {
+        const { open, ended, there } = obj(
+          (await api("GET", `${at}/questions`)).body,
+        );
+        const ids = arr(open).map((q) => String(obj(q)["id"]));
+        console.log(
+          `  ${when}: open ${JSON.stringify(ids)}, ended ${JSON.stringify(arr(ended).map((q) => obj(q)["ended"]))}, there ${String(there)}`,
+        );
+        return ids[0] ?? "";
+      };
+      step(`sleeps for ${String(ASLEEP_S)} seconds`);
+      const before = await stands("before");
+      const write = async (body: string): Promise<void> => {
+        const sent = await api("POST", `${at}/messages`, { text: body });
+        console.log(
+          `  wrote "${body}": ${String(sent.status)} ${JSON.stringify(sent.body).slice(0, 300)}`,
+        );
+      };
+      let wrote = false;
+      docker("pause", BOX);
+      const wakes = Date.now() + ASLEEP_S * 1000;
+      while (Date.now() < wakes) {
+        await sleep(Math.min(60_000, Math.max(0, wakes - Date.now())));
+        if ((await stands("asleep")) === "" && !wrote) {
+          // githost calls it asleep by now, so this asks for a wake.
+          wrote = true;
+          await write(WHILE_ASLEEP);
+        }
+      }
+      docker("unpause", BOX);
+      await write(AS_IT_WAKES);
+      let now = "";
+      await until("it's asked again", 180, async () => {
+        now = await stands("awake");
+        if (now === "") await sleep(4000);
+        return now !== "";
+      });
+      check("its question stands again", now !== "", `${before} → ${now}`);
+      check("nothing ran meanwhile", files() === "", files());
+      const copies = arr(JSON.parse(inside("claude agents --json"))).length;
+      check("one Claude Code is at work there", copies === 1, copies);
+      await told(ALLOWED);
+      await shot("1b-asks-again", true);
+    }
+
     step("allows it");
     await card.getByRole("button", { name: "Allow once" }).tap();
     await until("the command ran", 60, () => files().includes("/allowed"));
     check("the command ran on the computer", true);
     await says("the page says so", /Allowed\./);
     await shot("2-allowed", true);
+
+    if (ASLEEP_S > 0)
+      for (const text of [WHILE_ASLEEP, AS_IT_WAKES]) {
+        await until(`the agent hears "${text}"`, 120, () =>
+          model.asked.some((a) => a.includes(text)),
+        );
+        check(`the agent heard "${text}"`, true);
+      }
 
     step("refuses the next");
     await told(REFUSED);

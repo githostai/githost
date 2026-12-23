@@ -785,6 +785,7 @@ function accountAnswer(s: Sent): Answer {
         waitsOn: null,
         held: null,
         lost: null,
+        offline: null,
       } satisfies Session.List,
     };
   if (s.path === "/session" && s.method === "DELETE")
@@ -6104,6 +6105,7 @@ describe("the supervisor tools", () => {
                 waitsOn: null,
                 held: null,
                 lost: null,
+                offline: null,
               } satisfies Session.List,
             };
           return accountAnswer(s);
@@ -6194,6 +6196,7 @@ describe("the supervisor tools", () => {
                   waitsOn: null,
                   held: null,
                   lost: null,
+                  offline: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
@@ -6276,6 +6279,7 @@ describe("the supervisor tools", () => {
                   waitsOn: null,
                   held,
                   lost: null,
+                  offline: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
