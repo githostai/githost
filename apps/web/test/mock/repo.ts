@@ -1925,8 +1925,11 @@ function listed<T>(
   };
   const want = asked ?? "open";
   const items = want === "all" ? all : all.filter((x) => state(x) === want);
-  return json({ items, next: null, counts });
+  return json({ items, next: null, counts, quiet: [QUIET_BUILDER] });
 }
+
+/** The agent issue 5 is assigned to, which has done nothing here for days. */
+const QUIET_BUILDER = { agentId: BUILDER, days: 4 };
 
 /** empty-repo's object: its view, and empty lists. */
 /**
@@ -3795,6 +3798,7 @@ export class RepoDomain {
         labels: { items: [BUG, DOCS], total: 2 },
         milestones: { items: milestones, total: 1 },
         // Blocked by one open issue and one done; blocks another, closed as not planned.
+        quiet: it.number === 5 ? [QUIET_BUILDER] : [],
         dependencies: {
           blockedBy: [
             dependency(8, "Decide what an empty row is", "open", null),
@@ -3917,7 +3921,8 @@ export class RepoDomain {
         (i) =>
           (lbl === null ||
             i.labels.some((l) => (l as { name: string }).name === lbl)) &&
-          (who === null || i.assignees.includes(Number(who))),
+          (who === null ||
+            i.assignees.includes(who === "quiet" ? BUILDER : Number(who))),
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
