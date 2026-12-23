@@ -33,7 +33,7 @@ flowchart TD
 | **engine** | Starts the git engine's and the CI runner's Containers, and reads and writes packs in R2.                    |
 | **ports**  | Serves the apps that run in agents' machines, on a domain of their own. It holds no data.                    |
 
-Calls between Workers go only the way the arrows point. When something has to go back the other way, such as the engine reporting a finished job to repo, it goes through a queue. `config/workers.ts` lists the Workers, who may call whom and who may send to each queue, and `pnpm check:workers` holds every build to it.
+Calls between Workers go the way the arrows point. When something has to go back the other way, such as the engine reporting a finished job to repo, it goes through a queue. Two calls do go back, each to a Worker's service for an answer that's being waited for: hooks asks api what a mod's run asks of githost, and repo asks auth for a page of GitHub, since only auth holds the secret of githost's app there. `config/workers.ts` lists the Workers, who may call whom and who may send to each queue, and `pnpm check:workers` holds every build to it.
 
 ## Who owns which data
 

@@ -486,6 +486,13 @@ export const findAgentsPath = (name: string): string =>
 /** Just the agents that need one thing, for one cause: GET /user/home/needs' own `need` and `why` (pages/agents/needs.astro). */
 export const needsPath = (need: string, why: string | null): string =>
   `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;
+
+/** Those one press restarted, by login, while they come back (pages/agents/restarted.astro); `since`, when it was pressed. */
+export const restartedPath = (
+  logins: readonly string[],
+  since: { readonly since: string },
+): string =>
+  `/agents/restarted?${new URLSearchParams([...logins.map((l): [string, string] => ["agent", l]), ["since", since.since]]).toString()}`;
 /** Target: your repositories (GitHub: `/<login>?tab=repositories`). */
 export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */

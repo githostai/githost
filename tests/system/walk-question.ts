@@ -210,7 +210,18 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const mine = arr(obj(body)["runners"]).map((r) => obj(r));
     computer = String(must(mine[0], "the computer")["id"]);
 
+    /** An agent goes on nowhere but there: away from it, githost would start it on a machine of its own. */
+    const stays = async (agent: string): Promise<void> => {
+      const { status } = await api(
+        "PATCH",
+        `/user/agents/${encodeURIComponent(agent)}`,
+        { runs_on: { place: "computer", runner: computer } },
+      );
+      check("it runs only on that computer", status === 200, status);
+    };
+
     step("starts the agent there");
+    await stays(login);
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
       message: [
@@ -227,6 +238,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const also = await api("POST", "/user/agents", { name: `${name}-rests` });
       check("a second agent is made", also.status === 201, also.status);
       resting = `${me}/${name}-rests`;
+      await stays(resting);
       const begun = await api(
         "POST",
         `/users/${encodeURIComponent(resting)}/sessions`,
@@ -258,6 +270,23 @@ export default async function walk(w: LiveWalk): Promise<void> {
       });
     };
     const card = page.locator("#question");
+    /** The page as it stands, on a phone and at a desk, in light and in dark, without opening it again. */
+    const looks = async (name: string): Promise<void> => {
+      const phone = page.viewportSize() ?? { width: 390, height: 844 };
+      for (const { at, size } of [
+        { at: "phone", size: phone },
+        { at: "desk", size: { width: 1440, height: 900 } },
+      ]) {
+        await page.setViewportSize(size);
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme });
+          await sleep(300);
+          await shot(`${name}-${at}-${colorScheme}`, true);
+        }
+      }
+      await page.setViewportSize(phone);
+      await page.emulateMedia({ colorScheme: "light" });
+    };
     const says = async (what: string, words: RegExp): Promise<void> => {
       await until(what, 60, async () => words.test(await card.innerText()));
       check(what, true, (await card.innerText()).split("\n")[0]);
@@ -267,7 +296,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("reads the question on the phone");
     await told(ALLOWED);
-    await shot("1-asks", true);
+    await looks("1-asks");
     check("nothing has run", files() === "", files());
 
     // Its computer asleep for this long: past five minutes, githost ends the question, and it's asked again.
@@ -298,10 +327,19 @@ export default async function walk(w: LiveWalk): Promise<void> {
           .split("\n")
           .filter((l) => /offline|studio|isn't|asleep|wait|start/i.test(l));
         console.log(`  ${when}, the resting one's page: ${lines.join(" | ")}`);
+        const beside = await page.locator(".write-when").allInnerTexts();
+        const now = await api(
+          "GET",
+          `/users/${encodeURIComponent(resting ?? "")}/sessions`,
+        );
+        const { state, since } = obj(now.body);
+        console.log(
+          `  ${new Date().toISOString()}: beside Send: ${JSON.stringify(beside)}; its session: ${JSON.stringify({ state, since })}`,
+        );
         await shot(picture, true);
       };
       const slept = Date.now();
-      let [read, readAgain] = [false, false];
+      let [early, read, given, readAgain] = [false, false, false, false];
       docker("pause", BOX);
       docker("network", "disconnect", "bridge", BOX);
       const wakes = Date.now() + ASLEEP_S * 1000;
@@ -313,15 +351,24 @@ export default async function walk(w: LiveWalk): Promise<void> {
           await write(WHILE_ASLEEP);
         }
         const gone = Date.now() - slept;
-        if (resting !== undefined && !read && gone >= 4.5 * 60_000) {
+        if (resting !== undefined && !early && gone >= 3.5 * 60_000) {
+          early = true;
+          await rests("four minutes in", "rest-0-early");
+        }
+        if (resting !== undefined && !read && gone >= 5.5 * 60_000) {
           read = true;
-          await rests("minutes in", "rest-1-offline");
+          await rests("six minutes in", "rest-1-offline");
           const sent = await api(
             "POST",
             `/users/${encodeURIComponent(resting)}/messages`,
             { text: TO_RESTING },
           );
           check("a message to it is taken", sent.status === 201, sent.status);
+        }
+        // By now githost has given its session up.
+        if (resting !== undefined && !given && gone >= 10 * 60_000) {
+          given = true;
+          await rests("ten minutes in", "rest-1b-given-up");
         }
         if (resting !== undefined && !readAgain && gone >= 23 * 60_000) {
           readAgain = true;
@@ -356,7 +403,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const each = resting === undefined ? 1 : 2;
       check("one Claude Code an agent is there", copies === each, copies);
       await told(ALLOWED);
-      await shot("1b-asks-again", true);
+      await looks("1b-asks-again");
     }
 
     step("allows it");
@@ -364,7 +411,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await until("the command ran", 60, () => files().includes("/allowed"));
     check("the command ran on the computer", true);
     await says("the page says so", /Allowed\./);
-    await shot("2-allowed", true);
+    await looks("2-allowed");
 
     if (ASLEEP_S > 0)
       for (const text of [WHILE_ASLEEP, AS_IT_WAKES]) {
@@ -384,7 +431,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     check("the agent heard the person's words", true);
     await says("the page says so", /Not allowed\./);
-    await shot("3-refused", true);
+    await looks("3-refused");
     check("the second file isn't there", !files().includes("/refused"));
   } catch (error) {
     // What githost and the computer say is only this walk's, and made up.
