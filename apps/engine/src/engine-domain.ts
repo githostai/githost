@@ -1963,6 +1963,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const current = field("current") ?? [];
     const head = field("head") ?? null;
     const pathGrant = field("pathGrant") ?? null;
+    const tokens = tokensRuleOf(field("tokens"));
     if (
       !(
         updates === null ||
@@ -2000,6 +2001,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           : {}),
         ...(pathGrant !== null
           ? { paths: encodeURIComponent(JSON.stringify(pathGrant)) }
+          : {}),
+        ...(tokens !== undefined
+          ? { tokens_allow: tokens.allow, tokens_report: tokens.report }
           : {}),
       }),
     );
@@ -2726,7 +2730,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
 meterRows(EngineDomain, ["ownUpload", "uploadEnded"]);
 
 /**
- * A receive head's rule for githost's own tokens (ReceiveHead's `tokens`): absent is none, so every token
+ * A receive's rule for githost's own tokens (ReceiveHead's and ImportRequest's `tokens`): absent is none, so every token
  * refuses; anything but the rule is Repo's bug, refused rather than read as none.
  */
 function tokensRuleOf(raw: unknown): TokensRule | undefined {
@@ -2741,7 +2745,7 @@ function tokensRuleOf(raw: unknown): TokensRule | undefined {
   )
     throw new HttpError({
       status: 400,
-      message: "A push's tokens rule is {allow: hashes (≤ 32), report}",
+      message: "A tokens rule is {allow: hashes (≤ 32), report}",
     });
   return {
     allow: allow.map(String),

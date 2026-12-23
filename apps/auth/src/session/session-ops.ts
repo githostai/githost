@@ -1657,6 +1657,46 @@ function refusalOf(error: unknown): unknown {
 }
 
 /**
+ * The goal a start begins with: the one it was given (`given`), else the one its last session had: a renew's, a resumed
+ * conversation's, or a stopped or failed one's started again (a restart from the Agents page or a person's connector
+ * names none). Saying it once is enough. The agent's own goal says it, so one called done or cleared isn't taken up
+ * again; an agent whose goal was set before goals were the agent's has it only on those sessions. A session on a
+ * person's own machine starts with none, so it's passed over unless it was given one.
+ */
+function goalOfStart(
+  sql: SqlStorage,
+  accountId: number,
+  given: Session.Goal | null,
+  renewed: Session.Val | undefined,
+  last: Session.Val | undefined,
+): Session.Goal | null {
+  if (given !== null) return given;
+  const own = GoalSql.select(sql, accountId);
+  if (own !== undefined)
+    return Goal.isHeld(own.state) ? Goal.toSession(own) : null;
+  return (
+    renewed?.goal ??
+    last?.goal ??
+    SessionSql.selectLastGoal(sql, accountId) ??
+    null
+  );
+}
+
+/**
+ * The repository its goal has it work in: the goal's, and with none held, the last one's. A goal called done or cleared
+ * ends no turn, and a question about that work is still work there. Its own row says it, which only somebody above the
+ * agent sets.
+ */
+function worksFor(
+  sql: SqlStorage,
+  accountId: number,
+  goal: Session.Goal | null,
+): string | null {
+  if (goal !== null) return Session.goalRepo(goal) ?? null;
+  return GoalSql.select(sql, accountId)?.issue?.repository ?? null;
+}
+
+/**
  * The repositories a session goes on with from its last one, its goal's first: it may have been given that goal since.
  * One whose folder another has already is left out, as the runner would clone only the first (parseRepos). None stays none.
  */
@@ -2497,6 +2537,7 @@ async function startAs(
             waited: was.waited,
           },
     waits: was.waits,
+    goal: goalOfStart(sql, accountId, body.goal, renewed, resumes),
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -2595,23 +2636,8 @@ async function startAs(
     body.role === undefined
       ? (recast ?? (renewedNow ?? current)?.guide ?? null)
       : body.role;
-  // Given none, a start goes on with the goal its last session had: a renew's, a resumed
-  // conversation's, or a stopped or failed one's started again (a restart from the Agents page or a
-  // person's connector names none). Saying it once is enough. A role likewise, for a renew.
-  // The agent's own goal says it, so one called done or cleared isn't taken up again; an agent whose
-  // goal was set before goals were the agent's has it only on those sessions. A session on a
-  // person's own machine starts with none, so it's passed over unless it was given one.
   const agentGoal = GoalSql.select(sql, accountId);
-  const goal =
-    body.goal ??
-    (agentGoal !== undefined
-      ? Goal.isHeld(agentGoal.state)
-        ? Goal.toSession(agentGoal)
-        : null
-      : (renewed?.goal ??
-        last?.goal ??
-        SessionSql.selectLastGoal(sql, accountId) ??
-        null));
+  const goal = goalOfStart(sql, accountId, body.goal, renewed, last);
   // A goal's repository says how long the transcript is kept; without one, a renewed or resumed
   // session's setting carries over. A resumed conversation's log holds what was said before, so
   // one that kept none still keeps none.
@@ -2706,7 +2732,8 @@ async function startAs(
           saves: savesOf(leftWork, leftWork.id === lost?.id),
           saved: savedOf(leftWork),
           unsaved:
-            leftWork.kept?.some((k) => k.result === "failed") === true
+            leftWork.kept?.some((k) => k.result === "failed") === true ||
+            Inbound.leftOutOf(leftWork.kept) > 0
               ? (true as const)
               : undefined,
           deleted: leftWork.deletedWith ?? undefined,
@@ -4675,6 +4702,7 @@ async function goOnThere(
     resumes: live.runner,
     asked: was.asked,
     stays: pressed && body.runner === null,
+    goal: body.goal ?? live.goal,
   });
   requireAsleepStill(access.context, live);
   return await goOn(access, live, by, body, was, now);
@@ -5042,6 +5070,8 @@ async function pickRunner(
     readonly start?: WaitingStart.Start | undefined;
     /** What a start by hand asked, kept here while it waits. */
     readonly waits?: WaitingStart.Asked | undefined;
+    /** The goal it starts on, whose repository may decide which Claude credential it has. */
+    readonly goal: Session.Goal | null;
   },
 ): Promise<{
   readonly id: string;
@@ -5054,7 +5084,7 @@ async function pickRunner(
   /** The codespace its conversation is in, where its person had stopped it (Runner.Pick). */
   readonly stoppedIn: string | undefined;
 }> {
-  const { waits: asked, ...pick } = ask;
+  const { waits: asked, goal, ...pick } = ask;
   const { runner } = ask;
   const { context } = access;
   const token = await signService({
@@ -5065,6 +5095,10 @@ async function pickRunner(
     rid: access.rid,
   });
   const owner = { AccountDomain: context.env.AccountDomain, token };
+  const works: Runner.Works = {
+    goal: worksFor(context.sql, agent.accountId, goal),
+    chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
+  };
   const picked = await RunnerClient.pickRunner(
     owner,
     { accountId: agent.ownerId },
@@ -5073,6 +5107,7 @@ async function pickRunner(
       by: by.id,
       ...pick,
       ran: lastRan(access).ran,
+      works,
     },
   );
   if (!picked.picked) {
@@ -5137,7 +5172,12 @@ async function pickRunner(
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
-      { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
+      {
+        agentId: agent.accountId,
+        by: by.id,
+        runner: Runner.CONTAINER_RUNNER,
+        works,
+      },
     );
     // No credential kept for it: it waits for the computer.
     if (!there.picked) return { ...at, waits: short, on };
@@ -8016,6 +8056,7 @@ function startOf(
     // Who caps its role, nearest first, as its seals carry them: R's secrets only if it may write R as it stands.
     chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
     repo: open.goal === null ? null : (Session.goalRepo(open.goal) ?? null),
+    worksFor: worksFor(context.sql, agent.accountId, open.goal),
     ...remoteControlOf(context.sql, agent.accountId),
   };
 }
@@ -8128,6 +8169,7 @@ async function claudeSaved(
       renews: true,
       resumes: null,
       asked: false,
+      goal: asleep.goal,
     });
     if (container === null) return;
   } catch (error) {

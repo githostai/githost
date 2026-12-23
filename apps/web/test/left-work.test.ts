@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeletedWith, FoundThere } from "@githost/lib/codespace-deleted";
+import type { KeptWork } from "@githost/lib/inbound";
 import {
   endingWords,
   goesWithMachine,
@@ -17,7 +18,7 @@ const kept = (
   result: "nothing" | "skipped" | "failed" | null,
   repo = "atlas",
   repository = `ada/${repo}`,
-) => ({
+): KeptWork => ({
   repo,
   repository,
   ref: result === null ? "ended/ada/scribe/atlas" : null,
@@ -119,6 +120,16 @@ void test("saved says where; a clone githost never had, or nothing left, says no
     more: "See where",
     warn: false,
   });
+  // A save that leaves files out has a branch, and those files are on no branch.
+  assert.deepEqual(said("saved", [{ ...kept(null), leftOut: 2 }]), {
+    line: "What it hadn't pushed is saved. 2 files couldn't be saved, and are only in its folder on harbor.",
+    more: "See which",
+    warn: true,
+  });
+  assert.equal(
+    said("saved", [{ ...kept("nothing"), leftOut: 1 }])?.line,
+    "1 file couldn't be saved, and is only in its folder on harbor.",
+  );
   assert.equal(said(null, [kept("skipped"), kept("nothing")]), null);
   assert.equal(said("saved", [kept("nothing")]), null);
   assert.equal(said(null, null), null);

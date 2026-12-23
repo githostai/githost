@@ -559,6 +559,11 @@ async function push(
 const OWNER = user(OWNER_ID, "acme");
 const OTHER = user(OTHER_ID, "other");
 
+/** The queue's own answer to a batch it took. */
+const QUEUED = {
+  metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
+};
+
 describe("RepoService POST /git/receive", () => {
   // A pack past MAX_DIRECT (256 KiB) is written to R2 at the receive's key before
   // the engine sees it, and every call of the engine after that can be made again.
@@ -658,10 +663,6 @@ describe("RepoService POST /git/receive", () => {
   });
 
   /** What a queue's sendBatch answers, for a spy standing in for it. */
-  const QUEUED = {
-    metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
-  };
-
   it("refuses a push holding githost credentials whole, kept nowhere, and has them revoked by queue (secret scanning)", async () => {
     const r = await repository("public");
     const sent: unknown[] = [];
@@ -6616,6 +6617,130 @@ describe("RepoService /imports", () => {
     const allowed = await complete(open, forward);
     expect(allowed.status, await allowed.clone().text()).toBe(200);
     expect(await tip()).toBe(B);
+  });
+
+  it("has the githost tokens in an import revoked, says where they are, and takes it once its importer allows them", async () => {
+    const r = await repository("private");
+    const claim = await importClaim(OWNER);
+    const sent: unknown[] = [];
+    const spy = vi
+      .spyOn(env.CredentialLeakedQueue, "sendBatch")
+      .mockImplementation(async (messages) => {
+        sent.push(...[...messages].map((m) => m.body));
+        return QUEUED;
+      });
+    onTestFinished(() => spy.mockRestore());
+    const main = { ref: "refs/heads/main", oid: A };
+    const H1 = "5".repeat(64);
+    const H2 = "6".repeat(64);
+    const tokens = [
+      { account: 9401, hash: H1, object: B, commit: A, path: "a.txt", line: 3 },
+      { account: OWNER_ID, hash: H2, object: B, commit: A },
+    ];
+    const { engine, calls } = importEngine((req) =>
+      bundled(
+        req,
+        [main],
+        req.tokens?.allow.length === 2
+          ? { tokens }
+          : {
+              error: "this write holds githost credentials (2 found)",
+              stored: false,
+              tokens,
+            },
+      ),
+    );
+    const started = await imports(claim, `acme/${r.name}`, sized(4), engine);
+    const { id } = await started.json<{ id: string }>();
+    const bytes = encoder.encode("PACK");
+    const part = await (
+      await imports(
+        claim,
+        `acme/${r.name}/${id}/parts/1`,
+        { method: "PUT", body: bytes, length: bytes.byteLength },
+        engine,
+      )
+    ).json<{ partNumber: number; etag: string }>();
+    const complete = () =>
+      imports(
+        claim,
+        `acme/${r.name}/${id}/complete`,
+        { method: "POST", body: JSON.stringify({ parts: [part] }) },
+        engine,
+      );
+    const told = [
+      {
+        kind: "credential-leaked",
+        accountId: 9401,
+        hashes: [H1],
+        where: "in an import to a repository on githost",
+        kept: false,
+      },
+      {
+        kind: "credential-leaked",
+        accountId: OWNER_ID,
+        hashes: [H2],
+        where: `in an import to acme/${r.name}`,
+        kept: false,
+      },
+    ];
+    // Nothing could be sent to be revoked, and the refusal says how to try that again.
+    spy.mockRejectedValueOnce(new Error("The queue is down"));
+    expect(await (await complete()).text()).toContain(
+      "It couldn't be sent to be revoked just now: complete the import again so it is.",
+    );
+    calls.length = 0;
+    const refused = await complete();
+    expect(refused.status, await refused.clone().text()).toBe(409);
+    const answer = await refused.json<{
+      results: unknown;
+      messages: string[];
+    }>();
+    expect(answer.results).toEqual([
+      {
+        ref: main.ref,
+        old: ZERO_OID,
+        new: A,
+        error: "push declined due to repository rule violations",
+      },
+    ]);
+    expect(answer.messages[0]).toContain("found for refs/heads/main");
+    expect(answer.messages).toContain("           path: a.txt:3");
+    expect(calls[0]?.tokens).toEqual({ allow: [], report: false });
+    expect(sent).toEqual(told);
+    expect(
+      await sql(r.repoId, (s) => RefsSql.select(s, main.ref)),
+    ).toBeUndefined();
+    // Allowed where the refusal says, the import that's already uploaded goes in, and its tokens are still sent.
+    const at = `/acme/${r.name}/security/secret-scanning/unblock-secret/`;
+    const placeholders = answer.messages.flatMap((m) =>
+      m.includes(at) ? [m.split("/").at(-1) ?? ""] : [],
+    );
+    expect(placeholders).toHaveLength(2);
+    for (const placeholder_id of placeholders)
+      expect(
+        (
+          await domain(r.repoId).fetch(
+            "https://repo.local/secret-scanning/push-protection-bypasses",
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${await testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub: OWNER })}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ reason: "used_in_tests", placeholder_id }),
+            },
+          )
+        ).status,
+      ).toBe(200);
+    sent.length = 0;
+    const taken = await complete();
+    expect(taken.status, await taken.clone().text()).toBe(200);
+    expect([...(calls[1]?.tokens?.allow ?? [])].sort()).toEqual([H1, H2]);
+    expect(sent).toEqual(told.map((m) => ({ ...m, kept: true })));
+    expect(await sql(r.repoId, (s) => RefsSql.select(s, main.ref)?.oid)).toBe(
+      A,
+    );
   });
 
   it("commits an import whose claim expired while the engine imported it, and only on that claim", async () => {

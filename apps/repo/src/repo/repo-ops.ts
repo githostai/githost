@@ -219,7 +219,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
       : [null, false];
   const viewer = Can.subjectOf(access).accountId;
   const starting = TemplatesOps.startingOf(sql, answer.role);
-  const copied = GithubImportOps.view(access.context);
+  const copied = GithubImportOps.standing(access.context);
   return {
     repo: entity,
     permission: answer.role,

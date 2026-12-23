@@ -361,6 +361,8 @@ interface KeptWork {
   readonly notes?: readonly string[] | undefined;
   /** A retire's, on githost's own machine: the download made of what couldn't be saved. */
   readonly download?: Inbound.LeftDownload | undefined;
+  /** How many files of it weren't saved with the rest: too large, or past what a save takes. */
+  readonly left_out?: number | undefined;
 }
 
 /**

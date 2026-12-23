@@ -47,14 +47,14 @@ void test("every host typed is said, and a key that isn't held back is one they 
   );
 });
 
-void test("an organization's key: agents that can write in the repositories chosen", () => {
+void test("an organization's key: its agents that work in the repositories chosen", () => {
   assert.match(
     whoCanUse(harbors),
-    /^Agents that can write to a private or internal repository of harbor's can use this key while they work there\. None/,
+    /^harbor's agents that work in a private or internal repository of harbor's can use this key\. An agent works in its goal's repository, .+ None/,
   );
   assert.match(
     whoCanUse({ ...harbors, visibility: "all" }),
-    /to a repository of harbor's can/,
+    /^All of harbor's agents can use this key, wherever they work\. None/,
   );
   assert.equal(
     whoCanUse({ ...harbors, visibility: "selected" }),
@@ -62,6 +62,6 @@ void test("an organization's key: agents that can write in the repositories chos
   );
   assert.match(
     whoCanUse({ ...harbors, visibility: "selected", repoCount: 2 }),
-    /to a repository you chose can/,
+    /that work in a repository you chose can/,
   );
 });
