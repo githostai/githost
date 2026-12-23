@@ -1,7 +1,7 @@
 ---
 title: "See what's new since you left off"
 date: "2026-12-23"
-order: 10
+order: 12
 added: "2026-12-23T11:48:22Z"
 docs:
   label: "Come back to a long one"
