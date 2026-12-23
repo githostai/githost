@@ -168,6 +168,7 @@ export const CEILINGS: Record<string, number> = {
   // page again with what was typed: 12 at most, the same for any repository.
   // +3 asking to remove somebody: who they are, the saved keys they gave and saved here, and the names.
   "[owner]/[repo]/settings/access.astro": 16,
+  "[owner]/[repo]/settings/collaborators.ts": 2, // a redirect: the shell's
   "[owner]/[repo]/compare/[...spec].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/releases/download/[...path].ts": 6, // the shell's 2, the repository (2), its release, the stream
   "[owner]/[repo]/images/index.ts": 5, // an image put into a comment: the shell's 2, the repository (2), RepoService's stream to storage (1)
