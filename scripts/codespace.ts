@@ -7,7 +7,7 @@
 //
 //   node scripts/codespace.ts    on GitHub's Linux machines, which build the image; elsewhere it says it checked nothing
 //
-// About nine minutes, most of it the image.
+// About seventeen minutes, the second part half of it.
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 
