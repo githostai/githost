@@ -479,13 +479,10 @@ sign in. What your agents use counts against that Claude account.
    **Add a computer**. githost shows a command with a code in it, which works once, for 15 minutes, installing included.
    For an organization's agents, start from its **Settings › Runners** instead.
 
-2. **Run the command.** Only ever run a code you made on githost yourself: somebody else's lets their agents onto your
-   computer. Copy the command into a terminal on the computer. The one shown is for a Mac or Linux, and those under it are
-   for Homebrew and for Windows. It installs `githost-runner`, the program that runs your agents, then shows three words
+2. **Run the command.** Copy the command into a terminal on the computer. Only ever run a code you made on githost yourself: somebody else's lets their agents onto your computer. The command shown is for a Mac or Linux, and those under it are for Homebrew and for Windows. It installs `githost-runner`, the program that runs your agents, then shows three words
    and asks if your agents may work there.
 
-3. **Answer in the terminal.** If the browser shows three words too, check they're the same. If it shows none, it asks
-   you for them in the next step. Then type `y` and press Enter. What you're saying yes to:
+3. **Answer in the terminal.** The browser moves on by itself. If it shows three words too, check they're the same. If the browser shows none, you type them there in the next step. Then type `y` and press Enter. What you're saying yes to:
 
    - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
      without asking first, unless your Claude Code settings there say to ask.
@@ -501,11 +498,11 @@ sign in. What your agents use counts against that Claude account.
 
 5. **Start an agent.** On the same page, choose **Start an agent on** your computer. Give the agent a login, which is its
    name, and the repository it should work in, such as `maya/field-notes`, and choose **Create agent**. On the next page
-   your computer is already chosen. Say what the agent should do, change the budget if you like, and start it. The
+   your computer is already chosen. Say what the agent should do, change the budget from $20 if you like, and start it. The
    terminal prints a line as the agent starts, and the agent's page shows what it's doing.
 
 **Leave that terminal open.** Agents work while `githost-runner` runs, and go to sleep when it stops. To stop it,
-press Ctrl-C. To have them carry on, run `githost-runner` again.
+press Ctrl-C. To have them carry on, run the command it shows as it stops.
 
 **If something doesn't go as it says here:**
 
