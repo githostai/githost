@@ -431,6 +431,25 @@ function Row({
           </>
         );
       break;
+    case "issues":
+      // Named by its title where the event carries it, so what it's about is read without opening it.
+      what = (
+        <>
+          {`${e.action} `}
+          {e.title === "" ? (
+            <a href={issuePath(e.repo, e.number)}>issue #{e.number}</a>
+          ) : (
+            <>
+              <a className="fe-title" href={issuePath(e.repo, e.number)}>
+                {e.title}
+              </a>{" "}
+              <span className="fe-num">#{e.number}</span>
+            </>
+          )}
+          {inRepo}
+        </>
+      );
+      break;
     case "issue_comment":
       what = (
         <>

@@ -361,3 +361,38 @@ it("reads at most 500 of the actor's repositories, says so, and keeps to its dec
     incomplete: true,
   });
 });
+
+it("fills a page with the kinds it's asked for, however many others lie between (githost#869)", async () => {
+  // Every twentieth is one of them.
+  await put(
+    ...events(span(1, 600).map((seq) => [seq, OPEN[0]] as const)),
+    "UPDATE feed_events SET kind = 'issues.labeled' WHERE seq % 20 <> 0",
+  );
+  const seal = await outsider();
+  const wanted = span(1, 30).map((n) => n * 20);
+  const page = async (cursor: string | null): Promise<Answer> =>
+    (await ok(
+      seal,
+      "GET",
+      "/feed/pull?kind=events&kinds=issues.opened,issues.closed&limit=20" +
+        (cursor === null ? "" : `&cursor=${cursor}`),
+    )) as Answer;
+  const first = await page(null);
+  expect(first.events.map((e) => e.seq)).toEqual(wanted.slice(10).toReversed());
+  expect(first.head).toBe(600);
+  const rest = await page(first.cursor);
+  expect(rest.events.map((e) => e.seq)).toEqual(
+    wanted.slice(0, 10).toReversed(),
+  );
+  expect(rest.cursor).toBeNull();
+  // Where none come, it stops at what one page may scan, and says where to go on.
+  await put(
+    "DELETE FROM feed_events",
+    ...events(span(1, 1_200).map((seq) => [seq, OPEN[0]] as const)),
+    "UPDATE feed_events SET kind = 'issues.labeled'",
+  );
+  expect(await page(null)).toMatchObject({ events: [], cursor: "201" });
+  await expect(
+    ok(seal, "GET", "/feed/pull?kind=events&kinds=not a kind"),
+  ).rejects.toThrow(/400/);
+});
