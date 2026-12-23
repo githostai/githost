@@ -11,6 +11,7 @@
 // rules (an author edits their own; labels need triage) from it, inside the transaction. Mentions
 // arrive resolved to account ids, for the same reason: logins resolve through the directory.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import {
@@ -2668,6 +2669,7 @@ function readIssuePage(
     ),
     types: IssuesSql.selectHeldTypes(sql),
     dependencies: IssuesSql.selectDependencies(sql, repoId, number),
+    quiet: ActedSql.selectQuiet(sql, issue.assignees, Date.now()),
   };
 }
 

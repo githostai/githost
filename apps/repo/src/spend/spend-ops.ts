@@ -13,6 +13,7 @@ import { MAX_CLAIMS_CHAIN } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Acts from "../acts/acts.ts";
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as RecordEvent from "../events/record.ts";
@@ -148,6 +149,8 @@ async function tellGoal(
   const on = await told(access, agentId, body);
   if (on === undefined) return { accepted: false };
   SpendSql.put(access.context.sql, on.key, agentId, body);
+  // Working on an issue here is being at work here, though it only reads and thinks (githost#907).
+  ActedSql.note(access.context.sql, agentId, body.at);
   return { accepted: true };
 }
 

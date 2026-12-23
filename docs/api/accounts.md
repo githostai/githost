@@ -382,7 +382,8 @@ session starts on it. Whoever may start the agent sets it; the agent never sets 
 | `GET …/goal/history`             | Every set, claim and call, newest first. `per_page` is at most 100; `Link` has the next page.                                                                      |
 
 The goal's `started` is false until the agent has had a session: its goal is set, and nothing works on it
-until somebody starts it.
+until somebody starts it. Its `heard` is `{at}`, when the agent read the goal as it is now, with `at` null until it
+has. `heard` itself is null where that isn't known.
 
 Saying it's done doesn't finish a goal. The goal's `state` becomes `says_done`, whoever set it gets a
 message with the evidence, and they call it. `done` leaves the agent with no goal. `not_yet` keeps it, and
