@@ -267,12 +267,15 @@ pub(crate) fn tree_at<'r>(g: &'r gix::Repository, commit: ObjectId, path: &str) 
 /// `{commit, path, recursive?, limit?}` → `{commit, path, entries, truncated, total}`. At most
 /// `limit` entries (default and most: `MAX_TREE`, GitHub's git/trees limit); past it `truncated`.
 /// `total` counts a directory's entries (cheap: no object reads past the limit), or is null for
-/// a truncated recursive listing, which stops walking at the limit.
+/// a truncated recursive listing, which stops walking at the limit. With `blob`, only the files that
+/// are that blob are listed, no blob is read, and `truncated` says the walk stopped at `limit` entries
+/// looked at: whether it's anywhere past them isn't known.
 pub(crate) fn tree(g: &gix::Repository, o: &Value) -> Res<Out> {
     let commit = oid(o, "commit")?;
     let path = clean_path(o);
     let recursive = o.get("recursive").and_then(Value::as_bool).unwrap_or(false);
     let limit = o.get("limit").and_then(Value::as_u64).map_or(MAX_TREE, |n| (n as usize).min(MAX_TREE));
+    let only = if o.get("blob").is_some() { Some(oid(o, "blob")?) } else { None };
     let Some(t) = tree_at(g, commit, &path)? else { return Ok(not_found("directory")) };
     let mut entries = Vec::new();
     let mut total = 0usize;
@@ -282,7 +285,7 @@ pub(crate) fn tree(g: &gix::Repository, o: &Value) -> Res<Out> {
         let t = g.find_tree(id)?;
         for e in t.decode()?.entries.iter() {
             total += 1;
-            if entries.len() >= limit {
+            if if only.is_some() { total > limit } else { entries.len() >= limit } {
                 truncated = true;
                 if recursive {
                     break 'walk;
@@ -291,7 +294,13 @@ pub(crate) fn tree(g: &gix::Repository, o: &Value) -> Res<Out> {
             }
             let name = e.filename.to_str_lossy().into_owned();
             let p = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
-            let size = if e.mode.is_blob() || e.mode.is_link() {
+            if only.is_some_and(|b| e.oid != b || e.mode.is_tree()) {
+                if recursive && e.mode.is_tree() {
+                    stack.push((p, e.oid.to_owned()));
+                }
+                continue;
+            }
+            let size = if only.is_none() && (e.mode.is_blob() || e.mode.is_link()) {
                 Some(g.find_header(e.oid)?.size())
             } else {
                 None

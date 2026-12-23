@@ -1,0 +1,80 @@
+---
+/**
+ * Remove a file kept in Git LFS: an administrator removes one version's contents for good, reached from
+ * the file's page (docs/api/archived-refs.md, "Removing a file kept in Git LFS"). `?file=` is its
+ * SHA-256, `?path=` and `?ref=` the page it's returned to.
+ *
+ * It says first whether the default branch still uses the file, and where. That's a warning: they may
+ * remove it all the same.
+ *
+ * Subrequests, at most (besides the middleware's): a GET 3, the repository (2) and how the file stands
+ * (1); a POST 3, the repository (2) and the removal (1), then the redirect, or 4 when it's refused.
+ */
+import { HttpError } from "@githost/lib/http-error";
+import Button from "../../../../../components/Button.astro";
+import Flash from "../../../../../components/Flash.astro";
+import PageHeader from "../../../../../components/PageHeader.astro";
+import Layout from "../../../../../layouts/Layout.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { blobPath, repoParam } from "../../../../../lib/format";
+import { repoPage } from "../../../../../lib/repo/page";
+import { lfsStand, removeLfsFile } from "../../../../../lib/repo/removal";
+
+const name = repoParam(Astro.params);
+const file = Astro.url.searchParams.get("file") ?? "";
+const path = Astro.url.searchParams.get("path") ?? "";
+const ref = Astro.url.searchParams.get("ref") ?? "";
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const repo = found.detail;
+if (!viewerCan(repo, "members:admin") || !/^[0-9a-f]{64}$/.test(file) || path === "") return Astro.rewrite("/404");
+const back = blobPath(name, ref, path);
+
+let problem: string | null = null;
+if (Astro.request.method === "POST") {
+  try {
+    // What the page said when they pressed: a file the branch began to use since is said first.
+    const told = (await Astro.request.formData()).get("in_use") === "true";
+    await removeLfsFile(Astro.locals.services, found.repoId, file, told);
+    return Astro.redirect(back, 303);
+  } catch (e) {
+    // 404: somebody removed it already, or it never came. 409: the branch uses it, and the page hadn't said so.
+    if (!(e instanceof HttpError) || (e.status !== 404 && e.status !== 409)) throw e;
+    problem = e.status === 404 ? "Its contents aren't on githost anymore." : "What this page says of the branch has changed. Read it again first.";
+    Astro.response.status = 422;
+  }
+}
+const stand = await lfsStand(Astro.locals.services, found.repoId, file);
+const use = stand.here ? stand.use : undefined;
+const more = (use?.files ?? 0) - 1;
+---
+<Layout title={`Remove a file's contents · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
+  <PageHeader title="Remove this file's contents for good">
+    <Fragment slot="description"><code>{path}</code>, as this version of it is kept in Git LFS. It can't be undone.</Fragment>
+  </PageHeader>
+  <form method="post" class="rf">
+    {problem !== null && <Flash variant="danger" title="Not removed." live>{problem}</Flash>}
+    {use?.branch !== undefined && use.files !== 0 && (
+      <Flash variant="attention" title={use.files === undefined ? `githost couldn't tell whether ${use.branch} uses this file.` : `${use.branch} uses this file.`}>
+        {use.files === undefined ? "If it does, a new clone won't have it." : <>It's there as <code>{use.paths[0]}</code>{more > 0 && ` and ${String(more)} more`}. A new clone won't have it.</>}
+        <input type="hidden" name="in_use" value="true" />
+      </Flash>
+    )}
+    <p><strong>If it held a secret, change the secret first.</strong> Anyone who fetched the file already has it.</p>
+    <ul>
+      <li>Nobody can open or download this version here from now on, on any branch. Its commits stay, with a pointer to it.</li>
+      <li>It stops counting in the storage of the repository's owner.</li>
+      <li>A fork keeps the copy it has. Its owner removes it there.</li>
+      <li>Someone who has the file can send it again with <code>git lfs push</code>.</li>
+    </ul>
+    <div class="rf-foot">
+      <Button href={back}>Cancel</Button>
+      <Button type="submit" variant="danger">Remove its contents</Button>
+    </div>
+  </form>
+</Layout>
+<style>
+  .rf { display: grid; gap: var(--gap-rows); max-inline-size: 48rem; }
+  .rf p, .rf ul { margin: 0; }
+  .rf-foot { display: flex; gap: var(--space-inline); justify-content: flex-end; }
+</style>

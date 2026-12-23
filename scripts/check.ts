@@ -17,6 +17,7 @@
 //   every table, and that no aspect leaves the migrations;
 // - any migration: packages/rest's suite, which runs its queries on the directory's real schema;
 // - crates/: clippy over the workspace, and the touched crates' own tests.
+// - Cargo.lock, or the code reads' cache: whether an answer it keeps changed and its version didn't.
 // - what an image is built from (a Cargo.toml or Cargo.lock, a Dockerfile, .dockerignore, images.ts): the selfhost suite,
 //   whose image-tags test catches a crate a Dockerfile stubs.
 // What the config decides (config/check.ts) runs when config changed, when a route table did (it holds each route's
@@ -460,6 +461,16 @@ if (
       ...[...crates].flatMap((c) => ["-p", c]),
     );
 }
+// The code reads kept for a day under CODE_CACHE_VERSION, against what the engine answers now: a library's new release
+// changes only Cargo.lock, and the version is raised in a file of apps/repo, neither of which runs the engine's tests.
+if (
+  !noTests &&
+  changed.some((f) =>
+    /^(?:Cargo\.lock|apps\/repo\/src\/code\/code-(?:cache|ops)\.ts)$/.test(f),
+  ) &&
+  !files.some((f) => f.startsWith("crates/engine/"))
+)
+  step("kept-answers", "cargo", "test", "-p", "githost-engine", "kept_answers");
 // What an image is built from: its tag must hash every crate a binary reaches, or the image builds from stubs and
 // fails (#463 gave githostd two crates its Dockerfile stubbed, and nothing here ran the test that says so). About 45 s.
 if (
