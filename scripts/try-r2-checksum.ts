@@ -20,19 +20,20 @@ const put = async (headers: Record<string, string>, body: string) => {
   const code = /<Code>([^<]*)/.exec(await res.text())?.[1] ?? "";
   return `${String(res.status)} ${code}`.trim();
 };
-const object = async (method: string) => {
+const object = async (method: string, headers: Record<string, string> = {}) => {
   const url = new URL(r2.endpoint);
   url.pathname = `/${r2.bucket}/${key}`;
   const to = await presign({
     method,
     url,
+    headers,
     region: "auto",
     service: "s3",
     credentials: r2,
     at: new Date(),
     expires: 300,
   });
-  return (await fetch(to, { method })).status;
+  return await fetch(to, { method, headers });
 };
 
 console.log(
@@ -58,11 +59,22 @@ console.log(
 );
 console.log(
   "stored after all of those:      ",
-  (await object("HEAD")) === 404 ? "nothing" : "SOMETHING",
+  (await object("HEAD")).status === 404 ? "nothing" : "SOMETHING",
 );
 console.log(
   "the right bytes, the signed hash:",
   await put(signed.headers, bytes),
 );
-console.log("stored after that:              ", await object("HEAD"));
-console.log("deleted:                        ", await object("DELETE"));
+const kept = await object("HEAD", { "x-amz-checksum-mode": "ENABLED" });
+console.log("stored after that:              ", kept.status);
+console.log(
+  "R2 says what its hash is:       ",
+  kept.headers.get("x-amz-checksum-sha256") ===
+    signed.headers["x-amz-checksum-sha256"]
+    ? "yes"
+    : "no",
+);
+console.log(
+  "deleted:                        ",
+  (await object("DELETE")).status,
+);
