@@ -399,7 +399,10 @@ to sleep: it sleeps once it has been idle for its own time, or when you stop it.
 `"runner": "githost"`. While the start waits, `others` is where else you could start it now, each `{"name", "place"}`.
 
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
-folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
+folder, on a start or a renew; left out, it's the goal's repository. Where the goal names none, as when you start an
+agent with only a message, it's the one repository the agent can write in, or the only one it has if it can write in none.
+With several there's no telling which you meant: nothing is cloned, and the agent is told so and how to find its
+repositories. An empty list clones nothing. Each goes in a folder of the
 repository's own name, so two with one name are a 422. The job says who asked for it (`by`), so the
 session hears whose words its first message is.
 

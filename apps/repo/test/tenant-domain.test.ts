@@ -12164,7 +12164,6 @@ describe("the feed and reviews, as a reader sees them", () => {
           role,
         );
       }
-      grant(sql, THERE_READS, "read");
     });
     const api = {
       kind: "service" as const,
@@ -12175,16 +12174,46 @@ describe("the feed and reviews, as a reader sees them", () => {
     const all = [HERE, READS, THERE, THERE_READS, UNKNOWN];
     const ask = (among: readonly number[] = all) =>
       ok(home, "GET", "/views/writes?among=" + among.join(","), api);
+    // The one it writes in, whatever else it only reads (githost#938).
     expect(await ask()).toEqual({
       among: [HERE],
       first: [HERE],
       several: false,
+      only: HERE,
     });
+    // Writing nowhere: the only one it reads, here or at another owner's, and none of two.
+    const writesHere = (role: string) =>
+      at((sql) =>
+        sql.exec(
+          "UPDATE access SET role = ? WHERE repo_id = ? AND account_id = ?",
+          role,
+          HERE,
+          agent,
+        ),
+      );
+    await writesHere("read");
+    expect(await ask()).toMatchObject({ first: [], only: null });
+    await at((sql) =>
+      sql.exec("DELETE FROM access WHERE account_id = ?", agent),
+    );
+    expect(await ask()).toMatchObject({ first: [], only: null });
+    await at((sql) => grant(sql, THERE_READS, "read"));
+    expect(await ask()).toMatchObject({ first: [], only: THERE_READS });
+    await at((sql) =>
+      sql.exec(
+        "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write'), (?, ?, 'read')",
+        HERE,
+        agent,
+        READS,
+        agent,
+      ),
+    );
     await at((sql) => grant(sql, THERE, "write"));
     expect(await ask()).toEqual({
       among: [HERE, THERE],
       first: [HERE, THERE],
       several: false,
+      only: null,
     });
     expect(await ask([])).toMatchObject({ among: [], first: [HERE, THERE] });
     // auth asks too, as a repository it has a role on is deleted (githost#628).
@@ -12195,6 +12224,14 @@ describe("the feed and reviews, as a reader sees them", () => {
         purpose: "repo-stands",
       }),
     ).toMatchObject({ first: [HERE, THERE], several: false });
+    // And as it starts with no repository named.
+    expect(
+      await ok(home, "GET", "/views/writes?among=", {
+        ...api,
+        iss: "auth",
+        purpose: "session",
+      }),
+    ).toMatchObject({ only: null });
     // "All of" counts as several, however many there are.
     await at((sql) =>
       sql.exec(
@@ -12202,7 +12239,11 @@ describe("the feed and reviews, as a reader sees them", () => {
         agent,
       ),
     );
-    expect(await ask([HERE])).toMatchObject({ among: [HERE], several: true });
+    expect(await ask([HERE])).toMatchObject({
+      among: [HERE],
+      several: true,
+      only: null,
+    });
     for (const caller of [as("person"), { ...api, purpose: "newest-status" }]) {
       const refused = await call(home, "GET", "/views/writes", caller);
       expect(refused.status).toBeGreaterThanOrEqual(400);

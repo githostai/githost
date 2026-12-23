@@ -254,7 +254,7 @@ const WRITES_LOOKED = 100;
 const WRITES_AMONG = 200;
 
 /**
- * `GET /views/writes`, to api as an agent starts (githost#755): where to ask whether it may write, as its home knows
+ * `GET /views/writes`, to api and auth as an agent starts (githost#755): where to ask whether it may write, as its home knows
  * it. It can be a moment behind, so it never decides: each repository named is asked. One just given can be missed
  * until the next start.
  */
@@ -265,6 +265,11 @@ interface Writes {
   readonly first: readonly number[];
   /** It writes in others too, or in all of its home's, however many those are today. */
   readonly several: boolean;
+  /**
+   * The one repository it works in (githost#938): the only one it writes in, else, writing in none, the only one it
+   * has any role in. null: it has none, or there's no one to choose.
+   */
+  readonly only: number | null;
 }
 
 /** `GET /views/public`: the repositories it answers, and how many the agent worked in it looks at, at most. */
