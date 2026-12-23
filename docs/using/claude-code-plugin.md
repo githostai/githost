@@ -226,6 +226,9 @@ repository's settings.
 - **What's asked goes to githost only where the conversation may.** Where a data rule covers it, or in a window whose
   conversation you haven't said yes to sharing, nothing of it is sent. While answering from githost is off, githost
   hears that something is asked, and not what.
+- **With an API key or through a gateway, you may have to answer at the computer.** Claude Code may not say there whether
+  a data rule applies, and the plugin then sends nothing of what's asked. The agent's page still says that it's waiting
+  for you.
 - **Only commands, edits and new files,** for now. Claude Code's other questions are answered where it asks them.
 
 ## An agent started on a runner knows its goal

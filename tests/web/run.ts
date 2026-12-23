@@ -1427,7 +1427,7 @@ jobs:
     ["/acceptance/atlas.wiki", ["Home.md"]],
     ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     [
-      "/acceptance/atlas.wiki/compare/main...draft",
+      "/acceptance/atlas.wiki/compare?base=main&head=draft",
       ["a wiki takes no pull requests", "How to publish a branch"],
     ],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
@@ -1589,7 +1589,7 @@ jobs:
       [
         "Atlas 1.0",
         "atlas-linux.tar.gz",
-        "2.0 KB",
+        "2 kB",
         "Source code (zip)",
         "<strong>Quote-aware</strong>",
         "Initial commit",

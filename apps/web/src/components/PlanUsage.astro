@@ -21,7 +21,7 @@ interface Props {
 const { plan: p, level = 2, id, upgrade = false } = Astro.props;
 const num = (n: number) => n.toLocaleString("en-US");
 const bytes = (n: number) =>
-  n < 1e6 ? `${Math.ceil(n / 1e3)} kB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(n < 1e10 ? 2 : 1).replace(/\.?0+$/, "")} GB`;
+  n < 1e6 ? `${Math.ceil(n / 1e3)} kB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0).replace(/\.0$/, "")} MB` : `${(n / 1e9).toFixed(n < 1e10 ? 2 : 1).replace(/\.?0+$/, "")} GB`;
 /** The share of what's included used, 0..1, for the bar; null where there is no limit. */
 const share = (used: number, included: number | null) => (included === null ? null : included === 0 ? 1 : Math.min(1, used / included));
 const minutesShare = share(p.ci_minutes.used, p.ci_minutes.included);
