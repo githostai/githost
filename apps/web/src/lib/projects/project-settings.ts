@@ -214,13 +214,7 @@ export async function settingsWrite(
       // GitHub's: the Project's name, typed, says it's this one.
       const verify = formText(form, "verify").trim();
       if (verify !== formText(form, "expect").trim() || verify === "")
-        return said(
-          here,
-          "failed",
-          "Type the Project's name exactly to confirm. Nothing was deleted.",
-          { confirm: "delete" },
-          "#danger",
-        );
+        return `${here}?${new URLSearchParams({ confirm: "delete", typed: verify.slice(0, 200) })}#danger`;
       await onProject(s, "project delete", (a) =>
         ProjectsClient.remove(a, found.id),
       );

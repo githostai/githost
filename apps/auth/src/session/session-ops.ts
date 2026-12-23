@@ -1649,6 +1649,21 @@ function refusalOf(error: unknown): unknown {
 }
 
 /**
+ * The repositories a session goes on with from its last one, its goal's first: it may have been given that goal since.
+ * One whose folder another has already is left out, as the runner would clone only the first (parseRepos). None stays none.
+ */
+function withGoals(
+  kept: readonly string[],
+  goal: Session.Goal | null,
+): readonly string[] {
+  const repo = goal === null ? undefined : Session.goalRepo(goal);
+  if (repo === undefined || kept.length === 0) return kept;
+  const folder = (r: string): string =>
+    r.slice(r.indexOf("/") + 1).toLowerCase();
+  return [repo, ...kept.filter((r) => folder(r) !== folder(repo))];
+}
+
+/**
  * The repositories a job clones, as this instance serves them: those named (none, for an empty list), else the goal's.
  * undefined: the start named none, and withOnlyRepo may choose.
  */
@@ -2680,9 +2695,26 @@ async function startAs(
             : {}),
           message: toldBefore ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
+          saved: savedOf(leftWork),
+          unsaved:
+            leftWork.kept?.some((k) => k.result === "failed") === true
+              ? (true as const)
+              : undefined,
           deleted: leftWork.deletedWith ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
+  // Given nothing new to do, it goes on with the repositories its last session was started with: in a new folder,
+  // on another machine, it has none of them until they're cloned there (githost#237). Taken over since, it's told
+  // nothing that session was started with (githost#835). A renew keeps the list for a move after it.
+  const kept =
+    body.goal === null && before !== undefined && !theirs
+      ? SessionSql.selectRepos(sql, before)
+      : undefined;
+  const repos =
+    body.repos ??
+    (last === undefined || resumes !== undefined || kept === undefined
+      ? undefined
+      : withGoals(kept, goal));
   const job: PrepareJob = {
     spec: {
       kind:
@@ -2705,7 +2737,8 @@ async function startAs(
       message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
-      repos: reposOf(body.repos, goal, origin),
+      // Resumed, it's in the folder it has, with the clones it kept there.
+      repos: reposOf(repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
     },
@@ -2789,6 +2822,8 @@ async function startAs(
       },
       now,
     );
+    const named = body.repos ?? kept;
+    if (named !== undefined) SessionSql.setRepos(sql, ref, named);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
     if (tellsNotYet && agentGoal !== undefined)
       SessionSql.setGoal(sql, ref, {
@@ -4923,6 +4958,21 @@ const savesOf = (
   return from.place === "githost" ? "now" : "next-start";
 };
 
+/** The most branches a start's job names, as its queue takes them (runner-queue-parse.ts). */
+const MAX_SAVED_TOLD = 10;
+
+/** The branches its session's end there saved work on; undefined for none. */
+function savedOf(
+  from: Session.Val,
+): readonly { readonly repo: string; readonly ref: string }[] | undefined {
+  const saved = (from.kept ?? []).flatMap((k) =>
+    k.result === null && k.ref !== null
+      ? [{ repo: k.repository ?? k.repo, ref: k.ref }]
+      : [],
+  );
+  return saved.length === 0 ? undefined : saved.slice(0, MAX_SAVED_TOLD);
+}
+
 /** 409: started with something new to do, on a computer that has only just gone offline. */
 function waitsFirst(lost: Session.Val): HttpError {
   const computer = LOST_WHY.exec(lost.wakeRefused ?? "")?.[1] ?? "its computer";
@@ -5472,6 +5522,10 @@ async function queueStop(
           agent: jobAgentOf(context, agent),
           session: open.id,
           by,
+          // Nobody stopped it: it went on somewhere else while this computer was offline (leaveLost).
+          ...(TellingOps.movedOffComputer(open) === undefined
+            ? {}
+            : { moved: true as const }),
         },
         agentId: agent.accountId,
         ownerId: agent.ownerId,
@@ -7653,6 +7707,9 @@ function heldOf(
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
+  // Its computer went offline under it: `lost` says so, and that it starts somewhere else by itself. A wake held there
+  // asks nobody to turn that computer on, or to start the agent again (githost#237).
+  if (ask.reason === "offline" && lostAsleep(open) !== undefined) return null;
   const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared =
@@ -9106,6 +9163,29 @@ async function sessionMoved(
       (session.retiredWork === "later" && session.kept === null))
       ? TellingOps.leftLine(context.entity, body.kept)
       : undefined;
+  // The computer it was moved off is back: the agent, at work somewhere else, hears where what it left there is, or
+  // it does that work again; and so does its person (githost#237).
+  const back =
+    moved?.state === "ended" && moved.stopCause === "moved"
+      ? TellingOps.movedOffComputer(session)
+      : undefined;
+  if (back !== undefined) {
+    await TellingOps.tellSaved(
+      context,
+      context.entity,
+      session,
+      left === undefined ? "saved" : "left",
+      body.kept,
+    );
+    if (left === undefined)
+      await TellingOps.tellMovedSaved(
+        context,
+        context.entity,
+        session,
+        back,
+        body.kept,
+      );
+  }
   if (left !== undefined)
     await TellingOps.tellAbout(
       access,
@@ -9114,6 +9194,7 @@ async function sessionMoved(
       left,
       "unsaved",
       now,
+      back === undefined ? undefined : TellingOps.movedFold(session),
     );
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.refused) return;
@@ -10070,6 +10151,7 @@ async function startElsewhere(
         TellingOps.movedWords(context.entity.login, gone, started.on?.kind),
         "lost-moved",
         now,
+        TellingOps.movedFold(live),
       );
     return { wake: false, why: "started" };
   } catch (error) {

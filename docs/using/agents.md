@@ -828,6 +828,12 @@ alike. The name you typed in full comes first, and a retired agent is marked, wi
 It looks through your own agents and those of every organization you're a member of. Another person's agent, or another
 organization's, is found only by its whole name, `owner/name`. An agent that searches finds the ones in its owner's lists.
 
+### Just the agents that need something
+
+Home counts the agents that need something of you by what's wrong: "8 agents aren't getting messages". A page of their own
+(`/agents/needs`) lists just those, the longest first and 20 at most, with what each last said and **Restart…** where that helps. Agents
+that wait for another agent of yours are counted with that agent, on Home.
+
 ### Where the money went
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls

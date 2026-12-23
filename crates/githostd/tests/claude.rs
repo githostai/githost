@@ -389,7 +389,8 @@ fn claude_code_says_whether_anyone_is_signed_in() {
 
 /// Where a person's settings say Claude Code's sandbox must work and it can't here, Claude Code refuses to start and
 /// githost-runner says why (githost#930): on Windows, which has none, and on Linux without bubblewrap. Without
-/// that setting it starts anyway, and nothing is said against it.
+/// that setting it starts anyway, and nothing is said against it. The person's sign-in is as it was after: Claude Code
+/// empties one that Anthropic refuses, as it does a made-up one.
 #[test]
 #[ignore = "needs Claude Code"]
 fn a_claude_code_that_refuses_to_start_says_why() {
@@ -398,11 +399,17 @@ fn a_claude_code_that_refuses_to_start_says_why() {
         "refuses-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
-    let with = |name: &str, must: bool| {
+    let with = |name: &str, theirs: serde_json::Value, agents: Option<serde_json::Value>| {
         let config = d.join(name);
-        let settings =
-            json!({ "sandbox": { "enabled": true, "failIfUnavailable": must } }).to_string();
-        write(&config.join("settings.json"), &settings);
+        write(&config.join("settings.json"), &theirs.to_string());
+        let sign_in = json!({ "claudeAiOauth": {
+            "accessToken": "made-up-access", "refreshToken": "made-up-refresh",
+            "expiresAt": githostd::util::now_ms() + 8 * 3_600_000,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max",
+        } })
+        .to_string();
+        let kept = config.join(".credentials.json");
+        write(&kept, &sign_in);
         let mut env = as_nobody(&d, &config);
         if cfg!(target_os = "linux") {
             // Claude Code's own folder and nothing else: bubblewrap isn't in it.
@@ -414,15 +421,95 @@ fn a_claude_code_that_refuses_to_start_says_why() {
             env.retain(|(k, _)| k != "PATH");
             env.push(("PATH".into(), own.display().to_string()));
         }
-        let said = githostd::claude_code::wont_start(&claude, &env, None);
+        let said = githostd::claude_code::wont_start(
+            &claude,
+            &env,
+            agents.as_ref().and_then(serde_json::Value::as_object),
+        );
         println!("{name}: {said:?}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), sign_in);
         said
     };
-    assert_eq!(with("may", false), None);
-    let must = with("must", true);
-    // A Mac's is part of macOS, so it's always there.
-    assert_eq!(must.is_none(), cfg!(target_os = "macos"), "{must:?}");
+    let sandbox = |must: bool| json!({ "sandbox": { "enabled": true, "failIfUnavailable": must } });
+    assert_eq!(with("may", sandbox(false), None), None);
+    // Asked for by the person's own settings, or by theirs for agents alone (githost#935).
+    for (name, theirs, agents) in [
+        ("must", sandbox(true), None),
+        ("agents", json!({}), Some(sandbox(true))),
+    ] {
+        let must = with(name, theirs, agents);
+        // A Mac's is part of macOS, so it's always there.
+        assert_eq!(must.is_none(), cfg!(target_os = "macos"), "{must:?}");
+    }
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// On a Mac a person's sign-in is in their keychain, and what githost-runner asks Claude Code as it starts leaves it
+/// there (githost#930). A made-up one, which Anthropic refuses, past the time it should be renewed. It takes the
+/// place of the signed-in person's own, so it's only for a machine of GitHub's, which is thrown away after.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs Claude Code, and a Mac nobody uses"]
+fn a_sign_in_in_the_keychain_is_left_alone() {
+    use std::process::Command;
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+        println!("not one of GitHub's machines: not tried");
+        return;
+    }
+    let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
+    let env: Vec<_> = ["HOME", "PATH", "USER"]
+        .iter()
+        .map(|k| (k.to_string(), std::env::var(k).unwrap()))
+        .collect();
+    let (user, name) = (std::env::var("USER").unwrap(), "Claude Code-credentials");
+    let put = |hours: i64| {
+        let at = githostd::util::now_ms() + hours * 3_600_000;
+        let sign_in = json!({ "claudeAiOauth": {
+            "accessToken": "made-up-access", "refreshToken": "made-up-refresh", "expiresAt": at,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max",
+        } })
+        .to_string();
+        let put = Command::new("security")
+            .args(["add-generic-password", "-U", "-A", "-a", &user, "-s", name])
+            .args(["-w", &sign_in])
+            .status();
+        assert!(put.unwrap().success());
+        sign_in
+    };
+    let kept = || {
+        let o = Command::new("security")
+            .args(["find-generic-password", "-a", &user, "-s", name, "-w"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    for hours in [8, -1] {
+        let sign_in = put(hours);
+        // Claude Code reads it: this is where it keeps one.
+        let before = githostd::claude_code::signed_in(&claude, &env);
+        println!("{hours} h left: signed in before: {before:?}");
+        assert_eq!(before, Some(true));
+        githostd::claude_code::claude_ready(&claude, &env).unwrap();
+        assert_eq!(githostd::claude_code::wont_start(&claude, &env, None), None);
+        assert_eq!(kept(), sign_in, "{hours} h left");
+        assert_eq!(githostd::claude_code::signed_in(&claude, &env), Some(true));
+        assert_eq!(kept(), sign_in, "{hours} h left");
+        // The same question asked as the person, for comparison: what this keeps from happening.
+        let o = Command::new(&claude)
+            .args(["-p", "", "--strict-mcp-config"])
+            .env_clear()
+            .envs(env.iter().cloned())
+            .stdin(std::process::Stdio::null())
+            .output();
+        println!(
+            "{hours} h left: asked as the person ({:?}), it's as it was: {}",
+            o.map(|o| o.status.code()),
+            kept() == sign_in
+        );
+    }
+    let _ = Command::new("security")
+        .args(["delete-generic-password", "-a", &user, "-s", name])
+        .output();
 }
 
 /// An agent works with nobody there, in Claude Code as it is: its commands run, its Write tool writes, git
