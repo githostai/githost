@@ -133,6 +133,30 @@ pub fn settings(installed: bool, runner: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// `githost-runner lfs-system`: [`settings`] for every git on this machine, as its image is built (Dockerfile). An
+/// agent's git has its own. This is for a person's terminal, whose git would otherwise commit such a file whole and say
+/// nothing. Whatever a base image had there goes, since it may call a git-lfs that's no longer there.
+pub fn for_every_git() -> Res<()> {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(["config", "--system"])
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())
+    };
+    // Refused where there's no such section, which is as well.
+    git(&["--remove-section", "filter.lfs"])?;
+    let runner = std::env::current_exe().map_err(|e| e.to_string())?;
+    for (name, value) in settings(false, &format!("'{}'", runner.display())) {
+        let set = git(&[&format!("filter.lfs.{name}"), &value])?;
+        if !set.status.success() {
+            return Err(String::from_utf8_lossy(&set.stderr).trim().to_string());
+        }
+    }
+    Ok(())
+}
+
 /// `githost-runner lfs-clean <path>`: git's filter for a file on its way into a commit, where there's no git-lfs. A
 /// pointer goes in as it is. So does a file git already holds whole, since refusing that would stop even
 /// `git status` in a repository where somebody once committed one. Any other is refused. Its exit status.
@@ -150,12 +174,19 @@ pub fn clean(path: &str, mut from: impl Read, mut to: impl Write) -> i32 {
     }
     // An empty file is its own pointer, as git-lfs has it.
     if !head.is_empty() && pointer(&head).is_none() && !held_whole(path) {
+        // On githost's own machine a save doesn't send what git-lfs would have put aside (githost#975).
+        let what_to_do = if Path::new(crate::runner::IMAGE_ENV).exists() {
+            "leave the file where it is, uncommitted, and commit your other files by name. When an agent ends, what it \
+             left uncommitted is saved with the rest of its work, this file whole. An agent tells the person it works \
+             for, who can add the file from a computer that has git-lfs (https://git-lfs.com)."
+        } else {
+            "install git-lfs (https://git-lfs.com), or ask the person whose computer this is to, then add the file \
+             again. Until then, add your other files by name and commit those."
+        };
         eprintln!(
             "{path} belongs in Git LFS (.gitattributes says so), and git-lfs isn't installed here. Added without it, \
              the whole file would stay in the repository's history for everybody who clones it, for good.\n\
-             What to do: install git-lfs (https://git-lfs.com), or ask the person whose computer this is to, then add \
-             the file again, and push as soon as it's committed. Until then, add your other files by name and commit those. Changing .gitattributes to get \
-             past this would do the harm it's there to prevent."
+             What to do: {what_to_do} Changing .gitattributes to get past this would do the harm it's there to prevent."
         );
         return 1;
     }
