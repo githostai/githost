@@ -24,6 +24,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { mayCallClaude } from "@githost/lib/secret-names";
 import * as AgentGithost from "./agent-githost.ts";
 import { GATEWAY_HOST } from "./agent-start.ts";
+import * as ClaudeSlow from "./claude-slow.ts";
 import * as ClaudeUsage from "./claude-usage.ts";
 import type * as AgentKeys from "./agent-keys.ts";
 import * as CodespaceSecrets from "./codespace-secrets.ts";
@@ -356,6 +357,7 @@ async function claude(
       "githost passes on messages, token counts and models, and not this call",
     );
   }
+  const came = Date.now();
   // A message call names itself: githost says whose budget lets it go, and what it used is told there.
   const call = crypto.randomUUID();
   const message =
@@ -406,29 +408,74 @@ async function claude(
       "This agent's Claude key is limited to other calls than this one",
     );
   }
-  const answer = await Door.passOn(
-    place,
-    message === undefined ? request : resent(request, message),
-    {
-      who: "agent " + String(egress.of.agentId),
-      path,
-      search: url.search,
-      add:
-        spend.kind === "key"
-          ? { "x-api-key": spend.key }
-          : { authorization: "Bearer " + spend.key },
-      using: "claude-" + spend.kind,
-      hide: [spend.key],
-    },
-    egress.githost.send,
-  );
+  const allowedMs = Date.now() - came;
+  const asked =
+    message === undefined
+      ? undefined
+      : { call, budgetId: spend.budgetId, message, came, allowedMs };
+  let answer: Response;
+  try {
+    answer = await Door.passOn(
+      place,
+      message === undefined ? request : resent(request, message),
+      {
+        who: "agent " + String(egress.of.agentId),
+        path,
+        search: url.search,
+        add:
+          spend.kind === "key"
+            ? { "x-api-key": spend.key }
+            : { authorization: "Bearer " + spend.key },
+        using: "claude-" + spend.kind,
+        hide: [spend.key],
+      },
+      egress.githost.send,
+    );
+  } catch (error) {
+    // Claude Code tries again, so without this a wait spent so would look like its own.
+    if (asked !== undefined)
+      logSlow(
+        egress,
+        { ...asked, beganMs: undefined },
+        undefined,
+        false,
+        undefined,
+      );
+    throw error;
+  }
+  const went =
+    asked === undefined ? undefined : { ...asked, beganMs: Date.now() - came };
+  if (went !== undefined && !answer.ok)
+    logSlow(egress, went, answer.status, true, undefined);
   // Anthropic refused the key itself, which stays refused until someone gives another: its own words,
   // as a 400 (claudeError).
   if (answer.status === 401 || answer.status === 403)
     return new Response(answer.body, { status: 400, headers: answer.headers });
-  return message !== undefined && answer.ok
-    ? counted(answer, egress, { call, budgetId: spend.budgetId, message })
+  return went !== undefined && answer.ok
+    ? counted(answer, egress, went)
     : answer;
+}
+
+/** A line for a message call that was refused or slow, as it ends (claude-slow.ts); none for any other. */
+function logSlow(
+  egress: AgentEgress,
+  { call, message, came, allowedMs, beganMs }: Went,
+  status: number | undefined,
+  whole: boolean,
+  used: ClaudeUsage.Used | undefined,
+): void {
+  const line = ClaudeSlow.lineOf({
+    agent: egress.of.agentId,
+    call,
+    ...message.named,
+    status,
+    allowedMs,
+    beganMs,
+    endedMs: Date.now() - came,
+    whole,
+    used,
+  });
+  if (line !== undefined) console.log(line);
 }
 
 /**
@@ -522,6 +569,11 @@ interface Went {
   readonly call: string;
   readonly budgetId: number | undefined;
   readonly message: Message;
+  /** When it came, and how long after that githost let it go, and Claude's answer began (claude-slow.ts). */
+  readonly came: number;
+  readonly allowedMs: number;
+  /** undefined: it never did. */
+  readonly beganMs: number | undefined;
 }
 
 /**
@@ -533,11 +585,8 @@ interface Went {
  * be read at all at the most it could have written. Only an answer that said nothing of a model when it
  * ended, or a stream cut before it began, isn't.
  */
-function counted(
-  answer: Response,
-  egress: AgentEgress,
-  { call, budgetId, message }: Went,
-): Response {
+function counted(answer: Response, egress: AgentEgress, went: Went): Response {
+  const { call, budgetId, message } = went;
   if (answer.body === null) return answer;
   const type = answer.headers.get("content-type") ?? "";
   const { body, used, ended } = ClaudeUsage.reading(
@@ -547,6 +596,7 @@ function counted(
   );
   egress.afterwards(
     Promise.all([used, ended]).then(async ([read, whole]) => {
+      logSlow(egress, went, answer.status, whole, read);
       const usage = owed(
         read,
         whole,
