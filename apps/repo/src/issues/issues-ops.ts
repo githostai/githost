@@ -2614,11 +2614,22 @@ function readIssuePage(
   const repoId = context.entity.repoId;
   const row = mustIssueRow(access, number);
   const issue = mustIssue(access, number);
+  // A stranger has left off nowhere.
+  const fresh =
+    params.since === undefined || acting === null
+      ? null
+      : IssuesSql.selectFresh(
+          sql,
+          number,
+          params.since,
+          acting.actor.accountId,
+          issue.isPull,
+        );
   const timeline = IssuesSql.selectTimelineWindow(
     sql,
     repoId,
     number,
-    sliceOf(params),
+    sliceOf(params) ?? (fresh === null ? undefined : { new: fresh.first }),
   );
   const comments = [
     ...timeline.head,
@@ -2640,6 +2651,14 @@ function readIssuePage(
             ),
     },
     timeline,
+    fresh:
+      fresh === null
+        ? null
+        : {
+            comments: fresh.comments,
+            reviews: fresh.reviews,
+            firstAt: fresh.first.at,
+          },
     labels: IssuesSql.selectLabelPicker(sql, repoId, "", PICKER_LIMIT),
     milestones: IssuesSql.selectMilestonePicker(
       sql,

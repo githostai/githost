@@ -71,6 +71,7 @@ import {
   type ImportCommit,
   type ImportFinish,
   type ImportFinished,
+  type ImportCommitted,
   type ImportResult,
   type ImportStarted,
   type PartTarget,
@@ -415,7 +416,7 @@ async function commit(
   access: Repo.ContextAccess,
   id: string,
   req: ImportCommit,
-): Promise<{ results: ImportResult[]; unpack: string; done: boolean }> {
+): Promise<ImportCommitted> {
   requireService(opened(access), API_IMPORTS);
   const once = roleOnce(access);
   const answer = await can(once, "contents:write");
@@ -520,7 +521,12 @@ async function commit(
     if (row !== undefined)
       ReleasesActor.enqueueDelete(access.context, [row.objectKey], Date.now());
   });
-  return { results, unpack: report.unpack, done };
+  return {
+    results,
+    messages: report.messages ?? [],
+    unpack: report.unpack,
+    done,
+  };
 }
 
 /**

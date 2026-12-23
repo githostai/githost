@@ -180,6 +180,7 @@ const COLLAB_FIXTURES = {
         tailFrom: 0,
         tail: [],
       },
+      fresh: null,
       labels: { items: [bug], total: 1 },
       milestones: { items: [], total: 0 },
       types: [],

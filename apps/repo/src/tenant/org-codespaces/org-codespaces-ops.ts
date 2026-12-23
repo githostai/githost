@@ -13,6 +13,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as ForksClient from "../../forks/forks-client.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
+import * as StartsFrom from "../../starts/starts-from.ts";
 import * as AuditActs from "../audit-acts.ts";
 import type * as Directory from "../directory/directory.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -94,8 +95,9 @@ function useHere(
 
 /**
  * `GET /codespaces/use?repoId=` (S(auth, codespace-use), for the person asked about). A private
- * repository is asked what it's a fork of (1). For a fork, the owners of those answer too: whose they
- * are (1), and each one's answer (≤2). One that can't be reached fails the call, which is never a yes.
+ * repository is asked what it's a fork of (1), and so is a public one of theirs. For a private fork, the
+ * owners of those answer too: whose they are (1), and each one's answer (≤2). `yours` for a fork is whether
+ * its files are (StartsFrom.stranger, ≤3). One that can't be reached fails the call, which is never a yes.
  */
 async function use(
   access: Tenant.ContextAccess,
@@ -105,7 +107,8 @@ async function use(
   const personId = personOf(access);
   const repo = DirectorySql.selectRepoFull(context.sql, repoId);
   const here = useHere(context, repo, personId);
-  if (!here.may || repo?.visibility === "public") return here;
+  const open = repo?.visibility === "public";
+  if (!here.may || (open && !here.yours)) return here;
   // The repository says whether it's a fork, not its row here: that hears of its parent only later.
   const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "codespace-use", for: personId },
@@ -116,6 +119,11 @@ async function use(
     repoId,
   );
   if (above.length === 0) return here;
+  const yes = async (): Promise<OrgCodespaces.Use> => ({
+    may: true,
+    yours: here.yours && (await filesTheirs(context, above, personId)),
+  });
+  if (open) return yes();
   // On the primary: a replica that hasn't heard of one yet would read as gone, and let them in.
   const owners = await primary(
     context.directory,
@@ -135,8 +143,36 @@ async function use(
     }),
   );
   const no = answers.find((a) => !a.may);
-  if (no === undefined) return here;
+  if (no === undefined) return yes();
   return no.why === "no-access" ? { may: false, why: "original" } : no;
+}
+
+/** Whether a fork's files, here where `personId` belongs, came from nobody they haven't accepted. */
+async function filesTheirs(
+  context: Tenant.Context,
+  above: readonly number[],
+  personId: number,
+): Promise<boolean> {
+  const { tenantId } = context.entity;
+  const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "members", anonymous: true },
+    rid: crypto.randomUUID(),
+  });
+  const why = await StartsFrom.stranger({ tenantId, above }, personId, {
+    directory: context.directory,
+    hasMember: async (orgId, id) => {
+      // This one's own is known here, and was asked already (useHere).
+      if (orgId === tenantId)
+        return ReachSql.selectMember(context.sql, id) !== undefined;
+      const which = await TenantClient.membersWhich(
+        { TenantDomain: context.env.TenantDomain, token },
+        { tenantId: orgId },
+        { ids: [id] },
+      );
+      return which.members.includes(id);
+    },
+  });
+  return why === null;
 }
 
 /** `GET /codespaces/use/here?repoId=` (S(repo, codespace-use)): this owner's answer alone, for a fork's. */

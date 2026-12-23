@@ -22,6 +22,7 @@
 //   a bad day   harbor/host's main fails its checks with main-fix on it (an issue, its status, a fix open);
 //               harbor/program's main fails with nobody on it; runner-pool's budget ran out under runner-cloud;
 //               a hundred scratch pull requests in harbor/trials (SEED_TRIALS), a fifth with failing checks
+//   coming back an issue of 105 comments that mara opened yesterday, 15 of them since, with SEED_LONG_ISSUE=1
 //
 // The host stamps what it records with its own clock; seed-team-clock.ts moves those times onto the story's day
 // afterwards, from the `clock` this writes (demo-team runs it). Commit dates and reported turns say their own hours. Each step that fails
@@ -32,6 +33,12 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
 import { claimFirstAdminSession } from "../tests/signin/claim.ts";
+import {
+  before as saidBefore,
+  body as longBody,
+  since as saidSince,
+  title as longTitle,
+} from "./seed-long-issue.ts";
 import { longTranscript } from "./seed-transcript.ts";
 import { stated } from "../tests/runner/stated.ts";
 
@@ -49,6 +56,8 @@ const BOOKS = `${ORG}/books`;
 const REPOS = [HOST, PROGRAM, TRIALS];
 /** Five messages and their answers in one morning, one to an agent eight deep (below). */
 const MORNING = process.env.SEED_MORNING === "1";
+/** An issue of 105 comments that mara opened yesterday, with 15 of them since (scripts/seed-long-issue.ts). */
+const LONG_ISSUE = process.env.SEED_LONG_ISSUE === "1";
 
 type J = Record<string, unknown>;
 interface Who {
@@ -1204,6 +1213,58 @@ Object.entries(ISSUES).forEach(([key, i], k) =>
     issueNumbers.set(key, Number(r.number));
   }),
 );
+
+if (LONG_ISSUE) longIssue();
+function longIssue(): void {
+  const from = 995;
+  const opened = 560;
+  const comment = async (by: string, text: string): Promise<void> => {
+    await call(
+      "POST",
+      `/api/v3/repos/${HOST}/issues/${String(issueNumbers.get("deleted"))}/comments`,
+      tok(by === "mara" ? P : by),
+      { body: text },
+    );
+  };
+  at(from, "issue deleted", async () => {
+    const made = await call(
+      "POST",
+      `/api/v3/repos/${HOST}/issues`,
+      tok("product-head"),
+      { title: longTitle, body: longBody },
+    );
+    issueNumbers.set("deleted", Number(made.number));
+  });
+  saidBefore.forEach(([by, text], i) =>
+    at(from - 5 - i * 4.5, `issue deleted, comment ${String(i + 1)}`, () =>
+      comment(by, text),
+    ),
+  );
+  // What the page itself posts once it's in view (components/collab/Opened.astro).
+  at(opened, "mara opens issue deleted", async () => {
+    const { id } = await call("GET", `/api/v3/repos/${HOST}`, maraToken);
+    const r = await fetch(`${BASE}/-/read/opened`, {
+      method: "POST",
+      headers: {
+        cookie: `githost_session=${maraSession}`,
+        origin: BASE,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        repoId: id,
+        type: "Issue",
+        number: issueNumbers.get("deleted"),
+        at: Date.now(),
+      }),
+    });
+    if (!r.ok) throw new Error(`opened -> ${String(r.status)}`);
+  });
+  saidSince.forEach(([by, text], i) =>
+    at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, () =>
+      comment(by, text),
+    ),
+  );
+}
 
 for (const m of TEAM) {
   if (m.end === "revoked" || m.end === "starting") continue;

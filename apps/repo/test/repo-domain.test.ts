@@ -201,6 +201,7 @@ function fakes(
         teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async (_t, id) => tenant.owners.has(id),
+        hasMember: async () => false,
         issueTypes: async () => [],
         deliver: async (_t, b) => {
           if (!tenant.up) throw new Error("tenant unreachable");

@@ -49,6 +49,7 @@ async function read(
   fullName: string,
   q: string,
   reviewersQ: string | undefined,
+  first?: readonly number[],
 ): Promise<Awaited<ReturnType<typeof ReadsClient.assignable>>> {
   const nobody = { assignees: [], reviewers: [], teams: [], more: false };
   const [owner, name] = fullName.split("/");
@@ -62,6 +63,7 @@ async function read(
         name,
         q,
         reviewersQ,
+        first,
         limit: ASSIGNABLE_LISTED,
       });
     })
@@ -95,14 +97,16 @@ export async function assignable(
 }
 
 /**
- * The agents who can work in `fullName` whose login or own name starts with `q`, by login; with `readers`, those
- * who only read there too.
+ * The agents who can work in `fullName` whose login starts with `q` or whose own name has it, by login; with
+ * `readers`, those who only read there too.
  */
 export async function assignableAgents(
   s: Services,
   fullName: string,
   q: string,
   readers = false,
+  /** Those that come before the rest, by id, in their order. */
+  first?: readonly number[],
 ): Promise<{
   readonly agents: readonly Assignable[];
   /** The list stopped at its limit, so one that isn't in it may still be able to. */
@@ -114,6 +118,7 @@ export async function assignableAgents(
     fullName,
     q,
     readers ? q : undefined,
+    first,
   );
   const listed = readers ? (reviewers ?? assignees) : assignees;
   return {
