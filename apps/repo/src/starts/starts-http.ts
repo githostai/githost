@@ -13,6 +13,7 @@ import * as StartsDevcontainer from "./starts-devcontainer.ts";
 import * as StartsGuide from "./starts-guide.ts";
 import * as StartsPull from "./starts-pull.ts";
 import { STARTS_ROUTES } from "./starts-routes.ts";
+import * as StartsWiki from "./starts-wiki.ts";
 import type * as Starts from "./starts.ts";
 
 /**
@@ -139,6 +140,10 @@ async function routeStarts(
         url.searchParams.get("path"),
       ),
     );
+  }
+  if (route.path === "/starts/wiki") {
+    const agent = startingAgentOf(access, url);
+    return json(await StartsWiki.wikiFor(access, agent.actor, agent.chain));
   }
   const reader =
     route.path === "/starts/guide/check"

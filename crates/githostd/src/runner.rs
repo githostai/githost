@@ -895,6 +895,9 @@ const CLONE_STALL: Duration = Duration::from_secs(1200);
 /// before each try again (that times the try).
 const CLONE_TRIES: u32 = 5;
 const CLONE_BACKOFF: Duration = Duration::from_secs(10);
+/// The largest wiki cloned beside an agent's code unasked: a wiki is text, and one past this is mostly files
+/// attached to it, which few agents need and every start would bring.
+const WIKI_MOST: u64 = 50_000_000;
 
 /// Whether a failed clone may go through if tried again: githost said so, or the connection broke
 /// or timed out on the way. Refusals (not found, no access) won't.
@@ -6801,10 +6804,12 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
-            let (behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (wiki, beside) = self.wiki_beside(&s, job, true);
+            behind.clones.extend(wiki);
             let l = self.launch(
                 &s,
-                self.telling(&session, self.prompt(job)) + &note,
+                self.telling(&session, self.prompt(job) + &beside) + &note,
                 &secrets,
             )?;
             record(
@@ -7085,6 +7090,64 @@ impl Runner {
             },
             note,
         ))
+    }
+
+    /// The repository's wiki, to clone beside its code once the session runs, and what the agent is told of it
+    /// (githost/program#477). Nothing about it can fail a start. `begins`: a conversation begins, which hasn't heard of
+    /// a wiki that's there already, or too large to clone; one that goes on has.
+    fn wiki_beside(&self, s: &Session, job: &Job, begins: bool) -> (Option<Coming>, String) {
+        let Some(wiki) = &job.wiki else {
+            return (None, String::new());
+        };
+        let name = repo_dir(&crate::api::Repo {
+            url: wiki.url.clone(),
+            dir: None,
+        });
+        if name.is_empty() || name.contains("..") {
+            return (None, String::new());
+        }
+        let dest = s.workdir.join(&name);
+        let at = dest.display();
+        let coming = self
+            .coming
+            .as_ref()
+            .is_some_and(|c| c.paths().contains(&dest));
+        let what = "This repository's wiki, where its people and agents write down what they know about it,";
+        if !coming && crate::clones::unfinished(&dest) {
+            let _ = std::fs::remove_dir_all(&dest);
+        }
+        if coming || dest.exists() {
+            let said = format!(
+                "\n\n{what} is in {at}, as an earlier session of yours left it: `git pull` there refreshes it."
+            );
+            return (None, if begins { said } else { String::new() });
+        }
+        if wiki.bytes > WIKI_MOST {
+            let said = format!(
+                "\n\n{what} is {} MB, so it isn't cloned for you: `git clone {} {at}` gets it.",
+                wiki.bytes.div_ceil(1_000_000),
+                wiki.url
+            );
+            return (None, if begins { said } else { String::new() });
+        }
+        let _ = std::fs::remove_file(failed_note(&dest));
+        let t = stamp(now());
+        let said = format!(
+            "\n\n{what} is being cloned into {at} in the background, as it is now ({}-{}-{} {}:{} UTC): \
+             `git pull` there refreshes it, and if it can't be cloned, {} says why.",
+            &t[..4],
+            &t[4..6],
+            &t[6..8],
+            &t[9..11],
+            &t[11..13],
+            failed_note(&dest).display()
+        );
+        let clone = Coming {
+            name,
+            url: wiki.url.clone(),
+            dest,
+        };
+        (Some(clone), said)
     }
 
     /// Put back the clones the memory's restore left, one after another, on a thread of their own:
@@ -7747,10 +7810,12 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
-            let (behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (wiki, beside) = self.wiki_beside(&s, job, false);
+            behind.clones.extend(wiki);
             let mut l = self.launch(
                 &s,
-                self.telling(&session, self.prompt(job)) + &note,
+                self.telling(&session, self.prompt(job) + &beside) + &note,
                 &secrets,
             )?;
             l.rechosen = rechosen;
