@@ -3218,14 +3218,26 @@ function clearHunksAt(sql: SqlStorage, oids: string): number {
   );
 }
 
-/** How many comments with a hunk were made on any of `oids` (a JSON array). */
+/**
+ * How many comments with a hunk were made on any of `oids` (a JSON array): those made here. Copied ones are on
+ * commits that mostly never were (countCopiedHunks).
+ */
 function countHunksAt(sql: SqlStorage, oids: string): number {
   return sql
     .exec<{ n: number }>(
-      "SELECT (SELECT count(*) FROM review_comments WHERE " +
+      "SELECT (SELECT count(*) FROM review_comments WHERE author_outside IS NULL AND " +
         HUNKS_AT +
         ") + (SELECT count(*) FROM pending_comments WHERE diff_hunk != '' AND commit_oid IN (SELECT value FROM json_each(?1))) AS n",
       oids,
+    )
+    .one().n;
+}
+
+/** How many line comments copied from GitHub still carry a hunk. It reads the copied ones alone. */
+function countCopiedHunks(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM review_comments WHERE github_id IS NOT NULL AND diff_hunk != ''",
     )
     .one().n;
 }
@@ -3389,6 +3401,7 @@ export {
   COMMENT_ROOTS,
   hasCommentRoots,
   clearHunksAt,
+  countCopiedHunks,
   countHunksAt,
   DONE_ROOTS,
   selectHeads,

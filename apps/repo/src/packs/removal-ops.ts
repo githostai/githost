@@ -580,6 +580,7 @@ function state(sql: SqlStorage, id: number): Removal.State | undefined {
         letGo: removal.letGo,
         commentsCleared: removal.commentsCleared,
         commentsUnchecked: removal.commentsUnchecked,
+        commentsCopied: PullsSql.countCopiedHunks(sql),
       };
     default:
       return failed("This removal is in a state that isn't served yet");

@@ -354,12 +354,14 @@ function writePulls(
   }));
   const of = (went: PullsCopied.Put): GithubRead.Issue[] =>
     put.filter((p) => p.went === went).map((p) => p.issue);
-  const came = of("came");
+  const moved = of("moved");
+  const came = [...of("came"), ...moved];
   const elsewhere = of("elsewhere");
   return {
     came: came.length,
     missed: {
       "open-pull-requests": elsewhere.length,
+      "other-commits": moved.length,
       taken: of("taken").length,
       assignees: countOf([...came, ...of("had")], (i) => i.assignees.length),
     },

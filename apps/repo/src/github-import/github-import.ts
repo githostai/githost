@@ -39,7 +39,9 @@ type GithubImportMissed =
   | "pull-requests"
   /** Still open on GitHub, and their branches aren't here. */
   | "open-pull-requests"
-  /** What was said on those. */
+  /** GitHub's commits of an open one that came: its branch is at another commit here. */
+  | "other-commits"
+  /** What was said on the ones that didn't come. */
   | "pull-request-comments"
   | "assignees"
   | "reactions"

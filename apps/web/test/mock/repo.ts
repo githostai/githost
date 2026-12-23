@@ -4332,6 +4332,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/8")
         return json({
@@ -4350,6 +4351,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/7")
         return json({

@@ -16,8 +16,11 @@ import type * as Repo from "../repo/repo.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import type * as Pulls from "./pulls.ts";
 
-/** How one went: as an issue does, or open there with a branch that isn't here. */
-type Put = IssuesCopied.Put | "elsewhere";
+/**
+ * How one went: as an issue does; open there with a branch that isn't here; or here, and open at a commit
+ * other than GitHub's, since its branch is at another one here.
+ */
+type Put = IssuesCopied.Put | "elsewhere" | "moved";
 
 interface Tips {
   readonly head: Repo.Oid;
@@ -94,7 +97,7 @@ function putPull(
     Acts.NOBODY,
     issue.createdAt,
   );
-  return "came";
+  return at.head === head.oid ? "came" : "moved";
 }
 
 /** Who closed or merged a copied one: the list of pull requests doesn't say, and the list of issues does. */

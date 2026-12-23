@@ -694,6 +694,7 @@ describe("removing a commit for good: confirming", () => {
         state: "clearing",
         commentsCleared: 1,
         commentsUnchecked: 0,
+        commentsCopied: 0,
       });
       // The let-go rounds don't use up the clearing steps, and they don't use up the rounds: at
       // the last step, what one answer can't name is counted, never passed over.
@@ -724,6 +725,7 @@ describe("removing a commit for good: confirming", () => {
         letGo: 3,
         commentsCleared: 1,
         commentsUnchecked: 2,
+        commentsCopied: 0,
       });
       expect(
         c.sql
@@ -775,6 +777,7 @@ describe("removing a commit for good: confirming", () => {
         letGo: 3,
         commentsCleared: 1,
         commentsUnchecked: 2,
+        commentsCopied: 0,
       });
       // Over: another can be asked.
       expect(RemovalOps.ask(c, oid(8), ADMIN, Date.now()).state).toBe(

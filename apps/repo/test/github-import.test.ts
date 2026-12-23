@@ -889,6 +889,7 @@ describe("copying a GitHub repository's pull requests", () => {
         came: { pulls: 3, comments: 1, "line-comments": 4, reviews: 4 },
         missed: {
           "open-pull-requests": 1,
+          "other-commits": 1,
           "pull-request-comments": 2,
           reactions: 3,
           unread: 1,
@@ -977,6 +978,13 @@ describe("copying a GitHub repository's pull requests", () => {
           .exec("SELECT live_count AS n FROM review_threads ORDER BY root_id")
           .toArray(),
       ).toEqual([{ n: 2 }, { n: 1 }, { n: 1 }]);
+      // Removing a commit for good counts them apart: theirs was never here to read.
+      expect(PullsSql.countHunksAt(context.sql, JSON.stringify([oid(1)]))).toBe(
+        0,
+      );
+      expect(PullsSql.countCopiedHunks(context.sql)).toBe(4);
+      // GitHub doesn't say which were resolved, so none holds up a merge.
+      expect(PullsSql.countUnresolvedThreads(context.sql, 1)).toBe(0);
     });
   });
 

@@ -72,6 +72,11 @@ const MISSED: Readonly<
     "pull requests still open on GitHub",
     "The branches they're between aren't here, so they'd open with nothing to merge. Their numbers are kept.",
   ],
+  "other-commits": [
+    "open pull request with other commits here",
+    "open pull requests with other commits here",
+    "Each came at the commit its branch is at here, which isn't GitHub's. Push the branch again if it's behind.",
+  ],
   "pull-request-comments": [
     "comment on a pull request",
     "comments on pull requests",
@@ -112,6 +117,7 @@ export const missedWords = (
     [
       "pull-requests",
       "open-pull-requests",
+      "other-commits",
       "pull-request-comments",
       "no-issue",
       "taken",
