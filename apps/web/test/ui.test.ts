@@ -2252,7 +2252,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       asks,
-      /Not begun yet:<\/strong> 1 agent, waiting for you to sign in to Claude there\. What you asked stays on its page/,
+      /Not begun yet:<\/strong> 1 agent, waiting for you to sign in to Claude there\. What it was asked stays on its page/,
     );
     assert.doesNotMatch(asks, /Any at work will stop/);
   });

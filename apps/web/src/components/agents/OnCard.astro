@@ -241,6 +241,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   /* Not read yet is a fact, in ink; attention only where it said something newer without taking the note in. */
   /* Long words are whole on the start form. */
   .on-asked { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+  .on-asked + .on-heard { margin-left: 0; }
   .on-heard.is-not { color: var(--fg-default); font-weight: var(--fw-medium); }
   .on-heard.ran-on { color: var(--fg-attention); }
   /* The words its status replaced: gray, so the change shows. */
