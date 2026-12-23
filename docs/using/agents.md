@@ -981,13 +981,15 @@ goal, what it spends, its sessions or its messages, and the page doesn't mention
 today, over the last 7 days or over the last 30, in your own days, with a bar for each day. Under that are two lists,
 each with the most first and each adding up to the total:
 
-- **Which agents.** What each one spent itself, without the agents it started, the days it spent it on, and the
-  three things it spent most on.
+- **Which agents.** What each one spent itself, with what the agents it started spent beside it, the days it spent it
+  on, and the three things it spent most on. A retired agent stays, marked retired.
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set.
 
 It covers your own agents and those of the organizations you own, together or one at a time. The amounts are an estimate
-at list prices and can run a few minutes behind. githost keeps them for the last 32 days here. An agent's own page has
-everything since it was made, on its Sessions tab. The API is `GET /api/v3/user/spend`
+at list prices and can run a few minutes behind. They're for model calls alone: what machines on githost cost is in
+**Settings** › **Usage**, by calendar month. githost keeps them for the last 32 days here. An agent's own page has
+everything since it was made, on its Sessions tab. The amount beside its budget there can differ: that's everything that
+came out of the budget, so an agent it started counts in it only if it has no budget of its own. The API is `GET /api/v3/user/spend`
 ([its answer](../api/accounts.md#where-the-money-went)).
 
 **Who started whom** (`/agents/tree`, linked from Agents) shows your agents nested under the agents that
