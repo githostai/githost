@@ -2078,7 +2078,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "listing",
     method: "POST",
     path: "/agents/startable",
-    // A repository's mods: whether a register.ts's starts of these agents would stand, for one reader.
+    // A repository's mods: whether a mod's starts of these agents would stand, for one reader.
     accepts: [service(["repo"], "startable")],
     subrequests: 0,
     // For each of ≤64 agents: its account and chain, its row and up to 8 above it; the members asked once each.

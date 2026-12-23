@@ -238,7 +238,7 @@ type Change =
       readonly globs?: readonly string[] | undefined;
     }
   | { readonly kind: "next"; readonly on: boolean }
-  /** A register.ts's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
+  /** A mod's hook; `on`: what set it off ("when ines labeled #12"), null when not said. */
   | {
       readonly kind: "said";
       readonly hook: string;

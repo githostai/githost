@@ -256,30 +256,31 @@ describe("closes #n", () => {
         [],
       );
       const { sql } = access.context;
-      PushHooksSql.writeRegistration(
+      PushHooksSql.writeMods(
         sql,
         {
           ref: "refs/heads/main",
-          registration: {
-            tree: "f".repeat(40),
-            bundle: "e".repeat(40),
-            permissions: null,
-            hooks: [
-              {
-                module: "register.ts",
-                name: "say",
-                event: "issues.closed",
-                ref: null,
-                paths: null,
-                content: false,
-                partial: false,
-                work: false,
-                catches: false,
-                from: null,
-              },
-            ],
-          },
-          code: "export default () => {};",
+          mods: [
+            {
+              file: "triage.ts",
+              bundle: "e".repeat(40),
+              permissions: null,
+              hooks: [
+                {
+                  name: "triage/say",
+                  event: "issues.closed",
+                  ref: null,
+                  paths: null,
+                  content: false,
+                  partial: false,
+                  work: false,
+                  catches: false,
+                  from: null,
+                },
+              ],
+              code: "export default () => {};",
+            },
+          ],
         },
         {
           act: actOf(PERSON, null, { login: "octo" }),

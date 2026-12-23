@@ -3340,7 +3340,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      'githost\'s own: what a register.ts would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
+      'githost\'s own: what a mod would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {file, code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
   },
   {
     aspect: "rest",

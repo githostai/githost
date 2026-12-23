@@ -924,13 +924,12 @@ describe("POST /objects/ref", () => {
       const { context } = w.access;
       const { sql } = context;
       const reg = {
-        tree: "f".repeat(40),
+        file: "triage.ts",
         bundle: "e".repeat(40),
         permissions: null,
         hooks: [
           {
-            module: "register.ts",
-            name: "nothing",
+            name: "triage/nothing",
             event: "pre-receive" as const,
             ref: null,
             paths: null,
@@ -942,9 +941,9 @@ describe("POST /objects/ref", () => {
           },
         ],
       };
-      PushHooksSql.writeRegistration(
+      PushHooksSql.writeMods(
         sql,
-        { ref: "refs/heads/main", registration: reg, code: "export {};" },
+        { ref: "refs/heads/main", mods: [{ ...reg, code: "export {};" }] },
         {
           act: actOf(OWNER, null, { login: "octo" }),
           ref: "refs/heads/main",

@@ -279,7 +279,7 @@ const ACCEPTANCE_ORG_ID = 1;
  * PATCH /: an edit. A rename claims the new name in D1's directory first (repo is its one writer),
  * so a name the owner already uses is refused before anything here changes; if the row's own write
  * then fails, the directory holds the new name and a repeated rename settles it. A new
- * default branch's register.ts is registered as a push of it would be. At most 4 subrequests: can(),
+ * default branch's mods are registered as a push of them would be. At most 4 subrequests: can(),
  * the directory, and for a new default branch the engine and the hooks leaf. An edit that hides it
  * from some who could read it (a narrower visibility, its wiki off, or its statuses for its people
  * again) tells the owner's Tenant

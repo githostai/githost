@@ -4171,7 +4171,7 @@ function assignWhy(error: HttpError, login: string): string {
 }
 
 /**
- * A mod's start, as whoever landed its register.ts, who must be able to start this agent by hand
+ * A mod's start, as whoever landed its file, who must be able to start this agent by hand
  * (StopOps.standingsOf, 1; an agent that may start agents, ≤ 1): landing the file is what
  * makes its hooks theirs, whoever wrote it. A mod lifts no stop, and starts only an agent with a
  * budget and something left of it. The session hears the hook's words under a line saying what started it, and keeps

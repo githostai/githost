@@ -1375,7 +1375,7 @@ function say(c: Inbox.Change): string {
       return flatWords(c.words);
     case "said":
       return (
-        "register.ts's hook " +
+        "the mod " +
         c.hook +
         (c.on === null ? "" : ", " + c.on) +
         ": " +

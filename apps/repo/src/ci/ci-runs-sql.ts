@@ -362,7 +362,7 @@ function selectAct(sql: SqlStorage, runId: number): Acts.Id {
 }
 
 /**
- * Whose act what run `runId` does is, for register.ts's hooks: whoever set it going's, and a
+ * Whose act what run `runId` does is, for the mods: whoever set it going's, and a
  * stranger's for a run of a fork's code, whoever started it.
  */
 function selectBy(sql: SqlStorage, repoId: number, runId: number): Events.By {
