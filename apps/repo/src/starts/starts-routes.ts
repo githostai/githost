@@ -61,6 +61,17 @@ const STARTS_ROUTES: readonly Route[] = [
   {
     aspect: "starts",
     method: "GET",
+    path: "/starts/wiki",
+    accepts: [service(["auth"], "session")],
+    subrequests: 2,
+    summary:
+      "?owner=&chain=: in a wiki, what a start is told of it, for the agent the claim acts for, as it may read it now with its owner and its chain as auth records them (contents:read, 1; the wiki asks its repository what it is now, 1): {bytes}, what its packs come to, or null when it has no pages. Never the engine's to answer: a start waits on it. 422 in a repository that isn't a wiki. Starts.WikiThere.",
+    // Rows: its branch, what its index is whole at, one page, and the live packs, which pack upkeep bounds (starts.test.ts), with room.
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "starts",
+    method: "GET",
     path: "/starts/setup",
     // auth's, as the person whose codespace it is.
     accepts: [principal],

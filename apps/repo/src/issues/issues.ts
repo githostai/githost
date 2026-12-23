@@ -3,6 +3,7 @@
 // by issues and pull requests). Its tables: issue_numbers, issues, labels,
 // issue_labels, milestones, issue_assignees, issue_mentions, issue_comments, reactions,
 // issue_events, issues_versions (migrations/issues).
+import type * as Acted from "../acted/acted.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { Judged } from "../repo/judged.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -444,7 +445,8 @@ interface IssueQuery extends Repo.PageParams {
   readonly numbers?: readonly number[] | undefined;
   readonly state?: IssueState | "all" | undefined;
   readonly labels?: readonly string[] | undefined;
-  readonly assignee?: Repo.AccountId | "none" | "any" | undefined;
+  /** `quiet`: an agent that's been quiet here for days (acted.ts), one of several among them. */
+  readonly assignee?: Repo.AccountId | "none" | "any" | "quiet" | undefined;
   readonly author?: Repo.AccountId | undefined;
   readonly mentioned?: Repo.AccountId | undefined;
   readonly milestone?: number | "none" | "any" | undefined;
@@ -1027,6 +1029,8 @@ interface IssuePageRead {
   readonly types: readonly IssueTypeVal[];
   /** What blocks it and what it blocks, at most MAX_DEPENDENCIES each. */
   readonly dependencies: IssueDependencies;
+  /** Those of its assignees that are agents and have been quiet here for days. */
+  readonly quiet: readonly Acted.Quiet[];
 }
 
 /**
@@ -1136,6 +1140,12 @@ interface IssueCounts {
  */
 interface IssueList<T> extends Repo.Page<T> {
   readonly counts: IssueCounts;
+}
+
+/** GET /issues's answer. */
+interface IssueListed extends IssueList<IssueVal> {
+  /** The agents among its assignees that have been quiet here for days. */
+  readonly quiet: readonly Acted.Quiet[];
 }
 
 /** POST …/versions/:v/restore: which prior version to bring back. */
@@ -1449,6 +1459,7 @@ export type {
   IssueReactionsQuery as ReactionsQuery,
   IssueCounts as Counts,
   IssueList as List,
+  IssueListed as Listed,
   IssueLinkFacts as LinkFacts,
   IssueRestore as Restore,
 };

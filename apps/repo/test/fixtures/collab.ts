@@ -138,9 +138,14 @@ const COLLAB_FIXTURES = {
     caller: { kind: "anonymous" },
     body: null,
     status: 200,
-    answer: { items: [issueOne], next: null, counts: { open: 1, closed: 0 } },
+    answer: {
+      items: [issueOne],
+      next: null,
+      counts: { open: 1, closed: 0 },
+      quiet: [],
+    },
     match: ["next", "counts"],
-  } satisfies Fixture<null, Issues.List<Issues.Val>>,
+  } satisfies Fixture<null, Issues.Listed>,
   anyoneReadsAnIssuePage: {
     name: "anyone reads an issue page, with a middle slice of its timeline, and is told to sign in",
     method: "GET",
@@ -186,6 +191,7 @@ const COLLAB_FIXTURES = {
         blocking: [],
         away: { blockedBy: [], blocking: [] },
       },
+      quiet: [],
     },
     // The issue's times and the timeline's events are the Domain's own: checked by shape.
     match: ["viewer", "labels", "milestones"],

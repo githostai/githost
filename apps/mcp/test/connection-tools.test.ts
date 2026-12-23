@@ -46,6 +46,7 @@ describe("what a person's connection can call", () => {
         "end_session",
         "goal_done",
         "keep_timers",
+        "carry_question",
         "list_tree",
         "log",
         "read_file",
@@ -91,8 +92,8 @@ describe("what a person's connection can call", () => {
     // 93 KB as the agents describe them; 52 KB cut to what a chat needs (githost#583).
     // 500 more for what create_repository starts a repository with (githost#767): four choices
     // people make in GitHub's form, each in a few words.
-    // 200 more for pinning what was decided (githost#901): one choice, in the two tools that write a comment.
-    expect(listed.length).toBeLessThan(53_700);
+    // 900 more for reading what an agent asks to do (githost#841).
+    expect(listed.length).toBeLessThan(54_400);
   });
 });
 

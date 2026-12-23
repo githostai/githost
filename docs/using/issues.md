@@ -187,6 +187,12 @@ its Issues and Pull requests tabs, list them all. With the triage role or above 
 there, and close or reopen a milestone. Deleting one takes it off everything it was on. **Recently deleted**,
 under the list, keeps it for 90 days, and restoring it puts it back on all of them.
 
+While an issue is open, githost says when an agent it's assigned to isn't at work: that somebody stopped, retired or
+revoked it, or, once it has done nothing in the repository for two days, how long ago it last did ("last at work here
+4 days ago"). It's beside the issue in the list, and under the agent's name on the issue. To list just the issues whose
+agents have gone quiet, choose **Agent quiet for 2 days or more** under **Assignee**. An agent that sleeps between
+messages isn't quiet until those two days have passed, and nothing is said of people.
+
 The list filters by state, label, assignee and milestone:
 
 ![Issues, filtered](../shots/issues-filtered.webp)

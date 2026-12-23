@@ -52,6 +52,23 @@ async function readDevcontainer(
   ).json<DevcontainerStart | null>();
 }
 
+/** `GET /starts/wiki`, of a wiki by its own id: its size, or null with no pages, for the agent that starts (auth's). */
+async function readWiki(
+  access: CollabAccess,
+  wikiId: number,
+  agent: { readonly ownerId: number; readonly chain: readonly number[] },
+): Promise<Starts.WikiThere | null> {
+  return (
+    await callRepo(
+      access,
+      wikiId,
+      "GET",
+      "/starts/wiki" +
+        query({ owner: String(agent.ownerId), chain: agent.chain.join(",") }),
+    )
+  ).json<Starts.WikiThere | null>();
+}
+
 /** `GET /starts/setup`: the setup at a commit, or null, as whoever's seal this is may read it. */
 async function readSetup(
   access: CollabAccess,
@@ -139,6 +156,7 @@ export {
   readGuide,
   readDevcontainer,
   readSetup,
+  readWiki,
   checkGuide,
   listRoles,
 };
