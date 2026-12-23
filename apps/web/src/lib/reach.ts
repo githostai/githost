@@ -72,6 +72,8 @@ export interface ReachRead {
   limited_until: string | null;
   /** Since when it runs with nothing taking what's sent to it; null: it takes messages, or not the viewer's to know. */
   unheard_since: string | null;
+  /** It waits for an answer to a question of its own, and reads nothing before. */
+  asks: boolean;
   /** Whether it has read its assignment, where an issue was asked about; null where that isn't kept. */
   read?: { at: string | null; session: string | null } | null;
 }
@@ -177,6 +179,10 @@ const restartIt = (login: string): Piece[] => [
   { text: " " },
   { text: "Restart it…", href: agentPath(login), cls: "reach-go" },
 ];
+const answerIt = (login: string): Piece[] => [
+  { text: " " },
+  { text: "See its question…", href: agentPath(login), cls: "reach-go" },
+];
 const fundIt = (login: string): Piece[] => [
   { text: " " },
   { text: "Fund it…", href: `${agentPath(login)}#budget`, cls: "reach-go" },
@@ -195,11 +201,16 @@ export function statePieces(
 ): Piece[] {
   if (r.state === "uncertain")
     return [{ text: " may not read this right away." }];
+  if (isWorking(r.state) && r.asks)
+    return [
+      { text: " is waiting for an answer. It reads this once it has one." },
+      ...(r.manage ? answerIt(login) : []),
+    ];
   // Its page says the same (OnCard.astro), with Restart for whoever may press it.
   if (isWorking(r.state) && r.unheard_since !== null)
     return [
       {
-        text: " is running, but it isn't taking what's sent to it. It reads this once it does.",
+        text: " is running, but it isn't taking what's sent to it. It reads this once it's taking messages again.",
       },
       ...(r.manage ? restartIt(login) : []),
     ];
@@ -414,6 +425,49 @@ export function nowWords(
   return r.funder === viewer
     ? "It starts on its runner and reads this first."
     : `It wakes, on the budget ${r.funder} gave it, and reads this first.`;
+}
+
+/**
+ * Why an agent hasn't read a comment that's already posted, after "hasn't read it yet" (Comment.astro): what it waits
+ * for, with the way to put that right. Null where it's only on its way, or the viewer isn't told how the agent stands.
+ */
+export function unreadPieces(
+  login: string,
+  r: ReachRead | OutsideRead,
+  viewer: string,
+): Piece[] | null {
+  if (r.state === "uncertain") return null;
+  const short = login.slice(login.indexOf("/") + 1);
+  if (r.state === "exhausted")
+    return [
+      { text: `. ${short} is out of budget.` },
+      ...(r.manage ? fundIt(login) : []),
+    ];
+  if (r.halted)
+    return [
+      { text: `. ${short} is stopped.` },
+      ...(r.manage ? startIt(login) : []),
+    ];
+  if (r.held !== null) return [{ text: ". " }, ...heldPieces(r.held, viewer)];
+  if (r.state === "away")
+    return [
+      {
+        text: `. ${short} reads it when Claude Code is next opened on its machine.`,
+      },
+    ];
+  if (r.state === "asleep" && r.limited_until !== null)
+    return [{ text: ". " }, ...limitPieces(short, r.limited_until)];
+  if (isWorking(r.state) && r.asks)
+    return [
+      { text: `. ${short} is waiting for an answer to a question first.` },
+      ...(r.manage ? answerIt(login) : []),
+    ];
+  if (isWorking(r.state) && r.unheard_since !== null)
+    return [
+      { text: `. ${short} isn't taking what's sent to it.` },
+      ...(r.manage ? restartIt(login) : []),
+    ];
+  return null;
 }
 
 /** The line for agents past the rows. */

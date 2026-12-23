@@ -1527,9 +1527,22 @@ export default {
           repoId?: number;
           number?: number;
         }[];
+        landedSince?: number;
       };
-      const held = new Map([
-        [3, { title: "Search is slow", isPull: false, state: "open" }],
+      const held = new Map<number, object>([
+        [
+          3,
+          {
+            title: "Search is slow",
+            isPull: false,
+            state: "open",
+            // Whole days, as the money beside it is: from a midnight.
+            ...(body.landedSince === undefined ||
+            body.landedSince % 86_400_000 !== 0
+              ? {}
+              : { landed: { pulls: 1, commits: 12, more: false } }),
+          },
+        ],
         [12, { title: "Cache the tiles", isPull: true, state: "merged" }],
       ]);
       return json({

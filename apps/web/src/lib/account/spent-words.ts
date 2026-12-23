@@ -1,6 +1,6 @@
 // The words of where the money went (pages/agents/spend.astro): the days it was, and what for.
 import type { Spent, SpentOn } from "@githost/rest/spent";
-import { issuePath } from "../format.ts";
+import { issuePath, plural } from "../format.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
 /** The periods the page offers, in days, today included. */
@@ -82,6 +82,28 @@ export function onWords(on: SpentOn, links: RefsNow): OnWords {
         : { text: now.title, href, short, state: now.state };
     }
   }
+}
+
+/**
+ * What landed for an issue in the days asked, to judge the amount beside it by: "3 pull requests merged, 12 commits on
+ * the default branch". Undefined where nothing did, since a review or a decision leaves none: a zero would read as a verdict.
+ */
+export function landedWords(on: SpentOn, links: RefsNow): string | undefined {
+  if (on.kind !== "issue") return undefined;
+  const landed = links.get(
+    refKey({ repo: on.repository, number: on.number }),
+  )?.landed;
+  if (landed === undefined) return undefined;
+  const { pulls, commits, more } = landed;
+  const parts = [
+    pulls > 0 ? `${plural(pulls, "pull request")} merged` : undefined,
+    commits > 0
+      ? `${plural(commits, "commit")} on the default branch`
+      : undefined,
+  ].filter((p) => p !== undefined);
+  return parts.length === 0
+    ? undefined
+    : (more ? "At least " : "") + parts.join(", ");
 }
 
 /** Names shown of who spent an amount. */
