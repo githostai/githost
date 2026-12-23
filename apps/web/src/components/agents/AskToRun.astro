@@ -3,7 +3,7 @@
  * "May I run this?": the question Claude Code has open in an agent's session, for the one person who may answer it
  * (githost/githost#841). All of what would run comes before the buttons, however long, so nobody allows what they
  * haven't passed. Where all of it can't be shown there's no Allow, and it says why; where githost can't tell which answer
- * counted, there are no buttons (lib/account/what-runs.ts). What became of an answer is said only once it's known: a press
+ * counted, there are no buttons (packages/lib/src/asked-tool.ts). What became of an answer is said only once it's known: a press
  * alone is never "Allowed". Words go with a no and never with a yes: a yes runs it before they could be read.
  *
  * @example <AskToRun short="scout" on="studio" ask={ask} about="Add the harbor table" more={0} action="/agents/ines/scout" />
@@ -14,7 +14,8 @@ import Icon from "../Icon.astro";
 import ShownWhole from "./ShownWhole.astro";
 import Time from "../Time.astro";
 import type { AskedToRun } from "../../lib/account/asked-to-run";
-import { whatRuns } from "../../lib/account/what-runs";
+import { visibleName } from "../../lib/visible-name";
+import { askedTool } from "@githost/lib/asked-tool";
 
 interface Props {
   short: string;
@@ -32,7 +33,7 @@ const { short, on, ask, about, more, action } = Astro.props;
 const there = on ?? "its computer";
 const { stands } = ask;
 const open = stands.kind === "open" || stands.kind === "unreached";
-const runs = whatRuns(ask.tool, ask.input);
+const runs = askedTool(ask.tool, ask.input);
 const answerable = open && runs.kind !== "other";
 const title =
   stands.kind === "allowed" ? `Allowed. ${short} is working again.`
@@ -54,7 +55,7 @@ const ID = `ask-${ask.id}`;
   </header>
   {stands.kind === "unreached" && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer didn't reach {short}: {stands.why}. Nothing ran.</span></p>}
   {(runs.shown.length > 0 || open) && <div class="ask-body">
-    {ask.reason !== null && open && <p class="ask-reason">{short} says: <q>{ask.reason}</q></p>}
+    {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}
     {runs.shown.map((t) => (
       <>
@@ -63,6 +64,7 @@ const ID = `ask-${ask.id}`;
       </>
     ))}
     {runs.also.map((w) => <p>{w}</p>)}
+    {runs.rest.length > 0 && <><p class="ask-label">It was also given</p><ShownWhole text={runs.rest.join("\n")} name="What else it was given" /></>}
     {ask.folder !== null && runs.kind === "command" && <p class="ask-about">In <FileName name={ask.folder} /></p>}
     {about !== null && open && <p class="ask-about">You last asked: <q>{about}</q></p>}
   </div>}

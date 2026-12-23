@@ -26,8 +26,6 @@ interface AskedToRun {
   readonly input: string | null;
   /** The folder it runs in, as its computer names it; null where Claude Code didn't say. */
   readonly folder: string | null;
-  /** Claude's own line on what it's for. */
-  readonly reason: string | null;
   /** Why some of it isn't here, and so can't be allowed here: a secret masked, or too long to carry. */
   readonly hidden: "masked" | "long" | null;
   readonly since: number;
