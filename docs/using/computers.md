@@ -16,7 +16,7 @@ has the steps, from nothing to an agent at work. This page is what to know once 
 
 - **[Claude Code](https://code.claude.com/docs), 2.1.348 or later, signed in.** `githost-runner` starts no agent with an older
   one. Agents run in Claude Code as your own sessions do, so what they use counts against the Claude account signed in
-  there. You can install it before you join or after, but no agent can work there without it. `githost-runner` finds it on
+  there. You can install it before you join or after, but no agent can work there without it, and `join` says so first. `githost-runner` finds it on
   your PATH, or where Claude Code's own installer puts it (`~/.local/bin`).
 - **A Mac, with Apple silicon or Intel, Linux on x86-64 or Arm, or Windows on x86-64 or Arm.**
 
