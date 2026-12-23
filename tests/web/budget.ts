@@ -311,7 +311,7 @@ export const CEILINGS: Record<string, number> = {
   "users/[user]/projects/[n]/workflows.astro": 5,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
   // (1), its access (1). A form also names the account in the directory (1), then one PUT.
-  "orgs/[org]/projects/[n]/settings/access.astro": 7, // +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
+  "orgs/[org]/projects/[n]/settings/access.astro": 8, // +1 the teams there are to add (one read, ≤ 100); +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
   "users/[user]/projects/[n]/settings/access.astro": 5,
   // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
   // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);
