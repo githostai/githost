@@ -434,9 +434,21 @@ body:
         await p
           .locator("#mod-words")
           .fill("When somebody changes docs/on-call.md, tell mara.");
-        await p.locator("#mod-agent").selectOption("harbor/architect");
+        const agent = p.locator("#mod-agent");
+        await agent.pressSequentially("architect", { delay: 30 });
+        // By the keyboard: a press just after the list has changed takes nobody.
+        await p
+          .locator("#mod-agent-list [role=option]", {
+            hasText: "harbor/architect",
+          })
+          .first()
+          .waitFor();
+        await p.waitForTimeout(600);
+        await agent.press("ArrowDown");
+        await agent.press("Enter");
+        await p.locator("#mod-agent-who").waitFor();
         // Without the keyboard's ring.
-        await p.locator("#mod-words").blur();
+        await agent.blur();
         await p.waitForTimeout(400);
       },
     });
