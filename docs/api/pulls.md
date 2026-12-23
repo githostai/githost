@@ -462,7 +462,18 @@ branch:
 A branch that comes back reopens nothing. Reopening a pull request whose base is still gone is a `422`:
 push the branch again first. With `delete_branch_on_merge`, a merge deletes its head branch though other
 pull requests are into it, and they move the same way, so merging the bottom of a stack dismisses the
-approvals on the one above it and can turn off its auto-merge.
+approvals on the one above it and can turn off its auto-merge. A branch another open pull request comes
+from isn't deleted by a merge, since that would close it.
+
+**When its branch is deleted,** an open pull request closes a moment later, as whoever deleted the branch,
+however they did it: a push, the API, or the Branches page. A fork's branch does the same. Its timeline has
+`head_ref_deleted`, with the branch as `from`, and then `closed`, and `git push --delete` names the pull requests it
+closes. A branch pushed again before that keeps them open, at its new commit. A deleted fork is different: its
+pull requests stay open, as above, and their `head_ref_deleted` has no `from`.
+
+A branch that comes back reopens nothing. Reopening a pull request whose branch is still gone is a `422`: restore
+the branch (its commit is [kept for 90 days](archived-refs.md)) or push it again first. A reopened pull request is at its
+branch's commit now, whatever was pushed while it was closed.
 
 #### `GET /api/v3/repos/:owner/:repo/pulls/:number/commits`, `GET …/files`
 

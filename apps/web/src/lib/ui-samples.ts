@@ -395,6 +395,7 @@ export const events = (): IssueEvent[] => [
     pull_request: { number: 41, url: "/harbor/atlas/pull/41" },
   }),
   ev(15, rhea, "base_ref_deleted", { from: "lookup-cache" }),
+  ev(16, rhea, "head_ref_deleted", { from: "tile-cache" }),
   ev(7, rhea, "closed", { state_reason: "not_planned" }),
   {
     ...ev(8, rhea, "auto_merge_disabled", {

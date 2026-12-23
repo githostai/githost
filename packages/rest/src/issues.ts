@@ -1571,7 +1571,10 @@ function eventShape(
     ...(d.event === "automatic_base_change_succeeded"
       ? { pull_request: { number: d.pull, url: `${api}/pulls/${d.pull}` } }
       : {}),
-    ...(d.event === "base_ref_deleted" ? { from: d.ref } : {}),
+    ...(d.event === "base_ref_deleted" ||
+    (d.event === "head_ref_deleted" && d.ref !== undefined)
+      ? { from: d.ref }
+      : {}),
     ...(d.event === "locked" ? { lock_reason: d.lockReason } : {}),
     ...(d.event === "closed"
       ? {

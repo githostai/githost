@@ -1,8 +1,8 @@
 // A pull request from a fork goes on working without its fork (docs/api/pulls.md, "Pull requests from
 // forks"), on the whole system with real credentials and real git: the base keeps the head itself. Its
-// author loses the private repository, its branch is deleted, the fork is deleted, or twenty pushes
-// follow one another; each time the maintainer reads the diff, fetches the head and merges it, and the
-// author who was let go reads nothing.
+// author loses the private repository, the fork is deleted, or twenty pushes follow one another; each time
+// the maintainer reads the diff, fetches the head and merges it, and the author who was let go reads
+// nothing. Its branch deleted, it closes, as on GitHub, and is merged once the branch is back.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -277,12 +277,39 @@ void describe("a fork's pull request, once its fork is out of reach", () => {
     await worksAlone(at, sha, "two");
   });
 
-  void it("its branch is deleted", async () => {
+  void it("its branch is deleted: it closes, and reopens at the branch's commit once that's pushed again", async () => {
     const at = await forked("unbranched");
-    const sha = await push(at, "two");
-    await kept(at, sha);
+    await kept(at, await push(at, "two"));
     await git(at.work, "push", "-q", remote(cal, at.fork), ":topic");
-    await worksAlone(at, sha, "two");
+    const end = Date.now() + 60_000;
+    while (field(await did(bob, "GET", at.pull), "state") !== "closed") {
+      ok(Date.now() < end, "still open");
+      await sleep(500);
+    }
+    const events = await did(
+      bob,
+      "GET",
+      `${at.pull.replace("/pulls/", "/issues/")}/events`,
+    );
+    deepStrictEqual(
+      (Array.isArray(events) ? events : [])
+        .slice(-2)
+        .map((e) => [field(e, "event"), field(e, "actor", "login")]),
+      [
+        ["head_ref_deleted", "cal"],
+        ["closed", "cal"],
+      ],
+    );
+    strictEqual(await status(bob, `${at.pull}/files`), 200);
+    const reopen = (): Promise<Response> =>
+      call(cal, "PATCH", at.pull, { state: "open" });
+    const refused = await reopen();
+    strictEqual(refused.status, 422, await refused.text());
+    const sha = await push(at, "three");
+    const back = await reopen();
+    strictEqual(back.status, 200, await back.text());
+    await kept(at, sha);
+    await worksAlone(at, sha, "three");
   });
 
   void it("the fork is deleted", async () => {

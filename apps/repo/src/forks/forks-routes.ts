@@ -78,7 +78,7 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [FORK],
     subrequests: 2,
     summary:
-      "In a pull's head repository (or a fork's parent), for the other's read ({base, networkId, visibility, reader, track?, ref?} → {keys, tip?, packs?}): its live pack keys, for one grant over both. 403 when it isn't in that network; 422 when the borrower's visibility is wider than its own (a loan never shows objects to more readers). Checked on every loan, never cached, and only while `reader` (merge-upstream's caller, or a pull's author) reads it here: can() for them, the Tenant's role 1 and an agent's home grant 1; 403 `unreadable` otherwise. `track`: a branch the base opens a pull from; its pushes then tell the base (forks/sync-outgoing). `ref`: a branch whose tip it answers, with its packs whole (merge-upstream).",
+      "In a pull's head repository (or a fork's parent), for the other's read ({base, networkId, visibility, reader, track?, ref?} → {keys, tip?, packs?}): its live pack keys, for one grant over both. 403 when it isn't in that network; 422 when the borrower's visibility is wider than its own (a loan never shows objects to more readers). Checked on every loan, never cached, and only while `reader` (merge-upstream's caller, or a pull's author) reads it here: can() for them, the Tenant's role 1 and an agent's home grant 1; 403 `unreadable` otherwise. `track`: a branch the base opens or reopens a pull from; its pushes then tell the base (forks/sync-outgoing), and `tipBy` answers who last moved it. `ref`: a branch whose tip it answers, with its packs whole (merge-upstream).",
     // Its live packs, a row each, ≤ MAX_LENT_PACKS (409 past it); a tracked branch is one row written.
     rows: {
       read: 20,
@@ -191,7 +191,7 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [FORK],
     subrequests: 0,
     summary:
-      "In a base, from a head repository whose branch moved ({head, ref, before, after, forced, act} → {open}): its open pulls from that branch follow it in one queued forks/follow, each while its author still reads the head (hardening M1), as a push here would move them (the outdate and the compute queued). `open` 0 tells the head to forget this base.",
+      "In a base, from a head repository whose branch moved ({head, ref, before, after, forced, act} → {open}): its open pulls from that branch follow it in one queued forks/follow, each while its author still reads the head (hardening M1), as a push here would move them (the outdate and the compute queued). A deleted branch (`after` all zeros) closes them, in merge/head-gone. `open` 0 tells the head to forget this base.",
     // The open pulls from the branch (≤ MAX_TRACKING), a pull and its issue read each, then one
     // queued forks/follow: 10 read and 6 written with one in repo's suite.
     rows: {

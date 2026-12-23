@@ -2134,7 +2134,7 @@ describe("forks", () => {
           state: "APPROVED",
           body: "",
           revision: row.revision,
-          commitOid: pushed,
+          commitOid: row.headOid,
           teams: [],
           act: actOf(by, null, { roleFrom }),
           at: Date.now(),
@@ -2216,6 +2216,55 @@ describe("forks", () => {
     expect(await follow(null)).toBe(pushed);
     // It still says what that push applied, since the later one's step can't.
     expect(await taken()).toEqual([pushed, feature, undefined]);
+
+    // Closed, pushed to in the fork, and reopened: it's at that push, whose pusher still can't approve it
+    // where the last pusher can't (githost#875).
+    const setState = (state: "open" | "closed") =>
+      runInDurableObject(domain(parentId), async (instance: RepoDomain) => {
+        instance.context = undefined;
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no parent");
+        const moved =
+          state === "open"
+            ? await ForksOps.reopening(context, number)
+            : undefined;
+        PullsOps.editPull(
+          { context, claims: undefined, iss: undefined },
+          acting(4303, "admin"),
+          { number, patch: { state }, mentions: [] },
+          Date.now(),
+        );
+        ForksOps.reopened(context, number, moved);
+      });
+    await setState("closed");
+    const unseen = oid(0xbeef9);
+    await runInDurableObject(domain(forkId), (instance: RepoDomain) => {
+      instance.context = undefined;
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("no fork");
+      context.storage.transactionSync(() =>
+        RefsOps.apply(
+          { context, claims: undefined, iss: undefined },
+          [
+            {
+              name: "refs/heads/feature",
+              old:
+                RefsSql.select(context.sql, "refs/heads/feature")?.oid ??
+                ZERO_OID,
+              new: unseen,
+              forced: false,
+            },
+          ],
+          { act: actOf(4398), reason: "push", session: null },
+          Date.now(),
+          false,
+        ),
+      );
+    });
+    await setState("open");
+    expect(await follow(null)).toBe(unseen);
+    expect(await approvedBy(4398, null)).toBe(0);
+    expect(await approvedBy(4399, null)).toBe(1);
 
     // A head outside the network.
     const strangerId = await make("unrelated");

@@ -19,6 +19,7 @@ import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import { visibleAmong } from "../packs/readable-ops.ts";
 import * as PullsApplied from "../pulls/pulls-applied.ts";
+import * as MergeHeadGone from "../merge/merge-head-gone.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { pusherOf } from "../repo/acting.ts";
@@ -299,7 +300,14 @@ function applyRefs(
         write.act,
         write.applies,
       );
-      if (c.new !== ZERO_OID)
+      if (c.new === ZERO_OID)
+        MergeHeadGone.headDeleted(
+          access.context.sql,
+          access.context.entity.repoId,
+          branch,
+          write.act,
+        );
+      else
         MergeQueueOps.pushedHead(
           access,
           MergeQueuePath.domainPath,
@@ -818,7 +826,7 @@ function mergedHead(
  * The repository's delete_branch_on_merge, and a program's start's own branch without it, inside the
  * merge's transaction (synchronous): delete the
  * merged pull's head branch when it's this repository's (a fork's head isn't ours to delete) and
- * `mergedHead` says it may go. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
+ * `mergedHead` says it may go, and no other open pull comes from it, which would close. Open pulls into it move to the base it merged into (merge-base-gone.ts). Written as the
  * merge's own update, by the merger; the tip is kept, so it can be restored. Whether it was deleted.
  */
 function deleteMergedHead(
@@ -833,7 +841,16 @@ function deleteMergedHead(
   )
     return false;
   const ref = mergedHead(access.context, head);
-  if (ref === undefined) return false;
+  if (
+    ref === undefined ||
+    PullsSql.selectOpenPullsWithHead(
+      access.context.sql,
+      access.context.entity.repoId,
+      ref.slice(HEADS.length),
+      1,
+    ).length > 0
+  )
+    return false;
   const [result] = applyRefs(
     access,
     [{ name: ref, old: head.oid, new: ZERO_OID, forced: false }],

@@ -154,8 +154,7 @@ export default async function walk(w: Walk): Promise<void> {
   const ready = page.locator(".nt-row", { hasText: "diver can't start" });
   check(
     "an owner is told once, with who asked",
-    (await ready.count()) === 1 &&
-      line.includes("ines asked diver to start."),
+    (await ready.count()) === 1 && line.includes("ines asked diver to start."),
     line.slice(0, 900),
   );
   await shots("org-owner-told");
