@@ -97,6 +97,14 @@ export interface World {
   readonly stop: () => Promise<void>;
 }
 
+/** What a page says in its <main>, for an error to quote. */
+const wordsOf = (html: string): string =>
+  html
+    .slice(Math.max(0, html.indexOf("<main")))
+    .replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ");
+
 /** Start the serve and make the world in it; throws if the serve doesn't come up. */
 export async function startWorld(): Promise<World> {
   const token = randomBytes(12).toString("hex");
@@ -488,7 +496,10 @@ export async function startWorld(): Promise<World> {
     });
     for (let tries = 0; ; tries++) {
       const ready = await rest("GET", "/api/v3/user/ready", person);
-      if (JSON.stringify(ready).includes("the round's")) break;
+      if (JSON.stringify(ready).includes("the round's")) {
+        console.log("PROBE ready " + JSON.stringify(ready).slice(0, 3000));
+        break;
+      }
       if (tries === 60)
         throw new Error("not ready: " + JSON.stringify(ready).slice(0, 400));
       await new Promise((done) => setTimeout(done, 250));
@@ -932,7 +943,7 @@ export async function startWorld(): Promise<World> {
           const html = await res.text();
           if (res.status !== 200 || !html.includes("which color for the door?"))
             throw new Error(
-              "Home: " + String(res.status) + " " + html.slice(0, 300),
+              `Home: ${String(res.status)} ${wordsOf(html).slice(0, 1_500)}`,
             );
         },
         rows: { read: 1100, written: 8 },
