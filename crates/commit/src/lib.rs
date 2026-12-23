@@ -123,7 +123,8 @@ pub struct Obj {
 }
 
 /// A tree's canonical bytes from its entries (sorted here, in git's order).
-pub fn encode_tree<'a>(entries: impl Iterator<Item = (&'a str, u32, ObjectId)>) -> Result<Vec<u8>, String> {
+/// A name is any bytes but a NUL and a slash.
+pub fn encode_tree<N: Into<gix_object::bstr::BString>>(entries: impl Iterator<Item = (N, u32, ObjectId)>) -> Result<Vec<u8>, String> {
     let mut t = gix_object::Tree::empty();
     for (name, mode, oid) in entries {
         let mode = tree::EntryMode::try_from(mode).map_err(|m| format!("bad mode {m:o}"))?;

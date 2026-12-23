@@ -108,7 +108,10 @@ function scheduleNext(
   if (due.length > 0) schedule(context, Math.min(...due));
 }
 
-/** What the agent reads when githost says one: its own words last, whole. */
+/**
+ * What the agent reads when githost says one: its own words last, whole. Claude Code tells an agent to ask before it
+ * runs a one-time timer it saved in a file and finds overdue as it starts, which is how one that githost woke finds it.
+ */
 const wordsOf = (timer: Timer.Val): string =>
   "Your timer is due" +
   (timer.repeats
@@ -116,6 +119,7 @@ const wordsOf = (timer: Timer.Val): string =>
       timer.every +
       "). It goes on, and is said once for all the rounds that passed while you couldn't run."
     : ".") +
+  " This message's time is when it was due. If that's just now, you're on time: go ahead as you planned when you set it, even if Claude Code calls this same timer missed and says to ask first. If it's well past, see whether it still makes sense, and tell whoever is counting on it." +
   " What you set it to say:\n\n" +
   timer.words;
 
