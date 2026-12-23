@@ -14,7 +14,12 @@ import type * as Claude from "@githost/auth/claude";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
-import { orgSettingsPath, repoSettingsPath, settingsPath } from "../format.ts";
+import {
+  orgSettingsPath,
+  plural,
+  repoSettingsPath,
+  settingsPath,
+} from "../format.ts";
 import type { Services } from "../services/request";
 
 /** One key an agent was given, for a row on its page. */
@@ -74,6 +79,69 @@ export interface AgentKeys {
   readonly moreAccounts: boolean;
   /** Null when the viewer keeps no login, or isn't a person signed in. */
   readonly claudeLogin: AgentLoginLease | null;
+}
+
+/** A key by name, and the repository it's for where it isn't the agent's everywhere. */
+export interface KeyNamed {
+  readonly name: string;
+  readonly in: string | null;
+}
+
+/** Every key it's known to have, by any way: those it was given, then those it has through repositories. */
+export const namedKeys = (
+  uses: Pick<AgentKeys, "keys" | "through">,
+): readonly KeyNamed[] => [
+  ...(uses.keys ?? []).map((k) => ({ name: k.name, in: k.repository })),
+  ...(uses.through?.keys ?? []).map((k) => {
+    const [only, ...others] = k.at;
+    return {
+      name: k.name,
+      in: only === undefined || others.length > 0 ? null : only.fullName,
+    };
+  }),
+];
+
+/** Keys a sentence names; the rest are counted. */
+const NAMED = 3;
+const listed = (keys: readonly string[]): string =>
+  new Intl.ListFormat("en-US").format([
+    ...keys.slice(0, NAMED),
+    ...(keys.length > NAMED ? [plural(keys.length - NAMED, "other key")] : []),
+  ]);
+
+/**
+ * What happens to an agent's keys when its role in `repo` is taken away (githost#902): "It loses TIDE_TABLES_KEY, which
+ * it had only there. It keeps CLOUDFLARE_API_TOKEN." A repository's key can't be used without a role in it, and nor can
+ * one its organization gave the repository. "" where the viewer may not see its keys, or it has none.
+ */
+export function keysAfter(
+  uses: Pick<AgentKeys, "keys" | "through" | "next" | "moreAccounts">,
+  repo: string,
+  /** Whether an organization has the agent: a person's keys go to no repository. */
+  inOrg: boolean,
+): string {
+  if (uses.keys === null) return "";
+  const all = namedKeys(uses);
+  const there = (k: KeyNamed) => k.in?.toLowerCase() === repo.toLowerCase();
+  const goes = all.filter(there).map((k) => k.name);
+  const keeps = all
+    .filter((k) => !there(k))
+    .map((k) => (k.in === null ? k.name : `${k.name} in ${k.in}`));
+  // Where not every key could be named, one of those may be of this repository.
+  const unsure =
+    uses.next !== null ||
+    (inOrg && (uses.through === null || uses.through.more));
+  return [
+    ...(goes.length > 0
+      ? [`It loses ${listed(goes)}, which it had only there.`]
+      : []),
+    ...(unsure
+      ? [
+          `Any ${goes.length > 0 ? "other " : ""}key it has only there goes too.`,
+        ]
+      : []),
+    ...(keeps.length > 0 ? [`It keeps ${listed(keeps)}.`] : []),
+  ].join(" ");
 }
 
 /** The agent: its id and its owner's, as the directory has them. */
