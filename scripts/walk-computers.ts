@@ -97,8 +97,13 @@ export default async function walk(w: Walk): Promise<void> {
   await main
     .getByRole("button", { name: /^Remove DESKTOP-7F2KQ1L|^Remove computer/ })
     .click();
-  await page.waitForLoadState();
-  await open("/settings/security-log");
+  await page.waitForURL((u) => !u.search.includes("confirm="));
+  // Its entry is sent to the log just after.
+  for (let i = 0; i < 10; i++) {
+    await open("/settings/security-log");
+    if ((await main.innerText()).includes("DESKTOP-7F2KQ1L")) break;
+    await page.waitForTimeout(1_000);
+  }
   await says(
     "the security log names the computer removed",
     /You removed the computer DESKTOP-7F2KQ1L/,
