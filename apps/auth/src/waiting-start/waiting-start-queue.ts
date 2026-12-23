@@ -17,6 +17,8 @@ interface EndMessage {
   readonly ownerId: number;
   /** The start it is; null: all of the agent's. */
   readonly key: string | null;
+  /** One asked for since isn't over: an end that failed comes late. */
+  readonly until: number;
   /** Failures before it. */
   readonly attempt: number;
 }
@@ -34,18 +36,20 @@ function queueLook(sql: SqlStorage): void {
 }
 
 /**
- * At the agent, in the caller's transaction: its waits end, or the one of `key`, here now and at its owner after.
+ * At the agent, in the caller's transaction: its waits asked for by `until` end, or the one of `key`, here now and at
+ * its owner after.
  * `at`: the owner a start sent again says it waited at, which is told whether or not the agent has kept a wait: one
  * whose first refusal was lost on its way here is still named there.
  */
 function queueEnd(
   context: Account.Context,
   key: string | null,
+  until: number,
   at?: number,
 ): void {
   const { entity, sql } = context;
   if (entity.type !== "Bot") return;
-  const kept = WaitingStartSql.endHere(sql, key);
+  const kept = WaitingStartSql.endHere(sql, key, until);
   if (!kept && at === undefined) return;
   QueueSql.enqueue<EndMessage>(
     sql,
@@ -53,6 +57,7 @@ function queueEnd(
       type: "waiting-start/end",
       ownerId: at ?? entity.ownerId,
       key,
+      until,
       attempt: 0,
     },
     { priority: Queue.PRIORITY_FOREGROUND },

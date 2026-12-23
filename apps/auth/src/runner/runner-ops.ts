@@ -1737,11 +1737,11 @@ async function pickRunner(
     if (start === undefined) return pick;
     if (Runner.isNowhere(pick) && context.entity.revokedAt === null)
       return { ...pick, startWaits: true };
-    WaitingStartSql.end(sql, body.agentId, start.key);
+    WaitingStartSql.end(sql, body.agentId, start.key, start.at);
     return pick;
   }
   // It starts, whatever asked: everything written to it is in its Inbox.
-  WaitingStartSql.end(sql, body.agentId, null);
+  WaitingStartSql.end(sql, body.agentId, null, null);
   const codespace =
     pick.kind === "codespace"
       ? CodespaceSql.selectById(sql, pick.id)

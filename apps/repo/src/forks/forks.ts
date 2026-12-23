@@ -245,10 +245,30 @@ interface ForkParentTold {
   readonly ownerId: Repo.AccountId;
   readonly name: string;
   readonly stands: ForkParentStands;
-  /** Its own event that did it: a fork that heard a later one ignores this. */
+  /** The telling's number (forks-ops.ts tellForks): a fork that heard a later one ignores this. */
   readonly seq: number;
   /** When a deleted one's window ends: its forks' windows end then too. */
   readonly until: number;
+  /** Its organization, when that's what was deleted, restored or removed (githost/githost#862), not it alone. */
+  readonly org?: ForkParentOrg | undefined;
+}
+
+/** The deleted organization a private fork goes with, and who deleted it, whom the fork's people can ask. */
+interface ForkParentOrg {
+  readonly id: Repo.AccountId;
+  readonly by: Repo.AccountId | null;
+}
+
+/** POST /forks/owner-stands: a repository's organization was deleted, or restored, as its Tenant says. */
+interface ForkOwnerStands {
+  readonly org: Repo.AccountId;
+  /** When, by auth's clock: one no newer than the last heard changes nothing. */
+  readonly at: number;
+  /** Null: restored. */
+  readonly deletion: {
+    readonly by: Repo.AccountId;
+    readonly until: number;
+  } | null;
 }
 
 /** POST /forks/parent-told's answer: whether the fork goes for good if its parent does. */
@@ -329,7 +349,9 @@ export type {
   ForkGoing as Going,
   ForkParentHeard as ParentHeard,
   ForkParentStands as ParentStands,
+  ForkParentOrg as ParentOrg,
   ForkParentTold as ParentTold,
+  ForkOwnerStands as OwnerStands,
   ForkParentToldAnswer as ParentToldAnswer,
   ForkCreateBody as CreateBody,
   ForkCreated as Created,

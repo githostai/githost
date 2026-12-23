@@ -891,6 +891,7 @@ const CALLS = {
       refOf(f),
       Number(arg(f, 0).split("?")[0]),
       "m1",
+      5,
     ),
   "GET /proposals": (f: AnyFixture, sent: Sent[]) =>
     ProposalClient.unfinishedProposals(account(f, sent), refOf(f)),
