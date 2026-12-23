@@ -104,7 +104,10 @@ const CASES: Case[] = [
     seconds: 30,
     holds: ({ stub, ran, read }) => {
       assert.equal(ran, false);
-      assert.match(read, /Use the test database\./);
+      assert.match(
+        read,
+        /Your person said no to this on githost, so none of it was done\. They wrote:\\+nUse the test database\./,
+      );
       assert.equal(stub.questions[0]?.over, "refused");
     },
   },

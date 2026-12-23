@@ -4545,6 +4545,16 @@ export type Decision =
 /** Of a step nobody here can be asked about: a yes that waited for it, that its person has been asked now, or neither. */
 type Unheld = "yes" | "asked" | undefined;
 
+/**
+ * What an agent reads of a no from githost. It comes back as the refused call's own result, so it says whose it is: a
+ * real model took bare words for the command's output, and asked its person again (githost#841).
+ */
+export const saidNo = (words: string | undefined): string =>
+  "Your person said no to this on githost, " +
+  (words === undefined
+    ? "and gave no reason. None of it was done."
+    : `so none of it was done. They wrote:\n${words}`);
+
 /** A step Claude Code has begun, until it ends. */
 interface AskedStep {
   readonly tool: string;
@@ -4628,9 +4638,7 @@ function stepDecision(
   if (answer.says === "no")
     return {
       behavior: "deny",
-      message:
-        answer.words ??
-        "Your person said no to this, on githost, and gave no reason.",
+      message: saidNo(answer.words),
     };
   return answer.says === "yes" && hidden === undefined
     ? { behavior: "allow" }
@@ -4891,32 +4899,38 @@ export class Questions {
     const id = [...this.steps].find(([, s]) => s === step)?.[0];
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
-    if (!(await this.may(step))) return undefined;
+    const may = await this.may(step);
+    if (may === "no") return undefined;
     // One string, and the digest is of that string: what's shown, what's answered and what's compared are the same.
     const on = await this.reach(
       () => this.dock.isOn(),
       () => step.over !== undefined,
     );
     if (on === undefined) return undefined;
+    // A data rule there, or nobody saying whether one applies: that something is asked, and why it's answered there.
+    const stays = may === "yes" ? undefined : may;
     const { text, hidden } =
-      on === true
-        ? await this.shown(tool, input)
-        : { text: "", hidden: "off" as const };
+      stays !== undefined
+        ? { text: "", hidden: stays }
+        : on === true
+          ? await this.shown(tool, input)
+          : { text: "", hidden: "off" as const };
     const digest = await digestOf(text);
     void this.tell(step, {
       step: id,
-      tool,
+      tool: stays === undefined ? tool : "",
       input: text,
       digest,
       ...(hidden === undefined ? {} : { hidden }),
-      ...(folder === undefined ? {} : { folder }),
-      ...(helper === undefined ? {} : { helper }),
+      ...(folder === undefined || stays !== undefined ? {} : { folder }),
+      ...(helper === undefined || stays !== undefined ? {} : { helper }),
     });
     const answer = await step.settled;
     if (answer === undefined) return undefined;
     // Turned off here, before it was asked or since, nothing githost says is an answer. And a yes counts only for
     // exactly what was shown, and only where all of it was. The terminal still has the question.
     if (
+      stays !== undefined ||
       hidden === "off" ||
       !(await this.dock.isOn()) ||
       (answer.says !== "no" && answer.digest !== digest)
@@ -4938,17 +4952,23 @@ export class Questions {
   }
 
   /**
-   * Whether what's asked may go to githost. As a session begins, Claude Code may not know its account's data rules
-   * yet, nor githost its person's yes: asked again for a minute, while the question stands.
+   * Whether what's asked may go to githost: `rule` where a data rule keeps it here, `unsaid` where Claude Code hasn't
+   * said whether one does, and "no" where its person hasn't shared the conversation, so that githost hears nothing at
+   * all. As a session begins, Claude Code may not know its account's data rules yet, nor githost its person's yes:
+   * asked again for a minute, while the question stands.
    */
-  private async may(step: AskedStep): Promise<boolean> {
+  private async may(
+    step: AskedStep,
+  ): Promise<"yes" | "no" | "rule" | "unsaid"> {
+    let last: Goes = { rule: "unknown", shared: undefined };
     for (let n = 0; n < 30 && step.over === undefined; n++) {
-      const { rule, shared } = await this.dock.goes();
-      if (rule === "held" || shared === false) return false;
-      if (rule !== "unknown" && shared === true) return true;
+      last = await this.dock.goes();
+      if (last.shared === false) return "no";
+      if (last.shared === true && last.rule !== "unknown")
+        return last.rule === "held" ? "rule" : "yes";
       await this.dock.sleep(2000);
     }
-    return false;
+    return step.over === undefined && last.shared === true ? "unsaid" : "no";
   }
 
   /** Claude Code let go of the hook: the terminal said no, or stopped the turn. `tool.call` may never answer then. */
