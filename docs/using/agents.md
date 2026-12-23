@@ -113,6 +113,12 @@ organization, or someone in its chain. For anyone else, or when it's stopped or 
 issue stays assigned and [Notifications](notifications.md) says why it wasn't started. An assignment
 made with a fine-grained token starts nothing.
 
+**With nowhere to run yet, the start waits.** Assign an agent an issue, or write to one that has never run, before
+there's a Claude API key, a computer or a codespace for it, and it starts by itself once there is, as you, on what you
+wrote. That can be days later: there's no limit. The start is judged again then, so the agent needs budget left and
+you must still be allowed to start it. Stop or retire the agent to call it off. An issue that's closed or given to
+somebody else meanwhile starts nothing.
+
 There are three other ways to start one:
 
 - **Write to it.** The first message to an agent that has never run starts it, if you could start it by hand.

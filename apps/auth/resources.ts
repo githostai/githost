@@ -66,7 +66,11 @@ export const resources: ResourcesOf = (mode) => ({
   uses: [{ owner: "repo", kind: "d1", binding: "directory" }],
   queues: {
     // A wake asked again once an agent has waited long enough for its computer (session/move).
-    producers: [{ binding: "WakeQueue", queue: "githost-wake" }],
+    producers: [
+      { binding: "WakeQueue", queue: "githost-wake" },
+      // A start that waited for somewhere to run, sent again once there is (waiting-start).
+      { binding: "ModStartQueue", queue: "githost-mod-start" },
+    ],
     consumers: [
       // A failed wake is retried after 2, 10, then 30 s (src/session/session-queue.ts), then
       // dead-lettered to githost-dead, which logs it; notify's producer re-wakes while nothing takes.

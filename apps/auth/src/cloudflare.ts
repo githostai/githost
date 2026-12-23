@@ -34,6 +34,8 @@ interface AuthEnv {
   readonly KeysDomain: DurableObjectNamespace;
   /** Wakes, as repo's Inbox sends them: asked again here once an agent has waited for its computer (session/move). */
   readonly WakeQueue: Queue;
+  /** Starts, as repo sends them: one that waited for somewhere to run is sent again here (waiting-start). */
+  readonly ModStartQueue: Queue;
 
   /** D1: sign-in's identities, settings and invites (auth's own), and the directory (accounts' writer). */
   readonly signin: D1Database;

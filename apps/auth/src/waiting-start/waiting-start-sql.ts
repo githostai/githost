@@ -1,0 +1,149 @@
+// The waiting-start aspect's DO SQL: WaitingStart, at the owner, and WaitsToStart, at the agent.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Migration } from "@githost/lib/migrate";
+import migration0001 from "../../migrations/waiting-start/0001-initial.sql";
+import type * as WaitingStart from "./waiting-start.ts";
+
+const migrations: readonly Migration[] = [
+  { aspect: "waiting-start", version: 1, name: "initial", sql: migration0001 },
+];
+
+/** An agent that can still be started: one of this owner's, not revoked or retired. */
+const LIVE = "o.made = 1 AND o.revokedAt IS NULL AND o.retiredAt IS NULL";
+
+/** Keep `start`, in place of an older one of its kind. */
+function put(sql: SqlStorage, start: WaitingStart.Start): void {
+  sql.exec(
+    "INSERT INTO WaitingStart (agentId, kind, key, start, at) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (agentId, kind) DO UPDATE SET key = excluded.key, start = excluded.start, at = excluded.at " +
+      "WHERE excluded.at >= at",
+    start.agentId,
+    start.kind,
+    start.key,
+    JSON.stringify(start),
+    start.at,
+  );
+}
+
+/** End every wait of the agent's, or the one of `key` alone. */
+function end(sql: SqlStorage, agentId: number, key: string | null): void {
+  sql.exec(
+    "DELETE FROM WaitingStart WHERE agentId = ?1 AND (?2 IS NULL OR key = ?2)",
+    agentId,
+    key,
+  );
+}
+
+const waitsAny = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM WaitingStart LIMIT 1").toArray().length > 0;
+
+/** Whether anything of this agent's still waits. */
+const waitsFor = (sql: SqlStorage, agentId: number): boolean =>
+  sql
+    .exec("SELECT 1 FROM WaitingStart WHERE agentId = ? LIMIT 1", agentId)
+    .toArray().length > 0;
+
+/**
+ * The next `limit` waiting agents past `after`, each with the one start to try: its assignment before its message,
+ * since an assignment brings a goal ('assign-start' sorts first). `live`: whether it can still be started.
+ */
+function page(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): readonly {
+  readonly agentId: number;
+  readonly start: WaitingStart.Start;
+  readonly live: boolean;
+}[] {
+  return sql
+    .exec<{ agentId: number; kind: string; start: string; live: number }>(
+      "SELECT w.agentId, min(w.kind) AS kind, w.start, " +
+        "EXISTS (SELECT 1 FROM OwnedAgent o WHERE o.accountId = w.agentId AND " +
+        LIVE +
+        ") AS live FROM WaitingStart w WHERE w.agentId > ? GROUP BY w.agentId ORDER BY w.agentId LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map(({ agentId, start, live }) => ({
+      agentId,
+      // Written by put, from a message the queue's own check took.
+      start: JSON.parse(start) as WaitingStart.Start,
+      live: live === 1,
+    }));
+}
+
+/** Those a way to run would start, the longest waiting first. */
+function list(
+  sql: SqlStorage,
+  limit: number,
+): {
+  readonly total: number;
+  readonly rows: readonly {
+    readonly name: string;
+    readonly start: WaitingStart.Start;
+  }[];
+} {
+  const rows = sql
+    .exec<{ name: string; kind: string; start: string; total: number }>(
+      "SELECT o.name, min(w.kind) AS kind, w.start, count(*) OVER () AS total " +
+        "FROM WaitingStart w JOIN OwnedAgent o ON o.accountId = w.agentId WHERE " +
+        LIVE +
+        " GROUP BY w.agentId ORDER BY w.at, w.agentId LIMIT ?",
+      limit,
+    )
+    .toArray();
+  return {
+    total: rows[0]?.total ?? 0,
+    rows: rows.map(({ name, start }) => ({
+      name,
+      start: JSON.parse(start) as WaitingStart.Start,
+    })),
+  };
+}
+
+/** At the agent: one of its starts waits at its owner. */
+function putHere(sql: SqlStorage, start: WaitingStart.Start): void {
+  sql.exec(
+    "INSERT INTO WaitsToStart (kind, key, at) VALUES (?, ?, ?) " +
+      "ON CONFLICT (kind) DO UPDATE SET key = excluded.key, at = excluded.at WHERE excluded.at >= at",
+    start.kind,
+    start.key,
+    start.at,
+  );
+}
+
+/** At the agent: what of its own waits, the assignment first. */
+function selectHere(sql: SqlStorage): readonly WaitingStart.Here[] {
+  return sql
+    .exec<{ kind: WaitingStart.Kind; key: string; at: number }>(
+      "SELECT kind, key, at FROM WaitsToStart ORDER BY kind",
+    )
+    .toArray();
+}
+
+/** At the agent: every wait ends, or the one of `key` alone. True when there was one. */
+function endHere(sql: SqlStorage, key: string | null): boolean {
+  return (
+    sql
+      .exec(
+        "DELETE FROM WaitsToStart WHERE ?1 IS NULL OR key = ?1 RETURNING kind",
+        key,
+      )
+      .toArray().length > 0
+  );
+}
+
+export {
+  end,
+  endHere,
+  list,
+  migrations,
+  page,
+  put,
+  putHere,
+  selectHere,
+  waitsAny,
+  waitsFor,
+};
