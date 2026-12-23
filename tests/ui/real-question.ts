@@ -147,6 +147,17 @@ try {
     `/api/runner/sessions/${str(started["id"], "the session's id")}/token`,
     {},
   );
+  // It goes on asking for work, as a real one does, and falls silent with its computer: that's how githost knows
+  // whether the computer is connected.
+  void (async () => {
+    for (;;) {
+      if (away) await sleep(500);
+      else
+        await api(runner.token, "/api/runner/jobs/take", { wait: 20 }).catch(
+          () => sleep(1000),
+        );
+    }
+  })();
 
   writeFileSync(
     join(config, ".claude.json"),
