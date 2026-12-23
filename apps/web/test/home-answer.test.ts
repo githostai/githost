@@ -450,6 +450,18 @@ void test("none is said to be stuck only when all of them were counted and heard
   );
 });
 
+void test("an entry says which need its agents have, so a page can list just those (githost#388)", () => {
+  const [entry] = troublesOf(
+    needs([group(null, 3, { need: "unheard" })]),
+    null,
+    when,
+  );
+  assert.deepEqual(
+    [entry?.incident.need, entry?.incident.cause],
+    ["unheard", null],
+  );
+});
+
 void test("there's no usual day until seven whole ones are counted", () => {
   assert.equal(usualOf(spend(WEEK, 14, "2026-12-11T09:00:00Z")), null);
   assert.equal(usualOf(spend(WEEK, 14, "2026-12-10T09:00:00Z"))?.usd, 4.6);
