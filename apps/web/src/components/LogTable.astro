@@ -2,7 +2,8 @@
 /**
  * Ref updates under a heading for each day, attributed to the identity that made them: who, which ref, what changed, how
  * (push, pull request, merge: a neutral label) and the time of day. Refs shorten in the middle so the part that
- * differs stays; a creation reads "created at <oid>", not a row of zeros.
+ * differs stays. What the new tip says it did stands over the ids, where the log has it. A creation
+ * reads "created at <oid>", not a row of zeros.
  *
  * A row whose update kept its old tip (a force push or deletion; docs/api/archived-refs.md) says
  * until when it's kept, links that tip, and, where `restore` and `remove` give links, offers
@@ -70,7 +71,8 @@ const columns = 5 + Number(!oneRef) + Number(anyKept);
           <td class="num muted">{l.seq}</td>
           <td class="clip"><Who name={l.agent} kind={l.kind} /></td>
           {!oneRef && <td class="refcell"><Ref name={l.ref} href={l.pull_request ? pullPath(repo, l.pull_request) : refHref?.(l.ref)} /></td>}
-          <td class="nowrap ink-links">
+          <td class:list={["nowrap ink-links change", { titled: l.title !== undefined }]}>
+            {l.title !== undefined && <span class="title">{l.title}</span>}
             {/* An id that was taken back, for a viewer who can't write, is left out: the change still reads. */}
             {what === "created" && <>created{l.new !== null && <> at <Oid oid={l.new} href={idHref(l.new)} /></>}</>}
             {what === "deleted" && <>deleted{l.old !== null && <>, was <Oid oid={l.old} href={oldHref} /></>}</>}
@@ -100,13 +102,15 @@ const columns = 5 + Number(!oneRef) + Number(anyKept);
   :global(.log-table table.data tr.log-day) { background: var(--bg-subtle); }
   :global(.log-table table.data tr.log-day > th) { font-size: var(--text-meta); font-weight: var(--fw-semibold); color: var(--fg-muted); text-align: start; }
   .log-table :global(td.refcell) { white-space: nowrap; }
+  /* What the commit it moved to says it did, over the ids that say which. */
+  .title { display: block; min-width: 14rem; max-width: 32rem; white-space: normal; overflow-wrap: anywhere; }
   /* Why somebody with no role here could push: a line of its own under the change. */
   .through { display: block; font-size: var(--text-sm); white-space: normal; }
   /* Until when the replaced tip is kept, then Restore…: one line, the button at the row's end. */
   :global(.log-table table.data td.kept) { white-space: nowrap; padding-block: 0; vertical-align: middle; }
   .kept-in { display: inline-flex; align-items: center; gap: var(--space-inline); }
   /* As a phone's card, each update reads in three lines of fixed parts: who, with the time across from
-     it, so the times stand in one column; the ref; then the change and how. Flowed, the ref and change broke wherever they ran out, so one card
+     it, so the times stand in one column; the ref, with how it moved; then the change. Flowed, the ref and change broke wherever they ran out, so one card
      said "push · 3 days ago" on a line of its own and the next didn't. */
   /* Who never breaks letter by letter: its name keeps a readable width and truncates past it. */
   :global(.log-table table.data td.clip) { min-width: 8rem; }
@@ -118,10 +122,16 @@ const columns = 5 + Number(!oneRef) + Number(anyKept);
   @media (max-width: 40rem) {
     :global(.log-table table.data td) { order: 2; }
     :global(.log-table table.data td.num) { order: 0; }
-    :global(.log-table table.data td.clip) { order: 0; flex: 1; }
+    :global(.log-table table.data td.clip) { order: 0; flex: 1 0 50%; }
     :global(.log-table table.data td.when) { order: 1; }
-    :global(.log-table table.data td.refcell) { flex-basis: 100%; }
-    :global(.log-table table.data td.kept) { flex-basis: 100%; padding-block: var(--space-pair); }
+    /* The ref with how it moved across from it; then what the commit says it did, and its ids, at the card's width.
+       A line's first part starts at a width that can't fit on the line before it. */
+    :global(.log-table table.data td.refcell) { flex: 1 0 60%; }
+    :global(.log-table table.data td.change) { order: 3; flex-basis: 100%; }
+    :global(.log-table.one-ref table.data td.change) { order: 2; flex: 1 0 65%; }
+    :global(.log-table.one-ref table.data td.how) { order: 3; }
+    .title { min-width: 0; max-width: none; }
+    :global(.log-table table.data td.kept) { order: 4; flex-basis: 100%; padding-block: var(--space-pair); }
     /* A card says "Kept until" only where something is kept. */
     :global(.log-table table.data td.kept-none) { display: none; }
   }
