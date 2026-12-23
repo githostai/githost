@@ -229,7 +229,7 @@ export async function postFiles(
       commit: commitShape(deps, owner, name, done, message),
       old: done.old,
       files: done.blobs,
-      // Asked for, where it put a register.ts in place: a line for each start it names that would be refused now.
+      // Asked for, where it put mods in place: a line for each start it names that would be refused now.
       ...(done.starts === undefined ? {} : { starts: done.starts }),
     },
   };

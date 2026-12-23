@@ -1,4 +1,4 @@
-// The types githost serves for register.ts (mods.d.ts): they're what the code makes now, every example
+// The types githost serves for a mod (mods.d.ts): they're what the code makes now, every example
 // in the guide keeps to them, and a mistake is caught where it's made.
 import { execFileSync, spawnSync } from "node:child_process";
 import { deepStrictEqual, match, ok } from "node:assert/strict";
@@ -85,7 +85,7 @@ void it("are kept to by every mod a repository is offered", () => {
 void it("catch a mistake where it's made", () => {
   const wrong = (hook: string): string =>
     said({
-      "register.ts": `import type { Register } from "./githost.d.ts";
+      "triage.ts": `import type { Register } from "./githost.d.ts";
 export const register: Register = (on) => {
   ${hook}
 };

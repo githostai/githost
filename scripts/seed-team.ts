@@ -1310,38 +1310,50 @@ for (const m of TEAM) {
 
 // harbor/host's mods, for its Mods page (githost#574): two on a schedule, two on what happens, one that judges a
 // push. None acts on anything the day does, so the day goes as written with them there.
-const MODS = `export const permissions = { issues: "write", pull_requests: "write" };
-
+const MODS = {
+  ".githost/mods/stale-work.ts": `// Each morning, the lead looks for work nobody has touched in two days, and asks who has it.
 export function register(on) {
-  // Each morning, the lead looks for work nobody has touched in two days, and asks who has it.
   on("schedule", { every: "day", at: "14:00", start: "harbor/lead" }, function staleWork($, e) {
     $.start({ message: "Find open issues with no word in two days, and ask whoever has each one." });
   });
-
-  // A short summary of the week's merges, sent to mara.
+}
+`,
+  ".githost/mods/week-in-brief.ts": `// A short summary of the week's merges, sent to mara.
+export function register(on) {
   on("schedule", { every: "week", at: "00:30" }, function weekInBrief($, e) {
     $.notify("mara", "The week's merges are ready to read.");
   });
+}
+`,
+  ".githost/mods/pages.ts": `// Looks after the web app's pages.
+export const permissions = { issues: "read" };
 
+export function register(on) {
   // An issue labeled page-broken goes straight to the agent who looks after the pages.
   on("issues.labeled", { start: "harbor/team-pages" }, function fixPage($, e) {
     if (e.label.name === "page-broken")
       $.start({ goal: e.issue.number, message: "Find the cause, and open a pull request." });
   });
 
-  // A new issue with no label gets "triage", so nothing new goes unseen.
+  on("push", { ref: "refs/heads/main", paths: ["apps/web/**"] }, function pagesMoved($, e) {
+    $.log(e.changes.length + " files of the web app changed");
+  });
+}
+`,
+  ".githost/mods/triage.ts": `// A new issue with no label gets "triage", so nothing new goes unseen.
+export const permissions = { issues: "write" };
+
+export function register(on) {
   on("issues.opened", { from: "anyone", fetch: ["githost"] }, async function triage($, e) {
     const at = e.repository.url + "/issues/" + e.issue.number;
     const issue = await (await $.fetch(at)).json();
     if (issue.labels.length > 0) return;
     await $.fetch(at + "/labels", { method: "POST", body: JSON.stringify({ labels: ["triage"] }) });
   });
-
-  on("push", { ref: "refs/heads/main", paths: ["apps/web/**"] }, function pagesMoved($, e) {
-    $.log(e.changes.length + " files of the web app changed");
-  });
-
-  // A migration that drops data has to say where the data went.
+}
+`,
+  ".githost/mods/migrations.ts": `// A migration that drops data has to say where the data went.
+export function register(on) {
   on("pre-receive", { paths: ["migrations/**"], content: true }, function dropsSayWhere($, e, next) {
     for (const c of e.changes)
       if (c.new !== undefined && /\\bdrop (table|column)\\b/i.test(c.new) && !/^-- moved:/m.test(c.new))
@@ -1349,7 +1361,8 @@ export function register(on) {
     return next(e);
   });
 }
-`;
+`,
+};
 
 // The code: main, then each pull request on its own branch.
 at(1020, "harbor/host's main", async () => {
@@ -1372,7 +1385,7 @@ at(1020, "harbor/host's main", async () => {
         ) + "\n",
       "apps/web/src/pages/agents/index.astro":
         "---\n// The agents page: a roster.\n---\n<ul></ul>\n",
-      ".githost/register.ts": MODS,
+      ...MODS,
     },
     ago(1020),
   );
