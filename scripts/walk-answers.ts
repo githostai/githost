@@ -2,11 +2,7 @@
 // githost signed in as mara (scripts/look.ts --walk). Her agent is on a computer that speaks the runner protocol as
 // githostd does, takes what's sent to it as githost's plugin does, and answers only in its session, as an agent
 // told to say goodbye would. She never reloads. Only made-up people and work.
-import {
-  parseDelivery,
-  render,
-  type Delivery,
-} from "../plugins/githost/hooks/register.ts";
+import { parseDelivery, render } from "../plugins/githost/hooks/register.ts";
 import { session as agentSession } from "../plugins/githost/test/live.ts";
 import { joinComputer } from "../tests/runner/join.ts";
 import { stated } from "../tests/runner/stated.ts";
@@ -80,7 +76,7 @@ export default async function walk(w: Walk): Promise<void> {
   const made = await call("POST", "/api/v3/user/agents", seed.token, {
     name: "tidewater",
   });
-  const its = typeof made.body.token === "string" ? made.body.token : "";
+  check("mara makes tidewater", made.status === 201, made.status);
   const started = await call(
     "POST",
     "/api/v3/users/mara/tidewater/sessions",
@@ -100,6 +96,11 @@ export default async function walk(w: Walk): Promise<void> {
     native_id: crypto.randomUUID(),
     workdir: "/srv/githostd/agents/tidewater",
   });
+
+  // The session's own token, as githostd gives Claude Code: what's taken with it is heard in this session.
+  const token = (await R("POST", `/sessions/${id}/token`)).body.token;
+  const its = typeof token === "string" ? token : "";
+  check("its session has a token", its !== "");
 
   // What it does there, as githostd and the plugin tell githost.
   let offset = 0;
@@ -149,24 +150,24 @@ export default async function walk(w: Walk): Promise<void> {
   ]);
   await turn("idle");
   const live = await agentSession(base, its);
-  /** What's been sent to it, taken as the plugin takes it, and in its conversation once it's `heard`. */
-  const take = async (): Promise<Delivery | null> => {
+  /** What's been sent to it, up to what says `words`, taken as the plugin takes it: its lines in the conversation. */
+  const take = async (words: string): Promise<readonly unknown[]> => {
+    const lines: unknown[] = [];
     for (let i = 0; i < 6; i++) {
       const got = await live.host.mcp.call("githost", "take_delivery", {
         wait: 10,
       });
       const d = parseDelivery(got.structuredContent);
       if (d === undefined) check("the delivery reads", false, got);
-      if (d != null) {
-        await live.host.mcp.call("githost", "ack_delivery", { id: d.id });
-        return d;
-      }
+      if (d == null) continue;
+      await live.host.mcp.call("githost", "ack_delivery", { id: d.id });
+      const text = render(d);
+      lines.push(line("user", text));
+      if (text.includes(words)) return lines;
     }
-    check("what she wrote reaches it", false);
-    return null;
+    check(`"${words}" reaches it`, false);
+    return lines;
   };
-  const given = (d: Delivery | null) =>
-    line("user", d === null ? "" : render(d));
 
   await page.goto(`${base}/agents/mara/tidewater`);
   const mark = () => page.evaluate("window.sameLoad = true");
@@ -206,9 +207,9 @@ export default async function walk(w: Walk): Promise<void> {
 
   // 1. A word, answered in a word.
   await write("Say goodbye.");
-  let d = await take();
+  let d = await take("Say goodbye.");
   await turn("working");
-  await upload([given(d)]);
+  await upload([...d]);
   await shows("it's read, and working on it", "Say goodbye.", /working on it/);
   await four("answers-1-working");
   await upload([says("Goodbye, Mara.")]);
@@ -218,9 +219,9 @@ export default async function walk(w: Walk): Promise<void> {
 
   // 2. A long one: its beginning, and the rest one press away.
   await write("How did each bed change?");
-  d = await take();
+  d = await take("How did each bed change?");
   await turn("working");
-  await upload([given(d), ...works("a"), says(LONG)]);
+  await upload([...d, ...works("a"), says(LONG)]);
   await turn("idle");
   await shows(
     "a long answer shows its beginning",
@@ -231,9 +232,9 @@ export default async function walk(w: Walk): Promise<void> {
 
   // 3. Asked in the middle of long work: the sentence it answered with, then how the turn ended.
   await write("Is bed 4 worth another count?");
-  d = await take();
+  d = await take("Is bed 4 worth another count?");
   await turn("working");
-  await upload([given(d), says("Yes, in a week."), ...works("b")]);
+  await upload([...d, says("Yes, in a week."), ...works("b")]);
   await shows(
     "what it said before going on is the answer",
     "Is bed 4 worth another count?",
@@ -250,9 +251,9 @@ export default async function walk(w: Walk): Promise<void> {
   // 4. Two in a row, answered at once: under the last alone.
   await write("Which bed is the oldest?");
   await write("And which is the newest?");
-  d = await take();
+  d = await take("And which is the newest?");
   await turn("working");
-  await upload([given(d), says("Bed 2 is the oldest, and bed 11 the newest.")]);
+  await upload([...d, says("Bed 2 is the oldest, and bed 11 the newest.")]);
   await turn("idle");
   await shows(
     "two answered at once: under the last",
@@ -268,9 +269,9 @@ export default async function walk(w: Walk): Promise<void> {
 
   // 5. A turn that ends with nothing said.
   await write("Thanks. Nothing more for now.");
-  d = await take();
+  d = await take("Thanks. Nothing more for now.");
   await turn("working");
-  await upload([given(d), ...works("e")]);
+  await upload([...d, ...works("e")]);
   await turn("idle");
   await shows(
     "a turn with nothing said is told as that",
