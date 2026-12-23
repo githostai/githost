@@ -20,6 +20,7 @@ import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
+import type * as Spent from "./spent/spent.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as Blocks from "./blocks/blocks.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
@@ -2192,6 +2193,17 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
+/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for. */
+async function tenantSpent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  bounds: readonly number[],
+): Promise<Spent.Val> {
+  return (
+    await callTenant(access, ref, "GET", "/agents/spent?at=" + bounds.join(","))
+  ).json<Spent.Val>();
+}
+
 /** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
 async function tenantHome(
   access: Tenant.DomainAccess,
@@ -3026,6 +3038,7 @@ export {
   tenantIncidents as incidents,
   tenantListing as listing,
   tenantSpend as spend,
+  tenantSpent as spent,
   tenantListingRows as listingRows,
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,

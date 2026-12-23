@@ -2564,13 +2564,14 @@ struct Found {
 /// repository's pack folder, and the outcome names them there: indexed once, not again to store it.
 /// Refused, or `clean` failing, they're removed with `scratch`. With `outside` (the hashes its writer took a bypass for),
 /// another service's key refuses it too (outside.rs), as one in a push does: an object made over the git database API.
+/// Beside the outcome, the files its Git LFS pointers stand for (lfs.rs).
 fn look_made(
     scratch: &Path,
     pack: &Path,
     into: &Path,
     outside: Option<&[String]>,
     clean: impl FnOnce() -> Res<()>,
-) -> Res<gix_pack::bundle::write::Outcome> {
+) -> Res<(gix_pack::bundle::write::Outcome, Option<lfs::Told>)> {
     struct Gone<'a>(&'a Path);
     impl Drop for Gone<'_> {
         fn drop(&mut self) {
@@ -2582,7 +2583,7 @@ fn look_made(
     let mut out = index_in(&scratch.join("pack"), &mut std::io::BufReader::new(std::fs::File::open(pack)?))?;
     let (Some(idx_path), Some(data_path)) = (out.index_path.clone(), out.data_path.clone()) else {
         clean()?;
-        return Ok(out);
+        return Ok((out, None));
     };
     let found = references(&idx_path, &data_path, false, outside.is_some())?;
     let db = gix::odb::at(scratch, gix::hash::Kind::Sha1)?;
@@ -2609,7 +2610,7 @@ fn look_made(
     std::fs::rename(&idx_path, &idx_to)?;
     out.data_path = Some(data_to);
     out.index_path = Some(idx_to);
-    Ok(out)
+    Ok((out, found.lfs.told()))
 }
 
 /// Decode every object of a pack once, in parallel, walking its delta trees (each base is

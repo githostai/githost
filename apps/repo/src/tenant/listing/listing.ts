@@ -3,6 +3,7 @@ import type { Cause } from "@githost/lib/causes";
 import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Outcomes from "../outcomes/outcomes.ts";
+import type * as Spent from "../spent/spent.ts";
 import type * as Status from "../status/status.ts";
 
 // The listing aspect's contract (docs/contributing/agents.md#the-row-every-list-reads): one row per agent
@@ -165,6 +166,8 @@ interface ListingSpendTold extends ListingSpend {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /** What it spent since it last told, by what for (ingest.ts). */
+  readonly on: readonly Spent.On[];
 }
 
 /** The model and effort chosen for it, and the most it may choose: null where nobody chose. */

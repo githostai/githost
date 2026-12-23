@@ -655,6 +655,8 @@ class RepoDomain extends DurableObject<Env> {
             HOOK_DELIVERY.test(routing.path)) ||
           // Its parent's word reaches a deleted fork, and its owner asks which forks go with it.
           routing.path === "/forks/parent-told" ||
+          // A pull request from a deleted fork asks for the files its commits name.
+          routing.path === "/lfs/lent" ||
           routing.path === "/forks/going")
       )
     )

@@ -144,7 +144,7 @@ export const FEATURES: readonly Section[] = [
       ],
       ["Choose what each agent can read and change", "using/access"],
       [
-        "Give an agent a budget, and githost's plugin stops it when that's spent",
+        "Give an agent a budget, and githost's plugin stops the agent when the budget is spent",
         "using/agents#budgets",
       ],
       [
@@ -160,7 +160,7 @@ export const FEATURES: readonly Section[] = [
         "using/agents#give-it-work",
       ],
       [
-        "Run them on your own computers, with a runner you install with Homebrew, or on Windows with one command",
+        "Run agents on your own Mac, Linux or Windows computer, set up with one command",
         "using/agents#set-up-a-computer-to-run-agents",
       ],
       [

@@ -4,6 +4,7 @@
 // statement reads by a key or an index; the list is a page, and a start moves PRUNE_SESSIONS at most
 // to the past (SessionPast).
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
   ModelChoice,
@@ -50,6 +51,7 @@ import activityStarted0002 from "../../migrations/session-activity-waits/0002-st
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import past0001 from "../../migrations/session-past/0001-past.sql";
+import setup0001 from "../../migrations/session-setup/0001-setup.sql";
 import wakeAgain0001 from "../../migrations/session-wake-again/0001-wake-again.sql";
 import pruned0001 from "../../migrations/session-pruned/0001-gone.sql";
 import * as Ending from "./ending.ts";
@@ -180,6 +182,8 @@ const fromMigrations: readonly Migration[] = [
     name: "wake-again",
     sql: wakeAgain0001,
   },
+  // How its machine's setup went (githost#569, githost#314): columns of Session, after session-wake-again.
+  { aspect: "session-setup", version: 1, name: "setup", sql: setup0001 },
   // What went with its codespace when that was deleted (githost#860): a column of Session, after session-wake-again.
   {
     aspect: "session-deleted-with",
@@ -225,7 +229,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, questionSince";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -795,7 +799,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1815,6 +1819,37 @@ function setRemoteControlLink(
   );
 }
 
+/** Note how its machine's setup went, or that there's nothing to say. */
+function setSetup(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  setup: SessionSetup | null,
+): void {
+  sql.exec(
+    "UPDATE Session SET setup = ? WHERE accountId = ? AND id = ?",
+    setup === null ? null : JSON.stringify(setup),
+    ref.accountId,
+    ref.id,
+  );
+}
+
+/** Note that its agent is told its setup stopped at `failed`: whether that's not what it was last told. */
+function setSetupTold(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  failed: string,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE Session SET setupTold = ? WHERE accountId = ? AND id = ? AND setupTold IS NOT ?",
+      failed,
+      ref.accountId,
+      ref.id,
+      failed,
+    ).rowsWritten > 0
+  );
+}
+
 /** Since when a question its plugin sent waits for somebody in a session, or null: whether that's new to it. */
 function setQuestionSince(
   sql: SqlStorage,
@@ -2466,6 +2501,8 @@ function setMachineState(
 export {
   everRan,
   setAsking,
+  setSetup,
+  setSetupTold,
   setQuestionSince,
   machineAskIn,
   selectMachineAsk,

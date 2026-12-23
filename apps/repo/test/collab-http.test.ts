@@ -27,6 +27,7 @@ import type * as Reach from "../src/tenant/reach/reach.ts";
 import migrationWhenSaid from "../migrations/said/0007-when-said.sql";
 import * as SaidClient from "../src/said/said-client.ts";
 import * as SaidNamesOps from "../src/said/said-names-ops.ts";
+import * as Said from "../src/said/said.ts";
 import { SAID_ROUTES } from "../src/said/said-routes.ts";
 import type * as Status from "../src/tenant/status/status.ts";
 import { applyDirectory } from "./directory.ts";
@@ -4254,6 +4255,95 @@ describe("what agents said, over HTTP", () => {
     expect((await call(stub, MEMBER, "GET", "/statuses/issues")).status).toBe(
       400,
     );
+  });
+
+  it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {
+    const { stub, repoId } = await repo(
+      "private",
+      fakes(new Map([[MEMBER, "read"]])),
+    );
+    for (let i = 0; i < 40; i++)
+      await call(stub, OWNER, "POST", "/issues", { title: String(i) });
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      const event = (number: number, name: string, at: number, data: object) =>
+        sql.exec(
+          "INSERT INTO issue_events (number, event, actor_id, at, data) VALUES (?, ?, NULL, ?, ?)",
+          number,
+          name,
+          at,
+          JSON.stringify(data),
+        );
+      // 31 merged since, 32 before, 33 is still open, and 34 is an issue. 31 names it twice.
+      for (const [n, isPull, merged] of [
+        [31, 1, 2_000],
+        [32, 1, 500],
+        [33, 1, null],
+        [34, 0, null],
+      ] as const)
+        sql.exec(
+          "UPDATE issues SET is_pull = ?, merged_at = ? WHERE number = ?",
+          isPull,
+          merged,
+          n,
+        );
+      for (const sourceNumber of [31, 31, 32, 33, 34])
+        event(1, "cross-referenced", 1_500, {
+          sourceRepoId: repoId,
+          sourceNumber,
+        });
+      // Another repository's 31 isn't this one's.
+      event(2, "cross-referenced", 1_500, {
+        sourceRepoId: repoId + 1,
+        sourceNumber: 31,
+      });
+      event(1, "referenced", 500, { commitOid: "a".repeat(40) });
+      event(1, "referenced", 1_000, { commitOid: "b".repeat(40) });
+      event(1, "closed", 3_000, { commitOid: "c".repeat(40) });
+      // Closed by hand: no commit.
+      event(1, "closed", 3_000, {});
+      // More than are looked at, on as many issues as say it.
+      for (let n = 3; n <= 30; n++)
+        for (let i = 0; i < Said.LANDED_LOOK + 5; i++) {
+          event(n, "referenced", 2_000, {
+            commitOid: String(i).padStart(40, "0"),
+          });
+          event(n, "cross-referenced", 2_000, {
+            sourceRepoId: repoId,
+            sourceNumber: 31,
+          });
+        }
+    });
+    const numbers = Array.from({ length: 40 }, (_, i) => i + 1);
+    let answer: unknown;
+    const used = await ownRowsOf(stub, async () => {
+      answer = (
+        await call(
+          stub,
+          MEMBER,
+          "GET",
+          "/statuses/issues?since=1000&" +
+            numbers.map((n) => "number=" + String(n)).join("&"),
+        )
+      ).body;
+    });
+    const { issues } = answer as { readonly issues: readonly Said.IssueNow[] };
+    const landed = (n: number) =>
+      issues.find((x) => x.issue.number === n)?.landed;
+    expect(landed(1)).toEqual({ pulls: 1, commits: 2, more: false });
+    expect(landed(2)).toEqual({ pulls: 0, commits: 0, more: false });
+    expect(landed(3)).toEqual({
+      pulls: 1,
+      commits: Said.LANDED_LOOK,
+      more: true,
+    });
+    // Past the first thirty nobody says, and no pull request does.
+    expect(landed(35)).toBeUndefined();
+    expect(landed(31)).toBeUndefined();
+    const most = declared(SAID_ROUTES, "GET", "/statuses/issues");
+    console.log("LANDED ROWS", JSON.stringify({ used, most }));
+    expect(used.read).toBeLessThanOrEqual(most.read);
+    expect(used.written).toBe(0);
   });
 
   it("reads a few rows for each issue named, at most 100, within what it declares", async () => {

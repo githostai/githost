@@ -187,7 +187,7 @@ function constructRepo(
     ReplicationOps.recordMakers(context, made, makers, now);
     // A fork's network, borrowed packs and first refs, in the same transaction (forks-ops.ts).
     if (fork !== null) {
-      ForksOps.initFork(context.sql, fork.init, fork.act, now);
+      ForksOps.initFork(context.sql, made.parentId, fork.init, fork.act, now);
       CiDefaultOps.forked(context.sql, now);
     }
     if (template !== null)
