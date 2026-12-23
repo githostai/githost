@@ -1,5 +1,5 @@
 // The push hooks aspect's routes, within the repository's object `r<repoId>` (docs/using/mods.md):
-// what register.ts registered, the day's registrations, and the runs githost witnessed. can() once
+// what the mods registered, the day's registrations, and the runs githost witnessed. can() once
 // (one subrequest), then local SQL.
 import {
   anonymous,
@@ -27,7 +27,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 30, written: 0 },
     summary:
-      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, origins, updatedAt}]}, at most 20.",
+      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, mods, origins, updatedAt}], eachMod: true}, at most 20.",
   },
   {
     aspect: "pushhooks",
@@ -38,7 +38,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     // The Actions secret, the grants counted (≤ 20), and the row with its audit entry.
     rows: { read: 40, written: 6 },
     summary:
-      "Let the mods send Actions secret :name, only to {origins: [...]}: 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 when there's no such Actions secret; 422 for an origin a hook couldn't call, or past 20.",
+      "Let {mods: [...]} send Actions secret :name, only to {origins: [...]}: 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 when there's no such Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20.",
   },
   {
     aspect: "pushhooks",
@@ -58,10 +58,10 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, service(FRONTS, "collab")],
     // can() 1; where a hook starts a named agent, the directory 1 and each owner's home ≤ 3 (PushHooksStartable).
     subrequests: 5,
-    // A page of 101 runs, 100 that stopped, 64 schedules, and the registration with who landed it.
+    // A page of 101 runs, 100 that stopped, 64 schedules, and the mods with who landed each.
     rows: { read: 300, written: 0 },
     summary:
-      "?per_page=&before= (contents:read): the registration with who put its register.ts in place, the day's registrations, and the newest runs (≤ per_page, 1..100, default 30) older than run `before` (a safe integer, else 422), and one more when there are more; a run about a draft release only for those who can write.",
+      "?per_page=&before=&code=1 (contents:read): the mods (with `code`, each one's code), each with who put its file in place, the day's registrations, and the newest runs (≤ per_page, 1..100, default 30) older than run `before` (a safe integer, else 422), and one more when there are more; a run about a draft release only for those who can write.",
   },
   {
     aspect: "pushhooks",
@@ -74,7 +74,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     // digest, and a hook's row while it calls out. What the hooks ask for is written and undone.
     rows: { read: 3000, written: 700 },
     summary:
-      "Try a mod with nothing done (contents:write, each permission the file asks for, and reading what the event is about): {code or ref, hook?, on: {event, number?, ref?, by?, payload?} | {id} | {schedule: true} | {past: {days, before?}}}. The past: a few events that some hook hears, newest first, and `next` to go on from. Each hook of register.ts: whether it would run, what it said, its comments, notices and start as they'd come out, and the calls it made, up to its first that isn't a read. 422 for a file that couldn't be registered or an event that can't be found or made up; 429 past 100 different files a day, or ten going that call out.",
+      "Try a mod with nothing done (contents:write, each permission the file asks for, and reading what the event is about): {file, code or ref, hook?, on: {event, number?, ref?, by?, payload?} | {id} | {schedule: true} | {past: {days, before?}}}. The past: a few events that some hook hears, newest first, and `next` to go on from. Each hook of the file: whether it would run, what it said, its comments, notices and start as they'd come out, and the calls it made, up to its first that isn't a read. 422 for a file that couldn't be registered or an event that can't be found or made up; 429 past 100 different files a day, or ten going that call out.",
   },
   {
     aspect: "pushhooks",

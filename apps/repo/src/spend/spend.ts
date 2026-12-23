@@ -63,7 +63,7 @@ interface SpendRows {
 
 /**
  * POST /spend/rule's body, from auth acting for the agent: what it has spent in the sessions one rule
- * here started. A rule is a session's cause: its kind ("mod" for a register.ts hook) and its name here.
+ * here started. A rule is a session's cause: its kind ("mod" for a mod's hook) and its name here.
  */
 interface SpendRuleBody extends SpendTold {
   readonly kind: string;

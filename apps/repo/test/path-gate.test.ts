@@ -1,27 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
   engineScopes,
-  HOOKS_PATH,
   JOB_SCOPE,
   WORKFLOW_PATHS,
   pathGate,
   heldScope,
 } from "../src/repo/path-gate.ts";
 
+/** One of a repository's mods. */
+const A_MOD = ".githost/mods/triage.ts";
+
 describe("pathGate", () => {
   it("lets an unrestricted writer change any file, the hooks among them", () => {
     const gate = pathGate([]);
     expect(gate.limited).toBe(false);
-    expect(gate.check([HOOKS_PATH, "README.md"], true)).toEqual({ ok: true });
+    expect(gate.check([A_MOD, "README.md"], true)).toEqual({ ok: true });
     expect(gate.check([], false)).toEqual({ ok: true });
   });
 
   it("holds the hooks to a limit as it does any file", () => {
     const gate = pathGate([{ source: "this token", paths: ["docs/"] }]);
     expect(gate.limited).toBe(true);
-    expect(gate.check([HOOKS_PATH], true)).toMatchObject({
+    expect(gate.check([A_MOD], true)).toMatchObject({
       ok: false,
-      path: HOOKS_PATH,
+      path: A_MOD,
       source: "this token",
     });
   });
@@ -39,14 +41,17 @@ describe("pathGate: a CI job", () => {
     for (const path of [
       CI,
       ".githost/workflows/ci.yml",
-      HOOKS_PATH,
+      A_MOD,
+      // Something beside the mods, and the mods' old place.
+      ".githost/mods/lib/words.json",
+      ".githost/register.ts",
       ".githost/config",
     ])
       expect(gate.check(["src/a.ts", path], true)).toMatchObject({
         ok: false,
         path,
         reason:
-          "a workflow's GITHUB_TOKEN can't create or change .github/workflows/ or .githost/workflows/ or .githost/register.ts or .githost/config; this changes " +
+          "a workflow's GITHUB_TOKEN can't create or change .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts or .githost/config; this changes " +
           path,
       });
   });
@@ -77,7 +82,7 @@ describe("pathGate: a credential without workflows: write", () => {
     for (const path of [
       ".github/workflows/ci.yml",
       ".githost/workflows/ci.yml",
-      HOOKS_PATH,
+      A_MOD,
     ])
       expect(gate.check(["src/a.ts", path], true)).toEqual({
         ok: false,
@@ -97,7 +102,7 @@ describe("pathGate: a credential without workflows: write", () => {
       code: "token_limit",
       accepted: "workflows=write",
       reason:
-        "this change is larger than githost checks at once, so it can't tell whether it changes .github/workflows/ or .githost/workflows/ or .githost/register.ts, which this token may not (create a token with workflows: write, or make it smaller)",
+        "this change is larger than githost checks at once, so it can't tell whether it changes .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts, which this token may not (create a token with workflows: write, or make it smaller)",
     });
   });
 });
@@ -134,7 +139,7 @@ describe("pathGate: a credential without administration: write", () => {
       code: "token_limit",
       accepted: "workflows=write,administration=write",
       reason:
-        "this change is larger than githost checks at once, so it can't tell whether it changes .github/workflows/ or .githost/workflows/ or .githost/register.ts or .githost/config, which this token may not (create a token with workflows: write; create a token with administration: write, or make it smaller)",
+        "this change is larger than githost checks at once, so it can't tell whether it changes .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts or .githost/config, which this token may not (create a token with workflows: write; create a token with administration: write, or make it smaller)",
     });
   });
 });

@@ -19,7 +19,7 @@
 import { isAgentId } from "@githost/directory/read";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
-import type { Effect, Registration } from "@githost/hooks/types";
+import type { Effect, Mod } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
 import { mentionsOf } from "@githost/lib/mentions";
 import * as Queue from "@githost/lib/queue";
@@ -280,7 +280,7 @@ interface Found {
 const writersOf = async (
   access: Repo.ContextAccess,
   h: Parameters<typeof PushHooksLanding.botMay>[1],
-  reg?: Pick<Registration, "permissions">,
+  reg?: Pick<Mod, "permissions">,
 ): Promise<Writers> => ({
   issue: await PushHooksLanding.botMay(access, h, "issues:write", {}, reg),
   pull: await PushHooksLanding.botMay(access, h, "pulls:write", {}, reg),
