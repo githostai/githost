@@ -237,7 +237,9 @@ repository again each time:
   clears (100,000), is each commit past those, as one comment, so the count is then the least
   there may be. A comment made on a commit that doesn't descend
   from it keeps its excerpt, even where that excerpt shows lines the removed commit brought in (a
-  diff against a base that has them): edit or delete such a comment yourself.
+  diff against a base that has them): edit or delete such a comment yourself. Comments on lines copied
+  from GitHub are counted apart while they keep an excerpt (`comments_copied`): most are on commits that
+  were never here, so githost can't tell whether one shows what you removed.
 - If a round finds something in the way after all (a branch pushed meanwhile, say), it stops,
   `stopped`, with the `reason`. What it let go of before stays let go of.
 

@@ -171,6 +171,8 @@ export type MachineRefusal =
   | {
       readonly kind: "starting";
       readonly held: Session.MachineHeld | undefined;
+      /** Waiting for room in a codespace: how many agents work there at a time. */
+      readonly atATime?: number | undefined;
     }
   /** `line` is auth's own sentence: "Runs on c9r's Claude login, so only c9r can open its machine". */
   | { readonly kind: "login"; readonly line: string }
@@ -255,6 +257,8 @@ export interface MachinePort {
   /** What listens, as the machine names it; null when it can't tell. */
   readonly program: string | null;
   readonly since: number | null;
+  /** Whose it is, `owner/name`: null for a person's own, and where the machine doesn't say (one started before it did). */
+  readonly agent: string | null;
   /** Its own address (lib's app-address.ts), where this githost serves apps; null: `gh` forwards it. */
   readonly address: string | null;
 }
@@ -336,6 +340,12 @@ export const whoseKey = (whose: Whose): string =>
 /** The title a terminal has while githost-runner runs in it (githostd's standing_by.rs). */
 export const RUNNER_TITLE = "githost-runner";
 
+/**
+ * What an agent is about. `asks`: it has stopped until the viewer answers. `asked`: it asked them and works on meanwhile. `resting`: between
+ * turns.
+ */
+export type AgentDoing = "asks" | "asked" | "working" | "resting";
+
 /** An agent at work in a person's own codespace, as its page shows it. */
 export interface AgentThere {
   readonly session: string;
@@ -345,13 +355,20 @@ export interface AgentThere {
   readonly state: "starting" | "awake" | "asleep" | "stopping";
   /** What it was in the middle of waits, since its codespace's person stopped it. */
   readonly held: boolean;
-  /** What its start waits for its person to do in the codespace: sign in to Claude, or run githost-runner. */
-  readonly needs: "sign-in" | "runner" | null;
+  /**
+   * What its start waits for: its person, to sign in to Claude there or run githost-runner, or room among the agents
+   * there, which comes by itself.
+   */
+  readonly needs: "sign-in" | "runner" | "room" | null;
   /**
    * What keeps it from working or hearing, as githost knows it and its machine doesn't: "Not getting messages for 6
-   * minutes", "Out of budget". Null for nothing, and for one this wasn't asked of: only the agent whose place it is.
+   * minutes", "Out of budget". Null for nothing, and where githost couldn't say.
    */
   readonly trouble: string | null;
+  /** What it's about, as Home and the Agents list have it (lib/workspace/doing.ts); null where they don't say. */
+  readonly doing: AgentDoing | null;
+  /** Where it waits for room: how many agents work there at a time. */
+  readonly atATime: number | null;
   /** Its mark, drawn for day and night (lib/critters). */
   readonly mark: { readonly day: string; readonly night: string };
 }

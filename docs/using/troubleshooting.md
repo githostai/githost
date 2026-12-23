@@ -348,8 +348,15 @@ the workflow into the default branch, or have someone who may change workflows p
 
 ### `Not started: CI minutes used up`
 
-On an instance with plans, the account used its CI minutes for the month. New runs start again on
-the 1st (UTC), or after an upgrade; running jobs finish.
+On an instance with plans, the account used its CI minutes for the month. Jobs start again on
+the 1st (UTC), or after an upgrade; running jobs finish, and so do those on a `self-hosted` computer.
+
+### `Not started: this month's machine limit is reached`
+
+What the account's agents, codespaces and workflows cost on githost's machines this month reached its limit.
+The check says who can raise it. Re-run the job after that, or once the month turns (UTC). Jobs that are
+running finish, and `runs-on: self-hosted` jobs still start.
+[Machine time in a month](limits.md#machine-time-in-a-month)
 
 ### A job stays `queued`
 

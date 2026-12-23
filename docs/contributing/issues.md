@@ -96,6 +96,32 @@ Some copies are out of reach: a notification already on a phone, a line an agent
 
 When you keep an issue's title or words somewhere new, add it here.
 
+## Copied from GitHub
+
+A GitHub repository's labels, milestones, issues, pull requests, comments and reviews can be copied into a repository that has no
+numbers of its own yet (`apps/repo/src/github-import`, githost#605).
+
+- **One queued message a page** (`github-import/step`): it asks whether whoever began it still may, asks
+  GitHub for up to 100 items, and writes them with the address of the next page in one transaction. So a
+  step makes two calls however large the repository is, and one that dies or runs twice brings nothing
+  twice. GitHub's limit and its trouble are waited out from the queue. Anything else stops the copy, with why.
+- **Quiet:** `issues-copied.ts` writes the rows and records no event, mention or subscription. The owner's
+  lists and search hear of them once, at the end, through the same retell a restore uses.
+- **An author from there is no account.** `Repo.Author` is an account or an outsider, so the compiler finds
+  whatever reads one. An outsider is kept as `github:<id>:<login>` in an `_outside` column beside account 0.
+  Every outsider's account id is 0, so never compare two authors by account id alone.
+- **Names in copied text are GitHub's.** The renderer links an `@name` there, and an edit here tells nobody.
+- **Numbers** through GitHub's newest are taken as it starts, so an issue opened here meanwhile comes after
+  them.
+- **Pull requests** (`pulls-copied.ts`) come before the issues, whose list alone says who closed or merged each,
+  and their reviews last, a request for each pull request. A merged or closed one holds no commits:
+  `let_go_at` is set, as a removal sets it, and `let_go_why` is `copied`. Whatever says so to a person reads
+  the reason (`Pulls.CommitsGone`). One still open comes only where `openPull` would open it, and is never
+  written as closed. It's computed for conflicts as one opened here is, with its code owners marked as asked.
+- **A copied review is nobody's act** and has no row in `review_verdicts`, so it can't approve anything here.
+- **The token** is sealed for that repository and that run, and removed as the copy ends or stops.
+- **What didn't come is counted,** by kind, on the import's row, and shown with why.
+
 ## Links across repositories
 
 Sub-issues and "blocked by" links can cross repositories, and no transaction covers two of them.

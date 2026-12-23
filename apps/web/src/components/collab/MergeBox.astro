@@ -301,7 +301,11 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
   <section class:list={["merge-box closed", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
     <MergeNote note={note} />
     <h2 id="merge-h" class="mb-title"><Icon name="git-pull-request-closed" /> Closed without merging</h2>
-    {pull.missing_branch
+    {pull.commits_gone === "copied"
+      ? <p class="muted">It was closed on GitHub and copied here without its commits, so it can't be reopened. To go on with it, push its branch here and open a new pull request.</p>
+      : pull.commits_gone === "removed"
+      ? <p class="muted">Its commits were removed from this repository for good, so it can't be reopened.</p>
+      : pull.missing_branch
       ? <p class="muted">The branch <span class="ref"><span class="ref-t">{pull.missing_branch}</span></span> was deleted. To reopen this, <a href={branchesPath(repo)}>restore the branch</a> or push it again first.</p>
       : <p class="muted">Reopen it to review and merge it.</p>}
   </section>

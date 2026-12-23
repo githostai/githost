@@ -646,6 +646,22 @@ function machineOf(v: unknown): MachineTime.Machine {
   return contract("machine takes {agentId, size} or {codespace, size}");
 }
 
+/** What a workflow's finished job used. */
+function machineJobOf(v: unknown): MachineTime.Job {
+  if (
+    !isObject(v) ||
+    !isInt(v.repoId) ||
+    !isStr(v.path) ||
+    !isStr(v.name) ||
+    !isAgentSize(v.size) ||
+    !isInt(v.ms) ||
+    v.ms < 0
+  )
+    return contract("workflow takes {repoId, path, name, size, ms}");
+  const { repoId, path, name, size, ms } = v;
+  return { repoId, path, name, size, ms };
+}
+
 /** The stretch a container's charge is for. */
 function machineStretchOf(v: unknown): MachineTime.Stretch {
   if (
@@ -772,10 +788,18 @@ function makingAgentOf(v: unknown): Usage.MakingAgent {
     !isInt(v.id) ||
     (v.grantVersion !== null && !isInt(v.grantVersion)) ||
     !Array.isArray(v.chain) ||
-    !v.chain.every(isInt)
+    !v.chain.every(isInt) ||
+    (v.makes !== "private" && v.makes !== "open" && v.makes !== "fork") ||
+    typeof v.moved !== "boolean"
   )
-    return contract("agent must be {id, grantVersion, chain}");
-  return { id: v.id, grantVersion: v.grantVersion, chain: v.chain };
+    return contract("agent must be {id, grantVersion, chain, makes, moved}");
+  return {
+    id: v.id,
+    grantVersion: v.grantVersion,
+    chain: v.chain,
+    makes: v.makes,
+    moved: v.moved,
+  };
 }
 
 function settleOf(body: Json): Usage.SettleBody {
@@ -831,6 +855,9 @@ function ciChargeOf(body: Json): Usage.CiChargeBody {
     ...(body.machine === undefined
       ? {}
       : { machine: machineStretchOf(body.machine) }),
+    ...(body.workflow === undefined
+      ? {}
+      : { workflow: machineJobOf(body.workflow) }),
   };
 }
 
@@ -1192,6 +1219,7 @@ class TenantDomain extends DurableObject<Env> {
                 access,
                 ListingOps.idsOf(url.searchParams),
                 ListingOps.withMeAsked(url.searchParams),
+                ListingOps.retiredAsked(url.searchParams),
               ),
             )
           : key === "GET /agents/home"
@@ -1236,14 +1264,17 @@ class TenantDomain extends DurableObject<Env> {
                         ListingOps.queryOf(url.searchParams),
                       ),
                     );
-      case "spent":
+      case "spent": {
+        const bounds = SpentOps.boundsOf(url.searchParams, Date.now());
         return json(
           SpentOps.read(
             access,
-            SpentOps.boundsOf(url.searchParams, Date.now()),
+            bounds,
+            SpentOps.ofDay(url.searchParams, bounds),
             Date.now(),
           ),
         );
+      }
       case "stops":
         return json(await StopsOps.left(access, param(params, "accountId")));
       case "views":
@@ -2028,6 +2059,8 @@ class TenantDomain extends DurableObject<Env> {
             now,
           ),
         );
+      case "GET /reach/repos/:repoId/made":
+        return json(ReachOps.madeBy(context, param(params, "repoId")));
       case "GET /reach/repos/:repoId/makers":
         return json(
           WaitingListOps.makers(
@@ -2046,19 +2079,23 @@ class TenantDomain extends DurableObject<Env> {
         return noContent();
       }
       case "POST /reach/named": {
-        const { repos, role, agentId, making } = await readObject(request);
+        const { repos, role, agentId, making, checkFor } =
+          await readObject(request);
         if (repos !== "all" && !isIds(repos))
           return contract('repos must be "all" or a list of ids');
         if (agentId !== null && !isIds([agentId]))
           return contract("agentId must be an agent's id or null");
         if (typeof making !== "boolean")
           return contract("making must be true or false");
+        if (checkFor !== undefined && !isIds([checkFor]))
+          return contract("checkFor must be an agent's id");
         return json(
           await ReachOps.giveNamed(access, {
             repos: repos === "all" ? repos : [...new Set(repos)],
             role: roleOf(role),
             agentId: typeof agentId === "number" ? agentId : null,
             making,
+            checkFor: typeof checkFor === "number" ? checkFor : undefined,
           }),
         );
       }
@@ -2221,6 +2258,8 @@ class TenantDomain extends DurableObject<Env> {
                   ]),
           find: findParam(url),
           everywhere: url.searchParams.get("everywhere") === "1",
+          ref: url.searchParams.get("ref") ?? undefined,
+          writesRef: url.searchParams.get("writesRef") === "1",
           after: url.searchParams.get("after"),
           limit: limitParam(url, PAGE),
         });
@@ -2984,7 +3023,17 @@ class TenantDomain extends DurableObject<Env> {
           return contract("a job's holder is its repository's id");
         return json(
           storage.transactionSync(() => {
-            const r = PlacesOps.ask(sql, body, now);
+            // At a limit for the month no job starts on a cloud machine, and none waits to: what it
+            // holds goes on. A job on somebody's own computer never asks.
+            const refused =
+              body.kind === "job" && body.wants.length > 0
+                ? MachineTimeActor.refusedNow(access.context, now, "job")
+                : null;
+            const r = PlacesOps.ask(
+              sql,
+              refused === null ? body : { ...body, wants: [] },
+              now,
+            );
             tell(body.kind, r.tell);
             // A cloud machine counts while it holds its place: those whose places went count no more.
             if (body.kind === "session")
@@ -3008,7 +3057,7 @@ class TenantDomain extends DurableObject<Env> {
                 limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
               };
             }
-            return r.answer;
+            return refused === null ? r.answer : { ...r.answer, refused };
           }),
         );
       }
@@ -3092,7 +3141,10 @@ class TenantDomain extends DurableObject<Env> {
                   "deleted repository " + String(r.repoId),
                 bytes: r.bytes,
               }));
-            return UsageOps.reserve(sql, body, largest, now);
+            const held = UsageOps.reserve(sql, body, largest, now);
+            if (body.agent !== undefined)
+              ReachOps.placeMade(access.context, body.agent, body.repoId, now);
+            return held;
           }),
         );
       }
@@ -3116,6 +3168,20 @@ class TenantDomain extends DurableObject<Env> {
         const body = await readObject(request);
         if (!isInt(body.repoId)) return contract("admit takes {repoId}");
         if (access.context.entity.deletion !== undefined) throw orgDeleted();
+        const refused = storage.transactionSync(() => {
+          const r = MachineTimeActor.admitJobs(access.context, now);
+          // Its people hear why with the first run refused, if nothing told them yet.
+          if (r !== null)
+            MachineTimeActor.queueNotice(
+              sql,
+              MachineTimeOps.ratesOf(this.env.MACHINE_RATES),
+              now,
+              false,
+              true,
+            );
+          return r;
+        });
+        if (refused !== null) throw refused;
         return json(UsageOps.ciAdmit(sql, { repoId: body.repoId }, now));
       }
       case "POST /usage/minutes/admit": {
@@ -3176,6 +3242,10 @@ class TenantDomain extends DurableObject<Env> {
           if (fresh && body.machine !== undefined) {
             MachineTimeOps.charge(sql, body.machine, rates(), now);
             AgentTimeOps.addMachine(sql, body.machine, now);
+          }
+          if (fresh && body.workflow !== undefined) {
+            MachineTimeOps.chargeJob(sql, body.period, body.workflow, rates());
+            MachineTimeActor.queueNotice(sql, rates(), now);
           }
           if (notice === null) return;
           const { limits, usage } = UsageOps.usage(sql, now);

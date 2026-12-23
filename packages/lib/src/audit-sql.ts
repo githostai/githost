@@ -262,6 +262,37 @@ function selectLastEnded(
   return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
 }
 
+/**
+ * The entry selectLastEnded finds and this object's others on the same thing from the same act, newest first, among the
+ * `limit` entries of the thing from that one back: an act writes a thing's entries together, however many it writes on others.
+ */
+function selectEndedTogether(
+  sql: SqlStorage,
+  on: Audit.On,
+  what: Audit.What,
+  limit: number,
+): Audit.Entry[] {
+  const entries = sql
+    .exec<{ readonly entry: string }>(
+      "SELECT entry FROM audit_log WHERE json_extract(entry, '$.on.kind') = ?1 " +
+        "AND json_extract(entry, '$.on.id') = ?2 AND origin IS NULL AND seq <= (" +
+        "SELECT seq FROM audit_log WHERE json_extract(entry, '$.on.kind') = ?1 " +
+        "AND json_extract(entry, '$.on.id') = ?2 AND origin IS NULL " +
+        "AND json_extract(entry, '$.what') = ?3 AND json_type(entry, '$.after') = 'null' " +
+        "ORDER BY seq DESC LIMIT 1) ORDER BY seq DESC LIMIT ?4",
+      on.kind,
+      on.id,
+      what,
+      limit,
+    )
+    .toArray()
+    .map((r) => JSON.parse(r.entry) as Audit.Entry);
+  const act = entries[0]?.act;
+  return entries.filter(
+    (e) => e.act === act && e.what === what && e.after === null,
+  );
+}
+
 /** The entries of one thing selectLast looks through. */
 const LAST_SCAN = 50;
 
@@ -665,6 +696,7 @@ export {
   selectAuditPage as selectPage,
   selectLast as last,
   selectLastEnded as lastEnded,
+  selectEndedTogether as endedTogether,
   selectOfAct as ofAct,
   selectActEntries as entriesOf,
   selectAuditOut as selectOut,

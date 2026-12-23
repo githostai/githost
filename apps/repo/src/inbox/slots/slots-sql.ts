@@ -345,13 +345,16 @@ type DueRow = {
   readonly attempts: number;
   readonly reason: string;
   readonly firstAt: number | null;
+  /** The facets as its reader last saw them, and as they are. */
+  readonly seen: string;
+  readonly now: string;
 };
 
 /** The slots due by `t`, earliest first, at most `limit`. */
 function dueSlots(sql: SqlStorage, t: number, limit: number): DueRow[] {
   return sql
     .exec<DueRow>(
-      "SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt FROM slots WHERE due IS NOT NULL AND due <= ? ORDER BY due, key LIMIT ?",
+      "SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt, seen_facets AS seen, now_facets AS now FROM slots WHERE due IS NOT NULL AND due <= ? ORDER BY due, key LIMIT ?",
       t,
       limit,
     )

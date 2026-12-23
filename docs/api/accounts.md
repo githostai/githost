@@ -179,7 +179,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`
     once whoever set the goal, or the person the agent answers to, writes to it.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
-- `GET /api/v3/user/spend?days=&time_zone=`: [where the money went](#where-the-money-went).
+- `GET /api/v3/user/spend?days=&day=&time_zone=`: [where the money went](#where-the-money-went).
 - `POST /api/v3/user/agents` `{"name", "display_name"?, "repositories"?, "role"?, "budget_usd"?, "models"?, "max_effort"?, "may_start"?, "secrets"?, "token"?}`
   → `201 Agent` with its first `token`, shown once. Its login is `<owner>/<name>`: ana's `{"name": "reviewer"}` is
   `ana/reviewer`. `repositories` is where it works, a list of `"owner/name"` (at most 100) or `"all"`, and `role` is what it
@@ -254,10 +254,13 @@ password with any username, so git and gh work whatever name they send. In text,
 mentions it, and in ana's repositories so does a bare `@reviewer` (ana's agent before a user
 called `reviewer`; names only: whoever is told must still read the repository); assignees and
 reviewers resolve the same way. Agents own no repositories: an agent's `POST /api/v3/user/repos`
-creates in its owner's account (a person's, or the organization's), the agent its admin at once;
-a fork the same. The agents above it aren't given it. An agent may create one only where it
-has all of its owner's repositories at `write` or more: a new repository is in no list that names some.
-`403` otherwise, nothing is created, and the refusal names who can let it. An
+creates in its owner's account (a person's, or the organization's). The agent has `write` there at once, or
+the role it has on all of its owner's repositories where that's higher; in an organization, the role it has on
+all of them. The agents above it aren't given it. Any agent of a person's may create a private one, at most 20
+at once and 20 a day with the agents below it (`422 too_many_repositories`), and delete it with `DELETE` until a person gives
+anybody a role there. A public one, a fork, and any in an organization take
+all of the owner's repositories at `write` or more. `403` otherwise, nothing is created, and the refusal says what would
+help. An
 agent of its chain that belongs to another account couldn't reach what it made, so that's `403` too,
 in words. An organization's agent creates only while the person who made it is
 one of its owners, since an agent does at most what its creator can: after that, `403`, until an owner
@@ -273,9 +276,10 @@ without `agent_owner`, `created_at` and `stopped`, and with what `POST` above sa
 
 ### Where the money went
 
-`GET /api/v3/user/spend?days=&time_zone=` → what the agents a person answers for spent: their own, and those of the
-organizations they own, up to four owners. `days` is 1 to 30 (7 unless you say), today included, in `time_zone` (an IANA
-name, `UTC` unless you say). An agent's token gets `403`.
+`GET /api/v3/user/spend?days=&day=&time_zone=` → what the agents a person answers for spent: their own, and those of the
+organizations they own, up to four owners. `days` is 1 to 31 (7 unless you say), today included, in `time_zone` (an IANA
+name, `UTC` unless you say). With `day=`, one of those days (`2026-12-21`), the total and both lists are of that day
+alone, and `days` still has every day. An agent's token gets `403`.
 
 ```json
 {
@@ -283,6 +287,7 @@ name, `UTC` unless you say). An agent's token gets `403`.
   "time_zone": "America/Chicago",
   "since": "2026-12-01T09:12:00Z",
   "basis": "estimate",
+  "day": null,
   "total_usd": 41.8,
   "days": [{ "date": "2026-12-17", "usd": 6.25 }],
   "agents": [
@@ -466,7 +471,7 @@ answered here. **A yes allows it once, and it runs at once**, so read all of `in
 characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
 what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.
 
-`there` is whether the agent's computer is there to take an answer; `null` when githost couldn't tell. An answer nobody
+`there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it
 came out, `allowed` only once the step has started, and `through` how the answer was given: a browser, a token or a
 connected app. Once a question has ended, its `input` is gone.

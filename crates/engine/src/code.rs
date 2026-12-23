@@ -210,6 +210,8 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
             "overlap-paths" => Out::Json(200, super::overlap::held_pairs(&g, o)?),
             // A base branch's move, for its open pull requests (overlap.rs base_moved).
             "base-moved" => Out::Json(200, super::overlap::base_moved(&g, o)?),
+            // Whether a stack's pull requests bring to their new base what they did to the old (merge.rs; githost#344).
+            "same-change" => Out::Json(200, super::merge::same_changes(&g, o)?),
             // The actions that write (a merge, and git's objects made one at a time): only with the `write` EngineDomain passes on a push grant
             // (and on no read), and a key under it.
             "merge" | "make" => {
@@ -2353,21 +2355,25 @@ const MAX_DOCS: usize = 512;
 const MAX_SHAS: usize = 100;
 const MAX_DOC: usize = 128 * 1024;
 
-/// `{docs: [markdown]}` → `{html: [html]}`: each rendered as a README is (CommonMark plus GitHub's
+/// `{docs: [markdown], github?: [index]}` → `{html: [html]}` (`github`: the docs copied from there): each rendered as a README is (CommonMark plus GitHub's
 /// extensions, sanitized), relative links left as written. At most MAX_DOCS, each cut at MAX_DOC.
 fn markdown_docs(o: &Value, refs: Option<&markdown::Refs>) -> Value {
+    let github: Vec<u64> = o.get("github").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).collect();
+    let copied = refs.filter(|_| !github.is_empty()).map(|r| markdown::Refs { from_github: true, ..r.clone() });
     let html: Vec<String> = o
         .get("docs")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .take(MAX_DOCS)
-        .map(|d| {
+        .enumerate()
+        .map(|(i, d)| {
             let s = d.as_str().unwrap_or("");
             let mut end = s.len().min(MAX_DOC);
             while !s.is_char_boundary(end) {
                 end -= 1;
             }
+            let refs = if github.contains(&(i as u64)) { copied.as_ref() } else { refs };
             markdown::render_with(&s[..end], &|_, _| None, refs)
         })
         .collect();

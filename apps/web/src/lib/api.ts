@@ -59,6 +59,8 @@ export interface RepoDetail {
   archived: boolean;
   /** When it was archived; null while it isn't, or where githost didn't keep it. */
   archivedAt: number | null;
+  /** The agent that made it, by id, for those with a role here; null where a person did. */
+  madeBy?: number | null | undefined;
   /** For whoever can write to it, while its template's files are on their way or didn't arrive. */
   starting?: Starting | undefined;
   /** A template: anyone who can read it can start a repository with its files. */
@@ -150,6 +152,8 @@ export interface LogEntry {
   on_behalf_of?: { login: string; id: number | null } | null;
   /** In a fork: the pull request, in the repository it was forked from, that let its maker push here. */
   through?: number;
+  /** The first line of the commit it moved the ref to, where that was at hand and nothing was removed for good since. */
+  title?: string;
 }
 /** A kept tip (`GET /api/v3/repos/{o}/{r}/archived-refs`, docs/api/archived-refs.md). */
 export interface ArchivedRef {

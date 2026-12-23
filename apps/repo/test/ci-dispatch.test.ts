@@ -227,6 +227,65 @@ describe("ci/dispatch", () => {
     expect(w.started).toEqual([]);
   });
 
+  it("at the month's machine limit fails a new run before it takes its group, and starts one that's all on somebody's own computer (#919)", async () => {
+    const w = await world();
+    const group = { group: "deploy", cancelInProgress: true };
+    w.files = [workflow({ concurrency: group, jobs: { ship: {} } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    expect(w.started).toHaveLength(1);
+    const going = await runNow(w);
+    w.admit = {
+      ok: false,
+      reason: "over-limit",
+      message: "acme's cloud machines have reached their limit for the month",
+      limit: {
+        code: "machine_time_limit",
+        account: "acme",
+        plan: null,
+        setBy: "site",
+        used: 5,
+        included: 5,
+        refusedAt: 5,
+        until: Date.now() + 1000,
+        page: null,
+      },
+    };
+    w.files = [
+      workflow({ concurrency: group, jobs: { ship: {} } }),
+      workflow(
+        { jobs: { mac: { computer: {} } } },
+        ".github/workflows/own.yml",
+      ),
+    ];
+    await pushed(w, "refs/heads/main", A, B);
+    await drive(w);
+    expect(w.started).toHaveLength(1);
+    const runs = await withAccess(w, ({ context }) =>
+      context.sql
+        .exec<{ path: string; run_id: number; conclusion: string | null }>(
+          "SELECT w.path, r.run_id, r.conclusion FROM ci_runs r JOIN ci_workflows w ON w.workflow_id = r.workflow_id ORDER BY r.run_id",
+        )
+        .toArray(),
+    );
+    // The deploy that was going goes on, and the new one says why it isn't.
+    expect(runs[0]).toMatchObject({ run_id: going.runId, conclusion: null });
+    expect(runs.slice(1).map((r) => [r.path, r.conclusion])).toContainEqual([
+      CI,
+      "failure",
+    ]);
+    expect(
+      await withAccess(w, ({ context }) =>
+        context.sql
+          .exec("SELECT title FROM ci_annotations WHERE title LIKE '%limit%'")
+          .toArray(),
+      ),
+    ).toEqual([
+      { title: "Not started: this month's machine limit is reached" },
+    ]);
+    expect(runs.map((r) => r.path)).toContain(".github/workflows/own.yml");
+  });
+
   it("starts nothing in a deleted organization, whatever asked, and shows no run for it", async () => {
     const w = await world();
     w.admit = {

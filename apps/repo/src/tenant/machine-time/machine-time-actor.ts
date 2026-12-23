@@ -78,16 +78,18 @@ function lapse(context: Tenant.Context, now: number): void {
 
 /**
  * Its people hear that the month is near its limit, or at it, once each (noticeDue). Where neither is so and
- * they were `told` of a limit that no longer holds, that's settled. In the caller's transaction.
+ * they were `told` of a limit that no longer holds, that's settled. `refused`: a workflow's run just was.
+ * In the caller's transaction.
  */
 function queueNotice(
   sql: SqlStorage,
   rates: MachineTime.Rates,
   now: number,
   told = false,
+  refused = false,
 ): void {
   const due =
-    MachineTimeOps.noticeDue(sql, rates, now) ??
+    MachineTimeOps.noticeDue(sql, rates, now, refused) ??
     (told ? easedOf(MachineTimeOps.state(sql, rates, now)) : null);
   if (due === null) return;
   QueueSql.enqueue<UsageActor.Message>(
@@ -120,7 +122,11 @@ function queueLifted(context: Tenant.Kept, at: number): void {
  * Why none of the payer's cloud machines may start now: the month's limit on what they cost, or its plan's
  * minutes; null when one may. In the caller's transaction, once what ran out is taken out (lapse).
  */
-function refusal(context: Tenant.Context, now: number): HttpError | null {
+function refusal(
+  context: Tenant.Context,
+  now: number,
+  starts: MachineTimeOps.Starts = "agent",
+): HttpError | null {
   const { env, sql } = context;
   const payer = UsageOps.payerOf(context);
   return (
@@ -129,14 +135,19 @@ function refusal(context: Tenant.Context, now: number): HttpError | null {
       MachineTimeOps.ratesOf(env.MACHINE_RATES),
       {
         login: payer.login,
+        organization: payer.organization,
         page: PlanConfig.planUrl({
           login: payer.login,
           organization: payer.organization,
           origin: env.PUBLIC_ORIGIN,
         }),
       },
+      starts,
       now,
-    ) ?? UsageOps.machineMinutesRefusal(sql, now)
+    ) ??
+    (starts === "job"
+      ? UsageOps.ciMinutesRefusal(sql, now)
+      : UsageOps.machineMinutesRefusal(sql, now))
   );
 }
 
@@ -144,12 +155,19 @@ function refusal(context: Tenant.Context, now: number): HttpError | null {
 function refusedNow(
   context: Tenant.Context,
   now: number,
+  starts: MachineTimeOps.Starts = "agent",
 ): MachineTime.Refused | null {
-  const refused = refusal(context, now);
+  const refused = refusal(context, now, starts);
   if (refused?.planLimit === undefined) return null;
   const { planLimit, message } = refused;
   const until = planLimit.until ?? MachineTimeOps.monthEnd(now);
   return { message, limit: { ...planLimit, until } };
+}
+
+/** As refusal(), for a run that would start, or a job that would. In the caller's transaction. */
+function admitJobs(context: Tenant.Context, now: number): HttpError | null {
+  lapse(context, now);
+  return refusal(context, now, "job");
 }
 
 /** As refusal(), for `runnerId`'s start: refused, it waits, and is told when the limit lifts. */
@@ -250,6 +268,7 @@ export type { MachineTimeMessage as Message };
 export {
   PAGE,
   admit,
+  admitJobs,
   assignPlan,
   followPlan,
   lapse,

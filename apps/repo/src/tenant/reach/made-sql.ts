@@ -58,11 +58,14 @@ function prune(sql: SqlStorage, cutoff: number, limit: number): void {
     .toArray();
 }
 
-/** Where `left` was shut out, `accountId`, which it made or which was made below it, is too. */
+/**
+ * Where `left` was shut out, `accountId`, which it made or which was made below it, is too: by an administrator, if
+ * any it takes this from was.
+ */
 function keepShutOut(sql: SqlStorage, left: number, accountId: number): void {
   sql.exec(
-    "INSERT INTO shut_out (repo_id, account_id) SELECT repo_id, ? FROM shut_out WHERE account_id = ? " +
-      "ON CONFLICT DO NOTHING",
+    "INSERT INTO shut_out (repo_id, account_id, by_own) SELECT repo_id, ?, by_own FROM shut_out WHERE account_id = ? " +
+      "ON CONFLICT DO UPDATE SET by_own = 0 WHERE by_own = 1 AND excluded.by_own = 0",
     accountId,
     left,
   );

@@ -76,6 +76,10 @@ Every ref update, from a push, a merge or a release, is in the repository's **Ac
 made it, whatever its commits claim. Its page, `/<owner>/<repo>/activity`, lists recent pushes and branches
 made and deleted; **Recent activity** on the Overview links to it.
 
+Each day has its own heading, and each entry its time. A push says what it did in the first line of the newest
+commit it brought. Pushes from before late December 2026 don't have that line, and removing a commit for good takes it
+from every push so far. **Only main**, or whatever the default branch is called, shows what reached that branch.
+
 ## Branches in the browser
 
 The branch picker on the **Code** tab lists the branches pushed most recently first, and finds any

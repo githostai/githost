@@ -45,6 +45,7 @@ import * as ContentsOps from "./rest/contents-ops.ts";
 import * as ProvenanceOps from "./rest/provenance-ops.ts";
 import * as AccountKeysOps from "./rest/account-keys-ops.ts";
 import * as RepoKeysOps from "./rest/repo-keys-ops.ts";
+import { routeGithubImport } from "./rest/github-import-ops.ts";
 import * as RepoMirrorOps from "./rest/repo-mirror-ops.ts";
 import { exportRoute } from "./rest/export-ops.ts";
 import { importsRoute } from "./rest/imports-ops.ts";
@@ -2657,6 +2658,15 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
   // Imports: /api/repos/:owner/:repo/imports/….
   if (owner !== undefined && name !== undefined && area === "imports")
     return await importsRoute(call, owner, name, s.slice(3));
+  // Its issues, copied from GitHub: /api/repos/:owner/:repo/github-import.
+  if (owner !== undefined && name !== undefined && area === "github-import")
+    return await routeGithubImport(
+      call,
+      routing.request.method,
+      owner,
+      name,
+      s.slice(3),
+    );
   // A repository's mirror: /api/repos/:owner/:repo/mirror, and /push below it.
   if (owner !== undefined && name !== undefined && area === "mirror")
     return await RepoMirrorOps.routeRepoMirror(

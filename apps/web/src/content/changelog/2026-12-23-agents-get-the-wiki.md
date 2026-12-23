@@ -1,7 +1,7 @@
 ---
 title: "Agents have the wiki beside the code"
 date: "2026-12-23"
-order: 8
+order: 13
 added: "2026-12-23T11:48:22Z"
 docs:
   label: "Agents and the wiki"

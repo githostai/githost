@@ -133,6 +133,8 @@ interface Props {
   reach: Reach;
   /** The agents here, by login, that wait since their person stopped them. */
   held: readonly string[];
+  /** The agent whose place this is, by login: undefined in a person's own. */
+  its: string | undefined;
   /** Asks the agent whose place it is to show an app it runs. Undefined where nobody could answer. */
   showApp: ShowApp | undefined;
   /** The agent has a question open for its person. */
@@ -234,6 +236,7 @@ export default function Workspace({
   repo,
   reach,
   held,
+  its,
   showApp,
   asking,
   onSession,
@@ -1501,6 +1504,7 @@ export default function Workspace({
                 running={
                   <Running
                     whose={whose}
+                    its={its}
                     held={held}
                     showApp={showApp}
                     pressed={pressed}
