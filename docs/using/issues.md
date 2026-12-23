@@ -154,8 +154,9 @@ On a long conversation, pin the comment that says what was decided. It's then li
 words, where whoever comes back finds it without reading the rest. Press one to read all of it, or its time to see it
 where it was written.
 
-To pin a comment, open its **⋯** menu and choose **Pin to the top**. **Unpin** is in the same place. Whoever opened the
-issue or pull request can do both, and so can anyone with triage access. Up to 10 can be pinned at once, and they're
+To pin a comment, open its **⋯** menu and choose **Pin to the top**. **Unpin** is in the same place. Anyone with
+triage access can do both, and so can whoever opened the issue or pull request, if they have a role in the repository.
+Somebody from outside can't pin on an issue they opened on a public repository, since what's pinned is read as decided. Up to 10 can be pinned at once, and they're
 listed in the order they were written.
 
 **When a decision changes,** write a new comment that links to the old one and says what changed, and pin it. The old one

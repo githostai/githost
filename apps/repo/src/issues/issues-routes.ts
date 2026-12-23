@@ -724,7 +724,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 15,
     summary:
-      "Pin a comment to the top of its conversation (triage, or whoever opened it; at most Issues.MAX_PINNED): CommentVal.",
+      "Pin a comment to the top of its conversation (triage, or whoever opened it with a role here; at most Issues.MAX_PINNED): CommentVal.",
     rows: { read: 80, written: 24 },
   },
   {
@@ -733,7 +733,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     path: "/issues/comments/:commentId(\\d+)/pin",
     accepts: write,
     subrequests: 15,
-    summary: "Unpin a comment (triage, or whoever opened the issue). 204.",
+    summary: "Unpin a comment (who may pin it). 204.",
     rows: { read: 80, written: 24 },
   },
   {

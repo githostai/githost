@@ -164,7 +164,7 @@ const S = {
   pin: {
     type: "boolean",
     description:
-      "True pins the comment to the top of the issue or pull request, where whoever comes back reads it first. It's for what was decided, said so it stands alone, not for a report. If it changes what an earlier pinned comment says, link that one and say what changes, and take the earlier one down (edit_comment, `pin: false`) once nothing in it still holds. For someone with triage, or whoever opened the issue.",
+      "True pins the comment to the top of the issue or pull request, where whoever comes back reads it first. It's for what was decided, said so it stands alone, not for a report. If it changes what an earlier pinned comment says, link that one and say what changes, and take the earlier one down (edit_comment, `pin: false`) once nothing in it still holds. For someone with triage, or whoever opened the issue if they have a role in the repository.",
   },
   logins: (what: string) => ({
     type: "array",

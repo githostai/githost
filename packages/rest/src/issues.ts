@@ -675,7 +675,7 @@ export async function deleteComment(
   await IssuesClient.deleteComment(collab(deps), repo.id, commentId);
 }
 
-/** `PUT /repos/:owner/:repo/issues/comments/:id/pin`: triage, or whoever opened the issue. 3 calls, and ≤3 more for `body_html`. */
+/** `PUT /repos/:owner/:repo/issues/comments/:id/pin`: triage, or whoever opened the issue with a role there. 3 calls, and ≤3 more for `body_html`. */
 export async function pinComment(
   deps: Deps,
   owner: string,

@@ -5072,7 +5072,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "A comment pinned to the top of its conversation on the caller's seal (triage, or whoever opened it), and with Accept: …html+json its body as body_html (≤3): rest pinComment (≤6).",
+      "A comment pinned to the top of its conversation on the caller's seal (triage, or whoever opened it with a role there), and with Accept: …html+json its body as body_html (≤3): rest pinComment (≤6).",
   },
   {
     aspect: "rest",

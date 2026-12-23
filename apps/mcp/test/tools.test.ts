@@ -1050,6 +1050,7 @@ function issuePage(path: string): Issues.PageRead {
         close: ALLOWED,
         triage: ALLOWED,
         lock: ALLOWED,
+        pin: ALLOWED,
         react: ALLOWED,
       },
       reactions: [],
@@ -4443,6 +4444,35 @@ describe("the issue tools", () => {
     expect(at(down.body, "result", "structuredContent", "pinned")).toBe(false);
     expect(at(line.body, "result", "isError")).toBe(true);
     expect(at(neither.body, "result", "isError")).toBe(true);
+  });
+
+  it("says the text was saved when the pin after it is refused (#901)", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.path === "/issues/comments/9/pin"
+          ? {
+              status: 403,
+              body: {
+                error: { type: "forbidden", message: "Pinning needs triage." },
+              },
+            }
+          : repoAnswer(s),
+    });
+    const edit = (args: Record<string, unknown>) =>
+      callTool(w, w.accounts.person.token, "edit_comment", {
+        repo: "mona/kiosk",
+        comment: 9,
+        pin: true,
+        ...args,
+      });
+    const both = await edit({ markdown: "Decided." });
+    expect(at(both.body, "result", "isError")).not.toBe(true);
+    expect(JSON.stringify(both.body)).toContain("edited, but not pinned");
+    expect(
+      at(both.body, "result", "structuredContent", "not_pinned"),
+    ).toBeTypeOf("string");
+    const alone = await edit({});
+    expect(at(alone.body, "result", "isError")).toBe(true);
   });
 
   it("names a text in each item of a list too", () => {

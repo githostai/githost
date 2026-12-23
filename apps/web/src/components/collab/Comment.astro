@@ -60,7 +60,7 @@ interface Props {
   actions?: { edit: string; remove?: string | undefined; history?: string | undefined } | undefined;
   /** It's pinned to the top of the conversation: a label says so. */
   pinned?: boolean | undefined;
-  /** Pin or Unpin in the ⋯ menu, posted to `action`, for who may (triage, or whoever opened the conversation). */
+  /** Pin or Unpin in the ⋯ menu, posted to `action`, for who may (repo's `can.pin`). */
   pinning?: { action: string; entry: string } | undefined;
   /** Where the viewer blocks who wrote it (lib/account/block-links.ts, blockFrom); undefined where they can't. */
   block?: string | undefined;

@@ -1903,11 +1903,24 @@ const editComment: Tool = {
               ...mentionsAmong(names, body, full),
             }),
           );
+    // The text is saved by now: a pin refused after it is said beside it, not as if nothing were done.
+    let refused: string | undefined;
     if (pin !== undefined)
-      await ctx.call("repo", async (token) => {
-        if (pin) await IssuesClient.pinComment(collab(ctx, token), repoId, id);
-        else await IssuesClient.unpinComment(collab(ctx, token), repoId, id);
-      });
+      try {
+        await ctx.call("repo", async (token) => {
+          if (pin)
+            await IssuesClient.pinComment(collab(ctx, token), repoId, id);
+          else await IssuesClient.unpinComment(collab(ctx, token), repoId, id);
+        });
+      } catch (error) {
+        if (edited === undefined) throw error;
+        console.error("mcp: an edited comment wasn't pinned:", error);
+        refused =
+          error instanceof HttpError && error.status < 500
+            ? error.message
+            : "githost couldn't just now: call edit_comment again with only pin";
+      }
+    const done = pin === true ? "pinned" : "unpinned";
     return toolResult(
       false,
       {
@@ -1915,12 +1928,15 @@ const editComment: Tool = {
         ...(edited === undefined
           ? {}
           : { number: edited.issue, updated_at: iso(edited.updatedAt) }),
-        ...(pin === undefined ? {} : { pinned: pin }),
+        ...(pin === undefined || refused !== undefined ? {} : { pinned: pin }),
+        ...(refused === undefined ? {} : { ["not_" + done]: refused }),
       },
-      [
-        ...(edited === undefined ? [] : ["edited"]),
-        ...(pin === undefined ? [] : [pin ? "pinned" : "unpinned"]),
-      ].join(" and "),
+      refused !== undefined
+        ? `edited, but not ${done}: ${refused}`
+        : [
+            ...(edited === undefined ? [] : ["edited"]),
+            ...(pin === undefined ? [] : [done]),
+          ].join(" and "),
     );
   },
 };

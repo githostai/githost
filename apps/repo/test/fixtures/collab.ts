@@ -161,6 +161,7 @@ const COLLAB_FIXTURES = {
           close: signIn,
           triage: signIn,
           lock: signIn,
+          pin: signIn,
           react: signIn,
         },
         reactions: [],

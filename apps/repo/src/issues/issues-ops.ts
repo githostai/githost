@@ -1609,12 +1609,31 @@ function deleteComment(
   });
 }
 
-/** Pinning a comment changes what everybody who opens the issue reads first: triage, or whoever opened it. */
+/** Where a caller stands inside the repository: its owner, or somebody given access to it. */
+const INSIDE: ReadonlySet<Issues.AuthorRelation> = new Set([
+  "owner",
+  "member",
+  "collaborator",
+]);
+
+/**
+ * Who may pin a comment: triage, or whoever opened the issue where they have a role here. What's pinned is what
+ * everybody reads first, and an agent reads it as what was decided. Anybody with an account may open an issue on a
+ * public repository, so having opened it isn't enough: a stranger's words would come to agents as a decision. The
+ * relation is the caller's own as of now, never one kept on a row.
+ */
+const canPin = (
+  acting: Issues.Acting,
+  row: Pick<IssuesSql.IssueRow, "authorId">,
+): boolean =>
+  atLeast(acting, "triage") ||
+  (isAuthor(acting, row.authorId) && INSIDE.has(acting.relation));
+
+const PIN_REFUSED =
+  "Pinning needs triage access, or a role in the repository on an issue you opened.";
+
 function mayPin(acting: Issues.Acting, row: IssuesSql.IssueRow): void {
-  if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))
-    forbidden(
-      "only whoever opened it or someone with triage access can pin a comment here",
-    );
+  if (!canPin(acting, row)) forbidden(PIN_REFUSED);
 }
 
 /** Pin or unpin `comment` in the caller's transaction: its row, the timeline's line and the event. */
@@ -2542,6 +2561,7 @@ function viewerOf(
         close: signIn,
         triage: signIn,
         lock: signIn,
+        pin: signIn,
         react: signIn,
       },
       reactions: [],
@@ -2579,6 +2599,7 @@ function viewerOf(
       close: ownOrTriage,
       triage: triage ? ALLOWED : needsTriage,
       lock: triage ? ALLOWED : needsTriage,
+      pin: canPin(acting, row) ? ALLOWED : refused(PIN_REFUSED, null),
       react: locked,
     },
     reactions: IssuesSql.selectOwnReactions(

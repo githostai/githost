@@ -1,7 +1,7 @@
 // The comments pinned to the top of a conversation, as the page lists them (lib/pinned.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pinnedRows } from "../src/lib/pinned.ts";
+import { pinnedRows, withoutIds } from "../src/lib/pinned.ts";
 
 const rows = (bodies: readonly string[], held: readonly number[] = []) =>
   pinnedRows(
@@ -48,4 +48,19 @@ void test("an earlier one names the last later one that links to it, and never t
     got.map((r) => r.later?.id),
     [3, undefined, undefined],
   );
+});
+
+void test("a pinned copy loses its ids and nothing else", () => {
+  assert.equal(
+    withoutIds('<h2 id="user-content-a" dir="auto">A</h2><p>id="b"</p>'),
+    '<h2 dir="auto">A</h2><p>id="b"</p>',
+  );
+  const link =
+    '<a href="https://x.test" title=" id=" rel="nofollow noreferrer">x</a>';
+  assert.equal(withoutIds(link), link);
+  assert.equal(
+    withoutIds('<input type="checkbox" checked id="t" disabled>'),
+    '<input type="checkbox" checked disabled>',
+  );
+  assert.equal(withoutIds(undefined), undefined);
 });

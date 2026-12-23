@@ -49,3 +49,13 @@ export function pinnedRows<P, C extends Told>(
     later: all.slice(i + 1).findLast((l) => linksTo(l.c.body, c.id))?.c,
   }));
 }
+
+/**
+ * `html` without its elements' ids. The same comment may be on the page twice, and only its own place keeps the
+ * anchors its text makes. It steps over whole attributes, so one whose value holds " id=" stays as it is.
+ */
+export const withoutIds = (html: string | undefined): string | undefined =>
+  html?.replace(
+    /(<[a-z][^\s>]*(?:\s+[\w:-]+(?:="[^"]*")?)*?)\s+id="[^"]*"/g,
+    "$1",
+  );

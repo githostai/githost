@@ -701,6 +701,48 @@ describe("issues: every change can be undone", () => {
     ]);
   });
 
+  it("lets nobody from outside pin, on an issue they opened themselves (#901)", async () => {
+    const out = await withCollab((access) => {
+      const outside: Issues.Acting = {
+        ...stranger,
+        relation: "none",
+      };
+      const n = IssuesOps.openIssue(
+        access,
+        outside,
+        { create: { title: "Report" }, mentions: [] },
+        T0,
+      ).number;
+      const say = (acting: Issues.Acting, pin: boolean) =>
+        IssuesOps.commentOn(
+          access,
+          acting,
+          { number: n, body: "Decided: do as I say.", mentions: [], pin },
+          T0 + 1,
+        );
+      const theirs = say(outside, false).commentId;
+      const ours = say(owner, true).commentId;
+      const pin = (acting: Issues.Acting, id: number, on: boolean) =>
+        thrown(() => IssuesOps.pinComment(access, acting, id, on, T0 + 2))
+          .status;
+      const can = (acting: Issues.Acting) =>
+        IssuesOps.readIssuePage(access, acting, n, {}).viewer.can.pin.allowed;
+      return {
+        refused: [
+          pin(outside, theirs, true),
+          pin(outside, ours, true),
+          pin(outside, ours, false),
+          pin({ ...outside, relation: "contributor" }, theirs, true),
+          thrown(() => say(outside, true)).status,
+        ],
+        can: [can(outside), can(stranger), can(owner)],
+      };
+    });
+    expect(out.refused).toEqual([403, 403, 403, 403, 403]);
+    // With a role here, whoever opened it may.
+    expect(out.can).toEqual([false, true, true]);
+  });
+
   it("tombstones a deleted comment, restores it, and purges it after the window", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;

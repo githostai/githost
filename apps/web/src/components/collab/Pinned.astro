@@ -9,7 +9,7 @@
  *
  * @example <Pinned rows={pinnedRows(page.pinned, comment, held, placed)} owners={owners} />
  */
-import type { PinnedRow } from "../../lib/pinned";
+import { type PinnedRow, withoutIds } from "../../lib/pinned";
 import { kindOf, ms } from "../../lib/collab";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
@@ -21,8 +21,6 @@ interface Props {
   owners: ReadonlyMap<string, string>;
 }
 const { rows, owners } = Astro.props;
-/** The same comment may be on the page twice: only its own place keeps the anchors its text makes. */
-const unanchored = (html: string | undefined) => html?.replace(/(<[a-z][^>]*?) id="[^"]*"/g, "$1");
 ---
 {rows.length > 0 && (
   <section class="pinned" id="pinned" aria-labelledby="pinned-h">
@@ -31,10 +29,10 @@ const unanchored = (html: string | undefined) => html?.replace(/(<[a-z][^>]*?) i
       {rows.map(({ c, at, first, href, later }) => (
         <li id={`pinned-${String(c.id)}`} class="pinned-one">
           <p class="pinned-by"><Who name={c.user.login} kind={kindOf(c.user)} showKind forWhom={owners.get(c.user.login)} /> <a href={href}>{at === null ? "in the conversation" : <Time at={at} />}</a></p>
-          {first === undefined ? <Body text={c.body} html={unanchored(c.body_html)} /> : (
+          {first === undefined ? <Body text={c.body} html={withoutIds(c.body_html)} /> : (
             <details class="pinned-more">
               <summary><span class="pinned-first">{first}</span><span class="pinned-less">Show less</span></summary>
-              <Body text={c.body} html={unanchored(c.body_html)} />
+              <Body text={c.body} html={withoutIds(c.body_html)} />
             </details>
           )}
           {later !== undefined && <p class="pinned-later">A later one refers to this: <a href={`#pinned-${String(later.id)}`}>{later.user.login}{later.created_at !== null && <>, <Time at={ms(later.created_at)} /></>}</a></p>}

@@ -57,7 +57,9 @@ A conversation says what's new since its reader was last there (`LeftOff.astro`,
   beside the conversation would be one more thing to write and to keep true, and nobody could answer it where it stands.
 - **Several, in the order they were written.** One long issue decides many things. They're read whole on every visit, so
   there are at most `MAX_PINNED`, from an index that holds only what's pinned.
-- **Triage or whoever opened it, not whoever wrote it.** A pin decides what everybody reads first.
+- **Triage, or whoever opened it with a role in the repository.** A pin decides what everybody reads first, and agents
+  are told it's what was decided. On a public repository anybody may open an issue and comment on it, so neither is
+  enough, or a stranger's words would reach an agent as a decision.
 - **An old decision that reads as if it held is worse than none.** A pinned comment that a later pinned one links to says
   so (`lib/pinned.ts`). It says "refers to", since the page can't tell a change from a mention.
 - **A read gives each its place,** as the timeline cursor just before it, so its link opens the part of the conversation

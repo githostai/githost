@@ -965,6 +965,7 @@ type IssueViewerAction =
   | "close"
   | "triage"
   | "lock"
+  | "pin"
   | "react";
 
 interface IssueAllowance {
