@@ -755,7 +755,7 @@ function waitsOf(
   const up = live !== undefined && live.failedTurn !== null;
   if (
     cause !== undefined &&
-    !(up && cause === live.failedTurn?.cause) &&
+    !(up && cause === live.failedTurn.cause) &&
     !(isCause(cause) && causeRow(cause).messageWakes === true)
   )
     return { why: cause };

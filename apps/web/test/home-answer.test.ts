@@ -217,11 +217,11 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
 
 void test("a turn Claude refused leads to Wake on the agent's page, never to starting another (githost#915)", () => {
   const [one1] = troublesOf(one("jun/fixer", "turn-refused"), "jun", when);
-  assert.deepEqual(one1?.act, { kind: "wake", agent: "jun/fixer" });
-  assert.match(one1?.detail ?? "", /^Wake it, or write to it/);
+  assert.deepEqual(one1.act, { kind: "wake", agent: "jun/fixer" });
+  assert.match(one1.detail ?? "", /^Wake it, or write to it/);
   const [many] = troublesOf(needs([group("turn-refused", 3)]), "jun", when);
-  assert.deepEqual(many?.act, { kind: "agents" });
-  assert.match(many?.detail ?? "", /^Wake them, or write to them/);
+  assert.deepEqual(many.act, { kind: "agents" });
+  assert.match(many.detail ?? "", /^Wake them, or write to them/);
 });
 
 void test("a stopped lead is one line with the agents that wait for it (githost#157)", () => {
