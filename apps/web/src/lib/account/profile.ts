@@ -99,12 +99,13 @@ import {
 } from "./left-work";
 import { askedWords, NOTHING_ASKED } from "./asked-there";
 import {
-  askedMessage,
   restAsLeft,
   restIds,
+  restMessages,
   restPlaces,
   restRepos,
   restShown,
+  withMessages,
   type RestShown,
 } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
@@ -1322,7 +1323,8 @@ async function profileOf(
     ]),
   ];
   // The message it asked the reader in, where it waits on one: their Inbox knows whether they've answered that.
-  const question = askedMessage(
+  // With the message each of its questions to the reader was asked in, where they can be answered apart (githost#955).
+  const rest = withMessages(
     goalView?.rest ?? null,
     (streamRead?.events ?? []).flatMap((e) =>
       e.kind === "message" && e.question !== null && e.toId === s.viewerId
@@ -1359,8 +1361,8 @@ async function profileOf(
     // page says so once the agent has read the answer.
     askedWords(
       s,
-      restPlaces(goalView?.rest ?? null, s.viewerId),
-      question === undefined ? [] : [question],
+      restPlaces(rest, s.viewerId),
+      restMessages(rest, s.viewerId),
     ).catch(() => NOTHING_ASKED),
   ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
@@ -1579,14 +1581,7 @@ async function profileOf(
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
-      restAsLeft(
-        goalView?.rest ?? null,
-        inInbox.asked,
-        s.viewerId,
-        question === undefined
-          ? null
-          : (inInbox.answered.get(question) ?? null),
-      ),
+      restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
       loginOf,
       (id) => {
         const name = repo(id);
