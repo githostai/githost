@@ -25,6 +25,9 @@
 // - Every write is one transactionSync, so nothing interleaves inside a write.
 //
 // Unasked calls: none. The channel hibernates; a message on it is a ping, and its close is written here.
+//
+// Access ends: with the take that opened the channel, within its wait (WAIT_MAX_S, under a minute). The next take is
+// a request of its own, and is refused.
 import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type {
