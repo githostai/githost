@@ -120,7 +120,7 @@ A replayed event applies as of now, after what its stream delivered since. A sta
 
 ### An organization's audit log
 
-`GET /api/v3/orgs/:org/audit-log?per_page=&after=&what=&why=` (GitHub's route) is for the
+`GET /api/v3/orgs/:org/audit-log?per_page=&after=&by=&what=&why=` (GitHub's route) is for the
 organization's owners, on a session or a token for every repository with `administration: read`,
 and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, by when each happened and the latest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
@@ -130,7 +130,8 @@ agents, secrets and who gets them (`secret`, `secret-use`), and a repository's m
 `null` for the organization's own, `r<id>` a repository's, `a<id>` an account's), `reason` (why a site
 administrator says they did it, else `null`) and the whole
 `entry`, with ids and what stood `before` and `after`, never a secret's value or free text beyond that reason; a secret is there by its name. `per_page` is
-at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. A
+at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. `by`
+is a person's login or an agent's `owner/name`, retired or not (the one at work, where a retired agent's name was taken again): only what they did, and what followed from it elsewhere. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
 same log is the organization's Settings › Audit log page. A person's own is their Settings › Security log
 page, which only they can open.
