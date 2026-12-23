@@ -12,15 +12,24 @@ import type * as Runner from "../runner/runner.ts";
 import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
 
+/** A codespace's save as the version before this answers it. */
+type OlderSave = Omit<Codespace.Save, "left"> &
+  Partial<Pick<Codespace.Save, "left">>;
+
 /**
  * `c` whole: for a few minutes after a deploy an object still on the version before this answers without
- * `unsaved`, and has nothing to say of it.
+ * `unsaved`, or its save's `left` (new in deploy 59), and has nothing to say of it.
  */
 function whole(c: Codespace.Val): Codespace.Val {
   const {
     unsaved,
   }: { readonly unsaved?: Codespace.Val["unsaved"] | undefined } = c;
-  return { ...c, unsaved: unsaved ?? null };
+  const save: OlderSave | null = c.save ?? null;
+  return {
+    ...c,
+    unsaved: unsaved ?? null,
+    save: save === null ? null : { ...save, left: save.left ?? null },
+  };
 }
 
 /** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
