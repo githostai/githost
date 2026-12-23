@@ -156,6 +156,8 @@ browser's picture: save a file, and if the app updates itself, the picture chang
 go to another of its pages, and see it as wide as a phone or a computer. <kbd>F6</kbd> gives the keyboard back to the
 page. If the connection drops, the app is as you left it for three minutes.
 
+- Something that goes on moving by itself, such as an animation, slows down after a few seconds to save data. Move the
+  pointer over the app, or press **Play smoothly** under it.
 - Looking at an app doesn't keep the codespace awake. Pressing and typing in it does.
 - At most two views are open at once. A third closes the oldest.
 - Files can't be downloaded through it, and a screen reader can't read a picture. For those, and to work in the app for
