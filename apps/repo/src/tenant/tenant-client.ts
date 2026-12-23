@@ -14,6 +14,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
 import type * as Restores from "./stepped-in/restores.ts";
@@ -2220,11 +2221,12 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Listing.Home>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
-  const { toTry }: { readonly toTry?: Listing.Home["toTry"] | undefined } =
-    home;
-  return { ...home, toTry: toTry ?? { offers: [], more: false } };
+  ).json<Older<Listing.Home, "toTry" | "month">>();
+  return {
+    ...home,
+    toTry: home.toTry ?? { offers: [], more: false },
+    month: home.month ?? [],
+  };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2383,14 +2385,38 @@ async function tenantViewSources(
   ).json<Views.SourcesAnswer>();
 }
 
+type OlderStanding = Omit<
+  Needs.Answer["standings"][number],
+  "agents" | "groups"
+> & {
+  readonly agents: readonly Older<
+    Needs.Agent,
+    "working" | "startedBy" | "on" | "message"
+  >[];
+  readonly groups: readonly Older<Needs.Group, "runner">[];
+};
+
 /** `GET /views/needs` (a principal), at their own Tenant: how their agents stand, wherever they are. */
 async function tenantViewNeeds(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Needs.Answer> {
-  return (
+  const { standings } = await (
     await callTenant(access, ref, "GET", "/views/needs")
-  ).json<Needs.Answer>();
+  ).json<{ readonly standings: readonly OlderStanding[] }>();
+  return {
+    standings: standings.map((s) => ({
+      ...s,
+      agents: s.agents.map((a) => ({
+        ...a,
+        working: a.working ?? null,
+        startedBy: a.startedBy ?? null,
+        on: a.on ?? null,
+        message: a.message ?? null,
+      })),
+      groups: s.groups.map((g) => ({ ...g, runner: g.runner ?? null })),
+    })),
+  };
 }
 
 /** `PUT /views/sources/:sourceId` (a principal). */

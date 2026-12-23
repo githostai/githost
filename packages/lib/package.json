@@ -26,6 +26,7 @@
     "./conversation": "./src/conversation.ts",
     "./outside-tokens": "./src/outside-tokens.ts",
     "./mentions": "./src/mentions.ts",
+    "./older": "./src/older.ts",
     "./offer": "./src/offer.ts",
     "./text-names": "./src/text-names.ts",
     "./failed-turn": "./src/failed-turn.ts",
