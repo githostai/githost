@@ -440,7 +440,7 @@ describe("a role's guide (GET /starts/guide)", () => {
   });
 });
 
-describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
+describe("a repository's devcontainer.json (GET /starts/unasked)", () => {
   /** An engine holding `files` (path to text; null: too large to read) at every commit, and the calls. */
   const holding = (
     access: Repo.ContextAccess,
@@ -630,6 +630,8 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
       readonly down?: true;
       /** The agent that made this one, and whether it's still its own. */
       readonly made?: { readonly by: number; readonly own: boolean };
+      /** What it holds, in place of a devcontainer.json that asks for something. */
+      readonly files?: Readonly<Record<string, string>>;
     } = {},
   ) =>
     await withCollab(async (plain) => {
@@ -652,7 +654,11 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
       push(plain, ZERO, A, T0);
       const text =
         '{"postCreateCommand": "make", "containerEnv": {"A": "1"}, "hostRequirements": {"cpus": 4}}';
-      const held = holding(plain, { ".devcontainer.json": text }, calls);
+      const held = holding(
+        plain,
+        world.files ?? { ".devcontainer.json": text },
+        calls,
+      );
       const access: Repo.ContextAccess = {
         ...held,
         context: {
@@ -718,16 +724,22 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
         },
       };
       try {
-        const got = await StartsDevcontainer.devcontainerFor(
+        const unasked = await StartsDevcontainer.runsUnasked(
           access,
           { accountId: 44, ownerId },
           chain,
           null,
         );
-        return { got, calls, chains };
+        return {
+          got: unasked.devcontainer,
+          stranger: unasked.stranger,
+          calls,
+          chains,
+        };
       } catch (error) {
         return {
           got: error instanceof HttpError ? error.status : String(error),
+          stranger: undefined,
           calls,
           chains,
         };
@@ -793,7 +805,14 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
   ] as const)(
     "is withheld in %s: no command, environment, size or image",
     async (_who, parentId, world) => {
-      const { got } = await readFor(PERSON, "write", parentId, [], world);
+      const { got, stranger } = await readFor(
+        PERSON,
+        "write",
+        parentId,
+        [],
+        world,
+      );
+      expect(stranger).toBe(parentId === null ? "other" : "fork");
       expect(got).toEqual({
         devcontainer: {
           path: ".devcontainer.json",
@@ -815,6 +834,17 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
       });
     },
   );
+
+  it("says whose the files are with no devcontainer.json too, for its Claude Code settings (#942)", async () => {
+    const of = async (person: number) => {
+      const { got, stranger } = await readFor(person, "write", null, [], {
+        files: {},
+      });
+      return { got, stranger };
+    };
+    expect(await of(OWNER)).toEqual({ got: null, stranger: null });
+    expect(await of(PERSON)).toEqual({ got: null, stranger: "other" });
+  });
 
   it("fails, and says neither, while an organization doesn't answer", async () => {
     const { got } = await readFor(PERSON, "write", null, [], { down: true });
@@ -965,7 +995,7 @@ describe("rows a start's reads cost (#220)", () => {
     "/starts/transcripts",
     "/starts/guide?role=worker&owner=" + String(OWNER),
     "/starts/guide/check?role=worker",
-    "/starts/devcontainer?owner=" + String(OWNER) + "&chain=",
+    "/starts/unasked?owner=" + String(OWNER) + "&chain=",
   ];
   const measured = (branches: number) =>
     withCollab(async (plain) => {

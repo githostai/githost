@@ -130,10 +130,10 @@ async function routeStarts(
       ),
     );
   }
-  if (route.path === "/starts/devcontainer") {
+  if (route.path === "/starts/unasked") {
     const agent = startingAgentOf(access, url);
     return json(
-      await StartsDevcontainer.devcontainerFor(
+      await StartsDevcontainer.runsUnasked(
         access,
         agent.actor,
         agent.chain,

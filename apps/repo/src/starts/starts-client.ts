@@ -1,6 +1,6 @@
 // The starts aspect's typed client (backend-client): one function per route in starts-routes.ts,
 // each one call to `r<repoId>`, on issues-client.ts's callRepo.
-import type { DevcontainerStart } from "@githost/lib/devcontainer";
+import type { DevcontainerStart, RunsUnasked } from "@githost/lib/devcontainer";
 import { queryString as query } from "../client-url.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Starts from "./starts.ts";
@@ -33,23 +33,23 @@ async function readGuide(
 }
 
 /**
- * `GET /starts/devcontainer`: what a codespace's start takes from the repository's devcontainer.json,
- * or null (auth's, acting for the agent that starts, with its owner and its chain as auth records them).
+ * `GET /starts/unasked`: what of the repository's own runs with nobody asked, its devcontainer.json's part and whose
+ * files they are (auth's, acting for the agent that starts, with its owner and its chain as auth records them).
  */
-async function readDevcontainer(
+async function readUnasked(
   access: CollabAccess,
   repoId: number,
   path: string | null,
   agent: { readonly ownerId: number; readonly chain: readonly number[] },
-): Promise<DevcontainerStart | null> {
+): Promise<RunsUnasked> {
   const q: Record<string, string> = {
     owner: String(agent.ownerId),
     chain: agent.chain.join(","),
   };
   if (path !== null) q["path"] = path;
   return (
-    await callRepo(access, repoId, "GET", "/starts/devcontainer" + query(q))
-  ).json<DevcontainerStart | null>();
+    await callRepo(access, repoId, "GET", "/starts/unasked" + query(q))
+  ).json<RunsUnasked>();
 }
 
 /** `GET /starts/wiki`, of a wiki by its own id: its size, or null with no pages, for the agent that starts (auth's). */
@@ -154,7 +154,7 @@ export {
   readPull,
   readTranscripts,
   readGuide,
-  readDevcontainer,
+  readUnasked,
   readSetup,
   readWiki,
   checkGuide,

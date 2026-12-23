@@ -4,7 +4,7 @@
 import { reads } from "@githost/directory/d1";
 import { DEFAULT_RUNS_ON, FALLBACK_MODEL } from "@githost/lib/agent-model";
 import { importIssuerKeys, getAuthClaims } from "@githost/lib/claims";
-import { devcontainerStart } from "@githost/lib/devcontainer";
+import { devcontainerStart, type Stranger } from "@githost/lib/devcontainer";
 import {
   env,
   runDurableObjectAlarm,
@@ -43,7 +43,10 @@ async function world(): Promise<void> {
 const seal = (as: Named): Promise<string> => principalSeal(as, "session");
 
 /** A start on a text goal cloning `repos`, where mona/site has a devcontainer.json: the job it queued. */
-async function startCloning(repos: string[]): Promise<{
+async function startCloning(
+  repos: string[],
+  stranger: Stranger | null = null,
+): Promise<{
   sent: unknown;
   made: Awaited<ReturnType<typeof devcontainerStart>>;
 }> {
@@ -63,7 +66,8 @@ async function startCloning(repos: string[]): Promise<{
   );
   await runInDurableObject(
     env.RepoDomain.getByName("r" + String(SITE)),
-    async (_instance, state) => state.storage.put("devcontainer", made),
+    async (_instance, state) =>
+      state.storage.put({ devcontainer: made, stranger }),
   );
   await keeps(ACCOUNTS.person);
   const started = await call(
@@ -446,6 +450,24 @@ describe("a start's pick", () => {
     expect(sent).toMatchObject({
       body: { spec: { devcontainer: made.devcontainer } },
     });
+  });
+
+  it("says which clone a session begins in, and whose its settings are, where it clones one repository (#942)", async () => {
+    const begins = async (repos: string[], stranger: Stranger | null = null) =>
+      field(
+        field(
+          field((await startCloning(repos, stranger)).sent, "body"),
+          "spec",
+        ),
+        "begins_in",
+      );
+    const url = expect.stringMatching(/\/mona\/site\.git$/) as string;
+    expect(await begins(["mona/site"])).toEqual({ url });
+    expect(await begins(["mona/site"], "fork")).toEqual({
+      url,
+      stranger: "fork",
+    });
+    expect(await begins(["mona/site", "mona/other"])).toBeUndefined();
   });
 
   /** A start on mona/site, whose wiki (repository 903) holds `stored`: the job it queued, and how long that took. */
