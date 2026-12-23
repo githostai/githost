@@ -56,6 +56,10 @@ export default async function walk(w: Walk): Promise<void> {
       await said.waitFor();
       await said.scrollIntoViewIfNeeded();
       check(
+        "its icon isn't green either",
+        (await page.locator(".station-icon.tone-success").count()) === 0,
+      );
+      check(
         "it isn't called ready while its check runs",
         !(await page.locator("main").innerText()).includes(
           "All requirements are met",
