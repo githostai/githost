@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DeletedWith, FoundThere } from "@githost/lib/codespace-deleted";
+import type { KeptWork } from "@githost/lib/inbound";
 import {
   endingWords,
   goesWithMachine,
@@ -17,7 +18,7 @@ const kept = (
   result: "nothing" | "skipped" | "failed" | null,
   repo = "atlas",
   repository = `ada/${repo}`,
-) => ({
+): KeptWork => ({
   repo,
   repository,
   ref: result === null ? "ended/ada/scribe/atlas" : null,
