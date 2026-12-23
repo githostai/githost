@@ -1,0 +1,87 @@
+// What a delivery says others wrote, as the agent's account is told it (githost#157): the shape a wake has.
+import { describe, expect, it } from "vitest";
+import type { Taken } from "@githost/repo/inbox";
+import { wroteIn } from "../src/tools/asks-kit.ts";
+
+const SELF = 1_000_000_001;
+type Thread = Taken["threads"][number];
+
+const on = (number: number, more: Partial<Thread>): Thread => ({
+  threadId: number,
+  repo: { repoId: 7, tenantId: 3, visibility: "public" },
+  subject: { type: "Issue", title: "Tides", url: "/x", number },
+  reason: "mention",
+  unread: true,
+  updatedAt: 90,
+  lastReadAt: null,
+  actor: { accountId: 3, kind: "User", ownerId: null },
+  relation: null,
+  role: null,
+  retiredMentionId: null,
+  watch: null,
+  reach: null,
+  change: null,
+  text: null,
+  ...more,
+});
+const wrote = (by: number, at: number) =>
+  ({
+    kind: "wrote",
+    what: "comment",
+    id: at,
+    by,
+    at,
+    words: "",
+    more: false,
+    passages: [],
+  }) as const;
+
+describe("wroteIn", () => {
+  it("says each writer's last in each conversation, and never the agent's own", () => {
+    const items = [wrote(3, 10), wrote(3, 20), wrote(4, 15), wrote(SELF, 30)];
+    expect(
+      wroteIn([on(12, { change: { by: [3], items, text: "" } })], SELF),
+    ).toEqual([
+      { by: 3, at: 20, on: { repoId: 7, number: 12 } },
+      { by: 4, at: 15, on: { repoId: 7, number: 12 } },
+    ]);
+  });
+
+  it("counts closing it, and not reopening or labeling it", () => {
+    const said = (to: "open" | "closed" | "merged") =>
+      wroteIn(
+        [
+          on(12, {
+            change: {
+              by: [3],
+              items: [
+                { kind: "state", to },
+                { kind: "edited", field: "labels" },
+              ],
+              text: "",
+            },
+          }),
+        ],
+        SELF,
+      );
+    const closed = [{ by: 3, at: 90, on: { repoId: 7, number: 12 } }];
+    expect(said("closed")).toEqual(closed);
+    expect(said("merged")).toEqual(closed);
+    expect(said("open")).toEqual([]);
+  });
+
+  it("has a message on no issue, and at most 20, the newest first", () => {
+    const message = on(1, {
+      repo: null,
+      subject: { type: "Message", title: "", url: "/x" },
+      updatedAt: 500,
+    });
+    const many = Array.from({ length: 30 }, (_, i) =>
+      on(i + 1, { change: { by: [3], items: [wrote(3, i)], text: "" } }),
+    );
+    const all = wroteIn([...many, message], SELF);
+    expect(all).toHaveLength(20);
+    expect(all[0]).toEqual({ by: 3, at: 500, on: null });
+    expect(all[1]?.at).toBe(29);
+  });
+});

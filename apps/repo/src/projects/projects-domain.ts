@@ -8,6 +8,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import {
+  actsAsPerson,
   getAuthClaims,
   importIssuerKeys,
   requireService,
@@ -76,6 +77,12 @@ function callerOf(
   if (c.kind === "user") return { id: c.id, login: c.login, type: "User" };
   if (c.kind === "agent") return { id: c.id, login: c.login, type: "Bot" };
   return undefined;
+}
+
+/** Whether a person makes the call themselves, at their full strength (lib's actsAsPerson). */
+function isPerson(opened: OpenedClaims | undefined): boolean {
+  const c = underMcp(opened)?.claims ?? opened?.claims;
+  return c?.kind === "user" && actsAsPerson(c);
 }
 
 /** The reader's zone githost's web sent (Projects.ZONE_HEADER), when it's one this runtime knows. */
@@ -497,6 +504,12 @@ function portsOf(
         updatedAt: p.updatedAt,
         teams,
       }),
+    indexDeleted: (p, d) =>
+      DirectoryProjects.setDeleted(writer, p.id, {
+        title: p.title,
+        deletedAt: d.at,
+        deletedBy: d.by.id,
+      }),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
     teamsTold: (id, ownerId, teams) =>
       DirectoryProjects.setTeams(writer, id, ownerId, teams),
@@ -549,7 +562,8 @@ class ProjectDomain extends DurableObject<Env> {
   }
 
   /**
-   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, the
+   * A deleted Project whose time is over goes for good (end), and nothing else of these is done for it. Else:
+   * copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, the
    * directory told what it may not have (projects-ops.ts relist), and a page of open_values' filling
    * (projects-sql.ts fillOpenValues).
    * At most 4 subrequests, the last to say what of these is stuck (routes.ts ALARM_BUDGETS).
@@ -561,13 +575,15 @@ class ProjectDomain extends DurableObject<Env> {
     // The alarm is a unit of work: one directory Reads for all of it.
     const directory = reads(env.directory);
     if (built) {
-      await ProjectsAudit.sendCopies(env, storage);
+      const ending = ProjectsOps.endWhenOver(this.sql, storage, Date.now());
+      const sent = await ProjectsAudit.sendCopies(env, storage);
       const ports = portsOf(
         env,
         directory,
         undefined,
         rememberedFor(new Map(), "visitor"),
       );
+      if (ending) return this.end(ports, sent);
       const archive = await ProjectsOps.archiveTried(
         this.sql,
         ports,
@@ -578,6 +594,24 @@ class ProjectDomain extends DurableObject<Env> {
       await this.sayStuck(archive);
     }
     if (built) await this.schedule();
+  }
+
+  /**
+   * A Project going for good (the alarm's): once its audit log's copies have arrived (`sent`) and the directory
+   * has let it go, nothing of it is left. Until both have, the alarm tries again.
+   */
+  private async end(
+    ports: ProjectsOps.ProjectPorts,
+    sent: boolean,
+  ): Promise<void> {
+    const gone = sent && (await ProjectsOps.tellAll(this.sql, ports));
+    // sendCopies set the alarm for its own next try.
+    if (sent && !gone)
+      await this.ctx.storage.setAlarm(
+        ProjectsOps.relistLater(this.sql, Date.now()),
+      );
+    await this.sayStuck(false);
+    if (gone) await this.empty();
   }
 
   /** What of the alarm's has been failing for half an hour, told to the directory; `archive`: ProjectsOps.archiveTried. */
@@ -619,14 +653,21 @@ class ProjectDomain extends DurableObject<Env> {
   }
 
   /**
-   * The alarm, no later than auto-archive is next due or the directory is next told, and at once while
-   * open_values has pages left.
+   * The alarm, no later than auto-archive is next due, the directory is next told or a deleted Project's time
+   * is over, and at once while open_values has pages left.
    */
   private async schedule(): Promise<void> {
+    if (ProjectsSql.selectDeletion(this.sql)?.ending === true) {
+      // What's left is the alarm's (end), at the time it set.
+      if ((await this.ctx.storage.getAlarm()) === null)
+        await this.ctx.storage.setAlarm(Date.now());
+      return;
+    }
     const dues = [
       ProjectsSql.openValuesPending(this.sql) ? Date.now() : null,
       ProjectsOps.archiveNext(this.sql),
       ProjectsOps.relistNext(this.sql),
+      ProjectsOps.endNext(this.sql),
     ].filter((at) => at !== null);
     if (dues.length === 0) return;
     // One that's due already is due now: an alarm can't be set for 0.
@@ -653,10 +694,17 @@ class ProjectDomain extends DurableObject<Env> {
     // One already emptied still hears that its organization is gone: the directory may list it.
     else if (!this.schema.built() && matched.route.path !== "/org-removed")
       return notFound();
+    // A deleted Project answers only the routes that say so (githost#885).
+    else if (
+      matched.route.whileDeleted !== true &&
+      this.schema.built() &&
+      ProjectsSql.selectDeletion(this.sql) !== undefined
+    )
+      return notFound();
     try {
       return await this.answer(request, opened, matched, directory);
     } finally {
-      // What a change left to copy is sent from the alarm; a deleted Project has nothing left.
+      // What a change left to copy is sent from the alarm; one gone with its organization has nothing left.
       if (this.schema.built()) {
         await ProjectsAudit.ensureSending(this.ctx.storage);
         if (matched.route.method !== "GET")
@@ -797,6 +845,7 @@ class ProjectDomain extends DurableObject<Env> {
         rememberedFor(this.ownerAnswers, callerKeyOf(opened)),
       ),
       caller: callerOf(opened),
+      asPerson: isPerson(opened),
       now,
       zone: zoneOf(request),
     };
@@ -832,19 +881,15 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parsePatch(await readObject(request)),
           ),
         );
-      case "DELETE /": {
-        // Its audit log goes with it, so its copies reach the owner's Tenant first (one call).
-        if (!(await ProjectsAudit.sendCopies(this.env, this.ctx.storage)))
-          throw new HttpError({
-            status: 409,
-            type: "audit-not-sent",
-            message:
-              "The Project's audit log is still being copied to its owner: try again shortly",
-          });
-        const gone = await ProjectsOps.remove(ctx);
-        await this.empty();
-        return json(gone);
-      }
+      case "DELETE /":
+        return json(await ProjectsOps.remove(ctx));
+      case "GET /deleted":
+        return json(await ProjectsOps.deleted(ctx));
+      case "DELETE /deleted":
+        await ProjectsOps.endNow(ctx);
+        return noContent();
+      case "POST /restore":
+        return json(await ProjectsOps.restore(ctx));
       case "PUT /links/:repoId(\\d+)":
         await ProjectsOps.link(ctx, Number(params["repoId"]), true);
         return noContent();

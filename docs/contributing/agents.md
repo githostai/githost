@@ -212,8 +212,16 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
 **Whom it asks** (`asks`: the account, since when, and on what, meaning `message` or a `mention` with its repository
-and `issue/12`) is on the row while it's between turns or asleep and its rest said it can't go on without that answer
-(`send`'s or `comment`'s `asks: true`). With `with_me`, a row asking the reader also carries `asked`, its newest message
+and `issue/12`) is on the row from the moment it asks (`send`'s or `comment`'s `asks: true`) until that answer comes, in
+the middle of a turn too, since it may ask and go on with something else for an hour
+([#157](https://githost.ai/githost/githost/issues/157)). The tool that asks tells the agent's account (`POST /goal/asked`),
+which keeps the question in its rest beside what the last turn's end said, with its own `at`. `take_delivery` tells the
+account what others wrote as it hands it over (`POST /goal/answered`), and that ends each question asked of them before
+they wrote. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
+past the questions from before it, until it ends: the person may have answered in the agent's own window, which githost
+doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
+that window in the middle of the same turn, or found by reading the issue before it's delivered, counts once the turn
+ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
 to them (one more index seek, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
 unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the
@@ -356,6 +364,7 @@ An agent answers where it's spoken to, in its session. So the page a person wrot
 - **Two places for each message:** what the agent said first, before it used a tool, and the last thing it said in that turn. An agent may answer in a sentence and work on for an hour, or say it'll look and answer at the end, and nothing in the conversation tells the two apart.
 - **A message may not have one:** it was heard before this was kept, or its conversation isn't. `GET /answers` leaves those out, along with what this reader may not read, and doesn't say which.
 - **How soon:** githostd sends a conversation as each turn ends, and every 30 seconds while one goes on. In a person's own Claude Code window, the plugin sends it as the turn ends.
+- **A turn is `over` once what it said has had time to arrive,** 30 seconds after the agent rests (`turnStage`). The plugin says that the agent rests before githostd has sent the end of the conversation, so until then a page can't say that the agent said nothing.
 
 ### What its subagents did
 

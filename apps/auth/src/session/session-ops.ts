@@ -1077,7 +1077,9 @@ function recordRun(
   const held = standing(ask, live);
   // A question open in its session comes before what its last turn's end said: that turn is over.
   const asks =
-    held === null ? (questionOf(context, live) ?? asksOf(rest)) : null;
+    held === null
+      ? (questionOf(context, live) ?? asksOf(rest, turnOf(live)))
+      : null;
   const answered = held === null ? answeredOf(rest) : null;
   StreamOps.record(
     context,
@@ -1103,12 +1105,7 @@ function recordRun(
           }
         : {
             asks: asks?.account ?? null,
-            asksAt:
-              asks === null
-                ? null
-                : "at" in asks
-                  ? asks.at
-                  : (rest?.at ?? null),
+            asksAt: asks?.at ?? null,
             // What it asked on: a message, a mention in a repository's issue or pull request, or its session.
             asksOn: asks?.on ?? null,
             asksRepo: asks?.repoId ?? null,
@@ -1174,20 +1171,44 @@ interface QuestionTold {
   readonly thing: "question";
 }
 
+/** When a turn of its under way began, by this clock; null between turns, or where its session isn't up. */
+const turnOf = (live: Session.Val | undefined): number | null =>
+  live !== undefined &&
+  live.state === "running" &&
+  live.doing !== null &&
+  live.doing.activity === "working" &&
+  live.doing.activitySince >= live.since
+    ? live.doing.activitySince
+    : null;
+
+/** Something it asked and hasn't heard back on, and since when. */
+interface Asked extends Session.RestOn {
+  readonly account: number;
+  readonly at: number;
+}
+
 /**
  * Whom its rest says it can't go on without, and on what: the first thing it waits on that it marked as
- * asking (`send`'s or `comment`'s asks), with an account. Null for none, or no rest.
+ * asking (`send`'s or `comment`'s asks), with an account. Null for none, or no rest. With `turn`, when the turn
+ * under way began, only what it has asked since (githost#157): an earlier question may be what this turn is
+ * about, as when its person answered it where the agent runs, which githost doesn't hear.
  */
 function asksOf(
   rest: Session.Rest | null,
-): (Session.RestOn & { readonly account: number }) | null {
+  turn: number | null = null,
+): Asked | null {
   if (rest === null || rest.as !== "waiting") return null;
-  const w = rest.what.find(
-    (w) => w.asks === true && w.account !== null && w.answeredAt === undefined,
-  );
-  return w === undefined || w.account === null
-    ? null
-    : { ...w, account: w.account };
+  for (const w of rest.what) {
+    const at = w.at ?? rest.at;
+    if (
+      w.asks === true &&
+      w.account !== null &&
+      w.answeredAt === undefined &&
+      (turn === null || at >= turn)
+    )
+      return { ...w, account: w.account, at };
+  }
+  return null;
 }
 
 /** Whom it asked has written back, and it hasn't gone on: the newest, where it waits for no one else. */
@@ -1228,7 +1249,7 @@ function takeAnswers(
         ? wrote.find(
             (x) =>
               x.by === w.account &&
-              x.at >= rest.at &&
+              x.at >= (w.at ?? rest.at) &&
               (x.on === null ||
                 (x.on.repoId === w.repoId &&
                   String(x.on.number) === w.thing?.split("/")[1])),
@@ -1243,17 +1264,16 @@ function takeAnswers(
   });
 }
 
+/** Whether two things waited on are the same thing, whenever each was said. */
+const sameWait = (a: Session.RestOn, b: Session.RestOn): boolean =>
+  a.account === b.account &&
+  a.on === b.on &&
+  a.repoId === b.repoId &&
+  a.thing === b.thing;
+
 /** Whether two asks are the same ask, for whether its home hears again. */
-const sameAsk = (
-  a: ReturnType<typeof asksOf>,
-  b: ReturnType<typeof asksOf>,
-): boolean =>
-  a === null || b === null
-    ? a === b
-    : a.account === b.account &&
-      a.on === b.on &&
-      a.repoId === b.repoId &&
-      a.thing === b.thing;
+const sameAsk = (a: Asked | null, b: Asked | null): boolean =>
+  a === null || b === null ? a === b : sameWait(a, b) && a.at === b.at;
 
 /**
  * Keep a session's rest as it's said, with nothing else that keeping it does (keepRest); its home hears
@@ -1265,18 +1285,30 @@ function setRest(
   rest: Session.Rest,
 ): void {
   const prior = GoalSql.selectRest(context.sql, live);
-  const before = asksOf(prior);
-  const asks = asksOf(rest);
-  const same = sameAsk(asks, before);
-  const told = answeredOf(prior)?.at === answeredOf(rest)?.at;
-  // The same ask still standing keeps the time it was first said: its page counts "Waiting for you"
-  // from it, as its home's row does (githost#684), whatever else the rest now says beside it. Not from
-  // before its goal last moved (a "not yet", a new version), whose rest goes with it (goal-ops restFor):
-  // said again since, it's said anew. The goal is read only then, so a rest that changes costs no more rows.
+  // A question still standing keeps the time it was first asked: its page counts "Waiting for you" from it,
+  // as its home's row does (githost#684), whatever else the rest now says. Not from before its goal last moved
+  // (a "not yet", a new version), whose rest goes with it (goal-ops restFor): said again since, it's asked anew.
+  // The goal is read only where one stands.
+  const stood =
+    prior === null || prior.as !== "waiting"
+      ? []
+      : prior.what.filter((w) => w.asks === true && w.answeredAt === undefined);
+  const still =
+    prior !== null && stood.length > 0 && goalStill(context, prior.at);
+  const since = (w: Session.RestOn): number => {
+    const was = still ? stood.find((s) => sameWait(s, w)) : undefined;
+    return was === undefined ? rest.at : (was.at ?? prior?.at ?? rest.at);
+  };
+  const what = rest.what.map((w) =>
+    w.asks === true && w.at === undefined ? { ...w, at: since(w) } : w,
+  );
+  const next: Session.Rest = { ...rest, what };
+  const [before, asks] = [asksOf(prior), asksOf(next)];
   const keeps =
-    same && asks !== null && prior !== null && goalStill(context, prior.at);
-  GoalSql.setRest(context.sql, live, keeps ? { ...rest, at: prior.at } : rest);
-  if (!same || !told) recordNow(context);
+    still && before !== null && asks !== null && sameWait(before, asks);
+  GoalSql.setRest(context.sql, live, keeps ? { ...next, at: prior.at } : next);
+  if (!sameAsk(asks, before) || answeredOf(prior)?.at !== answeredOf(next)?.at)
+    recordNow(context);
 }
 
 // Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
@@ -1333,7 +1365,7 @@ function recordNow(context: Account.Context): void {
 /**
  * Its session's activity moved, as the plugin or a call said (usage-ops.ts noteTurn), `now` its since:
  * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), and a turn's
- * start at once if its home was told of the rest before it. One check waits for each agent's session at
+ * start at once if its home was told of the rest before it, or of a question. One check waits for each agent's session at
  * most, so a conversation's many short turns queue nothing more than the first's. Call it in the
  * transaction of the change.
  */
@@ -1355,8 +1387,12 @@ function activityMoved(
     return;
   }
   const row = SessionSql.selectState(context.sql, ref.accountId);
-  if (row === undefined || row.restingSince === null) return;
-  SessionSql.setResting(context.sql, ref.accountId, null);
+  if (row === undefined) return;
+  // A question is told as it's asked, before the rest it leads to is: its home hears that this turn is past it.
+  const asked = asksOf(GoalSql.selectRest(context.sql, ref)) !== null;
+  if (row.restingSince === null && !asked) return;
+  if (row.restingSince !== null)
+    SessionSql.setResting(context.sql, ref.accountId, null);
   recordNow(context);
 }
 
@@ -1452,15 +1488,28 @@ function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   };
 }
 
-/** Whether the session is in a turn, as far as its plugin has said: not once it isn't up, nor before it said. */
-function isWorking(context: Account.Context, ref: Session.Ref): boolean {
+/** How long after a turn the last of its conversation may still be on its way from where it ran. */
+const TURN_ARRIVES_MS = 30_000;
+
+/**
+ * Where the session's turn is, as far as its plugin has said. `arriving`: it has ended, and githostd may not have
+ * sent the last of it yet. A session that isn't up has sent it: that comes before it's put to sleep or ended.
+ */
+function turnStage(
+  context: Account.Context,
+  ref: Session.Ref,
+  now: number,
+): "working" | "arriving" | "over" {
   const session = SessionSql.select(context.sql, ref);
-  return (
-    session !== undefined &&
-    (session.state === "running" || session.state === "starting") &&
-    // Nothing heard: its turn is what its conversation says it is.
-    session.doing?.activity !== "idle"
-  );
+  if (
+    session === undefined ||
+    (session.state !== "running" && session.state !== "starting")
+  )
+    return "over";
+  const { doing } = session;
+  // Nothing heard: its turn is what its conversation says it is.
+  if (doing?.activity !== "idle") return "working";
+  return now - doing.activitySince < TURN_ARRIVES_MS ? "arriving" : "over";
 }
 
 /** The agent's compact state, read from its sessions. */
@@ -10648,7 +10697,9 @@ export {
   followGoal,
   keepRest,
   setMachineAsk,
+  sameWait,
   setRest,
+  takeAnswers,
   tellRested,
   tellUnheard,
   tellLink,
@@ -10685,7 +10736,7 @@ export {
   turnUnheard,
   pluginHeard,
   heardSinceUp,
-  isWorking,
+  turnStage,
   tellListed,
   tellListing,
   undoStart,
