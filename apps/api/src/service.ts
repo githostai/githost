@@ -621,6 +621,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => UserAgents.getHomeSpend(call));
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "statuses")
     return await get(() => UserAgents.getHomeStatuses(call));
+  if (s.length === 2 && a === "user" && b === "spend")
+    return await get(() => UserAgents.getSpend(call));
   // Deleted Projects, the same way, and restored by number too (githost#885).
   if (s.length === 2 && a === "user" && b === "deleted-projects")
     return await get(() => DeletedProjects.getUserDeletedProjects(call));

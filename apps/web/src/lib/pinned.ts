@@ -21,12 +21,31 @@ export interface PinnedRow<C extends Told = IssueComment> {
   readonly href: string;
   /** The last pinned after it that links to it, and its words there: what this one says may have changed. */
   readonly later: { readonly c: C; readonly says: string } | undefined;
+  /**
+   * On the last of them, how many comments came after it. Somebody who has read what was decided reads on to see that
+   * it still holds: this says how much that is, and 0 that there's nothing.
+   */
+  readonly since: number;
 }
 
 /** Whether `body` is a line or two: it shows whole, with nothing to press. */
 const short = (body: string): boolean =>
   body.length <= FIRST &&
   !/\n\s*\n|^\s*(?:```|\||[-*+]\s|\d+[.)]\s)/m.test(body);
+
+/**
+ * A longer one's opening words, with its lists run on after them: "Here's what we'll do." says nothing until its list
+ * does, and gist stops at a list that isn't led into by a colon.
+ */
+const opening = (body: string): string =>
+  gist(
+    body.replace(
+      /(\S)([*_`]*)\s*\n\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/g,
+      (_, end: string, marks: string) =>
+        end + marks + (/[.!?:;,]/.test(end) ? " " : "; "),
+    ),
+    FIRST,
+  );
 
 /** Whether `body` links to the conversation's comment `id`. */
 const linksTo = (body: string, id: number): boolean =>
@@ -54,18 +73,26 @@ export function saysOf(body: string, id: number): string {
  * conversation; `placed` is the page that opens at a timeline cursor.
  */
 export function pinnedRows<P, C extends Told>(
-  pinned: readonly { readonly comment: P; readonly before: string }[],
+  pinned: readonly {
+    readonly comment: P;
+    readonly before: string;
+    readonly after: number;
+  }[],
   comment: (c: P) => C,
   held: ReadonlySet<number>,
   placed: (cursor: string) => string,
 ): PinnedRow<C>[] {
-  const all = pinned.map((p) => ({ c: comment(p.comment), before: p.before }));
-  return all.map(({ c, before }, i) => {
+  const all = pinned.map((p) => ({
+    c: comment(p.comment),
+    before: p.before,
+    after: p.after,
+  }));
+  return all.map(({ c, before, after }, i) => {
     const later = all.slice(i + 1).findLast((l) => linksTo(l.c.body, c.id))?.c;
     return {
       c,
       at: c.created_at === null ? null : ms(c.created_at),
-      first: short(c.body) ? undefined : gist(c.body, FIRST),
+      first: short(c.body) ? undefined : opening(c.body),
       href:
         (held.has(c.id) ? "" : placed(before)) +
         `#issuecomment-${String(c.id)}`,
@@ -73,6 +100,7 @@ export function pinnedRows<P, C extends Told>(
         later === undefined
           ? undefined
           : { c: later, says: saysOf(later.body, c.id) },
+      since: i === all.length - 1 ? after : 0,
     };
   });
 }

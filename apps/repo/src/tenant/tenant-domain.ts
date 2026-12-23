@@ -110,6 +110,8 @@ import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
 import * as DeletedIssuesSql from "./deleted-issues/deleted-issues-sql.ts";
 import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
+import * as SpentOps from "./spent/spent-ops.ts";
+import * as SpentSql from "./spent/spent-sql.ts";
 import * as NeedsOps from "./needs/needs-ops.ts";
 import * as NeedsSql from "./needs/needs-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
@@ -229,6 +231,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrationsAfterListing,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
+  ...SpentSql.migrations,
   ...DeletedIssuesSql.migrations,
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
   ...BlocksSql.migrations,
@@ -1233,6 +1236,14 @@ class TenantDomain extends DurableObject<Env> {
                         ListingOps.queryOf(url.searchParams),
                       ),
                     );
+      case "spent":
+        return json(
+          SpentOps.read(
+            access,
+            SpentOps.boundsOf(url.searchParams, Date.now()),
+            Date.now(),
+          ),
+        );
       case "stops":
         return json(await StopsOps.left(access, param(params, "accountId")));
       case "views":
