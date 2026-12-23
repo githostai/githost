@@ -35,8 +35,8 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
     ifStuck: "stored",
     why: "Queued with the mark's act: a directory write the request lost would leave the organization's login and repositories found while it's deleted, or not found once restored. It writes the mark as it stands, so a late one never undoes a newer act, and throws to be tried again.",
     cost: 1,
-    // The mark's one row.
-    rows: { read: 4, written: 0 },
+    // The mark's one row, and this message's own.
+    rows: { read: 4, written: 1 },
   },
   "deletion/agents": {
     kind: "must-not-be-lost",
@@ -59,7 +59,8 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
     ifStuck: "stored",
     why: "Queued with the act, for when nobody can restore the organization any more: nothing else removes what it held or stops counting it as stored.",
     cost: 0,
-    rows: { read: 10, written: 10 },
+    // Four parts begun, each with its row and its message (tests/system/org-removed.test.ts: 6 and 17).
+    rows: { read: 12, written: 20 },
   },
   "deletion/part": {
     kind: "must-not-be-lost",

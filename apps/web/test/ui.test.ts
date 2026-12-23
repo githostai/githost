@@ -8823,8 +8823,14 @@ void describe("server rendering", () => {
     assert.match(notes, /Change visibility/);
     assert.match(
       notes,
-      /For 90 days it can be restored, its name stays taken and it still counts toward storage; after that it.{1,6}s gone for good, or sooner from there\./,
+      /For 90 days it can be restored from Settings › Repositories\./,
     );
+    const asked = await get("/ada/notes/settings?confirm=delete");
+    assert.match(
+      asked,
+      /It can be restored until \w+ \d+, \d{4}, from Settings › Repositories\./,
+    );
+    assert.match(asked, /Goes with it:<\/strong> any private forks of it\./);
     assert.match(
       where(await post("/ada/notes/settings", { action: "visibility" })),
       /done=ada\/notes is now public\./,
@@ -9694,7 +9700,7 @@ void describe("server rendering", () => {
     assert.equal(refused.status, 422);
     assert.match(
       await refused.text(),
-      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\.</,
+      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\. Nothing was saved\. Paste the key again, whole, or make a new one\.</,
     );
   });
 
