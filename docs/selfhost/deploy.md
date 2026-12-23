@@ -289,7 +289,7 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 The deploy checks none of this for you:
 
 - **See what it would change,** from a checkout of the commit you're about to deploy. This prints the commits since the one
-  the instance runs, each new migration, and the routes that came and went. It fails if a migration's number means something
+  the instance runs, each new migration, the routes that came and went, and whether answers githost keeps may be out of date after. It fails if a migration's number means something
   else on the instance, since every object that recorded the old one would then refuse to start:
 
   ```sh

@@ -4,7 +4,7 @@
 //   node scripts/selfhost/compare.ts 1a2b3c4d5e6f origin/main    from one commit to another
 //
 // It prints the commits in between, each new migration for whoever deploys to read (docs/selfhost/deploy.md, "Before
-// a deploy"), the routes that came and went (tests/upgrade/routes.ts), and whether a migration's number still means
+// a deploy"), the routes that came and went (tests/upgrade/routes.ts), what may leave kept answers out of date, and whether a migration's number still means
 // what it means on the live commit. It exits 1 when one doesn't: an object that recorded a number under another name
 // refuses to start, and so would every request to it. A few git commands and at most one request, so it takes seconds.
 import { execFileSync } from "node:child_process";
@@ -86,6 +86,28 @@ export function migrationChanges(
   };
 }
 
+/** What the engine's answers about code and Markdown come from: a change to one may change an answer that's kept. */
+const ANSWERS = [
+  "crates/engine/src/code.rs",
+  "crates/engine/src/markdown.rs",
+  "Cargo.lock",
+];
+const CODE_CACHE = "apps/repo/src/code/code-cache.ts";
+
+/** The files of ANSWERS that changed while CODE_CACHE_VERSION, which gives kept answers up, stayed as it was. */
+function maybeStale(from: string, to: string): string[] {
+  const version = (commit: string): string | undefined =>
+    /CODE_CACHE_VERSION = (\d+)/.exec(
+      git(root, "show", `${commit}:${CODE_CACHE}`),
+    )?.[1];
+  if (version(from) !== version(to)) return [];
+  const changed = git(
+    root,
+    ...["diff", "--name-only", from, to, "--", ...ANSWERS],
+  );
+  return changed === "" ? [] : changed.split("\n");
+}
+
 /** The commit an instance says it runs, or the commit `of` names. */
 async function commitOf(of: string): Promise<string> {
   if (!of.includes(".")) return of;
@@ -134,6 +156,10 @@ if (import.meta.main) {
   list(
     "New routes (does something that already worked now ask for one?)",
     newSince(root, from, to),
+  );
+  list(
+    "Changed, and CODE_CACHE_VERSION wasn't (does the engine answer the same question differently? Then raise it)",
+    maybeStale(from, to),
   );
   list("Migration numbers that don't agree", problems);
   const back = git(root, "rev-list", "--count", `${to}..${from}`);
