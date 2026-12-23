@@ -273,10 +273,11 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
       each: { read: 13, written: 26, most: 500 },
     },
   },
-  // Keys and codespace secrets: no queue, so a request pays only the schema's row. Its alarm sends an
-  // audit entry's copy; the round doesn't reach it, so that number is a first guess to correct.
+  // Keys and codespace secrets: no queue, so a request pays the schema's row and, while whoever has the
+  // repository is still to hear how many keys it has, that mark's (keys-count.ts). Its alarm sends an audit
+  // entry's copy; the round doesn't reach it, so that number is a first guess to correct.
   KeysDomain: {
-    request: { read: 1, written: 0 },
+    request: { read: 2, written: 0 },
     alarm: { read: 20, written: 5 },
   },
   RunnerQueueDomain: {

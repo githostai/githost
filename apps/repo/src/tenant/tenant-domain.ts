@@ -1661,6 +1661,13 @@ class TenantDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "PUT /reach/repo-keys": {
+        const { repoId, keys } = await readObject(request);
+        if (!isId(repoId) || !isInt(keys) || keys < 0)
+          return contract("repoId, and keys: how many");
+        ReachSql.putRepoKeys(context.sql, { repoId, keys });
+        return noContent();
+      }
       case "POST /reach/key-names": {
         const { asked } = await readObject(request);
         if (!Array.isArray(asked) || asked.length > AccountKeys.MAX_NAMES)
@@ -2249,8 +2256,24 @@ class TenantDomain extends DurableObject<Env> {
         );
       }
       case "DELETE /reach/agents/:accountId/all":
-        ReachOps.removeAgentAll(access, param(params, "accountId"));
+        await ReachOps.removeAgentAll(access, param(params, "accountId"));
         return noContent();
+      case "GET /reach/agents/:accountId/all/losing":
+        return json(
+          await ReachOps.losing(
+            access,
+            param(params, "accountId"),
+            url.searchParams.get("after"),
+          ),
+        );
+      case "GET /reach/everywhere":
+        return json(
+          ReachOps.everywhere(
+            access,
+            url.searchParams.get("after"),
+            limitParam(url, ReachOps.EVERYWHERE_PAGE),
+          ),
+        );
       case "GET /reach/approvers":
         return json(
           ReachOps.approvers(

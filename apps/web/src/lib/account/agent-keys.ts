@@ -127,6 +127,8 @@ export function keysAfter(
   goes: (repo: string) => boolean,
   /** Whether an organization has the agent: a person's keys go to no repository. */
   inOrg: boolean,
+  /** Those repositories, as the sentence before calls them. */
+  there = "there",
 ): string {
   if (uses.keys === null) return "";
   const all = namedKeys(uses);
@@ -139,11 +141,11 @@ export function keysAfter(
     (inOrg && (uses.through === null || uses.through.more));
   return [
     ...(loses.length > 0
-      ? [`It loses ${listed(loses)}, which it had only there.`]
+      ? [`It loses ${listed(loses)}, which it had only ${there}.`]
       : []),
     ...(unsure
       ? [
-          `Any ${loses.length > 0 ? "other " : ""}key it has only there goes too.`,
+          `Any ${loses.length > 0 ? "other " : ""}key it has only ${there} goes too.`,
         ]
       : []),
     ...(keeps.length > 0 ? [`It keeps ${listed(keeps)}.`] : []),
