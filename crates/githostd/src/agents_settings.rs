@@ -81,7 +81,7 @@ pub fn under(githost: Value, mut theirs: Map<String, Value>, closed: &[String]) 
 /// The rule against Claude Code changing `path` (a file, or a pattern), as its rules name a whole path.
 pub fn no_edit(path: &Path) -> String {
     let p = path.display().to_string().replace('\\', "/");
-    // A drive's letter is its first folder there: //c/Users.
+    // A drive's letter is its first folder there: //c.
     match p.split_once(':') {
         Some((drive, rest)) if drive.len() == 1 => {
             format!("Edit(//{}{rest})", drive.to_ascii_lowercase())
@@ -136,8 +136,8 @@ mod tests {
     fn a_rule_names_a_whole_path() {
         assert_eq!(no_edit(Path::new("/h/a.json")), "Edit(//h/a.json)");
         assert_eq!(
-            no_edit(Path::new(r"C:\Users\ada\a.json")),
-            "Edit(//c/Users/ada/a.json)"
+            no_edit(Path::new(r"D:\work\a.json")),
+            "Edit(//d/work/a.json)"
         );
     }
 
