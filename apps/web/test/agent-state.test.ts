@@ -444,7 +444,7 @@ void test("its turn over with something it started still going, it's waiting, no
   );
 });
 
-void test("what it waits for is said by kind and count, and since when for one (githost#470)", () => {
+void test("what it waits for is said by kind and count, and never that a command will end (githost#470)", () => {
   const said = (started: Usage["started"], wakeAt: number | null = null) => {
     const s = stateOf(
       up("idle", 160, "running", { waits: "started", started, wakeAt }),
@@ -453,30 +453,23 @@ void test("what it waits for is said by kind and count, and since when for one (
     return [s.why, s.whyAt];
   };
   assert.deepEqual(said({ count: 1, kind: "command", since: 120 }), [
-    "It's waiting for a command it started",
-    120,
+    "Its turn is over. A command it started is still running",
+    undefined,
   ]);
   assert.deepEqual(said({ count: 1, kind: "helper" }), [
     "It's waiting for a helper it started",
     undefined,
   ]);
-  assert.equal(
-    stateOf(
-      up("idle", 160, "running", {
-        waits: "started",
-        started: { count: 2, kind: "helper" },
-        wakeAt: null,
-      }),
-      "running",
-    ).waitsFor,
-    "for 2 helpers it started",
-  );
+  assert.deepEqual(said({ count: 2, kind: "helper" }), [
+    "It's waiting for 2 helpers it started",
+    undefined,
+  ]);
   assert.deepEqual(said({ count: 1, kind: "watch" }), [
     "It's watching for something to change",
     undefined,
   ]);
   assert.deepEqual(said({ count: 2, kind: "command" }), [
-    "It's waiting for 2 commands it started",
+    "Its turn is over. 2 commands it started are still running",
     undefined,
   ]);
   assert.deepEqual(said({ count: 3 }), [

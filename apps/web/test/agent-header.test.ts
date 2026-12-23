@@ -989,8 +989,8 @@ void test("what its subagents are on: the few longest at work, each with where i
   assert.equal(tasksOf(null, "ada/scout", live, working), null);
 });
 
-void test("waiting for helpers it started, it says how many, in place of a task of its own", () => {
-  const live: AgentSession = {
+void test("under a message it read, with nothing taking its messages, nothing says it's still at work on them", () => {
+  const working: AgentSession = {
     ...endedSession,
     state: "running",
     since: 1_000,
@@ -998,57 +998,14 @@ void test("waiting for helpers it started, it says how many, in place of a task 
     endedWhy: null,
     stopCause: null,
     usage: {
-      activity: "idle",
+      activity: "working",
       activitySince: 3_000,
       reportedAt: 8_000,
-      waits: "started",
-      started: { count: 2, kind: "helper" },
+      waits: null,
+      started: null,
       wakeAt: null,
       models: [],
     },
-  };
-  const { resting } = headerOf(
-    facts({
-      resting: {
-        kind: "waiting",
-        clauses: [
-          {
-            kind: "background",
-            words: "for a task of its own to finish",
-            from: null,
-            pre: "",
-            on: null,
-            after: "",
-            at: null,
-            answerAt: null,
-          },
-        ],
-        since: 3_000,
-        asking: null,
-        asked: null,
-        wroteBack: null,
-      },
-      sessions: {
-        sessions: [live],
-        compact: { state: "running", since: 1_000, session: "s1" },
-        live,
-        budget: null,
-        yourLogin: false,
-      },
-    }),
-    { id: 1, login: "ada" },
-    { fundedAt: null, now: 9_000 },
-    [],
-  );
-  assert.ok(resting?.kind === "waiting");
-  assert.deepEqual(
-    resting.clauses.map((c) => c.words),
-    ["for 2 helpers it started"],
-  );
-  // And under a message it read: with nothing taking its messages, nothing says it's still at work on them.
-  const working: AgentSession = {
-    ...live,
-    usage: { ...live.usage!, activity: "working" },
   };
   assert.equal(doingOf(working)?.working, true);
   assert.equal(doingOf({ ...working, unheardSince: 8_500 }), null);

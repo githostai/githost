@@ -76,8 +76,8 @@ interface StandingAsk<W extends Who = Who> {
   readonly since: number;
   /** It can't be in a turn while this stands, as a question open in its session: whatever its turn says, it waits. */
   readonly holds: boolean;
-  /** It asks nobody anything: its machine is full, and it starts when another agent there finishes. */
-  readonly forRoom: boolean;
+  /** Its start is held for what nobody can give: room on its machine, or a setup that ends by itself (held-words.ts). */
+  readonly asksNobody: boolean;
 }
 
 interface StandingGoal<W extends Who = Who> {
@@ -113,7 +113,8 @@ interface StandingFacts<W extends Who = Who> {
   /** A stop somebody pressed that still stands. */
   readonly stopped: StandingSince | null;
   readonly hold: StandingHold | null;
-  readonly ask: StandingAsk<W> | null;
+  /** Undefined where the reader isn't told whether it asked anybody. */
+  readonly ask: StandingAsk<W> | null | undefined;
   readonly goal: StandingGoal<W> | null | undefined;
   readonly session: {
     /** `none`: it had one, and none is live. `never`: it hasn't had one. */
@@ -126,8 +127,10 @@ interface StandingFacts<W extends Who = Who> {
       | "never";
     readonly since: number | null;
   };
-  /** Whether a running session is in a turn, and since when it's been so. */
-  readonly turn: { readonly in: boolean; readonly since: number } | undefined;
+  /** Whether a running session is in a turn, and since when it's been so: null where only that it is is known. */
+  readonly turn:
+    | { readonly in: boolean; readonly since: number | null }
+    | undefined;
   /** Since when nothing has taken what's sent to it. */
   readonly unheardSince: number | null | undefined;
   /** Somebody it answers to has written to it since its goal went idle: the word it needed. */
@@ -220,12 +223,14 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   )
     return heldBy(f.hold, now);
 
-  const { ask, session, turn } = f;
+  const { session, turn } = f;
+  const ask = f.ask ?? null;
   const goal = f.goal ?? null;
   const inTurn = session.state === "running" && turn?.in === true;
   if (ask !== null) {
     const { since } = ask;
-    if (ask.forRoom) return { ...NOTHING, is: "goes-on", since, need: "waits" };
+    if (ask.asksNobody)
+      return { ...NOTHING, is: "goes-on", since, need: "waits" };
     const asks = { ...NOTHING, need: "asks", who: ask.who } as const;
     return inTurn && !ask.holds
       ? { ...asks, is: "working", since: turn.since }

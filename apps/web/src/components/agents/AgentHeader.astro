@@ -159,8 +159,8 @@ const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
 const waits: RestShown | null = (() => {
   if (resting === null || resting.kind !== "waiting") return resting;
   const { asking } = resting;
-  // Its timer has a line of its own, with when and what for.
-  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && !(timer !== null && c.kind === "wake") && (asking === null || c.from?.text !== asking || c.answerAt !== null));
+  // Its timer has a line of its own, with when and what for, and so has what it started (`whyLine`).
+  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && !(timer !== null && c.kind === "wake") && c.kind !== "background" && (asking !== viewer || c.from?.text !== asking || c.answerAt !== null));
   return clauses.length === 0 ? null : { ...resting, clauses };
 })();
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
@@ -180,6 +180,7 @@ const reviewWaits = steer && !halted && reviews.length > 0;
 // The word for how it is, as everywhere else (lib's standing.ts). The lines under it say what else there is to know.
 const mark = standsLabel(stands, viewer);
 // Its turn ended with its goal not done: a word to it is all it takes, from whoever may write to it.
+const whyLine = stateKnown && !halted && !gone && heldHere === null && state.why !== null && state.next !== "fund" && state.limited !== true && state.trying !== true && state.waiting !== true && state.lost === undefined;
 const mayWrite = answerAt !== null || steer;
 const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 // Working in a Claude Code window on somebody's computer, which githost can end the session of and not close (githost#818).
@@ -299,6 +300,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
       {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
+      {/* Why it can't go on, or what it left running, and what has it go on: read with the word above (githost/githost#981). */}
+      {whyLine && !(stands.cause === "limit" && state.until == null) && <p class="ah-need">{stands.cause !== "limit" && <>{state.why}{state.whyAt !== undefined && <> <Time at={state.whyAt} /></>}.</>}{state.until != null && <> It goes on by itself where it left off, <Time at={state.until} />.</>}{canAct && state.refused !== undefined && (state.refused === "model" ? " Start it again on another model." : state.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}</p>}
       {stands.is === "goal-not-done" && waits?.kind !== "stalled" && <p class="ah-need">Its turn ended, and nothing is in its way.{mayWrite && (goalAt !== null ? <> Write to {short}, or <a href={goalAt}>change the goal</a>.</> : <> Write to {short} and it goes on.</>)}</p>}
       {waits !== null && waits.kind !== "idle" && <Resting rest={waits} viewer={viewer} stateAt={stands.since} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}

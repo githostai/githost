@@ -460,7 +460,7 @@ export function headerOf(
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
   return {
     ...head,
-    resting: countedWait(a.resting, head.state.waitsFor),
+    resting: a.resting,
     asksNow: null,
     wroteBack,
     until,
@@ -479,20 +479,6 @@ export function headerOf(
           },
   };
 }
-
-/** Its rest, with the tasks of its own it waits for counted where its plugin said how many: "for 2 helpers it started". */
-const countedWait = (
-  resting: RestShown | null,
-  waitsFor: string | undefined,
-): RestShown | null =>
-  resting?.kind !== "waiting" || waitsFor === undefined
-    ? resting
-    : {
-        ...resting,
-        clauses: resting.clauses.map((c) =>
-          c.kind === "background" ? { ...c, words: waitsFor } : c,
-        ),
-      };
 
 /**
  * What it has asked in the turn it's in. Only what it asked since that turn began: whoever it asked before may have

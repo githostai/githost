@@ -8,7 +8,6 @@ import {
   standingWords,
   standsOf,
   type Standing,
-  type StandingAsk,
   type StandingFacts,
   type StandingGoal,
   type StandingHold,
@@ -109,9 +108,9 @@ function holdOf(a: AccountRead): StandingHold | null {
 }
 
 /** Whose answer, sign-in or machine it waits for. */
-function askOf(a: AccountRead): StandingAsk<string> | null {
+function askOf(a: AccountRead): StandingFacts<string>["ask"] {
   const { sessions, held, resting, viewer, person } = a;
-  if (sessions === null) return null;
+  if (sessions === null) return undefined;
   const { live } = sessions;
   if (live === undefined) return null;
   if (
@@ -122,14 +121,14 @@ function askOf(a: AccountRead): StandingAsk<string> | null {
       who: live.asking.for === null ? person : viewer,
       since: live.asking.since,
       holds: true,
-      forRoom: false,
+      asksNobody: false,
     };
   if (held !== null && !held.didnt)
     return {
       who: held.who,
       since: live.since,
       holds: true,
-      forRoom: held.nobodys,
+      asksNobody: held.nobodys,
     };
   if (resting?.kind !== "waiting" || resting.asking === null) return null;
   const since = resting.asked?.since ?? resting.since;
@@ -137,7 +136,7 @@ function askOf(a: AccountRead): StandingAsk<string> | null {
   const turn = workingSince(live);
   return turn !== null && since < turn
     ? null
-    : { who: resting.asking, since, holds: false, forRoom: false };
+    : { who: resting.asking, since, holds: false, asksNobody: false };
 }
 
 /** What it waits for, as its last turn's end said. Its page has the words for the rest of it (rest-words.ts). */

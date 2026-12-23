@@ -24,9 +24,7 @@ export interface AgentState {
   readonly by: string | null;
   /** Why it isn't working, in a person's words (a sentence); null when it's working or was stopped. */
   readonly why: string | null;
-  /** What it started and waits for, counted: "for 2 helpers it started". Its header says it beside its state. */
-  readonly waitsFor?: string | undefined;
-  /** The time that ends `why`'s sentence: when the one thing it waits for began, or when it looks again. */
+  /** The time that ends `why`'s sentence: when it looks again. */
   readonly whyAt?: number | undefined;
   /** When githost starts it again by itself (its Claude usage is back); absent when it won't. */
   readonly until?: number | null;
@@ -168,28 +166,27 @@ const KEPT_FAILING: ReadonlySet<string> = new Set([
 function waitsWords(
   started: Started.Started | null,
   wakeAt: number | null,
-): Pick<AgentState, "why" | "whyAt" | "until" | "waitsFor"> {
+): Pick<AgentState, "why" | "whyAt" | "until"> {
   if (started === null)
     return wakeAt === null
       ? { why: "It's waiting for something it started" }
       : { why: "It looks again by itself", whyAt: wakeAt };
-  const { count, kind, since } = started;
+  const { count, kind } = started;
   if (kind === "watch")
     return {
       why: `It's watching for ${count === 1 ? "something" : `${String(count)} things`} to change`,
       until: wakeAt,
     };
+  // Whether a command ever ends isn't known, since a server is one too: only that it runs (githost/githost#981).
+  if (kind === "command")
+    return {
+      why: `Its turn is over. ${count === 1 ? "A command it started is" : `${String(count)} commands it started are`} still running`,
+      until: wakeAt,
+    };
   const [one, many] =
-    kind === "command"
-      ? ["a command", "commands"]
-      : kind === "helper"
-        ? ["a helper", "helpers"]
-        : ["something", "things"];
-  const waitsFor = `for ${count === 1 ? one : `${String(count)} ${many}`} it started`;
+    kind === "helper" ? ["a helper", "helpers"] : ["something", "things"];
   return {
-    why: `It's waiting ${waitsFor}`,
-    waitsFor,
-    ...(since === undefined ? {} : { whyAt: since }),
+    why: `It's waiting for ${count === 1 ? one : `${String(count)} ${many}`} it started`,
     until: wakeAt,
   };
 }
