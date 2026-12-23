@@ -14408,8 +14408,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    // A codespace's: none is on Windows.
-    #[cfg(unix)]
+    // A codespace's, so Linux's: its look takes in the person's whole home folder, which is too much of one on a Mac.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_folder_an_agent_left_opens_for_its_codespaces_person_and_as_them() {
         let home = std::env::temp_dir().join(format!("githostd-left-{}", std::process::id()));
