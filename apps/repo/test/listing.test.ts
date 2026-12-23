@@ -1957,7 +1957,7 @@ describe("the owner's listing row", () => {
     expect(after[0]).toBe(id(7));
     expect(after).not.toContain(id(3));
     // One that says its goal is done waits for the person's word however long ago it said so, and comes first (githost#388).
-    const goal = (seq: number, state: "says_done" | "done") =>
+    const goal = (seq: number, state: "says_done" | "done" | "working") =>
       deliver(id(6), [
         {
           type: "account/goal",
@@ -1968,7 +1968,7 @@ describe("the owner's listing row", () => {
           sentence: "Keep main green",
           setBy: A.person,
           setAt: 3,
-          claim: state === "done" ? null : { at: seq, evidence: [] },
+          claim: state === "says_done" ? { at: seq, evidence: [] } : null,
           lastCall: null,
           version: 1,
         },
@@ -1981,6 +1981,53 @@ describe("the owner's listing row", () => {
     const answered = (await ask()).led;
     expect(answered.agents.map((a) => a.accountId)).not.toContain(id(6));
     expect(answered.quiet).toBe(1);
+    expect(answered.away).toEqual([]);
+    // Asleep on a computer that's been offline a day, it's said where something of the person's waits there: a goal
+    // still open, or a message unread (githost#944).
+    const offline = (since: number) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET run_state = 'asleep', run_offline = 'laptop', run_offline_since = ? WHERE account_id = ?",
+          since,
+          id(6),
+        );
+      });
+    const away = async () => (await ask()).led.away;
+    await offline(5);
+    expect(await away()).toEqual([]);
+    await within((sql) => {
+      TimelineSql.insertMessage(sql, {
+        id: "for-lead-6",
+        at: 6,
+        accountId: id(6),
+        direction: "received",
+        fromId: A.person,
+        fromKind: "user",
+        toId: id(6),
+        toKind: "agent",
+        text: "Can you look at main?",
+        session: null,
+        via: null,
+        steering: true,
+      });
+    });
+    const gone = { accountId: id(6), computer: "laptop", since: 5 };
+    expect(await away()).toEqual([gone]);
+    await within((sql) => {
+      TimelineSql.hear(sql, {
+        id: "for-lead-6",
+        accountId: id(6),
+        at: 7,
+        session: "s1",
+      });
+    });
+    expect(await away()).toEqual([]);
+    await goal(5, "working");
+    expect(await away()).toEqual([gone]);
+    // Closed this morning, nobody needs to hear.
+    await offline(Date.now() - 3_600_000);
+    expect(await away()).toEqual([]);
+    await offline(5);
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
     const most = declared(TENANT_ROUTES, "GET", "/agents/said");
