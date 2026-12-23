@@ -628,16 +628,27 @@ void describe("a deleted organization (githost/githost#362)", () => {
       String(mine),
     );
     assert.deepEqual((await ownerRepos(r, harbor, "", 10)).items, []);
-    // Nor does a backup list it, its repositories or its agents: each would answer it 404.
+    // Nor does the list of accounts have it or its agents. The administrator's list of repositories has its, with
+    // when it was deleted, so that they can be checked while there's time to mend a loss.
     assert.deepEqual(
       (await exportAccounts(r)).items.map((x) => x.login),
       ["octo"],
     );
     assert.deepEqual(
-      (await instanceRepos(r, 0, 10)).items.map((x) => x.fullName),
-      ["octo/mine"],
+      (await instanceRepos(r, 0, 10)).items.map((x) => [
+        x.fullName,
+        x.deletedAt,
+      ]),
+      [
+        ["harbor/dock", 1_000],
+        ["octo/mine", null],
+      ],
     );
-    // A backup already on one of its repositories still finds it, and its id still names it.
+    assert.equal(
+      (await restorableRepoByName(r, "harbor", "dock"))?.repo.id,
+      dock,
+    );
+    // Its id still names it.
     assert.equal(
       (await query(r, repoByNameQuery("harbor", "dock", true)))[0]?.id,
       dock,

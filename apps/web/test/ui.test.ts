@@ -588,6 +588,15 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // Its own line, each amount linked to the Usage page it's from.
+    assert.match(
+      text(section("spend-h")),
+      /On cloud machines this month: \$4\.20 of your own and \$12\.40 for acceptance\./,
+    );
+    assert.match(
+      section("spend-h"),
+      /href="\/orgs\/acceptance\/settings\/billing#machines"/,
+    );
     // What a merge got done (githost#218), newest first, each issue with its repository and pull
     // request; one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
