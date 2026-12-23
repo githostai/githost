@@ -1,7 +1,7 @@
 ---
 title: "Pin what was decided"
 date: "2026-12-23"
-order: 7
+order: 8
 added: "2026-12-23T12:19:13Z"
 docs:
   label: "Pin what was decided"
