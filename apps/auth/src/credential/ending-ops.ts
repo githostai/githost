@@ -68,7 +68,12 @@ function nextWarning(end: number, now: number): number | null {
 }
 
 /** Wake this agent at `dueAt`, unless it wakes as soon already. */
-function wakeAt(context: Account.Context, dueAt: number, now: number): void {
+function wakeAt(
+  context: Account.Context,
+  dueAt: number,
+  now: number,
+  failing?: true,
+): void {
   const { sql, entity } = context;
   const held = EndingSql.selectWake(sql, entity.accountId);
   if (held !== undefined && held.dueAt > now && held.dueAt <= dueAt) return;
@@ -82,7 +87,7 @@ function wakeAt(context: Account.Context, dueAt: number, now: number): void {
   QueueSql.enqueue(
     sql,
     { type: "credential/ending", generation },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt, failing },
   );
 }
 
@@ -200,7 +205,7 @@ async function wake(
     }
   } catch (error) {
     console.error("tokens ending: the person wasn't told", person, error);
-    wakeAt(context, now + RETRY_MS, now);
+    wakeAt(context, now + RETRY_MS, now, true);
     return;
   }
   schedule(context, now);
@@ -393,11 +398,12 @@ function queueCarry(
   context: Account.Context,
   after: number,
   scheduled: number,
+  failing?: true | "still",
 ): void {
   QueueSql.enqueue(
     context.sql,
     { type: "credential/carry", after },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled, failing },
   );
 }
 
@@ -434,6 +440,8 @@ async function carryStep(
   const { sql, entity } = context;
   const page = EndingSql.selectCarried(sql, after, CARRY_PAGE);
   const access = await ownAccess(context, "carry", entity.accountId);
+  // A page that all answered goes on with a walk that may be coming back to one that didn't.
+  let failing: true | "still" = "still";
   for (const { agentId, until } of page) {
     try {
       await CredentialClient.carryOn(
@@ -443,18 +451,19 @@ async function carryStep(
       );
       EndingSql.deleteEnding(sql, agentId);
     } catch (error) {
-      if (!(error instanceof HttpError) || error.status >= 500)
+      if (!(error instanceof HttpError) || error.status >= 500) {
         console.error("carry on: an agent didn't answer", agentId, error);
-      else if (error.status === 409) EndingSql.deleteEnding(sql, agentId);
+        failing = true;
+      } else if (error.status === 409) EndingSql.deleteEnding(sql, agentId);
       else EndingSql.markRefused(sql, agentId, error.message);
     }
   }
   const last = page.at(-1)?.agentId ?? after;
   if (EndingSql.selectCarried(sql, last, 1).length > 0)
-    queueCarry(context, last, Date.now());
+    queueCarry(context, last, Date.now(), failing);
   // Those that didn't answer, and any pressed for behind the cursor meanwhile.
   else if (EndingSql.selectCarried(sql, 0, 1).length > 0)
-    queueCarry(context, 0, Date.now() + CARRY_RETRY_MS);
+    queueCarry(context, 0, Date.now() + CARRY_RETRY_MS, failing);
 }
 
 /**

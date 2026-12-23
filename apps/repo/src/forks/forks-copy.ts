@@ -69,7 +69,11 @@ function enqueueCopy(
   QueueSql.enqueue<ForksCopyHeadMessage>(
     sql,
     { type: "forks/copy-head", number, at, tries },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: at,
+      failing: tries > 0 ? true : undefined,
+    },
   );
 }
 

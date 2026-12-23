@@ -109,7 +109,11 @@ async function tellPerson(context: Ctx.Context): Promise<void> {
     QueueSql.ensure<HeldSweepMessage>(
       context.sql,
       { type: "held/sweep" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now + RETRY_MS },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: now + RETRY_MS,
+        failing: true,
+      },
     );
   }
 }
@@ -147,6 +151,7 @@ async function receiveHeldMessage(
     QueueSql.ensure<HeldSendMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + RETRY_MS,
+      failing: true,
     });
     return;
   }

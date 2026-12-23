@@ -148,6 +148,7 @@ async function receiveAssignStart(
           {
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: againAt(m.attempt),
+            failing: true,
           },
         );
       });

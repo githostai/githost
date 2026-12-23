@@ -9386,7 +9386,7 @@ void describe("server rendering", () => {
           paths: "",
         }),
       ),
-      /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then\./,
+      /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then, while nothing else lets them write here\./,
     );
     // An organization's own agent is given a role as anyone else is.
     const lookout = {

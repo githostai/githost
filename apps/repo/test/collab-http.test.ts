@@ -1756,7 +1756,9 @@ describe("pulls over HTTP", () => {
       });
     const scoped = await dismiss(MEMBER);
     expect(scoped.status).toBe(403);
-    expect(JSON.stringify(scoped.body)).toContain("ref scope");
+    expect(JSON.stringify(scoped.body)).toContain(
+      "outside the refs you may push to",
+    );
     expect((await dismiss(OWNER)).status).toBe(200);
   });
 
@@ -1780,7 +1782,9 @@ describe("pulls over HTTP", () => {
       event: "APPROVE",
     });
     expect(approve.status).toBe(403);
-    expect(JSON.stringify(approve.body)).toContain("ref scope");
+    expect(JSON.stringify(approve.body)).toContain(
+      "outside the refs you may push to",
+    );
     const changes = await call(
       stub,
       MEMBER,

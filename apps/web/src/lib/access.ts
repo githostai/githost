@@ -2,6 +2,8 @@
 // direct collaborator with the refs its writes are limited to (the agent scoping), a team's
 // grant, and their words. lib/repo/access.ts reads and changes them on the Tenant.
 
+import type { PersonSource } from "./people";
+
 /** GitHub's five repository roles, as the API's `permission` takes them. */
 export const PERMISSIONS = [
   { key: "pull", label: "Read", hint: "clone, fetch, comment" },
@@ -28,6 +30,8 @@ export interface Collaborator {
   refPatterns: string[] | null;
   /** Writes limited to these folders ("docs/") and files ("AGENTS.md"); null: every path. */
   paths: string[] | null;
+  /** What else lets them write here, so the limits above do nothing; undefined: nothing does. */
+  lifted: PersonSource | undefined;
   /** An agent's chain caps what it does here (V2): who, and their role (null: no access). */
   limitedBy: {
     login: string;
@@ -63,6 +67,19 @@ export function refLimitWords(p: string): string {
   if (rest === "*" || rest === "**") return `any ${kind}`;
   return `the ${rest} ${kind}`;
 }
+
+/**
+ * What else lets someone write here, beside being added directly: a team, or the organization's base permission.
+ * Roles add up, so their direct grant's limits do nothing while one does (the Tenant's `narrowing`).
+ */
+export const liftedBy = (
+  sources: readonly PersonSource[],
+): PersonSource | undefined =>
+  sources.find(
+    (s) =>
+      s.kind !== "direct" &&
+      (s.role === "write" || s.role === "maintain" || s.role === "admin"),
+  );
 
 /** The API's `owner/name` for a page's repository handle (acceptance's are bare names). */
 export const fullName = (repo: string) =>

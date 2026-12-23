@@ -148,6 +148,7 @@ import * as SwapHold from "../packs/swap-hold.ts";
 import { RECEIVE_HEADER } from "../git/git-receive.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { noteUnnamed } from "@githost/lib/object-name";
+import { noteSlowWrites } from "@githost/lib/slow-writes";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
@@ -377,6 +378,7 @@ class RepoDomain extends DurableObject<Env> {
       return response;
     } finally {
       if (this.context !== undefined) await this.arm(this.context);
+      void noteSlowWrites("Repo", this.ctx);
     }
   }
 
@@ -464,6 +466,7 @@ class RepoDomain extends DurableObject<Env> {
         this.context = undefined;
         this.schema.forget();
       } else await this.arm(context);
+      void noteSlowWrites("Repo", this.ctx);
     }
   }
 

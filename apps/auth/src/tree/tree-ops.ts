@@ -2110,11 +2110,12 @@ function enqueueNotice(
   context: Account.Context,
   notice: TreeNotice,
   scheduled = notice.at,
+  failing?: true,
 ): void {
   QueueSql.enqueue(
     context.sql,
     { type: "tree/notice", ...notice },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled, failing },
   );
 }
 
@@ -2253,6 +2254,7 @@ async function tellNotice(
       context,
       { ...notice, attempt },
       Date.now() + Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_CAP_MS),
+      true,
     );
   }
 }

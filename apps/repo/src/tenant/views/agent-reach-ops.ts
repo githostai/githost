@@ -22,14 +22,14 @@ const RETRY_MS = 60_000;
 const REACH_PRIORITY = Queue.PRIORITY_IDLE;
 
 /** Queue views/agent-reach for `at` when there are marks and none is queued. */
-function queueAt(context: Tenant.Kept, at: number): void {
+function queueAt(context: Tenant.Kept, at: number, failing?: true): void {
   const { sql } = context;
   if (AgentReachSql.selectQueued(sql) || !AgentReachSql.anyMarks(sql)) return;
   AgentReachSql.setQueued(sql, true);
   QueueSql.enqueue(
     sql,
     { type: "views/agent-reach" },
-    { priority: REACH_PRIORITY, scheduled: at },
+    { priority: REACH_PRIORITY, scheduled: at, failing },
   );
 }
 
@@ -80,7 +80,7 @@ async function write(context: Tenant.Context, now: number): Promise<void> {
       sql,
       counts.map((c) => c.id),
     );
-    queueAt(context, now + RETRY_MS);
+    queueAt(context, now + RETRY_MS, true);
     return;
   }
   queueIfMarked(context, now);

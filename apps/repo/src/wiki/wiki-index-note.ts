@@ -30,11 +30,11 @@ interface ShareMessage {
 }
 
 /** Have a share run at `at`, or sooner if one waits for sooner. */
-function noteShare(sql: SqlStorage, at: number): void {
+function noteShare(sql: SqlStorage, at: number, failing?: true): void {
   QueueSql.ensure<ShareMessage>(
     sql,
     { type: "wiki/share" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at, failing },
   );
 }
 

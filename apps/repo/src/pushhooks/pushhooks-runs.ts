@@ -174,6 +174,7 @@ async function receiveRuns(
           {
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: againAt(m.attempt),
+            failing: true,
           },
         );
       else

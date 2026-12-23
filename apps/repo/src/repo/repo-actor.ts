@@ -198,11 +198,15 @@ const describe = (e: unknown): string =>
 async function receiveRepoDelete(context: Repo.Context): Promise<void> {
   const job = RepoSql.selectDeletion(context.sql);
   if (job === undefined) return;
-  const again = (delayMs: number): void => {
+  const again = (delayMs: number, failing?: true): void => {
     QueueSql.enqueue(
       context.sql,
       { type: "repo/delete" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() + delayMs },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: Date.now() + delayMs,
+        failing,
+      },
     );
   };
   /** Look again later, since the purge waits for `what`. */
@@ -312,7 +316,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     console.warn(
       `repo/delete r${String(job.repoId)}: ${describe(error)} (failure ${String(failures)})`,
     );
-    again(sagaBackoff(failures));
+    again(sagaBackoff(failures), true);
     await tellWaiting(context, job, ON_FAILURE, Date.now());
     return;
   }
@@ -380,6 +384,7 @@ async function receiveRepoRestore(context: Repo.Context): Promise<void> {
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + sagaBackoff(failures),
+        failing: true,
       },
     );
   }
@@ -473,6 +478,7 @@ async function receiveRepoTransfer(
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + sagaBackoff(failures),
+      failing: true,
     });
   }
 }

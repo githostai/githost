@@ -647,7 +647,11 @@ function scheduleDelivery(
   QueueSql.ensure(
     context.sql,
     { type: "views/deliver", home, attempt },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: dueAt,
+      failing: attempt > 0 ? true : undefined,
+    },
   );
 }
 

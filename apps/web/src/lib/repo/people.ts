@@ -19,6 +19,7 @@ import {
   type Person,
   type PersonSource,
 } from "../people";
+import { liftedBy } from "../access";
 import type { Services } from "../services/request";
 import type { FoundRepo } from "./page";
 
@@ -129,8 +130,15 @@ export async function repoPeople(
             : (named.agents.get(p.maker)?.login ??
               named.accounts.get(p.maker)?.login),
         sources: p.sources.map(sourceOf),
-        refs: p.refs === null ? undefined : [...p.refs],
-        paths: p.paths === null ? undefined : [...p.paths],
+        // A limit something else lifts holds nothing: not said.
+        refs:
+          p.refs === null || liftedBy(p.sources) !== undefined
+            ? undefined
+            : [...p.refs],
+        paths:
+          p.paths === null || liftedBy(p.sources) !== undefined
+            ? undefined
+            : [...p.paths],
         ...(p.teamAbove === undefined ? {} : { teamAbove: { ...p.teamAbove } }),
       },
     ];

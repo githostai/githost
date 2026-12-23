@@ -2007,6 +2007,25 @@ function hasAccess(sql: SqlStorage, accountId: number): boolean {
   );
 }
 
+/**
+ * Up to `limit` of the account's direct grants on repositories that aren't listed: deleted ones, whose rows wait
+ * for a restore (DirectorySql.unlistRepo).
+ */
+function selectDeletedAccess(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+): { readonly repoId: number; readonly role: Reach.Role }[] {
+  return sql
+    .exec<{ readonly repoId: number; readonly role: Reach.Role }>(
+      "SELECT a.repo_id AS repoId, a.role FROM access a WHERE a.account_id = ? AND " +
+        "NOT EXISTS (SELECT 1 FROM repos r WHERE r.repo_id = a.repo_id) ORDER BY a.repo_id LIMIT ?",
+      accountId,
+      limit,
+    )
+    .toArray();
+}
+
 /** The name of one repository the account holds a direct grant on here; undefined for none. */
 function selectAccessName(
   sql: SqlStorage,
@@ -3689,6 +3708,7 @@ export {
   putWritersBring,
   selectBroughtBy,
   selectBroughtEnded,
+  selectDeletedAccess,
   selectWritersBring,
   selectMakers,
   countsAt,

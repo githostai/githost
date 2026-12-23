@@ -134,6 +134,7 @@ async function tell(
         {
           priority: Queue.PRIORITY_BACKGROUND,
           scheduled: now + retryIn(0),
+          failing: true,
         },
       );
   });
@@ -389,6 +390,7 @@ async function receiveMachineMessage(
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + retryIn(attempt),
+        failing: true,
       },
     );
   }

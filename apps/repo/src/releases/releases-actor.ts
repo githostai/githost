@@ -115,6 +115,7 @@ async function receiveReleasesMessage(
         scheduled:
           Date.now() +
           Math.min(RETRY_CAP_MS, 2_000 * 2 ** Math.min(failures, 20)),
+        failing: true,
       },
     );
   }

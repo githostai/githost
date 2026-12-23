@@ -44,6 +44,7 @@ async function receiveOverlapsMessage(
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + RETRY_MS,
+      failing: true,
     });
   }
 }
