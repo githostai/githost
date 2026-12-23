@@ -19,7 +19,7 @@ export interface RestWhat {
   readonly account: number | null;
   /** Where; null for a message, or none known. */
   readonly repoId: number | null;
-  /** `issue/12`, `pull/142`, `run/41`, `commit/<sha>`, or a key's ask, `key/r12.3` or `key/a5.3`; null for none. */
+  /** `issue/12`, `pull/142`, `run/41`, `commit/<sha>`, `message/<id>` for a question asked in one, or a key's ask, `key/r12.3` or `key/a5.3`; null for none. */
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks); absent: it didn't say. */
   readonly asks?: true | undefined;
@@ -58,23 +58,43 @@ const openInMessage = (w: RestWhat, reader: number | null): boolean =>
 /** The agent's account says when it asked, and its home when it was sent: two clocks. */
 const CLOCKS_MS = 5_000;
 
+const MESSAGE = "message/";
+
 /**
- * Which of the questions it sent `reader` in messages it still waits on: the newest by the time it asked, which may be as
- * late as its turn's end. Undefined where it asked in none, or that one isn't among them.
+ * The rest with the message each question to `reader` was asked in, by its id, as `message/<id>`. One kept before an agent's
+ * account said which gets the newest of `questions` by the time it asked, which may be as late as its turn's end.
  */
-export function askedMessage(
+export function withMessages(
   rest: RestRead | null,
   questions: readonly { readonly id: string; readonly at: number }[],
   reader: number | null,
-): string | undefined {
-  const ask = rest?.what?.find((w) => openInMessage(w, reader));
-  if (rest === null || ask === undefined) return undefined;
-  const by = (ask.at ?? rest.at) + CLOCKS_MS;
-  return questions
-    .filter((m) => m.at <= by)
-    .toSorted((a, b) => b.at - a.at)
-    .at(0)?.id;
+): RestRead | null {
+  if (rest === null || rest.what === undefined) return rest;
+  const what = rest.what.map((w): RestWhat => {
+    if (!openInMessage(w, reader) || w.thing !== null) return w;
+    const by = (w.at ?? rest.at) + CLOCKS_MS;
+    const asked = questions
+      .filter((m) => m.at <= by)
+      .toSorted((a, b) => b.at - a.at)
+      .at(0);
+    return asked === undefined ? w : { ...w, thing: MESSAGE + asked.id };
+  });
+  return { ...rest, what };
 }
+
+const messageNamed = (thing: string | null): string | null =>
+  thing?.startsWith(MESSAGE) === true ? thing.slice(MESSAGE.length) : null;
+
+/** The message a question to `reader` was asked in, by its id; null for anything else, or where it isn't known. */
+const messageOf = (w: RestWhat, reader: number | null): string | null =>
+  openInMessage(w, reader) ? messageNamed(w.thing) : null;
+
+/** The messages it asked `reader` in and still waits on, by id. */
+export const restMessages = (
+  rest: RestRead | null,
+  reader: number | null,
+): readonly string[] =>
+  (rest?.what ?? []).flatMap((w) => messageOf(w, reader) ?? []);
 
 /** Where the reader's Inbox says whether they've answered it: none where it asked them nothing in a comment. */
 export const restPlaces = (
@@ -94,23 +114,24 @@ export function restAsLeft(
   rest: RestRead | null,
   there: readonly AskedThere[],
   reader: number | null,
-  /** When they answered what it last asked them in a message; null where they haven't, or it isn't known. */
-  inMessage: number | null = null,
+  /** When they answered each message it asked them in, by its id: only those they have. */
+  answered: ReadonlyMap<string, number> = new Map(),
 ): RestRead | null {
   if (
     rest === null ||
     rest.what === undefined ||
-    (there.length === 0 && inMessage === null)
+    (there.length === 0 && answered.size === 0)
   )
     return rest;
   const what = rest.what.flatMap((w): RestWhat[] => {
     const on = openOn(w, reader);
+    const at = answered.get(messageOf(w, reader) ?? "");
     const over =
       on !== null
         ? overOn(there, on, w.at ?? rest.at)
-        : inMessage !== null && openInMessage(w, reader)
-          ? { at: inMessage, answered: true }
-          : null;
+        : at === undefined
+          ? null
+          : { at, answered: true };
     if (over === null) return [w];
     return over.answered ? [{ ...w, answeredAt: over.at }] : [];
   });
@@ -151,7 +172,13 @@ export type RestShown =
       /** Whose answer it said it can't go on without, by login; null where it hasn't said so. */
       readonly asking: string | null;
       /** What it asked them, and where: its clause alone, for a page that says it while the agent works on. */
-      readonly asked: (RestClause & { readonly since: number }) | null;
+      readonly asked:
+        | (RestClause & {
+            readonly since: number;
+            /** The message it asked in, by its id; null for anywhere else, or where it isn't known. */
+            readonly message: string | null;
+          })
+        | null;
       /**
        * Who it asked, once they've all written back and it hasn't gone on: the last of them, by login, and
        * when. Whether that's the answer is the agent's to say. Null while it still waits for one.
@@ -250,7 +277,14 @@ export function restWords(
         asked:
           askedKind === undefined
             ? null
-            : { ...clauseFor(askedKind, asked), since: asked?.at ?? rest.at },
+            : {
+                ...clauseFor(askedKind, asked),
+                since: asked?.at ?? rest.at,
+                message:
+                  askedKind === "message"
+                    ? messageNamed(asked?.thing ?? null)
+                    : null,
+              },
         wroteBack,
       };
 }
