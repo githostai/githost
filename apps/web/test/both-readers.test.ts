@@ -140,6 +140,7 @@ const resting = (
       asking: null,
       asked: null,
       wroteBack: null,
+      reviewed: null,
       ...over,
     },
   }) as Partial<AccountRead>;

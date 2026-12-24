@@ -163,6 +163,7 @@ void test("what it waits for: a command by its own time, or whatever else its tu
     asking: null,
     asked: null,
     wroteBack: null,
+    reviewed: null,
   } as const;
   assert.equal(says(read(BETWEEN, { resting }))[0], "Waiting");
   const ines = { ...review, from: { text: "ines", href: "/ines" } };
