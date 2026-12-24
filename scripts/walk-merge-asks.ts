@@ -248,7 +248,7 @@ export default async function walk(w: Walk): Promise<void> {
   await box(1).click();
   await until("with everything done, it says so", async () =>
     flat(await asks.locator(".asks-h").innerText()).startsWith(
-      "You've done what",
+      "You've done all",
     ),
   );
   await four("all-done", "#merge .asks");

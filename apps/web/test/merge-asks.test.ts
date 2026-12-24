@@ -72,7 +72,7 @@ void test("the words name who asks, but for the reader's own", () => {
   );
   assert.equal(
     asksHeading({ ...asks, open: 0 }, true, "tide-tables"),
-    "You've done what tide-tables asked, now that it's merged:",
+    "You've done all that tide-tables asked:",
   );
 });
 

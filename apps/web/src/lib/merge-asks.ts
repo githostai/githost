@@ -67,8 +67,8 @@ export function asksHeading(
       : `${who} asks you to, before you merge:`;
   if (asks.open === 0)
     return who === undefined
-      ? "Done, now that it's merged:"
-      : `You've done what ${who} asked, now that it's merged:`;
+      ? "All done:"
+      : `You've done all that ${who} asked:`;
   return who === undefined
     ? "Still yours to do:"
     : `Still yours to do, says ${who}:`;
