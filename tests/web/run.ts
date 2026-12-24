@@ -5485,7 +5485,9 @@ jobs:
         l.startsWith("/activity?repo=acceptance%2Fatlas&from="),
       );
       if (all === undefined)
-        throw new Error("no way to all that happened then");
+        throw new Error(
+          `no way to all that happened then: ${links.filter((l) => l.includes("activity")).join(" ")}`,
+        );
       const there = await b.get(all);
       expect(there.status === 200, `${all}: status ${there.status}`);
       expect(

@@ -30,6 +30,7 @@ const { id, title, noun, at, on, now, count, prior, more } = Astro.props;
 const { stretch, ahead, picked } = at;
 const nothing = noun === "event" ? "Nothing you can see happened then" : "No updates then";
 ---
+<div class="at">
 <form method="get" action={on.path} class="go" aria-label="Go to a time">
   {Object.entries(on.keep ?? {}).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
   <label for={`${id}-day`}>Go to</label>
@@ -62,7 +63,14 @@ const nothing = noun === "event" ? "Nothing you can see happened then" : "No upd
   </div>
 )}
 {ahead !== undefined && <p class="when">{stretchWords(ahead, now)} hasn't come yet, so this is the newest. <a href={stretchPath({ from: ahead.from - 86_400_000, to: ahead.to - 86_400_000 }, on)}>See the same time a day earlier</a></p>}
+</div>
 <style>
+  /* One block, so a page's own stack spaces it from what's around it. */
+  .at {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-rows);
+  }
   .go {
     display: flex;
     flex-wrap: wrap;

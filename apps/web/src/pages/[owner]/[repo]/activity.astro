@@ -175,8 +175,8 @@ const views = [
         <Blankslate icon="history" level={2} title={`${ref !== null ? `No updates to ${refName(ref)}` : all ? "No ref updates" : "No branch or tag updates"}${before !== undefined ? " before this point" : " yet"}`}>{before === undefined ? "Every push, with who made it and when, shows here." : <a href={repoActivityPath(name, ref)}>Back to the newest</a>}</Blankslate>
       )}
       {[
-        { entries: then, caption: stretch !== undefined ? "Updates then, latest first" : before ? `Updates before #${before}` : "Newest updates first" },
-        { entries: earlier, caption: "Before that" },
+        { entries: then, heard: stretch !== undefined, caption: stretch !== undefined ? "Updates then, latest first" : before ? `Updates before #${before}` : "Newest updates first" },
+        { entries: earlier, heard: false, caption: "Before that" },
       ].filter((t) => t.entries.length > 0).map((t) => (
         <LogTable
           repo={name}
@@ -184,6 +184,7 @@ const views = [
           oneRef={ref !== null}
           parent={read.parent}
           caption={t.caption}
+          captionHidden={t.heard}
           refHref={(r) => (/^refs\/(heads|tags)\//.test(r) && r !== ref ? repoActivityPath(name, r) : undefined)}
           restore={canWrite ? (archive) => repoActivityPath(name, ref, { before: below, all, confirm: "restore", archive }) + "#restore" : undefined}
           remove={canRemove ? (archive) => repoActivityPath(name, ref, { before: below, all, confirm: "remove", archive }) + "#remove" : undefined}
