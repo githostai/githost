@@ -11,6 +11,7 @@
 // - a blob, raw or as base64: at most 100 MB (MAX_BLOB, GitHub's), refused 403 `too_large` past
 //   it, so its bytes stream through, bounded by that cap;
 // - a README rendered: its first 512 KiB, flagged `x-githost-truncated` past them.
+import { leftOutOf } from "@githost/lib/left-out";
 import type {
   CodeActions,
   CodeContents,
@@ -343,7 +344,7 @@ export async function getReadme(
     return {
       html:
         '<div id="readme" class="markdown-body">' +
-        (await deps.wholeImages(r.html)) +
+        (await deps.wholeImages(leftOutOf(r.html).html)) +
         "</div>",
       truncated: r.truncated,
     };

@@ -87,6 +87,7 @@ import { firstStart, onlyOwn } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeKeyPath, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
+import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
@@ -465,6 +466,9 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ done: `Waking ${name.slice(name.indexOf("/") + 1)}.`, then: "going" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      // An issue it can't open (githost#1002): to where it's added, with the repository filled in.
+      if (e.type === "goal-unread" && goal !== null && "repo" in goal)
+        return Astro.redirect(`${here}?${new URLSearchParams({ add: "1", repo: goal.repo, failed: `${e.message}. Add it there, then ${action === "renew" ? "renew it" : "set the goal"} again.` })}#may-h`, 303);
       return back({ failed: `That didn't work: ${e.message}.` });
     }
   }
@@ -815,8 +819,10 @@ const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSe
 const madeAsk = Astro.url.searchParams.get("made");
 const without = Astro.url.searchParams.getAll("without");
 const notNamed = Astro.url.searchParams.getAll("refused");
-const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
-const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
+const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, nowhere: Astro.url.searchParams.get("nowhere") !== null, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
+const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...(Astro.url.searchParams.get("nowhere") !== null ? [["nowhere", "1"]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
+/** What it can do in the repository its goal's issue is in, where that's less than the work needs (githost#1002; at most 1). Not beside a stop, or a wait for a machine or a place, which say more and read what they need. */
+const goalShort = tab === "overview" && canAct && a !== null && !gone && a.halt === null && head?.held === null && head.state.limited !== true && head.state.waiting !== true && a.goal !== null && a.goal.state !== "says_done" && a.goal.issue !== null ? await goalReach(s, a.agent.id, a.goal.issue.repository, a.roles, a.agent.owner) : null;
 /** What its reader wrote to one that has never had a session, and it hasn't read: it has something to do. */
 const firstSent = sessions.length > 0 ? undefined : a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name && e.heard === null);
 /** That starts it, which takes githost some seconds: past a minute, it didn't. */
@@ -1136,8 +1142,8 @@ const haltRunner = live === undefined ? null : (() => {
   {/* What an open page takes down by itself: the agent has something to do, or the revoke has finished. */}
   <div class="live-bit" data-live-part="notices">
   {a?.cascade && (
-    <Flash title={a.cascade.kind === "revoke" ? "Revoking." : "Retiring."} class="profile-flash">
-      {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
+    <Flash title={a.cascade.kind === "revoke" ? `Revoking the agents below ${who}.` : `Handing on what ${who} held.`} class="profile-flash">
+      {a.cascade.kind === "revoke" ? "They're revoked a few at a time." : "It goes to its creator, a few things at a time."} This line goes once that's done.
     </Flash>
   )}
   {signIn !== undefined && (
@@ -1162,6 +1168,12 @@ const haltRunner = live === undefined ? null : (() => {
         {maySet && <Button size="sm" variant="primary" href={orgSecretPath(startOwner.login, notHere)}>Choose repositories</Button>}
         <Button size="sm" variant={maySet ? "default" : "primary"} href={sessionsPath(name, { start: "1" })}>Give it a goal</Button>
       </Fragment>
+    </Flash>
+  )}
+  {goalShort !== null && (
+    <Flash title={goalShort.opens ? `${short} has no role in ${goalShort.repo}.` : `${short} can't open ${goalShort.repo}.`} class="profile-flash">
+      {goalShort.opens ? "Its goal is an issue there. Without a role it can't comment on the issue or push its work." : "Its goal is an issue there, and it has no access to that repository, so it can't read the issue or get the code."}
+      <Button slot="actions" size="sm" href={`${here}?${new URLSearchParams({ add: "1", repo: goalShort.repo })}#may-h`}>Add it there…</Button>
     </Flash>
   )}
   {idleNew && !noWay && notHere === null && (

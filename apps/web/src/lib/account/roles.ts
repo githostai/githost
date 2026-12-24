@@ -14,11 +14,17 @@ import type { Services } from "../services/request";
 /** How many of an agent's repositories the form looks for roles in, before it's given a goal. */
 export const ROLE_REPOS = 2;
 
+/** A repository the viewer reads, by its name now. */
+export interface ReadableRepo {
+  readonly id: number;
+  readonly name: string;
+}
+
 /** The repositories among `names` the viewer reads, by their names now, in the order asked. */
 async function readable(
   s: Services,
   names: readonly string[],
-): Promise<{ readonly id: number; readonly name: string }[]> {
+): Promise<ReadableRepo[]> {
   const asked = names.flatMap((n) => {
     const slash = n.indexOf("/");
     return slash < 0
@@ -43,9 +49,9 @@ async function readable(
  * One repository's roles; null where the viewer may not read its code. A config that doesn't parse, or
  * a repository that doesn't answer, is `wrong`.
  */
-async function listed(
+export async function rolesOf(
   s: Services,
-  repo: { readonly id: number; readonly name: string },
+  repo: ReadableRepo,
 ): Promise<RolesHere | null> {
   try {
     const r = await s.withSeal(async (on) => {
@@ -80,13 +86,19 @@ async function listed(
   }
 }
 
+/** `repo` as the viewer reads it; undefined for one hidden from them, as for one that isn't there. */
+export const readableRepo = async (
+  s: Services,
+  repo: string,
+): Promise<ReadableRepo | undefined> => (await readable(s, [repo]))[0];
+
 /** `repo`'s roles, or null when there's no such repository the viewer reads. */
 export async function rolesIn(
   s: Services,
   repo: string,
 ): Promise<RolesHere | null> {
   const [found] = await readable(s, [repo]);
-  return found === undefined ? null : listed(s, found);
+  return found === undefined ? null : rolesOf(s, found);
 }
 
 /**
@@ -98,6 +110,6 @@ export async function firstWithRoles(
   repos: readonly string[],
 ): Promise<RolesHere | null> {
   const found = await readable(s, repos.slice(0, ROLE_REPOS));
-  const all = await Promise.all(found.map((r) => listed(s, r)));
+  const all = await Promise.all(found.map((r) => rolesOf(s, r)));
   return all.find((r) => r !== null && r.roles.length > 0) ?? null;
 }
