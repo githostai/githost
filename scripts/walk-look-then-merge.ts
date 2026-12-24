@@ -186,8 +186,11 @@ export default async function walk(w: Walk): Promise<void> {
   const see = next.getByRole("link", { name: "See the page with its changes" });
   const says = (await next.innerText()).replace(/\s+/g, " ");
   check(
-    "one web page: the line leads to it, and still says what to do",
+    "one web page: the line leads to it, names the other file, and still says what to do",
     (await see.count()) === 1 &&
+      says.includes(
+        "See the page with its changes, and look at the other file that changed.",
+      ) &&
       says.includes(
         "If it's right, merge it. If it isn't, say what to change.",
       ),
@@ -207,6 +210,18 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator("[data-back]").click();
   await page.waitForURL(/\/files$/);
   check("its arrow comes back to the changes", page.url() === one, page.url());
+
+  await page.goto(
+    await web("agents/tide-page-alone", "Only a page of high water", [
+      "high-water-alone.html",
+    ]),
+  );
+  const alone = (await next.innerText()).replace(/\s+/g, " ");
+  check(
+    "a page alone: nothing else to look at",
+    alone.includes("See the page with its changes. If it's right, merge it."),
+    alone,
+  );
 
   await page.goto(
     await web("agents/tide-pages", "Two pages of high water", [
