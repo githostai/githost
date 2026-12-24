@@ -30,7 +30,12 @@ git lfs fetch --all
 git lfs push --all https://git.example.com/<owner>/<name>.git
 ```
 
-git asks for your githost name, and a token as the password ([Tokens](../using/access.md#personal-access-tokens-pats)).
+git asks for your githost name, and a token as the password. Under **Settings › Tokens**, make one for this repository
+with **Contents** and **Workflows** set to read and write. Today it also takes **Administration**, read and write, to
+bring more than a few branches and tags. With less, githost refuses some of them, and git names each one refused. Push
+again with a token that has all three, and the rest arrive. Then revoke that token, and make a narrower one for everyday
+work ([Tokens](../using/access.md#personal-access-tokens-pats)).
+
 One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
 `Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an
 [import](../using/repositories.md#imports), which goes up in parts.

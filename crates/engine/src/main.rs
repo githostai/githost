@@ -3116,7 +3116,11 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let w: Vec<_> = w.into_iter().filter(|w| tips.iter().any(|t| t.kind == "commit" && t.oid == w.new)).collect();
             let n = spec.m.len() as u16;
             let names: Vec<String> = w.iter().map(|w| w.name.clone()).collect();
-            hooks.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pushhooks::changes(db, &spec, w))).unwrap_or_else(|_| {
+            let ids: Vec<ObjectId> = commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
+            // Asked of the indexes, so it reads nothing: a client may send again what's here already.
+            let is_new = |id: &ObjectId| new_idx.as_ref().is_some_and(|i| i.lookup(id).is_some()) && !live_idx.iter().any(|i| i.lookup(id).is_some());
+            let brought = pushhooks::Brought { commits: &ids, is_new: &is_new };
+            hooks.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pushhooks::changes(db, &spec, w, Some(brought)))).unwrap_or_else(|_| {
                 eprintln!("receive {repo}: push-hook changes panicked; every matcher cut");
                 names.into_iter().map(|name| pushhooks::RefChanges { name, changes: Vec::new(), cut: (0..n).collect(), gone: false }).collect()
             });
