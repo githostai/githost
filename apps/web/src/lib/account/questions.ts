@@ -4,7 +4,7 @@ import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
-import { goesWith, shownOf, type Asked } from "./asked-to-run";
+import { goesWith, shownOf, type Asked, type Written } from "./asked-to-run";
 import { repliesIn } from "./own-question";
 import { agentNamed, onAccount } from "./sessions";
 
@@ -38,6 +38,7 @@ async function askedOf(
   at: URL,
   offline: boolean,
   now: number,
+  notes: readonly Written[],
 ): Promise<Asked | null> {
   const list = await listOf(s, agent);
   if (list === null) return null;
@@ -47,6 +48,7 @@ async function askedOf(
     { id: s.viewerId, tried: at.searchParams.get("tried") === "1" },
     offline,
     now,
+    notes,
   );
 }
 

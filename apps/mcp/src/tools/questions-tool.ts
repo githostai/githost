@@ -91,6 +91,11 @@ function told(ctx: ToolContext, login: string, q: Question.View): string {
             quoted(reason),
         ]),
     ...(q.hidden === null ? [] : [HIDDEN[q.hidden]]),
+    ...(q.state === "late"
+      ? [
+          `${name} has gone to sleep since it asked. An answer still reaches it, as a message that wakes it.`,
+        ]
+      : []),
     q.can.length > 0
       ? `They answer it on ${name}'s page: ${pageOf(ctx, login)}`
       : `It can't be answered on githost now. ${name}'s page has more: ${pageOf(ctx, login)}`,
@@ -157,7 +162,7 @@ const questions: Tool = {
       },
       [
         told(ctx, report.login, asks),
-        ...(there === false
+        ...(there === false && asks.held
           ? [
               "The computer it's on isn't answering githost now, so an answer may not reach it.",
             ]
