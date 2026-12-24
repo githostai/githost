@@ -808,6 +808,7 @@ exit $s`;
       await write(`One command.\n${call}`);
       await told(LATE_STEP);
       await goes("5d-late-step");
+      const id = String((await open())[0]?.["id"]);
       await card.getByRole("button", { name: "Allow once" }).tap();
       await says(
         "the page says it waits for the agent",
@@ -822,7 +823,8 @@ exit $s`;
       check("it ran once, and nobody was asked", ran() === 1, ran());
       const stand = (await open()).map((q) => q["state"]);
       check("nothing is open", stand.length === 0, stand);
-      await page.goto(`${base}/agents/${login}#question`);
+      // What's over is on the page for whoever has its address, as the notice does.
+      await page.goto(`${base}/agents/${login}?question=${id}#question`);
       await says("the page says that it ran", /ran it\./);
       await looks("5f-late-ran");
       // The yes was for once.
