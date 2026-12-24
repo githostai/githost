@@ -543,6 +543,10 @@ void test("a workflow turned off or on is named by its file, and the sentence sa
       ),
     );
     strictEqual(row.changes.length, 0);
+    deepStrictEqual(row.place, {
+      href: "/geo/orbit/actions?workflow=nightly.yml",
+      label: "Workflow",
+    });
     return row.sentence;
   };
   strictEqual(

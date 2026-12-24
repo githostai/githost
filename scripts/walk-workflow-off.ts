@@ -112,4 +112,10 @@ export default async function walk(w: Walk): Promise<void> {
     /turned off the workflow shared-lint\.yml on mara\/walk-tide-log.*turned the workflow mirror-copy\.yml on mara\/walk-tide-log back on.*turned off the workflow mirror-copy\.yml on mara\/walk-tide-log/,
   );
   await four("log");
+  await main
+    .getByRole("link", { name: "Workflow", exact: true })
+    .first()
+    .click();
+  await page.waitForURL(/\/actions\?workflow=shared-lint\.yml$/);
+  await says("an entry leads to its workflow's page", /This workflow is off/);
 }
