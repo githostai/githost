@@ -680,7 +680,12 @@ describe("a yes that waits", () => {
       { input: "not JSON" },
     ])
       expect(await use(other), JSON.stringify(other)).toBeNull();
-    expect(await use()).toEqual({ id });
+    const from = (command: string) =>
+      use({ folder: "/srv", input: inputOf({ command }) });
+    expect(await from("cd /srv/dock && make deploy")).toBeNull();
+    expect(await from("cd /srv/harbor && make deploy; make")).toBeNull();
+    // Awake again it's in another folder, and goes back to that one first (githost#1004).
+    expect(await from("cd /srv/harbor && make deploy")).toEqual({ id });
     expect(await use()).toEqual({ id });
     expect(await use({ step: "toolu_3" })).toBeNull();
     expect(await press(id, "back")).toMatchObject({ status: 409 });
