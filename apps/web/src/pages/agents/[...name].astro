@@ -745,13 +745,14 @@ const computers = Object.fromEntries(sessions.flatMap((x) => {
 const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 // What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
 const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
-const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null, a?.agent.name ?? login);
+// Revoked, it isn't started again as it is: revokedThere below says where its folder is and what to do.
+const workSaid = workLeft === null || (workLeft.still && a?.leftByRevoked != null) ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null, a?.agent.name ?? login);
 const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 // What an earlier session left in a codespace it no longer runs in, and the one place that settles it: the codespace
 // to start, for its person, or that session for why it couldn't be saved.
 const leftBehind = (a?.leftElsewhere ?? []).filter((w) => w.session !== workLeft?.session).flatMap((w) => {
   const there = codespaces.find((c) => c.id === w.runner);
-  const said = leftWorkWords(w, nameOfRunner(w.runner) ?? null, "an earlier session");
+  const said = leftWorkWords(w, nameOfRunner(w.runner) ?? null, "an earlier session", false, a?.agent.name ?? login);
   if (said === null) return [];
   const link = said.more !== null ? { href: sessionPath(login, w.session), text: said.more } : there !== undefined ? { href: ownCodespacePath(there.name), text: `Open ${there.displayName}` } : null;
   return [{ ...said, link }];
