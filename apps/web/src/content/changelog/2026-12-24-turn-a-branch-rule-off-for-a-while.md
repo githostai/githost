@@ -1,7 +1,7 @@
 ---
 title: "Turn a branch rule off for a while"
 date: "2026-12-24"
-order: 8
+order: 9
 added: "2026-12-24T22:00:00Z"
 docs:
   label: "Protect a branch"

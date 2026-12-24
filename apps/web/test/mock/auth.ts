@@ -1072,6 +1072,36 @@ export class AccountDomain {
       answer = { said: pressed, at: Date.now(), id: q.id };
       return json(JSON.stringify({ question: q, there: true }));
     }
+    // tern's goal, which ada finished by merging the pull request it gave (githost#1038).
+    if (
+      request.method === "GET" &&
+      path === "/goal" &&
+      this.name === `a${String(TERN)}`
+    )
+      return json(
+        JSON.stringify({
+          goal: null,
+          lastCall: {
+            verdict: "done",
+            reason: "Merged acceptance/atlas#12.",
+            evidence: [{ kind: "pull_request", ref: "acceptance/atlas#12" }],
+            overrules: null,
+            pull: {
+              what: "merged",
+              repo: "acceptance/atlas",
+              number: 12,
+              at: Date.now() - 840_000,
+            },
+            seq: 3,
+            by: 101,
+            at: Date.now() - 840_000,
+            version: 1,
+          },
+          met: { sentence: "The map's tiles are cached", issue: null },
+          rest: null,
+          mayCall: true,
+        }),
+      );
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
     if (request.method === "GET" && path === "/goal")
       return this.name === `a${2 ** 40 + 1}`
