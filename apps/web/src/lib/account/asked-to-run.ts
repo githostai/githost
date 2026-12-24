@@ -275,10 +275,13 @@ function standsOf(
     }
     case "allowed":
     case "refused":
-      // Its window took every other no before it ended with it.
+      // Its window took every other no before it ended with it, and an answer nobody took isn't kept.
       return {
         kind:
-          q.held && q.ended === "refused" && q.takenAt === null
+          q.held &&
+          q.ended === "refused" &&
+          q.takenAt === null &&
+          q.answeredAt !== null
             ? "closed-late"
             : q.ended,
         at,
