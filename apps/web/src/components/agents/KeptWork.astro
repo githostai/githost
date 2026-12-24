@@ -1,0 +1,42 @@
+---
+/**
+ * What githost kept of a session's unpushed work as it ended, a row a repository: the branch and commit it's on, or why
+ * it wasn't kept.
+ *
+ * @example <KeptWork kept={s.kept} computer="cedar" counted />
+ */
+import { leftOutWords } from "../../lib/account/left-work";
+import { commitPath, repoPath, treePath } from "../../lib/format";
+import { keptWords, type Kept } from "../../lib/sessions";
+
+interface Props {
+  kept: readonly Kept[];
+  /** The person's computer it ran on; null for a machine of githost's. */
+  computer: string | null;
+  /** The page has said how many files weren't pushed. */
+  counted: boolean;
+}
+const { kept, computer, counted } = Astro.props;
+---
+<ul class="ss-kept">
+  {kept.map((k) => {
+    const where = k.repository ?? (k.folder === "." ? "its folder" : k.folder);
+    return (
+      <li>
+        {k.repository !== null ? <a href={repoPath(k.repository)}>{where}</a> : <span class="mono">{where}</span>}{" "}
+        <span class:list={{ muted: k.result === "nothing", "ss-out": k.result === "failed" || k.result === "skipped" }}>{keptWords(k)}</span>
+        {k.ref !== null && (k.repository !== null
+          ? <> <a class="mono" href={treePath(k.repository, k.ref)}>{k.ref}</a></>
+          : <> <span class="mono">{k.ref}</span></>)}
+        {k.sha !== null && k.repository !== null && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
+        {k.result !== null && k.result !== "nothing" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
+        {(k.result === null || k.result === "nothing") && k.leftOut > 0 && <span class="ss-left">{leftOutWords(k, computer, counted)}.</span>}
+      </li>
+    );
+  })}
+</ul>
+<style>
+  .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .ss-out { color: var(--fg-attention); }
+  .ss-left { display: block; color: var(--fg-muted); }
+</style>

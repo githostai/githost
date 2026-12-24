@@ -10,6 +10,7 @@ import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as WikiIndexOps from "./wiki-index-ops.ts";
 import * as WikiOps from "./wiki-ops.ts";
 import { parsePurge, parseShared, parseSync } from "./wiki-parse.ts";
+import { publish } from "./wiki-publish.ts";
 import { WIKI_ROUTES } from "./wiki-routes.ts";
 import * as WikiTell from "./wiki-tell.ts";
 import type * as Wiki from "./wiki.ts";
@@ -38,6 +39,18 @@ function parseSave(body: unknown): Wiki.Save {
     base,
     ...(message !== undefined ? { message } : {}),
   };
+}
+
+/** POST /wiki/publish's body, or 422. */
+function parsePublish(body: unknown): Wiki.Publish {
+  const b = Parse.record(body);
+  const branch = b["branch"];
+  const expected = b["expected"];
+  if (typeof branch !== "string" || branch === "")
+    return invalid("branch must be the name of a branch of this wiki");
+  if (typeof expected !== "string" || !OID.test(expected))
+    return invalid("expected must be the 40-hex commit the branch is at");
+  return { branch, expected };
 }
 
 /** GET /wiki/search's query, or 422. */
@@ -75,6 +88,8 @@ async function routeWiki(
       return json(
         await WikiOps.savePage(access, parseSave(await readBody(request))),
       );
+    case "POST /wiki/publish":
+      return json(await publish(access, parsePublish(await readBody(request))));
     case "GET /wiki/state":
       return json(WikiTell.stateOf(access.context.entity));
     case "POST /wiki/sync":

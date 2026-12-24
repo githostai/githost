@@ -87,6 +87,28 @@ type WikiSaved =
       readonly passages: readonly WikiPassage[];
     };
 
+/** `POST /wiki/publish` in the wiki: a branch of it, such as what an agent left, brought into the default one. */
+interface WikiPublish {
+  /** The branch, by its short name (`ended/<agent>/<time>`). */
+  readonly branch: string;
+  /** Its tip as the caller read it: what's published is what they saw. */
+  readonly expected: Repo.Oid;
+}
+
+/** What publishing did: landed as one merge commit by the caller, or changed nothing. */
+type WikiPublished =
+  | {
+      readonly published: true;
+      readonly commit: Repo.Oid;
+      /** The wiki had all of it already, so nothing was committed. */
+      readonly unchanged: boolean;
+    }
+  | {
+      readonly published: false;
+      /** The files both changed in the same lines, by path: the first 100. */
+      readonly conflicts: readonly WikiPath[];
+    };
+
 /** One page of the wiki, as `GET /wiki/pages` lists it. */
 interface WikiPage {
   /** Its name, what its URL says (`Product-Status`). */
@@ -226,6 +248,8 @@ const wikiName = (parentName: string): string => parentName + ".wiki";
 export type {
   WikiMade as Made,
   WikiPassage as Passage,
+  WikiPublish as Publish,
+  WikiPublished as Published,
   WikiPath as Path,
   WikiFound as Found,
   WikiFoundLine as FoundLine,
