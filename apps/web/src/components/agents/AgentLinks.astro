@@ -1,0 +1,17 @@
+---
+/**
+ * Agents' names in a sentence, each a link to its page: "a, b and c", or "a, b, c" where the sentence goes on.
+ *
+ * @example <AgentLinks logins={["ada/ledger-bot"]} beside="ada" ends />
+ */
+import { agentPath, agentShown } from "../../lib/format";
+interface Props {
+  logins: readonly string[];
+  /** Whose agents go by their name alone. */
+  beside: string | undefined;
+  /** Whether the last one ends the list, after an "and". */
+  ends: boolean;
+}
+const { logins, beside, ends } = Astro.props;
+---
+{logins.map((l, i) => <>{i > 0 && (ends && i === logins.length - 1 ? " and " : ", ")}<a href={agentPath(l)} title={l}>{agentShown(l, beside)}</a></>)}

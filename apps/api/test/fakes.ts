@@ -2488,7 +2488,14 @@ async function fakeTenant(
           },
         ],
         agentsCount: 4,
-        spendingNow: { agents: 2, more: false },
+        spendingNow: {
+          agents: 2,
+          more: false,
+          who: [
+            { accountId: 2 ** 40 + 79, login: "tern" },
+            { accountId: 2 ** 40 + 77, login: "scout" },
+          ],
+        },
         goals: [
           { goal: "mona/site#12", ...spent(2) },
           { goal: "", ...spent(1) },

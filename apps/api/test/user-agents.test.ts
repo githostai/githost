@@ -362,7 +362,12 @@ describe("GET /api/v3/user/home/stops", () => {
         },
         { agent: { login: null, html_url: null }, usd: 0.5, goals: [] },
       ],
-      spending_now: { agents_count: 2, more: false },
+      // Those in the list first, then one that spent too little to be in it.
+      spending_now: {
+        agents_count: 2,
+        more: false,
+        agents: [{ login: "mona/scout" }, { login: "mona/tern" }],
+      },
       agents_count: 4,
       agents_rest_usd: 1,
       goals: [

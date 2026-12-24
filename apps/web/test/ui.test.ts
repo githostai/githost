@@ -2387,10 +2387,14 @@ void describe("server rendering", () => {
     assert.match(week, /Goal not recorded: /);
     // How many agents it was, those not named included.
     assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
-    // Who is spending now, by name where the list has it, and on its row.
+    // Who is spending now: the first few by name, the rest by a press, the one nobody names counted, and on its row.
     assert.match(
-      week,
-      /2 agents are spending now: <a href="\/agents\/ada\/ledger-bot"[^>]*>ledger-bot<\/a> and 1 other</,
+      week
+        .slice(week.indexOf('class="sp-now'), week.indexOf("</details>"))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .replaceAll(" ,", ","),
+      /6 agents are spending now ?: ledger-bot, tern, plover and 3 others knot, dunlin and 1 more/,
     );
     assert.equal(week.match(/>spending now</g)?.length, 1);
     // Today is beside its week, with what a usual day costs, and what merged today.
