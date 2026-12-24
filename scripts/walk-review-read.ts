@@ -92,7 +92,8 @@ export default async function walk(w: Walk): Promise<void> {
       },
       body: JSON.stringify(body),
     });
-    if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${await r.text()}`);
+    if (!r.ok)
+      throw new Error(`${path}: ${String(r.status)} ${await r.text()}`);
   };
   const n = String(opened["number"]);
   await api("POST", `${n}/requested_reviewers`, { reviewers: ["harbor/lead"] });
