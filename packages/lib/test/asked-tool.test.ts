@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedTool, mayAllow, partOf, sameStep } from "../src/asked-tool.ts";
+import {
+  askedTool,
+  mayAllow,
+  partOf,
+  sameStep,
+  stepIn,
+} from "../src/asked-tool.ts";
 
 const asked = (tool: string, input: object) =>
   askedTool(tool, JSON.stringify(input));
@@ -221,6 +227,81 @@ void test("two steps are the same by what they do, not by how the agent describe
     sameStep("X", '{"a":{"c":[2,{"e":4,"d":3}],"b":1}}'),
   );
   assert.equal(sameStep("Bash", "make deploy"), undefined);
+});
+
+void test("a command that goes to its folder first is the same command in that folder, where nothing of it could run elsewhere (githost/githost#1004)", () => {
+  const at = (command: string, folder: string | null = "/home") => {
+    const r = stepIn("Bash", JSON.stringify({ command, timeout: 5 }), folder);
+    const given = JSON.parse(r.input) as { command: string; timeout: number };
+    assert.equal(given.timeout, 5);
+    return [r.folder, given.command];
+  };
+  for (const [command, folder, rest] of [
+    ["cd /srv/harbor && make deploy", "/srv/harbor", "make deploy"],
+    ["cd /srv/harbor/ && make 2>&1 | tail", "/srv/harbor", "make 2>&1 | tail"],
+    ["cd '/srv/my harbor' && a && b", "/srv/my harbor", "a && b"],
+    [' cd  "/srv/my harbor"&& a &> log', "/srv/my harbor", "a &> log"],
+    ["cd / && ls", "/", "ls"],
+    ["cd /srv/harbor &&\n  make", "/srv/harbor", "make"],
+  ] as const) {
+    assert.deepEqual(at(command), [folder, rest], command);
+    assert.deepEqual(at(command, null), [folder, rest], command);
+  }
+  // Two of them are the first folder's, and what's left is told apart from the command alone.
+  assert.deepEqual(at("cd /srv && cd /srv/harbor && make"), [
+    "/srv",
+    "cd /srv/harbor && make",
+  ]);
+  for (const command of [
+    // The last part would run where the agent stands, if the folder were gone.
+    "cd /srv/harbor && make; rm -rf build",
+    "cd /srv/harbor && make || rm -rf build",
+    "cd /srv/harbor && make & rm -rf build",
+    "cd /srv/harbor && make &",
+    "cd /srv/harbor && make\nrm -rf build",
+    // A shell reads these spaces as part of the word: another program than ./make, or than cd.
+    ...["\u00a0", "\u2028", "\ufeff", "\r", "\v", "\f"].flatMap((c) => [
+      `cd /srv/harbor && ${c}./make`,
+      `cd /srv/harbor &&\n${c}./make`,
+      `${c}cd /srv/harbor && ./make`,
+      `cd${c}/srv/harbor && ./make`,
+      `cd /srv/harbor${c}&& ./make`,
+    ]),
+    // What it reads is left by the cd.
+    'cd /srv/harbor && rm -rf "$OLDPWD"',
+    "cd /srv/harbor && rm -rf ${OLDPWD}",
+    "cd /srv/harbor && rm -rf $_",
+    "cd /srv/harbor && rm -rf ${_}",
+    "cd /srv/harbor && rm -rf ~-/build",
+    "cd /srv/harbor && cd - && make",
+    'cd /srv/harbor && cd "-" && make',
+    "cd /srv/harbor && pushd - && make",
+    // Which folder it is can't be told.
+    "cd harbor && make",
+    "cd ~/harbor && make",
+    "cd $HOME && make",
+    'cd "/srv/$NAME" && make',
+    "cd /srv/$NAME && make",
+    "cd /srv/a b && make",
+    "cd -P /srv/harbor && make",
+    "cd /srv/harbor; make",
+    "cd /srv/harbor || make",
+    "cd /srv/harbor",
+    "cd /srv/harbor &&",
+    "make deploy",
+    "true && cd /srv/harbor && make",
+  ])
+    assert.deepEqual(at(command), ["/home", command], command);
+  // Only Claude Code's shell, and only what can be read.
+  const other = JSON.stringify({ command: "cd /srv && ls" });
+  assert.deepEqual(stepIn("Monitor", other, "/a"), {
+    input: other,
+    folder: "/a",
+  });
+  assert.deepEqual(stepIn("Bash", "cd /srv && ls", null), {
+    input: "cd /srv && ls",
+    folder: null,
+  });
 });
 
 void test("a command asked for by itself is part of the longer one that ran it (githost/githost#1004)", () => {
