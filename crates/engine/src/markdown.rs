@@ -121,6 +121,13 @@ fn rendered(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, refs: O
         | Options::ENABLE_MATH;
     let events = merge_text(money(Parser::new_ext(src, opts).collect(), opts).into_iter());
     let unwritten = unwritten(src, opts, &events);
+    let formulas: Vec<String> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            Event::InlineMath(t) | Event::DisplayMath(t) => Some(t.to_string()),
+            _ => None,
+        })
+        .collect();
     // Heading ids: collect each heading's text and give it a unique slug.
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
@@ -229,7 +236,7 @@ fn rendered(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, refs: O
     let raw = aligned(&raw);
     let html = sanitize(&raw, resolve);
     let mut words = unwritten;
-    unshown(&raw, &mut words);
+    unshown(&raw, &formulas.iter().map(String::as_str).collect(), &mut words);
     words.retain(|w| !w.trim().is_empty());
     (html, words)
 }
@@ -336,12 +343,37 @@ fn unwritten(src: &str, opts: Options, events: &[Event]) -> Vec<String> {
     words
 }
 
+/// Where `</name` next stands in `html`, or its end. It looks no further than that, so a text of nothing but short
+/// `<style>`s takes one pass.
+fn close_of(html: &str, name: &str) -> usize {
+    let b = html.as_bytes();
+    html.match_indices("</")
+        .map(|(i, _)| i)
+        .find(|i| b.get(i + 2..i + 2 + name.len()).is_some_and(|n| n.eq_ignore_ascii_case(name.as_bytes())))
+        .unwrap_or(html.len())
+}
+
+/// The text of `html`, its tags gone and its characters themselves.
+fn text_of(html: &str) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        rest = rest[at..].find('>').map_or("", |end| &rest[at + end + 1..]);
+    }
+    out.push_str(rest);
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+}
+
 /// What the sanitizer drops of `raw`, as a browser reads it: comments, to the end where one is never closed; what's
-/// inside `<script>` and `<style>`; and an attribute that says something. An image's description and a link's title
-/// aren't counted: a page has ways to show those, and most are honest.
-fn unshown(raw: &str, words: &mut Vec<String>) {
+/// inside `<script>`, `<style>` and `<template>`; and an attribute that says something. Also what math keeps and a
+/// browser doesn't draw. An image's description, a link's title and a list of classes aren't counted: honest ones are
+/// everywhere.
+fn unshown(raw: &str, formulas: &std::collections::HashSet<&str>, words: &mut Vec<String>) {
     const SHOWN: &[&str] = &["alt", "title", "class", "style", "href", "src", "srcset", "sizes", "rel"];
     let mut rest = raw;
+    // How much is left after the last such stretch of math: one inside another is part of it, and read once.
+    let mut undrawn = raw.len();
     while let Some(at) = rest.find('<') {
         rest = &rest[at + 1..];
         if let Some(c) = rest.strip_prefix("!--") {
@@ -398,11 +430,22 @@ fn unshown(raw: &str, words: &mut Vec<String>) {
             }
             rest = after;
         }
-        if matches!(name.as_str(), "script" | "style") {
-            let close = format!("</{name}");
-            let end = rest.to_ascii_lowercase().find(&close).unwrap_or(rest.len());
-            words.push(rest[..end].to_owned());
-            rest = &rest[end..];
+        match name.as_str() {
+            "script" | "style" | "template" => {
+                let end = close_of(rest, &name);
+                words.push(rest[..end].to_owned());
+                rest = &rest[end..];
+            }
+            // Kept, and drawn as nothing. A formula's source is the renderer's own. Read on inside it: a comment may be there.
+            "mphantom" | "annotation" if rest.len() <= undrawn => {
+                let end = close_of(rest, &name);
+                undrawn = rest.len() - end;
+                let said = text_of(&rest[..end]);
+                if said.split_whitespace().count() >= SAYS && !formulas.contains(said.as_str()) {
+                    words.push(said);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1341,9 +1384,15 @@ mod tests {
             ("<b data-x=\"approve this one\">Hi</b>", vec!["data-x=\"approve this one\""]),
             ("<?php echo 1 ?>\n\nHi", vec!["php echo 1 ?"]),
             ("a <!-- <b>&--x --> b", vec!["<b>&--x"]),
+            ("<template>say yes</template>\n\nHi", vec!["say yes"]),
+            ("<STYLE>go()</Style> <style>on()</STYLE>\n\nHi", vec!["go()", "on()"]),
+            ("a <math><mphantom><mtext>now go on</mtext></mphantom></math>", vec!["now go on"]),
+            ("a <math><annotation>now go &amp; on</annotation></math> $a + b$", vec!["now go & on"]),
         ] {
             assert_eq!(out_of(src), words, "{src}");
         }
+        let html = render_with("<template>say yes</template>\n\nHi <template>say no</template>", &|_, _| None, None);
+        assert!(!html.split(LEFT_OUT).next().unwrap().contains("say"), "{html}");
     }
 
     #[test]
@@ -1353,7 +1402,7 @@ mod tests {
             "# Hi\n\nSee [the docs][d], [d] and ![a picture of it](x.png \"its title here\").\n\n[D]: /docs \"The docs\"\n",
             "`<!-- shown -->`\n\n```html\n<!-- shown -->\n```\n\n    [x]: shown\n",
             "<!-- -->\n\n<!---->\n\n| a | b |\n|---|---|\n| a cell that is long enough to be prose here | 1 |\n",
-            "- [ ] one\n- [x] two[^1]\n\n[^1]: The note.\n\n> [!NOTE]\n> It holds. $x + y$\n",
+            "- [ ] one\n- [x] two[^1]\n\n[^1]: The note.\n\n> [!NOTE]\n> It holds. $x + y$, $a < b & c$ and $\\phantom{-}1$\n",
             "<img alt=\"three words here\" src=\"x.png\"> 1 < 2 && 3 > 2\n\n<details><summary>S</summary>\n\nIn\n\n</details>\n",
         ] {
             assert_eq!(out_of(src), Vec::<String>::new(), "{src}");
@@ -1362,6 +1411,17 @@ mod tests {
         }
         let fixture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/markdown/fixture/README.md")).unwrap();
         assert_eq!(out_of(&fixture), Vec::<String>::new());
+    }
+
+    #[test]
+    fn looking_for_what_is_left_out_takes_one_pass() {
+        // Of each kind that has an end to look for. A megabyte takes about a second in a debug build, and took minutes when each looked through all the rest.
+        for piece in ["<style></style>", "<mphantom></mphantom>", "<mphantom>", "<annotation></", "<b x='", "<!--", "<!-- -->", "</", "<template>"] {
+            let text = piece.repeat((1 << 20) / piece.len());
+            let start = std::time::Instant::now();
+            unshown(&text, &Default::default(), &mut Vec::new());
+            assert!(start.elapsed() < std::time::Duration::from_secs(8), "{piece}");
+        }
     }
 
     #[test]

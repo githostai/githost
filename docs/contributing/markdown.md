@@ -32,10 +32,13 @@ Math becomes MathML on the server, so no script runs to draw it. TeX that doesn'
 ## What it leaves out
 
 **An agent reads the text as it was written, and its person sees it rendered,** so a page says what it doesn't show. The engine
-finds it as it renders (`unwritten` and `unshown` in `markdown.rs`): HTML comments, what's inside `<script>` and `<style>`,
-an attribute that holds a sentence, the block between `---` lines at the start, words after a code block's language, and link
-definitions that nothing uses. An image's description and a link's title aren't counted. It writes them after the HTML, in a
-comment that can only be its own, `<!--githost:left-out […]-->` (`packages/lib/src/left-out.ts` reads it).
+finds it as it renders (`unwritten` and `unshown` in `markdown.rs`): HTML comments, what's inside `<script>`, `<style>` and
+`<template>`, math that's kept and not drawn, an attribute that holds a sentence, the block between `---` lines at the start,
+words after a code block's language, and link definitions that nothing uses. It writes them after the HTML, in a comment that can
+only be its own, `<!--githost:left-out […]-->` (`packages/lib/src/left-out.ts` reads it).
+
+**A sentence can still hide** in an image's description, a link's title, a `class`, or a comment inside a formula. Those aren't
+counted, because honest ones are everywhere.
 
 - **Pages** show "has hidden text", which opens to the words (`HiddenText.astro`). It's quiet, because templates and tools leave
   such notes in about a third of public pull requests and comments.
