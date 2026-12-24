@@ -70,7 +70,10 @@ interface Props {
    * Just restarted for not getting messages: how it stands leads the row, and what it said before that is quieter.
    * Where it doesn't get them again, it won't come back by itself.
    */
-  restarted?: ReturnType<typeof rowSays>;
+  restarted?: ReturnType<typeof rowSays> & {
+    /** What githost tries again by itself, which nothing else in the row says. */
+    readonly trying?: { readonly why: string; readonly until: number | null } | undefined;
+  };
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
   goals?: { readonly viewer: string; readonly action: string; readonly acted: GoalActed | null } | undefined;
   /**
@@ -164,6 +167,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   <div class:list={["sr-said", { "sr-writes": writable }]}>
     {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
     {restarted !== undefined && <p class:list={["sr-since", `sr-since-${restarted.tone}`]}>{restarted.tone === "good" && <Icon name="check" />}{restarted.text}</p>}
+    {restarted?.trying !== undefined && <p class="sr-trying">{restarted.trying.why}. githost tries again {restarted.trying.until !== null && restarted.trying.until > Date.now() ? <Time at={restarted.trying.until} /> : "now"}.</p>}
     {a.withheld ? (
       <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
@@ -287,6 +291,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   .sr-start { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-words { max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
   .sr-since { display: flex; gap: var(--space-pair); align-items: center; font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); }
+  .sr-trying { margin-block-end: var(--space-line) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-since-good { color: var(--fg-success); }
   .sr-since-late { color: var(--fg-attention); }
   .sr-since:not(:last-child) { margin-block-end: var(--space-line); }
