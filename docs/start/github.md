@@ -62,6 +62,7 @@ pull requests and releases, with their reviews, comments, labels and milestones.
 - **A pull request still open on GitHub** comes open if both its branches are here, with something between them
   to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
   has to finish them. None is ever shown as closed.
+- **Its description, website and topics** come where the repository here has none.
 - **Releases** come with their notes, authors and dates, and the one GitHub calls the latest is the latest here.
   Push the repository's tags too, since a copy makes none. Files attached to a release stay on GitHub, and
   the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
