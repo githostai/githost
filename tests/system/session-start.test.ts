@@ -141,12 +141,25 @@ void describe("a session's start on serve:system", () => {
     git("push", "-q", url + "/ines/" + name + ".git", "main");
   }
 
-  /** A new agent's session, started with `body`, and the job its runner takes for it. */
+  /** Gives ines's agent read access to `repo`. */
+  async function reads(agent: string, repo: string): Promise<void> {
+    const given = await call(
+      "PUT",
+      `/api/v3/repos/${repo}/collaborators/ines%2F${agent}`,
+      { permission: "pull" },
+    );
+    ok(given.status < 300, JSON.stringify(given.body));
+  }
+
+  /** A new agent's session, started with `body`, and the job its runner takes for it. The agent is
+   *  given read access to its goal's repository first: without it, the start is refused. */
   async function started(
     agent: string,
     body: unknown,
   ): Promise<{ id: string; job: unknown }> {
     await made("/api/v3/user/agents", { name: agent });
+    const repo = field(body, "goal", "repo");
+    if (typeof repo === "string") await reads(agent, repo);
     // A start is accepted (202) with its guide to read and its runner's job to queue still
     // `pending`: both are done from the agent's queue, so the job is taken once it's there.
     const path = `/api/v3/users/ines%2F${agent}/sessions`;
@@ -335,6 +348,28 @@ void describe("a session's start on serve:system", () => {
       repos: ["ines/one", "hubot/one"],
     });
     strictEqual(refused.status, 422, JSON.stringify(refused.body));
+  });
+
+  void it("refuses a goal in a repository its agent can't open, and takes it once the agent has access", async () => {
+    await made("/api/v3/user/repos", { name: "closed", private: true });
+    await made("/api/v3/user/agents", { name: "r1" });
+    const path = "/api/v3/users/ines%2Fr1/sessions";
+    const refused = await call("POST", path, {
+      runner: runner.id,
+      goal: { repo: "ines/closed", number: 1 },
+    });
+    strictEqual(refused.status, 422, JSON.stringify(refused.body));
+    ok(
+      JSON.stringify(refused.body).includes("can't open ines/closed"),
+      JSON.stringify(refused.body),
+    );
+    // Nothing was started, and access is all that was missing.
+    const listed = await call("GET", path);
+    strictEqual(JSON.stringify(listed.body).includes("ines/closed"), false);
+    const { job } = await started("r2", {
+      goal: { repo: "ines/closed", number: 1 },
+    });
+    ok(job !== undefined);
   });
 
   void it("keeps no transcript when the goal's repository says transcripts: off", async () => {
