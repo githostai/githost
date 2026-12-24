@@ -131,9 +131,9 @@ function land(
     );
   const old = ours ?? ZERO_OID;
   const { unmet, holding } =
-    ours === undefined || out.method === "up-to-date"
+    out.method === "up-to-date"
       ? { unmet: [], holding: [] }
-      : unmetAt(sql, ref, out.oid, move.past);
+      : unmetAt(sql, ref, out.oid, move.past, ours === undefined);
   if (holding.length > 0)
     return end("protected: " + holding.join("; "), "required checks");
   // Past them, it's a bypass in the ref log and in Activity, as a push past them is.

@@ -553,7 +553,8 @@ A rule for a pattern holds a branch from its first change on. Anyone who can wri
 **create** a branch the pattern covers, as on GitHub, starting it with commits nobody has reviewed. If a
 workflow runs on such branches (a deploy on `release/*`, say), it runs that code, with any secrets it uses.
 Choose **Refuse new branches with a name this rule covers** when creating one should be up to the people
-who may skip the rule. A new branch isn't held to the required checks either.
+who may skip the rule. A new branch isn't held to the required checks either, unless the rule says it has to start
+from a commit that has passed them.
 
 **When several rules cover a branch, it has to meet every one.** With a rule for every branch (`**`) that asks for one approval
 and one for `main` that asks for a check, a change to `main` needs both. Someone who can skip one of them is still held by the

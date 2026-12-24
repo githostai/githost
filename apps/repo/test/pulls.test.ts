@@ -970,6 +970,8 @@ describe("pulls: reviews", () => {
             "refs/heads/main",
             {
               exclude: [],
+              checksOnCreate: false,
+              name: null,
               reviews: {
                 count: 1,
                 dismissStale: false,
@@ -1001,6 +1003,8 @@ describe("pulls: reviews", () => {
             "refs/heads/main",
             {
               exclude: [],
+              checksOnCreate: false,
+              name: null,
               reviews: {
                 count: 0,
                 dismissStale: false,

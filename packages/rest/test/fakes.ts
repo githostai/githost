@@ -1744,7 +1744,9 @@ function ci(
             bypass: [MONA],
             bypassTeams: [{ id: 7, slug: "core" }],
             mergeQueue: null,
+            checksOnCreate: false,
             exclude: [],
+            name: null,
             off: null,
           },
           migrated: false,
@@ -1794,7 +1796,9 @@ function ci(
             bypass: [],
             bypassTeams: [],
             mergeQueue: null,
+            checksOnCreate: false,
             exclude: [],
+            name: null,
             off: null,
           };
     return {

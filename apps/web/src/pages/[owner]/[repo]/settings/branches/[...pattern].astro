@@ -71,6 +71,7 @@ if (Astro.request.method === "POST") {
   const said = box(form, "strict");
   // Left alone, it stays as stored, whoever set it since the form opened.
   const strict = said?.changed === true ? said.on : found?.rule.checks?.strict === true;
+  const onCreate = box(form, "onCreate")?.on;
   const saved = Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
   // Every row as the form has it, in order: what it showed, which may be older than what's stored.
   // Each action applies only its own change to the stored list (checksAfter).
@@ -180,7 +181,7 @@ if (Astro.request.method === "POST") {
       formError = "There's no required check for an up-to-date branch to run. Add one first, or leave that box clear.";
     } else if (action === "save") {
       const sources = new Map(posted.map((r) => [r.context, r.source]));
-      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict);
+      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict, onCreate);
       return Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
     }
   } catch (e) {
@@ -341,6 +342,10 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           {rows.length > 0 && <p class="hint rq-help" id="rq-help">“githost runs it”: only githost's own run of the workflow job counts, never a check run or status someone posts with its name. “Anyone with write can report it”: either counts.</p>}
           <BoxWas name="strict" on={strict} />
           <label class="rq-strict"><input type="checkbox" name="strict" checked={strict} /> The branch must be up to date before it merges, so checks run on what will merge</label>
+          {rows.length > 0 && <>
+            <BoxWas name="onCreate" on={rule.checksOnCreate} />
+            <label class="rq-strict"><input type="checkbox" name="onCreate" checked={rule.checksOnCreate} /> A new branch has to start from a commit that has passed them</label>
+          </>}
         </div>
         <div class="set-foot">
           <Button type="submit" name="action" value="save">{own ? "Save checks" : "Protect " + pattern}</Button>

@@ -277,7 +277,14 @@ describe("a protection rule's writes", () => {
       expect(await refused("main", {})).toBe(null);
       // One saved before either was refused can still be changed in its other parts.
       const { bypassTeams: _, ...parts } = write;
-      const rule = { ...parts, exclude: [], bypassTeams: [], off: null };
+      const rule = {
+        ...parts,
+        checksOnCreate: false,
+        exclude: [],
+        name: null,
+        bypassTeams: [],
+        off: null,
+      };
       const put = (pattern: string, more: Partial<Protection.Rule>) =>
         Rules.put(
           access.context.sql,
@@ -367,6 +374,42 @@ describe("a protection rule's writes", () => {
       ).toEqual([]);
     }));
 
+  it("keeps its ruleset's name and whether its checks hold a new branch when a write doesn't say (githost#1048)", () =>
+    withCollab(async (access) => {
+      const put = async (w: Partial<Protection.RuleWrite>) => {
+        const { rule } = await ProtectionOps.putRule(
+          access,
+          admin,
+          "main",
+          { ...write, ...w },
+          T0,
+        );
+        return [rule.name, rule.checksOnCreate];
+      };
+      const checks = { strict: false, contexts: ["test"], runner: [] };
+      expect(await put({ checks })).toEqual([null, false]);
+      expect(
+        await put({ checks, name: "Protect main", checksOnCreate: true }),
+      ).toEqual(["Protect main", true]);
+      expect(await put({ checks, lock: true })).toEqual(["Protect main", true]);
+      // With no check left there's nothing to have passed.
+      expect(await put({ checks: null, name: null })).toEqual([null, false]);
+      // One stored before a rule had either.
+      Rules.inAct(access.context.sql, () => {
+        access.context.sql.exec(
+          "UPDATE protection SET rule = json_remove(rule, '$.name', '$.checksOnCreate')",
+        );
+      });
+      expect(ProtectionSql.applied(access.context.sql)[0]?.rule).toMatchObject({
+        name: null,
+        checksOnCreate: false,
+      });
+      for (const name of ["", " ", "a\nb", "x".repeat(256), 1])
+        expect(() => parseRuleWrite({ name })).toThrow(/name/);
+      expect(parseRuleWrite({ name: null }).name).toBeNull();
+      expect(parseRuleWrite({})).not.toHaveProperty("name");
+    }));
+
   it("holds at most 100 patterns, and still edits one at the cap", () =>
     withCollab(async (access) => {
       for (let i = 0; i < Protection.MAX_RULES; i++)
@@ -430,7 +473,9 @@ describe("a protection rule's writes", () => {
       ProtectionOps.removeRule(access, admin, "main", T0);
       const rule = {
         ...write,
+        checksOnCreate: false,
         exclude: [],
+        name: null,
         blockCreations: false,
         bypassTeams: [7],
         off: null,
@@ -441,7 +486,9 @@ describe("a protection rule's writes", () => {
       });
       const locked = {
         ...write,
+        checksOnCreate: false,
         exclude: [],
+        name: null,
         blockCreations: false,
         lock: true,
         off: null,

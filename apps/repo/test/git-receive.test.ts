@@ -2089,6 +2089,39 @@ describe("RepoService POST /git/receive", () => {
     ).toMatchObject({
       report: { refs: [{ ref: "refs/heads/release/1.0", ok: true }] },
     });
+    // Asked to, the rule's checks hold a new one too, until they've passed on its commit (githost#1048).
+    await sql(r.repoId, (s) =>
+      Rules.put(
+        s,
+        "hotfix/*",
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          blockCreations: false,
+          checks: { strict: false, contexts: ["test"], runner: [] },
+          checksOnCreate: true,
+        },
+        null,
+        1,
+      ),
+    );
+    const hotfix = async () =>
+      push(
+        await pushClaim(OTHER),
+        r.name,
+        [{ ref: "refs/heads/hotfix/1", old: ZERO_OID, new: B }],
+        engine,
+      );
+    expect(await hotfix()).toMatchObject({
+      report: {
+        refs: [
+          {
+            ref: "refs/heads/hotfix/1",
+            error: 'protected: required status check "test" is expected',
+          },
+        ],
+      },
+    });
     await status(B, "failure");
     expect(await to(A, B)).toMatchObject({
       report: {
@@ -2109,6 +2142,9 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(JSON.stringify(passed)).not.toContain("Bypassed");
     expect(await tip()).toBe(B);
+    expect(await hotfix()).toMatchObject({
+      report: { refs: [{ ref: "refs/heads/hotfix/1", ok: true }] },
+    });
     // An administrator the rule doesn't hold goes past an unchecked commit, and is told what it skipped.
     r.tenant.role = "admin";
     expect(await to(B, C)).toMatchObject({

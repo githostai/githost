@@ -536,10 +536,13 @@ async function restoreKept(
       });
   }
   // Held by the branch's required checks as that push would be; a branch that's gone comes back as a new one does.
-  const pastChecks =
-    current === undefined
-      ? []
-      : requirePassed(context.sql, target, kept.oid, answer.past);
+  const pastChecks = requirePassed(
+    context.sql,
+    target,
+    kept.oid,
+    answer.past,
+    current === undefined,
+  );
   // Judged by the push hooks as a push of the kept tip would be (main's restore).
   const hooks = await judged(access, {
     ref: target,
