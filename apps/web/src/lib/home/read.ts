@@ -26,8 +26,7 @@ import {
   saidRefs,
   ledAsLeft,
   openedReadable,
-  type AwayComputer,
-  type LedAgent,
+  type Led,
 } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
@@ -97,13 +96,7 @@ export interface Home {
   /** What the agents the viewer answers for said last, whoever spoke last first. */
   readonly agents: readonly AgentSaid[];
   /** The agents that answer to the viewer directly (./led.ts): a few, and whether there are more. */
-  readonly led: {
-    readonly agents: readonly LedAgent[];
-    readonly more: boolean;
-    /** Stopped or done and still a day or more: counted, not shown. */
-    readonly quiet: number;
-    /** The computers their agents wait for, gone a day or more (./led.ts awayOf). */
-    readonly away: readonly AwayComputer[];
+  readonly led: Led & {
     /** The repositories their asks name that the viewer reads, by id: where each asked them. */
     readonly askedIn: ReadonlyMap<number, string>;
   };

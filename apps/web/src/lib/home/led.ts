@@ -488,14 +488,8 @@ export function movingOf(
   };
 }
 
-/** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
-export function ledOf(
-  pages: readonly Listing.Led[],
-  viewer: string | null,
-  viewerId: number | null = null,
-  shown = LED_SHOWN,
-  now = Date.now(),
-): {
+/** The agents that answer to the viewer directly. */
+export interface Led {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
   /** Stopped or done and still a day or more: counted, not shown (the Agents page has them). */
@@ -506,7 +500,16 @@ export function ledOf(
   /** Every agent they lead is in one or the other. */
   readonly whole: boolean;
   readonly away: readonly AwayComputer[];
-} {
+}
+
+/** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
+export function ledOf(
+  pages: readonly Listing.Led[],
+  viewer: string | null,
+  viewerId: number | null = null,
+  shown = LED_SHOWN,
+  now = Date.now(),
+): Led {
   const opened = new Map(
     pages.flatMap((p) =>
       p.opened.map(({ accountId, ...o }) => [accountId, o] as const),

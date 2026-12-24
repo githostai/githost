@@ -561,9 +561,10 @@ describe("the owner's listing row", () => {
     console.log("LISTING WRITES", JSON.stringify(writes));
     // The row (1); for a spend, its entry among those with some to add up (1); for a change the page orders by,
     // its entry in the changed index out and in (2);
+    // for a session that starts, its entry among those with one up, too (1);
     // for a status, its entries among the team's and among its maker's (4).
     expect(writes.spendTick).toBe(2);
-    expect(writes.runTransition).toBeLessThanOrEqual(3);
+    expect(writes.runTransition).toBeLessThanOrEqual(4);
     expect(writes.statusSet).toBeLessThanOrEqual(5);
   });
 
