@@ -88,8 +88,9 @@ function note(
       : saved
         ? []
         : [{ folder: ".", repository: null, why, download: null }];
-  if (kept !== null)
-    settle(context, new Set(rows.map((row) => row.folder)), kept);
+  // Saved, naming nothing: what an earlier try said of the whole folder is over too.
+  if (kept !== null || saved)
+    settle(context, new Set(rows.map((row) => row.folder)), kept ?? []);
   let again = false;
   for (const row of rows) {
     const before = LeftSql.select(sql, row.folder);
@@ -103,6 +104,12 @@ function note(
   }
   return again;
 }
+
+/** Whether some of what's left has no download yet, and its machine is still worth asking. */
+const asksAgain = (context: Account.Context): boolean =>
+  LeftSql.selectAll(context.sql).some(
+    (left) => left.download === null && left.tries < Left.MAX_TRIES,
+  );
 
 /** In the caller's transaction: what an earlier answer couldn't save and this one could is no longer left. */
 function settle(
@@ -599,6 +606,7 @@ function lineFor(
 }
 
 export {
+  asksAgain,
   drop,
   forget,
   queueForget,
