@@ -12,25 +12,31 @@
  * Whoever can write here also sees which secrets the mods may send, and where, and can take one back
  * (githost#733). Nobody else is told there's anything they aren't seeing.
  *
- * Whoever can write here can also ask one of their agents for a mod (ModAsk, githost#881).
+ * Whoever can write here can also add one that's ready (ModCards, then mods/[mod].astro), ask one of their agents
+ * for one (ModAsk), or take one out (githost#881).
  *
  * Calls: the repository (2), then lib/repo/mods-here.ts (5) and who may be assigned (1). Taking a secret back: the
  * repository, then 1. Asking for a mod: the repository alone.
+ * Taking a mod out: the repository, then 1.
  */
 import Button from "../../../components/Button.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import ModAsk from "../../../components/repo/ModAsk.astro";
+import ModCards from "../../../components/repo/ModCards.astro";
 import ModFile from "../../../components/repo/ModFile.astro";
 import ModSecrets from "../../../components/repo/ModSecrets.astro";
 import ModsFrame from "../../../components/repo/ModsFrame.astro";
 import { viewerCan } from "../../../lib/can";
-import { repoParam, repoSettingsPath, treePath } from "../../../lib/format";
+import { comparePath, refName, repoParam, repoSettingsPath, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { agentWhoCan, assignableAgents } from "../../../lib/repo/assignable";
 import { askForMod } from "../../../lib/repo/mod-ask";
 import { modsHere, takeBack } from "../../../lib/repo/mods-here";
+import { OFFERED, takeOut, whereTo } from "../../../lib/repo/offered";
+import { MODS_FOLDER } from "../../../lib/repo/mods-offered";
+import { failure } from "../../../lib/collab-forms";
 import { repoPage } from "../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -40,8 +46,11 @@ const here = `/${name}/mods`;
 const mayTakeBack = viewerCan(found.detail, "secrets:write");
 const mayWrite = viewerCan(found.detail, "contents:write");
 const mayAsk = mayWrite && viewerCan(found.detail, "issues:write");
+const ref = found.detail.defaultBranch ?? "";
+const target = whereTo(found.detail.protected, refName(ref), Astro.locals.me?.name ?? "");
+let error: string | null = null;
 let refused: { readonly words: string; readonly agent: string } | undefined;
-if (Astro.request.method === "POST" && (mayTakeBack || mayAsk)) {
+if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const [words, agent, secret] = [form.get("words"), form.get("agent"), form.get("name")];
   if (mayAsk && form.get("action") === "ask" && typeof words === "string" && words.trim() !== "" && typeof agent === "string") {
@@ -53,9 +62,16 @@ if (Astro.request.method === "POST" && (mayTakeBack || mayAsk)) {
     const did = (await takeBack(Astro.locals.services, found.repoId, secret)) ? "taken-back" : "gone";
     return Astro.redirect(`${here}?${new URLSearchParams({ did, secret })}`, 303);
   }
-  else return Astro.redirect(here, 303);
+  const [file, bundle] = [form.get("file"), form.get("bundle")];
+  if (mayWrite && form.get("action") === "take-out" && typeof file === "string" && typeof bundle === "string") {
+    try {
+      await takeOut(Astro.locals.services, found.repoId, target, { path: `${MODS_FOLDER}/${file}`, file, bundle });
+      return Astro.redirect(target.kind === "branch" ? comparePath(name, target.from, target.branch) : `${here}?${new URLSearchParams({ did: "taken-out", file })}`, 303);
+    } catch (e) {
+      error = failure(e);
+    }
+  } else if (refused === undefined) return Astro.redirect(here, 303);
 }
-const ref = found.detail.defaultBranch ?? "";
 const [read, anyAgent] = await Promise.all([
   loadFound(Astro, "This repository's mods", () => modsHere(Astro.locals.services, found.repoId, { words: mayWrite, secrets: mayTakeBack })),
   mayAsk ? assignableAgents(Astro.locals.services, name, "").then((a) => a.more || a.agents.length > 0, () => false) : false,
@@ -67,17 +83,26 @@ const outside = mods.some((m) => m.hooks.some((h) => h.outside));
 const q = Astro.url.searchParams;
 const did = q.get("did");
 const which = q.get("secret") ?? "";
+const file = q.get("file") ?? "";
+// What it's called, or was: one taken out is only in the offered mods now, if it was one.
+const called = mods.find((m) => m.file === file)?.title ?? OFFERED.find((o) => o.file === file)?.title ?? file;
+const asking = mayWrite && q.get("confirm") === "take-out" ? file : null;
 const confirming = q.get("confirm") === "take-back" ? q.get("name") : null;
+const ready = mayWrite ? OFFERED.filter((o) => !mods.some((m) => m.file === o.file)) : [];
 // Told of only where it matters: a mod here could send one, or one is still granted.
 const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : null;
 ---
 <ModsFrame settings={mayWrite} repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
+  {error !== null && <Flash variant="danger" title="It wasn't taken out." focus>{error}</Flash>}
+  {mayWrite && did === "added" && <Flash variant="success" title={`Added “${called}”.`} focus>githost runs it from now on.</Flash>}
+  {mayWrite && did === "taken-out" && <Flash variant="success" title={`Took out “${called}”.`} focus>githost doesn't run it anymore.</Flash>}
   {mayTakeBack && did === "taken-back" && <Flash variant="success" title={`${which} taken back.`} focus>From their next run, mods here can't send it.</Flash>}
   {mayTakeBack && did === "gone" && <Flash variant="default" title="Already taken back." focus>Mods here couldn't send {which}.</Flash>}
   {mods.length === 0 ? (
     <>
       <PageHeader title="Mods" description={mayWrite ? "A mod is code in the repository that githost runs when something happens, or on a schedule. There are none here yet." : undefined} />
       <div class="stack-lg mods">
+      {ready.length > 0 && <ModCards mods={ready} here={here} />}
       {mayWrite ? <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} /> : <Blankslate level={2} icon="code" title="No mods here">
         A mod is code in the repository that githost runs when something happens, or on a schedule. <a href="/docs/using/mods">How to write one</a>
       </Blankslate>}
@@ -87,13 +112,14 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
   ) : (
     <>
       <PageHeader title="Mods">
-        {mayWrite && <Button slot="actions" href="#mod-add">Add a mod</Button>}
+        {mayWrite && <Button slot="actions" href={ready.length > 0 ? "#mod-ready" : "#mod-ask"}>Add a mod</Button>}
         <Fragment slot="description">
-          Code in <a href={treePath(name, ref, ".githost/mods")}>.githost/mods</a> that githost runs here by itself.
+          Code in <a href={treePath(name, ref, ".githost/mods")}>.githost/mods</a> that githost runs here by itself. Whoever put a mod in place answers for what it does. A mod can notify people and comment on issues and pull requests here, and its row says where it can do more, or less.
         </Fragment>
       </PageHeader>
       <div class="stack-lg mods">
-        {mods.map((m) => <ModFile mod={m} repo={name} ref={ref} allRuns={allRuns} />)}
+        <ul class="sheet" aria-label="Mods here">{mods.map((m) => <ModFile mod={m} repo={name} ref={ref} allRuns={allRuns} here={here} takeOut={mayWrite ? { asking: asking === m.file, pull: target.kind === "branch" } : undefined} />)}</ul>
+        {ready.length > 0 && <ModCards mods={ready} here={here} />}
         {mayWrite && <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} />}
         {shown !== null && <ModSecrets secrets={shown} repo={name} ref={ref} here={here} confirming={confirming} />}
       </div>

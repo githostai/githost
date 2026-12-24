@@ -699,7 +699,7 @@ const compare: Tool = {
       was_onto: {
         ...P.ref,
         description:
-          "With onto: the commit of the branch it went into as you read base, which may be head too (pull_request's base_since.base.sha).",
+          "With onto: the commit it went into as you read base (pull_request's base_since.base.sha).",
       },
       page: { type: "integer", minimum: 1, maximum: 1000 },
       per_page: {

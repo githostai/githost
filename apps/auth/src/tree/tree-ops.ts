@@ -417,6 +417,21 @@ async function restore(
   const givesToken =
     AccountOps.isPersonOwner(access) || (await AccountOps.isOrgOwner(access));
   requireRevoked(context.entity);
+  // It takes a place among its owner's agents again. An administrator who isn't its owner may go over, as in making one.
+  if (givesToken)
+    await AgentsClient.requireRoomBack(
+      {
+        AccountDomain: context.env.AccountDomain,
+        token: await signService({
+          keys: context.env.SERVICE_KEYS,
+          purpose: "tree",
+          aud: ["auth"],
+          acting: { for: agent.accountId },
+          rid: access.rid,
+        }),
+      },
+      { accountId: agent.ownerId },
+    );
   // Under the token that restores it (their Account, 1), when it's about to be given the agent's.
   const principal = AccountOps.principalOf(access);
   const tokenId = AgentsOps.tokenUsed(access);

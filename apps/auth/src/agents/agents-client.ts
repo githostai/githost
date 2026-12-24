@@ -300,6 +300,14 @@ async function markAgentListed(
   return response.json<Agents.ListedMarked>();
 }
 
+/** `GET /tree/room`, at the owner: refused where it has no place for the agent to come back to (auth `tree`, for the agent). */
+async function requireRoomBack(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  await Client.callAccount(access, ref, "GET", "/tree/room", null);
+}
+
 /** `POST /tree/children`: a creator records a child (auth `tree`). */
 async function addChild(
   access: Client.AccountAccess,
@@ -436,6 +444,7 @@ export {
   rechainAgent,
   stoppedBelow,
   replaceAgentTokens,
+  requireRoomBack,
   restoreAgent,
   makePlaceholder,
   retireAgent,

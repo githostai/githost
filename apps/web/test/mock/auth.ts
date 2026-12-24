@@ -10,6 +10,7 @@
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
 
+import type * as Codespace from "@githost/auth/codespace";
 import type * as Question from "@githost/auth/question";
 import type * as Session from "@githost/auth/session";
 import type { Starts } from "@githost/auth/agents";
@@ -68,6 +69,14 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
     can: ["no"],
   },
   off: { hidden: "off", input: "", can: [] },
+  steps: {
+    input: JSON.stringify({
+      command: `sed -i 's/teh harbor/the harbor/' README.md && git diff --stat && git add README.md && git -c user.name="mara/scout" -c user.email="1+mara.scout@noreply.githost.ai" commit -q -m "Fix typo: teh -> the in README
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEAD:main 2>&1 && git push origin --delete old-notes 2>&1; git ls-remote --heads origin`,
+      description: "Fix the typo and push to main",
+    }),
+  },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
 let answer: { yes: boolean; at: number; id: string } | null = null;
@@ -149,6 +158,44 @@ const json = (body: string, status = 200): Response =>
     status,
     headers: { "content-type": "application/json" },
   });
+
+/** What two of ada's codespaces had that was never pushed (githost#925): one deleted, and one that goes in two days. */
+function savedDownloads(): readonly Codespace.DownloadSeen[] {
+  const now = Date.now();
+  const of = (id: number, over: Partial<Codespace.DownloadSeen>) => ({
+    id,
+    runner: "r-old",
+    codespace: "old-harbor",
+    name: `left-1x${String(id)}.zip`,
+    bytes: 48_213,
+    files: 2,
+    commits: 3,
+    missing: 0,
+    filesOnly: false,
+    path: "agents/builder-7/atlas",
+    agent: "ada/builder-7",
+    repository: "acceptance/atlas",
+    repoId: 1,
+    repoOwnerId: 2,
+    madeAt: now,
+    goesAt: now + 27 * 86_400_000,
+    there: null,
+    ...over,
+  });
+  const loose = { path: null, repository: null, commits: 0 };
+  return [
+    of(1, {
+      runner: "r-week",
+      codespace: "week numbers",
+      agent: null,
+      commits: 1,
+      files: 0,
+      there: "week-numbers-3333333333333333",
+    }),
+    of(2, {}),
+    of(3, { ...loose, agent: null, files: 14, missing: 2, bytes: 3_412_004 }),
+  ];
+}
 
 /**
  * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
@@ -374,7 +421,7 @@ function ownCodespaces(
               }
             : {
                 savedAs:
-                  "refs/heads/ended/ada/ledger-5555555555555555/2026-12-19T09-00Z",
+                  "refs/heads/ended/ada/ledger-5555555555555555/20261219T090000Z",
                 save: {
                   failed: null,
                   unkept: ["grace/scratch-notes"],
@@ -434,6 +481,8 @@ function ownCodespaces(
             ]
           : []),
       ];
+  if (path === "/codespaces/downloads")
+    return json(JSON.stringify(none ? [] : savedDownloads()));
   if (path === "/codespaces") {
     const repo = url.searchParams.get("repo");
     const here = all.filter(

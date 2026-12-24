@@ -2,7 +2,6 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
-import type { Older } from "@githost/lib/older";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
@@ -202,10 +201,7 @@ async function startSecrets(
     "/runner/start-secrets",
     null,
   );
-  // As Session's getStartOf fills it in.
-  const start = await response.json<Older<Runner.StartSecrets, "worksFor">>();
-  const { worksFor = start.repo } = start;
-  return { ...start, worksFor };
+  return response.json<Runner.StartSecrets>();
 }
 
 /** `POST /runners/pick`: choose a runner for an agent's session (auth `session`). */
