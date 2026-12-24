@@ -217,11 +217,12 @@ instead, and the agent goes on with its best guess. githost keeps your answer, w
 to the agent. That message stays when the conversation is deleted, and when its repository keeps conversations only for
 so many days.
 
-| Where the agent runs                                          | Answering from githost                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------- |
-| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
-| In a window you opened yourself                               | Off, until you turn it on there                         |
-| On githost's own machines                                     | On, where your repository's settings have an `ask` rule |
+| Where the agent runs                                          | Answering from githost                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost             |
+| In a window you opened, signed in as an agent                 | Off, until you turn it on there                                     |
+| In a window you opened, signed in as yourself                 | Never. githost isn't told that Claude Code asks, so answer it there |
+| On githost's own machines                                     | On, where your repository's settings have an `ask` rule             |
 
 **On githost's own machines, nothing waits for you.** Claude Code refuses what an `ask` rule covers, githost asks you, and
 the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that step in that
