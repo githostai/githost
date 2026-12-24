@@ -246,6 +246,26 @@ const FROM = {
   create: "next",
 } as const;
 
+let opens = 0;
+/** A pull request, opened by each of the four in turn: one account opens only so many a minute. */
+async function opened(title: string, body: object): Promise<unknown> {
+  for (;;) {
+    const by = ACTORS[opens++ % ACTORS.length] ?? "wes";
+    const a = await ask(by, "POST", `${REPO}/pulls`, { title, ...body });
+    if (a.status < 300) return a.body;
+    ok(a.status === 429, `${by}: ${JSON.stringify(a.body)}`);
+    await new Promise((r) => setTimeout(r, 5_000));
+  }
+}
+
+/** A refusal in a few words. */
+const brief = (why: string): string =>
+  why
+    .replaceAll("protected: ", "")
+    .replace(/ \(.*$/, "")
+    .replace("merge a pull request instead", "PR ONLY")
+    .replace("the branch is locked", "LOCKED");
+
 /** What each of one rule's people may do, by name: "+" what went through; what didn't, with why. */
 async function tryRule(part: string, way: string): Promise<string[]> {
   const under = `${part}/${way}`.replaceAll(" ", "-");
@@ -287,7 +307,7 @@ async function tryRule(part: string, way: string): Promise<string[]> {
   for (const w of who) {
     const said: string[] = [];
     const note = (op: string, why: string | null): void => {
-      said.push(why === null ? `+${op}` : `${op}: ${why}`);
+      said.push(why === null ? `+${op}` : `${op}: ${brief(why)}`);
     };
     const out = await git(
       work,
@@ -346,8 +366,7 @@ async function tryRule(part: string, way: string): Promise<string[]> {
       branch: `${under}/${w}-file`,
     });
     for (const method of ["squash", "merge"] as const) {
-      const pull = await did("wes", "POST", `${REPO}/pulls`, {
-        title: `${under} ${w} ${method}`,
+      const pull = await opened(`${under} ${w} ${method}`, {
         head: "src/next",
         base: `${under}/${w}-${method}`,
       });
