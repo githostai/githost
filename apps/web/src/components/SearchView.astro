@@ -190,6 +190,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
           {scopeLinks.length > 0 && <> Search {scopeLinks.map((l, i) => <>{i > 0 && (i === scopeLinks.length - 1 ? " or " : ", ")}<a href={l.href}>{l.label}</a></>)}.</>}
         </p>
       )}
+      {quiet && <p class="sr-line">No {K.noun[1]} matched.</p>}
       <slot name="lines" />
 
       {(!q || unavailable) && !error && !result && (
@@ -201,7 +202,6 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
         </div>
       )}
 
-      {quiet && <p class="sr-line">No {K.noun[1]} matched.</p>}
       {result && result.items.length === 0 && !quiet && (
         <div class="sr-start">
           <Icon name="search" size={24} />
