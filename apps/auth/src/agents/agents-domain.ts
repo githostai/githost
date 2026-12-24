@@ -121,6 +121,14 @@ async function getAgents(
   );
 }
 
+/** GET /tree/named: the owner's agents with part of a name in theirs. */
+async function getNamed(
+  access: Account.ContextAccess,
+  url: URL,
+): Promise<Response> {
+  return AccountOps.json(await AgentsOps.listNamed(access, url.searchParams));
+}
+
 /** GET /agents/:name: the live agent with that name. */
 function getAgent(access: Account.ContextAccess, name: string): Response {
   return AccountOps.json(AgentsOps.resolveAgent(access, name));
@@ -161,6 +169,7 @@ export {
   postStandingLost,
   getAgent,
   getAgents,
+  getNamed,
   getRoom,
   getStarts,
   getTree,

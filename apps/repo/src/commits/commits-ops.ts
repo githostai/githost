@@ -53,6 +53,7 @@ import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
+import { requirePassed } from "../protection/protection-checks.ts";
 import type * as Refs from "../refs/refs.ts";
 import { isRefName, titleOf, ZERO_OID } from "../refs/refs.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
@@ -448,6 +449,11 @@ async function commitFiles(
   const { context } = access;
   const { sql } = context;
   const branchRef = checkRequest(req);
+  // A commit that isn't made yet has passed no check. A new branch isn't held, as a push of one isn't.
+  const pastChecks =
+    onto === null && RefsSql.select(sql, branchRef) !== undefined
+      ? requirePassed(sql, branchRef, null, answer.bypasser)
+      : [];
   // Secret scanning, over the request's own bytes before anything is read or reserved: githost's own tokens
   // in the message or a file refuse the commit, and their holders' Accounts end them (repo/leaked.ts: on a
   // refusal 2 subrequests, and nothing else is called).
@@ -670,7 +676,7 @@ async function commitFiles(
               new: out.commit,
               admin: answer.role === "admin",
               paths: req.edits.map((e) => e.path),
-              pack: key,
+              packs: [key, ...[...staged.values()].map((s) => s.packKey)],
             });
       if (judged !== null && "refused" in judged)
         fail(422, "hooks", judged.refused);
@@ -736,12 +742,14 @@ async function commitFiles(
             ? { visibleOnly: true }
             : {}),
         };
+        const reason = pastChecks.length > 0 ? "bypass" : write.reason;
         const command: Refs.Command = {
           name: ref,
           old: tip ?? ZERO_OID,
           new: out.commit,
           forced: false,
-          skipped: answer.skipped,
+          reason,
+          skipped: [...answer.skipped, ...pastChecks],
           // The edited paths, whole (≤ MAX_EDITS), each with its blob before and after, so a
           // watch hears an edit set back as nothing, as it does a push's (watches-ops facets).
           changed: changedOf(out.changed),
@@ -810,7 +818,7 @@ async function commitFiles(
               old: tip ?? ZERO_OID,
               new: out.commit,
               forced: false,
-              reason: "push",
+              reason,
               session: write.session,
               kind: Acts.kindOf(write.act),
               chain: [...write.act.chain],

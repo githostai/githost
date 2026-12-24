@@ -435,6 +435,12 @@ describe("update-branch", () => {
       message: expect.stringMatching(/linear/) as string,
     });
     expect(linear).toMatchObject(untouched);
+    const checks = { strict: false, contexts: ["test"], runner: [] };
+    const unchecked = await run({ before: rule({ checks }) });
+    expect(unchecked.out).toMatchObject({
+      message: expect.stringMatching(/check "test" is expected/) as string,
+    });
+    expect(unchecked).toMatchObject(untouched);
   });
 
   it("holds a path-limited writer to the pull's whole change", async () => {

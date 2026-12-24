@@ -29,3 +29,8 @@ void test("a link can't fill in full access, an organization, or what isn't a pe
     permissions: { issues: "read" },
   });
 });
+
+void test("a repository a page has by name alone is acceptance's, and the form still fills it in", () => {
+  const ask = { repo: "blank", permissions: {} };
+  assert.equal(tokenAsked(tokenAskQuery(ask)).repo, "acceptance/blank");
+});

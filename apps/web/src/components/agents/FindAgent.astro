@@ -1,7 +1,8 @@
 ---
 /**
  * The box that finds an agent by any part of its name: on Agents, on Who started whom, on an organization's Agents tab,
- * and over what it found (pages/agents/find.astro).
+ * and over what it found (pages/agents/find.astro). Over one owner's list, where its agents are managed (AgentsPanel), it
+ * looks in that list alone.
  *
  * @example <FindAgent />
  */
@@ -13,10 +14,12 @@ interface Props {
   name?: string;
   /** The page is for finding one: the cursor starts here. */
   focus?: boolean;
+  /** The page that looks: every list the reader may see, or one owner's. */
+  action?: string;
 }
-const { name = "", focus = false } = Astro.props;
+const { name = "", focus = false, action = "/agents/find" } = Astro.props;
 ---
-<form class="fa" role="search" aria-label="Agents" method="get" action="/agents/find">
+<form class="fa" role="search" aria-label="Agents" method="get" action={action}>
   <label for="find-agent" class="sr-only">Find an agent by name</label>
   <span class="fa-field">
     <Icon name="search" />

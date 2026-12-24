@@ -220,12 +220,27 @@ interface AgentsTreePage {
   readonly next: string | null;
 }
 
-/** GET /agents?after=&limit=&creator=: a page by name. */
+/** GET /agents?after=&limit=&creator=&state=: a page by name. */
 interface AgentsPage {
   readonly agents: readonly AgentsListed[];
   /** The name to pass as `after` for the next page; null: the last. */
   readonly next: string | null;
+  /** How many the whole list has: of the state or the creator asked for, or all of them. */
   readonly total: number;
+  /** How many of the owner's can work, and how many are revoked. Only where a state was asked for. */
+  readonly counts?:
+    | { readonly active: number; readonly revoked: number }
+    | undefined;
+}
+
+/** GET /tree/named?part=&limit=: the owner's agents with that anywhere in their name, revoked ones too. */
+interface AgentsNamed {
+  /** The name itself first, then those that start so; of each, those that can work before the revoked. */
+  readonly agents: readonly AgentsListed[];
+  /** How many there are, those past the limit included. */
+  readonly total: number;
+  /** How many of the owner's it looked through, where that isn't all of them; null: all. */
+  readonly within: number | null;
 }
 
 /** A cascade under way: a retirement moving its children up and handing its work back, or a revocation. */
@@ -643,6 +658,7 @@ export type {
   AgentsAdminCreateBody as AdminCreateBody,
   AgentsAdminMade as AdminMade,
   AgentsListed as Listed,
+  AgentsNamed as Named,
   AgentsPage as Page,
   AgentsInTree as InTree,
   AgentsTreePage as TreePage,
