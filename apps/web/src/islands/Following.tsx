@@ -735,6 +735,7 @@ function WordsSaid({
   onClose: () => void;
 }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
+  const [opened] = useState(() => Date.now());
   /** Sent from here and not yet heard: one asleep hears it once it's up, and it's shown as said then. */
   const [sent, setSent] = useState<
     readonly {
@@ -758,7 +759,7 @@ function WordsSaid({
               <p className="fw-who" role="status">
                 {m.words}
                 {inCommand &&
-                  ` ${short} is in the middle of a command, and reads this when it ends.`}
+                  " It's in the middle of a command, and reads this when that ends."}
               </p>
             </li>,
           ]
@@ -846,6 +847,12 @@ function WordsSaid({
             <li className={w.by === "agent" ? "fw-its" : "fw-to"}>
               <p className="fw-who">
                 {w.by === "agent" ? short : `Written to ${short}`}
+                {/* What's from before says when: what comes while the page is open is of now. */}
+                {w.at < opened && (
+                  <>
+                    , <Ago at={w.at} />
+                  </>
+                )}
               </p>
               {to !== undefined && w.session !== undefined && (
                 <Looked
