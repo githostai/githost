@@ -1508,6 +1508,29 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         }),
       );
 
+      it("gives way to one command of it, asked for by itself in the same folder", async () => {
+        const id = await sleptOn();
+        await moveTo("running");
+        const input = '{"command":"pnpm build"}';
+        await again({ step: "toolu_7", input, folder: "/srv/dock" });
+        expect(await kept(id)).toMatchObject({ input: INPUT });
+        await again({ step: "toolu_8", input });
+        expect(await kept(id)).toBeUndefined();
+      });
+
+      it("stays while its command waits for an answer, though one command of it is asked for as well", async () => {
+        const input = '{"command":"pnpm build"}';
+        const id = await asked({ noRule: true });
+        await asked({ noRule: true, step: "toolu_7", helper: "a1", input });
+        expect(await kept(id)).toMatchObject({ ended: null, input: INPUT });
+        // It has run out, in a window that still has it open.
+        await lookIn(Question.OPEN_FOR_MS + 1);
+        expect(await kept(id)).toMatchObject({ ended: "expired" });
+        await asked({ noRule: true, step: "toolu_8", helper: "a1", input });
+        expect(await kept(id)).toMatchObject({ input: INPUT });
+        expect((await listed()).open.map((q) => q["id"])).toContain(id);
+      });
+
       it("is allowed once: the agent hears so without a word of the command, and that computer runs it once", async () => {
         const id = await sleptOn();
         expect((await listed()).open).toMatchObject([

@@ -34,12 +34,7 @@ export function failedWords(
       why: `its ${place} couldn't stop its current session`,
       next,
     };
-  // What Claude Code said is for whoever looks into it, on the session's page.
-  const said = saidThere(
-    text
-      .replace(/\s*\(Claude Code said: .*$/s, "")
-      .replace(/^its runner\b/, `its ${place}`),
-  );
+  const said = saidThere(text.replace(/^its runner\b/, `its ${place}`), on);
   return {
     lead,
     why: said === "" ? `its ${place} didn't say why` : said,

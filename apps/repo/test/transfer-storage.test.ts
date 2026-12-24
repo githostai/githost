@@ -309,7 +309,9 @@ const summed = (repoId: number): Promise<void> =>
   runInDurableObject(repoOf(repoId), (_i: RepoDomain, state) => {
     const { sql } = state.storage;
     const { bytes } = RepoSql.selectStored(sql);
+    const git = RepoSql.select(sql)?.gitBytes;
     expect(StoredSql.recount(sql).bytes).toBe(bytes);
+    expect(RepoSql.select(sql)?.gitBytes).toBe(git);
   });
 
 beforeEach(() => applyDirectory(env.directory));

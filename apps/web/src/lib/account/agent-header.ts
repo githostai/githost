@@ -330,6 +330,9 @@ export function headerOf(
     fundedAt: at.fundedAt,
     now: at.now,
     off: offOf(live, runners),
+    lastOn:
+      runners.find((r) => r.id === newest?.runner && r.kind === "local")
+        ?.name ?? null,
     offMine: runners.some(
       (r) => r.id === live?.runner && r.owner === viewer.login,
     ),

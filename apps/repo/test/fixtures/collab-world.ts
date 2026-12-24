@@ -141,6 +141,7 @@ const ports: Repo.Ports = {
     release: () => Promise.reject(new Error("unused")),
     placeholders: () => Promise.resolve(new Map()),
     codeOwners: () => Promise.resolve({ owner: null, ids: new Map() }),
+    authors: async () => new Map(),
     logins: async () => new Map(),
     move: () => Promise.reject(new Error("unused")),
     siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
