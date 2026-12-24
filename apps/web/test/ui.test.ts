@@ -7602,7 +7602,7 @@ void describe("server rendering", () => {
     assert.match(asks, /name="agents" value="keep" checked/);
     assert.match(
       asks,
-      /your agents, your runners and the people given access[\s\S]*href="\/docs\/using\/access#if-a-token-leaks"/,
+      /your agents, your computers and the people given access[\s\S]*href="\/docs\/using\/access#if-a-token-leaks"/,
     );
     const choose = await post("/settings/tokens", {
       action: "revoke",
