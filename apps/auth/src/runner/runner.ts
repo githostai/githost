@@ -290,7 +290,20 @@ type RunnerPlacement = {
   readonly agentId: number;
   readonly runnerId: string;
   readonly since: number;
+  /** Whom that session was started for, a person or an agent. Null: not told. */
+  readonly startedBy: number | null;
+  /** On whose right it's there: whoever added the computer, or one on its list. Null: not known. */
+  readonly letIn: number | null;
 };
+
+/** An agent on a computer, and on whose right it came there (RunnerPlacement's letIn). */
+type RunnerLetIn = {
+  readonly agentId: number;
+  readonly letIn: number | null;
+};
+
+/** The most agents a computer's list says are on it: what its RunnerQueue keeps live (MAX_LIVE_SESSIONS). */
+const MAX_ON_IT = 200;
 
 /** A runner with its load, as pick weighs it. */
 interface RunnerLoad {
@@ -374,6 +387,8 @@ type RunnerAllowed = {
 interface RunnerAllowedList {
   readonly createdBy: number;
   readonly allowed: readonly RunnerAllowed[];
+  /** The agents with a live session on it, at most MAX_ON_IT, and on whose right each is there. */
+  readonly on: readonly RunnerLetIn[];
 }
 
 /** GET /runners/:id/takes/:accountId: whether they may start agents on the runner (mayStartOn), and its name. */
@@ -396,6 +411,8 @@ interface RunnerAllowedChange {
  * Being chosen for a computer is the owner's choice, and its helpers live with it; an agent anywhere
  * else, the owner's own in a container included, needs the list. A person's own codespace has no list
  * (program#474): only its person, and the agents at work in it, start agents there.
+ * An agent whose person is off the list since goes on there, and may still start helpers: it can already do there
+ * whatever a helper could, so only stopping it ends that (githost#1037).
  */
 function mayStartOn(
   runner: RunnerVal,
@@ -727,6 +744,7 @@ export type {
   RunnerRow as Row,
   RunnerRevokedBy as RevokedBy,
   RunnerPlacement as Placement,
+  RunnerLetIn as LetIn,
   RunnerLoad as Load,
   RunnerKind as Kind,
   RunnerView as View,
@@ -758,6 +776,7 @@ export {
   ENDED_PAGE,
   MAX_ALLOWED,
   mayStartOn,
+  MAX_ON_IT,
   CONTAINER_NAME,
   CONTAINER_RUNNER,
   CODESPACES_RUNNER,

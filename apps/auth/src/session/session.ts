@@ -1066,6 +1066,8 @@ interface SessionListedBody {
   readonly compact: SessionCompact;
   /** The runner its live session (starting, running, asleep) is on; null when none is live. */
   readonly runner: string | null;
+  /** Whom that session was started for, a person or an agent (startsFor); null when none is live, or not told (62). */
+  readonly startedBy: number | null;
 }
 
 /**

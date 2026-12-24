@@ -25,6 +25,7 @@ import * as Runner from "../../src/runner/runner.ts";
 import * as JoinOps from "../../src/join/join-ops.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as RunnerOps from "../../src/runner/runner-ops.ts";
+import * as LetIn from "../../src/runner/let-in.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
 import {
@@ -954,6 +955,8 @@ describe("pick", () => {
           agentId: 9_000_000 + i + id.length * 1000 + id.charCodeAt(0),
           runnerId: id,
           since: now,
+          startedBy: null,
+          letIn: null,
         });
     });
   }
@@ -1059,6 +1062,8 @@ describe("pick", () => {
           agentId,
           runnerId: id,
           since: at + 1,
+          startedBy: null,
+          letIn: null,
         });
     });
     expect((await pick(null)).body).toMatchObject({ id, live: 2 });
@@ -1298,6 +1303,8 @@ describe("pick", () => {
         agentId: ACCOUNTS.agent,
         runnerId: id,
         since: Date.now(),
+        startedBy: null,
+        letIn: null,
       });
     });
     const beside = await call(
@@ -1531,6 +1538,48 @@ describe("pick", () => {
       { ...said, before: { name: "a" }, after: null },
     ]);
   });
+  it("says on whose right each agent on it came there, a helper on its starter's, and keeps it (githost#1037)", async () => {
+    await world();
+    const a = await register("person", "person", "a");
+    const [maya, lead, helper] = [654_321, 2 ** 40 + 901, 2 ** 40 + 902];
+    await allowed("person", "PUT", a.id, maya);
+    const placed = async (agentId: number, startedBy: number | null) =>
+      await inAccount("person", (context) => {
+        LetIn.place(context.sql, {
+          accountId: ACCOUNTS.person,
+          agentId,
+          runnerId: a.id,
+          since: 1,
+          startedBy,
+        });
+      });
+    const on = async () =>
+      field((await allowed("person", "GET", a.id)).body, "on");
+    await placed(lead, maya);
+    await placed(helper, lead);
+    const both = [
+      { agentId: lead, letIn: maya },
+      { agentId: helper, letIn: maya },
+    ];
+    expect(await on()).toEqual(both);
+    // Off the list, they're still hers, and the answer that takes her off says so.
+    expect(
+      field((await allowed("person", "DELETE", a.id, maya)).body, "on"),
+    ).toEqual(both);
+    // Its starter gone, the helper's next change of state keeps what was known.
+    await inAccount("person", (context) => {
+      RunnerSql.unplace(context.sql, ACCOUNTS.person, lead);
+    });
+    await placed(helper, lead);
+    expect(await on()).toEqual([{ agentId: helper, letIn: maya }]);
+    // Started for somebody else since, it's theirs; by an agent that isn't there, or never told, nobody knows.
+    await placed(helper, ACCOUNTS.person);
+    expect(await on()).toEqual([{ agentId: helper, letIn: ACCOUNTS.person }]);
+    await placed(helper, lead);
+    expect(await on()).toEqual([{ agentId: helper, letIn: null }]);
+    await placed(helper, null);
+    expect(await on()).toEqual([{ agentId: helper, letIn: null }]);
+  });
   it("counts only the computers the asker may start on when two share a name", async () => {
     await world();
     const a = await register("person", "person", "studio");
@@ -1644,6 +1693,8 @@ describe("pick", () => {
           agentId: lead,
           runnerId,
           since: Date.now(),
+          startedBy: null,
+          letIn: null,
         });
       });
     await place(a.id);
@@ -1681,6 +1732,8 @@ describe("pick", () => {
         agentId: lead,
         runnerId: a.id,
         since: Date.now(),
+        startedBy: null,
+        letIn: null,
       });
     });
     await keeps(ACCOUNTS.person);

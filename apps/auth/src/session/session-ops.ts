@@ -113,6 +113,7 @@ import * as EndingOps from "../credential/ending-ops.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import type * as Codespace from "../codespace/codespace.ts";
 import * as LeftOps from "../left/left-ops.ts";
+import * as LetIn from "../runner/let-in.ts";
 import * as PickRefused from "../runner/pick-refused.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import * as RepoStandsSql from "../repo-stands/repo-stands-sql.ts";
@@ -395,7 +396,7 @@ function parseHeardBody(body: unknown): Session.HeardBody {
 /** PUT /session/listed's body: what the runner's placement needs, and nothing else. */
 function parseListedBody(body: unknown): Session.ListedBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, generation, compact, runner } = body;
+  const { agentId, generation, compact, runner, startedBy = null } = body;
   if (!isId(agentId)) throw invalid("agentId: an agent's id");
   if (
     typeof generation !== "number" ||
@@ -408,6 +409,8 @@ function parseListedBody(body: unknown): Session.ListedBody {
     (typeof runner !== "string" || !RUNNER_ID.test(runner))
   )
     throw invalid("runner: a runner's id or null");
+  if (startedBy !== null && !isId(startedBy))
+    throw invalid("startedBy: an account's id or null");
   if (
     !Session.isRecord(compact) ||
     !Session.isCompactState(compact.state) ||
@@ -424,6 +427,7 @@ function parseListedBody(body: unknown): Session.ListedBody {
       session: compact.session,
     },
     runner,
+    startedBy,
   };
 }
 
@@ -11192,6 +11196,7 @@ async function tellListed(
     generation: row.listedGeneration,
     compact: compactNow(context),
     runner: runnerOf(live),
+    startedBy: live === undefined ? null : startsFor(context, live),
   };
   let told: boolean;
   try {
@@ -11507,11 +11512,12 @@ function putListed(
     if (body.runner === null)
       RunnerSql.unplace(context.sql, accountId, body.agentId);
     else
-      RunnerSql.place(context.sql, {
+      LetIn.place(context.sql, {
         accountId,
         agentId: body.agentId,
         runnerId: body.runner,
         since: body.compact.since ?? now,
+        startedBy: body.startedBy,
       });
   });
 }

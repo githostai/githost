@@ -1940,6 +1940,14 @@ async function runnerRoutes(
                   addedAt: Date.UTC(2026, 11, 10),
                 },
               ],
+        // On the rack, scout came on builder-1's right, and builder-1 is there itself on its adder's.
+        on:
+          at.name === "a101"
+            ? []
+            : [
+                { agentId: 2 ** 40 + 1, letIn: 102 },
+                { agentId: 2 ** 40 + 2, letIn: 2 ** 40 + 1 },
+              ],
       }),
     );
   if (path.startsWith("/runners/"))

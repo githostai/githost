@@ -3854,6 +3854,17 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
         })
       ).status,
     ).toBe(404);
+    // Those agents alone, where they're named (githost#1037): one with no session here stops nothing.
+    expect(
+      await ok(RN1, "POST", "/sessions/stop-agents", person, {
+        agents: [987_654],
+      }),
+    ).toEqual({ stopped: 0 });
+    for (const agents of [undefined, "all", ["1"], [0]])
+      expect(
+        (await call(RN1, "POST", "/sessions/stop-agents", person, { agents }))
+          .status,
+      ).toBe(400);
     f.sent.length = 0;
     expect(await ok(RN1, "POST", "/sessions/stop", person)).toEqual({
       stopped: 3,
@@ -3886,6 +3897,35 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     });
     await drain();
     expect(f.sent).toHaveLength(heard);
+  });
+
+  it("stops the sessions of the agents named, and leaves the others at work (githost#1037)", async () => {
+    await buildWorld();
+    await ok(RN1, "POST", "/jobs", person, start("a-1", 901, "ann"));
+    await ok(RN1, "POST", "/jobs", person, start("b-1", 902, "ben"));
+    expect(
+      await ok(RN1, "POST", "/sessions/stop-agents", person, {
+        agents: [901],
+      }),
+    ).toEqual({ stopped: 1 });
+    const live = await inside((_instance, state) =>
+      SessionsSql.selectLive(state.storage.sql).map((s) => [s.id, s.state]),
+    );
+    expect(live.filter(([id]) => id === "a-1" || id === "b-1")).toEqual([
+      ["b-1", "starting"],
+    ]);
+    // Only its person: an agent of theirs finds nothing.
+    expect(
+      (
+        await call(
+          RN1,
+          "POST",
+          "/sessions/stop-agents",
+          agentClaims(A.agent, A.person, 0),
+          { agents: [902] },
+        )
+      ).status,
+    ).toBe(404);
   });
 
   it("a stop waiting on a removed computer stays the stop someone asked for, and a renewal's old session renewed", async () => {
@@ -10826,6 +10866,11 @@ describe("a computer's routes, within their declared rows, beside little and at 
     );
     rows["POST /sessions/stop"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/sessions/stop", person),
+    );
+    rows["POST /sessions/stop-agents"] = await rowsOf(stub(), () =>
+      ok(RN1, "POST", "/sessions/stop-agents", person, {
+        agents: Array.from({ length: 200 }, (_, i) => i + 1),
+      }),
     );
     rows["POST /revoke"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/revoke", person),

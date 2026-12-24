@@ -7855,6 +7855,11 @@ export class RunnerQueueDomain {
     // Its person stops every session on it (githost#245): the rack's two.
     if (own !== null && key === "POST /sessions/stop")
       return json({ stopped: this.name === "rr2" ? 2 : 1 });
+    // Those named, alone (githost#1037).
+    if (own !== null && key === "POST /sessions/stop-agents") {
+      const { agents } = (await request.json()) as { agents: number[] };
+      return json({ stopped: agents.length });
+    }
     // What it does with workflow jobs (githost#463): the laptop takes them for atlas; the rack is
     // Windows, so it takes none.
     if (own !== null && key === "GET /workflows")

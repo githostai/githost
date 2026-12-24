@@ -2392,6 +2392,7 @@ async function listAllowed(
   return {
     createdBy: runner.createdBy,
     allowed: RunnerSql.selectAllowed(access.context.sql, runner),
+    on: RunnerSql.selectLetIn(access.context.sql, runner),
   };
 }
 
@@ -2504,6 +2505,7 @@ async function changeAllowed(
   return {
     createdBy: runner.createdBy,
     allowed: RunnerSql.selectAllowed(context.sql, runner),
+    on: RunnerSql.selectLetIn(context.sql, runner),
   };
 }
 
