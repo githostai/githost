@@ -294,7 +294,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* Why isn't theirs to know, so whom to ask is what they get (githost#835). */}
       {org !== null && state.label === UNAVAILABLE && <p class="ah-need ink-links">An <a href={`/orgs/${org}/people`}>owner of {org}</a> can see why.</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
-      {state.unheard !== undefined && !halted && !gone && <p class="ah-need">What's sent to {short} isn't reaching it, and waits.{failed !== null && <> The restart <Time at={failed.at} format="words" /> failed: {failed.why}.{failed.next !== null && ` ${failed.next}`}</>}{mayRestart && " "}{mayRestart && <>{restartWords(short, afresh === true)}</>}</p>}
+      {state.unheard !== undefined && !halted && !gone && <p class="ah-need">What's sent to {short} isn't reaching it, and waits.{failed !== null ? <> The restart failed <Time at={failed.at} format="words" />: {failed.why}.{failed.next !== null && ` ${failed.next}`}</> : mayRestart && ` ${restartWords(short, afresh === true)}`}</p>}
+      {/* What the press does, apart from why the last one failed. */}
+      {state.unheard !== undefined && failed !== null && <p class="ah-need">{restartWords(short, afresh === true)}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state) || asksNow?.login === viewer) && (
