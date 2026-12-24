@@ -69,7 +69,7 @@ const outside = m.hooks.some((h) => h.outside);
   )}
 </li>
 <style>
-  .mod-file { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline); }
+  .mod-file { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline); scroll-margin-top: var(--space-5); }
   .mod-file + :global(.mod-file) { border-top: 1px solid var(--border-muted); } /* global: the next row is another instance of this component */
   /* Come to from "See it below", or back from the question that takes it out. */
   .mod-file:target { background: var(--bg-subtle); }
