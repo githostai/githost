@@ -8,6 +8,8 @@
 // read the answer.
 import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
+import { showsDone, type ShowsDone } from "../account/shows-done.ts";
+import type { RefsNow } from "../status-refs.ts";
 import {
   askInMessage,
   askWords,
@@ -27,7 +29,13 @@ import {
 } from "../account/spoke-words.ts";
 import { accountPath, issuePath, pullPath } from "../format.ts";
 import { messageAsked } from "../account/closed-question.ts";
-import { goesOn, waitsSince, type LedAgent } from "./led.ts";
+import {
+  goesOn,
+  saysDoneWords,
+  waitsSince,
+  type LedAgent,
+  type LedGoal,
+} from "./led.ts";
 import type { ReadyLine } from "./ready.ts";
 
 /** As many as have a row; the rest are named, or counted, under them. */
@@ -55,6 +63,8 @@ export interface WaitingRow {
   readonly session?: true | undefined;
   /** The command or the file it asks to be allowed, as it is and on one line; undefined for any other question. */
   readonly step?: string | undefined;
+  /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
+  readonly shows?: readonly ShowsDone[] | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
   readonly words: string;
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
@@ -140,6 +150,10 @@ export interface WaitingFrom {
   readonly answered: ReadonlyMap<string, number>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
+  /** The titles of what their goals name. */
+  readonly links: RefsNow;
+  /** This githost's own address. */
+  readonly origin: string;
   readonly self: number | null;
   /** The reader's login. */
   readonly reader: string;
@@ -175,24 +189,25 @@ function onIts(
   from: WaitingFrom,
   login: string,
   why: string | null,
-  goal: string | null = null,
+  goal: Pick<LedGoal, "sentence" | "titled"> | null = null,
 ): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
   const { words, label, at } = onItsPage(why);
   const id = from.needs?.agents.find(
     (a) => a.agent.login === login && a.need === "asks" && a.why === why,
   )?.message_id;
   const text = id == null ? undefined : from.messages.get(id);
-  const sentence =
+  const told = text === undefined ? null : goalInMessage(text);
+  const done =
     why === "goal"
-      ? (goal ?? (text === undefined ? null : goalInMessage(text)))
+      ? (goal ?? (told === null ? null : { sentence: told }))
       : null;
   const quote =
     why === "message" && text !== undefined ? askInMessage(text) : null;
   return {
     quote,
     words:
-      sentence !== null
-        ? `It says its goal is done: “${sentence}”, and waits for your Done or Not yet.`
+      done !== null
+        ? `It ${saysDoneWords(done)}, and waits for your Done or Not yet.`
         : quote !== null
           ? "In a message to you."
           : words,
@@ -240,9 +255,13 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
   };
   const itsPage = (why: string | null): WaitingRow => ({
     ...row,
-    ...onIts(from, a.login, why, a.goal?.sentence ?? null),
+    ...onIts(from, a.login, why, a.goal),
   });
-  if (a.asksYou === null) return itsPage("goal");
+  if (a.asksYou === null)
+    return {
+      ...itsPage("goal"),
+      shows: showsDone(a.goal?.shows ?? [], from.links, from.origin),
+    };
   const { ask } = a;
   if (ask === null) return itsPage(null);
   const held = heldAsk({ asks: ask, asleep: a.asleep }, ask.id);

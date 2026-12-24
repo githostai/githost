@@ -114,6 +114,8 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
   messages: new Map(),
   answered: new Map(),
   names: new Map([[5, "mara/tides"]]),
+  links: new Map(),
+  origin: "https://githost.test",
   self: 1,
   reader: "mara",
   ...over,
@@ -546,4 +548,48 @@ void test("a question Claude Code stands still for is said in its own words, in 
     }),
   );
   assert.equal(comment?.step, undefined);
+});
+
+void test("one that says its goal is done leads to the work it gave, by its title and how that stands (githost#157)", () => {
+  const [row] = waitingOf(
+    from({
+      led: [
+        led("mara/ebb", {
+          asksYou: null,
+          ask: null,
+          saysDone: T0,
+          goal: {
+            sentence: "A page with tomorrow's tides",
+            state: "says_done",
+            titled: true,
+            shows: [{ kind: "pull_request", ref: "mara/tides#2" }],
+          },
+        }),
+      ],
+      links: new Map([
+        [
+          "mara/tides#2",
+          {
+            repo: "mara/tides",
+            title: "Tomorrow's tides",
+            isPull: true,
+            state: "open",
+          },
+        ],
+      ]),
+    }),
+  );
+  // An issue is often named after the trouble, which nobody's goal is.
+  assert.equal(
+    row?.words,
+    "It says it's done with “A page with tomorrow's tides”, and waits for your Done or Not yet.",
+  );
+  assert.deepEqual(row.shows, [
+    {
+      before: "pull request",
+      name: "Tomorrow's tides",
+      href: "/mara/tides/pull/2",
+      after: "not merged yet",
+    },
+  ]);
 });

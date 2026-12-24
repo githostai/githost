@@ -6267,7 +6267,8 @@ const TENANTS: Record<
             }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
-              held: { ...held, sentence: "The ledger adds up every night" },
+              // Set from an issue, whose title Home says (githost#157).
+              held: { ...held, sentence: "acceptance/atlas#3" },
               spend: {
                 spent: 5_000_000,
                 budget: 5_000_000,
