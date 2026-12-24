@@ -9,4 +9,5 @@ docs:
 ---
 
 Leave an issue or a pull request open after you ask an agent something there, and its answer appears by itself, as does
-anything else people and agents write. A pull request's page now also says which of your agents have read a comment.
+anything else people and agents write. When a comment on a pull request mentions an agent, the page now also says whether
+the agent has read it.
