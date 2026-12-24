@@ -1649,6 +1649,16 @@ void describe("server rendering", () => {
       retiring,
       /Its session ends, after saving what it hadn&#39;t pushed from its repositories\./,
     );
+    // Its folder stays with whoever has the computer, so it says where that is (githost/githost#908).
+    assert.match(
+      retiring,
+      /Its folder stays on laptop until you delete it: <code[^>]*>[^<]*agents\/ada\/builder-1<\/code>\./,
+    );
+    // A codespace deletes it on its settings page.
+    assert.match(
+      await (await get("/agents/ada/ledger-bot?confirm=retire")).text(),
+      /Its folder stays on <a href="\/codespaces\/harbor-2222222222222222\/settings"[^>]*>harbor<\/a> until you delete it: <code[^>]*>[^<]*agents\/ada\/ledger-bot<\/code>\./,
+    );
     const retired = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "retire", why: "Its work is done" }),
@@ -2462,6 +2472,15 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Once they've all retired there's no row left, and what they spent is still said (program#191).
+    const retired = await (
+      await fetch(`${base}/agents/tree?under=ada%2Fold-scribe`, { headers })
+    ).text();
+    assert.match(retired, /old-scribe has no agents now/);
+    assert.match(
+      retired,
+      /Those that worked here have retired\. They spent \$0\.33 in the last 30 days\./,
     );
     // Its own page says the same number of the same days, and leads here.
     const lead = await (
@@ -6224,6 +6243,26 @@ void describe("server rendering", () => {
       /Merging is on .{0,40}builder-1.{0,20} turned it on\. It merges by itself once nothing holds it\. Turn off/,
     );
     assert.doesNotMatch(await box(2), /Merging is on/);
+    // Whoever's approval is the last thing missing reads that it merges, beside Approve, on both pages that have it.
+    const approve = async (path: string) => {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/pull/${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      const from = page.indexOf('value="APPROVE"');
+      assert.notEqual(from, -1, path);
+      return page
+        .slice(from, page.indexOf("</label>", from))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+    };
+    const merges = /Merging is on: once you approve, this merges by itself\./;
+    assert.match(await approve("7"), merges);
+    assert.match(await approve("7/files"), merges);
+    // Otherwise it's the reviewer's own view, never githost's word that nothing holds it.
+    assert.match(await approve("2"), /You think it('|&#39;)s ready as it is\./);
+    assert.doesNotMatch(await approve("2/files"), /Merging is on/);
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
