@@ -40,6 +40,15 @@ function claimOf(v: unknown): Listing.GoalClaim | undefined {
   return evidence === undefined ? undefined : { at: v.at, evidence };
 }
 
+/** What answered it in place of a Done or Not yet; nothing where that isn't told, or isn't one. */
+const pullOf = (v: unknown): Pick<Listing.GoalCall, "pull"> =>
+  isObject(v) &&
+  isStr(v.repo) &&
+  v.repo.length <= MAX_EVIDENCE_REF &&
+  isInt(v.number)
+    ? { pull: { repo: v.repo, number: v.number } }
+    : {};
+
 function callOf(v: unknown): Listing.GoalCall | undefined {
   if (
     !isObject(v) ||
@@ -53,7 +62,14 @@ function callOf(v: unknown): Listing.GoalCall | undefined {
   const evidence = evidenceOf(v.evidence);
   return evidence === undefined
     ? undefined
-    : { verdict: v.verdict, by: v.by, at: v.at, reason: v.reason, evidence };
+    : {
+        verdict: v.verdict,
+        by: v.by,
+        at: v.at,
+        reason: v.reason,
+        evidence,
+        ...pullOf(v.pull),
+      };
 }
 
 export { MAX_WORDS, STATES, callOf, claimOf, evidenceOf };
