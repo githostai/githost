@@ -628,6 +628,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           online: true,
           room: 4,
           cannotStart: null,
+          gone: null,
         },
       );
     // A codespace's stop, as a container's queue answers it: asked down, so it's going, or the answer a

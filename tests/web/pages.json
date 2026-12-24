@@ -80,7 +80,9 @@
   "-/read/who.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
+  "-/ui.astro": [
+    "page /-/ui renders real data and is axe-clean"
+  ],
   "-/zone.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -207,7 +209,9 @@
     "Branches: a writer makes one from the branch picker and deletes it; one with an open pull request asks first; axe-clean",
     "kept tips: a branch's history offers Restore…, a taken new-branch name is refused beside its field, a deleted branch comes back from Branches; axe-clean",
     "page /acceptance/atlas/branches renders real data and is axe-clean",
-    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+    "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean",
+    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
+    "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there"
   ],
   "[owner]/[repo]/branches.json.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
@@ -218,8 +222,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/bb30a2b11dce246c743063b99b427e641f1f87a1 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/bb30a2b11dce246c743063b99b427e641f1f87a1 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/54fa6a10c7880efefb5951035c8c312a8eebe8ab renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/54fa6a10c7880efefb5951035c8c312a8eebe8ab renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],

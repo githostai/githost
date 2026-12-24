@@ -203,7 +203,8 @@ made and its roles stay. `409` for a revoked or retired agent: restore it first.
 
 Revoke a person by login or an agent as `owner%2Fname`: no token works for `:name` and its sessions end; its name, roles and history
 stay (the log still attributes its past updates). Its owner's `GET /api/v3/user/agents` shows it revoked.
-The agents it made, and theirs, are revoked too, as with `DELETE /api/v3/user/agents/:login`.
+The agents it made, and theirs, are revoked too, as with `DELETE /api/v3/user/agents/:login`: what each hadn't pushed is kept where it ran, on
+githost's machines until the agent is retired.
 An organization is `422`, and nothing changes: revoke its agents, or a person's account.
 
 `200` with `{"login", "organizations_without_owner": [{"id", "login"}], "more", "complete"}`: the

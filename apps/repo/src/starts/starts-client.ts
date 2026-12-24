@@ -16,11 +16,9 @@ async function readTranscripts(
   agent: { readonly ownerId: number; readonly chain: readonly number[] },
 ): Promise<Starts.Transcripts> {
   const q = { owner: String(agent.ownerId), chain: agent.chain.join(",") };
-  const said = await (
+  return (
     await callRepo(access, repoId, "GET", "/starts/transcripts" + query(q))
-  ).json<Older<Starts.Transcripts, "opens">>();
-  // The release before this one says nothing of it, and refuses nothing.
-  return { ...said, opens: said.opens ?? true };
+  ).json<Starts.Transcripts>();
 }
 
 /**

@@ -322,6 +322,8 @@ export interface HookGithost {
   register?: { oid: string; changed: boolean } | undefined;
   /** `.githost/config`, parsed (config.rs); absent: no config file. */
   config?: { [k: string]: unknown } | undefined;
+  /** Why nothing here can be taken as it is, for whoever pushed: a folder lists one name twice. */
+  error?: string | undefined;
 }
 
 /**

@@ -1280,6 +1280,7 @@ describe("stopping an agent with everyone under it", () => {
           online: false,
           room: 2,
           cannotStart: null,
+          gone: null,
         });
       },
     );

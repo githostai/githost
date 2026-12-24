@@ -77,25 +77,22 @@ async function transcripts(
   access: Repo.ContextAccess,
   url: URL,
 ): Promise<Starts.Transcripts> {
-  // auth's last release names no agent, for the minutes it runs beside this one. It goes in 62.
-  if (url.searchParams.has("owner")) {
-    const { actor, chain } = startingAgentOf(access, url);
-    try {
-      await canNow(access, actor, "contents:read", {}, chain);
-    } catch (error) {
-      // No role, or one that's nothing because the person it works for has none here. Any other refusal, such as a
-      // suspension's, is the start's own to say.
-      if (
-        error instanceof HttpError &&
-        (error.status === 404 || error.code === "role_required")
-      )
-        return { opens: false, days: null, error: null };
-      if (!(error instanceof HttpError) || error.status >= 500) throw error;
-    }
-    // Only its owner's repositories say how an agent's transcripts are kept, so nobody else's config is read.
-    if (actor.ownerId !== access.context.entity.ownerId)
-      return { opens: true, days: null, error: null };
+  const { actor, chain } = startingAgentOf(access, url);
+  try {
+    await canNow(access, actor, "contents:read", {}, chain);
+  } catch (error) {
+    // No role, or one that's nothing because the person it works for has none here. Any other refusal, such as a
+    // suspension's, is the start's own to say.
+    if (
+      error instanceof HttpError &&
+      (error.status === 404 || error.code === "role_required")
+    )
+      return { opens: false, days: null, error: null };
+    if (!(error instanceof HttpError) || error.status >= 500) throw error;
   }
+  // Only its owner's repositories say how an agent's transcripts are kept, so nobody else's config is read.
+  if (actor.ownerId !== access.context.entity.ownerId)
+    return { opens: true, days: null, error: null };
   const { context } = access;
   const tip = RefsSql.select(
     context.sql,
