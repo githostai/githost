@@ -100,9 +100,9 @@ export function pageOf(
 }
 
 /**
- * The one act a thread asks, as the page it opens (program#393, journey 5): a review requested
- * opens the pull request's changes, where it's reviewed; a mention opens the comment that names
- * the reader; a message, its own page, where it's answered; anything else, its subject's page.
+ * The one act a thread asks, as the page it opens (program#393, journey 5): a mention opens the comment that names
+ * the reader; a message, its own page, where it's answered; anything else, its subject's page. A review requested opens
+ * the conversation, not the code: what the change is for is there, and what its author answered (githost#157).
  */
 export function actOf(t: Thread): string {
   if (t.repository === null)
@@ -110,8 +110,6 @@ export function actOf(t: Thread): string {
       ? `/notifications/${encodeURIComponent(t.id)}`
       : localOf(t.subject.html_url);
   const page = pageOf({ ...t, repository: t.repository });
-  if (t.reason === "review_requested" && t.subject.type === "PullRequest")
-    return numberOf(t) === null ? page : `${page}/files`;
   if (t.reason === "mention" || t.reason === "team_mention") {
     const named = t.said?.find((w) => w.mentions_you);
     if (named !== undefined) return localOf(named.url);
@@ -445,10 +443,7 @@ export async function waitingOnYou(
         repo: name,
         number: e.number,
         author: who(e.authorId).login,
-        href:
-          kind === "review"
-            ? `${pullPath(name, e.number)}/files`
-            : pullPath(name, e.number),
+        href: pullPath(name, e.number),
       },
     ];
   });
