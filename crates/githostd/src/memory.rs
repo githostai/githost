@@ -37,6 +37,10 @@ type Res<T> = Result<T, String>;
 
 /// A pack's size before compression, about. A larger file spans several.
 const PACK: usize = 16 << 20;
+
+/// How often a file that fails partway through is read, while nobody changes it. Each time sends what came before that,
+/// and a failing disk takes its time to say no.
+const FAILS: usize = 3;
 /// Packs a restore reads at once. Each is a round trip to githost and R2, which one after another
 /// made most of a wake's wait (brand-lead's 1.3 to 2 GB home: 131 to 203 s on standard-1). At most
 /// this many packs, compressed and not, are in memory at once: about 0.3 GB.
@@ -368,7 +372,33 @@ struct Manifest {
     entries: BTreeMap<String, Entry>,
     /// Each pack's size before compression.
     packs: BTreeMap<String, u64>,
+    /// What was there and couldn't be read, and won't be at another try: so it isn't here, or only as it was before.
+    /// True for one already unread on the machine before, whose agent has heard that it didn't come back.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    unread: BTreeMap<String, bool>,
 }
+
+impl Manifest {
+    /// Whether it has anything of `rel`, a file or what a folder holds.
+    fn has_of(&self, rel: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|(at, e)| under_rel(at, rel) && !matches!(e, Entry::Dir { .. }))
+    }
+}
+
+/// A file or folder that couldn't be read, so no save has it as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsaved {
+    /// An older copy is saved.
+    pub older: bool,
+    /// It was on the machine before this one, and went with it.
+    pub gone: bool,
+}
+
+/// What its agent hasn't been told of yet ([`Memory::unsaved`]), by where each is under the root, as [`name_of`]
+/// writes it.
+pub type ToTell = std::sync::Arc<std::sync::Mutex<BTreeMap<String, Unsaved>>>;
 
 /// What a save did.
 #[derive(Debug, Default, PartialEq)]
@@ -409,11 +439,16 @@ pub struct Memory {
     only: Option<Vec<PathBuf>>,
     /// Which files a save reads before the others: githostd's own records ([`Memory::records_first`]).
     first: fn(&str) -> bool,
+    /// How a file is opened to be saved: a test's own, whose reads fail.
+    open: fn(&Path) -> std::io::Result<Box<dyn Read>>,
+    /// Files whose reads failed partway, each with its size and change time then, and how often ([`FAILS`]).
+    failed: BTreeMap<String, (u64, i64, usize)>,
     store: std::sync::Arc<dyn Store>,
     last: Manifest,
     /// Clones (their folders, relative to the root) a restore left for [`Behind`] that aren't back
     /// yet: a save carries their saved entries over as they were, and walks none of them.
     pending: Pending,
+    unsaved: ToTell,
     /// The histories that are to come after their clones ([`Memory::history_of`]). A save carries their saved entries
     /// over too, or a wake cut short here would leave only half of a clone saved.
     late: Late,
@@ -580,7 +615,9 @@ fn committed(dir: &Path) -> bool {
 }
 
 /// Whether what a read failed for passes: this process or the machine short of something. One that doesn't, such as a
-/// path too long to open, mustn't fail every save: an agent is said to be asleep only once it's saved.
+/// path too long to open, mustn't fail every save: an agent is said to be asleep only once it's saved. A disk's own
+/// error is one of those: the machine couldn't go while the bad patch is there, which is for good. An ended agent's save
+/// does wait for that one (ended.rs `shut`), since its folder can stay without holding anything up.
 fn passes(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{Interrupted, OutOfMemory, WouldBlock};
     #[cfg(unix)]
@@ -597,6 +634,8 @@ struct Unread {
     names: Vec<String>,
     /// Those another try may read ([`passes`]).
     passing: usize,
+    /// Those none will, while they are as they are.
+    closed: BTreeSet<String>,
     /// Why the first of those couldn't be.
     why: Option<String>,
 }
@@ -610,11 +649,13 @@ impl Unread {
         ) {
             return;
         }
-        self.names.extend(name);
         if passes(e) {
             self.passing += 1;
             self.why.get_or_insert_with(|| e.to_string());
+        } else {
+            self.closed.extend(name.clone());
         }
+        self.names.extend(name);
     }
 }
 
@@ -1046,16 +1087,21 @@ impl Packer<'_> {
         Ok(())
     }
 
-    /// The whole of `f`, as it reads now.
-    fn add(&mut self, mut f: fs::File) -> Res<Vec<Part>> {
-        let mut parts = Vec::new();
+    /// The whole of `f`, as it reads now; or why it couldn't be read to its end, with nothing of it added. An error of
+    /// its own is the store's.
+    fn add(&mut self, mut f: impl Read) -> Res<std::io::Result<Vec<Part>>> {
+        let mut parts: Vec<Part> = Vec::new();
         loop {
             let at = self.buf.len();
             let room = (PACK - at) as u64;
-            let n = (&mut f)
-                .take(room)
-                .read_to_end(&mut self.buf)
-                .map_err(|e| e.to_string())? as u64;
+            let n = match (&mut f).take(room).read_to_end(&mut self.buf) {
+                Ok(n) => n as u64,
+                Err(e) => {
+                    // What of it filled a pack before this went out with that, and nothing names it.
+                    self.buf.truncate(at);
+                    return Ok(Err(e));
+                }
+            };
             if n > 0 {
                 parts.push(Part {
                     pack: self.name.clone(),
@@ -1064,7 +1110,7 @@ impl Packer<'_> {
                 });
             }
             if self.buf.len() < PACK {
-                return Ok(parts);
+                return Ok(Ok(parts));
             }
             self.flush()?;
         }
@@ -1079,8 +1125,11 @@ impl Memory {
             skip,
             only: None,
             first: |_| false,
+            open: |path| Ok(Box::new(fs::File::open(path)?)),
+            failed: BTreeMap::new(),
             store: std::sync::Arc::from(store),
             pending: std::sync::Arc::default(),
+            unsaved: ToTell::default(),
             late: std::sync::Arc::default(),
             last: Manifest::default(),
             tag: Expect::Any,
@@ -1239,6 +1288,17 @@ impl Memory {
         stats.packs_ms = put.packs_ms;
         *self.pending.lock().unwrap_or_else(|e| e.into_inner()) =
             clones.into_iter().map(|c| (c.clone(), c)).collect();
+        let mut unread = std::mem::take(&mut m.unread);
+        {
+            let mut unsaved = self.unsaved.lock().unwrap_or_else(|e| e.into_inner());
+            for (rel, heard) in &mut unread {
+                if !std::mem::replace(heard, true) {
+                    let older = m.has_of(rel);
+                    unsaved.insert(rel.clone(), Unsaved { older, gone: true });
+                }
+            }
+        }
+        m.unread = unread;
         self.last = m;
         stats.ms = clock.elapsed().as_millis();
         self.restored = stats;
@@ -1471,6 +1531,12 @@ impl Memory {
         }
     }
 
+    /// What no save could read, for its agent to be told of. Read without the memory's lock, which a save can hold for
+    /// minutes.
+    pub fn unsaved(&self) -> ToTell {
+        self.unsaved.clone()
+    }
+
     /// The clones not back yet, as they stand from now on.
     pub fn coming(&self) -> Coming {
         Coming {
@@ -1677,9 +1743,29 @@ impl Memory {
                     saved.files += 1;
                     e
                 } else {
-                    // Gone: left out. Not to be read: as last saved, rather than failing everything else's save.
-                    let f = match fs::File::open(&path) {
-                        Ok(f) => f,
+                    let as_it_is = (m.len(), ctime(m));
+                    let fails = match self.failed.get(rel) {
+                        Some((len, at, n)) if (*len, *at) == as_it_is => *n,
+                        _ => 0,
+                    };
+                    let read = if fails >= FAILS {
+                        Err(std::io::Error::other("each read of it failed partway"))
+                    } else {
+                        match (self.open)(&path) {
+                            Ok(f) => packer.add(f)?.inspect_err(|e| {
+                                let (len, at) = as_it_is;
+                                // One that passes is waited for, as often as it takes.
+                                if !passes(e) {
+                                    self.failed.insert(rel.clone(), (len, at, fails + 1));
+                                }
+                            }),
+                            Err(e) => Err(e),
+                        }
+                    };
+                    // Gone: left out. Not to be read, or not to its end, as on a disk that's failing: as last saved,
+                    // rather than failing everything else's save.
+                    let parts = match read {
+                        Ok(parts) => parts,
                         Err(e) => {
                             let was = unread.names.len();
                             unread.add(Some(rel.clone()), &e);
@@ -1692,7 +1778,6 @@ impl Memory {
                             continue;
                         }
                     };
-                    let parts = packer.add(f)?;
                     saved.files += 1;
                     saved.changed += 1;
                     Entry::File {
@@ -1715,6 +1800,11 @@ impl Memory {
             for (rel, e) in &carried {
                 next.entries.insert(rel.clone(), e.clone());
             }
+            for rel in &unread.closed {
+                let heard = self.last.unread.get(rel).copied().unwrap_or(false);
+                next.unread.insert(rel.clone(), heard);
+            }
+            shape_changed |= next.unread != self.last.unread;
             if saved.changed == 0 && !shape_changed && self.last.version == VERSION {
                 return Ok(());
             }
@@ -1798,6 +1888,16 @@ impl Memory {
         }
         self.sent.clear();
         self.sent_packs.clear();
+        {
+            let mut unsaved = self.unsaved.lock().unwrap_or_else(|e| e.into_inner());
+            unsaved.retain(|rel, u| u.gone || next.unread.contains_key(rel));
+            for rel in next.unread.keys() {
+                if !self.last.unread.contains_key(rel) {
+                    let older = next.has_of(rel);
+                    unsaved.insert(rel.clone(), Unsaved { older, gone: false });
+                }
+            }
+        }
         self.last = next;
         // Once: a sweep that can't list (an engine without the list, say) isn't tried at every save.
         if std::mem::take(&mut self.sweep)
@@ -2440,6 +2540,178 @@ mod tests {
         assert_eq!(fs::read(b.join("work/deep/plan")).unwrap(), b"a week of it");
         assert_eq!(fs::read(b.join("notes")).unwrap(), b"kept");
         assert!(!b.join("gone").exists());
+    }
+
+    /// A disk that's failing gives some of a file, and then an error (githost#985).
+    #[test]
+    fn a_file_that_fails_partway_leaves_nothing_of_it_in_its_pack_and_the_next_goes_in() {
+        let store = Fake::default();
+        let mut packer = Packer {
+            store: &store,
+            name: pack_name(),
+            buf: Vec::new(),
+            done: BTreeMap::new(),
+            sent: 0,
+        };
+        struct Bad;
+        impl Read for Bad {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("the disk said no"))
+            }
+        }
+        let first = packer.add(&b"before"[..]).unwrap().unwrap();
+        for len in [100, PACK] {
+            let some = vec![7; len];
+            let why = packer.add((&some[..]).chain(Bad)).unwrap().unwrap_err();
+            assert!(!passes(&why), "each save would fail for it");
+            let next = packer.add(&b"after"[..]).unwrap().unwrap();
+            let at = next[0].at as usize;
+            assert_eq!(&packer.buf[at..at + 5], b"after");
+            assert!(!packer.buf.contains(&7));
+        }
+        assert_eq!((first[0].at, first[0].len), (0, 6));
+    }
+
+    #[test]
+    fn a_file_that_fails_partway_costs_no_other_and_isnt_read_at_every_save() {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        struct Bad;
+        impl Read for Bad {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("the disk said no"))
+            }
+        }
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        for f in ["bad", "new-bad", "z"] {
+            fs::write(a.join(f), b"monday").unwrap();
+        }
+        fs::remove_file(a.join("new-bad")).unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        m.save().unwrap();
+        for f in ["bad", "new-bad", "z"] {
+            fs::write(a.join(f), b"tuesday, all of it").unwrap();
+        }
+        m.open = |path| {
+            let f = fs::File::open(path)?;
+            if !path.to_string_lossy().ends_with("bad") {
+                return Ok(Box::new(f));
+            }
+            READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(Box::new(f.take(3).chain(Bad)))
+        };
+        for _ in 0..FAILS + 2 {
+            // Nothing to wait for: the machine may go.
+            assert_eq!(m.save().unwrap().unread, 0);
+        }
+        let reads = || READS.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(reads(), 2 * FAILS);
+        let told = |older| Unsaved { older, gone: false };
+        assert_eq!(
+            *m.unsaved().lock().unwrap(),
+            BTreeMap::from([("bad".into(), told(true)), ("new-bad".into(), told(false))])
+        );
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(fs::read(b.join("z")).unwrap(), b"tuesday, all of it");
+        assert_eq!(fs::read(b.join("bad")).unwrap(), b"monday");
+        assert!(!b.join("new-bad").exists());
+        // Written again, it's read again.
+        fs::write(a.join("bad"), b"wednesday").unwrap();
+        m.save().unwrap();
+        assert_eq!(reads(), 2 * FAILS + 1);
+    }
+
+    #[test]
+    fn a_read_that_ran_out_of_memory_is_waited_for_however_often() {
+        struct Short;
+        impl Read for Short {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::OutOfMemory.into())
+            }
+        }
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        fs::write(a.join("good"), b"all of it").unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        let open = std::mem::replace(&mut m.open, |_| Ok(Box::new(Short)));
+        for _ in 0..FAILS + 2 {
+            assert_eq!(m.save().unwrap().unread, 1);
+        }
+        assert!(m.unsaved().lock().unwrap().is_empty());
+        m.open = open;
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(fs::read(b.join("good")).unwrap(), b"all of it");
+    }
+
+    /// Taken for a file that can't be read, a good one would be left at its old copy, and the machine would go.
+    #[test]
+    fn a_store_that_refuses_partway_through_a_large_file_fails_the_save() {
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        fs::write(a.join("large"), vec![7; 2 * PACK + 5]).unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        *store.packs_left.lock().unwrap() = Some(1);
+        assert!(m.save().is_err());
+        assert!(m.unsaved().lock().unwrap().is_empty() && m.failed.is_empty());
+        *store.packs_left.lock().unwrap() = None;
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(
+            fs::metadata(b.join("large")).unwrap().len(),
+            2 * PACK as u64 + 5
+        );
+    }
+
+    /// A file with mode 600 that root made, say. It goes with the machine, so its agent has to hear (githost#985).
+    #[test]
+    fn what_no_save_can_read_is_to_be_told_once_here_and_once_when_it_didnt_come_back() {
+        let (a, b, c, store) = (dir("a"), dir("b"), dir("c"), Fake::default());
+        fs::write(a.join("notes"), b"kept").unwrap();
+        fs::write(a.join("key"), b"only here").unwrap();
+        fs::write(a.join("plan"), b"monday").unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        set_mode(&a.join("key"), 0).unwrap();
+        if fs::File::open(a.join("key")).is_ok() {
+            // Root reads it whatever its mode.
+            return;
+        }
+        let taken = |m: &Memory| std::mem::take(&mut *m.unsaved().lock().unwrap());
+        let one = |rel: &str, older, gone| BTreeMap::from([(rel.into(), Unsaved { older, gone })]);
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert_eq!(taken(&m), one("key", false, false));
+        m.save().unwrap();
+        assert_eq!(taken(&m), BTreeMap::new());
+        // Closed since it was saved.
+        fs::write(a.join("plan"), b"tuesday, all of it").unwrap();
+        set_mode(&a.join("plan"), 0).unwrap();
+        m.save().unwrap();
+        assert_eq!(taken(&m), one("plan", true, false));
+
+        // The next machine, where one of them is made again as it starts.
+        let mut m = mem(&b, &store);
+        assert!(m.restore().unwrap());
+        assert_eq!(fs::read(b.join("plan")).unwrap(), b"monday");
+        assert!(!b.join("key").exists());
+        let mut both = one("key", false, true);
+        both.extend(one("plan", true, true));
+        assert_eq!(*m.unsaved().lock().unwrap(), both);
+        fs::write(b.join("key"), b"made again").unwrap();
+        set_mode(&b.join("key"), 0).unwrap();
+        m.save().unwrap();
+        assert_eq!(taken(&m), both);
+        let mut m = mem(&c, &store);
+        assert!(m.restore().unwrap());
+        assert_eq!(taken(&m), BTreeMap::new());
+
+        // Opened before anybody was told: it's saved, and there's nothing to say.
+        fs::write(c.join("late"), b"soon").unwrap();
+        set_mode(&c.join("late"), 0).unwrap();
+        m.save().unwrap();
+        set_mode(&c.join("late"), 0o600).unwrap();
+        m.save().unwrap();
+        assert_eq!(taken(&m), BTreeMap::new());
     }
 
     #[test]

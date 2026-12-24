@@ -371,9 +371,11 @@ function readable(
     readonly visits: boolean;
     /** This one alone, if they read it. */
     readonly only?: number | undefined;
+    /** These alone, those of them they read: looked up by id, whatever else they're given. */
+    readonly of?: readonly number[] | undefined;
   },
 ): { readonly repoId: number; readonly isPublic: boolean }[] {
-  const { visits, only, ...rest } = q;
+  const { visits, only, of, ...rest } = q;
   const granted = grantedIds(reader);
   const rank = rankSql(reader, visits);
   if (only !== undefined)
@@ -384,6 +386,17 @@ function readable(
         granted === null || granted.includes(only) ? [only] : [],
       ),
       orPublic: false,
+    });
+  // The rank knows a public one, but for a visitor whose token leaves it out.
+  if (of !== undefined)
+    return DirectorySql.selectReadable(context.sql, {
+      ...rest,
+      rank,
+      among: ReachSql.these(
+        granted === null ? of : of.filter((id) => granted.includes(id)),
+      ),
+      orPublic: visits && granted !== null,
+      of,
     });
   return DirectorySql.selectReadable(context.sql, {
     ...rest,

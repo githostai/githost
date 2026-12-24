@@ -677,6 +677,7 @@ async function pull(
         ...(page.total === undefined ? {} : { total: page.total }),
         ...(page.withheld === undefined ? {} : { withheld: page.withheld }),
         ...(page.incomplete === true ? { incomplete: true } : {}),
+        ...(page.heldTo === undefined ? {} : { heldTo: page.heldTo }),
         ...ranked,
         sig: filter === "all" ? ranked.sig : NO_SIG,
       };

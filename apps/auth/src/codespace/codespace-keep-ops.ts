@@ -22,7 +22,7 @@ import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
 
-/** A keep's ref's time, as an ended agent's is: `yyyymmddThhmmssZ` (repo's can.ts ENDED_TIME). */
+/** A keep's ref's time, as an ended agent's is: `yyyymmddThhmmssZ` (repo's can.ts ENDED_NAME). */
 function endedTime(now: number): string {
   return new Date(now).toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
 }
@@ -156,16 +156,20 @@ function failed(
           ? ", because its owner's storage is used up"
           : because === "secrets"
             ? ", because it has keys in it that push protection refuses"
-            : "") +
+            : because === "slow"
+              ? ", because a large file in it took too long to send"
+              : "") +
         ". githost tries again each day until the codespace is deleted, " +
         inDays(at, now) +
         ". Its owner can " +
         (because === "storage"
-          ? "free some storage"
+          ? "free some storage, or "
           : because === "secrets"
-            ? "turn push protection off there"
-            : "let it through") +
-        ", or give you access again: you'd find the codespace as you left it.",
+            ? "turn push protection off there, or "
+            : because === "slow"
+              ? ""
+              : "let it through, or ") +
+        "give you access again: you'd find the codespace as you left it.",
       "/codespaces",
       now,
     );
@@ -488,7 +492,7 @@ function answer(
             (left.files === 1
               ? "A file was"
               : String(left.files) + " files were") +
-            " too large to save, and " +
+            " too large to save or couldn't be read, and " +
             (left.files === 1 ? "goes" : "go") +
             " with the codespace: " +
             Codespace.leftNames(left) +

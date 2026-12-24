@@ -17,7 +17,8 @@
 //
 // `pull=<n>&onto=<branch>` makes base and head two heads that pull request has had, and the page says what changed in
 // it between them (lib/pull-since.ts): rebased, amended or brought up to date, neither the whole change over again
-// nor what the branch gained. Its answer comes first, with the way back to the pull request, and no pickers.
+// nor what the branch gained. With `was=<commit>` too, where the branch it went into then was, it's what merging it into
+// `onto` does now that it didn't (@githost/repo/pulls-base-differs), even at one commit. Its answer comes first, with the way back to the pull request, and no pickers.
 //
 // Subrequests, at most (besides the middleware's): a GET 8, and 8 more across forks (the head's
 // repository by name 1, its branches 1, the repositories to choose from 6): the repository (2); the first 100
@@ -30,6 +31,8 @@
 import MarkdownBox from "../../../components/MarkdownBox.astro";
 import { withLeftOut } from "../../../lib/mentions";
 import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
+import Time from "../../../components/Time.astro";
 import CloneUrl from "../../../components/CloneUrl.astro";
 import CommitTable from "../../../components/CommitTable.astro";
 import Diff from "../../../components/Diff.astro";
@@ -41,13 +44,14 @@ import Ref from "../../../components/Ref.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
+import * as BaseDiffers from "@githost/repo/pulls-base-differs";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import type { Compare } from "../../../lib/api";
 import { ApiError, overCap } from "../../../lib/api";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
-import { archivePath, commitPath, commitsPath, comparePath, counted, pullPath, refName, repoParam, repoPath, short } from "../../../lib/format";
+import { archivePath, commitPath, commitsPath, comparePath, counted, pullFilesPath, pullPath, refName, repoParam, repoPath, short } from "../../../lib/format";
 import { diffView, withView } from "../../../lib/diff-view";
 import { loadFound } from "../../../lib/page";
 import { proposalDefaults } from "../../../lib/propose";
@@ -58,7 +62,9 @@ import { repoPage } from "../../../lib/repo/page";
 import { queueRef } from "../../../lib/queueref";
 import { pullSince } from "../../../lib/pull-since";
 import { readRefs } from "../../../lib/repo/read";
-import { publishBranch } from "../../../lib/account/wiki-left";
+import { discardLeft, isLeft, publishBranch } from "../../../lib/account/wiki-left";
+import { changedWords } from "../../../lib/account/wiki-left-words";
+import { savedWork } from "../../../lib/repo/saved";
 import { isWikiRepo, PUBLISH_GUIDE, wikiRecentPath } from "../../../lib/wiki";
 
 const name = repoParam(Astro.params);
@@ -77,8 +83,14 @@ let posted: { title: string; body: string } | null = null;
 let refused: string | null = null;
 // A wiki's branch is published here instead: merged into the default one, which its readers see.
 let unpublished: string | null = null;
+// Or the work githost saved there is discarded, by an administrator.
+let undiscarded: string | null = null;
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
-if (form !== null && isWikiRepo(name)) {
+if (form !== null && isWikiRepo(name) && form.get("action") === "discard-wiki") {
+  const r = await discardLeft(s, found.repoId, String(form.get("branch") ?? ""));
+  if ("done" in r) return Astro.redirect(wikiRecentPath(name.replace(/\.wiki$/i, "")), 303);
+  undiscarded = r.failed;
+} else if (form !== null && isWikiRepo(name)) {
   const r = await publishBranch(s, found.repoId, { branch: refName(String(form.get("branch") ?? "")), tip: String(form.get("tip") ?? "") });
   if ("done" in r) return Astro.redirect(wikiRecentPath(name.replace(/\.wiki$/i, "")), 303);
   unpublished = "failed" in r ? r.failed : `${new Intl.ListFormat("en-US").format(r.clash)} changed on the wiki since, in the same lines. Merge ${refName(repo.defaultBranch ?? "")} into the branch, then publish it.`;
@@ -117,7 +129,8 @@ if (picked !== null && from.ref !== "" && (typed === "" || named !== undefined) 
 // The repositories to choose from: asked for, or the head is in another already.
 const number = Number(q.get("pull"));
 const onto = q.get("onto") ?? "";
-const pull = from.elsewhere === null && base !== "" && head !== "" && onto !== "" && Number.isSafeInteger(number) && number > 0 ? { number, onto } : undefined;
+const was = /^[0-9a-f]{40}$/.test(q.get("was") ?? "") ? (q.get("was") ?? undefined) : undefined;
+const pull = from.elsewhere === null && base !== "" && head !== "" && onto !== "" && Number.isSafeInteger(number) && number > 0 ? { number, onto, was } : undefined;
 const across = from.elsewhere !== null || q.get("forks") === "1" || picked !== null;
 const network = (repo.forks_count ?? 0) > 0 || found.view.repo.parentId !== null;
 const acrossHref = `${repoPath(name)}/compare?${new URLSearchParams({ ...(base === "" ? {} : { base }), ...(head === "" ? {} : { head }), forks: "1" })}`;
@@ -162,6 +175,9 @@ const headName = from.elsewhere ?? name;
 // A wiki's own repository takes no pull requests (repo refuses them).
 const wiki = isWikiRepo(name);
 const mayPropose = from.elsewhere === null ? viewerCan(repo, "contents:write") : s.viewerId !== null && viewerCan(repo, "pulls:write");
+/** Work githost saved in a wiki, which an administrator may discard (repo's can.ts keeps saved work to them). */
+const mayDiscard = wiki && from.elsewhere === null && between && isLeft(refName(from.ref)) && viewerCan(repo, "administration:write");
+const discarding = q.get("confirm") === "discard-wiki";
 let cmp: Compare | null = null;
 let existing: { number: number; title: string } | null = null;
 let error: string | null = null;
@@ -172,7 +188,7 @@ if (base && head) {
   const headId = from.elsewhere === null ? found.repoId : (there?.id ?? null);
   const code = await s.code();
   const [c, open] = await Promise.allSettled([
-    code.compare(name, { base, head: from.ref, headRepo: from.elsewhere, ...(pull === undefined ? {} : { onto: pull.onto }), hl: 1, ...(commitsPage > 1 ? { page: commitsPage } : {}), ...(file ? { path: file } : {}), w: dv.hidden }),
+    code.compare(name, { base, head: from.ref, headRepo: from.elsewhere, ...(pull === undefined ? {} : { onto: pull.onto, wasOnto: pull.was }), hl: 1, ...(commitsPage > 1 ? { page: commitsPage } : {}), ...(file ? { path: file } : {}), w: dv.hidden }),
     canOpen && headId !== null
       ? onRepo(s, "repo open pull for head", (a) => PullsClient.list(a, found.repoId, { state: "open", head: { repoId: headId, ref: refName(from.ref) }, base: refName(base), limit: 1 }))
       : Promise.resolve(null),
@@ -190,7 +206,10 @@ if (base && head) {
   } else if (!(open.reason instanceof HttpError) || open.reason.status >= 500) throw open.reason;
 }
 // Rebased, amended or brought up to date between the two: what became of it, in words.
-const since = pull === undefined || cmp?.since === undefined ? null : pullSince(cmp.since, { from: cmp.base, to: cmp.head, onto: pull.onto, commits: cmp.totalCommits, same: cmp.totalFiles === 0 });
+/** Work githost saved in this wiki, against what its readers see: said as the wiki says it, not by its branch's name. */
+const saved = wiki && from.elsewhere === null && isLeft(refName(from.ref)) && refName(base) === refName(repo.defaultBranch ?? "") ? savedWork(refName(from.ref)) : null;
+const since = pull === undefined || pull.was !== undefined || cmp?.since === undefined ? null : pullSince(cmp.since, { from: cmp.base, to: cmp.head, onto: pull.onto, commits: cmp.totalCommits, same: cmp.totalFiles === 0 });
+const differs = pull?.was === undefined || cmp === null ? null : BaseDiffers.differs(cmp, { onto: pull.onto, sameCommits: cmp.base === cmp.head });
 const say = cmp && {
   identical: refName(head) === refName(base) ? `There isn't anything to compare: choose another branch to compare with ${refName(base)}.` : `${refName(head)} and ${refName(base)} are identical.`,
   ahead: `${refName(head)} is ${counted(cmp.aheadBy, "commit")} ahead of ${refName(base)}.`,
@@ -207,9 +226,11 @@ const propose: "form" | "existing" | "nothing" | "not-branches" | "no-access" | 
   : !mayPropose ? "no-access"
   : existing ? "existing"
   : "form";
+/** A wiki's branch with something its readers don't have, and somebody who may write there. */
+const mayPublish = propose === "wiki" && between && proposes && mayPropose && from.elsewhere === null && refName(base) === refName(repo.defaultBranch ?? "");
 const defaults = posted ?? proposalDefaults(from.ref, cmp?.commits ?? []);
 // What the changes start from, where a commit holds it: the older change put on a newer base is in none.
-const startsAt = cmp === null ? null : cmp.since === undefined || cmp.since === null ? cmp.mergeBase : cmp.since.carried && cmp.since.moved ? null : cmp.base;
+const startsAt = cmp === null || differs !== null ? null : cmp.since === undefined || cmp.since === null ? cmp.mergeBase : cmp.since.carried && cmp.since.moved ? null : cmp.base;
 const before = startsAt === null ? undefined : { repo: name, oid: startsAt };
 const filesSay = (c: Compare) => c.totalFiles == null ? null : c.totalFilesCapped === true ? `more than ${counted(c.totalFiles, "file")}` : counted(c.totalFiles, "file");
 const counts = cmp ? [counted(cmp.totalCommits, "commit"), ...(filesSay(cmp) !== null ? [filesSay(cmp)] : [])] : null;
@@ -242,7 +263,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
 ---
 <Layout title={`Compare · ${name}`} repo={{ name, tab: "code", code: "compare", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title="Compare changes" named><Fragment slot="description">{pull === undefined ? wiki ? "What a branch, tag or commit of this wiki adds to another." : "What a branch, tag or commit adds to another. Between two branches, propose it as a pull request." : "What changed in a pull request between two of its commits."}</Fragment></PageHeader>
+    <PageHeader title="Compare changes" named><Fragment slot="description">{pull === undefined ? wiki ? "What a branch, tag or commit of this wiki adds to another." : "What a branch, tag or commit adds to another. Between two branches, propose it as a pull request." : pull.was === undefined ? "What changed in a pull request between two of its commits." : "What changed in a pull request when its base did."}</Fragment></PageHeader>
     {/* One quiet row: base ← compare, read as a sentence; stacked at full width on a phone. */}
     {pull === undefined && <form method="get" class="pick" action={comparePath(name)}>
       <Icon name="git-compare" class="pick-icon" />
@@ -290,21 +311,36 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
     {!cmp && !error && !tooFar && <p class="muted">Choose a base and a ref to compare: a branch, a tag, or a commit id.</p>}
     {cmp && (
       <section class="where panel" aria-labelledby="sum-h">
-        <h2 id="sum-h" class:list={["where-say", "ink-links", `where-${cmp.status}`]}><span class="where-ic" aria-hidden="true"><Icon name={cmp.status === "behind" ? "arrow-left" : "git-compare"} /></span>{since === null || pull === undefined ? say : <span>{since.lead} <a href={pullPath(name, pull.number)}>#{pull.number}</a> {since.rest}</span>}</h2>
+        <h2 id="sum-h" class:list={["where-say", "ink-links", `where-${cmp.status}`]}><span class="where-ic" aria-hidden="true"><Icon name={cmp.status === "behind" ? "arrow-left" : "git-compare"} /></span>{saved !== null ? <span>Changes from {saved.whose}{saved.at !== undefined && <>, saved <Time at={saved.at} />{!proposes && ","}</>}{!proposes && " are in the wiki already"}</span> : differs !== null && pull !== undefined ? <span>{cmp.totalFiles === 0 ? "Merging" : "What merging"} <a href={pullPath(name, pull.number)}>#{pull.number}</a> into <Ref name={pull.onto} /> {cmp.totalFiles === 0 ? "does just what it did before" : "does that it didn't on its old base"}</span> : since === null || pull === undefined ? say : <span>{since.lead} <a href={pullPath(name, pull.number)}>#{pull.number}</a> {since.rest}</span>}</h2>
         {propose === "nothing" && cmp.status !== "identical" && <p class="where-more">Nothing to propose: a pull request needs commits on <Ref name={head} /> that <Ref name={base} /> doesn't have.</p>}
         {propose === "not-branches" && <p class="where-more">Pull requests are between branches: choose a branch on each side to propose one.</p>}
         {propose === "no-access" && <p class="where-more">{from.elsewhere === null ? <>Opening a pull request from a branch here takes write access to {name}.</> : <>Sign in to open a pull request from {from.elsewhere}.</>}</p>}
-        {propose === "wiki" && between && proposes && <p class="where-more">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
+        {saved !== null && proposes && <p class="where-more">{file === null && `${changedWords(cmp)}. `}Readers of the wiki don't see this until it's published.</p>}
+        {saved === null && propose === "wiki" && between && proposes && <p class="where-more">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
         {unpublished !== null && <Flash variant="danger" title="Not published." focus>{unpublished}</Flash>}
-        {propose === "wiki" && between && proposes && mayPropose && from.elsewhere === null && refName(base) === refName(repo.defaultBranch ?? "") && (
-          <form method="post" action={comparePath(name, base, head)}>
-            <input type="hidden" name="branch" value={refName(from.ref)} />
-            <input type="hidden" name="tip" value={cmp.head} />
-            <Button type="submit" variant="primary">Publish</Button>
-          </form>
+        {undiscarded !== null && <Flash variant="danger" title="Not discarded." focus>{undiscarded}</Flash>}
+        {mayDiscard && discarding ? (
+          <Confirm neutral level={3} title="Discard these changes?" action={comparePath(name, base, head)} value="discard-wiki" confirm="Discard" cancel={comparePath(name, base, head)}>
+            <input slot="fields" type="hidden" name="branch" value={refName(from.ref)} />
+            The wiki stays as it is. For 90 days, its Branches page can restore them.
+          </Confirm>
+        ) : (mayPublish || mayDiscard) && (
+          <div class="where-do">
+            {mayPublish && (
+              <form method="post" action={comparePath(name, base, head)}>
+                <input type="hidden" name="branch" value={refName(from.ref)} />
+                <input type="hidden" name="tip" value={cmp.head} />
+                <Button type="submit" variant="primary">Publish</Button>
+              </form>
+            )}
+            {mayDiscard && <a class="link" href={`${comparePath(name, base, head)}&confirm=discard-wiki`}>Discard…</a>}
+          </div>
         )}
         {since !== null && <p class="where-more">{since.text}</p>}
-        {cmp.status !== "identical" && since === null && <dl class="summary sum">
+        {differs !== null && pull !== undefined && <p class="where-more ink-links">{/* The heading says it already. */}{cmp.totalFiles !== 0 ? differs.text : cmp.base === cmp.head ? "Nothing was pushed since." : ""}{differs.whole && <> <a href={pullFilesPath(name, pull.number)}>Read the whole change</a></>}</p>}
+        {pull !== undefined && <p class="where-more"><Button href={`${pullPath(name, pull.number)}#review`} size="sm" icon="arrow-left">Back to the review</Button></p>}
+        {cmp.status !== "identical" && since === null && differs === null && <dl class="summary sum">
+          {saved !== null && <div><dt>Branch</dt><dd><Ref name={saved.branch} /></dd></div>}
           <div><dt>Merge base</dt><dd class="ink-links">{cmp.mergeBase ? <Oid oid={cmp.mergeBase} href={commitPath(name, cmp.mergeBase)} /> : <span class="muted">none: no common history</span>}</dd></div>
           <div><dt>Download</dt><dd class="ink-links"><a href={archivePath(headName, from.ref, "tar.gz")}>tar.gz</a> <a href={archivePath(headName, from.ref, "zip")}>zip</a></dd></div>
         </dl>}
@@ -348,9 +384,9 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
         <Button href={pullPath(name, existing.number)}>View pull request</Button>
       </section>
     )}
-    {cmp && proposes && !file && (since === null || cmp.totalCommits > 0) && (
+    {cmp && (proposes || differs !== null) && !file && ((since === null && differs === null) || cmp.totalCommits > 0) && (
       <section class="stack" aria-labelledby="commits-h">
-        <h2 id="commits-h" class="sec-h">Commits <span class="sec-n">{cmp.totalCommits.toLocaleString("en-US")}</span></h2>
+        <h2 id="commits-h" class="sec-h">{differs === null ? "Commits" : "Commits that come with it now"} <span class="sec-n">{cmp.totalCommits.toLocaleString("en-US")}</span></h2>
         <CommitTable repo={headName} commits={cmp.commits} caption={`Commits in ${refName(head)} not in ${refName(base)}, oldest first`} />
         {cmp.totalCommits > cmp.commits.length && (
           <p class="more-row small">
@@ -369,7 +405,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
       </section>
     ) : (
       <section class="stack" aria-labelledby="files-h">
-        <h2 id="files-h" class="sec-h">Changes <span class="sec-n">{since === null ? "from the merge base" : `since ${short(cmp.base)}`}</span></h2>
+        <h2 id="files-h" class="sec-h">Changes <span class="sec-n">{differs !== null ? "that merging it makes now" : since === null ? "from the merge base" : `since ${short(cmp.base)}`}</span></h2>
         <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />
         <Diff split={dv.split} spacesHidden={dv.hidden} files={cmp.files} sides={{ before, after: { repo: headName, oid: cmp.head } }} tree total={cmp.totalFiles ?? cmp.files.length} totalNote={cmp.totalFilesCapped === true ? " or more" : ""} load={(path) => `${here({ file: path })}#files-h`} />
       </section>
@@ -401,6 +437,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
   .where-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); }
   .where-ahead .where-ic, .where-diverged .where-ic { background: var(--bg-accent-subtle); color: var(--fg-accent); }
   .where-identical .where-ic { background: var(--bg-success-subtle); color: var(--fg-success); }
+  .where-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); padding-left: calc(2rem + var(--space-parts)); } /* spacing: in line with the words after the mark above */
   .where-more { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); padding-left: calc(2rem + var(--space-parts)); } /* spacing: in line with the words after the mark above */
   .sum { padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); }
   .sum dd { --gap: var(--space-3); }

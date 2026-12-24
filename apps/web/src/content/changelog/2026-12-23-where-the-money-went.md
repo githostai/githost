@@ -12,4 +12,5 @@ A new Spend page says which of your agents spent the most, when, and on what: to
 month. Press a day's bar to see that day alone. Under each issue are the commits and merged pull requests that landed for it.
 The amounts are estimates at list prices, and what was spent before December 23 says "Goal not recorded".
 
-Since December 24, **Today** also says what a usual day costs, and when an agent that has stopped last spent.
+Since December 24, the page also says how many agents are spending now and names the first few. **Today** says what a
+usual day costs, and when each of the other agents last spent.

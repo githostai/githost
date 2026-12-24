@@ -61,6 +61,7 @@
 //
 // Unasked calls: after a report of what an agent used, at most a page of them is sent to githost (spend-outbox.ts
 // PAGE); the rest are the alarm's.
+import { alarmAt } from "@githost/lib/alarm-at";
 import type { DurableObjectState, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import * as AlarmStuck from "@githost/lib/alarm-stuck";
@@ -962,8 +963,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Have the alarm go at `ms`, or sooner if it's already set for sooner. */
   private async alarmBy(ms: number): Promise<void> {
     const { storage } = this.ctx;
-    const at = await storage.getAlarm();
-    if (at === null || at > ms) await storage.setAlarm(ms);
+    const at = alarmAt(ms, Date.now());
+    const set = await storage.getAlarm();
+    if (set === null || set > at) await storage.setAlarm(at);
   }
 
   /**
@@ -1025,7 +1027,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       return;
     }
     await env.folders.delete(gone);
-    await ctx.storage.setAlarm(Date.now());
+    const now = Date.now();
+    await ctx.storage.setAlarm(alarmAt(now, now));
   }
 
   /**
@@ -1104,7 +1107,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       kv.put(FORGOTTEN, "due");
       const why = deletedWhyOf(Reflect.get(Object(body), "why"));
       if (why !== undefined) kv.put(FORGOTTEN_WHY, why);
-      await this.ctx.storage.setAlarm(Date.now());
+      const now = Date.now();
+      await this.ctx.storage.setAlarm(alarmAt(now, now));
     }
     return Response.json({ ran: await this.life?.end() }, { status: 202 });
   }

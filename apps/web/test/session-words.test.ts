@@ -1,6 +1,7 @@
 // What a session's title says it was for (lib/session-words.ts sessionWords, githost#630).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { withBrief } from "@githost/lib/start-words";
 import { sessionWords } from "../src/lib/session-words.ts";
 
 void test("its goal, else the first line it was started with, else whose conversation it was", () => {
@@ -15,6 +16,14 @@ void test("its goal, else the first line it was started with, else whose convers
       "scribe",
     ),
     { words: "Say hello, then wait.", said: true },
+  );
+  // Told its goal's brief too, which comes first: what was said with this start.
+  assert.deepEqual(
+    sessionWords(
+      { goal: null, message: withBrief("Carry on.", "Cut the rows.") },
+      "scribe",
+    ),
+    { words: "Carry on.", said: true },
   );
   // None, or not the reader's to see: never that it has no goal, since its agent may have one.
   for (const message of [null, "", " \n "])

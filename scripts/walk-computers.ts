@@ -84,7 +84,7 @@ export default async function walk(w: Walk): Promise<void> {
   await revoke("reviewer");
   await says(
     "both revoked, it says nobody there can do anything",
-    /None of the 2 agents used on it can do anything anymore.*Any agents they made were revoked too\..*What somebody else did with them before that stays/,
+    /None of the 2 agents used on it can do anything anymore.*Any agents they made were revoked too\..*What somebody else did with them before that isn't undone\..*go on working until you remove them/,
   );
   await says(
     "and doesn't ask about transcripts nobody can send",
@@ -92,7 +92,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("both-revoked");
   await main
-    .getByRole("link", { name: "Audit log (harbor/release-notes-old)" })
+    .getByRole("link", { name: "What it changed (harbor/release-notes-old)" })
     .click();
   await page.waitForURL(
     /\/orgs\/harbor\/settings\/audit-log\?by=harbor%2Frelease-notes-old&id=\d+/,

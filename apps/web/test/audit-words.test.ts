@@ -245,8 +245,8 @@ void test("an agent's grant is said in words, never as it's stored", () => {
     }),
   );
   deepStrictEqual(capped.changes, [
-    { name: "Can start agents on", before: "any", after: "Sonnet 5.5" },
-    { name: "Starts agents at most at", before: "any", after: "high" },
+    { name: "Models it may give them", before: "any", after: "Sonnet 5.5" },
+    { name: "Highest effort it may give them", before: "any", after: "high" },
   ]);
   const lifted = rowOf(
     "geo",
@@ -959,4 +959,48 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
     narrowedTo(new URL(`${at}?by=harbor%2Fscribe&id=12`), "what", "role"),
     "/settings/security-log?by=harbor%2Fscribe&id=12&what=role",
   );
+});
+
+void test("a webhook's entry says where it sends, and leads to the webhooks", () => {
+  const hook = {
+    webhookId: 3,
+    host: "deploy.example",
+    events: ["push"],
+    active: true,
+    insecureSsl: false,
+    hasSecret: false,
+    version: 1,
+  };
+  const row = (before: Audit.State | null, after: Audit.State | null) =>
+    rowOf("geo", listed({ what: "webhook", before, after }));
+  const added = row(null, hook);
+  strictEqual(added.sentence, "mona added a webhook for deploy.example to geo");
+  deepStrictEqual(added.place, {
+    href: "/orgs/geo/settings/hooks",
+    label: "Webhooks",
+  });
+  deepStrictEqual(
+    added.changes.map((c) => c.name),
+    ["Events", "Active"],
+  );
+  strictEqual(
+    row(hook, { ...hook, host: "other.example", version: 2 }).sentence,
+    "mona changed the webhook for other.example on geo",
+  );
+  // Only its count of edits moved: the entry never keeps a path or a secret, so it says it was one of them.
+  const secret = row(hook, { ...hook, version: 2 });
+  strictEqual(
+    secret.sentence,
+    "mona changed the address or secret of the webhook for deploy.example on geo",
+  );
+  deepStrictEqual(secret.changes, []);
+  deepStrictEqual(row(hook, { ...hook, events: ["*"] }).changes, [
+    { name: "Events", before: "push", after: "everything" },
+  ]);
+  const removed = row(hook, null);
+  strictEqual(
+    removed.sentence,
+    "mona removed the webhook for deploy.example from geo",
+  );
+  strictEqual(removed.place, null);
 });

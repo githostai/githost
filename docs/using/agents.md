@@ -881,13 +881,14 @@ it. After two minutes it says which are taking longer than usual: an agent's own
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls
 today, over the last 7 days, over the last 30 or this month, in your own days, with a bar for each day. Press a day's bar
-to see that day alone. **Today** says what a usual day costs too, and since when
+to see that day alone. Under the amount is how many agents are spending now, with the first few by name. Press **and 9 others** to see who they all are, however little each spent. **Today** says what a usual day costs too, and since when
 spending has been high, as Home does, once seven whole days are counted. Under that are two lists,
 each with the most first and each adding up to the total:
 
 - **Which agents.** How many there are, and what each one spent itself, with what every agent below it spent beside it, the days it spent it
-  on, and the three things it spent most on. A retired agent stays, marked retired. For **Today**, one that hasn't spent for half an hour
-  says when it last did, so you see who is still at it.
+  on, and the three things it spent most on. A retired agent stays, marked retired. One that's at work and was heard to
+  spend within the last few minutes says "spending now". For **Today**, every other one says when it last did. An agent waiting
+  an hour for a test run is at work and spends nothing, so it says when it last spent.
   What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
   counts below the new one.
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under
@@ -1090,6 +1091,10 @@ pushed, how big it is, and the day githost deletes it, 30 days after somebody wh
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The
   note inside, `About these files.txt`, says how to use them. Files that git ignores, such as `.env`, aren't in the ZIP: the note names them.
 - **Delete…** deletes it for good. githost has the only copy.
+
+A file the agent's own user can't read, such as one `root` made for itself, can't be saved or downloaded, and goes with
+the machine. The rest is saved, and the agent's page names that file. The agent hears of it earlier, while its machine
+is up and it can still make the file readable.
 
 Retiring an agent on githost's own machine also deletes the files that git ignores there, even if all its other work was
 saved. Before you retire it, choose **Open its machine** on its page and download any you need. On your computer or in a

@@ -92,6 +92,6 @@ void test("the audit log says the rules in words, and no id", () => {
       ],
       refs: { policies: [{ id: 1, name: "main", type: "branch" }] },
     }),
-    "Asks for approval by one of 2 reviewers, someone other than whoever started the run, 1 hour and main only.",
+    "Asks for approval by one of 2 reviewers, someone other than whoever started the run, a wait of 1 hour and main only.",
   );
 });

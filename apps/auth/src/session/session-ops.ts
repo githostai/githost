@@ -18,6 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import { withBrief } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -1149,6 +1150,7 @@ function recordRun(
       ...restsOf(compact, resting, live, rest),
       cause: compact.cause,
       last: compact.last,
+      ...(compact.unbegun === true ? { unbegun: true } : {}),
       ...(held !== null
         ? {
             asks: held.account,
@@ -2812,10 +2814,13 @@ async function startAs(
       ? null
       : Goal.briefOf(itsGoal.body);
   const tellsBrief = brief !== null && brief !== body.message;
-  // As the words of whoever starts it, where they wrote it; else as its goal's, once this start is recorded.
+  // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
+  // whoever wrote it: this start's, or its goal's, once this start is recorded.
+  const briefIsTheirs = itsGoal !== undefined && itsGoal.setBy !== by.id;
+  const saysMore = body.message !== null && body.message.trim() !== "";
   const message =
-    tellsBrief && itsGoal?.setBy === by.id
-      ? Goal.withBrief(body.message, brief)
+    tellsBrief && (saysMore || !briefIsTheirs)
+      ? withBrief(body.message, brief, briefIsTheirs)
       : body.message;
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
@@ -2877,6 +2882,12 @@ async function startAs(
       message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
+      // Told that what stands under its name is its own. Not one taken over, which is told whom it answers to now.
+      ...(resumes === undefined &&
+      !theirs &&
+      SessionSql.everBegan(sql, accountId)
+        ? { worked_before: true as const }
+        : {}),
       // Resumed, it's in the folder it has, with the clones it kept there.
       repos: reposOf(repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
@@ -2977,7 +2988,7 @@ async function startAs(
         by: notYet.by,
         now,
       });
-    if (tellsBrief && itsGoal !== undefined && itsGoal.setBy !== by.id)
+    if (tellsBrief && itsGoal !== undefined && briefIsTheirs && !saysMore)
       SessionSql.setGoal(sql, ref, {
         goal,
         message: brief,
@@ -5477,13 +5488,14 @@ const SAVING_WHY = "retired; what it hadn't pushed is being saved";
 
 /**
  * Whether something `last` had may never have been pushed, and can still be saved: it ran, its end named nothing it
- * saved, or a failure, and its codespace wasn't deleted.
+ * saved, a failure, or a file another try may read, and its codespace wasn't deleted.
  */
 const leftUnsaved = (last: Session.Val): boolean =>
   last.state === "ended" &&
   last.deletedWith === null &&
   last.nativeId !== null &&
-  (last.kept === null || last.kept.some((k) => k.result === "failed"));
+  (last.kept === null ||
+    last.kept.some((k) => k.result === "failed" || k.again === true));
 
 /** In the caller's transaction: what a session left on githost's own machine is saved, or won't be (askFolder). */
 function endSaving(
@@ -9506,10 +9518,7 @@ function noteSaved(
     if (session.retiredWork === "later")
       endSaving(context, session, body.why ?? "retired", now);
     const saved = work !== "later" && work !== "left";
-    const unsaved =
-      body.kept?.some(
-        (k) => k.result === "failed" || k.result === "skipped",
-      ) === true;
+    const unsaved = body.kept?.some(Inbound.isUnsaved) === true;
     // Kept, though nothing ever ran in it: nobody's work.
     if (!saved && !unsaved && !SessionSql.everRan(sql, session.accountId)) {
       LeftOps.queueForget(context, session.runner);
@@ -9597,6 +9606,8 @@ function noteDeleted(
   if (ended && deleted.found === null && !leftUnsaved(session))
     return undefined;
   SessionSql.setDeletedWith(sql, session, deleted);
+  // Its home was told of its end before: that it never began is news there (githost#981).
+  if (ended && session.nativeId === null) recordNow(context);
   return ended &&
     entity.type === "Bot" &&
     entity.retiredAt === null &&

@@ -460,6 +460,16 @@ fn stays_named(k: &Value) -> bool {
         || (k["result"] == "nothing" && notes.any(|n| n.as_str().is_some_and(ended::says_left_out)))
 }
 
+/// Those of `waits`, clones saved but for a file another try may read, that this try, which answered `now`, never got
+/// to: githost gave it no token, or the clone wasn't back. What was said of each still stands, its branch too.
+fn not_looked_at(waits: Vec<Value>, now: &[Value]) -> impl Iterator<Item = Value> {
+    // One that was looked at says where it's pushed; what's said of a whole folder doesn't.
+    waits.into_iter().filter(|w| {
+        !now.iter()
+            .any(|k| k["repo"] == w["repo"] && !k["url"].is_null())
+    })
+}
+
 /// Why a clone's work isn't all saved, where `files` were too large for it: the first few by name.
 fn too_large(files: &[PathBuf]) -> String {
     let named: Vec<String> = files
@@ -484,7 +494,7 @@ fn too_large(files: &[PathBuf]) -> String {
 
 /// What each clone just saved held, by `repo`.
 fn holds_of(kept: &[ended::Kept]) -> impl Iterator<Item = (String, String)> {
-    let saved = kept.iter().filter(|k| k.result == "kept");
+    let saved = kept.iter().filter(|k| k.result == "kept" && k.is_done());
     saved.filter_map(|k| Some((k.repo.clone(), k.holds.clone()?)))
 }
 
@@ -726,12 +736,91 @@ fn disk_note(folder: &Path) -> String {
     )
 }
 
+/// Files and folders `unsaved_note` names, of each kind.
+const UNSAVED_NAMED: usize = 10;
+
+/// Those in `word` are heard, and no longer `unsaved`, once the agent has taken the file at `file`.
+fn word_taken(
+    file: &Path,
+    unsaved: &mut BTreeMap<String, crate::memory::Unsaved>,
+    word: &mut BTreeSet<String>,
+) {
+    if !word.is_empty() && !file.exists() {
+        unsaved.retain(|rel, _| !word.contains(rel));
+        word.clear();
+    }
+}
+
+/// What no save of the home at `root` could read (memory.rs), said to its agent. Empty when there's none.
+fn unsaved_note(root: &Path, unsaved: &BTreeMap<String, crate::memory::Unsaved>) -> String {
+    let list = |gone: bool, older: &str| -> String {
+        let all: Vec<_> = unsaved.iter().filter(|(_, u)| u.gone == gone).collect();
+        let mut said: String = all
+            .iter()
+            .take(UNSAVED_NAMED)
+            .map(|(rel, u)| {
+                let at = root.join(crate::memory::path_of(rel)).display().to_string();
+                let cut = if at.chars().count() > 300 { "…" } else { "" };
+                let at: String = at.chars().take(300).collect();
+                format!("\n- {at}{cut}{}", if u.older { older } else { "" })
+            })
+            .collect();
+        if all.len() > UNSAVED_NAMED {
+            said += &format!("\n- and {} more", all.len() - UNSAVED_NAMED);
+        }
+        said
+    };
+    let mut note = String::new();
+    let gone = list(true, " (an older copy of it came back)");
+    if !gone.is_empty() {
+        note += &format!(
+            "\n\ngithost-runner couldn't read these when it last saved your home folder, so they went with the \
+             machine you had then:{gone}"
+        );
+    }
+    let here = list(false, " (an older copy of it is saved)");
+    if !here.is_empty() {
+        note += &format!(
+            "\n\ngithost-runner can't read these, so they aren't saved, and they go when this machine sleeps:{here}\n\
+             If you need one, make it readable to the user you run as while the machine is up, or write it again, and \
+             it's saved with the rest."
+        );
+    }
+    note
+}
+
 /// What's largest on a disk of githost's that's nearly full, counted once for each mark that repo's disk-ops.ts tells of.
 #[derive(Default)]
 struct Largest {
     /// How many marks the free space was under when this was counted, or began to be.
     mark: usize,
+    counting: bool,
+    /// Counted, and githost hasn't been told.
+    due: bool,
     folders: Vec<(PathBuf, u64)>,
+}
+
+impl Largest {
+    /// The free space is under `mark` marks: whether they're to be counted now. One count at a time: a mark passed
+    /// meanwhile is counted after it.
+    fn falls_under(&mut self, mark: usize) -> bool {
+        if self.counting {
+            return false;
+        }
+        if mark == 0 {
+            *self = Largest::default();
+        }
+        let more = mark > self.mark;
+        if more {
+            self.mark = mark;
+            self.counting = true;
+        }
+        more
+    }
+
+    fn counted(&mut self, folders: Vec<(PathBuf, u64)>) {
+        (self.counting, self.due, self.folders) = (false, true, folders);
+    }
 }
 
 /// How many of repo's marks `free` is under: 15%, 5% and 1% of the disk.
@@ -1076,6 +1165,10 @@ const LIVE_TAIL_SECS: i64 = 30;
 
 const UNSAVED: &str = "saving the agent's memory failed";
 
+/// The file in githostd's folder with what no save could read (`unsaved_note`), which a session's next tool call takes to
+/// its agent (`helper::left_word`): the agent can do something about it only while its machine is up.
+const UNSAVED_WORD: &str = "unsaved-word";
+
 /// The file in a session's folder where its plugin notes what githost hasn't counted (`settle_uncounted`).
 const UNCOUNTED: &str = "uncounted.json";
 
@@ -1132,6 +1225,13 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
         }
     };
     match (k.result, &k.ref_name, &k.sha) {
+        // Asked again, it says so of a branch that has all the rest already.
+        (_, on, _) if k.again.is_some() => {
+            let rest = on
+                .as_ref()
+                .map(|on| format!("; all the rest is saved on {on}"));
+            v["failed"] = json!(why() + &rest.unwrap_or_default());
+        }
         ("kept", Some(r), Some(sha)) => {
             v["kept"] = json!({ "ref": format!("refs/heads/{r}"), "sha": sha });
             left_beside(&mut v);
@@ -1257,6 +1357,10 @@ enum Stopped {
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
+    /// What no save could read, to be told at the next launch with words (`telling_unsaved`).
+    unsaved: Option<crate::memory::ToTell>,
+    /// Those of them in the file a running agent hears them from (`UNSAVED_WORD`).
+    unsaved_word: Mutex<BTreeSet<String>>,
     /// [`Runner::restore_behind`] is at work: a clone not back yet may still come.
     restoring: AtomicBool,
     /// Of those, the ones that won't be back in this container, and why.
@@ -2271,6 +2375,8 @@ fn not_saved(person: &Path, home: &Path) -> Vec<PathBuf> {
         home.join("tmp"),
         home.join("clones"),
         home.join("githostd.sock"),
+        // It says what this machine has.
+        home.join(UNSAVED_WORD),
         // A person's own sign-in to Claude, where someone signed in here: theirs, and never
         // githost's to keep. It ends with the container. Under Remote Control it can still be here at the
         // last save, while its last refresh waits to be put back.
@@ -3134,6 +3240,8 @@ impl Runner {
             login: Mutex::new(login),
             person: person_home(),
             coming: memory.as_ref().map(Memory::coming),
+            unsaved: memory.as_ref().map(Memory::unsaved),
+            unsaved_word: Mutex::default(),
             restoring: AtomicBool::new(false),
             not_back: Mutex::default(),
             memory: memory.map(Mutex::new),
@@ -3238,7 +3346,9 @@ impl Runner {
             let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             m.only(conversations(&st, &self.home, &claude_dir()));
         }
-        let saved = m.save().and_then(|s| {
+        let saved = m.save();
+        self.leave_unsaved();
+        let saved = saved.and_then(|s| {
             // The rest is saved. These may be readable at the next try, so this one isn't the last.
             if s.unread > 0 {
                 return Err(format!(
@@ -3999,6 +4109,56 @@ impl Runner {
         }
     }
 
+    /// `prompt`, and what of the agent's home no save could read, once: only the agent can do something about it, and
+    /// only while the machine is up.
+    fn telling_unsaved(&self, prompt: String) -> String {
+        let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
+            return prompt;
+        };
+        if prompt.is_empty() {
+            return prompt;
+        }
+        let mut unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut word = self
+            .unsaved_word
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let file = self.home.join(UNSAVED_WORD);
+        word_taken(&file, &mut unsaved, &mut word);
+        word.clear();
+        let _ = std::fs::remove_file(file);
+        prompt + &unsaved_note(coming.root(), &std::mem::take(&mut *unsaved))
+    }
+
+    /// The same for an agent at work, left where its next tool call takes it.
+    fn leave_unsaved(&self) {
+        let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
+            return;
+        };
+        let mut unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut word = self
+            .unsaved_word
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let file = self.home.join(UNSAVED_WORD);
+        word_taken(&file, &mut unsaved, &mut word);
+        let now: BTreeSet<String> = unsaved.keys().cloned().collect();
+        if now == *word {
+            return;
+        }
+        let part = file.with_extension("part");
+        let left = if now.is_empty() {
+            std::fs::remove_file(&file)
+        } else {
+            std::fs::write(&part, unsaved_note(coming.root(), &unsaved))
+                .and_then(|()| std::fs::rename(&part, &file))
+        };
+        // What couldn't be left is tried again at the next save.
+        if left.is_ok() {
+            *word = now;
+        }
+    }
+
     /// The time zone the agent whose session it is keeps, where this machine can keep it (clock.rs).
     fn agents_zone(&self, session: &str) -> Option<String> {
         let zones = self.zones.lock().unwrap_or_else(PoisonError::into_inner);
@@ -4504,9 +4664,16 @@ impl Runner {
         // It's a layer, not the boundary: hooks run in the Claude Code they hold, so what holds when
         // this doesn't run is githost's, which refuses deliveries to a session it has asleep and
         // leaves a moved session's token able only to save its work (#229).
+        let word = match self.unsaved {
+            Some(_) => format!(
+                " --word {}",
+                quote(&self.home.join(UNSAVED_WORD).display().to_string())
+            ),
+            None => String::new(),
+        };
         settings["hooks"] = json!({ "PreToolUse": [{ "hooks": [{
             "type": "command",
-            "command": format!("{exe} alive --socket {} || exit 2", quote(&self.helper_addr())),
+            "command": format!("{exe} alive --socket {}{word} || exit 2", quote(&self.helper_addr())),
             "onFailure": "block"
         }] }] });
         if let Some(c) = &self.cfg.container {
@@ -4523,6 +4690,10 @@ impl Runner {
                 // the session begins. Its hooks run by the same word (`begin_in_clone`).
                 if cwd != s.workdir {
                     settings["enableAllProjectMcpServers"] = json!(true);
+                    // And their tools, which nobody is there to allow either. A `deny` or `ask` rule on one still wins.
+                    if let Some(allow) = settings["permissions"]["allow"].as_array_mut() {
+                        allow.extend(crate::kit::tools_of(&cwd.join(".mcp.json")));
+                    }
                     // A repository's `disableAllHooks` would take githost's plugin with it: its messages and its budget.
                     settings["disableAllHooks"] = json!(false);
                 }
@@ -4829,6 +5000,7 @@ impl Runner {
         let prompt = self.telling_history(s, prompt);
         let prompt = self.telling_secrets(s, prompt, told);
         let prompt = self.telling_clock(s, prompt);
+        let prompt = self.telling_unsaved(prompt);
         Ok(Launch {
             repositorys: cwd != s.workdir,
             prompt,
@@ -4863,11 +5035,14 @@ impl Runner {
     /// written where Claude Code reads it (claude_login.rs).
     fn ready_for_remote_control(&self, s: &Session) -> Res<()> {
         if !s.has_plugin() {
-            return Err(format!(
-                "{} is under Remote Control, whose spend doesn't pass githost's door, and its session \
+            return Err(crate::cause::tag(
+                Cause::NoPlugin,
+                format!(
+                    "{} is under Remote Control, whose spend doesn't pass githost's door, and its session \
                  doesn't run githost's plugin, which is then the only thing holding it to its budget. \
                  Renew it: a new session starts with the plugin",
-                s.agent.login
+                    s.agent.login
+                ),
             ));
         }
         let Some(c) = self.cfg.agents_machine() else {
@@ -6222,6 +6397,9 @@ impl Runner {
                 .flatten();
             p += &goal_line(g, by);
         }
+        if job.worked_before {
+            p += &worked_line(job.moved_from.is_some() || job.stopped_on.is_some());
+        }
         // In a container nobody answers this session's terminal (the first run's turns ended in
         // questions and sat blocked). On a person's computer, they may be watching it in their own
         // Claude Code (`claude attach`) and type into it (#164), but nothing says they are.
@@ -6249,6 +6427,10 @@ impl Runner {
             self.cfg.transcripts,
             self.cfg.container.is_some() && std::env::var_os("GITHOST_BROWSER").is_some(),
         );
+        // Every image of githost's has gh.sh there; a person's own computer may have a gh of its own.
+        if self.cfg.container.is_some() && Path::new("/usr/local/bin/gh").exists() {
+            p += GH_LINE;
+        }
         // Nobody may be there to answer, so what Claude Code won't allow unasked is refused. The
         // person can allow it only if they hear which one.
         p += "\nIf a tool you need is refused, say in your githost status which one and what it was \
@@ -6669,30 +6851,39 @@ impl Runner {
         );
     }
 
-    /// On a machine of githost's whose disk is nearly full, its largest folders (githost#891): whoever is told the disk
-    /// is low sees what could go. Counted apart from the report, which doesn't wait for it: the next one says it.
-    fn disk_largest(&self, free: u64, total: u64) -> Option<serde_json::Value> {
+    /// On a machine of githost's, whether its disk is newly nearly full and its largest folders are counted, so githost is
+    /// told now (githost#891): the first word of it names what could go, and an agent that fills a disk in a minute hears
+    /// before it's full. The count is its own thread's, since a full disk's may take a while.
+    fn disk_due(&self) -> bool {
         const COUNTS: Duration = Duration::from_secs(30);
-        self.cfg.container.as_ref()?;
-        let mark = disk_mark(free, total);
-        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
-        if mark == 0 {
-            *last = Largest::default();
-            return None;
+        if self.cfg.container.is_none() {
+            return false;
         }
-        let home = person_home();
-        if mark > last.mark {
-            last.mark = mark;
-            let (to, home) = (self.largest.clone(), home.clone());
+        let root = self.root();
+        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.falls_under(disk_mark(disk::free(&root), disk::total(&root))) {
+            let to = self.largest.clone();
             std::thread::spawn(move || {
-                let found = disk::largest(&home, 3, 100 << 20, Instant::now() + COUNTS);
+                let found = disk::largest(&person_home(), 3, 100 << 20, Instant::now() + COUNTS);
                 let mut to = to.lock().unwrap_or_else(PoisonError::into_inner);
-                // Room was made meanwhile, or a later mark is being counted.
-                if to.mark == mark {
-                    to.folders = found.unwrap_or_default();
-                }
+                to.counted(found.unwrap_or_default());
             });
         }
+        last.due
+    }
+
+    /// What a report says of the disk: nothing while its largest folders are being counted, and them once they are.
+    fn say_disk(&self, body: &mut serde_json::Value) {
+        self.disk_due();
+        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.counting {
+            return;
+        }
+        last.due = false;
+        let root = self.root();
+        body["disk_free"] = json!(disk::free(&root));
+        body["disk_total"] = json!(disk::total(&root));
+        let home = person_home();
         let said: Vec<_> = last
             .folders
             .iter()
@@ -6703,7 +6894,9 @@ impl Runner {
                 json!({ "path": format!("~/{}", at.display()), "bytes": bytes })
             })
             .collect();
-        (!said.is_empty()).then(|| json!(said))
+        if !said.is_empty() {
+            body["disk_largest"] = json!(said);
+        }
     }
 
     fn left_no_app(&self, s: &Session) -> bool {
@@ -8634,7 +8827,7 @@ impl Runner {
             );
         }
         let fresh = |why: String| -> Res<serde_json::Value> {
-            let mut v = self.start(job)?;
+            let mut v = self.start(&begun_anew(job))?;
             v["resumed"] = json!(false);
             v["why"] = json!(why);
             Ok(v)
@@ -8882,15 +9075,18 @@ impl Runner {
         s.agent.fallback_model = job.agent.fallback_model.clone();
         let plugin = self.resumes_with_plugin(s.has_plugin());
         if job.agent.budget && !plugin {
-            return Err(format!(
-                "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
+            return Err(crate::cause::tag(
+                Cause::NoPlugin,
+                format!(
+                    "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
                  Renew it: a new session starts with the plugin",
-                job.agent.login,
-                if s.plugin {
-                    "came up twice without githost's plugin"
-                } else {
-                    "wasn't started with githost's plugin"
-                }
+                    job.agent.login,
+                    if s.plugin {
+                        "came up twice without githost's plugin"
+                    } else {
+                        "wasn't started with githost's plugin"
+                    }
+                ),
             ));
         }
         self.at_capacity_besides(&session)?;
@@ -9234,6 +9430,12 @@ impl Runner {
             let repo = k["repo"].as_str().unwrap_or(".").to_string();
             let found =
                 ended::left_out(&f.workdir, &f.workdir.join(&repo), ended::Limits::default());
+            let notes = k["notes"].as_array().into_iter().flatten();
+            let unread = ended::unread_in(notes.filter_map(Value::as_str));
+            // What couldn't be read to save can't be downloaded either: its entry says so, and nothing more comes of it.
+            if unread > 0 && k["bundle"].is_null() && found.as_ref().is_ok_and(Vec::is_empty) {
+                continue;
+            }
             let why = match &found {
                 Ok(files) if !files.is_empty() => too_large(files),
                 // Said already: what couldn't be read.
@@ -9242,7 +9444,7 @@ impl Runner {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
-                    .find(|n| ended::says_left_out(n))
+                    .find(|n| ended::says_left_out(n) && ended::unread_in([*n]) == 0)
                     .unwrap_or_default()
                     .to_string(),
             };
@@ -9269,6 +9471,9 @@ impl Runner {
                 // The entry beside it says these now.
                 if let Some(saved) = k.as_object_mut() {
                     saved.remove("left_out");
+                    if unread > 0 {
+                        saved.insert("left_out".into(), json!(unread));
+                    }
                 }
                 beside.push(left_out);
             } else {
@@ -9949,7 +10154,7 @@ impl Runner {
                 continue;
             }
             let k = ended::keep(workdir, repo, &ctx, &self.git_http);
-            all &= k.result == "kept" || k.result == "nothing";
+            all &= k.is_done();
             kept.push(k);
         }
         // What wasn't looked in may hold work: the folder stays, and its person hears.
@@ -10020,7 +10225,12 @@ impl Runner {
     ) -> Option<(EndedFolder, Vec<Value>, &'static str)> {
         let login = &job.agent.login;
         let missing = self.clones_back_to_end(&folder.workdir)?;
-        let mut kept: Vec<Value> = folder.saved.clone();
+        // One with a file that another try may read is looked at again.
+        let (waits, mut kept): (Vec<Value>, Vec<Value>) = folder
+            .saved
+            .iter()
+            .cloned()
+            .partition(|k| !k["again"].is_null());
         let done: Vec<String> = kept
             .iter()
             .filter_map(|k| k["repo"].as_str().map(str::to_string))
@@ -10033,6 +10243,7 @@ impl Runner {
             && missing.is_empty()
             && folder.left.iter().any(|k| !k["bundle"].is_null())
         {
+            kept.extend(waits);
             kept.extend(folder.left.iter().cloned());
             return Some((folder.clone(), kept, "later"));
         }
@@ -10061,6 +10272,7 @@ impl Runner {
         let mut holds = folder.holds.clone();
         holds.extend(holds_of(&now_kept));
         let now_kept: Vec<Value> = now_kept.iter().map(|k| json!(k)).collect();
+        kept.extend(not_looked_at(waits, &now_kept));
         let folder = EndedFolder {
             kept: all,
             saved: kept
@@ -10203,7 +10415,7 @@ impl Runner {
         // githost was away as its work was saved, and is back: what wasn't is tried once more, with a token asked for
         // now. On a person's computer nothing else would.
         if waited && unsent.is_empty() && !all_kept {
-            kept.retain(|k| k.result == "kept");
+            kept.retain(|k| k.result == "kept" && k.is_done());
             let done: Vec<String> = kept.iter().map(|k| k.repo.clone()).collect();
             let (again, all) = self.save_or_bundle(
                 &s.agent,
@@ -11000,7 +11212,7 @@ impl Runner {
                 || !self.unresumable.lock().unwrap().is_empty()
                 || self.folders.lock().unwrap().1
         };
-        if keepalive || changed {
+        if keepalive || changed || self.disk_due() {
             let _ = self.report();
         }
     }
@@ -11288,12 +11500,8 @@ impl Runner {
                 ));
             }
         }
-        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
-        if let Some(largest) =
-            self.disk_largest(disk::free(&self.root()), disk::total(&self.root()))
-        {
-            body["disk_largest"] = largest;
-        }
+        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
+        self.say_disk(&mut body);
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
         for k in ["claude_signed_in", "setup"] {
@@ -13205,6 +13413,33 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
     )
 }
 
+/// A `resume` whose conversation can't go on here, as the start it becomes: told as one, and not that its conversation
+/// goes on. With no `native_id`, that conversation never began, so there's nothing from it to tell of.
+fn begun_anew(job: &Job) -> Job {
+    Job {
+        kind: "start".into(),
+        worked_before: job.native_id.as_ref().is_some_and(|n| !n.is_empty()),
+        ..job.clone()
+    }
+}
+
+/// What an agent that begins without the conversation it had is told: what stands on githost under its name is its
+/// own. Without it, a renewed agent did its goal a second time, and took its own true status for unproven or wrong
+/// (githost#913, tried with Claude Haiku 5.5). `said`: a line after it says that this is a new conversation, and why.
+fn worked_line(said: bool) -> String {
+    format!(
+        "\n{}Before you act on your goal, see how far you had come: `statuses` shows what you said, `timeline` with \
+         `agent` set to your own login shows what you sent and did, and `agents` lists whoever works below you. Then \
+         go on from there. What stands there under your name is your own, even though you don't remember it. That's no \
+         reason to doubt it: correct it only where something you find shows that it's wrong.",
+        if said {
+            ""
+        } else {
+            "You've worked under this name before, in another conversation, and this one begins without it. "
+        }
+    )
+}
+
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
@@ -13329,10 +13564,20 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
     format!("{read}{told}")
 }
 
+/// Where the image keeps playwright-core, which it fetched Chrome with (Dockerfile). An `import` by path has to name
+/// the file.
+const PLAYWRIGHT: &str = "/opt/githost/browsers/node_modules/playwright-core/index.mjs";
+
+/// An agent with a script to write looked for a token in its environment before it tried `gh` (githost#914).
+const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can call githost's API with `gh api` and \
+                       needs no token.";
+
 /// How an agent shows somebody what it made. Asked "show me the app", one took a picture, looked at it,
 /// and then had nowhere it knew of to put it, after downloading a browser its machine already had (#764).
 /// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
+///
+/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914).
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
     if kept {
@@ -13340,8 +13585,10 @@ fn to_show(kept: bool, chrome: bool) -> String {
               sees it. That's how to show them one.";
     }
     if chrome {
-        p += "\nThis machine has Chrome, so there's no browser to download: connect to it over DevTools \
-              at $GITHOST_BROWSER (Playwright's `connectOverCDP`, Puppeteer's `connect`).";
+        p += &format!(
+            "\nThis machine has Chrome and Playwright, so there's nothing to install: `import {{ chromium }} from \
+             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`."
+        );
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
           its link on githost opens it running, on a phone too. Link it on its branch, not at a commit. It \
@@ -13466,6 +13713,18 @@ fn file_of(path: &Path) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_said_of_a_waiting_clone_stands_until_a_try_looks_at_it() {
+        let on = |repo: &str| json!({ "repo": repo, "url": "u", "result": "kept", "ref": "ended/x", "again": "a.bin couldn't be read just now" });
+        let left =
+            |now: &[Value]| not_looked_at(vec![on("."), on("site")], now).collect::<Vec<_>>();
+        // Said of the whole folder, whose own name a clone at its top has too.
+        let no_token = json!({ "repo": ".", "result": "failed" });
+        assert_eq!(left(&[no_token]), [on("."), on("site")]);
+        let read = json!({ "repo": "site", "url": "u", "result": "kept", "ref": "ended/y" });
+        assert_eq!(left(&[read]), [on(".")]);
+    }
 
     #[test]
     fn a_running_turn_goes_up_every_30_seconds() {
@@ -13753,6 +14012,60 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_that_begins_anew_is_told_that_its_earlier_words_are_its_own() {
+        let renewed = worked_line(false);
+        assert!(
+            renewed.starts_with("\nYou've worked under this name before"),
+            "{renewed}"
+        );
+        assert!(renewed.contains("is your own"), "{renewed}");
+        assert!(renewed.contains("`agents` lists"), "{renewed}");
+        assert_eq!(renewed.matches('\n').count(), 1, "{renewed}");
+        // Moved or started again elsewhere, its own line says that the conversation is new.
+        assert!(worked_line(true).starts_with("\nBefore you act on your goal"));
+        // A job from a githost that doesn't say, and one that does.
+        let job = |more: serde_json::Value| {
+            let mut j = json!({ "id": "1", "kind": "fresh", "agent":
+                { "login": "ada/wren", "name": "wren", "email": "w@x" } });
+            j.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            serde_json::from_value::<Job>(j).unwrap().worked_before
+        };
+        assert!(!job(json!({})));
+        assert!(job(json!({ "worked_before": true })));
+        // Asked to go on with a conversation that isn't here any more, it begins anew too.
+        let resume = |native: &str| {
+            begun_anew(
+                &serde_json::from_value(
+                    json!({ "id": "1", "kind": "resume", "native_id": native, "agent":
+                    { "login": "ada/wren", "name": "wren", "email": "w@x" } }),
+                )
+                .unwrap(),
+            )
+        };
+        assert_eq!(resume("n1").kind, "start");
+        assert!(resume("n1").worked_before);
+        assert!(!resume("").worked_before);
+    }
+
+    #[test]
+    fn a_new_agent_is_told_how_to_drive_chrome_where_there_is_one() {
+        let told = to_show(true, true);
+        assert!(told.contains(&format!("from \"{PLAYWRIGHT}\"`")), "{told}");
+        assert!(
+            told.contains("connectOverCDP(process.env.GITHOST_BROWSER)"),
+            "{told}"
+        );
+        assert!(!to_show(true, false).contains("Chrome"));
+        // The image keeps it there: it's installed in that folder, and nothing takes it out.
+        let image = include_str!("../Dockerfile");
+        assert!(image.contains("cd /opt/githost/browsers \\\n && npm install"));
+        assert!(!image.contains("rm -rf /opt/githost/browsers"));
+        assert!(image.contains("crates/githostd/gh.sh /usr/local/bin/gh"));
+    }
+
+    #[test]
     fn a_moved_agent_is_told_where_it_was() {
         let line = |from: serde_json::Value| {
             moved_line(&serde_json::from_value(from).unwrap(), "ada/wren")
@@ -14033,6 +14346,68 @@ mod tests {
             r.save_within(Some(Duration::from_millis(500))),
             Some(Ok(()))
         );
+    }
+
+    #[test]
+    fn an_agent_is_told_what_no_save_could_read_and_what_went_with_its_last_machine() {
+        use crate::memory::Unsaved;
+        let root = Path::new("/agent");
+        assert_eq!(unsaved_note(root, &BTreeMap::new()), "");
+        let one = |older, gone| Unsaved { older, gone };
+        let mut all = BTreeMap::from([
+            ("harbor/key.pem".to_string(), one(false, false)),
+            ("plan".to_string(), one(true, true)),
+        ]);
+        let n = unsaved_note(root, &all);
+        assert!(
+            n.contains("machine you had then:\n- /agent/plan (an older copy of it came back)\n\n")
+                && n.contains("when this machine sleeps:\n- /agent/harbor/key.pem\nIf you need"),
+            "{n}"
+        );
+        all.clear();
+        for i in 0..13 {
+            all.insert(format!("f{i}"), one(false, false));
+        }
+        let n = unsaved_note(root, &all);
+        assert!(
+            n.contains("\n- and 3 more\n") && !n.contains("machine you had"),
+            "{n}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_at_work_hears_once_what_a_save_couldnt_read() {
+        let (r, _, dir) = with_storage_away("unread", 0);
+        std::fs::create_dir_all(&r.home).unwrap();
+        let word = r.home.join(UNSAVED_WORD);
+        let close = |name: &str| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(dir.join(name), name).unwrap();
+            std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o0)).unwrap();
+        };
+        assert!(r.save() && !word.exists());
+        close("key.pem");
+        if std::fs::File::open(dir.join("key.pem")).is_ok() {
+            // Root reads it whatever its mode.
+            return;
+        }
+        assert!(r.save());
+        assert!(std::fs::read_to_string(&word).unwrap().contains("key.pem"));
+        // Its tool call takes it.
+        std::fs::remove_file(&word).unwrap();
+        assert!(r.save() && !word.exists());
+        assert_eq!(r.telling_unsaved("Go".into()), "Go");
+        // Another, and a launch comes before its next tool.
+        close("other.pem");
+        assert!(r.save());
+        let told = r.telling_unsaved("Go".into());
+        assert!(
+            told.contains("other.pem") && !told.contains("key.pem"),
+            "{told}"
+        );
+        assert!(!word.exists());
+        assert!(r.save() && !word.exists());
     }
 
     #[test]
@@ -15971,8 +16346,20 @@ mod tests {
         assert_eq!(disk_mark(0, 0), 0);
         // A person's own computer is theirs to look after.
         let h = holding("largest-own", "http://127.0.0.1:9", json!({}), "");
-        assert_eq!(h.r.disk_largest(1, 1000), None);
-        assert_eq!(h.r.largest.lock().unwrap().mark, 0);
+        assert!(!h.r.disk_due());
+        // Counted as the free space falls under a mark, and once: a report waits for it to say how much is free.
+        let mut l = Largest::default();
+        assert!(!l.falls_under(0));
+        assert!(l.falls_under(1));
+        assert!(l.counting && !l.due);
+        assert!(!l.falls_under(2), "one count at a time");
+        l.counted(vec![(PathBuf::from("target"), 5)]);
+        assert!(l.due && !l.counting);
+        assert!(!l.falls_under(1));
+        assert!(l.falls_under(2), "passed while the other went on");
+        l.counted(Vec::new());
+        assert!(!l.falls_under(0));
+        assert!(!l.due && l.mark == 0, "there's room");
     }
 
     #[test]
@@ -16441,6 +16828,24 @@ mod tests {
         let (r, manifests, _dir) = with_storage_away("last-save", 3);
         assert!(r.save_last(Duration::from_secs(60), Duration::from_millis(1)));
         assert_eq!(*manifests.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_keep_that_waits_for_one_file_says_where_the_rest_is() {
+        let k = ended::Kept {
+            result: "kept",
+            ref_name: Some("ended/ada/1".into()),
+            sha: Some("ab".into()),
+            notes: vec!["a.bin couldn't be read just now".into()],
+            again: Some("a.bin couldn't be read just now".into()),
+            ..ended::Kept::folder_failed(String::new())
+        };
+        let v = keep_answer("https://githost.example", None, Path::new("/w/atlas"), &k);
+        assert_eq!(
+            v["failed"],
+            "a.bin couldn't be read just now; all the rest is saved on ended/ada/1"
+        );
+        assert!(v.get("kept").is_none(), "{v}");
     }
 
     #[test]

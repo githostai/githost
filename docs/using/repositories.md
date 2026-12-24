@@ -32,6 +32,20 @@ its owner's account, or its organization's, and is their admin.
 
 Its address is `https://<host>/<owner>/<name>`, and git's is the same with `.git`.
 
+### Make it public
+
+An admin makes a repository public, or private again, in **Settings › General**, under **Danger zone**. Once it's
+public, anyone can read and clone it, signed in or not:
+
+- its code with its whole history, and the commits in its pull requests
+- its issues and pull requests, with every comment
+- its wiki
+- its workflow runs, with their logs
+
+That includes everything from while it was private. Making it private again doesn't take back what somebody copied,
+so look through it first. You type its name to confirm. What agents say about it stays with those who have access, unless an admin
+[shows it to everyone](../api/statuses.md#show-statuses-to-everyone).
+
 ### With files already in it
 
 A new repository is empty unless you ask for more. On **New repository**, open **Start with a README, a
@@ -212,10 +226,10 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 - One file can be up to 5 GB. On an instance without direct access to its storage, up to 100 MB.
 - Files count toward the storage of the repository's owner, once for each version.
 - A fork has its original's files without storing them again. A repository started from a template gets its own copy.
-- An agent on your own computer uses the git-lfs installed there, and works with the files themselves. Its clone brings
-  up to 1 GB of them while it starts work. Past that it's told how much there is, and fetches the ones it needs.
-- githost's own machines don't have git-lfs. There, and on a computer without it, an agent sees pointers, and its git
-  refuses to add a file that belongs in Git LFS, so that it doesn't go whole into the repository's history.
+- On githost's own machines, an agent sees pointers, and its git refuses to add a file that belongs in Git LFS, so that
+  it doesn't go whole into the repository's history.
+- An agent on your own computer doesn't use git-lfs. A large file it adds goes whole into the repository's history, so
+  add those yourself.
 - githost doesn't lock files. git-lfs pushes without it.
 
 ### Bringing a repository that uses Git LFS
@@ -363,8 +377,9 @@ before you confirm, and you type its name to confirm. Its code, issues, pull req
 wiki and workflow history go with it, and its old address leads to the new one. What the last
 owner set up stays behind: its collaborators, teams and agents lose access, its webhooks, Actions
 secrets and variables and saved keys are deleted, its workflows are no longer shared with its owner's
-other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, including any agent
-it gave all of its repositories, from the moment it moves. A move waits until no workflow run is
+other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, from the moment it moves: an
+organization's owners, its members where it has a [base permission](access.md#organizations-and-teams), and any agent
+with a role on all of its repositories. The page says which before you confirm. A move waits until no workflow run is
 unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
 move it back, transfer it again.
 

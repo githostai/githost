@@ -34,6 +34,8 @@ pub enum Cause {
     TurnRefused,
     /// Asleep: there's no model by the name it was started with, or none it can use.
     NoModel,
+    /// Asleep: its session came up without githost's plugin, which keeps it to its budget: a new session has it.
+    NoPlugin,
     /// Asleep: githost keeps no Claude secret it may use (removed, or not chosen for it).
     NoKey,
     /// Asleep: started or woken with something to do, it never began, nor when it was tried again.
@@ -76,6 +78,7 @@ const ALL: &[Cause] = &[
     Cause::ProviderAway,
     Cause::TurnRefused,
     Cause::NoModel,
+    Cause::NoPlugin,
     Cause::NoKey,
     Cause::Unanswered,
     Cause::Credential,
@@ -104,6 +107,7 @@ impl Cause {
             Cause::ProviderAway => "provider-away",
             Cause::TurnRefused => "turn-refused",
             Cause::NoModel => "no-model",
+            Cause::NoPlugin => "no-plugin",
             Cause::NoKey => "no-key",
             Cause::Unanswered => "unanswered",
             Cause::Credential => "credential",
@@ -140,6 +144,7 @@ impl Cause {
             Cause::ProviderAway => "The model provider kept failing: what it's sent next wakes it.",
             Cause::TurnRefused => "The model refused its last turn, and would refuse it again.",
             Cause::NoModel => "Its model wasn't found.",
+            Cause::NoPlugin => "Its session came up without githost's plugin: a new one has it.",
             // auth's ending.ts reads "no secret for its model" in it.
             Cause::NoKey => "There's no secret for its model that it can use.",
             // githost lets this through by its words (packages/lib/src/failed-turn.ts).

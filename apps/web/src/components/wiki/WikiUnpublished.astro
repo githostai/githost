@@ -1,0 +1,56 @@
+---
+/**
+ * What githost saved of this wiki and nobody has published (githost/githost#986), for whoever can write the wiki: whose
+ * and when, with a link to what publishing would change, where it's published or discarded (the comparison's page).
+ * The name is plain: an agent's and a person's codespace's (`ada/scout`) look the same on a saved branch. With `brief`,
+ * as Home has it, one line that leads there, or to the list on Recent edits when there are several.
+ *
+ * @example <WikiUnpublished repo={name} into="main" left={unpublished} brief />
+ */
+import { comparePath } from "../../lib/format";
+import type { SavedWork } from "../../lib/repo/saved";
+import { wikiRecentPath, wikiRepo } from "../../lib/wiki";
+import Flash from "../Flash.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  /** The repository the wiki is of. */
+  repo: string;
+  /** The wiki's default branch, by its short name. */
+  into: string;
+  /** Latest first. */
+  left: readonly SavedWork[];
+  brief?: boolean;
+}
+const { repo, into, left, brief = false } = Astro.props;
+const SHOWN = 20;
+const changes = (w: SavedWork) => comparePath(wikiRepo(repo), into, w.branch);
+const [only] = left;
+---
+{only !== undefined && (brief ? (
+  <Flash>
+    {left.length === 1 ? (
+      <>Changes from {only.whose}{only.at !== undefined && <>, saved <Time at={only.at} />,</>} aren't published. <a href={changes(only)}>See what changed</a></>
+    ) : (
+      <>Changes to this wiki were saved {String(left.length)} times and aren't published. <a href={`${wikiRecentPath(repo)}#unpublished`}>See what they are</a></>
+    )}
+  </Flash>
+) : (
+  <section class="wk-day wk-left" aria-labelledby="unpublished">
+    <h2 id="unpublished">Not published</h2>
+    <ul class="wk-edits">
+      {left.slice(0, SHOWN).map((w) => (
+        <li class="wk-edit">
+          <div class="grow">
+            <a class="wk-msg" href={changes(w)}>Changes from {w.whose}</a>
+            {w.at !== undefined && <p class="wk-meta">Saved <Time at={w.at} /></p>}
+          </div>
+        </li>
+      ))}
+    </ul>
+    <p class="wk-before">{left.length > SHOWN && `And ${String(left.length - SHOWN)} more. `}githost saved these when an agent's session or somebody's access ended. Only people who can write this wiki are told.</p>
+  </section>
+))}
+<style>
+  .wk-left { margin-bottom: var(--gap-section); }
+</style>
