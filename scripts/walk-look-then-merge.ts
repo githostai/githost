@@ -206,6 +206,17 @@ export default async function walk(w: Walk): Promise<void> {
     (await heading.innerText()) === "high-water.html",
     await heading.innerText(),
   );
+  const strip = (await page.locator(".rp-who").innerText()).replace(
+    /\s+/g,
+    " ",
+  );
+  check(
+    "the line over it says which pull request it's from",
+    /^Not a githost page From pull request #\d+, not part of harbor\/host\. Put here by /.test(
+      strip,
+    ),
+    strip,
+  );
   await shot("one-page-running");
   await page.locator("[data-back]").click();
   await page.waitForURL(/\/files$/);

@@ -186,7 +186,7 @@ const files = budgeted(listed.files.map(pullFileOf), loaded);
 // Where a changed picture is read from. A fork's commit is only here through its pull request.
 const sides: Sides = {
   before: listed.mergeBase === null ? undefined : { repo: name, oid: listed.mergeBase },
-  after: { repo: name, oid: page.pull.head.oid, pull: pull.head.fork === true ? num : undefined },
+  after: { repo: name, oid: page.pull.head.oid, pull: pull.head.fork === true ? num : undefined, newestOf: pull.state === "open" && !pull.merged ? num : undefined },
 };
 // The one web page it leaves changed: with several, or more files than this page lists, each has its own link above its lines.
 const changedPages = files.flatMap((f) => pagesOf({ path: f.filename, from: f.previous_filename, status: f.status, omitted: f.omitted }, sides)?.after ?? []);
