@@ -235,6 +235,9 @@
   "[owner]/[repo]/commits/[...path].ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "[owner]/[repo]/compare-colors.astro": [
+    "compare highlights a diff as escaped text: markup in a blob stays text"
+  ],
   "[owner]/[repo]/compare.astro": [
     "Hide whitespace and Split: a reader's choices post, are remembered and come back in the address",
     "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean",

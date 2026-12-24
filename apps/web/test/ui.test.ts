@@ -3035,6 +3035,49 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a comparison's colors that aren't ready don't hold up its page, which says where the rest are", async () => {
+    const query = "base=main&head=topic%2F000";
+    const read = async (path: string): Promise<Response> =>
+      fetch(`${base}/acceptance/atlas/${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    /** Where a page says its colors are, as a browser reads it. */
+    const colorsOf = (html: string): string | undefined =>
+      /data-colors="\/acceptance\/atlas\/([^"]*)"/
+        .exec(html)?.[1]
+        ?.replaceAll(/&(?:amp|#38);/g, "&");
+    const page = await (await read(`compare?${query}`)).text();
+    assert.equal(colorsOf(page), `compare-colors?${query}`);
+    assert.match(page, /Commas inside quotes/);
+    assert.doesNotMatch(page, /class="t-k"/);
+    const colors = await read(`compare-colors?${query}`);
+    assert.equal(colors.status, 200);
+    const html = await colors.text();
+    assert.match(html, /class="t-k"/);
+    // The diff alone: no page around it, and nothing more to ask for.
+    assert.doesNotMatch(html, /<header|data-colors=/);
+    // One file of it, a pull request's heads and the reader's own view all go along.
+    for (const more of [
+      "&file=src%2Fparse.ts",
+      "&w=1&diff=split",
+      "&file=src%2Fparse.ts&w=1&diff=split",
+    ])
+      assert.equal(
+        colorsOf(await (await read(`compare?${query}${more}`)).text()),
+        `compare-colors?${query}${more}`,
+      );
+    assert.equal(
+      colorsOf(await (await read(`compare?pull=7&onto=main&${query}`)).text()),
+      `compare-colors?pull=7&onto=main&${query}`,
+    );
+    // A comparison with nothing changed has none to wait for.
+    assert.equal(
+      colorsOf(await (await read("compare?base=main&head=main")).text()),
+      undefined,
+    );
+    assert.equal((await read("compare-colors?base=main")).status, 404);
+  });
+
   void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
     const text = (value: string): Uint8Array<ArrayBuffer> =>
       new TextEncoder().encode(value);

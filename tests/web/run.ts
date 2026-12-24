@@ -1746,13 +1746,26 @@ jobs:
   await check(
     "compare highlights a diff as escaped text: markup in a blob stays text",
     async () => {
-      const r = await b.get("/acceptance/atlas/compare?base=main&head=web-hl");
-      expect(r.status === 200, `got ${r.status}`);
+      // The page doesn't wait for colors that aren't ready: what it asks for then has them.
+      const at = "?base=main&head=web-hl";
+      const r = await b.get(`/acceptance/atlas/compare${at}`);
+      const its = await b.get(`/acceptance/atlas/compare-colors${at}`);
       expect(
-        // Code lines carry <wbr> break hints of our own (Hl.astro): the text between them is what's checked.
-        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(
-          r.html.replaceAll("<wbr>", ""),
-        ),
+        r.status === 200 && its.status === 200,
+        `got ${r.status}, and ${its.status} for its colors`,
+      );
+      // Code lines carry <wbr> break hints of our own (Hl.astro): the text between them is what's checked.
+      const string =
+        /<span class="t-s"[^>]*>[^<]*&lt;script&gt;alert\(1\)&lt;\/script&gt;/;
+      expect(
+        string.test(r.html.replaceAll("<wbr>", "")) ||
+          r.html.includes('data-colors="/acceptance/atlas/compare-colors?'),
+        "the page is neither highlighted nor says where its colors are",
+      );
+      expect(
+        string.test(its.html.replaceAll("<wbr>", "")) &&
+          !its.html.includes("<script>alert(1)") &&
+          !its.html.includes("<img src=x"),
         "the string is a t-s span holding escaped <script>",
       );
       expect(
