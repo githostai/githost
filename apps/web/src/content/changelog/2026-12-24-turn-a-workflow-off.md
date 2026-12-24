@@ -1,8 +1,8 @@
 ---
 title: "Turn a workflow off from its page"
-date: "2026-12-25"
-order: 9
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 13
+added: "2026-12-24T20:00:00Z"
 docs:
   label: "Turn a workflow off"
   href: "/docs/using/ci#turn-a-workflow-off"
