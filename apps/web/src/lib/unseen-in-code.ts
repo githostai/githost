@@ -9,7 +9,7 @@ import { codeOf, hidesAny, isUnseen } from "@githost/lib/unseen";
 export interface Unseen {
   readonly at: number;
   readonly end: number;
-  /** "\u202E"; "\u00A0 ×8" for one repeated; "\u{E0041} and 199 more" for a long run. */
+  /** "\u202E"; "\u00A0 ×8" for one repeated; "\u200B and 199 more" for a long run; what hidden letters spell. */
   readonly code: string;
 }
 
@@ -76,13 +76,27 @@ function honest(
 /** A run of more different ones than this is one mark. */
 const APART = 3;
 
-/** What `line` holds that nobody sees, in order. */
-export function unseenIn(line: string): readonly Unseen[] {
+/** Letters nobody sees, each a copy of a plain one (Unicode's tags): what they spell is in what an agent reads. */
+const spelled = (ch: string): string => {
+  const c = ch.codePointAt(0) ?? 0;
+  return c >= 0xe0020 && c <= 0xe007e ? String.fromCodePoint(c - 0xe0000) : "";
+};
+/** The most of a hidden sentence that's drawn. */
+const SPELLED = 200;
+
+interface Found {
+  readonly at: number;
+  readonly end: number;
+  readonly ch: string;
+}
+
+/** Each character of `line` that nobody sees and that its language doesn't account for. */
+function foundIn(line: string): readonly Found[] {
   if (PLAIN.test(line) || !hidesAny(line)) return [];
   const emoji = new Set<number>();
   for (const { 0: whole, index } of line.matchAll(EMOJI))
     for (let i = index; i < index + whole.length; i++) emoji.add(i);
-  const found: { at: number; end: number; ch: string }[] = [];
+  const found: Found[] = [];
   let before = "";
   let at = 0;
   for (const ch of line) {
@@ -95,6 +109,12 @@ export function unseenIn(line: string): readonly Unseen[] {
     before = ch;
     at = end;
   }
+  return found;
+}
+
+/** What `line` holds that nobody sees, in order. */
+export function unseenIn(line: string): readonly Unseen[] {
+  const found = foundIn(line);
   const out: Unseen[] = [];
   for (let i = 0; i < found.length;) {
     let to = i + 1;
@@ -107,18 +127,56 @@ export function unseenIn(line: string): readonly Unseen[] {
 }
 
 /** The marks for characters side by side. */
-function marksOf(
-  run: readonly { readonly at: number; readonly end: number; ch: string }[],
-): Unseen[] {
+function marksOf(run: readonly Found[]): Unseen[] {
   const [first, last] = [run[0], run.at(-1)];
   if (first === undefined || last === undefined) return [];
   const code = (ch: string) => codeOf(ch.codePointAt(0) ?? 0);
   const one = (words: string) => [{ at: first.at, end: last.end, code: words }];
+  const says = run.map(({ ch }) => spelled(ch)).join("");
+  if (says.length > 1)
+    return one(
+      `hidden: “${says.slice(0, SPELLED)}${says.length > SPELLED ? "…" : ""}”`,
+    );
   if (run.length > 1 && run.every(({ ch }) => ch === first.ch))
     return one(`${code(first.ch)} ×${String(run.length)}`);
   if (run.length > APART)
     return one(`${code(first.ch)} and ${String(run.length - 1)} more`);
   return run.map(({ at, end, ch }) => ({ at, end, code: code(ch) }));
+}
+
+/** What a character is, for somebody who doesn't know its code: the first that matches. */
+const NAMES: readonly (readonly [RegExp, string])[] = [
+  [/[\u202a\u202b\u202d\u202e\u2066-\u2068]/, "turns the reading order around"],
+  [/[\u202c\u2069]/, "ends a turn of the reading order"],
+  [/[\u061c\u200e\u200f]/, "sets which way the text beside it reads"],
+  [/[\u{e0020}-\u{e007e}]/u, "a letter that only software can read"],
+  [/[\u00a0\u202f]/, "a no-break space, which code doesn't treat as a space"],
+  [/[\u200b\u2060\ufeff]/, "a space with no width"],
+  [/[\u200c\u200d]/, "joins or parts the letters beside it"],
+  [/\u00ad/, "a hyphen that shows only where a line ends"],
+  [
+    /[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/u,
+    "changes how the character before it looks",
+  ],
+  [/\p{Zs}/u, "a space of another width"],
+  [/[\u115f\u1160\u2800\u3164\uffa0]/, "a blank that isn't a space"],
+  [/\p{Cc}/u, "a control character"],
+];
+
+/** Each kind of character that `lines` hide, with the codes of those there: the names of what's drawn. */
+export function kindsIn(
+  lines: readonly string[],
+): readonly { readonly name: string; readonly codes: readonly string[] }[] {
+  const kinds = new Map<string, Set<string>>();
+  for (const line of lines)
+    for (const { ch } of foundIn(line)) {
+      const name =
+        NAMES.find(([of]) => of.test(ch))?.[1] ??
+        "a character that doesn't show";
+      const codes = kinds.get(name) ?? new Set();
+      kinds.set(name, codes.add(codeOf(ch.codePointAt(0) ?? 0)));
+    }
+  return [...kinds].map(([name, codes]) => ({ name, codes: [...codes] }));
 }
 
 /** Whether `line` holds marks that turn the reading order around. */
@@ -127,6 +185,13 @@ export const turnsAround = (line: string): boolean => TURNS.test(line);
 /** The characters themselves as HTML: the parser would read a bare carriage return as a line's end. */
 export const unseenHtml = (text: string): string =>
   text.replaceAll("\r", "&#13;");
+
+/** What hidden letters spell may be a quote or a tag. */
+const attribute = (text: string): string =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;");
 
 /**
  * A line's HTML from the highlighter (its text escaped, in spans) with what `line` hides marked as Hl.astro marks it.
@@ -148,7 +213,8 @@ export function markedHtml(html: string, line: string): string {
       continue;
     }
     const mark = unseen[k];
-    if (mark?.at === at) out += `<i class="un" data-un="${mark.code}">`;
+    if (mark?.at === at)
+      out += `<i class="un" data-un="${attribute(mark.code)}">`;
     out += unseenHtml(piece);
     at += piece.startsWith("&") && piece.length > 1 ? 1 : piece.length;
     if (mark !== undefined && at >= mark.end) {

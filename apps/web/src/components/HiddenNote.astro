@@ -1,0 +1,38 @@
+---
+/**
+ * Over a file or its diff that holds characters nobody sees (lib/unseen-in-code.ts): what each code drawn in it is, and
+ * a warning naming the lines whose marks turn the reading order around, since those can make code seem to say
+ * something else. Nothing for any other file.
+ *
+ * @example <HiddenNote lines={rows.map((l) => ({ n: l.new, text: l.text }))} />
+ */
+import { kindsIn, turnsAround } from "../lib/unseen-in-code";
+import { plural } from "../lib/format";
+import Icon from "./Icon.astro";
+interface Props {
+  /** The lines shown, by number: none for one that's removed, and so won't run, or a diff's own. */
+  lines: readonly { readonly n: number | null; readonly text: string }[];
+}
+const { lines } = Astro.props;
+const kinds = kindsIn(lines.map((l) => l.text));
+const turned = lines.filter((l) => l.n !== null && turnsAround(l.text));
+/** The codes named for one kind. */
+const NAMED = 3;
+---
+{kinds.length > 0 && (
+  <div class:list={["hides", { turns: turned.length > 0 }]}>
+    {turned.length > 0 && <p class="warns"><Icon name="alert" /><span><strong>{turned.length === 1 ? `Line ${String(turned[0]?.n)} has` : `${plural(turned.length, "line")}, the first at line ${String(turned[0]?.n)}, have`} hidden characters that turn the reading order around.</strong> Elsewhere, code with them can look like it says something else. Here each is shown as its code, and the lines read in the order they run.</span></p>}
+    <dl aria-label="Hidden characters here">
+      {kinds.map(({ name, codes }) => <div><dt>{codes.slice(0, NAMED).map((c, i) => <>{i > 0 && ", "}<code>{c}</code></>)}{codes.length > NAMED && ` and ${String(codes.length - NAMED)} more`}</dt> <dd>{name}</dd></div>)}
+    </dl>
+  </div>
+)}
+<style>
+  .hides { display: grid; gap: var(--space-pair); padding: var(--pad-row); border-bottom: 1px solid var(--border-default); font-size: var(--text-sm); white-space: normal; }
+  .turns { background: var(--bg-attention-subtle); }
+  .warns { display: flex; gap: var(--space-inline); }
+  .warns > :global(svg) { flex: none; margin-block-start: calc((1lh - 16px) / 2); /* spacing: centered on the first line */ color: var(--fg-attention); }
+  dl { display: flex; flex-wrap: wrap; gap: var(--space-line) var(--space-parts); margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
+  dt, dd { display: inline; margin: 0; }
+  code { color: var(--fg-default); }
+</style>
