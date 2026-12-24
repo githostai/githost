@@ -30,6 +30,8 @@ interface RowFacts {
     readonly claim: { readonly at: number } | null;
   } | null;
   readonly stop: { readonly at: number } | null;
+  /** What it last said: one that has said something has begun, whether or not the row knows a session of its. */
+  readonly status?: object | null | undefined;
   readonly incident: Pick<Listing.Incident, "cause" | "since" | "until"> | null;
   /** The computer it sleeps on is offline. */
   readonly offline: { readonly since: number } | null;
@@ -144,7 +146,7 @@ function factsOf(r: RowFacts): StandingFacts<number> {
           },
     session: {
       state:
-        run.state === "none" && run.last === null
+        run.state === "none" && run.last === null && r.status == null
           ? "never"
           : SESSION[run.state],
       since: run.since,
