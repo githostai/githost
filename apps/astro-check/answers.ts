@@ -99,16 +99,6 @@ const ON_PURPOSE: readonly {
     }),
   ),
   {
-    field: "away",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
-  },
-  {
-    field: "offline",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
-  },
-  {
     field: "registration",
     declared: "apps/repo/src/pushhooks/pushhooks.ts",
     why: "61's git asks first whether an answer has it, and takes one without it as this version's form. Goes in the deploy after 62 (githost#931)",
@@ -118,16 +108,6 @@ const ON_PURPOSE: readonly {
     declared: "apps/repo/src/pushhooks/pushhooks-client.ts",
     why: "61 reads this only from an answer in 59's form, without `mods`, and every answer has had `mods` since 60. Goes in the deploy after 62 (githost#931)",
   })),
-  {
-    field: "offline",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
-  },
-  {
-    field: "away",
-    declared: "apps/repo/src/tenant/listing/listing.ts",
-    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
-  },
 ];
 
 const GROUPS = ["apps", "packages"];

@@ -3219,6 +3219,7 @@ const REPO_VIEW: Repo.View = {
     wikiOf: null,
     wikiId: null,
     madeBy: null,
+    gitBytes: 1_500_000,
     settings: {
       hasIssues: true,
       isTemplate: false,
