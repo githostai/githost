@@ -663,8 +663,9 @@ pub fn changes(folder: &Path) -> serde_json::Value {
 }
 
 /// `GET /diff?path=<clone>&file=<path in it>`: one file's changes as a unified diff's hunks, and whether it was
-/// cut. Empty for one that isn't text. `None` for a clone the folder doesn't have or a path that leaves it.
-pub fn diff(folder: &Path, clone: &str, file: &str) -> Option<(Vec<u8>, bool)> {
+/// cut. With `loose=1`, only what no commit has of it yet. Empty for one that isn't text. `None` for a clone the
+/// folder doesn't have or a path that leaves it.
+pub fn diff(folder: &Path, clone: &str, file: &str, loose: bool) -> Option<(Vec<u8>, bool)> {
     let plain = |p: &str| {
         Path::new(p)
             .components()
@@ -677,15 +678,21 @@ pub fn diff(folder: &Path, clone: &str, file: &str) -> Option<(Vec<u8>, bool)> {
     let dir = find_repos(&root)
         .into_iter()
         .find(|d| d.strip_prefix(&root).is_ok_and(|r| r == Path::new(clone)))?;
-    crate::pages::read(|| diff_in(&root, &dir, file))?
+    crate::pages::read(|| diff_in(&root, &dir, file, loose))?
 }
 
-fn diff_in(root: &Path, dir: &Path, file: &str) -> Option<(Vec<u8>, bool)> {
+fn diff_in(root: &Path, dir: &Path, file: &str, loose: bool) -> Option<(Vec<u8>, bool)> {
     let c = opened(root, dir).ok()?;
     // A folder on the way that's a link would read somewhere else.
     let at = dir.join(file);
     let is = within(dir, file, &mut HashMap::new()).then_some(at.as_path());
-    let Some((a, b)) = texts(&c, c.base.get(file).copied(), is) else {
+    let was = if loose {
+        let head = c.repo.head_id().ok().map(|h| h.detach());
+        head.and_then(|h| files_of(&c.repo, h).ok()?.get(file).copied())
+    } else {
+        c.base.get(file).copied()
+    };
+    let Some((a, b)) = texts(&c, was, is) else {
         return Some((vec![], false));
     };
     let (out, cut) = unified(&a, &b);
@@ -1077,6 +1084,12 @@ mod tests {
         let v = a();
         assert_eq!(v["loose"], serde_json::json!({ "added": 1, "deleted": 0 }));
         assert_eq!((&v["added"], &v["deleted"]), (&2.into(), &1.into()));
+        let of = |loose: bool| {
+            let (b, _) = diff(&t, "acme/app", "a.txt", loose).unwrap();
+            String::from_utf8(b).unwrap()
+        };
+        assert!(of(true).contains("+three") && !of(true).contains("+TWO"));
+        assert!(of(false).contains("+three") && of(false).contains("+TWO"));
     }
 
     #[test]
@@ -1116,14 +1129,15 @@ mod tests {
     #[test]
     fn a_files_diff_is_its_own_and_a_new_one_is_all_added() {
         let t = made("diff");
-        let of = |f: &str| diff(&t, "acme/app", f).map(|(b, _)| String::from_utf8(b).unwrap());
+        let of =
+            |f: &str| diff(&t, "acme/app", f, false).map(|(b, _)| String::from_utf8(b).unwrap());
         assert!(of("a.txt").unwrap().contains("-two\n+TWO"));
         assert!(of("héllo.txt").unwrap().contains("+hi"));
         for f in ["../../../origin/a.txt", "/etc/passwd", ""] {
             assert!(of(f).is_none(), "{f}");
         }
-        assert!(diff(&t, "..", "a.txt").is_none());
-        assert!(diff(&t, "acme/none", "a.txt").is_none());
+        assert!(diff(&t, "..", "a.txt", false).is_none());
+        assert!(diff(&t, "acme/none", "a.txt", false).is_none());
     }
 
     #[test]
@@ -1171,7 +1185,7 @@ mod tests {
         // git itself ran them just now, so the look starts with no trace of it.
         let _ = std::fs::remove_file(&ran);
         assert_eq!(changes(&t)["clones"].as_array().unwrap().len(), 1);
-        assert!(diff(&t, "acme/app", "a.txt").is_some());
+        assert!(diff(&t, "acme/app", "a.txt", false).is_some());
         assert!(!ran.exists());
     }
 
@@ -1279,7 +1293,7 @@ mod tests {
         let files = v["clones"][0]["files"].as_array().unwrap();
         let x = files.iter().find(|f| f["path"] == "in/x.txt").unwrap();
         assert_eq!((&x["gone"], &x["added"]), (&true.into(), &0.into()));
-        let (d, _) = diff(&t, "acme/app", "in/x.txt").unwrap();
+        let (d, _) = diff(&t, "acme/app", "in/x.txt", false).unwrap();
         assert!(!String::from_utf8(d).unwrap().contains("not its own"));
     }
 

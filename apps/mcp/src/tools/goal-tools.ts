@@ -206,7 +206,13 @@ const goalDone: Tool = {
     return toolResult(
       false,
       { goal: goalOut(view) },
-      "Said. Whoever set it hears so, and their answer reaches you.",
+      view.goal === null && view.lastCall?.pull !== undefined
+        ? "Said, and it's done: whoever set it merged " +
+            view.lastCall.pull.repo +
+            "#" +
+            String(view.lastCall.pull.number) +
+            " already. You have no goal now."
+        : "Said. Whoever set it hears so, and their answer reaches you.",
     );
   },
 };

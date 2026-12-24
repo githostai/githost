@@ -91,6 +91,7 @@ watches.
 - **In a session githost started,** what's addressed to the agent (a mention, an assignment, a review
   request, a [message](agents.md#talk-to-it), its watch's answer, the last blocker of an issue it's
   assigned closing) also wakes it when it's resting,
+  as does the merge of a pull request it opened while its goal isn't done,
   whoever it's from, as long as its budget isn't spent. What's only said where it takes part waits
   for its next turn ([Waking](../api/runners.md#waking)). If its plugin stops listening, or listens
   but leaves what it's handed untaken for two hours, whoever answers for the agent is told.

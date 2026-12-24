@@ -810,6 +810,13 @@ fn join(
     let ready = githostd::claude_code::claude_ready(&claude, &env).and_then(|()| {
         githostd::claude_code::wont_start(&claude, &env, agents.as_ref()).map_or(Ok(()), Err)
     });
+    let git = githostd::clones::git_ready();
+    let wanting: Vec<_> = [ready.as_ref().err(), git.as_ref().err()]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    let wanting = (!wanting.is_empty()).then(|| wanting.join("\n"));
     // A project's own home is for the folder it was joined in, which may be above this one
     // (config::joins_for).
     let project = config::person_of(home).map(|_| {
@@ -830,7 +837,7 @@ fn join(
         &code,
         trust,
         project.as_ref(),
-        ready.as_ref().err().map(String::as_str),
+        wanting.as_deref(),
     )
     .unwrap_or_else(|e| die(e));
     let Some(cfg) = joined else {
@@ -850,7 +857,7 @@ fn join(
         ));
     }
     let checked = ready.is_ok();
-    left.extend(ready.err().filter(|_| !trust));
+    left.extend(ready.err().into_iter().chain(git.err()).filter(|_| !trust));
     say_whats_left(&left);
     // Going on running, below, opens Claude's sign-in itself.
     if checked && !trust && signed_out(&cfg) {

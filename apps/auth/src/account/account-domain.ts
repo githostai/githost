@@ -938,6 +938,8 @@ class AccountDomain extends DurableObject<Env> {
         return await GoalDomain.postAsked(access, request);
       case "POST /goal/answered":
         return await GoalDomain.postAnswered(access, request);
+      case "POST /goal/pull":
+        return await GoalDomain.postPull(access, request);
       case "POST /goal/calls":
         return await GoalDomain.postCall(access, request);
       case "PUT /session/goal":
