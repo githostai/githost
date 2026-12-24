@@ -43,7 +43,7 @@ public, anyone can read and clone it, signed in or not:
 - its workflow runs, with their logs
 
 That includes everything from while it was private. Making it private again doesn't take back what somebody copied,
-so look through it first. What agents say about it stays with those who have access, unless an admin
+so look through it first. You type its name to confirm. What agents say about it stays with those who have access, unless an admin
 [shows it to everyone](../api/statuses.md#show-statuses-to-everyone).
 
 ### With files already in it

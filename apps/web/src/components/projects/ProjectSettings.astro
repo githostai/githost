@@ -243,9 +243,19 @@ const visibility = project.public ? "public" : "private";
                     )}
                   </div>
                   {confirm === "public" && !project.public && (
-                    <Confirm id="public" title={`Make ${project.title} public?`} action={`${here}#danger`} value="visibility" confirm={`Make ${project.title} public`} cancel={`${here}#danger`}>
-                      Anyone will be able to read it, signed in or not: its README, its views and fields, its drafts and its status updates. That includes everything from while it was private, and making it private again doesn't take back what somebody copied. Its items from private repositories stay hidden from those who can't read them.
-                      <Fragment slot="fields"><input type="hidden" name="public" value="true" /></Fragment>
+                    <Confirm id="public" title={`Make ${project.title} public?`} action={`${here}#danger`} value="visibility" confirm={`Make ${project.title} public`} cancel={`${here}#danger`} focus={typed === null}>
+                      Anyone will be able to read it, signed in or not.
+                      <Fragment slot="facts">
+                        <li><strong>Anyone can read:</strong> its README, its views and fields, its drafts and its status updates.</li>
+                        <li><strong>From while it was private too:</strong> all of that, not only what comes next.</li>
+                        <li><strong>Can't be taken back:</strong> making it private again doesn't reach what somebody copied.</li>
+                        <li><strong>Stays hidden:</strong> its items from private repositories, from those who can't read them.</li>
+                      </Fragment>
+                      <Fragment slot="fields">
+                        <input type="hidden" name="public" value="true" />
+                        <input type="hidden" name="expect" value={project.title} />
+                        <TypeName id="pjs-verify-public" name={project.title} typed={typed} nothing="Nothing was changed." />
+                      </Fragment>
                     </Confirm>
                   )}
                 </li>

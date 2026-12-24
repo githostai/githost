@@ -9592,7 +9592,12 @@ void describe("server rendering", () => {
     );
     assert.match(asked, /Goes with it:<\/strong> any private forks of it\./);
     assert.match(
-      where(await post("/ada/notes/settings", { action: "visibility" })),
+      where(
+        await post("/ada/notes/settings", {
+          action: "visibility",
+          verify: "ada/notes",
+        }),
+      ),
       /done=ada\/notes is now public\./,
     );
     // Another name comes back to the same question, holding what was typed, with why beside it.

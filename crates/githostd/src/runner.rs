@@ -731,7 +731,33 @@ fn disk_note(folder: &Path) -> String {
 struct Largest {
     /// How many marks the free space was under when this was counted, or began to be.
     mark: usize,
+    counting: bool,
+    /// Counted, and githost hasn't been told.
+    due: bool,
     folders: Vec<(PathBuf, u64)>,
+}
+
+impl Largest {
+    /// The free space is under `mark` marks: whether they're to be counted now. One count at a time: a mark passed
+    /// meanwhile is counted after it.
+    fn falls_under(&mut self, mark: usize) -> bool {
+        if self.counting {
+            return false;
+        }
+        if mark == 0 {
+            *self = Largest::default();
+        }
+        let more = mark > self.mark;
+        if more {
+            self.mark = mark;
+            self.counting = true;
+        }
+        more
+    }
+
+    fn counted(&mut self, folders: Vec<(PathBuf, u64)>) {
+        (self.counting, self.due, self.folders) = (false, true, folders);
+    }
 }
 
 /// How many of repo's marks `free` is under: 15%, 5% and 1% of the disk.
@@ -6679,30 +6705,39 @@ impl Runner {
         );
     }
 
-    /// On a machine of githost's whose disk is nearly full, its largest folders (githost#891): whoever is told the disk
-    /// is low sees what could go. Counted apart from the report, which doesn't wait for it: the next one says it.
-    fn disk_largest(&self, free: u64, total: u64) -> Option<serde_json::Value> {
+    /// On a machine of githost's, whether its disk is newly nearly full and its largest folders are counted, so githost is
+    /// told now (githost#891): the first word of it names what could go, and an agent that fills a disk in a minute hears
+    /// before it's full. The count is its own thread's, since a full disk's may take a while.
+    fn disk_due(&self) -> bool {
         const COUNTS: Duration = Duration::from_secs(30);
-        self.cfg.container.as_ref()?;
-        let mark = disk_mark(free, total);
-        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
-        if mark == 0 {
-            *last = Largest::default();
-            return None;
+        if self.cfg.container.is_none() {
+            return false;
         }
-        let home = person_home();
-        if mark > last.mark {
-            last.mark = mark;
-            let (to, home) = (self.largest.clone(), home.clone());
+        let root = self.root();
+        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.falls_under(disk_mark(disk::free(&root), disk::total(&root))) {
+            let to = self.largest.clone();
             std::thread::spawn(move || {
-                let found = disk::largest(&home, 3, 100 << 20, Instant::now() + COUNTS);
+                let found = disk::largest(&person_home(), 3, 100 << 20, Instant::now() + COUNTS);
                 let mut to = to.lock().unwrap_or_else(PoisonError::into_inner);
-                // Room was made meanwhile, or a later mark is being counted.
-                if to.mark == mark {
-                    to.folders = found.unwrap_or_default();
-                }
+                to.counted(found.unwrap_or_default());
             });
         }
+        last.due
+    }
+
+    /// What a report says of the disk: nothing while its largest folders are being counted, and them once they are.
+    fn say_disk(&self, body: &mut serde_json::Value) {
+        self.disk_due();
+        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.counting {
+            return;
+        }
+        last.due = false;
+        let root = self.root();
+        body["disk_free"] = json!(disk::free(&root));
+        body["disk_total"] = json!(disk::total(&root));
+        let home = person_home();
         let said: Vec<_> = last
             .folders
             .iter()
@@ -6713,7 +6748,9 @@ impl Runner {
                 json!({ "path": format!("~/{}", at.display()), "bytes": bytes })
             })
             .collect();
-        (!said.is_empty()).then(|| json!(said))
+        if !said.is_empty() {
+            body["disk_largest"] = json!(said);
+        }
     }
 
     fn left_no_app(&self, s: &Session) -> bool {
@@ -11013,7 +11050,7 @@ impl Runner {
                 || !self.unresumable.lock().unwrap().is_empty()
                 || self.folders.lock().unwrap().1
         };
-        if keepalive || changed {
+        if keepalive || changed || self.disk_due() {
             let _ = self.report();
         }
     }
@@ -11301,12 +11338,8 @@ impl Runner {
                 ));
             }
         }
-        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
-        if let Some(largest) =
-            self.disk_largest(disk::free(&self.root()), disk::total(&self.root()))
-        {
-            body["disk_largest"] = largest;
-        }
+        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
+        self.say_disk(&mut body);
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
         for k in ["claude_signed_in", "setup"] {
@@ -16077,8 +16110,20 @@ mod tests {
         assert_eq!(disk_mark(0, 0), 0);
         // A person's own computer is theirs to look after.
         let h = holding("largest-own", "http://127.0.0.1:9", json!({}), "");
-        assert_eq!(h.r.disk_largest(1, 1000), None);
-        assert_eq!(h.r.largest.lock().unwrap().mark, 0);
+        assert!(!h.r.disk_due());
+        // Counted as the free space falls under a mark, and once: a report waits for it to say how much is free.
+        let mut l = Largest::default();
+        assert!(!l.falls_under(0));
+        assert!(l.falls_under(1));
+        assert!(l.counting && !l.due);
+        assert!(!l.falls_under(2), "one count at a time");
+        l.counted(vec![(PathBuf::from("target"), 5)]);
+        assert!(l.due && !l.counting);
+        assert!(!l.falls_under(1));
+        assert!(l.falls_under(2), "passed while the other went on");
+        l.counted(Vec::new());
+        assert!(!l.falls_under(0));
+        assert!(!l.due && l.mark == 0, "there's room");
     }
 
     #[test]
