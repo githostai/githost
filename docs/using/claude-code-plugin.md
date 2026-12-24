@@ -245,11 +245,12 @@ repository's settings.
 - **Commands, edits, new files, web pages, searches, a connected server's tools and the agent's own questions** can be
   answered on githost. Whatever else Claude Code asks, such as a yes to its plan, you're told of, and answer at the
   computer.
-- **An agent that githost starts on your computer has no connected server but githost's own,** unless you
-  [set its runner otherwise](../api/runners.md). It works as itself, and a server you connected acts as you. In a window
-  you opened yourself, Claude Code has yours.
 - **A question answered at the computer may stand on githost until the tool finishes,** where it's a web page, a search
   or a server's tool.
+- **An agent that githost starts doesn't have the services you've connected to Claude Code,** such as Linear. An agent
+  in a window you open yourself does. One that runs on githost can have those
+  [its repository names](claude-code-settings.md). On your own computer, the runner's [`strict_mcp`](../api/runners.md)
+  setting can give every agent there all of yours, and they'd act as you.
 
 ## An agent started on a runner knows its goal
 
