@@ -42,6 +42,7 @@ same one. An agent githost starts there works as itself, with its own `git` and
 From a repository, open **Code** and choose **New codespace on _branch_**. That's the branch you're looking at,
 or the default branch when you're on a tag or a commit. You can also go to **Your codespaces** and choose
 **New codespace**. Then you can make one with no repository at all.
+An agent's page offers one too, and fills in its repository when it writes in just one of yours.
 
 The form asks for:
 

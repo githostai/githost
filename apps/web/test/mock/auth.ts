@@ -167,7 +167,25 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
       description: "Fix the typo and push to main",
     }),
   },
-  search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
+  search: { tool: "WebSearch", input: '{"query":"tide tables lisbon"}' },
+  web: {
+    tool: "WebFetch",
+    input: JSON.stringify({
+      url: "https://tides.example/lisbon/2027",
+      prompt: "List the high tides in January",
+    }),
+  },
+  server: {
+    tool: "mcp__linear__create_issue",
+    input: JSON.stringify({
+      team: "Harbor",
+      title: "The index reloads twice",
+      description: "Seen on every page with more than 100 notes.",
+    }),
+    reason:
+      "Creates an issue in a Linear team.\n\nThe issue is visible to everybody in the workspace, and its team is notified.",
+  },
+  unsaidserver: { tool: "mcp__linear__list_teams", input: "{}" },
 };
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
@@ -621,6 +639,9 @@ function ownCodespaces(
           }),
         );
   const name = decodeURIComponent(path.slice("/codespaces/".length));
+  // Listed, but by itself it doesn't answer.
+  if (name === `probe-${"9".repeat(16)}`)
+    return json(JSON.stringify({ type: "unavailable", message: "Busy" }), 503);
   const found = all.find((c) => c.name === name);
   return found === undefined
     ? json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404)

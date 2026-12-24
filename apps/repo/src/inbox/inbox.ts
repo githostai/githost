@@ -81,7 +81,8 @@ type SubjectType =
   /**
    * An agent's question to its person that nothing holds: may it take this step? One an agent (`id` is the agent's), no
    * repository, answered on the agent's page (githost#918). Its facets: `ask`, "1" while one is open; `wants`, what kind
-   * of step ("run a command"); `step`, the command or the file; `waits`, "1" once the agent has stopped with it open.
+   * of step ("run a command"); `step`, the command or the file; `waits`, "1" once the agent has stopped with it open, and
+   * "held" while Claude Code itself stands still for the answer (githost#841).
    */
   | "PermissionAsk";
 
@@ -1129,6 +1130,8 @@ interface ReadyStep {
   readonly what: string;
   /** The agent has stopped, and waits for the answer; false while it goes on with other work. */
   readonly waits: boolean;
+  /** Nothing else happens there until it's answered: Claude Code stands still for it, partway through a turn. */
+  readonly held: boolean;
 }
 
 interface ReadyMention {

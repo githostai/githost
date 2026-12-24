@@ -259,11 +259,11 @@ function stateOf(
 
 /**
  * What a question may be answered here, asked by the write and shown to the page, so that REST or a connected app
- * can't allow what the page wouldn't. Nothing for a tool besides a command, an edit or a new file: the plugin hears
- * those start at once, and any other only as it finishes, so a no given here after a yes in the terminal would be
- * called a refusal while the step runs. No yes to what holds a part back, or isn't what that tool is given. The
- * agent's own question is replied to and never allowed, with a part masked too, since a reply runs nothing; but not
- * one that was cut.
+ * can't allow what the page wouldn't. Nothing for a tool nobody here can show whole, such as a plan. The plugin hears a
+ * command or an edit start, and a page, a search or a server's tool only as it finishes. A no given here after a yes in
+ * the terminal is called no refusal meanwhile, and ends as allowed there: the plugin goes by how the step ended. No yes
+ * to what holds a part back, or isn't what that tool is given. The agent's own question is replied to and never allowed,
+ * with a part masked too, since a reply runs nothing; but not one that was cut.
  */
 function answersTo(
   q: Pick<

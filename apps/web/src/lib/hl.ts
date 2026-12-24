@@ -1,13 +1,22 @@
 import type { Tokens } from "./diff.ts";
+import { unseenIn } from "./unseen-in-code.ts";
 
 /** Stretches [from, to) of a line's text, in order and apart (lib/diff-marks.ts). */
 export type Marks = readonly (readonly [number, number])[];
+
+/** Text with characters in it that don't show, cut around them; each with its code, or none where it goes on from the part before. */
+export interface Hiding {
+  readonly around: readonly (
+    | string
+    | { readonly unseen: string; readonly code: string | undefined }
+  )[];
+}
 
 /** A piece of a line in one color: its text cut where it may break (a break after each but the last). */
 export interface Piece {
   /** The token's class, when content.css colors it. */
   readonly cls: string | undefined;
-  readonly parts: readonly string[];
+  readonly parts: readonly (string | Hiding)[];
   /** It ended on a break: one more after the piece, outside its color. */
   readonly tail: boolean;
 }
@@ -52,8 +61,28 @@ export function runsOf(
   for (const m of line.matchAll(/\S+/g))
     runAt.fill(m[0].length, m.index, m.index + m[0].length);
 
+  const unseen = unseenIn(line);
+  /** The line's text from..to, whole where all of it shows. */
+  const part = (from: number, to: number): string | Hiding => {
+    const hidden = unseen.filter((u) => u.at < to && u.end > from);
+    if (hidden.length === 0) return line.slice(from, to);
+    const around: Hiding["around"][number][] = [];
+    let at = from;
+    for (const u of hidden) {
+      const [start, end] = [Math.max(u.at, from), Math.min(u.end, to)];
+      if (start > at) around.push(line.slice(at, start));
+      around.push({
+        unseen: line.slice(start, end),
+        code: start === u.at ? u.code : undefined,
+      });
+      at = end;
+    }
+    if (to > at) around.push(line.slice(at, to));
+    return { around };
+  };
+
   const piece = (cls: string, from: number, to: number): Piece => {
-    const parts: string[] = [];
+    const parts: (string | Hiding)[] = [];
     let start = from;
     // Up to the piece's last character: a separator that is a piece of its own breaks after it too.
     // Never inside a string: its punctuation is its content (split(",") broke as split(", / ")).
@@ -66,12 +95,12 @@ export function runsOf(
           next !== " " &&
           (runAt[i] ?? 0) >= LONG
         ) {
-          parts.push(line.slice(start, i + 1));
+          parts.push(part(start, i + 1));
           start = i + 1;
         }
       }
     const tail = parts.length > 0 && start === to;
-    if (!tail) parts.push(line.slice(start, to));
+    if (!tail) parts.push(part(start, to));
     return { cls: STYLED.has(cls) ? cls : undefined, parts, tail };
   };
 

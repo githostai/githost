@@ -65,10 +65,12 @@ function askTitle(asks: readonly AskedQuestion[]): string | undefined {
   );
 }
 
-/** What kind of step it is, for a locked screen: "run a command". Never what an agent's tool is called. */
+/** What kind of step it is, for a locked screen: "run a command". Never a tool's own name, or its server's. */
 function kindOfStep(tool: string): string {
   const { kind, wants } = askedTool(tool, null);
-  return kind === "other" ? "use a tool" : wants;
+  const named =
+    kind === "server" || (kind === "other" && tool !== "ExitPlanMode");
+  return named ? "use a tool" : wants;
 }
 
 /** What it wants, for a locked screen: "It wants to run a command on studio". */

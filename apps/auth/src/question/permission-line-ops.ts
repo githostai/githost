@@ -41,9 +41,13 @@ const atRest = (
     (SessionSql.selectState(context.sql, live.accountId)?.restingSince ??
       null) !== null);
 
-/** The command, or the file or address it's about, cut to what an Inbox keeps. */
+/**
+ * The command, or the file, address or search it's about, cut to what an Inbox keeps. None for a server's tool: what
+ * it's given says nothing without the tool, which the line names beside it.
+ */
 function stepOf(q: Pick<Permission.Val, "tool" | "input">): string {
-  const { path, shown } = askedTool(q.tool, q.input);
+  const { kind, path, shown } = askedTool(q.tool, q.input);
+  if (kind === "server") return "";
   const whole = path ?? shown[0]?.text ?? "";
   return whole.length > STEP_MOST
     ? whole.slice(0, STEP_MOST).toWellFormed() + "…"

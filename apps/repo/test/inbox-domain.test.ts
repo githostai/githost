@@ -11024,7 +11024,7 @@ describe("what's ready (GET /ready)", () => {
     const said = (
       v: number,
       ask: string,
-      over: { waits?: boolean; wants?: string; step?: string } = {},
+      over: { waits?: "1" | "held"; wants?: string; step?: string } = {},
     ): Inbox.Delivery => ({
       ...delivery(0, { event: "step/" + String(v) }),
       repo: null,
@@ -11042,12 +11042,12 @@ describe("what's ready (GET /ready)", () => {
           ask,
           wants: over.wants ?? "run a command",
           step: over.step ?? "make deploy",
-          waits: over.waits === true ? "1" : "0",
+          waits: over.waits ?? "0",
         },
         was: {},
       },
       at: v,
-      ...(over.waits === true ? {} : { quiet: true }),
+      ...(over.waits === undefined ? { quiet: true } : {}),
     });
     const steps = async () =>
       (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.step));
@@ -11076,7 +11076,12 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["permission:-"]);
     expect((await ready(name)).groups[0]?.asks[0]?.by).toBe(A.agent);
     expect(await steps()).toEqual([
-      { wants: "run a command", what: "make deploy", waits: false },
+      {
+        wants: "run a command",
+        what: "make deploy",
+        waits: false,
+        held: false,
+      },
     ]);
     expect(await unread(name, "person")).toBe(0);
     // Its next one, in the same place.
@@ -11090,14 +11095,19 @@ describe("what's ready (GET /ready)", () => {
     // The agent has stopped with it open: now its person hears, and reading that ends nothing.
     await deliver(
       name,
-      said(30, "1", { wants: "change a file", step: "notes.md", waits: true }),
+      said(30, "1", { wants: "change a file", step: "notes.md", waits: "1" }),
     );
     await settle(name);
     expect(await unread(name, "person")).toBe(1);
     const id = (await threadsOf(name, "person")).threads[0]?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await steps()).toEqual([
-      { wants: "change a file", what: "notes.md", waits: true },
+      { wants: "change a file", what: "notes.md", waits: true, held: false },
+    ]);
+    // Claude Code stands still for one (githost#841).
+    await deliver(name, said(33, "1", { waits: "held" }));
+    expect(await steps()).toEqual([
+      { wants: "run a command", what: "make deploy", waits: true, held: true },
     ]);
     // Answered, and the asking that comes late opens nothing again. The step's words are nowhere here any more.
     expect(await holds(name, "notes.md")).not.toEqual([]);

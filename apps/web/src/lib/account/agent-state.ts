@@ -365,6 +365,10 @@ export const WOKE_UNREAD =
 export const TRYING_READS =
   "Not read yet. The agent reads this once githost has started it.";
 
+/** Before writing to one githost is going to try again to start: what's sent has githost try sooner than it was going to. */
+export const triesSooner = (who: string): string =>
+  `Once you send this, githost tries to start ${who} again, within a minute or so.`;
+
 /**
  * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
  * one (the "On" card, the stream), so they agree. `sentAt`: when the message was sent.

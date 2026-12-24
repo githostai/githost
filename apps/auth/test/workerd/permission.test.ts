@@ -152,7 +152,7 @@ const saying = () =>
   inAgent((c) =>
     c.sql
       .exec<{ payload: string }>(
-        "SELECT payload FROM actor_queue WHERE type = 'question/said'",
+        "SELECT payload FROM actor_queue WHERE type = 'question/said' ORDER BY scheduled, messageId",
       )
       .toArray()
       .map(
@@ -387,6 +387,46 @@ describe("a question nothing holds", () => {
     expect(one?.state?.now["step"]).toBe("x".repeat(300) + "…");
   });
 
+  it("says what it's about for a page, a search and a server's tool, and names no tool on a locked screen", async () => {
+    for (const [tool, input, title, now] of [
+      [
+        "WebFetch",
+        { url: "https://tides.example/tern", prompt: "The next low tide" },
+        "fetch a web page",
+        { wants: "fetch a web page", step: "https://tides.example/tern" },
+      ],
+      [
+        "WebSearch",
+        { query: "tern colonies" },
+        "search the web",
+        { wants: "search the web", step: "tern colonies" },
+      ],
+      [
+        "mcp__bank__pay",
+        { amount: 7 },
+        "use a tool",
+        { wants: "use pay on bank", step: "" },
+      ],
+    ] as const) {
+      const id = await asked({
+        step: tool,
+        tool,
+        input: JSON.stringify(input),
+      });
+      const last = (await heard()).at(-1);
+      expect(last?.subject.title, tool).toBe("mona/scout asks to " + title);
+      expect(last?.state?.now, tool).toMatchObject({ ask: "1", ...now });
+      expect(
+        (
+          await press(id, "no", {
+            digest: await digestOf(JSON.stringify(input)),
+          })
+        ).status,
+      ).toBe(200);
+      expect((await lines()).at(-1), tool).toEqual(OVER);
+    }
+  });
+
   it("moves to whoever the agent answers to now", async () => {
     await asked();
     expect(await lines()).toHaveLength(1);
@@ -484,7 +524,8 @@ describe("a question nothing holds", () => {
   it("is asked only on githost's own machine, and only for what can be allowed there whole", async () => {
     for (const more of [
       { hidden: "masked" },
-      { tool: "mcp__bank__pay" },
+      // No yes is taken to a tool whose question can't show all it does.
+      { tool: "Skill" },
       { input: '{"command":7}' },
       { tool: "AskUserQuestion", input: '{"questions":[]}' },
     ])
@@ -499,6 +540,32 @@ describe("a question nothing holds", () => {
       status: 409,
       body: { type: "held-there" },
     });
+  });
+
+  it("can be about a connected server's tool, with what the server says it does (githost#918)", async () => {
+    const input = '{"amount":7}';
+    const reason = "Pays a bill.";
+    await asked({ tool: "mcp__bank__pay", input, reason });
+    expect(await list()).toMatchObject({
+      open: [{ tool: "mcp__bank__pay", input, reason, held: false }],
+    });
+  });
+
+  it("names a page by its address, and any other tool by its name and what it was given, to the agent", async () => {
+    const page = '{"url":"https://harbor.example/tides","prompt":"When?"}';
+    // A field called `command` is a server's own word, not what Claude Code would run.
+    const pay = '{"command":"pay","amount":7}';
+    for (const [tool, input] of [
+      ["WebFetch", page],
+      ["mcp__bank__pay", pay],
+    ] as const) {
+      const id = await asked({ step: "toolu_" + tool, tool, input });
+      await press(id, "no", { digest: await digestOf(input) });
+    }
+    expect(await saying()).toEqual([
+      "No to `https://harbor.example/tides`.",
+      "No to `mcp__bank__pay " + pay + "`.",
+    ]);
   });
 
   it("is closed by a no, which the agent hears with its words, and which is said when it asks again", async () => {

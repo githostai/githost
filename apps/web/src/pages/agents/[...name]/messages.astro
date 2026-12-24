@@ -3,7 +3,8 @@
 // with the box to write the next one below it. A record to read when you come back, not a chat: nothing
 // on it moves by itself. Comments aren't here: they're on their issues, where others read them too.
 //
-// Calls: exchange's 8 at most (lib/account/exchange.ts), plus the shell's two: 10. Words to it are 3, then a
+// Calls: exchange's 8 at most (lib/account/exchange.ts), plus the shell's two: 10; and for an agent that has never
+// started, where these words would start it 3 (lib/account/first-start.ts): 13. Words to it are 3, then a
 // redirect. The page reads and draws 50 messages however long the two have been writing.
 import AgentHeader from "../../../components/agents/AgentHeader.astro";
 import Answer from "../../../components/agents/Answer.astro";
@@ -18,6 +19,7 @@ import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { notHeard } from "../../../lib/account/agent-state";
 import { headerOf, tabsUnder, waitsFor } from "../../../lib/account/agent-header";
 import { exchange } from "../../../lib/account/exchange";
+import { firstStart } from "../../../lib/account/first-start";
 import { writeToAgent } from "../../../lib/account/write-to";
 import { agentPath, loginParam, messagesPath, sessionAtPath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
@@ -44,9 +46,15 @@ if (about.agent.id === viewer) return Astro.redirect(agentPath(name), 303);
 // Its owner's computers aren't read here: an agent asleep on one that's off reads as its page says it once opened there.
 const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() }, []);
 const { login, short } = head;
+// One that has never started: where these words start it, as its own page's box says (githost#969).
+const first = before === null && !head.revoked && !head.retired && head.state.unbegun === true && head.startsByWriting
+  ? await firstStart(services, about.agent, me.name, read.waitsToStart)
+  : null;
+const state = first?.noWay === true ? { ...head.state, noWay: true as const } : head.state;
+const waits = waitsFor({ ...head, state }, true, first?.startsOn ?? null);
 // Why it isn't read, as its page says it. Starting, that page may know its computer is offline: this one says only that.
 const unreadWords = (sentAt: number): string =>
-  head.state.state === "starting" && head.state.unbegun !== true ? "Not read yet" : notHeard(head.state, sentAt);
+  state.state === "starting" && state.unbegun !== true ? "Not read yet" : notHeard(state, sentAt);
 const note = flash(Astro.url);
 ---
 <ProfileLayout solo login={login} kind="Bot" title={`Your messages with ${short}`} tabs={tabsUnder(login, "overview")}>
@@ -82,7 +90,7 @@ const note = flash(Astro.url);
     )}
     {before !== null && <p class="ex-page"><a href={`${here}#write`}>The newest messages</a></p>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} chain={about.chain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsFor(head)} saidHere />}
+    {before === null && !head.revoked && !head.retired && <WriteBox to={null} title={null} login={login} short={short} action={here} chain={about.chain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waits} saidHere />}
   </div>
 </ProfileLayout>
 <style>

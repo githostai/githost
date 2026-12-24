@@ -38,15 +38,33 @@ type WorkflowRow = {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly asks: string;
+  readonly turnedById: number | null;
+  readonly turnedByOwnerId: number | null;
+  readonly turnedAt: number | null;
 };
 
 const WORKFLOW_COLUMNS =
-  "workflow_id AS workflowId, path, name, state, created_at AS createdAt, updated_at AS updatedAt, asks";
+  "workflow_id AS workflowId, path, name, state, created_at AS createdAt, updated_at AS updatedAt, asks, " +
+  "turned_by_id AS turnedById, turned_by_owner_id AS turnedByOwnerId, turned_at AS turnedAt";
 
 const fromWorkflowRow = (
   repoId: number,
-  { asks, ...r }: WorkflowRow,
-): Ci.WorkflowVal => ({ repoId, ...r, ...CiAsks.unstarted(asks) });
+  { asks, turnedById, turnedByOwnerId, turnedAt, ...r }: WorkflowRow,
+): Ci.WorkflowVal => ({
+  repoId,
+  ...r,
+  ...CiAsks.unstarted(asks),
+  turned:
+    turnedAt === null
+      ? null
+      : {
+          by:
+            turnedById === null
+              ? null
+              : { accountId: turnedById, ownerId: turnedByOwnerId },
+          at: turnedAt,
+        },
+});
 
 /** What a workflow is when a run first comes from it: its file and its `name:`. */
 interface WorkflowInsert {
@@ -155,18 +173,22 @@ function putAsks(
   }
 }
 
+/** The workflow at `path` turned to `state`, `by` whom (null: githost, or a workflow's token). Already so: as it was. */
 function setWorkflowState(
   sql: SqlStorage,
   path: string,
   state: Ci.WorkflowState,
+  by: Repo.Actor | null,
   now: number,
 ): void {
   sql.exec(
-    "UPDATE ci_workflows SET state = ?, updated_at = ? WHERE path = ? AND state != ?",
+    "UPDATE ci_workflows SET state = ?1, turned_by_id = ?2, turned_by_owner_id = ?3, turned_at = ?4, updated_at = ?4 " +
+      "WHERE path = ?5 AND state != ?1",
     state,
+    by?.accountId ?? null,
+    by?.ownerId ?? null,
     now,
     path,
-    state,
   );
 }
 
