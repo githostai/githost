@@ -177,8 +177,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
     if (org) {
       await open(`/orgs/${ORG}/settings`);
       await both("org-general");
+      await page.fill("#org-name", "The Harbor Office");
+      await main.locator("form:has(#org-name) button").click();
+      await page.waitForLoadState("load");
+      await says("the name is saved", /The display name is saved/);
       await page.fill("#org-description", "A made-up harbor's office");
-      await press(/^Save$/);
+      await main.locator("form:has(#org-description) button").click();
+      await page.waitForLoadState("load");
       await says("the description is saved", /The description is saved/);
       for (const at of ["member-privileges", "codespaces", "audit-log"]) {
         await open(`/orgs/${ORG}/settings/${at}`);

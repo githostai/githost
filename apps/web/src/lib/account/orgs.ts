@@ -24,13 +24,13 @@ import type { Org, OrgMember, OrgTeam } from "../orgs";
 import type { Services } from "../services/request";
 
 /**
- * Set the org's description, its Account's bio, as one of its owners (auth refuses anyone else,
- * and past 160 characters, 422); empty clears it. One call.
+ * Change what the org says of itself, its Account's profile, as one of its owners (auth refuses anyone
+ * else, and a name past 200 characters or a bio past 160, 422). Empty clears either. One call.
  */
-export async function saveOrgDescription(
+export async function saveOrgProfile(
   s: Services,
   org: OrgRef,
-  description: string,
+  change: { readonly name: string } | { readonly bio: string },
 ): Promise<void> {
   const e = await s.env();
   await s.withSeal((on) => {
@@ -38,7 +38,7 @@ export async function saveOrgDescription(
     return AccountClient.updateProfile(
       { AccountDomain: e.AccountDomain, token: on ?? undefined },
       { accountId: org.id },
-      { bio: description },
+      change,
     );
   });
 }
