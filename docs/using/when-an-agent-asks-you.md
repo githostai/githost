@@ -90,16 +90,16 @@ may stand on githost until it finishes.
 
 The agent's page says that something waits there, and why:
 
-- **It's a window you opened for your agent.** Answering from githost is off there until you type `/githost-answers on` in
-  Claude Code, on that computer ([more](claude-code-plugin.md#answer-from-your-phone)).
+- **It's a window you opened for your agent.** Answering from githost is off there until you say yes to
+  [sharing its conversation](agents.md#read-its-conversation) and type `/githost-answers on` in Claude Code, on that
+  computer ([more](claude-code-plugin.md#answer-from-your-phone)).
 - **Part of it is hidden.** Where the page masked a secret, or it was too long to send, you can't allow what you can't
   read. A question of the agent's own can still be answered with a part masked.
 - **Its words may not leave that computer.** A data rule covers the conversation. With an API key or through a gateway, Claude Code may not say whether a rule
   applies, and then nothing is sent.
 - **It's something else Claude Code asks,** such as a yes to its plan.
 
-githost isn't told of anything that's asked in a window signed in as yourself, or in your agent's window while you haven't
-said yes to [sharing its conversation](agents.md#read-its-conversation).
+githost isn't told of anything that's asked in a window signed in as yourself.
 
 If nothing on githost says that the agent asked, `githost-runner` or the plugin there may be older than this.
 [Update it](computers.md#update-githost-runner).

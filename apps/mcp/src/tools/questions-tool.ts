@@ -36,6 +36,8 @@ const HIDDEN: Readonly<Record<Question.Hidden, string>> = {
   rule: "githost isn't shown what it asks: a data rule covers the Claude account there.",
   unsaid:
     "githost isn't shown what it asks: Claude Code there didn't say whether a data rule covers it.",
+  unshared:
+    "githost isn't shown what it asks: its transcripts from that computer stay there.",
 };
 
 /** One of the agent's own questions, with the choices it gives. */

@@ -386,7 +386,7 @@ describe("an agent's question, answered on githost", () => {
         await press(off, { answer, digest: await digestOf("") }),
       ).toMatchObject({ status: 409, body: { type: "not-here" } });
     // A data rule keeps it there, or may: only that a question is open comes, and the check for a rule isn't asked of it.
-    for (const hidden of ["rule", "unsaid"]) {
+    for (const hidden of ["rule", "unsaid", "unshared"]) {
       const bare = { step: hidden, hidden, input: "", noRule: false };
       expect(await asks(bare), hidden).toMatchObject({ status: 422 });
       const ruled = await asked({ ...bare, tool: "" });
@@ -399,6 +399,7 @@ describe("an agent's question, answered on githost", () => {
       expect(
         await press(ruled, { answer: "no", digest: await digestOf("") }),
       ).toMatchObject({ status: 409, body: { type: "not-here" } });
+      await over(ruled, "allowed_there");
     }
     expect(await asks({ step: "bare", tool: "" })).toMatchObject({
       status: 422,
@@ -827,6 +828,36 @@ describe("a question asked in a window on a person's own computer", () => {
       status: 409,
       body: { type: "stays-there" },
     });
+    // Only that something is asked, so that they hear of it (githost/githost#1005).
+    const only = { live, step: "toolu_un", tool: "", input: "" };
+    for (const hidden of ["rule", "unsaid"])
+      expect(await asks({ ...only, hidden }, seal)).toMatchObject({
+        status: 409,
+        body: { type: "stays-there" },
+      });
+    const unshared = await asked({ ...only, hidden: "unshared" }, seal);
+    expect(await kept(unshared)).toMatchObject({
+      hidden: "unshared",
+      tool: "",
+      input: "",
+      reason: null,
+      folder: null,
+      helper: null,
+    });
+    await lookIn(31_000);
+    expect(await heard()).toEqual([
+      { ...WAITS, title: "It's asking something on studio" },
+    ]);
+    expect(
+      (
+        await send(seal, "POST", "/questions/" + unshared + "/over", {
+          live,
+          how: "allowed_there",
+        })
+      ).status,
+    ).toBe(204);
+    expect((await heard()).at(-1)).toEqual(OVER);
+    const told = (await heard()).length;
     await allowed("githost");
     expect(await asks({ live: live - 1, noRule: true }, seal)).toMatchObject({
       body: { moved: true },
@@ -839,7 +870,7 @@ describe("a question asked in a window on a person's own computer", () => {
     ).toMatchObject({ status: 409, body: { type: "stays-there" } });
     await allowed("githost");
     await lookIn(31_000);
-    expect(await heard()).toEqual([
+    expect((await heard()).slice(told)).toEqual([
       { ...WAITS, title: "It wants to run a command on studio" },
     ]);
     // Whose computer it is, and not whoever the agent answers to.
