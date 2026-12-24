@@ -2160,6 +2160,7 @@ function collabHandler(
               scope: "pull",
             },
           ],
+          bypassed: [],
         },
       };
     // Pull 9 is refused as merge-http.ts mergeAnswer refuses one: its blockers and conflicts.
