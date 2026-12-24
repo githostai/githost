@@ -490,7 +490,7 @@ describe("REST v3 agent sessions", () => {
     });
   });
 
-  it("says how fast the agent is spending, and since when its money is low", async () => {
+  it("says how fast the agent is spending, and whether its money is low, not since when (githost#911)", async () => {
     const w = fakeWorld({ account: agentAccount });
     const r = await call(w, "GET", "/api/v3/users/mona/scout/budget", {
       auth: "Bearer " + w.accounts.person.token,
@@ -498,8 +498,9 @@ describe("REST v3 agent sessions", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toMatchObject({
       pace: { usd_per_hour: 2, usd_last_day: 9.5 },
-      low_since: "2023-11-14T22:13:20Z",
+      low: true,
     });
+    expect(r.body).not.toHaveProperty("low_since");
     // Who it came from, and whose budget it spends from.
     const mona: unknown = expect.any(String);
     expect(Reflect.get(Object(r.body), "funded_by")).toEqual([
