@@ -79,9 +79,9 @@ function whyOf(s: Settled): string {
       return "Message";
     case "watch_done":
       return "You asked to be told";
-    // Told only once the agent has nothing else to do.
+    // Told only once the agent has nothing else to do, or stands still for this one.
     case "permission_ask":
-      return "It has done what it could without your answer";
+      return "It's waiting for your answer";
     case "subscribed":
     case "manual":
       return "Subscribed";
