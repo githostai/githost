@@ -337,6 +337,7 @@ export async function protection(t: Helpers, c: CollabRepo) {
         rules.find((x) => x.type === "required_status_checks")!.parameters,
         {
           strict_required_status_checks_policy: true,
+          do_not_enforce_on_create: true,
           required_status_checks: [
             { context: "ci/test" },
             { context: "ci/lint" },

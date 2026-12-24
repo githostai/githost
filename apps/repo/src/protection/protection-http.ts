@@ -126,6 +126,15 @@ function parseExclude(v: unknown): string[] {
 const neverIn = (pattern: string): string | undefined =>
   /[?[~^:]|\.\.|@\{/.exec(pattern)?.[0];
 
+/** What a rule's ruleset is called, as it was written; null for its pattern. */
+function parseName(v: unknown): string | null {
+  if (v === null) return null;
+  const name = Parse.str(v, "name");
+  return name.trim() === "" || name.length > 255 || /\p{Cc}/u.test(name)
+    ? invalid("name: 1 to 255 characters, on one line")
+    : name;
+}
+
 /** PUT /protection/:pattern's body. Absent flags are false; absent or null parts are off. */
 function parseRuleWrite(body: unknown): Protection.RuleWrite {
   const b = Parse.record(body);
@@ -160,6 +169,10 @@ function parseRuleWrite(body: unknown): Protection.RuleWrite {
     ...(b["exclude"] === undefined
       ? {}
       : { exclude: parseExclude(b["exclude"]) }),
+    ...(b["checksOnCreate"] === undefined
+      ? {}
+      : { checksOnCreate: optFlag(b, "checksOnCreate") }),
+    ...(b["name"] === undefined ? {} : { name: parseName(b["name"]) }),
     ...(b["on"] === undefined ? {} : { on: optFlag(b, "on") }),
     lock: optFlag(b, "lock"),
     conversationResolution: optFlag(b, "conversationResolution"),

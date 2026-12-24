@@ -53,7 +53,7 @@ import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable, isStray } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
-import { unmetUnder } from "../protection/protection-checks.ts";
+import { checking, unmetUnder } from "../protection/protection-checks.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import { covering, normalizePattern } from "../repo/patterns.ts";
 import * as ProvenanceOps from "../provenance/provenance-ops.ts";
@@ -1200,16 +1200,18 @@ function applyReceive(
         (req.admin && stopped === undefined ? null : grow);
       // A branch's required checks hold a direct push as they hold a merge, as on GitHub: the new
       // commit has passed each, or the pusher may go past the rule and is told so. A new branch
-      // isn't held (creating one is the rule's block_creations), nor is a deletion. One probe per
+      // is held by the rules whose checks hold one (checksOnCreate), and a deletion by none. One probe per
       // required context (CiSql.checkStates), for each of the push's capped refs.
       const { unmet, holding } =
-        c.new === ZERO_OID || c.old === ZERO_OID
+        c.new === ZERO_OID
           ? { unmet: [], holding: [] }
           : unmetUnder(
               sql,
-              covering(normalizePattern(c.ref), stored),
-              c.new,
+              checking(normalizePattern(c.ref), stored),
+              // An annotated tag's checks are its commit's.
+              facts.tips.get(c.new)?.peeled ?? c.new,
               req.past[c.ref] ?? [],
+              c.old === ZERO_OID,
             );
       const held =
         holding.length > 0

@@ -154,7 +154,9 @@ function settingsOf(r: Protection.Rule): Events.Json {
     conversationResolution: r.conversationResolution,
     mergeQueue: r.mergeQueue !== null,
     blockCreations: r.blockCreations,
+    checksOnCreate: r.checksOnCreate,
     exclude: [...r.exclude],
+    name: r.name,
     on: r.off === null,
   };
 }
@@ -217,7 +219,10 @@ async function putRule(
       "a tag isn't changed by a pull request: a rule on tags holds who creates, moves and deletes them, and their checks",
     );
   const bypassTeams = await resolveTeams(access, write.bypassTeams);
-  const rule: Omit<Protection.Rule, "blockCreations" | "exclude" | "off"> = {
+  const rule: Omit<
+    Protection.Rule,
+    "blockCreations" | "checksOnCreate" | "exclude" | "name" | "off"
+  > = {
     reviews: write.reviews,
     checks: write.checks,
     enforceAdmins: write.enforceAdmins,
@@ -289,8 +294,18 @@ async function putRule(
         "validation",
         `exclude: this leaves out every branch ${normalizePattern(pattern)} covers, so the rule would hold nothing`,
       );
-    const whole: Protection.Rule = { ...rule, blockCreations, exclude, off };
     const before = (had ?? moved)?.rule;
+    const whole: Protection.Rule = {
+      ...rule,
+      blockCreations,
+      // Without a check there's nothing for a new branch to have passed.
+      checksOnCreate:
+        rule.checks !== null &&
+        (write.checksOnCreate ?? before?.checksOnCreate ?? false),
+      exclude,
+      name: write.name === undefined ? (before?.name ?? null) : write.name,
+      off,
+    };
     const others = ProtectionSql.applied(sql).filter(
       (v) =>
         v.pattern !== normalizePattern(pattern) && v.pattern !== moved?.pattern,

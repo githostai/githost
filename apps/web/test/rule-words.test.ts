@@ -27,6 +27,8 @@ const open = {
   bypassTeams: [],
   mergeQueue: null,
   exclude: [],
+  checksOnCreate: false,
+  name: null,
   off: null,
   blockCreations: false,
 };
@@ -122,6 +124,8 @@ void test("a rule in a line says what a change needs to get in", () => {
     bypassTeams: [],
     mergeQueue: null,
     exclude: [],
+    checksOnCreate: false,
+    name: null,
     off: null,
     ...o,
   });
@@ -302,5 +306,24 @@ void test("a rule's page names the others that hold its branches, and what still
   assert.equal(
     stillHeld("release/*", part, "Anyone can."),
     "Anyone can. The rule for release/1 still covers some of those branches.",
+  );
+});
+
+void test("a rule says what its ruleset is called, and that its checks hold a new branch", () => {
+  const rule = {
+    ...open,
+    name: "Protect main",
+    checks: { strict: false, contexts: ["test"], runner: [] },
+    checksOnCreate: true,
+  };
+  const words = ruleWords(rule);
+  assert.equal(words[0], "Its ruleset is called “Protect main”.");
+  assert.ok(
+    words.includes("A new branch starts from a commit that has passed them."),
+  );
+  assert.equal(ruleAlso(rule)[0], "Its ruleset is called “Protect main”.");
+  assert.equal(
+    ruleWords(open).some((l) => l.includes("called")),
+    false,
   );
 });

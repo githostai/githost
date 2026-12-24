@@ -65,6 +65,7 @@ void describe("branches and rulesets", () => {
     const checks = rules.find((r) => r["type"] === "required_status_checks");
     assert.deepEqual(checks?.["parameters"], {
       strict_required_status_checks_policy: true,
+      do_not_enforce_on_create: true,
       required_status_checks: [
         { context: "ci", integration_id: 15368 },
         { context: "lint" },
@@ -91,6 +92,8 @@ void describe("branches and rulesets", () => {
       bypassTeams: [],
       mergeQueue: null,
       exclude: [],
+      checksOnCreate: false,
+      name: null,
       off: null,
     };
     const val = (

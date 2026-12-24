@@ -23,6 +23,7 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
+import { requirePassed } from "../protection/protection-checks.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Refs from "../refs/refs.ts";
@@ -295,6 +296,7 @@ function settleTag(
       type: "forbidden",
       message: "target_commitish: " + was.why,
     });
+  const pastChecks = requirePassed(context.sql, ref, oid, answer.past, true);
   const actor = authorOf(answer);
   const write: Refs.Write = {
     act: answer.act,
@@ -309,7 +311,7 @@ function settleTag(
         old: ZERO_OID,
         new: oid,
         forced: false,
-        skipped: answer.skipped,
+        skipped: [...answer.skipped, ...pastChecks],
       },
     ],
     write,

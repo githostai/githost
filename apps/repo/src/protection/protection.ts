@@ -72,8 +72,12 @@ interface ProtectionRule {
   readonly bypassTeams: readonly ProtectionBypassTeam[];
   /** Merges into the branch go through its merge queue, or null. */
   readonly mergeQueue: ProtectionQueueConfig | null;
+  /** A ref it covers is made only at a commit that has passed `checks` (a ruleset's `do_not_enforce_on_create`, off). */
+  readonly checksOnCreate: boolean;
   /** The patterns it leaves out, normalized: a branch one of them matches isn't this rule's. */
   readonly exclude: readonly string[];
+  /** What its ruleset is called; null for one nobody named, which goes by its pattern. */
+  readonly name: string | null;
   /** Null while the rule is on. Off, it holds nobody; any other rule that covers a branch still does. */
   readonly off: ProtectionOff | null;
 }
@@ -122,8 +126,12 @@ interface ProtectionRuleWrite {
   readonly bypass: readonly Repo.AccountId[];
   readonly bypassTeams: readonly string[];
   readonly mergeQueue: ProtectionQueueConfig | null;
+  /** Absent: as the pattern's rule has it, off for a new one. */
+  readonly checksOnCreate?: boolean | undefined;
   /** Absent: as the pattern's rule has it, none for a new one. */
   readonly exclude?: readonly string[] | undefined;
+  /** Absent: as the pattern's rule has it, none for a new one. */
+  readonly name?: string | null | undefined;
   /**
    * The protected pattern this rule was until now, when the write moves it to another (GitHub's
    * ruleset update of its conditions): it keeps its number, so its ruleset id stays.
@@ -171,7 +179,9 @@ const MIGRATED: ProtectionRule = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  checksOnCreate: false,
   exclude: [],
+  name: null,
   off: null,
 };
 

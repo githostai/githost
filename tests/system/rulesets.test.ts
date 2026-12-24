@@ -266,7 +266,7 @@ void describe("rulesets on serve:system", () => {
       (await admin.rest.repos.getRepoRulesets(REPO)).data
         .map((r) => r.name)
         .sort();
-    deepStrictEqual(await names(), ["main", "rel/*"]);
+    deepStrictEqual(await names(), ["main", "release"]);
     await admin.rest.repos.deleteRepoRuleset({
       ...REPO,
       ruleset_id: moved.data.id,
@@ -345,6 +345,76 @@ void describe("rulesets on serve:system", () => {
         ...REPO,
         ruleset_id: r.data.id,
       });
+  });
+
+  void it("reads back as it was written, as a tool that manages it compares", async () => {
+    const written = {
+      name: "Hotfixes, checked",
+      target: "branch" as const,
+      enforcement: "active" as const,
+      bypass_actors: [],
+      conditions: {
+        ref_name: { include: ["refs/heads/hotfix/*"], exclude: [] },
+      },
+      rules: [
+        { type: "required_conversation_resolution" },
+        {
+          type: "required_status_checks",
+          parameters: {
+            strict_required_status_checks_policy: false,
+            do_not_enforce_on_create: false,
+            required_status_checks: [{ context: "test" }],
+          },
+        },
+      ],
+    };
+    const made = await admin.request("POST /repos/{owner}/{repo}/rulesets", {
+      ...REPO,
+      ...(written as object),
+    } as never);
+    const id = Number(field(made.data, "id"));
+    const { data } = await admin.rest.repos.getRepoRuleset({
+      ...REPO,
+      ruleset_id: id,
+    });
+    deepStrictEqual(
+      {
+        name: data.name,
+        target: data.target,
+        enforcement: data.enforcement,
+        bypass_actors: data.bypass_actors,
+        conditions: data.conditions,
+        rules: data.rules,
+      },
+      written,
+    );
+    const rules = await admin.rest.repos.getBranchRules({
+      ...REPO,
+      branch: "hotfix/1",
+    });
+    deepStrictEqual(
+      rules.data.map((r) => String(r.type)),
+      ["required_conversation_resolution", "required_status_checks"],
+    );
+    // Its checks hold a new branch, which main's tip hasn't passed.
+    const tip = await admin.rest.git.getRef({ ...REPO, ref: "heads/main" });
+    const make = (): Promise<number> =>
+      refusal(
+        writer.rest.git.createRef({
+          ...REPO,
+          ref: "refs/heads/hotfix/1",
+          sha: tip.data.object.sha,
+        }),
+      );
+    ok((await make()) >= 400, "held until its checks pass");
+    await writer.rest.repos.createCommitStatus({
+      ...REPO,
+      sha: tip.data.object.sha,
+      state: "success",
+      context: "test",
+    });
+    strictEqual(await make(), 0);
+    await admin.rest.repos.deleteRepoRuleset({ ...REPO, ruleset_id: id });
   });
 
   void it("refuses by name what its rules can't hold, rather than answering with less", async () => {

@@ -2022,6 +2022,61 @@ describe("RepoService POST /git/receive", () => {
     expect(calls).toEqual([]);
   });
 
+  it("holds an annotated tag by its commit's checks (githost#1048)", async () => {
+    const r = await repository("private");
+    await sql(r.repoId, (s) =>
+      Rules.put(
+        s,
+        "refs/tags/v*",
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          blockCreations: false,
+          checks: { strict: false, contexts: ["test"], runner: [] },
+          checksOnCreate: true,
+        },
+        null,
+        1,
+      ),
+    );
+    // The tag is C, and what it tags is B.
+    const { engine } = fakeEngine((h) =>
+      stored(h, { tips: [{ oid: C, kind: "tag", peeled: B }] }),
+    );
+    const tag = async () =>
+      push(
+        await pushClaim(OTHER),
+        r.name,
+        [{ ref: "refs/tags/v1", old: ZERO_OID, new: C }],
+        engine,
+      );
+    expect(await tag()).toMatchObject({
+      report: {
+        refs: [
+          { error: 'protected: required status check "test" is expected' },
+        ],
+      },
+    });
+    await sql(r.repoId, (s) => {
+      CiSql.insertStatus(
+        s,
+        r.repoId,
+        {
+          oid: B,
+          context: "test",
+          state: "success",
+          description: null,
+          targetUrl: null,
+          creator: { accountId: 11, ownerId: null },
+        },
+        Date.now(),
+      );
+    });
+    expect(await tag()).toMatchObject({
+      report: { refs: [{ ref: "refs/tags/v1", ok: true }] },
+    });
+  });
+
   it("holds a branch's required checks on a direct push, as a merge is held, and lets a bypasser past saying so", async () => {
     const main = "refs/heads/main";
     const r = await repository("private", [[main, A]]);
@@ -2089,6 +2144,39 @@ describe("RepoService POST /git/receive", () => {
     ).toMatchObject({
       report: { refs: [{ ref: "refs/heads/release/1.0", ok: true }] },
     });
+    // Asked to, the rule's checks hold a new one too, until they've passed on its commit (githost#1048).
+    await sql(r.repoId, (s) =>
+      Rules.put(
+        s,
+        "hotfix/*",
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          blockCreations: false,
+          checks: { strict: false, contexts: ["test"], runner: [] },
+          checksOnCreate: true,
+        },
+        null,
+        1,
+      ),
+    );
+    const hotfix = async () =>
+      push(
+        await pushClaim(OTHER),
+        r.name,
+        [{ ref: "refs/heads/hotfix/1", old: ZERO_OID, new: B }],
+        engine,
+      );
+    expect(await hotfix()).toMatchObject({
+      report: {
+        refs: [
+          {
+            ref: "refs/heads/hotfix/1",
+            error: 'protected: required status check "test" is expected',
+          },
+        ],
+      },
+    });
     await status(B, "failure");
     expect(await to(A, B)).toMatchObject({
       report: {
@@ -2109,6 +2197,9 @@ describe("RepoService POST /git/receive", () => {
     });
     expect(JSON.stringify(passed)).not.toContain("Bypassed");
     expect(await tip()).toBe(B);
+    expect(await hotfix()).toMatchObject({
+      report: { refs: [{ ref: "refs/heads/hotfix/1", ok: true }] },
+    });
     // An administrator the rule doesn't hold goes past an unchecked commit, and is told what it skipped.
     r.tenant.role = "admin";
     expect(await to(B, C)).toMatchObject({
@@ -5757,6 +5848,42 @@ describe("a stopped agent's push", () => {
     );
     return r;
   };
+
+  it("saves its work, and adds to it, under a rule whose checks hold every new branch: none could run there (githost#1048)", async () => {
+    const r = await repository("private");
+    const { engine } = fakeEngine((h) => stored(h));
+    const to = async (ref: string, old: string, next: string) =>
+      push(await pushClaim(helper), r.name, [{ ref, old, new: next }], engine);
+    await sql(r.repoId, (q) =>
+      Rules.put(
+        q,
+        "**",
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          blockCreations: false,
+          checks: { strict: false, contexts: ["test"], runner: [] },
+          checksOnCreate: true,
+        },
+        null,
+        1,
+      ),
+    );
+    const topic = "refs/heads/topic";
+    expect(await to(topic, ZERO_OID, A)).toMatchObject({
+      report: {
+        refs: [
+          {
+            ref: topic,
+            error: 'protected: required status check "test" is expected',
+          },
+        ],
+      },
+    });
+    const saved = { report: { refs: [{ ref: SAVED, ok: true }] } };
+    expect(await to(SAVED, ZERO_OID, A)).toMatchObject(saved);
+    expect(await to(SAVED, A, B)).toMatchObject(saved);
+  });
 
   it("saves its work to its own ended/ branch, kept in the log, and that sets off no workflow, push hook or webhook", async () => {
     const r = await registered();

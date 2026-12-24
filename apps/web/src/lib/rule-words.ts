@@ -9,11 +9,16 @@ export const isOff = (rule: Protection.Rule): boolean => rule.off !== null;
 export const approvalsOf = (r: Protection.Reviews): number =>
   Math.max(r.count, r.lastPush ? 1 : 0);
 
+/** What its ruleset is called, which a tool that wrote it goes by; nothing for one that goes by its pattern. */
+const named = (rule: Protection.Rule): string[] =>
+  rule.name === null ? [] : [`Its ruleset is called “${rule.name}”.`];
+
 /** A rule as its page says it to anyone who reads the repository: what a change has to pass, a line each. */
 export function ruleWords(rule: Protection.Rule): string[] {
   const out: string[] = [];
   const r = rule.reviews;
   const without = leavesOut(rule);
+  out.push(...named(rule));
   if (without !== undefined) out.push(without);
   if (rule.lock) out.push("The branch is locked.");
   if (r !== null) {
@@ -37,6 +42,8 @@ export function ruleWords(rule: Protection.Rule): string[] {
         ? "These checks have to pass, with the branch up to date:"
         : "These checks have to pass:",
     );
+    if (rule.checksOnCreate)
+      out.push("A new branch starts from a commit that has passed them.");
   }
   if (rule.linearHistory) out.push("History stays linear: no merge commits.");
   if (rule.mergeQueue !== null)
@@ -130,6 +137,7 @@ export function ruleAlso(rule: Protection.Rule): string[] {
     ...(rule.reviews?.lastPush === true ? ["approval of the last push"] : []),
     ...(rule.conversationResolution ? ["resolved conversations"] : []),
     ...(rule.linearHistory ? ["no merge commits"] : []),
+    ...(rule.checksOnCreate ? ["passed checks before a new branch"] : []),
   ];
   const lets = [
     ...(rule.forcePushes ? ["force pushes"] : []),
@@ -139,6 +147,7 @@ export function ruleAlso(rule: Protection.Rule): string[] {
   const admins = !rule.enforceAdmins;
   const without = leavesOut(rule);
   return [
+    ...named(rule),
     ...(without === undefined ? [] : [without]),
     ...(asks.length > 0 ? [`Also asks for ${listed(asks)}.`] : []),
     ...(lets.length > 0 ? [`Allows ${listed(lets)}.`] : []),

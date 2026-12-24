@@ -85,6 +85,8 @@ export function ruleWords(v: unknown): string {
       `${contexts.length === 1 ? "the check" : "the checks"} ${names(contexts)} passing`,
     );
   if (checks?.["strict"] === true) asks.push("the branch up to date");
+  if (r["checksOnCreate"] === true)
+    asks.push("the same of a new branch's commit");
   if (r["conversationResolution"] === true) asks.push("conversations resolved");
   if (r["linearHistory"] === true) asks.push("a linear history");
   if (obj(r["mergeQueue"]) !== null) asks.push("merging through a queue");
