@@ -4,6 +4,7 @@
 // answers how far it has applied, or where to resend from when the batch doesn't follow on. The
 // sender's retention never prunes an event the Tenant hasn't acked.
 
+import type * as SavedNames from "../../saved-names/saved-names.ts";
 import type * as Audit from "@githost/lib/audit";
 import type { Cause } from "@githost/lib/causes";
 import type { Excerpt } from "../../events/excerpt.ts";
@@ -457,6 +458,12 @@ interface RepoChecksEvent extends StreamEventBase {
   readonly checks: DefaultChecks.Val;
 }
 
+/** Every name a key or a secret is saved under there (saved-names/tell). Each replaces the last. */
+interface RepoSavedNamesEvent extends StreamEventBase, SavedNames.Told {
+  readonly type: "repo/saved-names";
+  readonly repoId: number;
+}
+
 /**
  * One of the repository's labels as it stands after a change: created, edited (renamed or
  * recolored), deleted or restored. One event per label, never one per entry carrying it.
@@ -619,6 +626,7 @@ type RepoEvent =
   | RepoVisibilityEvent
   | RepoFactsEvent
   | RepoChecksEvent
+  | RepoSavedNamesEvent
   | RepoLabelEvent
   | RepoMilestoneEvent
   | RepoDeletedEvent
@@ -708,6 +716,7 @@ export type {
   RepoVisibilityEvent,
   RepoFactsEvent,
   RepoChecksEvent,
+  RepoSavedNamesEvent,
   RepoLabelEvent,
   RepoMilestoneEvent,
   RepoDeletedEvent,

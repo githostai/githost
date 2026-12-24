@@ -2934,18 +2934,6 @@ async function sessionRoutes(
                 cut: false,
                 at: Date.now() - 60_000,
                 from: 4_000,
-                // plover was then asked about its goal.
-                ...(at.name === `a${String(PLOVER)}`
-                  ? {
-                      remindedAt: Date.now() - 57_000,
-                      reply: {
-                        text: "The goal isn't done: I need to know which March total to use.",
-                        cut: false,
-                        at: Date.now() - 54_000,
-                        from: 5_000,
-                      },
-                    }
-                  : {}),
               },
             }),
       }),
