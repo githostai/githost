@@ -1,6 +1,8 @@
 // Fine-grained tokens as the tokens page shows them: the permissions a token can carry, a token's
 // row, and its permissions in words. auth's calls are lib/account/tokens.ts.
 
+import { ACCEPTANCE } from "./format.ts";
+
 /** The permissions a token can carry, in the order the form shows them. */
 export const TOKEN_PERMISSIONS = [
   { key: "contents", label: "Contents", hint: "clone, fetch, push" },
@@ -52,7 +54,12 @@ export interface TokenAsk {
  * GitHub's links to its own form. It only fills the form in: whoever makes the token sees all of it, and presses.
  */
 export const tokenAskQuery = (ask: TokenAsk): URLSearchParams =>
-  new URLSearchParams({ new: "1", repo: ask.repo, ...ask.permissions });
+  new URLSearchParams({
+    new: "1",
+    // The form takes `owner/name`; a page has acceptance's repositories by name alone.
+    repo: ask.repo.includes("/") ? ask.repo : `${ACCEPTANCE}/${ask.repo}`,
+    ...ask.permissions,
+  });
 
 /** What a link asked for. Full access and an organization's agents are never filled in from one. */
 export function tokenAsked(query: URLSearchParams): TokenAsk {

@@ -3245,16 +3245,23 @@ function everywhereKey(cursor: string | null): ReachSql.EverywhereKey | null {
 
 /**
  * `GET /reach/everywhere`: the agents given a role on every repository here, those made later too, the highest role
- * first and then by login, with who made each and when it was given (githost#906). For anyone inside.
+ * first and then by login, with who made each and when it was given (githost#906); `working`, not the revoked. For
+ * anyone inside.
  */
 function everywhere(
   access: Tenant.ContextAccess,
   cursor: string | null,
   limit: number,
+  working: boolean,
 ): EverywhereAnswer {
   TenantAuth.requireInside(access);
   const { sql, entity } = access.context;
-  const rows = ReachSql.selectEverywhere(sql, everywhereKey(cursor), limit + 1);
+  const rows = ReachSql.selectEverywhere(
+    sql,
+    everywhereKey(cursor),
+    limit + 1,
+    working,
+  );
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   // An organization's agent has the organization at the top of its path, and the person who made it only in its chain.
@@ -3291,7 +3298,7 @@ function everywhere(
         givenAt: r.givenAt,
       };
     }),
-    total: ReachSql.countEverywhere(sql),
+    total: ReachSql.countEverywhere(sql, working),
     next:
       rows.length > limit && last !== undefined
         ? [last.rank, last.accountId, last.login].join(".")

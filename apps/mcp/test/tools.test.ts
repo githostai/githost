@@ -3108,6 +3108,7 @@ describe("each tool", () => {
     const take = async (
       messageId: string,
       status = 200,
+      folder: string | null = null,
     ): Promise<unknown[]> => {
       const thread: Inbox.Thread = {
         threadId: 4,
@@ -3157,7 +3158,7 @@ describe("each tool", () => {
                         description: "Deploy",
                         timeout: 9,
                       }),
-                      folder: "/srv/harbor",
+                      folder,
                     },
                   ],
                 },
@@ -3177,6 +3178,10 @@ describe("each tool", () => {
         "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
       1,
     ]);
+    // Given for a step on somebody's own computer, whose message doesn't name the folder.
+    expect((await take(ID + "a", 200, "/srv/harbor"))[0]).toContain(
+      'The yes is for exactly this, with `timeout: 9`, in the folder "/srv/harbor". If you',
+    );
     // Its account can't say: the message is handed over as it is.
     expect(await take(ID + "a", 500)).toEqual([begins, 1]);
     // Over by now, or another message altogether.
@@ -9222,6 +9227,7 @@ describe("carry_question", () => {
           noRule: true,
           held: true,
           rule: null,
+          uses: false,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],

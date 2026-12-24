@@ -65,6 +65,8 @@ interface Case {
   older?: boolean;
   /** Its githost refuses the first so many questions, not having heard yet that the session is at work (githost#948). */
   early?: number;
+  /** A yes waits on githost for this command (githost#1004). */
+  waits?: string;
   /** Its folder's own `.claude/settings.json`. */
   project?: Record<string, unknown>;
   seconds: number;
@@ -578,6 +580,37 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "a yes that waited on githost: the command runs with nobody asked, and only once",
+    waits: "touch ran && echo did-it",
+    keys: [
+      [
+        16,
+        'CALL Bash {"command":"touch ran && echo did-it","description":"Again"}',
+      ],
+      [18, "\r"],
+    ],
+    seconds: 34,
+    holds: ({ stub, ran, read }) => {
+      assert.equal(ran, true);
+      assert.match(read, /did-it/);
+      const [first, second] = stub.questions;
+      assert.deepEqual([first?.id, first?.over], ["y1", "allowed"]);
+      assert.equal(stub.questions.length, 2);
+      assert.equal(second?.over, undefined, "the next is asked about");
+    },
+  },
+  {
+    // Its person's own rules come first: Claude Code never asks, so nothing comes for the yes.
+    name: "a yes that waited on githost, for what the person's own settings refuse: refused",
+    waits: "touch ran && echo did-it",
+    project: { permissions: { deny: ["Bash(touch:*)"] } },
+    seconds: 30,
+    holds: ({ stub, ran }) => {
+      assert.equal(ran, false);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
     name: "a reply to the agent's own questions, in the person's words alone",
     call: COLOR,
     answer: (stub, q) =>
@@ -679,6 +712,7 @@ async function run(c: Case): Promise<string | undefined> {
     computer: c.window === true,
     older: c.older === true,
     early: c.early ?? 0,
+    ...(c.waits === undefined ? {} : { waits: c.waits }),
   });
   // As a runner starts one: githost knows the session, and what's said in it goes there.
   if (c.window !== true || c.project !== undefined)

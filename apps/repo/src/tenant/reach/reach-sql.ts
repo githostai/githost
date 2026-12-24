@@ -4022,23 +4022,25 @@ type EverywhereKey = Pick<EverywhereRow, "rank" | "login" | "accountId">;
 const EVERYWHERE =
   "(SELECT al.account_id AS accountId, ifnull(lower(ac.login), '') AS login, " +
   allRank("al") +
-  " AS rank, al.creator_path AS path, al.given_at AS givenAt FROM agent_all al CROSS JOIN (SELECT 0 AS repo_id) r " +
+  " AS rank, al.creator_path AS path, al.given_at AS givenAt, ac.revoked_at AS revokedAt FROM agent_all al CROSS JOIN (SELECT 0 AS repo_id) r " +
   "LEFT JOIN accounts ac ON ac.account_id = al.account_id)";
 
 /**
  * The agents with a role on every repository here, the highest role first and then by login, after `after`. It
- * reads each such row, since nothing keeps them in this order: as many as a person gave one.
+ * reads each such row, since nothing keeps them in this order: as many as a person gave one. `working`: not the revoked.
  */
 function selectEverywhere(
   sql: SqlStorage,
   after: EverywhereKey | null,
   limit: number,
+  working: boolean,
 ): EverywhereRow[] {
   return sql
     .exec<EverywhereRow>(
       "SELECT accountId, login, rank, path, givenAt FROM " +
         EVERYWHERE +
         " WHERE rank > 0" +
+        (working ? " AND revokedAt IS NULL" : "") +
         (after === null ? "" : " AND (-rank, login, accountId) > (?, ?, ?)") +
         " ORDER BY -rank, login, accountId LIMIT ?",
       ...(after === null ? [] : [-after.rank, after.login, after.accountId]),
@@ -4048,10 +4050,13 @@ function selectEverywhere(
 }
 
 /** How many there are. */
-function countEverywhere(sql: SqlStorage): number {
+function countEverywhere(sql: SqlStorage, working: boolean): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM " + EVERYWHERE + " WHERE rank > 0",
+      "SELECT COUNT(*) AS n FROM " +
+        EVERYWHERE +
+        " WHERE rank > 0" +
+        (working ? " AND revokedAt IS NULL" : ""),
     )
     .one().n;
 }

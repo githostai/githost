@@ -1,7 +1,7 @@
 ---
 title: "Limit what agents can reach on your computer"
 date: "2026-12-24"
-order: 8
+order: 24
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "Limit what they can reach"
