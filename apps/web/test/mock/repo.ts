@@ -391,7 +391,15 @@ function code(action: string, p: Record<string, unknown>): Response {
         page: Number(p.page ?? 1),
         perPage: Number(p.perPage ?? 250),
         commits: same ? [] : commits.slice(0, 2).reverse(),
-        files: same ? [] : pullDiff,
+        // Its colors are never ready at once, so a page that doesn't wait asks again.
+        files: same
+          ? []
+          : pullDiff.map((f) =>
+              p.hl === true && p.hlWait !== 0
+                ? { ...f, hl: colorsOf(f.patch) }
+                : f,
+            ),
+        ...(p.hl === true && p.hlWait === 0 && !same ? { hlLate: true } : {}),
         filesTruncated: false,
         totalFiles: same ? 0 : 1,
       });
