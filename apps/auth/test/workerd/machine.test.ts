@@ -814,6 +814,24 @@ describe("an agent's session on a person's own machine", () => {
     await begin();
     expect(await lastRunTold()).toMatchObject({ state: "running", session });
     expect(await lastRunTold()).not.toHaveProperty("window");
+    // Named by its person since, it's told by that name once the agent has been at work there again.
+    const named = await call(
+      PERSON,
+      await person(),
+      "PATCH",
+      "/machines/" + MACHINE.id,
+      { name: "Boat shed" },
+    );
+    expect(named.status).toBe(200);
+    await begin();
+    await call(AGENT, await agent(), "POST", "/session/machine/end", {
+      session,
+      how: "away",
+    });
+    expect(await lastRunTold()).toMatchObject({
+      state: "asleep",
+      window: { account: PERSON, computer: "Boat shed" },
+    });
   });
 
   it("sleeps when the plugin goes away, wakes on the same conversation, and a new conversation moves it there", async () => {

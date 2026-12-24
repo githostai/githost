@@ -221,6 +221,7 @@ function askedOfKept(
           ) ?? undefined)
         : undefined,
     askedAt: kept.askedAt,
+    called: kept.callsItself === null ? null : kept.name,
   };
 }
 
@@ -298,6 +299,14 @@ async function askPerson(
     heard.answer,
     heard.subagents,
   );
+  if (heard.called !== undefined)
+    MachineSql.setCalled(
+      context.sql,
+      agent.accountId,
+      machine.id,
+      askedId,
+      heard.called,
+    );
   return heard;
 }
 
@@ -322,12 +331,16 @@ async function answerOf(
     );
   const before = choice();
   if (before?.answer === "machine") {
+    let called: Machine.Asked["called"];
     try {
-      await askAt(access, agent, askedId, { machine, atWork: true });
+      ({ called } = await askAt(access, agent, askedId, {
+        machine,
+        atWork: true,
+      }));
     } catch (error) {
       console.error("machine: its person hasn't heard it's in use", error);
     }
-    return { ...UNASKED, answer: "machine" };
+    return { ...UNASKED, answer: "machine", called };
   }
   const chosenAt = before?.answer === "githost" ? before.at : undefined;
   const asked = await askAt(access, agent, askedId, {
@@ -357,6 +370,7 @@ async function answerOf(
       pictures: now.pictures,
       subagents: now.subagents,
       yes: now.answer === "githost" ? now.mark : undefined,
+      called: asked.called,
     };
   return {
     ...asked,

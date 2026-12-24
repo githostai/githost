@@ -13,6 +13,7 @@ import migration0009 from "../../migrations/session-machines/0009-pictures.sql";
 import migration0010 from "../../migrations/session-machines/0010-subagents.sql";
 import migration0011 from "../../migrations/session-machines/0011-used.sql";
 import migration0012 from "../../migrations/session-machines/0012-given-name.sql";
+import migration0013 from "../../migrations/session-machines/0013-called.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -76,6 +77,12 @@ const machineMigrations: readonly Migration[] = [
     version: 12,
     name: "given-name",
     sql: migration0012,
+  },
+  {
+    aspect: "session-machines",
+    version: 13,
+    name: "called",
+    sql: migration0013,
   },
 ];
 
@@ -343,7 +350,7 @@ function selectSessionMachine(
 ): Machine.Session | undefined {
   return sql
     .exec<Machine.Session>(
-      "SELECT session, machineId, name, transcripts, askedId FROM SessionMachine " +
+      "SELECT session, machineId, name, called, transcripts, askedId FROM SessionMachine " +
         "WHERE accountId = ? AND session = ?",
       accountId,
       session,
@@ -359,14 +366,15 @@ function upsertSessionMachine(
   subagents: boolean,
 ): void {
   sql.exec(
-    "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId, subagents) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
+    "INSERT INTO SessionMachine (accountId, session, machineId, name, called, transcripts, askedId, subagents) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (accountId, session) DO UPDATE SET " +
       "transcripts = excluded.transcripts, subagents = excluded.subagents " +
       "WHERE transcripts <> excluded.transcripts OR subagents <> excluded.subagents",
     accountId,
     row.session,
     row.machineId,
     row.name,
+    row.called,
     row.transcripts,
     row.askedId,
     subagents ? 1 : 0,
@@ -485,6 +493,25 @@ function setMachineAnswer(
     askedId,
     transcripts,
     helped,
+  );
+}
+
+/** What one person calls the machine, for every session of the agent's there that's theirs (a write for each it changes). */
+function setCalled(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+  askedId: number,
+  called: string | null,
+): void {
+  sql.exec(
+    "UPDATE SessionMachine SET called = ? " +
+      "WHERE accountId = ? AND machineId = ? AND askedId = ? AND called IS NOT ?",
+    called,
+    accountId,
+    machineId,
+    askedId,
+    called,
   );
 }
 
@@ -662,6 +689,7 @@ export {
   renameMachine,
   setUsed,
   setMachineAnswer,
+  setCalled,
   setPluginOld,
   upsertSessionMachine,
 };
