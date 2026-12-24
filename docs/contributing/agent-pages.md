@@ -73,7 +73,7 @@ place among the stopped (`isTrying` in auth's `ending.ts`). After the last try i
 person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
 starting and unreachable are never shown.
 
-Ending a session isn't stopping the agent, so it reads "Session ended". So does an agent whose codespace was deleted: nothing failed. Its header then says what went with the codespace, in counts and never by name, since more people read the page than may open the codespace, and says a loss or its absence only where githost looked (`wentWords` in `left-work.ts`). A start begins a new conversation there, and a message doesn't start one. How long an agent may take to answer before the
+Ending a session isn't stopping the agent, so it reads "Session ended". So does an agent whose codespace was deleted: nothing failed. Its header then says what went with the codespace, in counts and never by name, since more people read the page than may open the codespace, and says a loss or its absence only where githost looked (`wentWords` in `left-work.ts`). Where that codespace went before a conversation began in it, the agent reads **Didn't start**, and what it was asked is shown and offered on the start form. A start begins a new conversation there, and a message doesn't start one. How long an agent may take to answer before the
 page says something is wrong is `REACH`, in the same file and nowhere else.
 
 ## An open page keeps up

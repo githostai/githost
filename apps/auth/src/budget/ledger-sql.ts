@@ -14,6 +14,7 @@ import marks0001 from "../../migrations/ledger-marks/0001-marks.sql";
 import carry0001 from "../../migrations/ledger-carry/0001-carry.sql";
 import asks0001 from "../../migrations/ledger-asks/0001-asks.sql";
 import spentOn0001 from "../../migrations/ledger-spent-on/0001-spent-on.sql";
+import used0001 from "../../migrations/ledger-used/0001-used.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
@@ -32,6 +33,8 @@ const ledgerMigrations: readonly Migration[] = [
     name: "spent-on",
     sql: spentOn0001,
   },
+  // When it last used Claude (githost#910): a column of SpendTold.
+  { aspect: "ledger-used", version: 1, name: "used", sql: used0001 },
 ];
 
 const COLUMNS =
@@ -74,6 +77,8 @@ interface SpendTold {
   readonly ownSince: number | null;
   /** What of `own` its home hasn't been told, by goal. */
   readonly spentOn: Ledger.SpentOn;
+  /** When it last used Claude; null: not known. */
+  readonly usedAt: number | null;
 }
 
 // Written by `save` alone.
@@ -89,8 +94,9 @@ function selectTold(sql: SqlStorage, accountId: number): SpendTold | undefined {
       own: number;
       ownSince: number | null;
       spentOn: string | null;
+      usedAt: number | null;
     }>(
-      "SELECT toldAt, said, dueAt, own, ownSince, spentOn FROM SpendTold WHERE accountId = ?",
+      "SELECT toldAt, said, dueAt, own, ownSince, spentOn, usedAt FROM SpendTold WHERE accountId = ?",
       accountId,
     )
     .toArray()[0];
@@ -187,6 +193,8 @@ interface Change {
   readonly own?: number | undefined;
   /** All it spent since its home was told, by goal, `own` included. */
   readonly spentOn?: Ledger.SpentOn | undefined;
+  /** The newest of those calls to Claude. */
+  readonly usedAt?: number | undefined;
   readonly runs?: readonly Ledger.Run[] | undefined;
   readonly counted?: readonly string[] | undefined;
   readonly marks?: Marks | undefined;
@@ -229,19 +237,21 @@ function setMarks(sql: SqlStorage, accountId: number, marks: Marks): void {
 function save(
   context: Account.Context,
   books: Ledger.Books,
-  { own = 0, spentOn, runs, counted, marks }: Change = {},
+  { own = 0, spentOn, usedAt, runs, counted, marks }: Change = {},
 ): void {
   const now = Date.now();
   const { rev } = context.sql
     .exec<{ rev: number }>(
-      "INSERT INTO SpendTold (accountId, own, ownSince, spentOn, runs, counted, marks, books, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) " +
+      "INSERT INTO SpendTold (accountId, own, ownSince, spentOn, usedAt, runs, counted, marks, books, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1) " +
         "ON CONFLICT (accountId) DO UPDATE SET own = own + excluded.own, " +
-        "ownSince = coalesce(ownSince, excluded.ownSince), spentOn = coalesce(excluded.spentOn, spentOn), runs = coalesce(excluded.runs, runs), " +
+        "ownSince = coalesce(ownSince, excluded.ownSince), spentOn = coalesce(excluded.spentOn, spentOn), " +
+        "usedAt = CASE WHEN usedAt > excluded.usedAt THEN usedAt ELSE coalesce(excluded.usedAt, usedAt) END, runs = coalesce(excluded.runs, runs), " +
         "counted = coalesce(excluded.counted, counted), marks = coalesce(excluded.marks, marks), books = excluded.books, rev = rev + 1 RETURNING rev",
       context.entity.accountId,
       own,
       own > 0 ? now : null,
       spentOn === undefined ? null : JSON.stringify(spentOn),
+      usedAt ?? null,
       runs === undefined ? null : JSON.stringify(runs),
       counted === undefined ? null : JSON.stringify(counted),
       marks === undefined ? null : JSON.stringify(marks),

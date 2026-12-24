@@ -168,7 +168,14 @@ void test("a fact that isn't known never gives an answer that no known value wou
     waits: [null, wait],
   } as const;
   const goals = [null, IDLE, facts({}).goal, { ...IDLE, state: "says_done" }];
-  const states = ["starting", "running", "asleep", "none", "never"] as const;
+  const states = [
+    "starting",
+    "running",
+    "asleep",
+    "none",
+    "unbegun",
+    "never",
+  ] as const;
   const goalsKnown = goals as StandingFacts<number>["goal"][];
   const names = ["turn", "unheardSince", "writtenSince", "waits"] as const;
   for (const goal of goalsKnown)
@@ -201,11 +208,11 @@ void test("a fact that isn't known never gives an answer that no known value wou
 });
 
 void test("with no session: starting, ended, or never begun", () => {
-  const at = (state: "starting" | "none" | "never") =>
+  const at = (state: "starting" | "none" | "unbegun" | "never") =>
     is({ session: { state, since: 30 }, turn: undefined })[0];
   assert.deepEqual(
-    [at("starting"), at("none"), at("never")],
-    ["starting", "ended", "not-started"],
+    [at("starting"), at("none"), at("unbegun"), at("never")],
+    ["starting", "ended", "didnt-start", "not-started"],
   );
 });
 
