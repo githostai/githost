@@ -922,19 +922,21 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
 
 /**
  * An agent's ended work (docs/contributing/runners.md): when its session stops,
- * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create
+ * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`, and what's in another worktree or clone
+ * of the same repository at `<time>-<folder>`, with `-2` and so on where that's taken (githostd's ended.rs, whose
+ * `file_name` leaves nothing of a folder named only in another script: `<time>-`). An agent may only create
  * its own there, or add to it in a git push while it's being saved (CanParams.grows), never force or
  * delete one, and only where it may write at all; there its
  * grants' ref limits here don't apply (a fine-grained token's own refs, branch protection and
  * path grants do).
  */
-const ENDED_TIME = /^\d{8}T\d{4}(?:\d{2})?Z$/;
+const ENDED_NAME = /^\d{8}T\d{4}(?:\d{2})?Z(?:-[A-Za-z0-9_-]*)?$/;
 
 function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
   const rest = ref.slice(ENDED.length);
   const cut = rest.lastIndexOf("/");
   const login = rest.slice(0, cut);
-  const time = rest.slice(cut + 1);
+  const name = rest.slice(cut + 1);
   if (s.login === null)
     refuse(
       403,
@@ -948,7 +950,7 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
   if (
     cut <= 0 ||
     login.toLowerCase() !== me.toLowerCase() ||
-    !ENDED_TIME.test(time)
+    !ENDED_NAME.test(name)
   )
     refuse(
       403,

@@ -38,6 +38,38 @@ function migrationsAt(dir: string, commit: string): MigrationFile[] {
     });
 }
 
+/** A file's migrations written in code, not SQL: entries of a list that have `run` (packages/lib/src/migrate.ts). */
+export function codeMigrationsIn(source: string): string[] {
+  const entry =
+    /aspect: "([^"]+)",\s*version: (\d+),\s*name: "([^"]+)",\s*(?:\/\/[^\n]*\s*)*run\b/g;
+  return [...source.matchAll(entry)].map(
+    ([, aspect, version, name]) =>
+      `${String(aspect)} ${String(version)}, ${String(name)}`,
+  );
+}
+
+/** Every migration written in code at `commit`, each with the file it's in. */
+function codeMigrationsAt(dir: string, commit: string): string[] {
+  const files = git(
+    dir,
+    ...["ls-tree", "-r", "--name-only", commit, "--", "apps", "packages"],
+  )
+    .split("\n")
+    .filter((f) => /\/src\/.*\.ts$/.test(f) && !f.endsWith(".test.ts"));
+  const having = new Set(
+    git(dir, "grep", "-lE", 'aspect: "', commit, "--", "apps", "packages")
+      .split("\n")
+      .map((f) => f.slice(commit.length + 1)),
+  );
+  return files
+    .filter((f) => having.has(f))
+    .flatMap((f) =>
+      codeMigrationsIn(git(dir, "show", `${commit}:${f}`)).map(
+        (m) => `${f}: ${m}`,
+      ),
+    );
+}
+
 const key = (m: MigrationFile): string => `${m.folder}/${String(m.number)}`;
 
 export interface MigrationChanges {
@@ -149,6 +181,11 @@ if (import.meta.main) {
   list("New migrations, each to be read", added);
   if (added.length > 0)
     console.log(`  git diff ${from} ${to} -- ':(glob)**/migrations/**'`);
+  const ran = new Set(codeMigrationsAt(root, from));
+  list(
+    "New migrations written in code, each to be read there",
+    codeMigrationsAt(root, to).filter((m) => !ran.has(m)),
+  );
   list(
     "Routes gone that the older code asks for (was one renamed?)",
     goneSince(root, from, to),

@@ -279,7 +279,13 @@ export interface Compare {
   status: "identical" | "ahead" | "behind" | "diverged";
   /** Two heads of a pull request, the newer rebased, amended or brought up to date (engine.ts CodeActions compare). */
   since?:
-    | { rewritten: boolean; moved: boolean; carried: boolean }
+    | {
+        rewritten: boolean;
+        moved: boolean;
+        carried: boolean;
+        fromStart?: boolean | undefined;
+        why?: "conflict" | "large" | "unrelated" | null | undefined;
+      }
     | null
     | undefined;
   aheadBy: number;

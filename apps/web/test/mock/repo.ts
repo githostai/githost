@@ -6820,10 +6820,12 @@ function agentsSpent(url: URL): Response {
           ...one,
           below: 0,
           lastAt: Date.now() - 6 * 3_600_000 - 60_000,
+          now: false,
           on: [{ goal: "", ...one }],
         },
       ],
       agentsCount: 1,
+      spendingNow: { agents: 0, more: false },
       goals: [{ goal: "", ...one }],
     });
   }
@@ -6849,6 +6851,7 @@ function agentsSpent(url: URL): Response {
         ...spent(12),
         below: 5_000_000,
         lastAt: Date.now(),
+        now: true,
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6861,10 +6864,13 @@ function agentsSpent(url: URL): Response {
         ...spent(5, 1),
         below: 0,
         lastAt: null,
+        now: false,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],
     agentsCount: 4,
+    // One of those not named is, too.
+    spendingNow: { agents: 2, more: false },
     goals: [
       { goal: issue, ...spent(9) },
       { goal: '"Tidy the <docs>"', ...spent(5, 1) },

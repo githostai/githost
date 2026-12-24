@@ -2422,16 +2422,23 @@ void describe("server rendering", () => {
     assert.match(week, /Tidy the &lt;docs/);
     assert.match(
       week,
-      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+      /2 other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
     );
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);
     // How many agents it was, those not named included.
     assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
+    // Who is spending now, by name where the list has it, and on its row.
+    assert.match(
+      week,
+      /2 agents are spending now: <a href="\/agents\/ada\/ledger-bot"[^>]*>ledger-bot<\/a> and 1 other</,
+    );
+    assert.equal(week.match(/>spending now</g)?.length, 1);
     // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
     assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /No agent is spending now</);
     assert.match(today, /last spent <[^>]*>6\shours ago</);
     assert.match(today, />A usual day is about \$4\.00</);
     assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);
@@ -3536,9 +3543,10 @@ void describe("server rendering", () => {
     // identify, the unread count, the repository (2), the workflows and runs, their people.
     assert.equal(list.headers.get("x-githost-web-subrequests"), "8");
     // A workflow named by its file, as GitHub's workflow URL does.
-    const byFile = await (
-      await get("/acceptance/atlas/actions?workflow=ci.yml")
-    ).text();
+    const oneWorkflow = await get("/acceptance/atlas/actions?workflow=ci.yml");
+    // Two more to somebody who writes here and pays: its file, and what it cost.
+    assert.equal(oneWorkflow.headers.get("x-githost-web-subrequests"), "10");
+    const byFile = await oneWorkflow.text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
     // What it cost its account this month, to one of its administrators, and the way to the rest of the month.
     assert.match(

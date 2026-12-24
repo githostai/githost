@@ -655,12 +655,25 @@ const MAX_THREAD_BYTES = 4 * 1024 * 1024;
 const PAGE_VERDICTS = 100;
 
 /**
+ * A reviewer's verdict; one that was dismissed says what it was and what ended it, for as long as its version is kept: a new `base`,
+ * a push (`stale`) or somebody (`dismiss`). Absent from 59's answers.
+ */
+interface PullVerdict extends ReviewVal {
+  readonly ended?:
+    | {
+        readonly was: "APPROVED" | "CHANGES_REQUESTED";
+        readonly by: "base" | "stale" | "dismiss";
+      }
+    | undefined;
+}
+
+/**
  * Each reviewer's standing review: their latest approval or change request (dismissed, when it was),
  * or their latest comment while they've given neither. The most recent first, at most PAGE_VERDICTS;
  * `total` counts every reviewer who has one.
  */
 interface PullVerdicts {
-  readonly items: readonly ReviewVal[];
+  readonly items: readonly PullVerdict[];
   readonly total: number;
 }
 
@@ -770,6 +783,7 @@ export type {
   PullViewer as Viewer,
   PullPageRead as PageRead,
   PullView as View,
+  PullVerdict as Verdict,
   PullVerdicts as Verdicts,
   ProposalTarget,
   Applied,
