@@ -362,6 +362,8 @@ export const RUNNER_TITLE = "githost-runner";
 export interface AgentStands {
   readonly is: Standing;
   readonly words: string;
+  /** Its mark and color, as a StateLabel's session state (components/states.ts), where it's drawn as a label. */
+  readonly mark: string | null;
   /** The viewer has something to do before it goes on. */
   readonly yours: boolean;
   /** It asked them something and works on meanwhile. */

@@ -7,10 +7,12 @@ import {
   standingWords,
   type Stands,
 } from "@githost/lib/standing";
+import { type Look, lookOf } from "../../components/states.ts";
 import { accountPath, lasting } from "../format.ts";
 import type { AgentStands, AgentThere, AskedHere } from "../machine-view.ts";
 import { askedHref, atWrote } from "../account/ask-words.ts";
 import type { AskedIn } from "../account/asked-in.ts";
+import { standsMark } from "../account/stands-mark.ts";
 import { asksYou, isQuestion, type Spoke } from "../account/spoke-words.ts";
 
 /**
@@ -56,14 +58,19 @@ export function standsThere(
   const theirs = s.who === viewer;
   const yours = theirs && KINDS[s.is] === "answer";
   const { label } = standingWords(s, viewer);
+  const mark = standsMark(s, theirs);
+  // Amber and red are for what somebody has to act on. Anything else is plain, so that those stand out.
+  const { v } = lookOf(mark, "session");
+  const marked = v === "attention" || v === "danger";
   const words =
     s.is === "unheard" && s.since !== null
       ? `${label} ${lasting(s.since, now)}`
       : label;
   return {
     is: s.is,
-    // "Waiting for you" is marked, and reads as Home's; the rest go on from its name.
-    words: yours ? words : inLine(words),
+    // A label reads as the agent's page has it; the rest go on from its name.
+    words: marked ? words : inLine(words),
+    mark: marked ? mark : null,
     yours,
     asked: theirs && s.is === "working",
     trouble: KINDS[s.is] === "trouble",
@@ -114,30 +121,45 @@ export interface HowItIs {
   readonly words: string;
   /** Its person has something to do before it goes on. */
   readonly yours: boolean;
+  /** Drawn as a label, with this mark and color; null for words alone. */
+  readonly look: Look | null;
 }
 
-const plain = (words: string): HowItIs => ({ words, yours: false });
+const plain = (words: string): HowItIs => ({ words, yours: false, look: null });
+
+const said = ({ words, yours, mark }: AgentStands): HowItIs => ({
+  words,
+  yours,
+  look: mark === null ? null : lookOf(mark, "session"),
+});
 
 /** It asked them something in its session, or has stopped since it asked. */
-export const WAITS_FOR_YOU: HowItIs = { words: "Waiting for you", yours: true };
+export const WAITS_FOR_YOU: HowItIs = {
+  words: "Waiting for you",
+  yours: true,
+  look: lookOf("asking", "session"),
+};
 
 /** How `a` is, in the row of who's here. `up`: its codespace runs, without which nobody there is awake. */
 export function howItIs(a: AgentThere, up: boolean): HowItIs {
   const { stands } = a;
   if (a.held) return plain("waiting");
   // What it needs of its person can be given whether or not anything is running.
-  if (stands !== null && (stands.yours || stands.trouble))
-    return { words: stands.words, yours: stands.yours };
+  if (stands !== null && (stands.yours || stands.trouble)) return said(stands);
   const awake = up && a.state === "awake";
   if (up && a.needs === "sign-in")
-    return { words: "waiting for you to sign in to Claude", yours: true };
+    return {
+      words: "Waiting for you to sign in to Claude",
+      yours: true,
+      look: lookOf("sign_in", "codespace"),
+    };
   if (up && a.needs === "runner") return plain("waiting for githost-runner");
   if (up && a.needs === "room") return plain("waiting for room");
   if (stands === null || !(awake || stands.lasts))
     return plain(up ? a.state : "asleep");
   if (stands.asked) return plain("working, and asked you something");
   return saysTurn(stands.is) || KINDS[stands.is] !== "session"
-    ? { words: stands.words, yours: false }
+    ? said(stands)
     : // Awake there, though its row last heard of a session coming or going.
       plain("awake");
 }
@@ -152,8 +174,7 @@ export function howHere(
 ): HowItIs {
   if (inTurn === true) return plain("working");
   if (stands?.asked === true && inTurn === false) return WAITS_FOR_YOU;
-  if (stands != null && KINDS[stands.is] !== "session")
-    return { words: stands.words, yours: stands.yours };
+  if (stands != null && KINDS[stands.is] !== "session") return said(stands);
   if (inTurn === undefined && stands?.is === "working") return plain("working");
   return plain(
     inTurn === false || stands?.is === "resting" ? "resting" : "awake",

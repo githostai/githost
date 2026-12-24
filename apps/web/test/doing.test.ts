@@ -8,6 +8,7 @@ import type { AgentStands, AgentThere } from "../src/lib/machine-view.ts";
 import {
   howHere,
   howItIs,
+  type HowItIs,
   questionTo,
   standsThere,
 } from "../src/lib/workspace/doing.ts";
@@ -87,30 +88,61 @@ const there: AgentThere = {
   mark: { day: "", night: "" },
 };
 
+/** What's said, whether it's theirs to act on, and the mark and color it has where it's drawn as a label. */
+const drawn = ({ words, yours, look }: HowItIs) => [
+  words,
+  yours,
+  look === null ? null : `${look.icon} ${look.v}`,
+];
 const how = (a: Partial<AgentThere>, up = true) =>
   howItIs({ ...there, ...a }, up);
 
 void test("the row says who waits for its person first, also in a codespace that's asleep", () => {
+  const yours = ["Waiting for you", true, "comment attention"];
   for (const is of ["asking", "says-done"] as const)
     for (const up of [true, false])
       assert.deepEqual(
-        how({ stands: stands(is, { who: ADA.id }), state: "asleep" }, up),
-        { words: "Waiting for you", yours: true },
+        drawn(
+          how({ stands: stands(is, { who: ADA.id }), state: "asleep" }, up),
+        ),
+        yours,
       );
-  // Its goal isn't done, and a word from its person is all it takes.
+  // Its goal isn't done, and a word from its person is all it takes. There's no question to answer.
   assert.deepEqual(
-    how({ stands: stands("goal-not-done", { who: ADA.id }), state: "asleep" }),
-    { words: "Goal not done", yours: true },
+    drawn(
+      how({
+        stands: stands("goal-not-done", { who: ADA.id }),
+        state: "asleep",
+      }),
+    ),
+    ["Goal not done", true, "target attention"],
   );
   // Asked of somebody else, it isn't theirs to answer.
-  assert.deepEqual(how({ stands: stands("asking", { who: 8 }) }), {
-    words: "waiting for somebody",
-    yours: false,
-  });
-  assert.deepEqual(how({ stands: stands("working", { who: ADA.id }) }), {
-    words: "working, and asked you something",
-    yours: false,
-  });
+  assert.deepEqual(drawn(how({ stands: stands("asking", { who: 8 }) })), [
+    "waiting for somebody",
+    false,
+    null,
+  ]);
+  assert.deepEqual(drawn(how({ stands: stands("working", { who: ADA.id }) })), [
+    "working, and asked you something",
+    false,
+    null,
+  ]);
+});
+
+void test("what somebody has to put right is marked as on the agent's own page", () => {
+  for (const [s, want] of [
+    [stands("stuck", { cause: "budget" }), "Out of budget, stop attention"],
+    [stands("stuck", { cause: "key-refused" }), "Can't go on, x-circle danger"],
+    [
+      stands("unheard", { since: NOW - 6 * 60_000 }),
+      "Not getting messages for 6\u00a0minutes, alert attention",
+    ],
+    [stands("stopped"), "stopped, "],
+  ] as const) {
+    const [words, , look] = drawn(how({ stands: s, state: "asleep" }));
+    assert.equal(`${String(words)}, ${String(look ?? "")}`, want);
+  }
 });
 
 void test("what its start waits for there, and that it's asleep, are the codespace's to say", () => {
@@ -139,23 +171,13 @@ void test("the row has the words Home and its own page have", () => {
     how({ stands: stands("waiting", { waits: started }) }).words,
     "running a command",
   );
-  assert.equal(
-    how({ stands: stands("stuck", { cause: "budget" }) }).words,
-    "out of budget",
-  );
-  assert.equal(
-    how({ stands: stands("unheard", { since: NOW - 6 * 60_000 }) }).words,
-    "not getting messages for 6\u00a0minutes",
-  );
 });
 
 void test("in its own place its machine's word on whether it's in a turn goes first", () => {
   // Its row hears of a turn's end late, and of its question at once.
   const asked = stands("working", { who: ADA.id });
-  assert.deepEqual(howHere(false, asked), {
-    words: "Waiting for you",
-    yours: true,
-  });
+  assert.equal(howHere(false, asked).words, "Waiting for you");
+  assert.equal(howHere(false, asked).yours, true);
   assert.equal(howHere(true, asked).words, "working");
   assert.equal(howHere(false, stands("working")).words, "resting");
   assert.equal(howHere(true, stands("resting")).words, "working");

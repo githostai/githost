@@ -5,10 +5,8 @@ import * as Ending from "@githost/auth/ending";
 import type * as Session from "@githost/auth/session";
 import { isCause } from "@githost/lib/causes";
 import {
-  ranOut,
   standingWords,
   standsOf,
-  type Standing,
   type StandingFacts,
   type StandingGoal,
   type StandingHold,
@@ -20,6 +18,7 @@ import { restingSince, workingSince } from "./agent-state.ts";
 import type { HeldShown } from "./agent-header";
 import type { AgentHalt } from "./profile";
 import type { RestShown } from "./rest-words";
+import { standsMark } from "./stands-mark.ts";
 
 /** What its page read of it, as far as how it stands goes. */
 export interface AccountRead {
@@ -224,38 +223,12 @@ export function accountFacts(a: AccountRead): StandingFacts<string> {
 export const standsHere = (a: AccountRead, now: number): Stands<string> =>
   standsOf(accountFacts(a), now);
 
-/** The mark and color a state has, as a StateLabel's session state (components/states.ts). One left out doesn't compile. */
-const MARKS: Readonly<Record<Standing, string>> = {
-  working: "running",
-  starting: "starting",
-  asking: "waiting",
-  "says-done": "waiting",
-  "goal-not-done": "idle",
-  waiting: "waiting",
-  "goes-on": "waiting",
-  stuck: "failed",
-  unheard: "unheard",
-  resting: "done",
-  ended: "none",
-  "not-started": "none",
-  stopped: "none",
-  revoked: "none",
-  retired: "none",
-  unavailable: "unavailable",
-};
-
 /** How it stands as a StateLabel: amber where it needs somebody, and quiet where it goes on by itself. */
 export function standsLabel(
   s: Stands<string>,
   reader: string | null,
 ): { readonly state: string; readonly label: string } {
   const { label } = standingWords(s, reader, s.who);
-  const yours = reader !== null && s.who === reader;
-  const state =
-    yours && (s.is === "asking" || s.is === "says-done" || s.is === "waiting")
-      ? "asking"
-      : s.is === "stuck" && ranOut(s.cause)
-        ? "exhausted"
-        : MARKS[s.is];
+  const state = standsMark(s, reader !== null && s.who === reader);
   return { state, label };
 }
