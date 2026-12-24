@@ -90,7 +90,7 @@ const them = left.total === 1 ? "it" : "them";
           <input type="hidden" name="tip" value={left.tip} />
           {left.pages.filter((p) => p.reads).map((p) => <input type="hidden" name="page" value={p.path} />)}
           {/* Refused a moment ago: it would be again, until the two are merged. */}
-          {clash === null && <Button type="submit" name="action" value="publish-wiki" {...(merging === null ? {} : { variant: "invisible" as const })}>{merging === null ? "Publish" : "Try publishing again"}</Button>}
+          {clash === null && <Button type="submit" name="action" value="publish-wiki">{merging === null ? "Publish" : "Try publishing again"}</Button>}
           {left.mayDiscard && <a href={`${here}?confirm=discard-wiki#wiki-left`}>Discard…</a>}
         </form>
       )}
