@@ -1604,7 +1604,8 @@ fn send_large(
         .collect();
     let time = Time {
         until: ctx.until,
-        first_by_size: true,
+        // Not where an uncommitted file, or another clone's, has had it: an end waits so long and no longer.
+        first_by_size: Instant::now() < ctx.until,
     };
     let refname = format!("refs/heads/{}", ctx.branch);
     let not = send(http, url, ctx, &refname, &sending, time);
@@ -1722,7 +1723,7 @@ fn to_lfs(
     };
     let all = Time {
         until: ctx.until,
-        first_by_size: true,
+        first_by_size: Instant::now() < ctx.until,
     };
     for (names, time) in [(others, third), (only, all)] {
         let files: Vec<(&String, File)> = names
