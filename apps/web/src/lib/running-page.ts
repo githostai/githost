@@ -241,9 +241,8 @@ function keepInSight(section: HTMLElement, line: HTMLElement): void {
 
 /**
  * Where Back goes: the page of githost somebody came here from, where the browser says which. Undefined where it was
- * somewhere else, or a page that would only send them here again (signing in, or this one) or whose work
- * is done (the form that saved this file, empty now), and Back is then the
- * repository's files.
+ * somewhere else, a page that would only send them here again (signing in, or this one), or a file's editor, which is
+ * empty once it has saved this one. Back is then the repository's files.
  */
 export function backTo(referrer: string, here: string): string | undefined {
   if (!URL.canParse(referrer)) return undefined;

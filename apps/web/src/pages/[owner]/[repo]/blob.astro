@@ -10,7 +10,7 @@ import RefBar from "../../../components/RefBar.astro";
 import Who from "../../../components/Who.astro";
 import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
-import ToPull from "../../../components/repo/ToPull.astro";
+import AfterCommit from "../../../components/repo/AfterCommit.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
@@ -145,7 +145,7 @@ const note = flash(Astro.url);
 ---
 <Layout title={`${parts.at(-1)} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls }}>
   <div class="stack">
-    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}<ToPull repo={name} url={Astro.url} /></Flash>}
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}<AfterCommit repo={name} ref={at} path={path} url={Astro.url} /></Flash>}
     <RefBar create={current.startsWith("refs/heads/") && viewerCan(repo, "contents:write") ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={refs.filter((r) => r.name.startsWith("refs/heads/")).map((r) => refName(r.name))} tags={refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => shortRef(r.name))} defaultBranch={repo.defaultBranch} href={(r) => blobPath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped} path={path} title={!titled} />
     {blob === null ? (
       <Blankslate icon="file" level={2} title={`${label} has no ${path}`}>
