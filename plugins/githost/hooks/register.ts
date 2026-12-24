@@ -5306,14 +5306,25 @@ async function chooseAnswers($: Host, e: unknown): Promise<string> {
       : "Only you can change this, typed at this computer's terminal.";
   return answersLine(
     await answersHere($).catch(() => false),
-    await answersStop($).catch(() => undefined),
+    await answersStop().catch(() => undefined),
+    await sharedAt($).catch(() => undefined),
   );
+}
+
+/** Where its person says yes to sharing what's said on this computer: its page on githost. */
+async function sharedAt($: Host): Promise<string | undefined> {
+  if (shipping === undefined) return undefined;
+  const { shipper, id } = shipping;
+  // Whose the conversation is, as begin_session gave it: githost's address, then the agent's id.
+  const [githost] = (await shipper.kept(id))?.who.split(" ") ?? [];
+  if (githost === undefined || !URL.canParse(githost)) return undefined;
+  return `${githost}/settings/runners/computers/${(await machineOf($)).id}`;
 }
 
 /** Why no question asked here can be answered on githost, whatever its person chose; undefined where nothing stops it. */
 type AnswersStop = "person" | "unshared" | "rule" | undefined;
 
-async function answersStop($: Host): Promise<AnswersStop> {
+async function answersStop(): Promise<AnswersStop> {
   if (courier?.forPerson === true) return "person";
   // A runner's session has no such yes to wait for, and githost knows who may read it.
   if (courier?.isAgent !== true || shipping === undefined) return undefined;
@@ -5323,16 +5334,22 @@ async function answersStop($: Host): Promise<AnswersStop> {
 }
 
 /** What `/githost-answers` says: what its person chose, and what that comes to in this window. */
-export function answersLine(on: boolean, stop: AnswersStop): string {
+export function answersLine(
+  on: boolean,
+  stop: AnswersStop,
+  shares?: string,
+): string {
   const off = `/${ANSWERS_COMMAND} off`;
+  const page =
+    shares ?? "this computer's page on githost (Settings › Computers)";
   const all = `On: when Claude Code asks whether your agent may run a command or change a file, or your agent asks you something, you can answer on githost too, such as from your phone. A yes there runs the command here.`;
   switch (stop) {
     case "person":
       return `Not in this window: it's signed in to githost as you and not as an agent, so githost isn't told what Claude Code asks here. To be asked on your phone, give the work to an agent. ${on ? `In your agents' windows on this computer it's on. Off: ${off}.` : `In your agents' windows on this computer it's off. On: /${ANSWERS_COMMAND} on.`}`;
     case "unshared":
       return on
-        ? `On, but not for this conversation yet: githost tells you that something is asked here, and not what, until you say yes to sharing the conversation, on this computer's page on githost (Settings › Computers). Off: ${off}.`
-        : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone, say yes to sharing this conversation, on this computer's page on githost (Settings › Computers), and type /${ANSWERS_COMMAND} on. Your yes to a command there then runs it here.`;
+        ? `On, once you say yes to sharing this conversation: ${page}. Until then githost tells you that something is asked here, and not what. Off: ${off}.`
+        : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone, type /${ANSWERS_COMMAND} on, and say yes to sharing this conversation: ${page}. Your yes to a command there then runs it here.`;
     case "rule":
       return `${on ? "On, but not" : "Off, and not possible"} for this conversation: your Claude account has a data rule that keeps what's said here off githost, so Claude Code's questions are answered here.${on ? ` Off: ${off}.` : ""}`;
     case undefined:

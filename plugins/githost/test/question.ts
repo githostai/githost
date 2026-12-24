@@ -350,6 +350,26 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "turned on in a conversation its person hasn't shared: the command says where to say yes",
+    window: true,
+    unshared: true,
+    keys: [
+      [22, "\r"],
+      [28, `/githost-answers on`],
+      [30, "\r"],
+    ],
+    seconds: 40,
+    holds: ({ stub, ran, screen }) => {
+      assert.equal(ran, true, "its person allowed it there");
+      assert.equal(stub.questions[0]?.over, "allowed_there");
+      // The terminal wraps it where it likes, and makes the address a link.
+      assert.match(
+        screen.replaceAll(/\s+/g, ""),
+        /On,onceyousayyestosharingthisconversation:.*\/settings\/runners\/computers\/[0-9a-f-]{36}/,
+      );
+    },
+  },
+  {
     name: "a data rule on what's said: githost hears that something is asked, and why it stays",
     window: true,
     rules: ["made-up"],

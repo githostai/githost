@@ -225,9 +225,9 @@ answer on githost can't change it, and neither can a repository's settings.
 it yourself. An agent already at work has this from its next session.
 
 **What's asked goes to githost only where the conversation may.** Otherwise your agent's window tells githost that something
-is asked, so that your phone can ring, and nothing of what: where a data rule covers it, where you haven't said yes to
-sharing its conversation, and while answering from githost is off. The same goes for an API key or a gateway, where
-Claude Code may not say whether a data rule applies.
+is asked, so that your phone can ring, and nothing of what: where a data rule covers it, and where you haven't said yes to
+sharing its conversation. The same goes for an API key or a gateway, where Claude Code may not say whether a data rule
+applies. While answering from githost is off, githost hears what kind of step it is, and none of its words.
 
 **An agent that githost starts doesn't have the services you've connected to Claude Code,** such as Linear. An agent in a
 window you open yourself does. On your own computer, the runner's [`strict_mcp`](../api/runners.md) setting can give every

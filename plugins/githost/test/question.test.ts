@@ -553,6 +553,8 @@ void test("the command says On without a but only where a question here can be a
   for (const on of [true, false]) {
     assert.match(answersLine(on, "person"), /^Not in this window: .*as you/);
     assert.match(answersLine(on, "unshared"), /sharing .*Settings › Computers/);
+    const page = "https://githost.example/settings/runners/computers/m1";
+    assert.ok(answersLine(on, "unshared", page).includes(`: ${page}. `));
     assert.match(answersLine(on, "rule"), /not .*data rule/);
   }
 });
