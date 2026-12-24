@@ -54,11 +54,17 @@ export const STOPS =
   "The agent stops once Claude has cost this much, at Anthropic's prices. The work is saved, and you can raise the budget.";
 /**
  * The same where the agent uses a Claude its person is signed in to: a budget there is a limit and not a bill, which
- * "up to $20" on the button read as (githost#267). How that Claude is paid for is only known there, so a plan is an
+ * "up to $20" on the button once read as (githost#267). How that Claude is paid for is only known there, so a plan is an
  * "on". `free`: it's their own computer, where githost has nothing to charge for.
  */
 export const stopsOn = (on: string, free: boolean): string =>
-  `${free ? "githost charges nothing for this. " : ""}The agent uses the Claude signed in on ${on}, so on a Claude plan its work counts against that plan. It stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
+  `This is a limit, not a price. ${free ? "githost charges nothing for this. " : ""}The agent uses the Claude signed in on ${on}: on a Claude plan that isn't a charge, and the work counts against that plan. The agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
+/** The same before there's anywhere to run it, so whose Claude it will use isn't known: both, since either may be it. */
+export const STOPS_EITHER_WAY =
+  "This is a limit, not a price. On a Claude plan it isn't a charge: the work counts against that plan. With an API key, Anthropic bills the key for what's used. Either way, the agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.";
+/** A start's button. "Up to $20" read as a price, and it's the last thing read before it's pressed (githost/program#474). */
+export const startLabel = (limit: string | null): string =>
+  limit === null ? "Start" : `Start, with a ${limit} limit`;
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
 
@@ -201,7 +207,7 @@ function paysWords(state: ClaudeHere["credential"], whose: string): string {
         ? "ANTHROPIC_API_KEY"
         : undefined;
   if (secret === "CLAUDE_CODE_OAUTH_TOKEN")
-    return ` The agent runs on ${whose} Claude plan.`;
+    return ` The agent runs on ${whose} Claude plan, so this isn't a charge.`;
   if (secret === "ANTHROPIC_API_KEY")
     return ` Anthropic bills ${whose} Claude API key for what the agent uses.`;
   return "";
