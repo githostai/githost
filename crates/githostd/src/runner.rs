@@ -6561,7 +6561,11 @@ impl Runner {
         if !alive()? {
             return Ok(());
         }
-        self.stop_here(s, env)?;
+        let stopped = self.stop_here(s, env);
+        if stopped.is_err() {
+            // Claude Code couldn't end it, as when its background service hangs.
+            return self.gone(s, &stopped, env);
+        }
         let began = Instant::now();
         while alive()? {
             if began.elapsed() > Duration::from_secs(10) {
@@ -10893,7 +10897,8 @@ impl Runner {
     /// killed, and given a few seconds to go. Asked of Claude Code; if it can't say, its answer to
     /// the stop is all there is.
     fn gone(&self, s: &Session, stopped: &Res<()>, env: &[(String, String)]) -> Res<()> {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // From the first kill: with Claude Code's background service hung, the list alone takes 5 seconds.
+        let mut deadline = None;
         loop {
             let Ok(rows) = self.claude.list(env) else {
                 return stopped.clone();
@@ -10904,7 +10909,7 @@ impl Runner {
             let Some(row) = live else {
                 return Ok(());
             };
-            if Instant::now() > deadline {
+            if deadline.is_some_and(|d| Instant::now() > d) {
                 return Err(match stopped {
                     Ok(()) => "it outlived `claude stop` and a kill".into(),
                     Err(e) => e.clone(),
@@ -10913,6 +10918,7 @@ impl Runner {
             if let Some(pid) = row.pid {
                 crate::sys::kill(pid);
             }
+            deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(200));
         }
     }
