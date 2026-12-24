@@ -9,6 +9,7 @@ import { LATE_LINE } from "../src/lib/account/spoke-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
   placesAsked,
+  WAITING_SHOWN,
   waitingOf,
   type WaitingFrom,
 } from "../src/lib/home/waiting.ts";
@@ -429,6 +430,24 @@ void test("a computer's question is the computer's, though it says which agent w
   );
   assert.equal(many?.computer, "several");
   assert.equal(row.since, 5);
+});
+
+void test("a computer's question comes after every agent's, one that works on too, and always has a row (githost#157)", () => {
+  const ready = [line("transcripts", { href: "/c", since: T0 - 90 * HOUR })];
+  const asking = (n: number) =>
+    needs(
+      ...Array.from({ length: n }, (_, i) =>
+        asks(`mara/a${String(i)}`, { since: at(i), working: true }),
+      ),
+    );
+  assert.deepEqual(keys({ ready, needs: asking(2) }), [
+    "mara/a0",
+    "mara/a1",
+    "transcripts /c",
+  ]);
+  const many = keys({ ready, needs: asking(8) });
+  assert.equal(many.length, 9);
+  assert.equal(many.indexOf("transcripts /c"), WAITING_SHOWN - 1);
 });
 
 void test("a question its session fell asleep on is quoted, and answered where it stands (githost#1004)", () => {

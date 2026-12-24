@@ -4,7 +4,8 @@
 //
 // First come those who said that they can't go on without the reader, then what was asked of them that nobody says has
 // stopped anything (a review, an invitation), then a start that waits for an organization's computer, which may come back
-// by itself, and last an agent that asked and works on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
+// by itself, then an agent that asked and works on, and last whether a
+// computer is theirs, which nothing waits on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
 // read the answer.
 import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
@@ -471,12 +472,24 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     if (row !== undefined && a.need === "asks")
       agents.set(row.key, { ...row, others: a.other_questions_count });
   }
-  // What nobody knows the age of comes after what has waited longest.
+  // Nothing waits on whether a computer is theirs, so whoever asked comes first, one that works on meanwhile too. What
+  // nobody knows the age of comes after what has waited longest.
   const place = (r: WaitingRow): number =>
-    r.going ? STANDS.length : STANDS.indexOf(r.stands);
-  return [...agents.values(), ...things].sort((a, b) =>
+    r.computer !== undefined
+      ? STANDS.length + 1
+      : r.going
+        ? STANDS.length
+        : STANDS.indexOf(r.stands);
+  const rows = [...agents.values(), ...things].sort((a, b) =>
     place(a) === place(b)
       ? (a.since ?? LAST) - (b.since ?? LAST)
       : place(a) - place(b),
   );
+  // One they don't recognize can matter more than any question: it keeps a row, however many ask.
+  const computer = rows.findIndex((r) => r.computer !== undefined);
+  return computer < WAITING_SHOWN
+    ? rows
+    : rows
+        .toSpliced(computer, 1)
+        .toSpliced(WAITING_SHOWN - 1, 0, ...rows.slice(computer, computer + 1));
 }
