@@ -317,13 +317,21 @@ listening once it's on the default branch.
   Changing the `cron`, or turning the workflow on, starts them again. CI's own runs don't count as
   activity. A new fork's scheduled workflows start turned off too.
 
-To turn a workflow off or on: `PUT …/actions/workflows/<file>/disable` and `/enable`. While it's
-off nothing starts it, pushes included.
-
 Filter patterns follow GitHub's: `*` matches anything but `/`, `**` anything, `?` makes the
 preceding character optional, `+` repeats it, `[a-z]` is a class, `\` escapes, and a leading
 `!` excludes. Patterns apply in order and the last match decides. A filter and its `-ignore`
 twin can't both be given.
+
+### Turn a workflow off
+
+**Turn off**, on the workflow's page under **Actions**, stops it on every branch: no push, schedule, person or agent starts it, and its
+runs can't be re-run, until somebody chooses **Turn on**. It takes write access. The page says who turned it off and when,
+and so does the audit log. From the API it's `PUT …/actions/workflows/<file>/disable` and `/enable`.
+
+- **A run that had already started carries on.** Cancel it on its own page.
+- **A workflow that calls it still runs it,** as part of its own run. Turn that one off too.
+- **It's the file that's off, by its path.** The same workflow pushed under another name is a new one, and on. If somebody
+  you don't trust added it, [take away their access](access.md#if-an-agents-token-leaks) as well.
 
 ### Jobs
 
@@ -916,7 +924,7 @@ within 6 hours fails, saying why.
 - **Re-run** makes a new attempt. Re-running failed jobs runs them and the jobs that need them;
   the rest keep their results and logs. **Re-run this job**, on a job's page, does the same for
   that one job. As on GitHub, a run can be re-run for 30 days after it was made, and not while its
-  workflow is disabled. One an issue or its comment started can't be re-run once that issue is
+  workflow is [off](#turn-a-workflow-off). One an issue or its comment started can't be re-run once that issue is
   deleted, unless it's restored.
 - **Delete** a run that has finished with `gh run delete <id>`, or with the [API](../api/ci.md): its logs and
   artifacts go with it, and it can't be undone. It takes write access, as re-running does.

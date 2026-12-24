@@ -36,6 +36,22 @@ export function causeWords(
 }
 
 /**
+ * What keeps githost from waking an agent, which githost tries again by itself: "Waiting for its secrets, which githost
+ * couldn't read". Capitalized, as the agent's own page has it.
+ */
+export function tryingWords(cause: string): string {
+  const words = Ending.sentence(
+    Ending.isCause(cause) ? cause : "wake-refused",
+    null,
+    "",
+    true,
+    null,
+    true,
+  );
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
  * The same as sentences of their own, for a line about the agent `who` that has room for them: what stopped it, lower
  * case, then what puts that right, where the cause says ("Save a new one, and helper goes on"); null where it doesn't.
  */

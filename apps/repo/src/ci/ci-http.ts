@@ -19,6 +19,7 @@ import * as CiArtifactsOps from "./ci-artifacts-ops.ts";
 import * as CiComputersOps from "./ci-computers-ops.ts";
 import * as CiControlOps from "./ci-control-ops.ts";
 import * as CiDeleteOps from "./ci-delete-ops.ts";
+import type { Answer as CanAnswer } from "../repo/can.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
 import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
@@ -144,6 +145,12 @@ async function readsVariables(access: Repo.ContextAccess): Promise<void> {
       message:
         "reading Actions variables needs a role here, or being the owner's agent, and variables:read on a fine-grained token",
     });
+}
+
+/** Who asked, as a run or a workflow keeps it; a workflow's token is no one's. */
+function askedBy({ subject }: CanAnswer): Repo.Actor | null {
+  const { accountId, ownerId, kind } = subject;
+  return accountId === null || kind === "job" ? null : { accountId, ownerId };
 }
 
 /** PUT /ci/workflows/enabled's body. */
@@ -1249,8 +1256,10 @@ async function routeCi(
     }
     case "PUT /ci/workflows/enabled": {
       const ask = parseWorkflowEnable(await readBody(request));
-      await can(access, "actions:write");
-      return json(CiControlOps.enableWorkflow(access, ask, now));
+      const answer = await can(access, "actions:write");
+      return json(
+        CiControlOps.enableWorkflow(access, ask, askedBy(answer), now),
+      );
     }
     case "POST /ci/runs/:id(\\d+)/rerun":
     case "POST /ci/runs/:id(\\d+)/rerun-failed-jobs": {
@@ -1311,14 +1320,12 @@ async function routeCi(
     }
     case "POST /ci/runs/:id(\\d+)/cancel": {
       const answer = await can(access, "actions:write");
-      // Who asked, kept with the run; a workflow's token is no one's.
-      const { accountId, ownerId, kind } = answer.subject;
       return json(
         CiControlOps.cancel(
           access,
           Parse.numberParam(params, "id"),
           now,
-          accountId === null || kind === "job" ? null : { accountId, ownerId },
+          askedBy(answer),
         ),
         202,
       );

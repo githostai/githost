@@ -1095,6 +1095,7 @@ pushed, how big it is, and the day githost deletes it, 30 days after somebody wh
 
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The
   note inside, `About these files.txt`, says how to use them. Files that git ignores, such as `.env`, aren't in the ZIP: the note names them.
+  If a file couldn't be read, the rest is there all the same, and `Not here.txt` names what isn't.
 - **Delete…** deletes it for good. githost has the only copy.
 
 A file the agent's own user can't read, such as one `root` made for itself, can't be saved or downloaded, and goes with
