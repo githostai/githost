@@ -7964,12 +7964,32 @@ async function listSessions(
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(access, open, offline),
     offline,
+    window: windowOf(access, open),
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access),
     ownersTold: waits !== undefined && (await ownersTold(access)),
     next,
+  };
+}
+
+/** The window `open` is asleep in, by the name its person gave the computer, to that person alone (1 R for one that is). */
+function windowOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Session.Window | null {
+  if (open === undefined || !OnMachineOps.asleepOnMachine(open)) return null;
+  const machine = MachineSql.selectSessionMachine(
+    access.context.sql,
+    open.accountId,
+    open.id,
+  );
+  if (machine === undefined) return null;
+  const its = personAsking(access) === machine.askedId;
+  return {
+    account: machine.askedId,
+    computer: its ? (machine.called ?? machine.name) : null,
   };
 }
 
