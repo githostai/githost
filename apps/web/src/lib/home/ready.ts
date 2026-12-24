@@ -108,7 +108,8 @@ export interface Question {
 /** Something unread for them that nobody says they wait on. */
 export interface News {
   readonly who: string;
-  readonly quote: string;
+  /** Null where they only assigned it to the reader. */
+  readonly quote: string | null;
   readonly title: string;
   readonly href: string;
 }
@@ -300,7 +301,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
     mentioned: answer.mentioned ?? 0,
     news: (answer.news ?? []).map((n) => ({
       who: n.author,
-      quote: withoutMention(n.quote, viewer ?? ""),
+      quote: n.quote === null ? null : withoutMention(n.quote, viewer ?? ""),
       title: n.title,
       href: localOf(n.html_url),
     })),

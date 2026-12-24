@@ -157,7 +157,10 @@ function asked(
   };
 }
 
-/** What somebody wrote, unread, on an issue or pull request assigned to the owner: the newest, whomever it names. */
+/**
+ * What's unread on an issue or pull request assigned to the owner: the newest somebody wrote there, whomever it names,
+ * or else the assignment itself. Whoever opens an issue and assigns it to them is telling them something (githost#157).
+ */
 function assignedNews(
   row: ReturnType<typeof SlotsSql.unreadAssigned>[number],
 ): Inbox.MentionNews | undefined {
@@ -170,7 +173,12 @@ function assignedNews(
         : [],
     )
     .toSorted((a, b) => b.at - a.at);
-  return newest === undefined || subject === undefined || row.repoId === null
+  const now = SlotsSql.heldOf(row.now);
+  const given =
+    newest === undefined && seen["assigned"]?.[0] !== now["assigned"]?.[0];
+  return (newest === undefined && !given) ||
+    subject === undefined ||
+    row.repoId === null
     ? undefined
     : {
         repoId: row.repoId,
@@ -180,18 +188,21 @@ function assignedNews(
           repo: repoOf(row.repo),
           subject,
           reason: row.reason,
-          by: null,
+          by: given ? askedBy("assigned", now) : null,
           mentions: mentionsIn(row, "unread"),
           read: false,
           asks: false,
           step: null,
-          at: newest.at,
+          at: newest?.at ?? row.at,
         },
-        said: {
-          by: newest.by,
-          words: newest.words,
-          wrote: { what: newest.what, id: newest.id },
-        },
+        said:
+          newest === undefined
+            ? undefined
+            : {
+                by: newest.by,
+                words: newest.words,
+                wrote: { what: newest.what, id: newest.id },
+              },
       };
 }
 

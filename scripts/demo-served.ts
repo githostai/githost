@@ -2,8 +2,9 @@
 // tests/ui/run.ts): starts scripts/demo-system.ts, which serves githost and seeds the story.
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
+import { createWriteStream, mkdirSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 export interface ServedDemo {
@@ -25,6 +26,8 @@ export function serveDemo(o: {
   state?: string | undefined;
   /** Told when the host answers, before the seed. */
   serving?: (base: string) => void;
+  /** Where to keep all it says; nowhere but its last lines when absent. */
+  log?: string | undefined;
 }): ServedDemo {
   const base = `http://127.0.0.1:${String(o.port)}`;
   const child = spawn(
@@ -43,7 +46,10 @@ export function serveDemo(o: {
   );
   // Its last lines, for a serve or a seed that fails.
   const last: string[] = [];
+  if (o.log !== undefined) mkdirSync(dirname(o.log), { recursive: true });
+  const log = o.log === undefined ? undefined : createWriteStream(o.log);
   const heard = (l: string): void => {
+    log?.write(l + "\n");
     last.push(l);
     if (last.length > 20) last.shift();
   };

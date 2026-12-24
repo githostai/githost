@@ -327,7 +327,7 @@ describe("followPack", () => {
           },
         }),
       ),
-    ).rejects.toThrow(/lost the engine's word/);
+    ).rejects.toThrow(/engine stopped answering 5 times/);
     expect(opens).toBe(FOLLOW_OPENS);
   });
 
