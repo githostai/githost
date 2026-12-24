@@ -23,4 +23,4 @@ const remove = (...params: Parameters<typeof ProtectionSql.remove>): void => {
   });
 };
 
-export { put, remove };
+export { inAct, put, remove };

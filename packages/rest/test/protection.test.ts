@@ -44,6 +44,8 @@ void describe("branch protection", () => {
     });
     assert.equal(collabCalls[0]?.path, "/protection/release%2F*");
     assert.deepEqual(collabCalls.at(0)?.body, {
+      // Classic protection has no way to be off: a write of it is a rule that's on.
+      on: true,
       reviews: {
         count: 1,
         dismissStale: true,

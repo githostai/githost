@@ -2365,6 +2365,7 @@ export type ProtectionPayload = {
     create_protected: boolean;
     authorized_actors_only: boolean;
     authorized_actor_names: never[];
+    enforcement: string;
     id: number;
     repository_id: number;
     name: string;

@@ -237,7 +237,9 @@ describe("a protection rule's writes", () => {
       expect(await put({ on: true }, T0 + 4)).toEqual(locked);
       expect(ProtectionSql.applied(sql).length).toBe(1);
       // One stored before rules could be off has no say of it: it's on.
-      sql.exec("UPDATE protection SET rule = json_remove(rule, '$.off')");
+      Rules.inAct(sql, () => {
+        sql.exec("UPDATE protection SET rule = json_remove(rule, '$.off')");
+      });
       expect(ProtectionSql.applied(sql)[0]?.rule).toEqual(locked);
     }));
 
