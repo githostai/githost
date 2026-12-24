@@ -1568,7 +1568,15 @@ export default {
               : { landed: { pulls: 1, commits: 12, more: false } }),
           },
         ],
-        [12, { title: "Cache the tiles", isPull: true, state: "merged" }],
+        [
+          12,
+          {
+            title: "Cache the tiles",
+            isPull: true,
+            state: "merged",
+            closedAt: Date.now() - 14 * 60_000,
+          },
+        ],
       ]);
       return json({
         found: body.refs.flatMap((r, ref) => {

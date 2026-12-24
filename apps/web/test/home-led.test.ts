@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
 import {
+  doneSince,
   goalNamed,
   goalRefs,
   goesOn,
@@ -15,6 +16,7 @@ import {
   waitsSince,
 } from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
+import type { RefNow } from "../src/lib/status-refs.ts";
 
 const row = (
   accountId: number,
@@ -761,4 +763,36 @@ void test("how many work is counted of those that don't wait for the viewer, and
     { working: 1, not: 2, last: 90_000 },
   );
   assert.equal(count({}, run({ state: "none", since: null })), undefined);
+});
+
+void test("what an old status waits for is said to be done, once it is (githost#157)", () => {
+  const said = {
+    text: "#2 and #3 wait for c9r to merge. #1 was the first.",
+    at: 100,
+    issue: { repo: "ada/tides", number: 9 },
+  } as Parameters<typeof doneSince>[0];
+  const pull = (closedAt: number | undefined, state: "open" | "merged") => ({
+    repo: "ada/tides",
+    title: "A page of tides",
+    isPull: true,
+    state,
+    closedAt,
+  });
+  const links = new Map<string, RefNow>([
+    ["ada/tides#1", pull(50, "merged")],
+    ["ada/tides#2", pull(150, "merged")],
+    ["ada/tides#3", pull(undefined, "open")],
+    [
+      "ada/tides#9",
+      { ...pull(200, "merged"), isPull: false, state: "closed" as const },
+    ],
+  ]);
+  assert.deepEqual(
+    doneSince(said, links).map((d) => [d.number, d.merged, d.at]),
+    [
+      [9, false, 200],
+      [2, true, 150],
+    ],
+  );
+  assert.deepEqual(doneSince(null, links), []);
 });

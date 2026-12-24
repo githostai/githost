@@ -9,6 +9,7 @@ const at = {
   saysDone: null,
   stopped: null,
   rests: null,
+  since: [],
   goal: null,
   ask: null,
   asleep: false,

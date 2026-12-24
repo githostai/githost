@@ -24,6 +24,8 @@ import {
   onlyRef,
   type RefsNow,
   type StatusRef,
+  refKey,
+  statusRefs,
 } from "../status-refs.ts";
 
 /**
@@ -122,6 +124,8 @@ function notAtWork(
 export interface LedAgent extends AgentSaid {
   /** How it stands where it isn't at work; null where it is, or `stopped` says it. */
   readonly rests: NotAtWork | null;
+  /** What its status names that is done since (doneSince). */
+  readonly since: readonly DoneSince[];
   /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
   readonly opened: Opened | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
@@ -312,6 +316,54 @@ export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
       : [onlyRef(goal.sentence) ?? [], shownRefs(goal.shows)].flat(),
   );
 
+/** The issues and pull requests that their words name, whoever spoke last first: what has become of them since. */
+export const saidRefs = (agents: readonly LedAgent[]): StatusRef[] =>
+  agents
+    .flatMap(({ said }) => said ?? [])
+    .toSorted((a, b) => b.at - a.at)
+    .flatMap((said) => statusRefs(said));
+
+/** One its status names that has been merged or closed since it said so. */
+export interface DoneSince extends StatusRef {
+  readonly title: string;
+  readonly isPull: boolean;
+  readonly merged: boolean;
+  readonly at: number;
+}
+
+const MOST_SINCE = 2;
+
+/**
+ * What its status names that was merged or closed after it said so, the newest first: "waiting for you to merge #2"
+ * stays up long after its reader has (githost#157). An agent seldom says more once that's done.
+ */
+export const doneSince = (
+  said: LedAgent["said"],
+  links: RefsNow,
+): readonly DoneSince[] =>
+  said === null
+    ? []
+    : statusRefs(said)
+        .flatMap((r): DoneSince[] => {
+          const now = links.get(refKey(r));
+          return now == null ||
+            now.closedAt === undefined ||
+            now.closedAt <= said.at
+            ? []
+            : [
+                {
+                  repo: now.repo,
+                  number: r.number,
+                  title: now.title,
+                  isPull: now.isPull,
+                  merged: now.state === "merged",
+                  at: now.closedAt,
+                },
+              ];
+        })
+        .toSorted((a, b) => b.at - a.at)
+        .slice(0, MOST_SINCE);
+
 /** With its goal in words, by the titles that lookup found. */
 export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
   if (a.goal === null) return a;
@@ -468,6 +520,7 @@ export function ledOf(
             : { id: a.wroteBack.account, at: a.wroteBack.at },
         stopped: stoppedOf(a, viewer),
         rests: notAtWork(a, viewerId, now),
+        since: [],
         working:
           Listing.isLiveRun(a.run.state) &&
           (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),

@@ -21,7 +21,9 @@ import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
 import {
   goalNamed,
+  doneSince,
   goalRefs,
+  saidRefs,
   ledAsLeft,
   openedReadable,
   type AwayComputer,
@@ -301,10 +303,13 @@ export async function readHome(
       // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
       // Without it, a row still says where it asked.
       askedWords(s, places, sent).catch(() => NOTHING_ASKED),
-      // The titles of the issues their goals are, and of what they gave as showing one is done: 1, and none for none.
+      // The titles of the issues their goals are, and of what they gave as showing one is done, and whether what their
+      // words name is done since: 1, and none for none.
       readStatusLinks(
         s,
-        goalRefs(saying.led.agents).map((issue) => ({ text: "", issue })),
+        [...goalRefs(saying.led.agents), ...saidRefs(saying.led.agents)].map(
+          (issue) => ({ text: "", issue }),
+        ),
       ),
     ]);
   // Unread, no issue is named: the words still show.
@@ -334,6 +339,7 @@ export async function readHome(
     )
     .map((a) => ({
       ...goalNamed(a, links),
+      since: doneSince(a.said, links),
       opened: openedReadable(a.opened, names),
     }));
   return {

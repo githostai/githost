@@ -76,6 +76,7 @@ const rows = agents.flatMap((a) => {
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
             <p class="meta-line facts-line ink-links"><span><Time at={r.said.at} /></span>{r.said.issue !== null && !names(r.said.text, r.said.issue) && <span>on <a href={issueHref(r.said.issue)}>#{r.said.issue.number} in {r.said.issue.repo}</a></span>}</p>
+            {r.since.length > 0 && <p class="hl-since ink-links">{r.since.map((d, i) => <>{i > 0 && " "}<a href={(d.isPull ? pullPath : issuePath)(d.repo, d.number)} title={d.title}>#{d.number}</a> was {d.merged ? "merged" : "closed"} <Time at={d.at} format="words" />.</>)}</p>}
           </>
           )}
         </>}
@@ -99,6 +100,8 @@ const rows = agents.flatMap((a) => {
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }
   .hl-agent .hl-back { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
+  /* What githost knows has happened since, in ink: the words above it may still wait for it. */
+  .hl-agent .hl-since { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; }
   .hl-stopped { color: var(--fg-attention); }
   .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
   .hl-agent .meta-line { margin-top: var(--space-pair); }
