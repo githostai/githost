@@ -2010,6 +2010,7 @@ const QUIET_BUILDER = { agentId: BUILDER, days: 4 };
  */
 /** How long ada's fork takes to be compared with atlas; below zero, it fails. */
 let standingMs = 0;
+let standingHeld = false;
 /** Whether a suggestion on a fork's pull was applied. */
 let wentIntoFork = false;
 
@@ -2037,9 +2038,12 @@ async function notesRepo(request: Request): Promise<Response> {
       },
       201,
     );
-  // How it stands beside atlas: at once, or as slow as `__standing` last said; a negative one fails.
+  // How it stands beside atlas: at once, or as slow as `__standing` last said; a negative one fails, and
+  // "held" is a branch whose rule takes no sync.
   if (url.pathname === "/__standing") {
-    standingMs = Number(await request.text());
+    const said = await request.text();
+    standingHeld = said === "held";
+    standingMs = standingHeld ? 0 : Number(said);
     return new Response(null, { status: 204 });
   }
   if (url.pathname === "/forks/upstream") {
@@ -2048,7 +2052,7 @@ async function notesRepo(request: Request): Promise<Response> {
     return json({
       branch: url.searchParams.get("branch"),
       counts: { ahead: 2, behind: 1 },
-      ...(url.searchParams.get("branch") === "ruled" ? { held: true } : {}),
+      ...(standingHeld ? { held: true } : {}),
     });
   }
   const row = {
@@ -3105,6 +3109,7 @@ export class RepoDomain {
     ) {
       const rules = [
         {
+          number: 1,
           pattern: "refs/heads/main",
           rule: {
             reviews: {
@@ -3130,13 +3135,15 @@ export class RepoDomain {
           updatedAt: now - 24 * H,
         },
       ];
-      // Turned off, so it's only in the list that has every rule.
+      // Turned off: kept, and listed as off.
       const kept = rules.map((r) => ({
         ...r,
+        number: 2,
         pattern: "refs/heads/spell/*",
         rule: { ...r.rule, lock: true, off: { by: 101, at: now - 3 * H } },
       }));
-      return json(rulesOnly ? { rules } : [...rules, ...kept]);
+      const all = [...rules, ...kept];
+      return json(rulesOnly ? { rules: all } : all);
     }
     if (request.method === "PUT" && url.pathname.startsWith("/protection/")) {
       const pattern = decodeURIComponent(

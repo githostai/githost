@@ -184,7 +184,7 @@ const deleting = confirming === "delete";
 const off = own ? rule.off ?? null : null;
 const turningOff = confirming === "off" && off === null;
 /** What holds the branch while this rule is off, or gone. */
-const without = under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} instead.`;
+const without = under === null ? onceDeleted(rule, pattern, isDefault, off !== null) : `The rule for ${shortName(under.pattern)} covers ${pattern} instead.`;
 const covers = turningOff && pattern.includes("*") ? await branchesCovered(services, page, pattern) : null;
 const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
 ---
@@ -197,7 +197,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     {formError && refusedIn === null && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
     {off !== null && (
       <Flash variant="attention" title="This rule is off.">
-        Turned off{skip.offBy !== null && <> by <Who name={skip.offBy.login} kind={skip.offBy.type} /></>} <Time at={off.at} />. Nothing in it holds {pattern} until it's turned on. {without} You can still change it here.
+        Turned off{skip.offBy !== null && <> by <Who name={skip.offBy.login} kind={skip.offBy.type} /></>}{" "}<Time at={off.at} />. Nothing in it holds {pattern} until it's turned on. {without} You can still change it here.
         <form slot="actions" method="post" action={here}><Button type="submit" name="action" value="on">Turn on</Button></form>
       </Flash>
     )}

@@ -106,6 +106,8 @@ export function onceDeleted(
   rule: Protection.Rule,
   pattern: string,
   isDefault: boolean,
+  /** The rule holds nobody already, being off. */
+  already = false,
 ): string {
   const many = pattern.includes("*");
   const branch = many ? `any branch that ${pattern} covers` : pattern;
@@ -135,9 +137,10 @@ export function onceDeleted(
       : [many ? "delete such a branch" : `delete ${pattern}`]),
     ...(rule.blockCreations && many ? ["start a new one"] : []),
   ];
+  const then = already ? "" : " then";
   return can.length === 0
-    ? `Anyone who can write here can then change ${branch} freely.`
-    : `Anyone who can write here, agents included, can then ${can.length === 1 ? can.join("") : `${can.slice(0, -1).join("; ")}; and ${can.slice(-1).join("")}`}.`;
+    ? `Anyone who can write here can${then} change ${branch} freely.`
+    : `Anyone who can write here, agents included, can${then} ${can.length === 1 ? can.join("") : `${can.slice(0, -1).join("; ")}; and ${can.slice(-1).join("")}`}.`;
 }
 
 /** The line of ruleWords that the rule's check names follow. */
