@@ -60,6 +60,7 @@ import type * as Usage from "../usage/usage.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as Listing from "../listing/listing.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
+import * as LimitLiftedActor from "../limit-lifted/limit-lifted-actor.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
@@ -220,23 +221,35 @@ function spentOnOf(v: unknown): Spent.On[] | undefined {
 /** A cause's and an about id's longest. */
 const MAX_STOPPED = 100;
 
+const isShort = (s: unknown): s is string =>
+  isStr(s) && s !== "" && s.length <= MAX_STOPPED;
+
+/** What would put a stop right, or whose Claude sign-in it is; undefined when it doesn't read. */
+function aboutOf(v: unknown): AgentStopped["about"] | undefined {
+  if (!isObject(v)) return undefined;
+  const { kind, id } = v;
+  const of = v.of ?? null;
+  return (kind === "account" || kind === "runner") &&
+    isShort(id) &&
+    isIntOrNull(of)
+    ? kind === "runner"
+      ? { kind, id, of }
+      : { kind, id }
+    : undefined;
+}
+
 /** What stopped an agent, or null for nothing; undefined when it doesn't read. */
 function stoppedOf(v: unknown): AgentStopped | null | undefined {
   if (v === null) return null;
-  if (!isObject(v) || !isObject(v.about)) return undefined;
-  const { kind, id } = v.about;
-  const of = v.about.of ?? null;
-  const isShort = (s: unknown): s is string =>
-    isStr(s) && s !== "" && s.length <= MAX_STOPPED;
-  return isShort(v.cause) &&
-    (kind === "account" || kind === "runner") &&
-    isShort(id) &&
-    isIntOrNull(of) &&
+  if (!isObject(v)) return undefined;
+  const about = aboutOf(v.about);
+  return about !== undefined &&
+    isShort(v.cause) &&
     isInt(v.since) &&
     isIntOrNull(v.until)
     ? {
         cause: v.cause,
-        about: kind === "runner" ? { kind, id, of } : { kind, id },
+        about,
         since: v.since,
         until: v.until,
       }
@@ -622,6 +635,22 @@ function parseEvent(v: unknown): StreamEvent | null {
             type: v.type,
             accountId: v.accountId,
             machine: { size, state, since, idleMinutes: idle, repoId, loginOf },
+          }
+        : null;
+    }
+    case "account/answered": {
+      const about = aboutOf(v.about);
+      return isInt(v.accountId) &&
+        about !== undefined &&
+        isIntOrNull(v.waited) &&
+        isInt(v.answeredAt)
+        ? {
+            ...base,
+            type: v.type,
+            accountId: v.accountId,
+            about,
+            waited: v.waited,
+            answeredAt: v.answeredAt,
           }
         : null;
     }
@@ -1059,6 +1088,7 @@ function applyEvent(
     case "account/standing":
     case "account/chain":
     case "account/run":
+    case "account/answered":
     case "account/spend":
     case "account/model":
     case "account/goal":
@@ -1191,6 +1221,9 @@ function applyEvent(
         case "same":
           break;
       }
+      return true;
+    case "account/answered":
+      LimitLiftedActor.hear(sql, e, Date.now());
       return true;
     case "account/model":
       ListingSql.setChoice(
@@ -1637,6 +1670,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "account/deleted",
   "account/deletion",
   "account/run",
+  "account/answered",
   "account/spend",
   "account/model",
   "account/goal",
