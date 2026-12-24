@@ -39,7 +39,7 @@ export default async function more(t: GhCtx) {
   writeFileSync(join(dir, "README.md"), `# ${name}\n`);
   me.git(["add", "."], dir);
   me.git(["commit", "-qm", "first"], dir);
-  me.git(["push", "-q", `http://github.localhost/${full}.git`, "main"], dir);
+  me.git(["push", "-q", `https://githost.test/${full}.git`, "main"], dir);
 
   await check("gh secret set, list, delete: a repository's", async () => {
     await me.gh(["secret", "set", "S_REPO", ...at, "--body", "not-a-secret"]);
@@ -213,10 +213,7 @@ export default async function more(t: GhCtx) {
       writeFileSync(join(up, "a.txt"), text);
       me.git(["add", "."], up);
       me.git(["commit", "-qm", text], up);
-      me.git(
-        ["push", "-q", `http://github.localhost/${parent}.git`, "main"],
-        up,
-      );
+      me.git(["push", "-q", `https://githost.test/${parent}.git`, "main"], up);
       return me.git(["rev-parse", "HEAD"], up).trim();
     };
     push("one");
