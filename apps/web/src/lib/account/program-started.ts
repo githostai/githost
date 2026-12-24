@@ -2,8 +2,8 @@
 // understood, in the lead's own comment on their issue, and what it's doing. Nothing here is guessed for it: until the
 // lead has written, the page says only that it's starting or reading.
 //
-// Bounds, in subrequests, the shell's 2 apart: startedPage 9 (the proposal; the issue, the session, the budget, the goal and who can read the repository together;
-// the comments' HTML 3; 11 while the lead waits for something to run on: what there is, 2), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
+// Bounds, in subrequests, the shell's 2 apart: startedPage 10 (the proposal; the issue, the session, the budget, the goal, the lead's status and who can read the repository
+// together; the comments' HTML 3; 12 while the lead waits for something to run on: what there is, 2), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import * as ProposalClient from "@githost/auth/proposal-client";
@@ -16,6 +16,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import * as Tenant from "@githost/repo/tenant";
 import { ApiError } from "../api-error";
 import { bodyBy } from "@githost/rest/bodies";
 import type { IssueUpdate, IssueWrites } from "../collab-forms";
@@ -24,10 +25,12 @@ import { issuePath } from "../format";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
 import {
+  doingNow,
   standsOf,
   toldSince,
   waitsOn,
   wrapsUp,
+  type Doing,
   type LeadIs,
   type Stands,
 } from "../program-stands";
@@ -47,6 +50,7 @@ import {
   workingSince,
 } from "./agent-state";
 import { type TasksShown, tasksOf } from "./agent-header";
+import { onTenant } from "./on-tenant";
 import { partOrNull } from "./page-parts";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import {
@@ -125,6 +129,8 @@ export interface StartedPage {
     readonly agentId: number;
     readonly is: LeadIs;
     readonly stands: Stands;
+    /** What it said it's on, in its status, where that's newer than anything it wrote on the issue; null otherwise. */
+    readonly doing: Doing | null;
     /** A question to them open in its session, answered there: how the agent's page says it. */
     readonly question: string | null;
     /** What it waits for besides them, in words that follow "waiting for". */
@@ -160,6 +166,33 @@ const unreadable = (e: unknown): null => {
     return null;
   throw e;
 };
+
+/**
+ * The lead's newest status, which it keeps current for whoever it works with (1 call). The page reads without it: null
+ * where it can't be read, too.
+ */
+async function newestStatus(
+  s: Services,
+  ownerId: number,
+  agentId: number,
+): Promise<Doing | null> {
+  try {
+    const rows = await onTenant(s, "tenant agent row", (a) =>
+      Tenant.listingRows(a, { tenantId: ownerId }, [agentId]),
+    );
+    const status = rows?.agents[0]?.status ?? null;
+    return status === null
+      ? null
+      : {
+          text: status.text,
+          at: status.at,
+          home: status.issue?.repo ?? null,
+        };
+  } catch (e) {
+    console.error("program: its lead's status couldn't be read", e);
+    return null;
+  }
+}
 
 /** Where a piece of evidence opens: `owner/name#12`, or a web address; null for anything else. */
 function opensAt(ref: string): string | null {
@@ -315,7 +348,7 @@ export async function startedPage(
   const full = `${plan.repository.owner}/${plan.repository.name}`;
   const login = `${plan.repository.owner}/${plan.lead}`;
   const ref = { accountId: agentId };
-  const [page, about, isPublic] = await Promise.all([
+  const [page, about, isPublic, status] = await Promise.all([
     onRepo(s, "repo issue page", (a) =>
       IssuesClient.page(a, repoId, issue),
     ).catch(unreadable),
@@ -329,6 +362,7 @@ export async function startedPage(
       }),
     ).catch(unreadable),
     readIsPublic(s, plan.repository).catch(unreadable),
+    newestStatus(s, plan.repository.ownerId, agentId),
   ]);
   const first = about === null ? null : partOrNull(about.sessions);
   const budget = about === null ? null : partOrNull(about.budget);
@@ -411,6 +445,24 @@ export async function startedPage(
     html: html[i],
     ...heardBy(c, agentId),
   }));
+  const stands = standsOf({
+    is,
+    goal,
+    viewerId: me.id,
+    started: session?.usage?.waits === "started",
+    question: question?.mine === true,
+    told: toldSince(
+      remarks.at(-1),
+      goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
+      restedAt,
+    ),
+    wrote: answered,
+    wraps: wrapsUp(
+      session === null ? null : workingSince(session),
+      goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
+      remarks,
+    ),
+  });
   return {
     proposal,
     pull: null,
@@ -431,24 +483,8 @@ export async function startedPage(
       ways,
       agentId,
       is,
-      stands: standsOf({
-        is,
-        goal,
-        viewerId: me.id,
-        started: session?.usage?.waits === "started",
-        question: question?.mine === true,
-        told: toldSince(
-          remarks.at(-1),
-          goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
-          restedAt,
-        ),
-        wrote: answered,
-        wraps: wrapsUp(
-          session === null ? null : workingSince(session),
-          goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
-          remarks,
-        ),
-      }),
+      stands,
+      doing: doingNow(status, stands, remarks),
       question:
         question?.mine === true ? questionWords(question, null, null) : null,
       waitsOn: waitsOn(goal?.rest ?? null, me.id),

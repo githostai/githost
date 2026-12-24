@@ -527,6 +527,38 @@ void test("a computer and a codespace are named as they were then, with who remo
   );
 });
 
+void test("a workflow turned off or on is named by its file, and the sentence says all of it", () => {
+  const path = ".github/workflows/nightly.yml";
+  const turned = (from: string, to: string) => {
+    const row = rowOf(
+      "geo",
+      listed(
+        {
+          what: "workflow",
+          on: { kind: "repository", id: 7 },
+          before: { path, state: from },
+          after: { path, state: to },
+        },
+        { repository: "orbit" },
+      ),
+    );
+    strictEqual(row.changes.length, 0);
+    deepStrictEqual(row.place, {
+      href: "/geo/orbit/actions?workflow=nightly.yml",
+      label: "Workflow",
+    });
+    return row.sentence;
+  };
+  strictEqual(
+    turned("active", "disabled_manually"),
+    "mona turned off the workflow nightly.yml on geo/orbit",
+  );
+  strictEqual(
+    turned("disabled_inactivity", "active"),
+    "mona turned the workflow nightly.yml on geo/orbit back on",
+  );
+});
+
 void test("a secret and who gets it are sentences that name it, with no version or value under them", () => {
   const secret = {
     name: "DEPLOY",

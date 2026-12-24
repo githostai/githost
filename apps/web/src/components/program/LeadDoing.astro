@@ -1,0 +1,42 @@
+---
+/**
+ * What a program's lead says it's on, in its own status, on the program's page: how it goes between two of its comments
+ * (githost#996). A long one shows its point, with the rest under "More": an agent's status opens with what it's doing
+ * for anyone, and what follows may be for those it works with.
+ *
+ * @example <LeadDoing doing={now.doing} within="ada/birds" />
+ */
+import StatusText from "../StatusText.astro";
+import Time from "../Time.astro";
+import type { Doing } from "../../lib/program-stands";
+import { statusInTwo } from "../../lib/status-html";
+
+interface Props {
+  doing: Doing;
+  /** The program's repository, `owner/name`: its own issues are `#12` alone. */
+  within: string;
+}
+const { doing, within } = Astro.props;
+/**
+ * Up to this, it's shown whole. The leads of the first two real programs wrote 170 to 390 characters, and why it was slow or
+ * how much was left came after the first sentence.
+ */
+const WHOLE = 500;
+const inTwo = statusInTwo(doing.text, { home: doing.home, within });
+const whole = inTwo.lead === "" || inTwo.rest === "" || inTwo.leadWords.length + inTwo.restWords.length <= WHOLE;
+---
+<div class="ld" data-live-key={`status-${String(doing.at)}`}>
+  {whole ? <StatusText text={doing.text} home={doing.home} within={within} /> : (
+    <>
+      <p class="markdown status-md" set:html={inTwo.lead} />
+      <details><summary>More<span class="sr-only"> of what your lead said it's doing</span></summary><div class="markdown status-md" set:html={inTwo.rest} /></details>
+    </>
+  )}
+  <p class="ld-at">Your lead said this <Time at={doing.at} />.</p>
+</div>
+<style>
+  .ld { display: grid; gap: var(--space-pair); min-width: 0; overflow-wrap: anywhere; }
+  .ld p { margin: 0; }
+  .ld summary { cursor: pointer; width: fit-content; color: var(--fg-muted); font-size: var(--text-sm); }
+  .ld-at { color: var(--fg-muted); font-size: var(--text-sm); }
+</style>

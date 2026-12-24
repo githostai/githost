@@ -44,14 +44,15 @@ const UP: ReadonlySet<Standing> = new Set([
 
 /** What of a restarted agent says whether it's back. */
 export interface Back {
-  readonly agent: Pick<Spoke, "working" | "asleep" | "asks">;
+  readonly agent: Pick<Spoke, "working" | "asleep" | "asks" | "window">;
   /** As every page says it is. It knows what holds one that only looks asleep, such as a wake githost tries again. */
   readonly stands: Pick<Stands, "is" | "cause"> | null;
 }
 
 /**
  * How one restarted stands now. It's back only with a session that's up and nothing in its way: working, between turns, or
- * at a question. One whose start is held, as where its computer is off, isn't, and its row says what it waits for. One
+ * at a question. One whose start is held, as where its computer is off, isn't, and its row says what it waits for. Nor is
+ * one asleep in a Claude Code window githost can't open: only somebody at that computer brings it back. One
  * whose owner's list couldn't be read isn't said to be back either.
  */
 export function sinceOf({ agent: a, stands }: Back, unread: boolean): Since {
@@ -59,7 +60,11 @@ export function sinceOf({ agent: a, stands }: Back, unread: boolean): Since {
   if (stands === null) return "not";
   if (stands.is === "starting" || stands.cause === "no-place")
     return "starting";
-  if (!UP.has(stands.is) || (a.asks !== null && isHeldStart(a.asks)))
+  if (
+    !UP.has(stands.is) ||
+    a.window !== undefined ||
+    (a.asks !== null && isHeldStart(a.asks))
+  )
     return "not";
   return a.working || a.asleep || (a.asks !== null && isQuestion(a.asks))
     ? "back"
