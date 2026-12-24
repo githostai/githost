@@ -7,6 +7,7 @@ export * as AgentTime from "./agent-time/agent-time.ts";
 export * as Directory from "./directory/directory.ts";
 export * as Feed from "./feed/feed.ts";
 export * as Listing from "./listing/listing.ts";
+export * as Standing from "./listing/standing.ts";
 export * as Spent from "./spent/spent.ts";
 export * as Blocks from "./blocks/blocks.ts";
 export * as IssueTypes from "./issue-types/issue-types.ts";

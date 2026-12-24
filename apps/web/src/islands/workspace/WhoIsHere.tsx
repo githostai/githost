@@ -86,9 +86,9 @@ export function WhoIsHere(props: {
       }
     >
       {listed.map((a) => {
-        const { words, yours } = howItIs(a, props.up);
+        const { words, yours, look } = howItIs(a, props.up);
         return (
-          <li key={a.session}>
+          <li key={a.session} className={yours ? "yours" : undefined}>
             <a
               href={placeInCodespace(codespace, a.login)}
               className={words === "asleep" ? "asleep" : undefined}
@@ -100,10 +100,10 @@ export function WhoIsHere(props: {
                 dangerouslySetInnerHTML={{ __html: a.mark.day + a.mark.night }}
               />
               <span className="mc-who-n">{a.name}</span>{" "}
-              {yours ? (
-                // As Home and the Agents list mark it (StateLabel's `asking`).
-                <span className="state state-sm label-attention">
-                  <Ico name="comment" />
+              {look !== null ? (
+                // As StateLabel draws it on the agent's own page.
+                <span className={`state state-sm label-${look.v}`}>
+                  <Ico name={look.icon} />
                   {words}
                 </span>
               ) : (

@@ -274,6 +274,10 @@ export function headerOf(
     readonly now: number;
     /** When the newest message to it that it hasn't read was sent: a wake the page knows of itself. */
     readonly sentAt?: number | null | undefined;
+    /** Messages it hasn't read yet, by whom and when: one from whoever its idle goal waits for is the word it needed. */
+    readonly unread?:
+      | readonly { readonly from: string; readonly at: number }[]
+      | undefined;
   },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off,
    * or full, and whose it is. */
@@ -357,7 +361,13 @@ export function headerOf(
           ? { ...own, unbegun: true as const }
           : own);
   const { goal } = a;
-  const wrote = at.sentAt ?? null;
+  const person = a.chain.at(-1) ?? a.creator;
+  const written =
+    goal !== null &&
+    (at.unread ?? []).some(
+      ({ from, at: wroteAt }) =>
+        wroteAt >= goal.stateAt && (from === goal.setBy || from === person),
+    );
   const stateKnown =
     sessions !== null || gone || halt !== null || personLeft || unavailable;
   const stands = !stateKnown
@@ -392,12 +402,9 @@ export function headerOf(
               (at.fundedAt ?? 0)
               ? at.fundedAt
               : null),
-          // What the page has of it: a message to it since its turn ended with its goal not done.
-          writtenSince:
-            wrote !== null && goal !== null && wrote >= goal.stateAt
-              ? true
-              : undefined,
-          person: a.chain.at(-1) ?? a.creator,
+          // As its row has it: only from whoever set the goal, or heads its chain.
+          writtenSince: written ? true : undefined,
+          person,
           viewer: viewer.login,
         },
         at.now,

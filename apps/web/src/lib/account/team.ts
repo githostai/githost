@@ -54,6 +54,8 @@ export interface TeamAgent {
   /** How many agents it started. */
   readonly started: number;
   readonly condition: Condition;
+  /** How it is, as every page says it (lib's standing.ts). */
+  readonly stands: Tenant.Standing.Stands<number>;
   readonly said: Said | null;
   /** The viewer may not read its newest status, so `said` null says nothing. */
   readonly wordsWithheld: boolean;
@@ -289,6 +291,7 @@ export async function readMembers(
       since: x.at,
     };
   };
+  const now = Date.now();
   const agents = page.agents
     .map((a, i) => ({ a, own: page.spent?.own[i] }))
     .filter(({ a }) => a.revokedAt === null)
@@ -301,6 +304,11 @@ export async function readMembers(
         depth: a.depth,
         started: a.created,
         condition,
+        // The row still says it asks until the agent reads the answer: the viewer's own Inbox knows sooner.
+        stands: Tenant.Standing.ofRow(
+          a.asks !== null && over(a.asks) ? { ...a, asks: null } : a,
+          now,
+        ),
         said:
           st === null || st.text === ""
             ? null
