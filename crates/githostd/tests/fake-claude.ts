@@ -88,12 +88,19 @@ type Knobs = {
   window?: { sessionId: string; pid: number };
   failStart?: boolean;
   skipMcp?: boolean;
+  /** How long a launch's command goes on after its session began, as on a busy machine. */
+  returnsAfterMs?: number;
   /** A resumed session writes nothing to its conversation: it has yet to begin a turn. */
   resumeQuiet?: boolean;
   /** How long after a resume its process is listed, as on a machine slow to bring it up. */
   listedAfterMs?: number;
   /** `claude stop` fails and stops nothing. */
   failStop?: boolean;
+  /**
+   * Its background service hangs, as Claude Code 2.1.357 behaves when that's frozen: the list is right and takes 5
+   * seconds, a stop fails, and nothing starts.
+   */
+  serviceHangs?: boolean;
   /** Every session is listed as running, whatever becomes of its process. */
   neverGone?: boolean;
   /**
@@ -368,6 +375,7 @@ function launch(row: Row): number {
   );
   child.unref();
   recordGroup(child.pid);
+  sleepMs(knobs.returnsAfterMs ?? 0);
   return child.pid ?? 0;
 }
 
@@ -852,8 +860,15 @@ function agents(argv: string[]): number {
   return 0;
 }
 
+/** Whether nothing starts for its background service, said as Claude Code says it. */
+function hangs(): boolean {
+  if (knobs.serviceHangs !== true) return false;
+  process.stderr.write("Couldn't reach the background service\n");
+  return true;
+}
+
 function stop(id: string): number {
-  if (knobs.failStop === true) {
+  if (knobs.failStop === true || knobs.serviceHangs === true) {
     process.stderr.write("the daemon didn't answer\n");
     return 1;
   }
@@ -886,6 +901,7 @@ function ranOn(row: Row): void {
 function resume(a: Parsed, target: string): number {
   // What each resume was asked for, in order, for a test to read.
   appendFileSync(join(dir, "resumes"), `${target}\n`);
+  if (hangs()) return 1;
   const r0 = withRoster((rows) =>
     rows.find((x) => x.sessionId === target || x.id === target),
   );
@@ -970,6 +986,7 @@ function resume(a: Parsed, target: string): number {
 }
 
 function start(a: Parsed): number {
+  if (hangs()) return 1;
   if (knobs.failStart === true) {
     process.stderr.write("Not logged in. Run claude auth login.\n");
     return 1;
@@ -1083,7 +1100,11 @@ function main(argv: string[]): number {
     process.stdout.write(JSON.stringify({ loggedIn: !out }) + "\n");
     return out ? 1 : 0;
   }
-  if (cmd === "agents") return agents(argv);
+  if (cmd === "agents") {
+    if (knobs.serviceHangs === true)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5200);
+    return agents(argv);
+  }
   if (cmd === "reap") return reap();
   if (cmd === "stop" || cmd === "kill") return stop(arg ?? "");
   if (cmd === "respawn") return respawn(arg ?? "");

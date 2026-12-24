@@ -1,0 +1,127 @@
+// An agent that hears nothing, whose restart its computer refuses since the old session is still running (githost#981):
+// the restart page says it isn't back, and the agent's own page says it hears nothing, not that its session ended.
+//
+//   node scripts/look.ts --walk scripts/walk-restart-failed.ts
+import type { Walk } from "./look.ts";
+
+const LOGIN = "harbor/routes-tests";
+const SHORT = "routes-tests";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(30_000);
+  const its = seed.sessions[SHORT];
+  const runner = seed.runner?.token;
+  if (its === undefined || runner === undefined)
+    throw new Error("the seed made no computer, or no session of its");
+  const post = async (
+    path: string,
+    body: unknown,
+  ): Promise<Record<string, unknown>> => {
+    const r = await fetch(`${base}/api/runner${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${runner}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`POST ${path}: ${String(r.status)} ${text}`);
+    return text === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
+  };
+  const REFUSED = {
+    ok: false,
+    error: `session ${its} is still running: claude stop exited 1`,
+    cause: "start-failed",
+  };
+  const says = (): Promise<string> =>
+    page.evaluate<string>(
+      "(document.querySelector('main') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 1500)",
+    );
+  const four = async (name: string, path: string): Promise<string> => {
+    let first = "";
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(base + path);
+        if (first === "") first = await says();
+        const wide = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, wide <= 0, wide);
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+    console.log(`${name} says: ${first}`);
+    return first;
+  };
+
+  // It reads as hearing nothing once its message has waited a minute untaken.
+  const restart = page.getByRole("button", { name: "Restart", exact: true });
+  await page.goto(`${base}/agents/${LOGIN}`);
+  for (let left = 60; left > 0 && (await restart.count()) === 0; left--) {
+    await page.waitForTimeout(3000);
+    await page.reload();
+  }
+  check("its page offers a restart", (await restart.count()) > 0);
+  await four("before", `/agents/${LOGIN}`);
+
+  const over = new AbortController();
+  const jobs: string[] = [];
+  let refused = 0;
+  const answering = (async () => {
+    while (!over.signal.aborted) {
+      const { job } = (await post("/jobs/take", { wait: 0 })) as {
+        job?: { id: number; kind: string; session?: string } | null;
+      };
+      if (job == null) {
+        await new Promise((d) => setTimeout(d, 500));
+        continue;
+      }
+      jobs.push(`${job.kind} ${String(job.session)}`);
+      // A restart ends the old session and starts another, in one job.
+      const restarts = job.kind === "fresh";
+      await post(
+        `/jobs/${String(job.id)}/ack`,
+        restarts ? REFUSED : { ok: true, kept: [] },
+      );
+      if (restarts) refused++;
+    }
+  })();
+  try {
+    await restart.first().click();
+    const at = Date.now();
+    const path = `/agents/restarted?agent=${LOGIN}&since=${String(at)}`;
+    await page.goto(base + path);
+    console.log(`just after the press: ${await says()}`);
+    await shot("just-after-390-dark");
+    for (let left = 60; left > 0 && refused === 0; left--)
+      await page.waitForTimeout(1000);
+    check("its computer refused the restart", refused > 0, jobs);
+    await page.waitForTimeout(12_000);
+    const after = await four("restarted", path);
+    check(
+      "the restart page doesn't say it's running again",
+      !/running again/i.test(after) && after.includes("Not back"),
+      after,
+    );
+    const own = await four("page", `/agents/${LOGIN}`);
+    check(
+      "its page doesn't say its session ended",
+      !own.includes("Session ended"),
+      own,
+    );
+    check(
+      "its page says why the restart failed",
+      own.includes("still running"),
+      own,
+    );
+    check("its page still offers a restart", (await restart.count()) > 0);
+    await four("sessions", `/agents/${LOGIN}?tab=sessions`);
+  } finally {
+    over.abort();
+    await answering;
+  }
+  console.log(`jobs: ${JSON.stringify(jobs)}`);
+}

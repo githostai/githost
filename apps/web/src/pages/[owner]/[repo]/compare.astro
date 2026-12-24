@@ -51,7 +51,7 @@ import type { Compare } from "../../../lib/api";
 import { ApiError, overCap } from "../../../lib/api";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
-import { archivePath, commitPath, commitsPath, comparePath, counted, pullFilesPath, pullPath, refName, repoParam, repoPath, short } from "../../../lib/format";
+import { archivePath, commitPath, commitsPath, compareColorsPath, comparePath, counted, pullFilesPath, pullInto, pullPath, refName, repoParam, repoPath, short } from "../../../lib/format";
 import { diffView, withView } from "../../../lib/diff-view";
 import { loadFound } from "../../../lib/page";
 import { proposalDefaults } from "../../../lib/propose";
@@ -127,10 +127,7 @@ if (picked !== null && from.ref !== "" && (typed === "" || named !== undefined) 
   return Astro.redirect(withView(to.pathname + to.search, dv), 302);
 }
 // The repositories to choose from: asked for, or the head is in another already.
-const number = Number(q.get("pull"));
-const onto = q.get("onto") ?? "";
-const was = /^[0-9a-f]{40}$/.test(q.get("was") ?? "") ? (q.get("was") ?? undefined) : undefined;
-const pull = from.elsewhere === null && base !== "" && head !== "" && onto !== "" && Number.isSafeInteger(number) && number > 0 ? { number, onto, was } : undefined;
+const pull = from.elsewhere === null && base !== "" && head !== "" ? pullInto(q) : undefined;
 const across = from.elsewhere !== null || q.get("forks") === "1" || picked !== null;
 const network = (repo.forks_count ?? 0) > 0 || found.view.repo.parentId !== null;
 const acrossHref = `${repoPath(name)}/compare?${new URLSearchParams({ ...(base === "" ? {} : { base }), ...(head === "" ? {} : { head }), forks: "1" })}`;
@@ -167,6 +164,8 @@ const more = await loadFound(Astro, "This comparison's branches", () =>
 if (more instanceof Response) return more;
 const branchNames = new Set([...branches, ...more.flat()]);
 const isBranch = (r: string) => branchNames.has(refName(r)) && !/^[0-9a-f]{40}$/.test(r);
+// Where the changes shown here are read again with their colors, when some weren't ready.
+const colorsAt = compareColorsPath(name, file === null ? withView(comparePath(name, base, head, pull), dv) : here({ file }));
 // Another repository's head is always a branch: repo takes nothing else there.
 const between = !!base && !!head && isBranch(base) && (from.elsewhere !== null || isBranch(head));
 // Where the head's commits and files open, and whether the viewer may propose it: someone who may
@@ -188,7 +187,8 @@ if (base && head) {
   const headId = from.elsewhere === null ? found.repoId : (there?.id ?? null);
   const code = await s.code();
   const [c, open] = await Promise.allSettled([
-    code.compare(name, { base, head: from.ref, headRepo: from.elsewhere, ...(pull === undefined ? {} : { onto: pull.onto, wasOnto: pull.was }), hl: 1, ...(commitsPage > 1 ? { page: commitsPage } : {}), ...(file ? { path: file } : {}), w: dv.hidden }),
+    // Colors that aren't ready come after the page (lib/late-colors.ts).
+    code.compare(name, { base, head: from.ref, headRepo: from.elsewhere, ...(pull === undefined ? {} : { onto: pull.onto, wasOnto: pull.was }), hl: 1, hlWait: 0, ...(commitsPage > 1 ? { page: commitsPage } : {}), ...(file ? { path: file } : {}), w: dv.hidden }),
     canOpen && headId !== null
       ? onRepo(s, "repo open pull for head", (a) => PullsClient.list(a, found.repoId, { state: "open", head: { repoId: headId, ref: refName(from.ref) }, base: refName(base), limit: 1 }))
       : Promise.resolve(null),
@@ -401,13 +401,13 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
       <section class="stack" aria-labelledby="files-h">
         <h2 id="files-h" class="sec-h">Changes <span class="sec-n">to one file · <a class="link" href={allChanges}>All changes</a></span></h2>
         <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />
-        <Diff split={dv.split} spacesHidden={dv.hidden} files={cmp.files} sides={{ before, after: { repo: headName, oid: cmp.head } }} summary={false} />
+        <Diff split={dv.split} spacesHidden={dv.hidden} files={cmp.files} sides={{ before, after: { repo: headName, oid: cmp.head } }} summary={false} colors={cmp.hlLate === true ? colorsAt : undefined} />
       </section>
     ) : (
       <section class="stack" aria-labelledby="files-h">
         <h2 id="files-h" class="sec-h">Changes <span class="sec-n">{differs !== null ? "that merging it makes now" : since === null ? "from the merge base" : `since ${short(cmp.base)}`}</span></h2>
         <DiffOptions choice={dv} back={Astro.url.pathname + Astro.url.search} />
-        <Diff split={dv.split} spacesHidden={dv.hidden} files={cmp.files} sides={{ before, after: { repo: headName, oid: cmp.head } }} tree total={cmp.totalFiles ?? cmp.files.length} totalNote={cmp.totalFilesCapped === true ? " or more" : ""} load={(path) => `${here({ file: path })}#files-h`} />
+        <Diff split={dv.split} spacesHidden={dv.hidden} files={cmp.files} sides={{ before, after: { repo: headName, oid: cmp.head } }} tree total={cmp.totalFiles ?? cmp.files.length} totalNote={cmp.totalFilesCapped === true ? " or more" : ""} load={(path) => `${here({ file: path })}#files-h`} colors={cmp.hlLate === true ? colorsAt : undefined} />
       </section>
     ))}
     {cmp && file && cmp.files?.length === 0 && <p class="muted">{file} isn't changed in this comparison. <a href={allChanges}>All changes</a></p>}
