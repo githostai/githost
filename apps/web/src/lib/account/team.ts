@@ -304,7 +304,11 @@ export async function readMembers(
         depth: a.depth,
         started: a.created,
         condition,
-        stands: Tenant.Standing.ofRow(a, now),
+        // The row still says it asks until the agent reads the answer: the viewer's own Inbox knows sooner.
+        stands: Tenant.Standing.ofRow(
+          a.asks !== null && over(a.asks) ? { ...a, asks: null } : a,
+          now,
+        ),
         said:
           st === null || st.text === ""
             ? null

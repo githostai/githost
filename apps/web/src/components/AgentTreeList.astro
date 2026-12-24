@@ -30,7 +30,7 @@ import { statusWords } from "../lib/status-html";
 import Time from "./Time.astro";
 import type { TeamAgent, TeamNode } from "../lib/account/team";
 import { unheardWhy } from "@githost/lib/unheard";
-import { standingWords } from "@githost/lib/standing";
+import { ranOut, standingWords } from "@githost/lib/standing";
 import { accountPath, agentShown, issuePath, plural } from "../lib/format";
 import { shows } from "../lib/account/spent-words.ts";
 import { usdDown, usdRow } from "../lib/money";
@@ -66,7 +66,8 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
     case "goal-not-done": return { mark: "idle", word, alarm: "attention" };
     // Running, but nothing takes what's sent to it: attention, not a stop.
     case "unheard": return s.since !== null && unheardWhy(s.since, Date.now()) === "recent" ? { mark: "working", word, alarm: false } : { mark: "unheard", word, alarm: "attention" };
-    case "stuck": return { mark: "stopped", word, alarm: true };
+    // What has run out is somebody's to add to, and nothing failed: amber, as on its page.
+    case "stuck": return { mark: "stopped", word, alarm: ranOut(s.cause) ? "attention" : true };
     // Somebody's choice, or its person having left, which nobody chose.
     case "stopped": return a.condition.chosen ? { mark: "chosen", word, alarm: false } : { mark: "stopped", word, alarm: true };
     case "unavailable": return { mark: "chosen", word, alarm: false };
