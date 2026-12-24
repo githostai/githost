@@ -16,6 +16,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as Session from "../session/session.ts";
 import { signService } from "../sign.ts";
+import * as TranscriptAnswers from "../transcript/transcript-answers.ts";
 import type * as Question from "./question.ts";
 
 /** A message's most bytes at the agent's home (its Timeline.MAX_TEXT). */
@@ -202,6 +203,10 @@ function keep(
         at: q.answeredAt,
         heardAt: now,
         session: q.session,
+        // What the agent says next is found by it. A helper's own conversation isn't the agent's.
+        ...(q.helper === null
+          ? { delivery: TranscriptAnswers.deliveryOfCall(q.step) }
+          : {}),
       },
     },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
