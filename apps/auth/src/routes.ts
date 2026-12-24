@@ -809,6 +809,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "tree",
     method: "GET",
+    path: "/tree/named",
+    accepts: [principal, service(FRONTS, "agents")],
+    subrequests: 2,
+    summary:
+      "The owner's agents with ?part= anywhere in their name (at most ?limit=), revoked ones too, the name itself first, then those that start so: {agents, total, within}. To whoever reads GET /agents (whichMembers, 1), with each one's listing row (1). It looks through 2,000 of the owner's at most, those that can work first, and `within` says so where that isn't all of them.",
+    // The names it looks through (agents-ops.ts NAMED_WITHIN), and each one found, by its id.
+    rows: {
+      read: 30 + 2_000,
+      written: 0,
+      each: { read: 3, written: 0, most: 100 },
+    },
+  },
+  {
+    aspect: "tree",
+    method: "GET",
     path: "/tree/room",
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
@@ -983,7 +998,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "agents")],
     subrequests: 2,
     summary:
-      "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
+      "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?state=active or revoked has only those, with how many of each. ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
     // Each agent on the page is its row, and for the tree, its maker's when that isn't on the page too.
     // The fixed part is who the caller is to the owner. Measured in the API suite: 93 rows read for a
     // page of 30.

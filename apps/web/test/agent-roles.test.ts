@@ -34,41 +34,39 @@ void test("an agent's row says the most it may do and where, and nothing where t
     assert.equal(roleWords({ reposCount: n, roles }, 30), words);
 });
 
-void test("those with a role on every repository are named with it, the highest first", () => {
+void test("those with a role on every repository are named with it, and how many more there are", () => {
   const said = (
-    every: readonly (readonly [string, "read" | "write" | "admin" | null])[],
+    shown: readonly (readonly [string, "read" | "write" | "admin"])[],
+    total = shown.length,
   ) =>
     everywhereWords(
-      every.map(([login, role]) => ({
-        login,
-        revoked: login === "gone",
-        roles: { every: role, highest: null },
-      })),
-      3,
+      shown.map(([login, role]) => ({ login, role })),
+      total,
     )
       .map((w) => (typeof w === "string" ? w : w.login))
       .join("");
-  assert.equal(said([["auk", null]]), "");
-  assert.equal(said([["gone", "admin"]]), "");
+  assert.equal(said([]), "");
   assert.equal(
     said([["kite", "admin"]]),
     "kite has Admin in every repository.",
   );
   assert.equal(
     said([
+      ["kite", "admin"],
       ["auk", "read"],
       ["coot", "read"],
-      ["kite", "admin"],
     ]),
     "kite has Admin in every repository, and auk and coot have Read.",
   );
   assert.equal(
-    said([
-      ["auk", "read"],
-      ["coot", "read"],
-      ["kite", "admin"],
-      ["snipe", "write"],
-    ]),
+    said(
+      [
+        ["kite", "admin"],
+        ["snipe", "write"],
+        ["auk", "read"],
+      ],
+      4,
+    ),
     "kite has Admin in every repository, snipe has Write, auk has Read, and 1 more has a role there.",
   );
 });

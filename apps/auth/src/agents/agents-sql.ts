@@ -12,6 +12,7 @@ import migration0021 from "../../migrations/agents/0021-may-start.sql";
 import migration0022 from "../../migrations/agents/0022-standing.sql";
 import migration0023 from "../../migrations/agents/0023-live-count.sql";
 import migration0024 from "../../migrations/agents/0024-revoked-count.sql";
+import migration0025 from "../../migrations/agents/0025-by-state.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -25,6 +26,7 @@ const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 22, name: "standing", sql: migration0022 },
   { aspect: "agents", version: 23, name: "live-count", sql: migration0023 },
   { aspect: "agents", version: 24, name: "revoked-count", sql: migration0024 },
+  { aspect: "agents", version: 25, name: "by-state", sql: migration0025 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -297,6 +299,67 @@ function pageOwned(
   return rows.toArray().map(fromListingRow);
 }
 
+/** The owner's made, live agents that can work, or the revoked, each from an index of its own. */
+const inState = (revoked: boolean): string =>
+  revoked
+    ? " FROM OwnedAgent INDEXED BY OwnedAgentRevoked WHERE retiredAt IS NULL AND made = 1 AND revokedAt IS NOT NULL"
+    : " FROM OwnedAgent INDEXED BY OwnedAgentActive WHERE retiredAt IS NULL AND made = 1 AND revokedAt IS NULL";
+
+/** A page of the owner's made, live agents that are revoked, or that aren't, as pageOwned's. */
+function pageByState(
+  sql: SqlStorage,
+  revoked: boolean,
+  after: string | null,
+  limit: number,
+): Listing[] {
+  return sql
+    .exec<ListingRow>(
+      "SELECT " +
+        OWNED_COLUMNS +
+        ", " +
+        LISTING_COLUMNS +
+        inState(revoked) +
+        " AND nameLc > ? ORDER BY nameLc LIMIT ?",
+      (after ?? "").toLowerCase(),
+      limit + 1,
+    )
+    .toArray()
+    .map(fromListingRow);
+}
+
+/** Of the first `within` names of one state, those with `part` (lower-cased) in them. */
+function selectNamed(
+  sql: SqlStorage,
+  revoked: boolean,
+  part: string,
+  within: number,
+): { readonly accountId: number; readonly nameLc: string }[] {
+  return sql
+    .exec<{ accountId: number; nameLc: string }>(
+      "SELECT accountId, nameLc FROM (SELECT accountId, nameLc" +
+        inState(revoked) +
+        " ORDER BY nameLc LIMIT ?) WHERE instr(nameLc, ?) > 0",
+      within,
+      part,
+    )
+    .toArray();
+}
+
+/** These of the owner's agents where its tree has them, in the order asked. */
+function selectListings(sql: SqlStorage, ids: readonly number[]): Listing[] {
+  return sql
+    .exec<ListingRow>(
+      "SELECT " +
+        OWNED_COLUMNS +
+        ", " +
+        LISTING_COLUMNS +
+        " FROM (SELECT value AS asked, key AS place FROM json_each(?)) CROSS JOIN OwnedAgent ON accountId = asked ORDER BY place",
+      JSON.stringify(ids),
+    )
+    .toArray()
+    .map(fromListingRow);
+}
+
 /** An agent in a tree's page: how deep below its root, its path there (the cursor), its children. */
 interface InTree extends Owned {
   readonly depth: number;
@@ -510,6 +573,18 @@ function selectCreatedCount(sql: SqlStorage, creatorId: number): number {
       creatorId,
     )
     .one().n;
+}
+
+/** How many of the owner's agents can work, and how many are revoked (kept). */
+function selectByState(sql: SqlStorage): {
+  readonly active: number;
+  readonly revoked: number;
+} {
+  return sql
+    .exec<{ active: number; revoked: number }>(
+      "SELECT live - revoked AS active, revoked FROM AgentIds WHERE id = 1",
+    )
+    .one();
 }
 
 /** How many of the owner's agents take up room at its limits: neither retired nor revoked (kept). */
@@ -1196,6 +1271,10 @@ export {
   selectLiveByName,
   selectCreatedCount,
   selectLiveCount,
+  pageByState,
+  selectByState,
+  selectListings,
+  selectNamed,
   selectWorkingCount,
   selectOwned,
   selectSince,

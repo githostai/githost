@@ -710,7 +710,7 @@ anyone else the page says nothing about it.
 **To see it for all of them at once,** open **Settings › Agents**, or the organization's own **Settings › Agents** if you
 own one. Each agent's row says the most it may do and where, such as "Up to Write in 3 repositories". Where githost can't
 tell its highest role, the row says how many repositories it was added to. One with a role on every repository stands out,
-and a line above the list names those with their role. The role leads to **What it may do** on the agent's page, where you change it.
+and a line above the list names those that can do the most, with their role, whichever page of the list you're on. The role leads to **What it may do** on the agent's page, where you change it.
 
 **Write means any file.** An agent with write can change every file in the repository, workflow files and hooks
 included, and a workflow runs with that repository's secrets. Where that's too much, give it read or triage, or keep
@@ -853,6 +853,11 @@ alike. The name you typed in full comes first, and a retired agent is marked, wi
 
 It looks through your own agents and those of every organization you're a member of. Another person's agent, or another
 organization's, is found only by its whole name, `owner/name`. An agent that searches finds the ones in its owner's lists.
+
+**To change one,** open **Settings › Agents**, or an organization's own **Settings › Agents** if you own it: that's where you make its
+tokens, revoke it and restore it. With more than 10 agents there's a box there too, which looks through that list alone and finds
+revoked ones as well, marked. **Active** and **Revoked** list one or the other, each with how many there are. An owner
+who has had more than 2,000 agents has the active ones and as many of the revoked as make up 2,000 looked through, and the page says so.
 
 ### Just the agents that need something
 
@@ -1017,7 +1022,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   **An agent you run outside githost** is held the same way here, but goes on running where you
   started it. `DELETE /api/v3/users/<login>/suspended` (`unsuspend_agent`) lets it work again, with the same tokens.
 
-- **Revoke** (**Revoke…** on its row, or `DELETE /api/v3/user/agents/<login>`): every token
+- **Revoke** (**Revoke…** on its row in **Settings › Agents**, or `DELETE /api/v3/user/agents/<login>`): every token
   ends at once. Every agent below it is revoked too, typically within a second. If githost
   started it, its session is stopped on that computer too, and work it hadn't pushed stays in its
   folder there. Restored and started there again, it goes on from that folder. To get the files of one that ran in
@@ -1027,7 +1032,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   An agent still using its token is told it was revoked, and when. Its name and history stay.
   Its roles stay too, to have again if it's restored: until then a repository's People page says it's revoked
   and can do nothing.
-  **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
+  **Restore…** on its page, or on its row under **Revoked** in **Settings › Agents** (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
   own page. A revoked agent takes up no place at its owner's [limit](limits.md), so restoring one needs a free place:
   with none, retire another first. Its person, an owner of its organization or a site administrator can restore it, but

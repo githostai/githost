@@ -2005,7 +2005,7 @@ type OwnerReader =
   | "self"
   | { readonly owner: boolean; readonly member: boolean };
 
-/** GET /agents?after=&limit=: a page of the owner's agents by name. */
+/** GET /agents?after=&limit=: a page of the owner's agents by name; with ?state=, those that can work or the revoked. */
 async function listAgents(
   access: Account.ContextAccess,
   params: URLSearchParams,
@@ -2025,6 +2025,26 @@ async function listAgents(
       : null;
   const { context } = access;
   const limit = limitOf(params);
+  const state = params.get("state");
+  if (state !== null) {
+    if (state !== "active" && state !== "revoked")
+      throw invalid("state: active or revoked");
+    if (creatorId !== null) throw invalid("state: not with creator");
+    const some = AgentsSql.pageByState(
+      context.sql,
+      state === "revoked",
+      params.get("after"),
+      limit,
+    );
+    const shown = some.slice(0, limit);
+    const counts = AgentsSql.selectByState(context.sql);
+    return {
+      agents: await listedOf(access, reader, shown),
+      next: some.length > limit ? (shown.at(-1)?.name ?? null) : null,
+      total: counts[state],
+      counts,
+    };
+  }
   const skip = skipParam({ searchParams: params });
   const rows = AgentsSql.pageOwned(
     context.sql,
@@ -2041,6 +2061,50 @@ async function listAgents(
       creatorId === null
         ? AgentsSql.selectLiveCount(context.sql)
         : AgentsSql.selectCreatedCount(context.sql, creatorId),
+  };
+}
+
+/** How many of an owner's agents finding one by name looks through. */
+const NAMED_WITHIN = 2_000;
+
+/** GET /tree/named?part=&limit=: the owner's agents with `part` anywhere in their name, revoked ones too. */
+async function listNamed(
+  access: Account.ContextAccess,
+  params: URLSearchParams,
+): Promise<Agents.Named> {
+  const reader = await requireOwnerReader(access);
+  const part = (params.get("part") ?? "").trim().toLowerCase();
+  if (part === "" || part.length > 200)
+    throw invalid("part: 1 to 200 characters");
+  const limit = limitOf(params);
+  const { sql } = access.context;
+  const { active, revoked } = AgentsSql.selectByState(sql);
+  // Those that can work first, then as many of the revoked as there's room to look through.
+  const left = Math.max(0, NAMED_WITHIN - active);
+  const near = (name: string): number =>
+    name === part ? 0 : name.startsWith(part) ? 1 : 2;
+  const found = [false, true]
+    .flatMap((gone) =>
+      AgentsSql.selectNamed(sql, gone, part, gone ? left : NAMED_WITHIN).map(
+        (a) => ({ ...a, gone, near: near(a.nameLc) }),
+      ),
+    )
+    .toSorted(
+      (a, b) =>
+        a.near - b.near ||
+        Number(a.gone) - Number(b.gone) ||
+        // box-2 before box-10.
+        a.nameLc.length - b.nameLc.length ||
+        (a.nameLc < b.nameLc ? -1 : 1),
+    );
+  const page = AgentsSql.selectListings(
+    sql,
+    found.slice(0, limit).map((a) => a.accountId),
+  );
+  return {
+    agents: await listedOf(access, reader, page),
+    total: found.length,
+    within: active + revoked > NAMED_WITHIN ? NAMED_WITHIN : null,
   };
 }
 
@@ -2429,6 +2493,7 @@ export {
   parseAdminCreateBody,
   makePlaceholder,
   listAgents,
+  listNamed,
   listTree,
   markListed,
   parseListedMark,

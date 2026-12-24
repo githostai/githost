@@ -316,11 +316,76 @@ describe("making an agent", () => {
     expect(field(second.body, "next")).toBe(null);
   });
 
+  it("lists those that can work apart from the revoked, and finds one by part of its name", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const name of ["box-1", "box-10", "old-box", "test-box", "tern"])
+      await create(name);
+    const revoke = async (name: string): Promise<void> => {
+      const id = field(
+        (await asPerson("GET", "/agents/" + name, null)).body,
+        "accountId",
+      );
+      await runInDurableObject(stubOf("person"), (_, state) => {
+        state.storage.sql.exec(
+          "UPDATE OwnedAgent SET revokedAt = 5 WHERE accountId = ?",
+          id,
+        );
+        state.storage.sql.exec(
+          "UPDATE AgentIds SET revoked = revoked + 1 WHERE id = 1",
+        );
+      });
+    };
+    await revoke("box-1");
+    await revoke("tern");
+    const names = (body: unknown): unknown[] => {
+      const agents = field(body, "agents");
+      return (Array.isArray(agents) ? agents : []).map((a) =>
+        field(a, "key", "name"),
+      );
+    };
+    const active = (await asPerson("GET", "/agents?state=active&limit=2", null))
+      .body;
+    expect(names(active)).toEqual(["box-10", "old-box"]);
+    expect(active).toMatchObject({
+      next: "old-box",
+      total: 4,
+      counts: { active: 4, revoked: 2 },
+    });
+    const rest = (
+      await asPerson("GET", "/agents?state=active&limit=2&after=old-box", null)
+    ).body;
+    expect(names(rest)).toEqual(["scout", "test-box"]);
+    expect(field(rest, "next")).toBe(null);
+    const revoked = (await asPerson("GET", "/agents?state=revoked", null)).body;
+    expect(names(revoked)).toEqual(["box-1", "tern"]);
+    expect(field(revoked, "total")).toBe(2);
+    expect((await asPerson("GET", "/agents?state=gone", null)).status).toBe(
+      422,
+    );
+    // The name itself first though it's revoked, then those that start so, then the rest.
+    const named = async (q: string) =>
+      (await asPerson("GET", "/tree/named?" + q, null)).body;
+    const box = await named("part=BOX&limit=3");
+    expect(names(box)).toEqual(["box-10", "box-1", "old-box"]);
+    expect(box).toMatchObject({ total: 4, within: null });
+    expect(names(await named("part=box-1"))).toEqual(["box-1", "box-10"]);
+    expect(await named("part=zzz")).toEqual({
+      agents: [],
+      total: 0,
+      within: null,
+    });
+    expect((await asPerson("GET", "/tree/named?part=", null)).status).toBe(422);
+  });
+
   it("reads one row more for each agent more on a page, by name or as a tree", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     for (const name of ["a", "b", "c", "d", "e"]) await create(name);
     /** The rows its owner's Account reads to answer a page of `limit`. */
-    const reads = async (query: string, limit: number): Promise<number> => {
+    const reads = async (
+      query: string,
+      limit: number,
+      path = "/agents",
+    ): Promise<number> => {
       const cursors: ReturnType<SqlStorage["exec"]>[] = [];
       let restore = (): void => {};
       await runInDurableObject(stubOf("person"), (instance, state) => {
@@ -342,7 +407,7 @@ describe("making an agent", () => {
       });
       const page = await asPerson(
         "GET",
-        "/agents?" + query + "limit=" + String(limit),
+        path + "?" + query + "limit=" + String(limit),
         null,
       );
       restore();
@@ -354,7 +419,29 @@ describe("making an agent", () => {
       await reads(query, 2);
       expect((await reads(query, 4)) - (await reads(query, 2))).toBe(2);
     }
-  }, 15_000);
+    // Finding a name, and a page of either state, among more revoked agents than finding one looks through.
+    const few = await reads("state=active&", 4);
+    const many = 2_500;
+    await runInDurableObject(stubOf("person"), (_, state) => {
+      state.storage.sql.exec(
+        "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+          "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made, revokedAt, path) " +
+          "SELECT 1800000000 + n, 'a-old-' || n, 'a-old-' || n, 'old', 1, 1, 1, 5, printf('%016x', 1800000000 + n) FROM i",
+        many,
+      );
+      state.storage.sql.exec(
+        "UPDATE AgentIds SET live = live + ?1, revoked = revoked + ?1 WHERE id = 1",
+        many,
+      );
+    });
+    expect(await reads("state=active&", 4)).toBe(few);
+    const named = await reads("part=old&", 100, "/tree/named");
+    console.info(JSON.stringify({ few, named }));
+    expect(named).toBeLessThanOrEqual(2_030 + 3 * 100);
+    expect(
+      (await asPerson("GET", "/tree/named?part=old", null)).body,
+    ).toMatchObject({ within: 2_000 });
+  }, 30_000);
 
   it("seals the agent with its chain, and shows its tree to a site administrator", async () => {
     await makeWorld(AGENTS_FIXTURES.treeNear);
