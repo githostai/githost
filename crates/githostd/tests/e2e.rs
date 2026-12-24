@@ -3803,6 +3803,12 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         json!({ "url": code, "stranger": "other" }),
     );
     assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+    let settings = settings_of(&rows().pop().unwrap());
+    let allow = settings["permissions"]["allow"].to_string();
+    assert!(
+        allow.contains("mcp__githost") && !allow.contains("team_notes"),
+        "a stranger's servers are nobody's to allow here: {allow}"
+    );
     stop("b8", "s-wren-4");
     // Another repository in a folder of the same name isn't the one githost said yes for.
     git(&work, &["remote", "set-url", "origin", &other]);
