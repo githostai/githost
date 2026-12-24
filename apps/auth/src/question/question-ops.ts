@@ -81,11 +81,12 @@ function parseOpenBody(body: unknown): Question.OpenBody {
   const { step, tool, input, digest } = b;
   const said = b.hidden ?? null;
   const hidden = Question.HIDDEN.find((h) => h === said) ?? null;
-  // Under a data rule not even which tool it is comes.
-  const ruled = Question.underRule(hidden);
-  if (!isName(step) || typeof tool !== "string" || ruled !== (tool === ""))
-    throw invalid("step and tool: names, tool empty under a data rule alone");
-  if (!ruled && !isName(tool)) throw invalid("tool: a name");
+  const untold = Question.untold(hidden);
+  if (!isName(step) || typeof tool !== "string" || untold !== (tool === ""))
+    throw invalid(
+      "step and tool: names, tool empty where hidden is rule, unsaid or unshared alone",
+    );
+  if (!untold && !isName(tool)) throw invalid("tool: a name");
   if (
     typeof input !== "string" ||
     new TextEncoder().encode(input).length > Question.MAX_INPUT
@@ -95,10 +96,10 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     );
   if (!isDigest(digest)) throw invalid("digest: input's SHA-256, in hex");
   if (hidden !== said) throw invalid("hidden: " + Question.HIDDEN.join(", "));
-  // Its person hasn't turned on answering from here, or a data rule keeps it there: nothing of it is to be kept.
+  // Its person hasn't turned on answering from here, or it isn't to leave there: nothing of it is to be kept.
   const off = Question.staysThere(hidden);
   if (off && input !== "")
-    throw invalid("input: empty where hidden is off, rule or unsaid");
+    throw invalid("input: empty where hidden is off, rule, unsaid or unshared");
   const words = (name: "reason" | "folder" | "helper"): string | null => {
     const given = wordsIn(b[name], name, Question.MAX_REASON);
     return off ? null : given;
@@ -346,15 +347,17 @@ async function open(
   if (live.state !== "running")
     throw conflict("not-running", "The session isn't at work");
   // What was asked is the conversation's, so it goes where the conversation may: not where its repository keeps none,
-  // nor once somebody has deleted what was kept.
+  // nor once somebody has deleted what was kept. In a window whose person hasn't shared what's said there, only that
+  // something is asked may come, so that they hear of it (githost/githost#1005).
   const kept = TranscriptOps.transcriptOf(context, live.id);
   if (
     kept.keepDays === 0 ||
     kept.deletedAt !== null ||
     (live.place !== "githost" &&
       !body.noRule &&
-      !Question.underRule(body.hidden)) ||
-    (Machine.onMachine(live.runner) &&
+      !Question.untold(body.hidden)) ||
+    (body.hidden !== "unshared" &&
+      Machine.onMachine(live.runner) &&
       MachineSql.selectSessionMachine(sql, accountId, live.id)?.transcripts !==
         "githost")
   )

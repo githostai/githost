@@ -51,7 +51,7 @@ const open = stands.kind === "open" || stands.kind === "unreached";
 const runs = askedTool(ask.tool, ask.input);
 const { may, hidden } = ask;
 /** Nothing of it reached githost, not even whether it's to run something: only that it's open, and why it stays there. */
-const untold = hidden === "rule" || hidden === "unsaid";
+const untold = hidden === "rule" || hidden === "unsaid" || hidden === "unshared";
 /** A question of its own, in place of something it wants to run. */
 const asks = askedTool(ask.tool, null).kind === "question";
 const mayAnswer = open && (may.allow || may.reply || may.refuse);
@@ -137,7 +137,10 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   {open && !mayAnswer && hidden === "off" && (
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
   )}
-  {open && untold && (
+  {open && hidden === "unshared" && (
+    <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. githost isn't shown the question, because {short}'s transcripts from there stay there. To read questions here from now on, <a href={`${action}#tr-h`}>keep its transcripts on githost</a>. To answer them here too, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
+  )}
+  {open && untold && hidden !== "unshared" && (
     <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. {hidden === "rule" ? "githost isn't shown the question, because the Claude account there has a data rule, such as zero data retention." : "githost isn't shown the question, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. With an API key or a gateway, it may never say."}{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
   )}
   {((open && !mayAnswer && hidden !== "off" && !untold) || stands.kind === "only-there") && (
