@@ -1845,7 +1845,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 16,
     summary:
-      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that agent's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). A person's start of an agent with no live session and nowhere to run waits at its owner instead, and is answered 202 with `id` null, since when and why (githost#870). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
+      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that agent's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says whether the agent can read it (422 goal-unread, and nothing is started) and how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). A person's start of an agent with no live session and nowhere to run waits at its owner instead, and is answered 202 with `id` null, since when and why (githost#870). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
     rows: { read: 30, written: 15 },
   },
   {
@@ -1971,12 +1971,14 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/questions",
     accepts: [principal, service(FRONTS, "questions")],
-    // Its chain's organization, whose computer it's on, and the Inbox, whether the plugin that asked is there.
-    subrequests: 3,
-    // The most open and ended of both kinds, and for each open one that nothing holds, whether somebody said no before.
-    rows: { read: 180, written: 0 },
+    // Its chain's organization, whose computer it's on, whose the late ones were asked on, and the Inbox, whether the
+    // plugin that asked is there.
+    subrequests: 4,
+    // The most open, late and ended of both kinds, and for each open one that nothing holds, whether somebody said no
+    // before.
+    rows: { read: 200, written: 0 },
     summary:
-      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. Anyone else in its chain is 403, and the rest 404.",
+      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. A question of its own whose session fell asleep on it (`late`, githost#1004) stays, for whose computer it was asked on. Anyone else in its chain is 403, and the rest 404.",
   },
   {
     aspect: "question",
@@ -1988,7 +1990,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew, or a question of its own stands again under its id, with the answer it was given meanwhile. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
   },
   {
     aspect: "question",
@@ -2009,7 +2011,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 130, written: 60 },
     summary:
-      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. To one nothing holds, yes or no, and `back` to take back a yes nobody has used; the agent hears each as a message from whoever pressed it (question/said). 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
+      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. To one nothing holds, yes or no, and `back` to take back a yes nobody has used; the agent hears each as a message from whoever pressed it (question/said). 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. To a question whose session fell asleep on it (githost#1004), the reply, or a no with words, goes to the agent as a message, in place of what follows. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
   },
   {
     aspect: "question",
@@ -2055,14 +2057,24 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "goal",
+    method: "GET",
+    path: "/goal/opens",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    rows: { read: 10, written: 0 },
+    summary:
+      "?repo=owner/name: whether the agent could be given an issue there, as {opens} (whoever may give it a goal, 2; the directory 1, the Repo's GET /starts/transcripts 1). False alike for one it can't read and one that isn't there. Goal.Opens.",
+  },
+  {
+    aspect: "goal",
     method: "PUT",
     path: "/goal",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 3,
+    subrequests: 5,
     // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 26 written past the floor.
     rows: { read: 80, written: 35 },
     summary:
-      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
+      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). One on an issue in a repository the agent can't read is refused, 422 goal-unread (the directory 1, the Repo's GET /starts/transcripts 1; one that doesn't answer refuses nothing). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
   },
   {
     aspect: "goal",
@@ -2143,11 +2155,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/session/goal",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 3,
+    subrequests: 5,
     // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 25 written past the floor.
     rows: { read: 80, written: 34 },
     summary:
-      "Set or clear its goal, with a message (mayRun, an administrator's check 1): an asleep session gets RunnerQueue's wake. The agent's Inbox hears it from the agent's queue afterwards (session/line), not here.",
+      "Set or clear its goal, with a message (mayRun, an administrator's check 1). One on an issue in a repository the agent can't read is refused, as PUT /goal's is (2). An asleep session gets RunnerQueue's wake. The agent's Inbox hears it from the agent's queue afterwards (session/line), not here.",
   },
   {
     aspect: "session",

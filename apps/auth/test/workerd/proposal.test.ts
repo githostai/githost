@@ -16,6 +16,7 @@ import {
   construct,
   keeps,
   makeWorld,
+  namesRepo,
   principalSeal,
   sentTo,
   serviceSeal,
@@ -168,6 +169,10 @@ async function world(): Promise<void> {
   // What the lead runs on.
   await keeps(ACCOUNTS.person);
   await keeps(ACCOUNTS.org);
+  // What the starts here make, or start in: repo's fakes answer for it, and this names it in the directory.
+  await namesRepo("person", 903, "street-names");
+  await namesRepo("person", 904, "lisbon-streets");
+  await namesRepo("org", 905, "street-names");
   for (const stub of [service(), repository()])
     await runInDurableObject(stub, async (_instance, state) => {
       await state.storage.deleteAll();
@@ -818,7 +823,11 @@ describe("the press", () => {
   it("makes an organization's program for its owner, and stops for anyone else", async () => {
     const plan: Proposal.Plan = {
       ...PLAN,
-      repository: { ...PLAN.repository, ownerId: ACCOUNTS.org, owner: "acme" },
+      repository: {
+        ...PLAN.repository,
+        ownerId: ACCOUNTS.org,
+        owner: "octo-org",
+      },
     };
     for (const owns of [true, false]) {
       await world();
@@ -890,7 +899,11 @@ describe("the press", () => {
 
   it("makes nothing in an organization for a lead kept to codespaces, nor on a computer that isn't there", async () => {
     await world();
-    const org = { ...PLAN.repository, ownerId: ACCOUNTS.org, owner: "acme" };
+    const org = {
+      ...PLAN.repository,
+      ownerId: ACCOUNTS.org,
+      owner: "octo-org",
+    };
     for (const plan of [
       {
         ...PLAN,

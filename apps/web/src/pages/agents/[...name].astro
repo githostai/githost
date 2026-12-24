@@ -87,6 +87,7 @@ import { firstStart, onlyOwn } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeKeyPath, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
+import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
@@ -465,6 +466,9 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ done: `Waking ${name.slice(name.indexOf("/") + 1)}.`, then: "going" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      // An issue it can't open (githost#1002): to where it's added, with the repository filled in.
+      if (e.type === "goal-unread" && goal !== null && "repo" in goal)
+        return Astro.redirect(`${here}?${new URLSearchParams({ add: "1", repo: goal.repo, failed: `${e.message}. Add it there, then ${action === "renew" ? "renew it" : "set the goal"} again.` })}#may-h`, 303);
       return back({ failed: `That didn't work: ${e.message}.` });
     }
   }
@@ -815,8 +819,10 @@ const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSe
 const madeAsk = Astro.url.searchParams.get("made");
 const without = Astro.url.searchParams.getAll("without");
 const notNamed = Astro.url.searchParams.getAll("refused");
-const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
-const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
+const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, nowhere: Astro.url.searchParams.get("nowhere") !== null, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
+const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...(Astro.url.searchParams.get("nowhere") !== null ? [["nowhere", "1"]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
+/** What it can do in the repository its goal's issue is in, where that's less than the work needs (githost#1002; at most 1). Not beside a stop, or a wait for a machine or a place, which say more and read what they need. */
+const goalShort = tab === "overview" && canAct && a !== null && !gone && a.halt === null && head?.held === null && head.state.limited !== true && head.state.waiting !== true && a.goal !== null && a.goal.state !== "says_done" && a.goal.issue !== null ? await goalReach(s, a.agent.id, a.goal.issue.repository, a.roles, a.agent.owner) : null;
 /** What its reader wrote to one that has never had a session, and it hasn't read: it has something to do. */
 const firstSent = sessions.length > 0 ? undefined : a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name && e.heard === null);
 /** That starts it, which takes githost some seconds: past a minute, it didn't. */
@@ -931,12 +937,15 @@ const spentOut = !gone && halt === null && budget !== null && budget.exhausted &
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const startsOn = firstWords && place !== null ? startsWhere(place, runners, codespaces, whose) : null;
 const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn);
+/** What was written to it, with whether it has read that. */
+const notes = (a?.stream?.entries ?? []).filter((e) => e.kind === "note");
 // What it asks to run, or the question the address names (1): one that's settled is still read there. On githost's own
-// machine it goes on meanwhile, awake or not, so only its account says whether something waits (githost/githost#918).
-const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission && !st.question.asleep) || (canAct && (live ?? sessions[0])?.place === "githost") || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now) : null;
+// machine it goes on meanwhile, awake or not, so only its account says whether something waits (githost/githost#918). Asleep on a question of its own, it can still be
+// answered (githost/githost#1004).
+const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission) || (canAct && (live ?? sessions[0])?.place === "githost") || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
 // What the reader wrote that it had read when it asked.
-const askedFor = asked === null ? null : readBefore((a?.stream?.entries ?? []).filter((e) => e.kind === "note"), me.name, asked.ask.since);
+const askedFor = asked === null ? null : readBefore(notes, me.name, asked.ask.since);
 /** An answer on its way: the page looks again in a moment, rather than when the agent next does something. */
 const answerGoing = asked === null ? null : looksAgainAt(asked, now);
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
@@ -989,7 +998,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1159,6 +1168,12 @@ const haltRunner = live === undefined ? null : (() => {
         {maySet && <Button size="sm" variant="primary" href={orgSecretPath(startOwner.login, notHere)}>Choose repositories</Button>}
         <Button size="sm" variant={maySet ? "default" : "primary"} href={sessionsPath(name, { start: "1" })}>Give it a goal</Button>
       </Fragment>
+    </Flash>
+  )}
+  {goalShort !== null && (
+    <Flash title={goalShort.opens ? `${short} has no role in ${goalShort.repo}.` : `${short} can't open ${goalShort.repo}.`} class="profile-flash">
+      {goalShort.opens ? "Its goal is an issue there. Without a role it can't comment on the issue or push its work." : "Its goal is an issue there, and it has no access to that repository, so it can't read the issue or get the code."}
+      <Button slot="actions" size="sm" href={`${here}?${new URLSearchParams({ add: "1", repo: goalShort.repo })}#may-h`}>Add it there…</Button>
     </Flash>
   )}
   {idleNew && !noWay && notHere === null && (

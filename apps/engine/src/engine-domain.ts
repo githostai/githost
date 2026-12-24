@@ -18,6 +18,7 @@ import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { importIssuerKeys } from "@githost/lib/claims";
 import type { IssuerKeys } from "@githost/lib/claims";
 import { readPrivateRing } from "@githost/lib/claims-sign";
+import { sayWhenLeft } from "@githost/lib/client-left";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema } from "@githost/lib/migrate";
@@ -2224,6 +2225,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       throw new HttpError({ status: 400, message: "No body" });
     const { head, rest } = await readFramed(req.body);
     const v = await this.verified(head, keys, "follow");
+    sayWhenLeft(req, `engine: follow ${v.claim.repo}`);
     const asked = await smallJson(rest, FOLLOW_ASK_BYTES);
     const hash: unknown = Reflect.get(Object(asked), "hash");
     const from: unknown = Reflect.get(Object(asked), "from");
@@ -2242,7 +2244,17 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         message:
           "A follow names a flight's hash, the part it's from, and whether it waits",
       });
-    return this.followVerified(v, hash, from, wait === true);
+    const events = await this.followVerified(v, hash, from, wait === true);
+    if (events.body === null) return events;
+    // Written on by this object itself, which is told of nobody leaving while it only hands on the
+    // Container's own answer (apps/git/test/node/client-left.test.ts): the engine then hears at once,
+    // and stops a build nobody waits for. A failure either way reaches the caller as the answer's.
+    const { readable, writable } = new IdentityTransformStream();
+    events.body.pipeTo(writable, { signal: req.signal }).catch(() => undefined);
+    return new Response(readable, {
+      status: events.status,
+      headers: events.headers,
+    });
   }
 
   /** A verified follow, forwarded to the engine: its NDJSON events, or its 404. */

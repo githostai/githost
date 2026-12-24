@@ -135,6 +135,7 @@ import { failedWhy } from "@githost/lib/failed-turn";
 import * as OwedOps from "./owed-ops.ts";
 import * as TellingOps from "./telling-ops.ts";
 import * as OnMachineOps from "./on-machine-ops.ts";
+import * as GoalRepoOps from "./goal-repo-ops.ts";
 import * as Session from "./session.ts";
 import * as SessionClient from "./session-client.ts";
 import type * as WaitingStart from "../waiting-start/waiting-start.ts";
@@ -1061,6 +1062,7 @@ function aboutOf(
     case "computer-removed":
     case "codespace-deleted":
     case "credential":
+    case "no-githost":
     case "disk-full":
       // A container is its agent's alone.
       return session.metered
@@ -1857,59 +1859,6 @@ function reposOf(
 }
 
 /**
- * How long the goal's repository keeps its sessions' transcripts (2: its id, then its Repo's
- * setting): 0 for none, null for the default. Only a repository of the agent's own owner decides it:
- * whoever answers for the agent decides whether it's recorded, so naming a stranger's repository
- * that says off changes nothing (1). One that doesn't answer (503), or whose config doesn't parse
- * (422, its line), refuses the start: recording against its setting can't be taken back, and the
- * start can be asked again.
- */
-async function keptDays(
-  access: Account.ContextAccess,
-  goalRepo: string,
-): Promise<number | null> {
-  const { context } = access;
-  const [owner = "", name = ""] = goalRepo.split("/");
-  const repo = await repoByName(context.directory, owner, name);
-  if (repo === undefined || repo.ownerId !== refreshAgent(context).ownerId)
-    return null;
-  const token = await signService({
-    keys: context.env.SERVICE_KEYS,
-    purpose: "session",
-    aud: ["repo"],
-    acting: { for: context.entity.accountId },
-    rid: access.rid,
-  });
-  let kept: Awaited<ReturnType<typeof StartsClient.readTranscripts>>;
-  try {
-    kept = await StartsClient.readTranscripts(
-      { RepoDomain: context.env.RepoDomain, token },
-      repo.id,
-    );
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return null;
-    console.error("session/start: transcripts setting", repo.id, error);
-    throw new HttpError({
-      status: 503,
-      type: "unavailable",
-      message:
-        goalRepo +
-        " didn't say how its transcripts are kept, so nothing was started: try again",
-    });
-  }
-  if (kept.error !== null)
-    throw new HttpError({
-      status: 422,
-      type: "bad-config",
-      message:
-        goalRepo +
-        "'s .githost/config doesn't parse, so it can't say whether to keep a transcript, and nothing was started: " +
-        kept.error,
-    });
-  return kept.days;
-}
-
-/**
  * Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). `asked`:
  * it's `by`'s own act just now, not githost's in their name, so in a codespace they stopped it goes on.
  * `pressed`: the wake is all they asked for (Wake, or Start it again), so its computer gives the agent words to
@@ -2531,7 +2480,9 @@ async function startAs(
   // Words alone name no repository: nothing says its transcripts are off.
   const goalRepo = body.goal === null ? undefined : Session.goalRepo(body.goal);
   const asked =
-    goalRepo === undefined ? null : await keptDays(access, goalRepo);
+    goalRepo === undefined
+      ? null
+      : await GoalRepoOps.keptDays(access, goalRepo);
   // The role asked (null: none), else the one the renewed or resumed session has, read again as its program has
   // it now: a resumed conversation still needs its instructions after its next compaction. Whether
   // the starter may have it is asked now; the guide is read from the queue.
@@ -6405,6 +6356,9 @@ async function setGoal(
   const by = await requireMayRun(access);
   const { context } = access;
   const agent = refreshAgent(context);
+  const goalRepo = body.goal === null ? undefined : Session.goalRepo(body.goal);
+  if (goalRepo !== undefined) await GoalRepoOps.requireOpens(access, goalRepo);
+  // Read after that, or the goal could go to a session that ended meanwhile.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
   if (live === undefined) throw noSession();
   const after = AuditActs.byCaller(access, now, () =>
