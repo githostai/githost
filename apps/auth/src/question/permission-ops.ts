@@ -95,17 +95,19 @@ const NAMED_BY: Readonly<Record<string, string>> = {
  * The step as a message names it, on one line: "make deploy", or the file it writes. Any other tool by its name and
  * what it was given, so an agent with two such steps can tell which was answered.
  */
-function nameOf(q: Pick<Permission.Val, "tool" | "input">): string {
+function nameOf(q: Pick<Permission.Val, "tool" | "input">): {
+  readonly name: string;
+  readonly cut: boolean;
+} {
   const input: unknown = JSON.parse(q.input ?? "{}");
   const by = Object.hasOwn(NAMED_BY, q.tool) ? NAMED_BY[q.tool] : undefined;
   const named: unknown =
     by !== undefined && typeof input === "object" && input !== null
       ? Reflect.get(input, by)
       : undefined;
-  return codeOf(
-    typeof named === "string" ? named : `${q.tool} ${q.input ?? ""}`,
-    NAMED_MOST,
-  );
+  const text = typeof named === "string" ? named : `${q.tool} ${q.input ?? ""}`;
+  const name = codeOf(text, NAMED_MOST);
+  return { name, cut: name !== codeOf(text, text.length) };
 }
 
 /** What a person said about `q`, to the agent. In the transaction that keeps it. */
@@ -116,12 +118,17 @@ function say(
   by: InboxClient.PersonSaid["by"],
   words: string | null,
 ): void {
-  const name = nameOf(q);
+  // More people read an agent's messages than could read what it asked for, and for longer (githost#1004): the message
+  // has only the step's beginning. The agent is handed the rest beside it (take_delivery), or finds it in its own call.
+  const { name, cut } = nameOf(q);
+  const begins = cut
+    ? " That's only how it begins: the whole of it is in the call you made."
+    : "";
   // By the time it reads this it may be in another folder, where the same step is another one.
   const where =
     q.folder === null ? "" : ", in " + codeOf(q.folder, Question.MAX_REASON);
   const text = {
-    yes: `Allowed, once, until tomorrow: ${name}. If you still need it, do exactly the same again${where}.`,
+    yes: `Allowed, once, until tomorrow: ${name}.${begins} If you still need it, do exactly the same again${where}.`,
     no: `No to ${name}.` + (words === null ? "" : "\n\n" + words),
     back: `The yes to ${name} was taken back. Don't do it.`,
   }[what];
@@ -130,7 +137,7 @@ function say(
     {
       type: "question/said",
       // A message's id is hex, and each of the three is said once.
-      said: { id: q.id + { yes: "a", no: "b", back: "c" }[what], by, text },
+      said: { id: q.id + Question.SAID_AS[what], by, text },
       ...(what === "yes" ? { yesTo: q.id } : {}),
     },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
@@ -388,6 +395,37 @@ function answer(
   });
 }
 
+/**
+ * GET /questions/allowed: the yeses that wait for the agent, with each step whole, for its own live session alone, on
+ * githost's own machine. It may be on its way up still. No call: `use` asks the rest once the step comes. Nothing's
+ * written.
+ */
+function allowed(
+  access: Account.ContextAccess,
+  now: number,
+): Question.AllowedList {
+  const { session } = AccountOps.requireSelf(access);
+  const { context } = access;
+  const live = SessionSql.selectOpen(context.sql, context.entity.accountId);
+  if (
+    session === null ||
+    live?.id !== session ||
+    live.place !== "githost" ||
+    isStopped(context)
+  )
+    return { allowed: [] };
+  return {
+    allowed: PermissionSql.selectOpen(context.sql).flatMap((q) =>
+      q.answer === "yes" &&
+      q.usedAt === null &&
+      q.input !== null &&
+      overBy(context, q, () => false, now) === undefined
+        ? [{ id: q.id, tool: q.tool, input: q.input, folder: q.folder }]
+        : [],
+    ),
+  };
+}
+
 /** The agent's live session where a yes may be used: at work on githost's own machine, as who asks. */
 function atWork(
   context: Account.Context,
@@ -584,6 +622,7 @@ function viewOf(
 
 export type { SaidMessage };
 export {
+  allowed,
   answer,
   deletedWith,
   open,

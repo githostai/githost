@@ -952,10 +952,21 @@ describe("the owner's listing row", () => {
         add(903, "failing", 1, 1);
         add(904, "passing", 1);
         add(905, "failing", 20);
+        // An organization with checks that aren't JSON still gets the index, which passes that repository over.
+        add(906, "failing", 1);
+        sql.exec("UPDATE repos SET checks = 'failing' WHERE repo_id = 906");
+        sql.exec("DROP INDEX repos_failing_by_pushed");
+        const index = DirectorySql.migrations.find(
+          (m) => m.name === "failing-by-pushed",
+        );
+        if (index === undefined || !("sql" in index))
+          throw new Error("no index");
+        sql.exec(index.sql);
         const plan = sql
           .exec<{ detail: string }>(
             "EXPLAIN QUERY PLAN SELECT repo_id AS id FROM repos " +
-              "WHERE archived = 0 AND json_extract(checks, '$.state') = 'failing' AND pushed_at > ? " +
+              "WHERE archived = 0 AND CASE WHEN json_valid(checks) THEN json_extract(checks, '$.state') END = 'failing' " +
+              "AND pushed_at > ? " +
               "ORDER BY pushed_at DESC, repo_id DESC LIMIT ?",
             1,
             1,

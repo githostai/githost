@@ -25,7 +25,7 @@ const moves = movesAt !== null && now <= movesAt + 60_000 ? movesAt : null;
 // The time of day while it's recent; the day too once that could be another one.
 const format = now - since < 12 * 3600_000 ? "time" : "day-time";
 ---
-<p class="ah-need">{called} has been offline since <Time at={since} format={format} />. {short} goes on when it's back{moves !== null && (moves <= now ? <>, or somewhere else any moment now</> : <>, or somewhere else <Time at={moves} /></>)}.</p>
+<p class="ah-need">{called} has been offline since <Time at={since} format={format} />. {short} goes on when it's back{moves !== null && (moves <= now + 60_000 ? <>, or somewhere else any moment now</> : <>, or somewhere else <Time at={moves} /></>)}.</p>
 {moves !== null && <details class="lc"><summary>What moving means</summary><p>{goesAlong(called, "Somewhere else")}</p></details>}
 <style>
   .lc { font-size: var(--text-sm); }

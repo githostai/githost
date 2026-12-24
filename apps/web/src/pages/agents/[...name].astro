@@ -45,7 +45,7 @@ import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
-import { looksAgainAt, readBefore } from "../../lib/account/asked-to-run";
+import { answeredFor, looksAgainAt, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
 import { gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
@@ -606,7 +606,17 @@ const soonest = (a: number | null, b: number | null): number | null => (a === nu
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
 const unread = (a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [{ from: e.from, at: e.at }] : []));
 const sentAt = Math.max(-Infinity, ...unread.map((n) => n.at));
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null, unread }, a.runners);
+const headAs = (facts: NonNullable<typeof a>) => headerOf(facts, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null, unread }, facts.runners);
+const headRead = a === null ? null : headAs(a);
+/** What was written to it, with whether it has read that. */
+const notes = (a?.stream?.entries ?? []).filter((e) => e.kind === "note");
+// What it asks to run, or the question the address names (1): one that's settled is still read there. On githost's own
+// machine it goes on meanwhile, awake or not, so only its account says whether something waits (githost/githost#918). Asleep on a question of its own, it can still be
+// answered (githost/githost#1004).
+const asked = a !== null && tab === "overview" && !a.revoked && a.retired === null && !isSelf && ((headRead?.state.question?.mine === true && headRead.state.question.permission) || (headRead?.canAct === true && (live ?? sessions[0])?.place === "githost") || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, a.runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
+/** Answered here a moment ago, with its computer's own word of that still to come: until when it isn't waiting for that. */
+const answeredUntil = asked === null ? null : answeredFor(asked, now);
+const head = a === null || a.sessions === null || answeredUntil === null ? headRead : headAs({ ...a, sessions: { ...a.sessions, live: a.sessions.live === undefined ? undefined : { ...a.sessions.live, asking: null }, sessions: a.sessions.sessions.map((x, i) => (i === 0 ? { ...x, asking: null } : x)) } });
 // Waiting on a limit for the month: which, and who can raise it (1, never with a stop's or a wait for a place).
 const limit = a !== null && (head?.state.limited === true || head?.held?.limited === true) ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
 // Restored by somebody who isn't given its token (restore.astro): who can make it one.
@@ -937,12 +947,6 @@ const spentOut = !gone && halt === null && budget !== null && budget.exhausted &
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const startsOn = firstWords && place !== null ? startsWhere(place, runners, codespaces, whose) : null;
 const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove, startsOn);
-/** What was written to it, with whether it has read that. */
-const notes = (a?.stream?.entries ?? []).filter((e) => e.kind === "note");
-// What it asks to run, or the question the address names (1): one that's settled is still read there. On githost's own
-// machine it goes on meanwhile, awake or not, so only its account says whether something waits (githost/githost#918). Asleep on a question of its own, it can still be
-// answered (githost/githost#1004).
-const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission) || (canAct && (live ?? sessions[0])?.place === "githost") || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now, notes) : null;
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
 // What the reader wrote that it had read when it asked.
 const askedFor = asked === null ? null : readBefore(notes, me.name, asked.ask.since);
@@ -989,7 +993,7 @@ const haltRunner = live === undefined ? null : (() => {
 })();
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} bio={person !== null && person.bio !== "" ? person.bio : null} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
-  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} asking={head.newest?.asking?.since ?? null} until={soonest(answerGoing, soonest(head.until, a?.stream?.unsettled.until ?? null))} answers={a?.stream?.unsettled} />}
+  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} asking={sessions[0]?.asking?.since ?? null} until={soonest(soonest(answerGoing, answeredUntil), soonest(head.until, a?.stream?.unsettled.until ?? null))} answers={a?.stream?.unsettled} />}
   <Fragment slot="facts">
     {since !== undefined && <><dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={since} format="long" /></dd></>}
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}

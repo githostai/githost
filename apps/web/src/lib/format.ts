@@ -1033,6 +1033,21 @@ export function comparePath(
   const s = q.toString();
   return `${repoPath(repo)}/compare${s !== "" ? `?${s}` : ""}`;
 }
+/**
+ * A comparison's changes alone, once their syntax colors are ready (pages/[owner]/[repo]/compare-colors.astro):
+ * `compare`, an address of the compare page's, whose whole query it reads the same way.
+ */
+export const compareColorsPath = (repo: string, compare: string): string =>
+  `${repoPath(repo)}/compare-colors${compare.slice(comparePath(repo).length)}`;
+/** The pull request a compare address names (`pull`, `onto`, `was`), when it names one whole. */
+export function pullInto(q: URLSearchParams): PullInto | undefined {
+  const number = Number(q.get("pull"));
+  const onto = q.get("onto") ?? "";
+  if (onto === "" || !Number.isSafeInteger(number) || number <= 0)
+    return undefined;
+  const was = q.get("was") ?? "";
+  return { number, onto, was: /^[0-9a-f]{40}$/.test(was) ? was : undefined };
+}
 /** A download of the tree at `ref`, next to the repository's pages (pages/[owner]/[repo]/archive). */
 export function archivePath(
   repo: string,
