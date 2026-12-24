@@ -116,7 +116,7 @@ if (posted) {
         const done = await saveFile(s, found.repoId, target, messageOf(fields, fallback), { path, was: renamed && base !== "" ? asked : undefined, base: base === "" ? null : base, content: bytes });
         if (done.saved) {
           // `committed` tells the browser the text it kept is in git now (lib/edit-draft.ts).
-          const said = `Committed ${done.commit.slice(0, 7)} to ${target.branch}.${done.merged ? " Someone else changed this file while you were editing, in other lines: it has both edits." : ""}`;
+          const said = `Committed ${path} to ${target.branch}, as ${done.commit.slice(0, 7)}.${done.merged ? " Someone else changed this file while you were editing, in other lines: it has both edits." : ""}`;
           const pull = await pullCommittedTo(s, { repoId: found.repoId, defaultBranch: found.view.repo.defaultBranch }, target);
           const to = target.kind === "branch" ? comparePath(name, branch, target.branch) : blobPath(name, branch, path);
           return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: said, committed: "1", ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);

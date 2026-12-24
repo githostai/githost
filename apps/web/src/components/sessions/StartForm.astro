@@ -16,6 +16,7 @@ import Button from "../Button.astro";
 import type * as Place from "@githost/auth/place";
 import RoleField from "./RoleField.astro";
 import MaySentence from "../agents/MaySentence.astro";
+import RoleChoices from "../agents/RoleChoices.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WaysToRun from "./WaysToRun.astro";
 import { ADD_ROLES } from "../../lib/account/may-do";
@@ -186,7 +187,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
           <fieldset class="sf-add" data-sf-add={addTo}>
             <legend>Add {short} to {addTo} as you start it?</legend>
             <input type="hidden" name="add-to" value={addTo} />
-            {ADD_ROLES.map((r, i) => <label><input type="radio" name="gives" value={r.key} checked={i === 0} /><span>{r.label}<span class="sf-detail">It can {r.does}.</span></span></label>)}
+            <RoleChoices role={ADD_ROLES[0].key} />
           </fieldset>
         )}
         {/* What to write there, left out while the form asks about what was. */}
@@ -347,8 +348,6 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-add { display: grid; gap: var(--space-inline); margin: 0; padding: var(--space-parts); border: 0; border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
   .sf-add[hidden] { display: none; }
   .sf-add > legend { float: left; padding: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-  .sf-add > label { display: flex; gap: var(--space-inline); align-items: baseline; font-weight: var(--fw-normal); }
-  .sf-add .sf-detail { display: block; }
   .sf-foot { flex-wrap: wrap; }
   .sf-on { margin-right: auto; color: var(--fg-muted); font-size: var(--text-sm); }
 </style>

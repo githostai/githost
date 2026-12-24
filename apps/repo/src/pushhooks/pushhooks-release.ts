@@ -3,9 +3,8 @@
 // githost writes list them (@githost/rest release-notes.ts). So a mod can tell whoever keeps an issue
 // that work on it is out, without a fetch.
 //
-// Calls: the engine's log ≤ PAGES, the directory 1 (none for a release that names no issue).
+// Calls: the engine's log ≤ PAGES, the directory 1, and ≤ 2 for each 100 authors, of whom there are ≤ 1,000 (none for a release that names no issue).
 import type { CodeEngineCommit } from "@githost/engine/contract";
-import { emailLogin } from "@githost/directory/people";
 import {
   RELEASED_COMMITS,
   type ReleasedCommit,
@@ -83,31 +82,25 @@ async function releasedIssues(
     [...named.keys()].slice(0, MAX_NOTED_NUMBERS),
   );
   if (found.items.length === 0) return { issues: [], issues_truncated: more };
-  const accountOf = (email: string): number | undefined =>
-    emailLogin(email, context.env.PUBLIC_ORIGIN)?.id;
   const listed = found.items.map((i) => ({
     ...i,
     by: (named.get(i.number) ?? []).slice(0, RELEASED_COMMITS),
   }));
-  const logins = await context.ports.directory.logins([
-    ...new Set(
-      listed.flatMap((i) => [
-        ...i.assignees,
-        ...i.by.flatMap((c) => accountOf(c.author.email) ?? []),
-      ]),
-    ),
+  const { directory } = context.ports;
+  const [logins, authors] = await Promise.all([
+    directory.logins([...new Set(listed.flatMap((i) => i.assignees))]),
+    directory.authors([
+      ...new Set(listed.flatMap((i) => i.by.map((c) => c.author.email))),
+    ]),
   ]);
-  const commitOf = (c: CodeEngineCommit): ReleasedCommit => {
-    const id = accountOf(c.author.email);
-    return {
-      sha: c.oid,
-      title: subjectOf(c),
-      author: {
-        name: c.author.name,
-        login: id === undefined ? null : (logins.get(id) ?? null),
-      },
-    };
-  };
+  const commitOf = (c: CodeEngineCommit): ReleasedCommit => ({
+    sha: c.oid,
+    title: subjectOf(c),
+    author: {
+      name: c.author.name,
+      login: authors.get(c.author.email) ?? null,
+    },
+  });
   return {
     issues: listed.map((i) => ({
       number: i.number,

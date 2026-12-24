@@ -1,6 +1,7 @@
 // The repo aspect's typed client (backend-client): the repository object `r<repoId>` itself. The
 // caller passes the seal it acts with, or none for an anonymous read; whether the caller may read
 // the repository is the object's to decide (not-found for one who can't).
+import type { Older } from "@githost/lib/older";
 import type { PitrTarget } from "@githost/lib/pitr";
 import type * as AgentWork from "../agent-work/agent-work.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
@@ -8,12 +9,22 @@ import type * as Members from "./members.ts";
 import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
 
+/** A repository as one still on release 62 answers it: it says no size, and reads as 0, as it did. */
+type OlderVal = Older<Repo.Val, "gitBytes">;
+const valFrom = (v: OlderVal): Repo.Val => ({
+  ...v,
+  gitBytes: v.gitBytes ?? 0,
+});
+
 /** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
 async function getRepo(
   access: CollabAccess,
   repoId: number,
 ): Promise<Repo.View> {
-  return (await callRepo(access, repoId, "GET", "/")).json<Repo.View>();
+  const view = await (
+    await callRepo(access, repoId, "GET", "/")
+  ).json<Omit<Repo.View, "repo"> & { readonly repo: OlderVal }>();
+  return { ...view, repo: valFrom(view.repo) };
 }
 
 /**
@@ -25,7 +36,9 @@ async function editRepo(
   repoId: number,
   edit: Repo.Edit,
 ): Promise<Repo.Val> {
-  return (await callRepo(access, repoId, "PATCH", "/", edit)).json<Repo.Val>();
+  return valFrom(
+    await (await callRepo(access, repoId, "PATCH", "/", edit)).json<OlderVal>(),
+  );
 }
 
 /**
@@ -49,7 +62,9 @@ async function restoreRepo(
   access: CollabAccess,
   repoId: number,
 ): Promise<Repo.Val> {
-  return (await callRepo(access, repoId, "POST", "/restore")).json<Repo.Val>();
+  return valFrom(
+    await (await callRepo(access, repoId, "POST", "/restore")).json<OlderVal>(),
+  );
 }
 
 /**
@@ -107,9 +122,11 @@ async function transferRepo(
   repoId: number,
   transfer: Repo.Transfer,
 ): Promise<Repo.Val> {
-  return (
-    await callRepo(access, repoId, "POST", "/transfer", transfer)
-  ).json<Repo.Val>();
+  return valFrom(
+    await (
+      await callRepo(access, repoId, "POST", "/transfer", transfer)
+    ).json<OlderVal>(),
+  );
 }
 
 /**
