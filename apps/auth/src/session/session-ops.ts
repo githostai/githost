@@ -1555,9 +1555,9 @@ function recordNow(context: Account.Context): void {
 
 /**
  * Its session's activity moved, as the plugin or a call said (usage-ops.ts noteTurn), `now` its since:
- * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), and a turn's
- * start at once if its home was told of the rest before it, or of a question. One check waits for each agent's session at
- * most, so a conversation's many short turns queue nothing more than the first's. Call it in the
+ * a turn's end is told its home once it has lasted RESTING_TOLD_MS (session/resting), or at once where a
+ * question of its is open, and a turn's start at once if its home was told of the rest before it, or of a
+ * question. One check waits for each agent's session at most, so a conversation's many short turns queue nothing more than the first's. Call it in the
  * transaction of the change.
  */
 function activityMoved(
@@ -1575,6 +1575,10 @@ function activityMoved(
         scheduled: now + Session.RESTING_TOLD_MS,
       },
     );
+    // A question still open is told now: as the turn began its home was told of none, and lists would say it's
+    // working until the rest had lasted, while its page says whom it asked (githost#1026).
+    if (asksOf(GoalSql.selectRest(context.sql, ref)) !== null)
+      recordNow(context);
     return;
   }
   const row = SessionSql.selectState(context.sql, ref.accountId);
