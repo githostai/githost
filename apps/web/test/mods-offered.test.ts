@@ -254,7 +254,7 @@ void test("a mod that refuses pushes says how many of those tried it would have 
   );
   assert.equal(
     refusedOf({ of: 1, times: 0 }),
-    "It would have let in the one push here",
+    "It wouldn't have refused the one push here",
   );
   assert.equal(refusedOf({ of: 0, times: 0 }), "Nobody has pushed here");
 });

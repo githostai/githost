@@ -3,18 +3,10 @@
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
 import type * as Inbound from "@githost/lib/inbound";
-import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Runner from "./runner.ts";
-
-/** A computer as an Account answers it that still runs release 60: it knows no name but the computer's own. */
-type OlderView = Older<Runner.View, "callsItself">;
-const viewIn = (v: OlderView): Runner.View => ({
-  ...v,
-  callsItself: v.callsItself ?? null,
-});
 
 /** `GET /runners`: the account's runners. */
 async function listRunners(
@@ -28,17 +20,7 @@ async function listRunners(
     "/runners",
     null,
   );
-  const list = await response.json<
-    Omit<Runner.List, "runners" | "removed"> & {
-      readonly runners: readonly OlderView[];
-      readonly removed: readonly OlderView[];
-    }
-  >();
-  return {
-    ...list,
-    runners: list.runners.map(viewIn),
-    removed: list.removed.map(viewIn),
-  };
+  return response.json<Runner.List>();
 }
 
 /** `GET /runners/:id`: one runner. */
@@ -54,9 +36,7 @@ async function getRunner(
     "/runners/" + segment(id),
     null,
   );
-  const { keyFound, ...view } =
-    await response.json<Older<Runner.Detail, "callsItself">>();
-  return { ...viewIn(view), keyFound };
+  return response.json<Runner.Detail>();
 }
 
 /**

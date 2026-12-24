@@ -109,7 +109,7 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
       <PageHeader title="Mods" description={mayWrite ? `A mod is code in the repository that githost runs when something happens, or on a schedule.${unread ? "" : " There are none here yet."}` : undefined} />
       <div class="stack-lg mods">
       {unread && <CouldntRead what="this repository's mods" />}
-      {ready.length > 0 && <ModCards mods={ready} here={here} />}
+      {ready.length > 0 && <ModCards mods={ready} here={here} isPublic={found.detail.visibility === "public"} />}
       {mayWrite ? <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} /> : !unread && <Blankslate level={2} icon="code" title="No mods here">
         A mod is code in the repository that githost runs when something happens, or on a schedule. <a href="/docs/using/mods">How to write one</a>
       </Blankslate>}
@@ -121,12 +121,12 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
       <PageHeader title="Mods">
         {mayWrite && <Button slot="actions" href={ready.length > 0 ? "#mod-ready" : "#mod-ask"}>Add a mod</Button>}
         <Fragment slot="description">
-          Code in <a href={treePath(name, ref, ".githost/mods")}>.githost/mods</a> that githost runs here by itself. Whoever put a mod in place answers for what it does. A mod can notify people and comment on issues and pull requests here, and its row says where it can do more, or less.
+          Code in <a href={treePath(name, ref, ".githost/mods")}>.githost/mods</a> that githost runs here by itself. Whoever put a mod in place answers for what it does. A mod can notify people and comment on issues and pull requests here. One that may do more than that, or less, says so.
         </Fragment>
       </PageHeader>
       <div class="stack-lg mods">
         <ul class="sheet" aria-label="Mods here">{mods.map((m) => <ModFile mod={m} repo={name} repoId={found.repoId} ref={ref} allRuns={allRuns} here={here} acts={mayWrite ? { takingOut: asking === m.file, trying: trying === m.file, pull: target.kind === "branch" } : undefined} />)}</ul>
-        {ready.length > 0 && <ModCards mods={ready} here={here} />}
+        {ready.length > 0 && <ModCards mods={ready} here={here} isPublic={found.detail.visibility === "public"} />}
         {mayWrite && <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} />}
         {shown !== null && <ModSecrets secrets={shown} repo={name} ref={ref} here={here} confirming={confirming} />}
       </div>

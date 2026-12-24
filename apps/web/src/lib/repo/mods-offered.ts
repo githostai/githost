@@ -225,7 +225,7 @@ export const refusedOf = (past: {
   past.of === 0
     ? "Nobody has pushed here"
     : past.of === 1
-      ? `It would have ${past.times === 0 ? "let in" : "refused"} the one push here`
+      ? `It ${past.times === 0 ? "wouldn't" : "would"} have refused the one push here`
       : `It would have refused ${past.times === 0 ? "none" : String(past.times)} of the ${String(past.of)} pushes here`;
 
 /** What a press on one of the repository's own mods tries, and what it has to leave out. */

@@ -10228,7 +10228,8 @@ describe("what an agent's line says changed", () => {
         );
       }),
     );
-    expect(asked).toEqual([["comment", "changes requested"]]);
+    // A review is an answer to whoever opened it, so an agent wakes for it (githost#1028).
+    expect(asked).toEqual([["answered_you", "changes requested"]]);
     const merged = await lines(
       await fresh("agent"),
       await told((access) => {
