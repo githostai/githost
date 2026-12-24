@@ -125,8 +125,10 @@ function errorText(e: unknown, depth = 0): string {
  */
 function framesOf(e: unknown): string {
   if (!(e instanceof Error) || e.stack === undefined) return "";
-  const at = e.message === "" ? -1 : e.stack.indexOf(e.message);
-  const after = at === -1 ? e.stack : e.stack.slice(at + e.message.length);
+  const at = e.stack.indexOf(e.message);
+  // Its message was changed since, so nothing tells the frames from the words it had.
+  if (at === -1) return "";
+  const after = e.stack.slice(at + e.message.length);
   return after
     .split("\n")
     .filter((l) => /^\s+at .*[:(<]/.test(l))
