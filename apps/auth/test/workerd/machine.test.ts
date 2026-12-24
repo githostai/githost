@@ -74,10 +74,10 @@ interface Begun {
   live: number;
 }
 
-async function begin(nativeId = NATIVE): Promise<Begun> {
+async function begin(nativeId = NATIVE, machine = MACHINE): Promise<Begun> {
   const r = await call(AGENT, await agent(), "POST", "/session/machine", {
     nativeId,
-    machine: MACHINE,
+    machine,
   });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body as Begun;
@@ -199,6 +199,31 @@ async function sessionOf(
 const LINE = '{"type":"user","message":{"content":"hi"}}\n';
 
 describe("an agent's session on a person's own machine", () => {
+  it("asks about a second computer by a name they know as another one (githost#916)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const titles = async () => {
+      await runDurableObjectAlarm(stubOf("person"));
+      return (await sentTo(env.InboxDomain, "i" + String(PERSON)))
+        .filter((s) => s.path === "/deliver")
+        .map(
+          (s) =>
+            (s.body as { readonly subject: { readonly title: string } }).subject
+              .title,
+        );
+    };
+    await begin();
+    expect(await titles()).toEqual(["Is " + MACHINE.name + " yours?"]);
+    await begin("6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60", {
+      id: "0a1b2c3d-1111-4222-8333-444455556666",
+      name: MACHINE.name.toLowerCase(),
+    });
+    expect((await titles()).at(-1)).toBe(
+      "Another computer says it's " +
+        MACHINE.name.toLowerCase() +
+        ". Is it yours?",
+    );
+  });
+
   it("asks its person in their Inbox while it waits, and takes the question back when they answer (githost#481)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const asks = async () => {

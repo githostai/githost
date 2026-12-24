@@ -2113,10 +2113,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     // GET /agents/spend's 25, the team's month (1), what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
-    // what was charged and what runs now by size, at most 8.
-    rows: { read: 178, written: 0 },
+    // what was charged and what runs now by size, at most 8. And the failing default branches (githost#157): 10.
+    rows: { read: 188, written: 0 },
     summary:
-      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2202,9 +2202,10 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Per-agent activity counts, for the agents page: the owner's, and an org's members' (read-only).",
     // For each of at most MAX_AGENTS (50, a page of the web's and MCP's): its latest event and push (a
-    // row each), and its grants counted to REPOS_COUNTED (30) here and from other Tenants. Measured
-    // 36 R for one past the cap, the same with 305 grants and 1,305 (tenant-domain.test.ts).
-    rows: { read: 20 + 50 * 50, written: 5 },
+    // row each), its role on every repository here, and its grants to REPOS_COUNTED (30) here and as many from
+    // other Tenants, twice for one an agent made: its own and the topmost one's. Past every cap that one measured
+    // 99 R, and one a person made 69, the same with 40 here and 1,040 (tenant-domain.test.ts).
+    rows: { read: 20 + 50 * 105, written: 5 },
   },
   {
     aspect: "feed",

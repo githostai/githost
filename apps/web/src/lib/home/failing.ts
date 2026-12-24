@@ -1,10 +1,11 @@
 // A repository's default branch failing its checks, on Home: GitHub's red ✗ on main, for the repositories
-// the viewer's work is in (each repository keeps whether its default branch
+// they and their organizations own, and those the viewer's work is in (each repository keeps whether its default branch
 // passes, and the readable read Home already makes carries it). Pure: no reads, so tests run it as it is.
 //
 // Only "failing" is news. Passing says nothing a person needs, and "not known yet" (a repository whose
 // Tenant hasn't worked it out) carries none, so neither shows.
 import type * as ReadsClient from "@githost/repo/reads";
+import { repoPath } from "../format.ts";
 
 /** A repository as the readable read answers it. */
 type Found = Awaited<
@@ -40,7 +41,7 @@ export interface Failing {
 /** The most failing branches Home names; past them, how many more. */
 export const FAILING_SHOWN = 3;
 
-/** Of the repositories read, those whose default branch is failing, the longest failing first. */
+/** Of the repositories read, those whose default branch is failing: first those nobody is known to be on, then the longest failing. */
 export function failingOf(repos: readonly Found[]): Failing[] {
   return repos
     .flatMap((r): Failing[] => {
@@ -59,7 +60,13 @@ export function failingOf(repos: readonly Found[]): Failing[] {
       ];
     })
     .sort((a, b) =>
-      a.since !== b.since ? a.since - b.since : a.repo.localeCompare(b.repo),
+      (a.on === null) !== (b.on === null)
+        ? a.on === null
+          ? -1
+          : 1
+        : a.since !== b.since
+          ? a.since - b.since
+          : a.repo.localeCompare(b.repo),
     );
 }
 
@@ -69,4 +76,23 @@ export function failingOf(repos: readonly Found[]): Failing[] {
  */
 export function failingTitle(f: Failing): string {
   return `${f.repo}'s ${f.branch} branch is failing`;
+}
+
+/**
+ * A new issue about one that nobody is on, filled in as its form's address: from there it's assigned to an agent, and
+ * naming the commit is what makes Home say who's on it (the repository's default-checks-ops.ts).
+ */
+export function issueAbout(f: Failing, checkAt: string): string {
+  const failed = f.check === null ? "Its checks" : `\`${f.check.name}\``;
+  const body =
+    `${failed} failed on \`${f.branch}\`` +
+    (f.commit === null ? "" : `, at ${f.commit}`) +
+    `: ${checkAt}`;
+  return `${repoPath(f.repo)}/issues/new?${new URLSearchParams({
+    title:
+      f.check === null
+        ? `${f.branch} is failing`
+        : `${f.branch} is failing: ${f.check.name}`,
+    body,
+  }).toString()}`;
 }

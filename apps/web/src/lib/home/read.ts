@@ -22,7 +22,7 @@ import { ledAsLeft, type AwayComputer, type LedAgent } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
-import { readReady } from "./ready";
+import { readReady, type News } from "./ready";
 import { visitSince } from "../inbox/read";
 import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
@@ -73,6 +73,8 @@ export interface Home {
   readonly waitingMore: boolean;
   /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
   readonly mentioned: number;
+  /** The newest of those, in the words that mention them. */
+  readonly news: readonly News[];
   /** Everything asked of them was read, so nobody who waits is missing. */
   readonly waitingWhole: boolean;
   /** The logins of the accounts the viewer answers for: their own and the organizations they own. Their agents are the viewer's. */
@@ -100,7 +102,7 @@ export interface Home {
   readonly readBackTo: number | null;
   /** The top of the order the work is in, or why there's none (./order.ts); UNREAD where it failed. */
   readonly orders: Orders | Unread;
-  /** The repositories the work is in whose default branch is failing (./failing.ts); UNREAD where it failed. */
+  /** Their repositories, and those the work is in, whose default branch is failing (./failing.ts); UNREAD where it failed. */
   readonly failing: readonly Failing[] | Unread;
   /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
   readonly toTry: readonly ToTry[];
@@ -267,6 +269,10 @@ export async function readHome(
       orUnread(
         readableRepos(s, [
           ...new Set([
+            // First, since the read takes only so many: which of theirs are failing, on anybody's mind or not.
+            ...(totals === null || totals === UNREAD
+              ? []
+              : totals.failing.repository_ids),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
             // Where an agent asked them in a comment: its row says where.
             ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
@@ -323,6 +329,7 @@ export async function readHome(
     }),
     waitingMore: ready !== UNREAD && ready.more,
     mentioned: ready === UNREAD ? 0 : ready.mentioned,
+    news: ready === UNREAD ? [] : ready.news,
     waitingWhole: ready !== UNREAD && ready.whole,
     owners: owners.map((id) => who(id).login),
     waitingUnread: ready === UNREAD || ready.partial,
