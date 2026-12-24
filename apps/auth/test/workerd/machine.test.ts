@@ -224,26 +224,17 @@ describe("an agent's session on a person's own machine", () => {
     );
   });
 
-  it("knows a second computer by either name of one they've named, whose question then says the new one (githost#928)", async () => {
+  it("knows a second computer by either name of one they've named, whatever each calls itself (githost#928)", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const told = async () => {
       await runDurableObjectAlarm(stubOf("person"));
       return (await sentTo(env.InboxDomain, "i" + String(PERSON)))
         .filter((s) => s.path === "/deliver")
-        .map((s) => {
-          const b = s.body as {
-            readonly subject: { readonly title: string };
-            readonly quiet?: boolean;
-            readonly state: { readonly now: unknown };
-            readonly actor: unknown;
-          };
-          return {
-            title: b.subject.title,
-            quiet: b.quiet === true,
-            now: b.state.now,
-            by: b.actor !== null,
-          };
-        });
+        .map(
+          (s) =>
+            (s.body as { readonly subject: { readonly title: string } }).subject
+              .title,
+        );
     };
     await begin();
     await told();
@@ -255,13 +246,6 @@ describe("an agent's session on a person's own machine", () => {
       { name: "Boat shed" },
     );
     expect(named.status).toBe(200);
-    // Not answered yet: it's the same question, by its new name, and nobody's phone rings.
-    expect((await told()).at(-1)).toEqual({
-      title: "Is Boat shed yours?",
-      quiet: true,
-      now: { ask: "1" },
-      by: true,
-    });
     const ask = async (id: string, native: string, name: string) => {
       await begin(native, { id, name });
       return (await told()).at(-1);
@@ -272,20 +256,16 @@ describe("an agent's session on a person's own machine", () => {
         "6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60",
         MACHINE.name,
       ),
-    ).toMatchObject({
-      title: `Another computer says it's ${MACHINE.name}, as Boat shed does. Is it yours?`,
-      quiet: false,
-    });
+    ).toBe(
+      `Another computer says it's ${MACHINE.name}, as Boat shed does. Is it yours?`,
+    );
     expect(
       await ask(
         "0a1b2c3d-2222-4222-8333-444455556666",
         "6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f61",
         "boat shed",
       ),
-    ).toMatchObject({
-      title: "Another computer says it's boat shed. Is it yours?",
-      quiet: false,
-    });
+    ).toBe("Another computer says it's boat shed. Is it yours?");
   });
 
   it("asks its person in their Inbox while it waits, and takes the question back when they answer (githost#481)", async () => {

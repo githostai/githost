@@ -33,8 +33,6 @@ interface MachineAskMessage {
   readonly another?: true | undefined;
   /** With `another`: what the person calls that one, where the name both say isn't it (githost#928). */
   readonly as?: string | undefined;
-  /** Asked already: the same question by the name they've given the computer since, which rings nobody's phone. */
-  readonly anew?: true | undefined;
 }
 
 type MachineMessage = MachineAskMessage;
@@ -110,7 +108,7 @@ async function receiveMachineMessage(
         // its facet, and taken back settles it without telling anyone.
         state: { v: message.at, now: { ask: facet }, was: {} },
         look: false,
-        ...(message.asked && message.anew !== true ? {} : { quiet: true }),
+        ...(message.asked ? {} : { quiet: true }),
         admin: false,
         reach: null,
         at: message.at,

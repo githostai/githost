@@ -249,17 +249,13 @@ function anotherLike(
   return as === undefined ? {} : { another: true, as };
 }
 
-/**
- * In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. `anew`: the question
- * stands, and says its new name without telling them again.
- */
+/** In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. */
 function queueAsk(
   context: Account.Context,
   machine: Machine.Val,
   asked: boolean,
   at: number,
   agentId?: number,
-  anew?: true,
 ): void {
   const message: MachineActor.AskMessage = {
     type: "machine/ask",
@@ -269,7 +265,6 @@ function queueAsk(
     at,
     ...(agentId === undefined ? {} : { agentId }),
     ...(asked ? anotherLike(context, machine) : {}),
-    ...(anew === undefined ? {} : { anew }),
   };
   // The same question already waiting to be asked is asked once.
   if (asked)
@@ -495,9 +490,6 @@ function renameMachine(
       before: { name: before.name },
       after: { name },
     });
-    const named = MachineSql.selectMachine(context.sql, accountId, machineId);
-    if (named?.answer === "unasked")
-      queueAsk(context, named, true, now, named.used[0]?.agentId, true);
   });
   const kept = MachineSql.selectMachine(context.sql, accountId, machineId);
   if (kept === undefined) throw notFound();
