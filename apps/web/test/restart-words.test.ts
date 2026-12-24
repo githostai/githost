@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   leftWords,
+  rowSays,
   sinceOf,
   sinceWords,
   type Since,
@@ -130,4 +131,16 @@ void test("one is back only once its session is up: not while its start is held,
   assert.equal(as({ asleep: true, asks: asks("codespace", "full") }), "not");
   assert.equal(as({}), "not");
   assert.equal(as({ working: true }, true), "starting");
+});
+
+void test("each row says first how that one stands, and what's late isn't said as if it were well", () => {
+  const says = (since: Since, slow = false, full = false): string => {
+    const { text, tone } = rowSays(since, slow, full);
+    return `${text}, ${tone}`;
+  };
+  assert.equal(says("starting"), "Starting, plain");
+  assert.equal(says("starting", true), "Still starting, late");
+  assert.equal(says("starting", false, true), "Waiting for a place, late");
+  assert.equal(says("back", true), "Running again, good");
+  assert.equal(says("not"), "Not back, late");
 });

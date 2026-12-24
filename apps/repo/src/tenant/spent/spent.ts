@@ -38,8 +38,16 @@ interface SpentAgent extends Sum {
   readonly below: number;
   /** What it spent most on, the most first. */
   readonly on: readonly SpentGoal[];
-  /** When it last spent anything itself, whichever days were asked for: the quarter hour's start. */
+  /** When spending of its own was last heard of, whichever days were asked for: up to ten minutes after it. */
   readonly lastAt: number | null;
+  /** Whether it's spending now: heard of within NOW_MS, and it's in a turn that nothing has stopped. */
+  readonly now: boolean;
+}
+
+/** How many agents are spending now; `more` where there may be others past those one read looks at. */
+interface SpendingNow {
+  readonly agents: number;
+  readonly more: boolean;
 }
 
 /** GET /agents/spent's answer, in micro-dollars. With `of`, `agents` and `goals` are of that day alone. */
@@ -52,6 +60,8 @@ interface Spent {
   readonly agents: readonly SpentAgent[];
   /** How many agents spent something; null where there may be more than one read looks at. */
   readonly agentsCount: number | null;
+  /** Null where nobody said. */
+  readonly spendingNow: SpendingNow | null;
   /** What most was spent on, over the whole team, the most first; the rest is the team's less theirs. */
   readonly goals: readonly SpentGoal[];
 }
@@ -67,6 +77,12 @@ interface SpentSince extends SpentBelow {
   /** What each agent listed spent of it itself, in the list's order: the rest is by those it doesn't list. */
   readonly own: readonly number[];
 }
+
+/**
+ * How lately an agent spending now was heard of: its account tells every five minutes, those are added up every five,
+ * and two to spare.
+ */
+const NOW_MS = 12 * 60_000;
 
 /** A row's goals as it keeps them. */
 const onOf = (text: string | null): On[] =>
@@ -102,8 +118,9 @@ export type {
   Spent as Val,
   SpentAgent as Agent,
   SpentBelow as Below,
+  SpendingNow as Now,
   SpentGoal as Goal,
   SpentSince as Since,
   Sum,
 };
-export { MAX_GOAL, MAX_TOLD, UNNAMED, onOf, shared };
+export { MAX_GOAL, MAX_TOLD, NOW_MS, UNNAMED, onOf, shared };
