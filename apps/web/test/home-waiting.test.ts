@@ -233,6 +233,14 @@ void test("what it asked by anything but a comment is answered on its page", () 
     waitingOf(from({ needs: needs(asks("mara/ebb", { why })) }))[0]?.act?.href;
   assert.equal(act("goal"), "/agents/mara/ebb#goal");
   assert.equal(act("message"), "/agents/mara/ebb#write-text");
+  // Which question, so that its page's box answers the one Home quotes and no other (githost#955).
+  const [one] = waitingOf(
+    from({
+      needs: needs(asks("mara/ebb", { why: "message", message_id: "m-1" })),
+      messages: new Map([["m-1", "Meters or feet?"]]),
+    }),
+  );
+  assert.equal(one?.act?.href, "/agents/mara/ebb?answer=m-1#write");
   // One in a repository the reader can't read is never named.
   const [hidden] = waitingOf(
     from({ needs: needs(asks("mara/ebb")), names: new Map() }),
