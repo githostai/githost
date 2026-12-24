@@ -357,6 +357,25 @@ void test("its box says when it reads what's written: working, resting, and noth
     }),
     "mona's computer is offline. scout reads this once mona's computer is back, or when it starts somewhere else.",
   );
+  // What was sent already says the same, whatever its session last said; and nothing of elsewhere for one kept there.
+  const cut = headerOf(
+    facts({ offline: { called: "laptop", named: true } }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  assert.deepEqual(cut.state.offline, { called: "laptop", elsewhere: true });
+  assert.equal(
+    notHeard(cut.state, 5),
+    "Not read yet. It reads this once laptop is back, or when it starts somewhere else.",
+  );
+  assert.equal(
+    notHeard(
+      { ...cut.state, offline: { called: "laptop", elsewhere: false } },
+      5,
+    ),
+    "Not read yet. It reads this once laptop is back.",
+  );
   // Out of budget waits for money; out of Claude usage doesn't (githost#470).
   assert.equal(
     at("exhausted", { next: "fund" }),

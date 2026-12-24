@@ -2,7 +2,7 @@
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
 import { reviewSaid } from "./earlier-review";
-import { notAllowed, refusedByRule } from "./rule-words";
+import { notAllowed, refusedByMod, refusedByRule } from "./rule-words";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
@@ -141,12 +141,15 @@ export interface PullWrites {
   /**
    * GitHub's review requests (requested_reviewers): request `add`, then withdraw `remove`'s, so a refused
    * request leaves who was asked as it was. `asked`: what the teams just asked are called, which whoever may ask
-   * them may know.
+   * them may know. `people`: the logins of the rest just asked, in full, whatever was typed.
    */
   requestReviewers(
     add: Reviewers,
     remove: Reviewers,
-  ): Promise<{ readonly asked: readonly string[] }>;
+  ): Promise<{
+    readonly asked: readonly string[];
+    readonly people: readonly string[];
+  }>;
   /** A comment on its conversation, as issueAction's "comment" posts. */
   comment(body: string, sendId?: string): Promise<{ id: number }>;
   submitReview(r: {
@@ -508,14 +511,14 @@ export async function pullAction(
         const mine = formText(form, "handing_on");
         if (to.toLowerCase() === mine.toLowerCase())
           throw new ApiError(422, "Your review is already requested.");
-        await w.requestReviewers(
+        const { people: asked } = await w.requestReviewers(
           people([to]),
           people(mine !== "" ? [mine] : []),
         );
         const done =
           mine !== ""
-            ? `Requested a review from ${to}. Your own request is withdrawn.`
-            : `Requested a review from ${to}.`;
+            ? `Requested a review from ${names(asked)}. Your own request is withdrawn.`
+            : `Requested a review from ${names(asked)}.`;
         if (body === "") return { done, anchor: "side-reviewers" };
         const c = await w.comment(body, sendIdOf(form));
         return { done, anchor: `issuecomment-${c.id}` };
@@ -679,14 +682,14 @@ export async function pullAction(
       const who = formText(form, "reviewer").trim().replace(/^@/, "");
       if (who === "") throw new ApiError(422, "Name whose review to request.");
       const withdraw = formText(form, "mode") === "withdraw";
-      await w.requestReviewers(
+      const { people: asked } = await w.requestReviewers(
         people(withdraw ? [] : [who]),
         people(withdraw ? [who] : []),
       );
       return {
         done: withdraw
           ? `Withdrew the request from ${who}.`
-          : `Requested a review from ${who}.`,
+          : `Requested a review from ${names(asked)}.`,
         anchor: "side-reviewers",
       };
     }
@@ -884,6 +887,8 @@ export function failure(e: unknown): string {
     return notAllowed(e.message);
   }
   if (e.status === 404) return "It isn't there anymore, or you can't see it.";
+  const byMod = refusedByMod(e.message);
+  if (byMod !== undefined) return byMod.words();
   return e.message.endsWith(".") ? e.message : `${e.message}.`;
 }
 

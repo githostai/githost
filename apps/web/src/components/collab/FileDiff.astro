@@ -28,8 +28,9 @@ import type { CheckAnnotation } from "../../lib/api";
 import type { ReachHere } from "../../lib/reach";
 import LineForm from "./LineForm.astro";
 import Path from "../Path.astro";
+import PageLinks from "../PageLinks.astro";
 import PictureDiff from "../PictureDiff.astro";
-import { picturesOf, svgOf, type Sides } from "../../lib/picture-diff";
+import { pagesOf, picturesOf, svgOf, type Sides } from "../../lib/picture-diff";
 interface Props {
   /** The file, its patch left out (`held`) when the page's inline budget doesn't draw it. */
   file: BudgetedFile;
@@ -86,6 +87,8 @@ const status = { added: "added", removed: "deleted", modified: "modified", renam
 const changed = { path: f.filename, from: f.previous_filename, status: f.status, omitted: f.omitted };
 const pictures = f.patch ? undefined : picturesOf(changed, sides);
 /** An SVG with lines changed in it: drawn beside them when asked. */
+/** A web page, to be seen as its readers will. */
+const pages = pagesOf(changed, sides);
 const svg = f.changes > 0 ? svgOf(changed, sides) : undefined;
 /** Why there's no patch to draw, as a commit's page says it (Diff.astro). A side too large to read counts no lines. */
 const undrawn =
@@ -148,6 +151,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     </div>
   )}
   {svg !== undefined && <PictureDiff path={f.filename} pictures={svg} asked />}
+  {pages !== undefined && <PageLinks path={f.filename} pages={pages} />}
   <HiddenNote lines={lines.map((l) => ({ n: "new" in l ? l.new : null, text: l.text }))} />
   <div class="body" {...(f.patch ? { tabindex: "0", role: "region", "aria-label": `Diff of ${f.filename}, scrollable` } : {})}>
     {f.held !== undefined ? (
