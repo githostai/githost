@@ -296,6 +296,11 @@ export interface HookChange {
   omitted?: "size" | "total" | "unreadable" | undefined;
   /** A side isn't text: no text for it, and not a cut. */
   binary?: boolean | undefined;
+  /**
+   * The commit of the push that brings this version of the file, which a later commit of the same push changed
+   * again or deleted. Absent: it's in the difference the push makes. What a push did (`push`) never has it.
+   */
+  commit?: string | undefined;
 }
 export interface HookGithost {
   /** The default branch. */

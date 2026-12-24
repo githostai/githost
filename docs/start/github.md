@@ -30,7 +30,12 @@ git lfs fetch --all
 git lfs push --all https://git.example.com/<owner>/<name>.git
 ```
 
-git asks for your githost name, and a token as the password ([Tokens](../using/access.md#personal-access-tokens-pats)).
+git asks for your githost name, and a token as the password. Under **Settings › Tokens**, make one for this repository
+with **Contents** and **Workflows** set to read and write. Today it also takes **Administration**, read and write, to
+bring more than a few branches and tags. With less, githost refuses some of them, and git names each one refused. Push
+again with a token that has all three, and the rest arrive. Then revoke that token, and make a narrower one for everyday
+work ([Tokens](../using/access.md#personal-access-tokens-pats)).
+
 One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
 `Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an
 [import](../using/repositories.md#imports), which goes up in parts.
@@ -66,7 +71,7 @@ pull requests and releases, with their reviews, comments, labels and milestones.
   Push the repository's tags too, since a copy makes none. Files attached to a release stay on GitHub, and
   the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
   to the release here. Drafts don't come.
-- **Approvals given on GitHub are shown, and don't count** toward a merge here. GitHub doesn't say which
+- **Approvals given on GitHub are shown, and don't count** toward a merge here. The copy doesn't know which
   comments on lines were resolved, so none of them is marked. Nor can githost tell that
   somebody here is the person who opened one there, so they can approve it here, and that counts.
 - **A public repository needs no GitHub token.** githost asks GitHub as its own app, and everyone copying without a token

@@ -87,6 +87,19 @@ export default async function walk(w: Walk): Promise<void> {
     if (r.errors !== undefined) throw new Error(JSON.stringify(r.errors));
   };
 
+  /** Whether it's merged within ten seconds. */
+  const isMerged = async (n: number): Promise<boolean> => {
+    for (let i = 0; i < 20; i++) {
+      const { merged } = await send<{ merged: boolean }>(
+        "GET",
+        `/v3/repos/${REPO}/pulls/${String(n)}`,
+      );
+      if (merged) return true;
+      await page.waitForTimeout(500);
+    }
+    return false;
+  };
+
   const paint = await open("paint", "Paint the north slip");
   await turnOn(paint.node_id);
   const at = `/${REPO}/pull/${String(paint.number)}`;
@@ -96,7 +109,7 @@ export default async function walk(w: Walk): Promise<void> {
     "a draft says merging is on, and what it waits for",
     draft.includes("It merges by itself once it's marked ready for review.") &&
       draft.includes("You turned it on") &&
-      draft.includes("Marking it ready merges it"),
+      draft.includes("Mark ready and merge"),
     draft.slice(0, 400),
   );
 
@@ -111,6 +124,15 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shot("turned-off");
 
+  // A draft's button that says it merges does.
+  const chain = await open("chain", "Oil the winch chain");
+  await turnOn(chain.node_id);
+  await page.goto(`${base}/${REPO}/pull/${String(chain.number)}`);
+  const go = page.getByRole("button", { name: "Mark ready and merge" });
+  await go.click();
+  await page.waitForLoadState();
+  check("Mark ready and merge merges it", await isMerged(chain.number));
+
   // The same with an approval still to come: main asks for one.
   await send("PUT", `/v3/repos/${REPO}/branches/main/protection`, {
     required_status_checks: null,
@@ -124,7 +146,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "a draft that needs an approval too doesn't say that marking it ready merges it",
     both.includes("It then merges by itself once nothing else holds it.") &&
-      !both.includes("Marking it ready merges it"),
+      !both.includes("Mark ready and merge"),
     both.slice(0, 500),
   );
   await page.getByRole("button", { name: "Ready for review" }).click();
@@ -179,17 +201,7 @@ export default async function walk(w: Walk): Promise<void> {
   await approve.click();
   await page.locator("#review .rf-send").click();
   await page.waitForLoadState();
-  let merged = false;
-  for (let i = 0; i < 20 && !merged; i++) {
-    merged = (
-      await send<{ merged: boolean }>(
-        "GET",
-        `/v3/repos/${REPO}/pulls/${String(rope.number)}`,
-      )
-    ).merged;
-    if (!merged) await page.waitForTimeout(500);
-  }
-  check("approved there, it merges by itself", merged, merged);
+  check("approved there, it merges by itself", await isMerged(rope.number));
   await page.goto(base + its);
   await shot("approved-merged");
 }

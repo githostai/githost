@@ -8,7 +8,7 @@ import {
   type DirectoryAgent,
   type WriteNames,
 } from "@githost/directory/read";
-import { outsideName, type AuthorFacts } from "@githost/github-shapes/people";
+import { outsideLogin, type AuthorFacts } from "@githost/github-shapes/people";
 import { NOBODY } from "@githost/repo/issues";
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as RepoClient from "@githost/repo/repo-client";
@@ -359,11 +359,11 @@ function loginOf(named: Named, id: number | null): string | null {
 const GHOST_LOGIN = "ghost";
 
 /**
- * Whom a value names: their login; "octocat on GitHub" for somebody whose words were copied from there, who has
+ * Whom a value names: their login; "github.com/octocat" for somebody whose words were copied from there, who has
  * no account here for it; or "ghost" where nobody can be named, as GitHub's API says.
  */
 function nameOf(named: Named, by: AuthorFacts): string | null {
-  if (by.outside !== undefined) return outsideName(by.outside);
+  if (by.outside !== undefined) return outsideLogin(by.outside);
   return by.accountId === NOBODY ? GHOST_LOGIN : loginOf(named, by.accountId);
 }
 
