@@ -86,4 +86,6 @@ const toBranch = !first && (!direct || fields.target === "branch");
   .commit-branch { padding-inline-start: calc(1rem + var(--space-inline)); max-width: 28rem; } /* spacing: in line with the words after the mark above */
   .commit-protected { margin: 0; font-size: var(--text-sm); }
   .commit-acts { flex-wrap: wrap; }
+  /* A quiet button on a line of its own: its icon in line with the buttons above. */
+  @media (max-width: 47.99rem) { .commit-acts > :global(.btn-invisible) { margin-inline-start: calc(-1 * var(--space-3)); } } /* spacing: a control's own padding */
 </style>

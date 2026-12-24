@@ -99,8 +99,8 @@ const codeHref = previews ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(re
   @media (max-width: 47.99rem) {
     .fh[data-outlined] .fh-raw { display: none; }
   }
-  /* The narrowest phones, where three views and Raw fill the bar: Delete is a press further, in the editor. */
-  @media (max-width: 23.99rem) {
-    .fh[data-previews]:not([data-outlined]) .fh-actions > :global([data-delete]) { display: none; }
+  /* The narrowest phones, where three views fill the bar: Delete is a press further, in the editor. */
+  @media (max-width: 24.2rem) {
+    .fh[data-previews] .fh-actions > :global([data-delete]) { display: none; }
   }
 </style>
