@@ -52,19 +52,22 @@ function githost(
   const opened: Record<string, unknown>[] = [];
   const answers = new Map<string, Answer>();
   const over: [string, QuestionEnd][] = [];
-  const choice = { on, older: false };
+  /** `offAfter`: its person turns it off once it has been read this often. */
+  const choice = { on, older: false, offAfter: Infinity };
   /** The yeses that wait, by their questions, and each step that came for one. */
   const yeses: string[] = [];
   const used: Record<string, unknown>[] = [];
-  const down = { open: 0, take: 0, use: 0, refuse: false };
+  const down = { open: 0, take: 0, use: 0, refuse: false, starting: 0 };
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
     goes: async () => (typeof goes === "function" ? goes() : goes),
-    isOn: async () => choice.on,
+    isOn: async () => choice.on && choice.offAfter-- > 1,
     open: async (args) => {
       if (down.open-- > 0) throw new Error("unreachable");
       if (down.refuse) throw new Refused("no", 409);
+      if (down.starting-- > 0)
+        throw new Refused("isn't at work", 409, "not-running");
       if (args["held"] === false && !choice.older) {
         opened.push(args);
         return { id: "n1", held: false, allowed: yeses.length > 0 };
@@ -388,6 +391,31 @@ void test("githost out of reach is tried again; its no leaves the question to th
   const other = g.step("t2", { command: "y" });
   assert.equal(await waits(other), true);
   assert.equal(g.opened.length, 1);
+});
+
+void test("a question asked before githost has the session at work is told once it does", async () => {
+  const g = githost();
+  // Longer than githost is given while it's out of reach.
+  g.down.starting = 12;
+  const held = g.step("t1", { command: "x" });
+  assert.equal(await waits(held), true);
+  assert.equal(g.opened.length, 1);
+  g.answer("q1", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
+  // Turned off here between two tries: its words don't go any more.
+  const off = githost();
+  off.down.starting = 1;
+  off.choice.offAfter = 2;
+  const stays = off.step("t1", { command: "x" });
+  assert.equal(await waits(stays), true);
+  assert.deepEqual([off.down.starting, off.opened], [0, []]);
+  // One that's over meanwhile isn't told of.
+  const gone = githost();
+  gone.down.starting = Infinity;
+  void gone.step("t1", { command: "x" });
+  gone.questions.ended("t1", undefined);
+  await settled();
+  assert.deepEqual(gone.opened, []);
 });
 
 void test("a question githost gave up while the computer slept is asked again once it's back", async () => {
@@ -772,6 +800,10 @@ void test("where the person can't be asked on githost, the step is refused as it
   const away = githost();
   away.down.open = 2;
   assert.equal(await unheld(away, "t1", "make"), undefined);
+  // It has only begun, and githost hears of that a moment later.
+  const begun = githost();
+  begun.down.starting = 3;
+  assert.equal(await unheld(begun, "t1", "make"), "asked");
   // A githost from before this kept it as one that something waits on.
   const older = githost();
   older.choice.older = true;

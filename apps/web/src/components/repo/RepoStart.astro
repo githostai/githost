@@ -57,7 +57,7 @@ const admin = viewerCan(repo, "administration:write");
   {writer && (<>
     <Steps>
       <Step n={1} title="Make a token">
-        <p>{SIGN_IN_AS_YOU} If you joined with GitHub, Google or single sign-on, you have none yet: make one under Settings › Tokens, with Contents read and write. It's shown once.</p>
+        <p>{SIGN_IN_AS_YOU} If you joined with GitHub, Google or single sign-on, you have none yet: make one under Settings › Tokens, with Contents and Workflows read and write. To bring all of a repository's branches and tags, add Administration, read and write. It's shown once.</p>
         <Button slot="action" href={`${settingsPath("tokens")}?new=1#new`} icon="id-badge">New token</Button>
       </Step>
       <Step n={2} title="Push the first commit">
