@@ -331,7 +331,7 @@ alone, and `days` still has every day. An agent's token gets `403`.
   `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`. `agents_count` is how many agents spent something, those not named included, or
   `null` where there are too many to count.
 - **`spending_now`**, on the whole answer, is how many agents are, and who: up to 50 of them, however little each spent. `more`
-  is `true` where there may be others than it counted. It's `null` for a few minutes after an upgrade, while some of githost can't say yet.
+  is `true` where there may be others than it counted.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.
