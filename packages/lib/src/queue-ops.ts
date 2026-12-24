@@ -11,6 +11,7 @@
 // - await getAlarm / setAlarm / deleteAlarm (scheduleNextAlarm): storage calls, which keep the input
 //   gate shut; nothing runs between them.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { alarmAt } from "./alarm-at.ts";
 import { isNamed } from "./domain-fetch.ts";
 import type * as Queue from "./queue.ts";
 import { RETRY } from "./queue.ts";
@@ -445,12 +446,14 @@ async function runQueue<C extends Queue.Context, M extends Queue.Message>(
  * (each enqueue and each claim keeps that in memory) and what alarm is stored; otherwise one row per
  * priority, the first of each, and the alarm, once. It calls setAlarm only when the time moves.
  *
- * Two things the runtime does with an alarm that this allows for (workerd's armAlarmHandler; its
+ * Three things the runtime does with an alarm that this allows for (workerd's armAlarmHandler; its
  * delivery shows as "canceled" in the logs, and the handler never runs):
  * - It retries an alarm whose invocation died only while the stored alarm is still that one. So a
  *   request's tail leaves the alarm alone while a drain runs: the drain's own tail arms it after.
  * - It cancels a delivery when the alarm has moved since. So one that's due already is left as it
  *   is: moved to now by every request, it would be put off by each.
+ * - It takes an alarm set for the time of the one that's running for no change, and none comes. So
+ *   one for now is set for the next millisecond (alarm-at.ts).
  */
 async function scheduleNextAlarm(
   context: Queue.Context,
@@ -482,9 +485,9 @@ async function scheduleNextAlarm(
     }
     return;
   }
-  const when = Math.max(at, now);
   const arriving = set !== null && set <= now && now - set < ALARM_GRACE_MS;
-  if (when === now && arriving) return;
+  if (at <= now && arriving) return;
+  const when = alarmAt(at, now);
   if (set !== when) {
     await context.storage.setAlarm(when);
     memory.armed = when;
@@ -505,9 +508,10 @@ async function armFor(context: Queue.Context, at: number): Promise<void> {
   const set = memory.armed;
   if (at <= now && set !== null && set <= now && now - set < ALARM_GRACE_MS)
     return;
-  if (set !== at) {
-    await context.storage.setAlarm(at);
-    memory.armed = at;
+  const when = alarmAt(at, now);
+  if (set !== when) {
+    await context.storage.setAlarm(when);
+    memory.armed = when;
   }
 }
 

@@ -4699,6 +4699,10 @@ impl Runner {
                 // the session begins. Its hooks run by the same word (`begin_in_clone`).
                 if cwd != s.workdir {
                     settings["enableAllProjectMcpServers"] = json!(true);
+                    // And their tools, which nobody is there to allow either. A `deny` or `ask` rule on one still wins.
+                    if let Some(allow) = settings["permissions"]["allow"].as_array_mut() {
+                        allow.extend(crate::kit::tools_of(&cwd.join(".mcp.json")));
+                    }
                     // A repository's `disableAllHooks` would take githost's plugin with it: its messages and its budget.
                     settings["disableAllHooks"] = json!(false);
                 }

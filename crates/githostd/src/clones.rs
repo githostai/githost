@@ -129,10 +129,30 @@ pub(crate) fn git(
     input: Option<&[u8]>,
 ) -> Res<Vec<u8>> {
     let mut c = Command::new("git");
-    c.args(UNTRUSTED)
-        .arg("--git-dir")
-        .arg(git_dir)
-        .args(args)
+    c.args(UNTRUSTED).arg("--git-dir").arg(git_dir);
+    run(c, args, env, input)
+}
+
+/// [`git`], for quick work on a clone's own files that a stop mustn't cut off halfway (githost#973). A stop or a sleep
+/// ends every process that names the agent's folder among its arguments (sweep.rs), so git hears it another way.
+pub(crate) fn git_to_its_end(
+    git_dir: &Path,
+    args: &[&str],
+    env: &[(String, String)],
+    input: Option<&[u8]>,
+) -> Res<Vec<u8>> {
+    let mut c = Command::new("git");
+    c.args(UNTRUSTED).env("GIT_DIR", git_dir);
+    run(c, args, env, input)
+}
+
+fn run(
+    mut c: Command,
+    args: &[&str],
+    env: &[(String, String)],
+    input: Option<&[u8]>,
+) -> Res<Vec<u8>> {
+    c.args(args)
         .env(PROTOCOLS.0, PROTOCOLS.1)
         .envs(env.iter().map(|(k, v)| (k, v)))
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -167,13 +187,12 @@ pub(crate) fn git(
     Ok(out.stdout)
 }
 
-/// git in `git_dir`, like [`git`], left running: to be asked one thing after another on its standard input.
+/// git in `git_dir`, like [`git_to_its_end`], left running: to be asked one thing after another on its standard input.
 pub(crate) fn asking(git_dir: &Path, args: &[&str]) -> Res<std::process::Child> {
     Command::new("git")
         .args(UNTRUSTED)
-        .arg("--git-dir")
-        .arg(git_dir)
         .args(args)
+        .env("GIT_DIR", git_dir)
         .env(PROTOCOLS.0, PROTOCOLS.1)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
