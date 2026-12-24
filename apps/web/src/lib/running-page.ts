@@ -1,8 +1,9 @@
 // The page around an HTML file that runs (components/RunningPage.astro): it makes the frame, keeps what the page
 // remembers, and says what the page can't. Whatever the frame sends is a stranger's: it's taken from that frame alone,
 // and as text and nothing else.
-import { KEEPS_MAX } from "./code/page-frame.ts";
+import { COPY_MAX, KEEPS_MAX } from "./code/page-frame.ts";
 import { LEFT, PAGES, keptBeside } from "./page-store.ts";
+import { isWebPage } from "./repo/file-names.ts";
 
 /** What this browser keeps for these pages, all of them together. A browser's own limit is about 5 million. */
 const KEEPS_ALL_MAX = 3_000_000;
@@ -74,6 +75,119 @@ export function linkIn(said: unknown): URL | undefined {
   return url.protocol === "https:" || url.protocol === "http:"
     ? url
     : undefined;
+}
+
+/**
+ * Where a link to a file beside the page goes on githost: that file's own page, which runs if it's a web page. The
+ * browser works such a link out from the frame's address, where no file is (githost/githost#1024). `src` is the frame's.
+ * Undefined for a link that names a whole address, or a place outside the repository.
+ */
+export function besideIn(said: unknown, src: string): string | undefined {
+  const as = fieldOf(said, "as");
+  if (
+    typeof as !== "string" ||
+    /^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(as.trim())
+  )
+    return undefined;
+  const frame = new URL(src, "https://page.invalid");
+  const from = (frame.searchParams.get("path") ?? "").split("/").slice(0, -1);
+  let to: string;
+  try {
+    to = decodeURIComponent(as.trim().split(/[?#]/)[0] ?? "");
+  } catch {
+    return undefined;
+  }
+  // Nothing before a ? or #: the page itself.
+  if (to === "")
+    from.push((frame.searchParams.get("path") ?? "").split("/").at(-1) ?? "");
+  for (const part of to.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part !== "..") from.push(part);
+    else if (from.pop() === undefined) return undefined;
+  }
+  // A folder of a site is its index.
+  if (to !== "" && /(?:^|\/)\.{0,2}$/.test(to)) from.push("index.html");
+  const path = from.join("/");
+  frame.searchParams.set("path", path);
+  return `${frame.pathname.replace(/\/frame$/, isWebPage(path) ? "/open" : "/blob")}${frame.search}`;
+}
+
+/** The page to print, as its own text; undefined when that isn't what was said, or is more than is copied. */
+export function printIn(said: unknown): string | undefined {
+  const print = fieldOf(said, "print");
+  return typeof print === "string" && print.length <= COPY_MAX
+    ? print
+    : undefined;
+}
+
+/**
+ * Nothing of a page's copy that could load, run or go anywhere: its policy refuses all of it too, but for what a <link>
+ * asks a browser to look up or connect to ahead, which no policy covers. And no <noscript>, which shows only where
+ * scripts don't run, as in the copy.
+ */
+export const NOT_PRINTED =
+  "script, noscript, iframe, frame, object, embed, link, base, meta, template";
+/** How long a copy stays for a printer that never says it's done. */
+const COPY_STAYS_MS = 10 * 60_000;
+/** How long the printer waits for a copy's pictures, which are in the page and seldom take any time. */
+const PICTURES_MS = 3_000;
+/** How soon after the printer has closed a page may open it again by itself: a press counts for about this long. */
+const PRINTS_APART_MS = 5_000;
+
+/** The copy at the printer, or the last one there. */
+let printed: HTMLIFrameElement | undefined;
+/** Whether the printer may open: "busy" from when a copy starts until its printer has closed, "soon" just after. */
+let printer: "free" | "busy" | "soon" = "free";
+
+/** Prints the page as it stood when it asked: a copy in a frame where nothing runs, out of sight. */
+async function printCopy(html: string, src: string): Promise<void> {
+  const root = new DOMParser().parseFromString(
+    html,
+    "text/html",
+  ).documentElement;
+  for (const el of root.querySelectorAll(NOT_PRINTED)) el.remove();
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  // Laid out, since a browser prints nothing of a frame that isn't.
+  frame.className = "rp-copy";
+  frame.src = `${src}&copy=1`;
+  const loaded = new Promise((done) => {
+    frame.addEventListener("load", done, { once: true });
+  });
+  printed?.remove();
+  printed = frame;
+  document.body.append(frame);
+  try {
+    await loaded;
+    const [copy, view] = [frame.contentDocument, frame.contentWindow];
+    if (copy === null || view === null) throw new Error("no copy to print");
+    copy.replaceChild(copy.adoptNode(root), copy.documentElement);
+    await Promise.race([
+      Promise.all(
+        [...root.querySelectorAll("img")].map((i) =>
+          i.decode().catch(() => undefined),
+        ),
+      ),
+      new Promise((late) => {
+        setTimeout(late, PICTURES_MS);
+      }),
+    ]);
+    view.addEventListener("afterprint", () => {
+      // Once the browser is through with it: gone inside its own event, some print nothing.
+      setTimeout(() => {
+        frame.remove();
+      });
+    });
+    setTimeout(() => {
+      frame.remove();
+    }, COPY_STAYS_MS);
+    view.print();
+  } catch (e) {
+    frame.remove();
+    throw e;
+  }
 }
 
 /** What's said of a link pressed in the page, and on the one that opens it. */
@@ -222,13 +336,58 @@ function run(section: HTMLElement): void {
         say(blocked);
         return;
       }
+      const print = printIn(e.data);
+      if (print !== undefined) {
+        // One at a time: a page may ask fifty times on one press.
+        if (printer === "busy") return;
+        const go = (): void => {
+          if (printer === "busy") return;
+          printer = "busy";
+          printCopy(print, src)
+            .catch(() => {
+              say("This page couldn't be printed from here.");
+            })
+            .finally(() => {
+              printer = "soon";
+              setTimeout(() => {
+                if (printer === "soon") printer = "free";
+              }, PRINTS_APART_MS);
+            });
+        };
+        // Only as somebody presses something: a page that asks by itself is offered, and never opens the printer,
+        // nor one that asks again on the same press.
+        if (printer === "free" && navigator.userActivation.isActive) {
+          go();
+          return;
+        }
+        const yes = document.createElement("button");
+        yes.type = "button";
+        yes.className = "btn btn-sm";
+        yes.textContent = "Print";
+        yes.addEventListener("click", () => {
+          if (says !== null) says.hidden = true;
+          go();
+        });
+        say("This page asks to be printed. ", yes);
+        return;
+      }
       const to = linkIn(e.data);
       if (to === undefined) return;
+      const beside = besideIn(e.data, src);
+      if (beside !== undefined && navigator.userActivation.isActive) {
+        if (fieldOf(e.data, "apart") === true)
+          window.open(beside, "_blank", "noopener");
+        else location.assign(beside);
+        return;
+      }
       const a = document.createElement("a");
-      a.href = to.href;
+      a.href = beside ?? to.href;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      const words = linkWords(to, location.origin);
+      const words = linkWords(
+        beside === undefined ? to : new URL(beside, location.origin),
+        location.origin,
+      );
       a.textContent = words.open;
       say(words.says, a);
     };
