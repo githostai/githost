@@ -1062,6 +1062,32 @@ export function register(on) {
     await git(adas, "commit", "-qm", "move it");
     const moved = await git(adas, "push", "origin", "HEAD:refs/heads/main");
     ok(moved.ok, moved.said);
+
+    // Somebody's home folder is refused by its place and not its words, on a line the push adds.
+    const old = await push(adas, "main", {
+      "notes.md": "Notes\nIn /Users/zoe/web/\n", // paths-ok
+    });
+    ok(old.ok, old.said);
+    const paths = await push(adas, "main", {
+      ".githost/mods/no-home-paths.ts": offered("no-home-paths"),
+    });
+    ok(paths.ok, paths.said);
+    const named = await push(adas, "topic-3", {
+      "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
+      "run.sh": "cd ~/web\ncd /home/zoe/web/\n", // paths-ok
+    });
+    ok(!named.ok, named.said);
+    match(
+      named.said,
+      /run\.sh:2 names a folder on somebody's computer\. Write ~\/ there/,
+    );
+    ok(!named.said.includes("zoe"), named.said);
+    const passes = await push(adas, "topic-4", {
+      "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
+      "run.sh":
+        "cd /home/runner/web/\ncd /home/zoe/ # paths-ok\ncurl https://example.com/home/zoe/\n",
+    });
+    ok(passes.ok, passes.said);
   });
 
   void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {
