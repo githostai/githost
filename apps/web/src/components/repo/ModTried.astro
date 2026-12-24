@@ -6,7 +6,7 @@
  *
  * @example <ModTried tried={tried} html={html} refuses={false} fails="githost couldn't try it here." />
  */
-import { PAST_DAYS, refusedOf, type Tried, type Would } from "../../lib/repo/mods-offered";
+import { PAST_DAYS, partlyOf, refusedOf, type Tried, type Would } from "../../lib/repo/mods-offered";
 import Time from "../Time.astro";
 
 interface Props {
@@ -23,6 +23,8 @@ interface Props {
 }
 const { tried, html, refuses, fails, example } = Astro.props;
 const past = "past" in tried ? tried.past : null;
+/** Said beside what it would have done: a photo's text is never shown to a mod, and that isn't a trial gone wrong. */
+const partly = "past" in tried ? partlyOf(tried) : "";
 const did: readonly Would[] = "did" in tried ? tried.did : [];
 const failed = "refused" in tried ? tried.refused : tried.failed;
 const shown: { title: string | null; items: readonly Would[] } | null =
@@ -35,7 +37,7 @@ const shown: { title: string | null; items: readonly Would[] } | null =
       <details><summary>What went wrong</summary><p class="trial-text">{failed}</p></details>
     </div>
   ) : past !== null ? (
-    <p>{refuses ? refusedOf(past) : <>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`}</>} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.{refuses && past.of > 0 && " Each commit made on the website counts as a push."}</p>
+    <p>{refuses ? refusedOf(past) : <>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`}</>} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.{refuses && past.of > 0 && " Each commit made on the website counts as a push."}{partly !== "" && ` ${partly}`}</p>
   ) : did.length === 0 && <p>Nothing today: there's nothing here for it to act on, so it would write nothing.</p>}
   {shown !== null && (
     <div class="trial-items">
