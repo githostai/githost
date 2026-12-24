@@ -15,9 +15,7 @@ import * as Machine from "../machine/machine.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as Session from "../session/session.ts";
-import * as SessionSql from "../session/session-sql.ts";
 import * as TellingOps from "../session/telling-ops.ts";
-import type * as Permission from "./permission.ts";
 import * as Question from "./question.ts";
 import * as QuestionSql from "./question-sql.ts";
 
@@ -67,51 +65,31 @@ function askTitle(asks: readonly AskedQuestion[]): string | undefined {
   );
 }
 
-/** One that waits for its answer: one Claude Code stands still for, or one nothing holds (permission.ts). */
-type Waiting = Pick<Question.Val, "tool" | "input" | "askedAt"> & {
-  readonly held: boolean;
-};
+/** What kind of step it is, for a locked screen: "run a command". Never a tool's own name, or its server's. */
+function kindOfStep(tool: string): string {
+  const { kind, wants } = askedTool(tool, null);
+  const named =
+    kind === "server" || (kind === "other" && tool !== "ExitPlanMode");
+  return named ? "use a tool" : wants;
+}
 
-const DONE_WITHOUT = ", and has done what it could without it";
-/** Whether a notice is about one nothing holds, by its title. */
-const goneOn = (title: string): boolean =>
-  title.startsWith("It asks to ") && title.endsWith(DONE_WITHOUT);
-
-/**
- * What it wants, for a locked screen: "It wants to run a command on studio", or of one nothing holds "It asks to run a
- * command, and has done what it could without it".
- */
+/** What it wants, for a locked screen: "It wants to run a command on studio". */
 function titleOf(
   context: Account.Context,
   live: Session.Val | undefined,
-  q: Waiting,
+  q: Pick<Question.Val, "tool" | "input">,
 ): string {
   const asks = askTitle(askedTool(q.tool, q.input).asks);
   if (asks !== undefined) return asks;
-  const { kind, wants } = askedTool(q.tool, null);
-  // A tool's own name, or its server's, isn't for a locked screen.
-  const named =
-    kind === "server" || (kind === "other" && q.tool !== "ExitPlanMode");
-  const what = named ? "use a tool" : wants;
-  if (!q.held) return "It asks to " + what + DONE_WITHOUT;
   const on =
     live !== undefined && Machine.onMachine(live.runner)
       ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
           ?.name
       : undefined;
-  return "It wants to " + what + (on === undefined ? "" : " on " + on);
+  return (
+    "It wants to " + kindOfStep(q.tool) + (on === undefined ? "" : " on " + on)
+  );
 }
-
-/** Whether the agent has ended its turn and rests, asleep and between sessions too. */
-const atRest = (
-  context: Account.Context,
-  live: Session.Val | undefined,
-): boolean =>
-  live === undefined ||
-  live.state === "asleep" ||
-  (live.state === "running" &&
-    (SessionSql.selectState(context.sql, live.accountId)?.restingSince ??
-      null) !== null);
 
 /** When a question nobody has answered is to be told of, if it still stands. */
 const tellAt = (q: Pick<Question.Val, "askedAt">): number =>
@@ -145,48 +123,31 @@ function sayAnew(
 }
 
 /**
- * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, and `unheld`
- * those nothing holds that nobody has answered, each the oldest first. In the caller's transaction (QuestionOps.settle).
+ * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, the
+ * oldest first. In the caller's transaction (QuestionOps.settle).
  */
 function look(
   context: Account.Context,
   live: Session.Val | undefined,
   waiting: readonly Question.Val[],
-  unheld: readonly Permission.Val[],
   now: number,
 ): void {
   const { sql } = context;
-  const here =
+  const person =
     live === undefined || waiting.length === 0
       ? undefined
       : hearerOf(context, live);
-  // One nothing holds was asked on githost's machine, wherever the agent is now. It can wait while the agent is at
-  // other work: they're told once the agent has ended its turn, and it then stands until it's answered.
-  const resting = unheld.length > 0 && atRest(context, live);
   const before = QuestionSql.selectNotices(sql).filter((n) => !n.over);
-  const stands = resting || before.some((n) => goneOn(n.title)) ? unheld : [];
-  const person = here ?? (stands.length === 0 ? undefined : itsPerson(context));
   // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
-  const standing: readonly (Waiting & { readonly sending: boolean })[] = [
-    ...(here === undefined ? [] : waiting).map((q) => ({
-      ...q,
-      held: true,
-      sending: Question.stateOf(q, now) === "sending",
-    })),
-    ...stands.map((q) => ({ ...q, held: false, sending: false })),
-  ].toSorted((a, b) => a.askedAt - b.askedAt);
-  const theirs = standing.filter((q) => !q.sending);
-  const due = (q: (typeof theirs)[number]): boolean => now >= tellAt(q);
+  const theirs = waiting.filter((q) => Question.stateOf(q, now) !== "sending");
   let told = false;
   for (const n of before) {
     if (n.person === person) {
-      // They've heard of one the agent went on without, and now it stands still for another: that's news.
-      if (goneOn(n.title) && theirs.some((q) => q.held && due(q))) continue;
       told = true;
       const [oldest] = theirs;
       if (
         oldest === undefined ||
-        standing.some((q) => titleOf(context, live, q) === n.title)
+        waiting.some((q) => titleOf(context, live, q) === n.title)
       )
         continue;
       const title = titleOf(context, live, oldest);
@@ -199,7 +160,7 @@ function look(
     queueTell(context, { person: n.person });
   }
   if (told || person === undefined) return;
-  const first = theirs.find((q) => q.held && due(q)) ?? theirs.find(due);
+  const first = theirs.find((q) => now >= tellAt(q));
   if (first === undefined) return;
   QuestionSql.setNotice(sql, {
     person,
@@ -265,10 +226,7 @@ async function tell(
     // Settled whether or not its send was heard to arrive: where there's no line, this makes none.
     await (notice.over
       ? deliver(
-          agent.login +
-            (goneOn(notice.title)
-              ? " needs no answer from you any more"
-              : " isn't waiting for you any more"),
+          agent.login + " isn't waiting for you any more",
           "question-over",
           Date.now(),
           { settled: true },
@@ -279,13 +237,7 @@ async function tell(
           notice.at,
           again !== undefined
             ? {}
-            : {
-                push:
-                  agent.login +
-                  (goneOn(notice.title)
-                    ? " has a question for you"
-                    : " is waiting for you"),
-              },
+            : { push: agent.login + " is waiting for you" },
         ));
     done();
   } catch (error) {
@@ -313,4 +265,4 @@ async function tell(
 }
 
 export type { Tell };
-export { look, tell, tellAt };
+export { itsPerson, kindOfStep, look, tell, tellAt };

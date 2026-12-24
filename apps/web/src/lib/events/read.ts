@@ -38,6 +38,8 @@ export interface EventsAsk {
   readonly limit: number;
   /** One account's events only (an agent's page); absent or null: everyone's. */
   readonly actorId?: number | null | undefined;
+  /** With no cursor: the newest before this moment (ms), in place of the newest. */
+  readonly until?: number | undefined;
 }
 
 /** The kinds Activity shows; the rest of the feed (labels, CI, releases) it leaves out. */
@@ -71,6 +73,7 @@ export function readEvents(
       limit: ask.limit,
       repoId: null,
       actorId: ask.actorId ?? null,
+      until: ask.until,
       // A page is filled with what's shown, however many labels and checks lie between (githost#869).
       kinds: ask.after === null ? [...SHOWN_KINDS] : undefined,
     });

@@ -19,6 +19,7 @@ import { alreadyFound } from "../../../lib/already-found";
 import { load } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
 import { readRefs } from "../../../lib/repo/read";
+import HiddenNote from "../../../components/HiddenNote.astro";
 import { markedHtml } from "../../../lib/unseen-in-code";
 import Hl from "../../../components/Hl.astro";
 
@@ -116,6 +117,7 @@ const seen = new Set<string>();
             ))}
           </ul>
         </div>
+        <HiddenNote lines={text.map((line, i) => ({ n: i + 1, text: line }))} />
         <div class="body" tabindex="0" role="region" aria-label="Blame, scrollable">
           <table class:list={["code", "blame", "hl", "v-gutter"]}>
             <thead class="sr-only"><tr><th scope="col">Last changed in</th><th scope="col">Line</th><th scope="col">Content</th></tr></thead>

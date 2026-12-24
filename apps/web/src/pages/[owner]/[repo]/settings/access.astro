@@ -14,6 +14,7 @@ import Button from "../../../../components/Button.astro";
 import Label from "../../../../components/Label.astro";
 import InvitedRow from "../../../../components/InvitedRow.astro";
 import Confirm from "../../../../components/Confirm.astro";
+import CouldntRead from "../../../../components/CouldntRead.astro";
 import Flash from "../../../../components/Flash.astro";
 import Icon from "../../../../components/Icon.astro";
 import IdentityMark from "../../../../components/IdentityMark.astro";
@@ -394,6 +395,8 @@ const FEW = 10;
       </section>
     )}
 
+    {/* Whoever manages access may read both, so refused is a read that failed (githost#135). */}
+    {manage && view.invitesUnread && <CouldntRead what="who is invited" />}
     {invites.length > 0 && (
       <section aria-labelledby="invited-h" class="set-sec">
         <div class="set-head">
@@ -413,7 +416,7 @@ const FEW = 10;
     {view.hidden ? view.orgTeams !== null && (
       <section aria-labelledby="teams-h" class="set-sec">
         <div class="set-head"><h2 id="teams-h">Teams</h2></div>
-        <div class="set-sheet"><p class="set-empty">Only the repository's administrators see which of {owner}'s teams have been granted it.</p></div>
+        {manage ? <CouldntRead what={`which of ${owner}'s teams have been given it`} /> : <div class="set-sheet"><p class="set-empty">Only the repository's administrators see which of {owner}'s teams have been granted it.</p></div>}
       </section>
     ) : (teams.length > 0 || ownsOrg) && (
       <section aria-labelledby="teams-h" class="set-sec">

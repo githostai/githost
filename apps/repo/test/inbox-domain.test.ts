@@ -11054,6 +11054,25 @@ describe("what's ready (GET /ready)", () => {
     });
     const steps = async () =>
       (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.step));
+    /** The tables of this Inbox with `words` anywhere in a row. */
+    const holds = async (inbox: string, words: string): Promise<string[]> =>
+      await runInDurableObject(
+        env.InboxDomain.getByName(inbox),
+        (_i, state) => {
+          const { sql } = state.storage;
+          return sql
+            .exec<{ name: string }>(
+              "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'",
+            )
+            .toArray()
+            .map((t) => t.name)
+            .filter((table) =>
+              JSON.stringify(
+                sql.exec('SELECT * FROM "' + table + '"').toArray(),
+              ).includes(words),
+            );
+        },
+      );
     // Asked while the agent goes on: it's on the list, and nobody is told.
     await deliver(name, said(10, "1"));
     await settle(name);
@@ -11093,8 +11112,11 @@ describe("what's ready (GET /ready)", () => {
     expect(await steps()).toEqual([
       { wants: "run a command", what: "make deploy", waits: true, held: true },
     ]);
-    // Answered, and the asking that comes late opens nothing again.
-    await deliver(name, said(40, "0"));
+    // Answered, and the asking that comes late opens nothing again. The step's words are nowhere here any more.
+    expect(await holds(name, "notes.md")).not.toEqual([]);
+    await deliver(name, said(40, "0", { wants: "", step: "" }));
+    expect(await holds(name, "notes.md")).toEqual([]);
+    expect(await holds(name, "make deploy")).toEqual([]);
     await deliver(name, said(35, "1"));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await unread(name, "person")).toBe(0);

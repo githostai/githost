@@ -109,11 +109,11 @@ export const FEATURES: readonly Section[] = [
       ],
       [
         "Answer an agent's question, or correct its guess, in a comment on its issue",
-        "using/agents#talk-to-it",
+        "using/when-an-agent-asks-you#answer-a-question",
       ],
       [
         "Say yes or no from your phone when an agent asks to run a command",
-        "using/claude-code-plugin#answer-from-your-phone",
+        "using/when-an-agent-asks-you#allow-a-step-or-dont",
       ],
       [
         "Let an agent watch a file or folder, and hear when it changes",
