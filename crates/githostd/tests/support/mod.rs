@@ -478,6 +478,27 @@ impl Fake {
     }
 }
 
+/// Whether githost takes `refname` from `login`, as repo's can.ts has it (`checkEnded`, and `keepRole` for a codespace's
+/// save, whose name has the codespace in it): under `ended/`, a time, and a folder after it where there's more than one.
+fn takes_ended_name(login: &str, refname: &str) -> bool {
+    let Some(rest) = refname.strip_prefix("refs/heads/ended/") else {
+        return true;
+    };
+    let Some((whose, name)) = rest.rsplit_once('/') else {
+        return false;
+    };
+    let (time, folder) = name.split_once('-').unwrap_or((name, ""));
+    let shape: String = time
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect();
+    (whose == login || whose.contains('/'))
+        && ["00000000T0000Z", "00000000T000000Z"].contains(&shape.as_str())
+        && folder
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 fn basic_login(rq: &tiny_http::Request) -> Option<(String, String)> {
     let h = rq
         .headers()
@@ -1138,16 +1159,20 @@ fn handle(
         }
         // The first command: a length, the old id, the new one and the ref.
         let command = String::from_utf8_lossy(&body[..body.len().min(400)]).into_owned();
-        if g.ruled.contains(repo) && !command[4..].starts_with(&"0".repeat(40)) {
+        let refname = command.split([' ', '\0']).nth(2).unwrap_or("");
+        let no = if g.ruled.contains(repo) && !command[4..].starts_with(&"0".repeat(40)) {
+            Some("protected: merge commits are not allowed (required_linear_history)")
+        } else if !takes_ended_name(&login, refname) {
+            Some("refs/heads/ended/* takes only an agent's own ended work")
+        } else {
+            None
+        };
+        if let Some(no) = no {
             drop(g);
-            let refname = command.split([' ', '\0']).nth(2).unwrap_or("");
-            let report: String = [
-                "unpack ok\n".to_string(),
-                format!("ng {refname} protected: merge commits are not allowed (required_linear_history)\n"),
-            ]
-            .iter()
-            .map(|l| format!("{:04x}{l}", l.len() + 4))
-            .collect();
+            let report: String = ["unpack ok\n".to_string(), format!("ng {refname} {no}\n")]
+                .iter()
+                .map(|l| format!("{:04x}{l}", l.len() + 4))
+                .collect();
             return respond(
                 rq,
                 200,
