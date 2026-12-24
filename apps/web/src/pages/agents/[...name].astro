@@ -1262,17 +1262,17 @@ const haltRunner = live === undefined ? null : (() => {
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>
-          <PullRows pulls={pulls.open} as="open" labelledby="open-h" />
+          <PullRows pulls={pulls.open} labelledby="open-h" />
         </section>
       )}
       {pulls !== null && pulls.merged.length > 0 && (
         <section aria-labelledby="merged-h" class="pf-sec">
           <div class="pf-head"><h2 id="merged-h">Merged pull requests</h2><span class="pf-sub">newest first</span></div>
-          <PullRows pulls={pulls.merged.slice(0, MERGED_SHOWN)} as="merged" labelledby="merged-h" />
+          <PullRows pulls={pulls.merged.slice(0, MERGED_SHOWN)} labelledby="merged-h" />
           {pulls.merged.length > MERGED_SHOWN && (
             <details class="pf-rest">
               <summary>Show {pulls.merged.length - MERGED_SHOWN} more</summary>
-              <PullRows pulls={pulls.merged.slice(MERGED_SHOWN)} as="merged" labelledby="merged-h" />
+              <PullRows pulls={pulls.merged.slice(MERGED_SHOWN)} labelledby="merged-h" />
             </details>
           )}
         </section>
