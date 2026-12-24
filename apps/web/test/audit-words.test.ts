@@ -974,10 +974,7 @@ void test("a webhook's entry says where it sends, and leads to the webhooks", ()
   const row = (before: Audit.State | null, after: Audit.State | null) =>
     rowOf("geo", listed({ what: "webhook", before, after }));
   const added = row(null, hook);
-  strictEqual(
-    added.sentence,
-    "mona added a webhook to geo, sending to deploy.example",
-  );
+  strictEqual(added.sentence, "mona added a webhook for deploy.example to geo");
   deepStrictEqual(added.place, {
     href: "/orgs/geo/settings/hooks",
     label: "Webhooks",
@@ -988,19 +985,19 @@ void test("a webhook's entry says where it sends, and leads to the webhooks", ()
   );
   strictEqual(
     row(hook, { ...hook, host: "other.example", version: 2 }).sentence,
-    "mona changed a webhook on geo, sending to other.example",
+    "mona changed the webhook for other.example on geo",
   );
   // Only its count of edits moved: the entry never keeps a path or a secret, so it says it was one of them.
   const secret = row(hook, { ...hook, version: 2 });
   strictEqual(
     secret.sentence,
-    "mona changed the address or secret of a webhook on geo, sending to deploy.example",
+    "mona changed the address or secret of the webhook for deploy.example on geo",
   );
   deepStrictEqual(secret.changes, []);
   const removed = row(hook, null);
   strictEqual(
     removed.sentence,
-    "mona removed a webhook from geo, which sent to deploy.example",
+    "mona removed the webhook for deploy.example from geo",
   );
   strictEqual(removed.place, null);
 });

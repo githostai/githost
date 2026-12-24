@@ -99,12 +99,12 @@ export default async function walk(w: Walk): Promise<void> {
     await send("DELETE", `${at}/hooks/${String(made.id)}`);
   }
   const all = [
-    /added a webhook to harbor\b(?!\/)/,
-    /changed a webhook on harbor\b(?!\/)/,
-    /removed a webhook from harbor\b(?!\/)/,
-    /added a webhook to harbor\/host/,
-    /changed a webhook on harbor\/host/,
-    /removed a webhook from harbor\/host/,
+    /added a webhook for logged\.harbor\.invalid to harbor\b(?!\/)/,
+    /changed the webhook for logged\.harbor\.invalid on harbor\b(?!\/)/,
+    /removed the webhook for logged\.harbor\.invalid from harbor\b(?!\/)/,
+    /added a webhook for logged\.harbor\.invalid to harbor\/host/,
+    /changed the webhook for logged\.harbor\.invalid on harbor\/host/,
+    /removed the webhook for logged\.harbor\.invalid from harbor\/host/,
   ];
   let log = "";
   for (let i = 0; i < 20 && !all.every((re) => re.test(log)); i++) {

@@ -1040,12 +1040,12 @@ function sentenceOf(
     }
     case "webhook":
       return made
-        ? `${by} added a webhook to ${r.on}, sending to ${hostOf(after)}`
+        ? `${by} added a webhook for ${hostOf(after)} to ${r.on}`
         : gone
-          ? `${by} removed a webhook from ${r.on}, which sent to ${hostOf(before)}`
+          ? `${by} removed the webhook for ${hostOf(before)} from ${r.on}`
           : hookMoved(before, after)
-            ? `${by} changed a webhook on ${r.on}, sending to ${hostOf(after)}`
-            : `${by} changed the address or secret of a webhook on ${r.on}, sending to ${hostOf(after)}`;
+            ? `${by} changed the webhook for ${hostOf(after)} on ${r.on}`
+            : `${by} changed the address or secret of the webhook for ${hostOf(after)} on ${r.on}`;
     case "visibility":
       return `${by} changed who can see ${r.on}`;
     case "owner":
