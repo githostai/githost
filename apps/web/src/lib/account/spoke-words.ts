@@ -378,6 +378,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)
     return "It's waiting for a place to run in. It reads this once it starts.";
+  if (a.window !== undefined)
+    return `It reads this once Claude Code is open and connected on ${a.window.computer ?? "somebody else's computer"}.`;
   // A list doesn't ask each agent's computer whether it's on, so it says what would keep it asleep (githost#926).
   if (a.asleep)
     return a.asks !== null
