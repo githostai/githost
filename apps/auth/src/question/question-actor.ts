@@ -51,7 +51,7 @@ const questionPolicies: Queue.Policies<QuestionMessage> = {
   "question/line": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "All that puts a step an agent asked for before its person, and all that takes it away once it's answered; lost, nobody hears of it, or their Home asks for good for something that's over. Ensured in the step that keeps how the line stands, so a restart between them loses nothing. The receiver never throws: it says how the line stands as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when the line came to stand so, so a repeat lands once.",
+    why: "All that puts a step an agent asked for before its person, and all that takes it away once it's answered; lost, nobody hears of it, or their Home asks for good for something that's over. Ensured in the step that keeps how the line stands, so a restart between them loses nothing. The receiver never throws: it says how the line stands as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. One that says it's over is let go only where there's no such Inbox. Its event is when the line came to stand so, so a repeat lands once.",
     cost: 1,
     rows: { read: 10, written: 8 },
   },

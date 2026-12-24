@@ -6,6 +6,7 @@
 // How the line should stand is kept in the same step as what it's about, and the queue holds only the person: `send`
 // reads the row as it runs, so a try that comes late can't bring old news (question-notice-ops.ts does the same).
 import { askedTool } from "@githost/lib/asked-tool";
+import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as InboxClient from "@githost/repo/inbox";
@@ -113,11 +114,12 @@ async function send(
     line.ask === null ? undefined : PermissionSql.select(sql, line.ask);
   const q = kept?.endedAt === null ? kept : undefined;
   const rings = q !== undefined && line.waits && !line.rung;
-  // Where the line has moved on meanwhile, that has a message of its own; but their phone has rung for this step.
-  const done = (): void => {
+  // Where the line has moved on meanwhile, that has a message of its own; but their phone has rung, and the next step
+  // doesn't ring again.
+  const done = (heard: boolean): void => {
     const after = lineNow();
     if (after === undefined) return;
-    const rung = after.rung || (rings && after.ask === line.ask);
+    const rung = after.rung || (heard && rings && after.ask !== null);
     if (after.at !== line.at) PermissionSql.setLine(sql, { ...after, rung });
     else if (after.ask === null) PermissionSql.deleteLine(sql, person);
     else PermissionSql.setLine(sql, { ...after, rung, sent: true });
@@ -174,12 +176,18 @@ async function send(
         at: line.at,
       },
     );
-    done();
+    done(true);
   } catch (error) {
-    const refused = SessionOps.isFinalRefusal(error);
+    // An open line has another try whenever it changes. One that's over has none, and would stay on their Home, so only
+    // an Inbox that isn't there lets that go.
+    const refused =
+      q === undefined
+        ? error instanceof HttpError &&
+          (error.status === 404 || error.status === 410)
+        : SessionOps.isFinalRefusal(error);
     console.error("question/line: " + (refused ? "refused" : "failed"), error);
     if (refused) {
-      done();
+      done(false);
       return;
     }
     QueueSql.enqueue(

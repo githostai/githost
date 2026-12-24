@@ -404,6 +404,38 @@ describe("a question nothing holds", () => {
     ).toEqual([ACCOUNTS.person]);
   });
 
+  it("keeps trying to close it though it's refused, and lets one still open go until it changes", async () => {
+    const inboxAnswers = (...statuses: number[]) =>
+      runInDurableObject(
+        env.InboxDomain.getByName("i" + String(ACCOUNTS.person)),
+        async (_i, state) => {
+          await state.storage.put(
+            "answers:POST /deliver",
+            statuses.map((status) => ({ status, body: {} })),
+          );
+        },
+      );
+    const stands = () => inAgent((c) => PermissionSql.selectLines(c.sql));
+    await inboxAnswers(403);
+    const id = await asked();
+    expect(await heard()).toHaveLength(1);
+    expect(await stands()).toMatchObject([{ sent: true }]);
+    expect(await heard()).toHaveLength(1);
+    // Refused as it would have rung, it hasn't: it rings when the line next changes.
+    await inboxAnswers(403);
+    await rest(true);
+    await lookIn(31_000);
+    expect(await heard()).toHaveLength(2);
+    expect(await stands()).toMatchObject([{ sent: true, rung: false }]);
+    await inboxAnswers(403);
+    expect((await press(id, "no")).status).toBe(200);
+    expect(await heard()).toHaveLength(3);
+    expect(await stands()).toMatchObject([{ ask: null, sent: false }]);
+    await inboxAnswers(404);
+    expect(await heard()).toHaveLength(4);
+    expect(await stands()).toEqual([]);
+  });
+
   it("is told again when their Inbox couldn't hear it, and still rings", async () => {
     await runInDurableObject(
       env.InboxDomain.getByName("i" + String(ACCOUNTS.person)),
