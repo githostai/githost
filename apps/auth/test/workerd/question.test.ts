@@ -1654,7 +1654,10 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       const id = await own({ noRule: true });
       await lookIn(Question.OPEN_FOR_MS + 1);
       expect(await kept(id)).toMatchObject({ ended: "expired", input: ASKS });
-      // The agent stands still for it, and hasn't gone to sleep.
+      // The agent stands still for it, and hasn't gone to sleep: their phone rang for it once, and the line says so still.
+      expect(await heard()).toMatchObject([
+        { now: { ask: "1", waits: "held" }, rings: true },
+      ]);
       expect((await listed()).open).toMatchObject([
         { id, state: "open", held: true, can: ["reply", "no"] },
       ]);

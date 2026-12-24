@@ -394,6 +394,21 @@ describe("a question nothing holds", () => {
     expect(await lines()).toEqual([rings, OVER, rings]);
   });
 
+  it("names no computer, though the agent has gone on to one: only githost's own machine runs the step", async () => {
+    await asked();
+    await inAgent((c) => {
+      c.sql.exec(
+        "UPDATE Session SET place = 'computer', runner = 'machine:m1'",
+      );
+      c.sql.exec(
+        "INSERT INTO SessionMachine (accountId, session, machineId, name, transcripts, askedId) " +
+          "SELECT accountId, id, 'm1', 'studio', 'githost', ? FROM Session",
+        ACCOUNTS.stranger,
+      );
+    });
+    expect((await heard())[0]?.subject.title).toBe(RUN);
+  });
+
   it("keeps the command off a locked screen, and cuts a long one", async () => {
     await asked({ input: inputOf({ command: "x".repeat(400) }) });
     const [one] = await heard();

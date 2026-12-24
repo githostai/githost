@@ -58,7 +58,7 @@ type Asked = Pick<Question.Val, "id" | "tool" | "input" | "digest" | "askedAt">;
 
 /** What the agent has open, each the oldest first. */
 interface OpenNow {
-  /** No plugin has an answer to these yet, and Claude Code stands still for each. */
+  /** No plugin has an answer to these yet, and Claude Code stands still for each, however long that has been. */
   readonly waiting: readonly Question.Val[];
   /** Its session fell asleep on these, and they can still be answered. */
   readonly late: readonly Question.Val[];
@@ -191,13 +191,21 @@ function look(
 const atMost = (a: Permission.Waits, most: Permission.Waits) =>
   a > most ? most : a;
 
-/** What a line is about, while it can still be answered: a step, or a question. */
-function askedBy(sql: Account.Context["sql"], id: string): Asked | undefined {
+/** What a line is about, while it can still be answered, a step or a question; and the session it was asked in. */
+function askedBy(
+  context: Account.Context,
+  id: string,
+): { readonly q: Asked; readonly live: Session.Val | undefined } | undefined {
+  const { sql } = context;
   const step = PermissionSql.select(sql, id);
-  if (step !== undefined) return step.endedAt === null ? step : undefined;
+  // It was asked on githost's own machine, and only that runs it, wherever the agent has gone since.
+  if (step !== undefined)
+    return step.endedAt === null ? { q: step, live: undefined } : undefined;
   const q = QuestionSql.select(sql, id);
   // One that's late has ended, and keeps its words.
-  return q?.endedAt === null || (q?.input ?? null) !== null ? q : undefined;
+  return q !== undefined && (q.endedAt === null || q.input !== null)
+    ? { q, live: QuestionOps.liveOf(context) }
+    : undefined;
 }
 
 /**
@@ -213,7 +221,8 @@ async function send(
     PermissionSql.selectLines(sql).find((l) => l.person === person);
   const line = lineNow();
   if (agent.type !== "Bot" || line === undefined || line.sent) return;
-  const q = line.ask === null ? undefined : askedBy(sql, line.ask);
+  const asked = line.ask === null ? undefined : askedBy(context, line.ask);
+  const q = asked?.q;
   const rings = q !== undefined && line.waits > line.rung;
   // Where the line has moved on meanwhile, that has a message of its own; but their phone has rung, and the next doesn't
   // ring again for as much.
@@ -250,15 +259,11 @@ async function send(
           type: "PermissionAsk",
           id: String(agent.accountId),
           title:
-            q === undefined
+            asked === undefined
               ? agent.login + " needs no answer from you any more"
               : agent.login +
                 " " +
-                QuestionNoticeOps.titleOf(
-                  context,
-                  QuestionOps.liveOf(context),
-                  q,
-                ),
+                QuestionNoticeOps.titleOf(context, asked.live, asked.q),
           url: agentPage(agent.login) + (q === undefined ? "" : "#question"),
         },
         reason: "permission_ask",

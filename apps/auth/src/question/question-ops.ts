@@ -298,12 +298,18 @@ function settle(
         scheduled: Math.min(...next),
       },
     );
+  // One that has only run out still holds the agent up in a window that has it open.
+  const ranOut = late.filter((q) => LateOps.ranOut(context, live, q));
   // The last one waiting ends it, whichever of the agent's helpers asked.
-  const waiting = left.filter((q) => q.takenAt === null);
+  const waiting = [...ranOut, ...left.filter((q) => q.takenAt === null)];
   PermissionLineOps.look(
     context,
     live,
-    { waiting, late, unheld: unheld.waiting },
+    {
+      waiting,
+      late: late.filter((q) => !ranOut.includes(q)),
+      unheld: unheld.waiting,
+    },
     now,
   );
   return (
