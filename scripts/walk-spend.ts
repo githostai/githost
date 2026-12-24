@@ -141,15 +141,21 @@ export default async function walk({ page, base, shot, check }: Walk) {
       );
     }
     if (name === "today") {
-      // The seed's agents that stopped did two hours ago: early in the day, that was yesterday.
-      const hour = Number(await page.evaluate("new Date().getHours()"));
       const agents = page.locator("section[aria-labelledby=who-h] .sp-row");
       const all = await agents.count();
       const gone = await agents.filter({ hasText: "last spent" }).count();
+      const now = await agents.filter({ hasText: "spending now" }).count();
+      const line = (await page.locator(".sp-now").innerText()).trim();
       check(
-        "today: says when an agent that stopped last spent, and not of one still at it",
-        hour < 3 || (gone > 0 && gone < all),
-        { gone, all },
+        "today: every agent is spending now or says when it last did",
+        // The row for those not named has no name, and says neither.
+        now > 0 && gone + now === (await agents.locator(".sp-who").count()),
+        { now, gone, all },
+      );
+      check(
+        "today: how many are spending now is under the amount, and is no fewer than the list shows",
+        Number(/^(\d+) agents? (?:is|are) spending now/.exec(line)?.[1]) >= now,
+        line,
       );
       check(
         "today: a usual day costs what Home says it does",

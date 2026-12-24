@@ -2334,16 +2334,23 @@ void describe("server rendering", () => {
     assert.match(week, /Tidy the &lt;docs/);
     assert.match(
       week,
-      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+      /2 other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
     );
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);
     // How many agents it was, those not named included.
     assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
+    // Who is spending now, by name where the list has it, and on its row.
+    assert.match(
+      week,
+      /2 agents are spending now: <a href="\/agents\/ada\/ledger-bot"[^>]*>ledger-bot<\/a> and 1 other</,
+    );
+    assert.equal(week.match(/>spending now</g)?.length, 1);
     // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
     assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /No agent is spending now</);
     assert.match(today, /last spent <[^>]*>6\shours ago</);
     assert.match(today, />A usual day is about \$4\.00</);
     assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);

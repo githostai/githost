@@ -2350,16 +2350,21 @@ async function tenantSpent(
         (of === undefined ? "" : "&of=" + String(of)),
     )
   ).json<
-    Older<Omit<Spent.Val, "agents">, "agentsCount"> & {
-      readonly agents: readonly Older<Spent.Agent, "lastAt">[];
+    Older<Omit<Spent.Val, "agents">, "agentsCount" | "spendingNow"> & {
+      readonly agents: readonly Older<Spent.Agent, "lastAt" | "now">[];
     }
   >();
   // For a few minutes after a deploy, a Tenant still on the version before this doesn't count the agents, or say when
-  // each last spent: nobody said.
+  // each last spent, or who is spending now: nobody said.
   return {
     ...spent,
     agentsCount: spent.agentsCount ?? null,
-    agents: spent.agents.map((a) => ({ ...a, lastAt: a.lastAt ?? null })),
+    spendingNow: spent.spendingNow ?? null,
+    agents: spent.agents.map((a) => ({
+      ...a,
+      lastAt: a.lastAt ?? null,
+      now: a.now ?? false,
+    })),
   };
 }
 

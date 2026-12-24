@@ -188,11 +188,26 @@ export async function spent(
         // What the agents it started spent in the same days, all the way down: not in its own `usd`.
         below_usd: usd(agent.below),
         days: agent.days.map(usd),
-        // When it last spent anything itself, to the quarter hour, whichever days these are.
+        // When it was last heard to have spent anything itself, whichever days these are.
         last_spent_at: iso(agent.lastAt),
+        spending_now: agent.now,
         goals: agent.on.map(goalShape),
       };
     }),
+    // How many agents are spending now, those not named included, and whether there may be more; null where nobody said.
+    spending_now: r.read.reduce<{
+      readonly agents_count: number;
+      readonly more: boolean;
+    } | null>(
+      (n, { a }) =>
+        n === null || a.spendingNow === null
+          ? null
+          : {
+              agents_count: n.agents_count + a.spendingNow.agents,
+              more: n.more || a.spendingNow.more,
+            },
+      { agents_count: 0, more: false },
+    ),
     // How many agents spent something, those not named included; null where that isn't counted.
     agents_count: r.read.reduce<number | null>(
       (n, { a }) =>
