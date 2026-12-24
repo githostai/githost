@@ -113,7 +113,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("log");
   await main
-    .getByRole("link", { name: "Workflow", exact: true })
+    .getByRole("link", { name: /^Workflow, where/ })
     .first()
     .click();
   await page.waitForURL(/\/actions\?workflow=shared-lint\.yml$/);
