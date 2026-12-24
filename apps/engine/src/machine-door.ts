@@ -241,6 +241,8 @@ const PASSED = [
   // Whose folder `clear` deletes, and when the page's word on it was from.
   "retired",
   "looked",
+  // Whether `diff` leaves out what the clone's commits already have (crates/githostd/src/changes.rs).
+  "loose",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {

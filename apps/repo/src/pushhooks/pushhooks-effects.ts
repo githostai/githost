@@ -25,7 +25,7 @@ import { mentionsOf } from "@githost/lib/mentions";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Inbox from "../inbox/inbox.ts";
-import { answersFor, type ModLine, modLine } from "./pushhooks-about.ts";
+import { type ModLine, modLine, setUpBy } from "./pushhooks-about.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import { MAX_REACH } from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -66,7 +66,7 @@ interface EffectsMessage {
   readonly url: string;
   /** What set it off, said after the hook's name: `on ines's push`. */
   readonly credit: string;
-  /** What each of its acts says of itself (modLine, answersFor). */
+  /** What each of its acts says of itself (modLine, setUpBy). */
   readonly mod: ModLine;
   /** Whose act it was, told nothing of it; null: they'd want to hear. */
   readonly quiet: string | null;
@@ -412,7 +412,7 @@ function notify(
         title: e.text.replace(/\s+/g, " ").slice(0, TITLE_CHARS),
         url: m.url,
       },
-      on: `${m.credit} · ${answersFor(m.mod)}`,
+      on: `${m.credit} · ${setUpBy(m.mod)}`,
       said: [[m.hook, e.text]],
     },
     now,
