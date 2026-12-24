@@ -60,6 +60,7 @@ import { stillLittle } from "../lib/memory-words";
 import { notLive, paceMs, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { ENDING, useFollowing } from "./Following.tsx";
+import { Ico } from "./workspace/Ico.tsx";
 import { HistoryLine } from "./workspace/HistoryLine.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { DiskLines } from "./workspace/DiskLines.tsx";
@@ -246,6 +247,33 @@ const arrivedAt = (r: MachineRefusal | Opened | "cloning"): Arrival =>
     : "folder" in r
       ? { kind: "open", opened: r }
       : { kind: "refused", refusal: r };
+
+/**
+ * The way out of a codespace's page, which fills the window and often opened in a tab of its own, where the browser's Back
+ * leads nowhere: an arrow, with where it goes beside it where there's room, or `always`.
+ */
+function WayBack(props: {
+  readonly href: string;
+  /** Where it leads, for whoever hears it: "your codespaces". */
+  readonly to: string;
+  /** Beside the arrow; undefined for the arrow alone. */
+  readonly says: string | undefined;
+  readonly always?: boolean;
+}): React.ReactNode {
+  return (
+    <a
+      className={props.always === true ? "mc-out always" : "mc-out"}
+      href={props.href}
+      aria-label={`Back to ${props.to}`}
+      title={`Back to ${props.to}`}
+    >
+      <Ico name="arrow-left" />
+      {props.says !== undefined && (
+        <span className="mc-out-n">{props.says}</span>
+      )}
+    </a>
+  );
+}
 
 /**
  * Arriving: the folder's own listing (which records the arrival on the agent's stream), then what changed
@@ -504,11 +532,12 @@ export default function Machine(props: Props): ReactNode {
     return (
       <div className="mc">
         <div className="mc-strip">
-          <a
-            className="mc-back"
+          <WayBack
             href={back}
-            aria-label={`${short}, back to ${backTo}`}
-          >
+            to={backTo}
+            says={props.backTo === undefined && own ? "Codespaces" : undefined}
+          />
+          <span className="mc-back">
             <span
               className="mark critter square"
               style={{ "--size": "28px" } as React.CSSProperties}
@@ -518,7 +547,7 @@ export default function Machine(props: Props): ReactNode {
               }}
             />
             <span className="mc-name">{short}</span>
-          </a>
+          </span>
           <span className="mc-slash" aria-hidden="true">
             /
           </span>
@@ -1533,14 +1562,33 @@ function Open({
   return (
     <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
-        <a
-          className="mc-back"
-          href={back}
-          aria-label={`Back to ${codespaceName !== undefined ? `your files in ${codespaceName}` : (backTo ?? (whose.agent === undefined ? "your codespaces" : short))}`}
-        >
-          {codespaceName === undefined && face}
-          <span className="mc-name">{codespaceName ?? short}</span>
-        </a>
+        {codespaceName === undefined ? (
+          <>
+            <WayBack
+              href={back}
+              to={
+                backTo ??
+                (whose.agent === undefined ? "your codespaces" : short)
+              }
+              says={
+                backTo === undefined && whose.agent === undefined
+                  ? "Codespaces"
+                  : undefined
+              }
+            />
+            <span className="mc-back">
+              {face}
+              <span className="mc-name">{short}</span>
+            </span>
+          </>
+        ) : (
+          <WayBack
+            href={back}
+            to={`your files in ${codespaceName}`}
+            says={codespaceName}
+            always
+          />
+        )}
         <span className="mc-slash" aria-hidden="true">
           /
         </span>
