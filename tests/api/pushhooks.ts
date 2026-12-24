@@ -848,7 +848,7 @@ export async function pushHooks(t: Helpers) {
     $.comment({ pull: pr.number }, "The docs moved to " + e.after.slice(0, 7) + ": " + e.changes[0].new.trim());
   });
   on("push", { paths: ["docs/**"] }, function crowd($: any) {
-    $.notify(Array.from({ length: 51 }, (_: unknown, i: number) => "u" + i), "too many");
+    $.notify(Array.from({ length: 251 }, (_: unknown, i: number) => "u" + i), "too many");
   });
 }
 `,
@@ -890,7 +890,10 @@ export async function pushHooks(t: Helpers) {
       );
       eq(
         [by("rules/crowd")?.outcome, by("rules/crowd")?.message],
-        ["threw", "threw: $.notify: at most 50 recipients a notice (51 given)"],
+        [
+          "threw",
+          "threw: $.notify: at most 250 people told a run, over all its notices",
+        ],
         JSON.stringify(runs),
       );
       eq(runs.length, 2, `each hook reacts once: ${JSON.stringify(runs)}`);
