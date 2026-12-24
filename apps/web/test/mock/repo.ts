@@ -3148,6 +3148,7 @@ export class RepoDomain {
           migrated: false,
           updatedBy: 101,
           updatedAt: now - 24 * H,
+          createdAt: now - 24 * H,
         },
       ];
       // Turned off: kept, and listed as off.
@@ -3181,6 +3182,7 @@ export class RepoDomain {
             migrated: false,
             updatedBy: 101,
             updatedAt: now,
+            createdAt: now,
           })
         : json(
             {

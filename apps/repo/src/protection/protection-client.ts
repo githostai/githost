@@ -8,14 +8,12 @@ import type * as Protection from "./protection.ts";
 
 const rulePath = (pattern: string): string => "/protection/" + seg(pattern);
 
-/** A rule as a repository answers it, one that ran before rules could be off without saying so: it's on. */
-type OlderVal = Omit<Protection.Val, "rule"> & {
-  readonly rule: Older<Protection.Rule, "off">;
-};
+/** A rule as a repository answers it, one on the release before without when it was made: its last change. */
+type OlderVal = Older<Protection.Val, "createdAt">;
 
 const valOf = (v: OlderVal): Protection.Val => ({
   ...v,
-  rule: { ...v.rule, off: v.rule.off ?? null },
+  createdAt: v.createdAt ?? v.updatedAt,
 });
 
 /** `GET /protection`: every protected pattern with its rule, in the order they were protected. */

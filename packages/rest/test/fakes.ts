@@ -1741,6 +1741,7 @@ function ci(
           migrated: false,
           updatedBy: MONA,
           updatedAt: 0,
+          createdAt: 0,
         },
       ],
       actors: asked["actors"] === "1",
@@ -1791,6 +1792,7 @@ function ci(
       migrated: false,
       updatedBy: MONA,
       updatedAt: 0,
+      createdAt: 0,
     };
   }
   return undefined;

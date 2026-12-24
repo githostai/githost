@@ -2,9 +2,8 @@
 // node --test runs it as it is (test/rule-words.test.ts).
 import type * as Protection from "@githost/repo/protection";
 
-/** Whether the rule is switched off: kept, and holding nobody. A Repo from before rules could be off answers without it. */
-export const isOff = (rule: Protection.Rule): boolean =>
-  (rule.off ?? null) !== null;
+/** Whether the rule is switched off: kept, and holding nobody. */
+export const isOff = (rule: Protection.Rule): boolean => rule.off !== null;
 
 /** The approvals a rule asks for: asking for one from other than the last pusher asks for one. */
 export const approvalsOf = (r: Protection.Reviews): number =>

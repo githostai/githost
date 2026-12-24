@@ -216,7 +216,7 @@ export const ruleCount = (v: Protection.Val): number =>
  * without `off`: every rule it has is on.
  */
 export const enforcementOf = (v: Protection.Val): "active" | "disabled" =>
-  (v.rule.off ?? null) === null ? "active" : "disabled";
+  v.rule.off === null ? "active" : "disabled";
 
 /** A pattern as a ruleset's name: a branch pattern without refs/heads/. */
 export const patternName = (p: string): string =>
@@ -238,7 +238,6 @@ function rulesetShape(
   o: { readonly whole: boolean; readonly actors: boolean },
 ) {
   const id = rulesetId(d.id, v);
-  const at = iso(v.updatedAt);
   return {
     id,
     name: patternName(v.pattern),
@@ -280,8 +279,8 @@ function rulesetShape(
           rules: ruleObjects(v.rule, o.actors),
         }
       : {}),
-    created_at: at,
-    updated_at: at,
+    created_at: iso(v.createdAt),
+    updated_at: iso(v.updatedAt),
   };
 }
 
@@ -596,7 +595,7 @@ function writeOf(r: Protection.Rule): Protection.RuleWrite {
   const { off, bypassTeams, ...rest } = r;
   return {
     ...rest,
-    on: (off ?? null) === null,
+    on: off === null,
     bypassTeams: bypassTeams.map((t) => t.slug),
   };
 }

@@ -64,6 +64,7 @@ const RULES: Protection.Rules = {
       migrated: false,
       updatedBy: 101,
       updatedAt: 0,
+      createdAt: 0,
     },
     {
       pattern: "refs/heads/release/*",
@@ -72,6 +73,7 @@ const RULES: Protection.Rules = {
       migrated: false,
       updatedBy: 101,
       updatedAt: 0,
+      createdAt: 0,
     },
     {
       pattern: "refs/tags/v*",
@@ -80,6 +82,7 @@ const RULES: Protection.Rules = {
       migrated: false,
       updatedBy: 101,
       updatedAt: 0,
+      createdAt: 0,
     },
   ],
   actors: false,

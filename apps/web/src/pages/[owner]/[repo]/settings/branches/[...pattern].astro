@@ -184,7 +184,7 @@ const others = skip.skippers.length;
 const isDefault = !page.view.empty && page.view.repo.defaultBranch === pattern;
 const confirming = own ? Astro.url.searchParams.get("confirm") : null;
 const deleting = confirming === "delete";
-const off = own ? rule.off ?? null : null;
+const off = own ? rule.off : null;
 const turningOff = confirming === "off" && off === null;
 /** What holds the branch while this rule is off, or gone. */
 const without = under === null ? onceDeleted(rule, pattern, isDefault, off !== null) : `The rule for ${shortName(under.pattern)} covers ${pattern} instead.`;
