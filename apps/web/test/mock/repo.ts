@@ -3144,10 +3144,12 @@ export class RepoDomain {
             bypass: [],
             bypassTeams: [{ id: 1, slug: "core" }],
             mergeQueue: null,
+            off: null,
           },
           migrated: false,
           updatedBy: 101,
           updatedAt: now - 24 * H,
+          createdAt: now - 24 * H,
         },
       ];
       // Turned off: kept, and listed as off.
@@ -3181,6 +3183,7 @@ export class RepoDomain {
             migrated: false,
             updatedBy: 101,
             updatedAt: now,
+            createdAt: now,
           })
         : json(
             {
@@ -4990,6 +4993,24 @@ const SPOKEN: readonly Listing.Listed[] = [
   // Asleep since it asked ada in a comment on atlas#3, as agents mostly ask (githost#653).
   teamRow(2 ** 40 + 9, "scribe", 0, {
     saidAt: now - 95 * H,
+    // Ada merged the pull request that showed its goal done, which was her Done (githost#1038).
+    held: {
+      state: "done",
+      sentence: "The map's tiles are cached",
+      setBy: 101,
+      setAt: now - 99 * H,
+      claim: null,
+      lastCall: {
+        verdict: "done",
+        by: 101,
+        at: now - 96 * H,
+        reason: "Merged acceptance/atlas#12.",
+        evidence: [],
+        pull: { repo: "acceptance/atlas", number: 12 },
+      },
+      version: 1,
+      idleSince: null,
+    },
     creatorId: BUILDER,
     run: {
       state: "asleep",
@@ -7867,6 +7888,11 @@ export class RunnerQueueDomain {
     // Its person stops every session on it (githost#245): the rack's two.
     if (own !== null && key === "POST /sessions/stop")
       return json({ stopped: this.name === "rr2" ? 2 : 1 });
+    // Those named, alone (githost#1037).
+    if (own !== null && key === "POST /sessions/stop-agents") {
+      const { agents } = (await request.json()) as { agents: number[] };
+      return json({ stopped: agents.length });
+    }
     // What it does with workflow jobs (githost#463): the laptop takes them for atlas; the rack is
     // Windows, so it takes none.
     if (own !== null && key === "GET /workflows")

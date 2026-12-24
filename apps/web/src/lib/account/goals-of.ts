@@ -9,6 +9,8 @@ export interface GoalAnswer {
   readonly reason: string;
   readonly by: number;
   readonly at: number;
+  /** Nobody pressed Done or Not yet: they merged this, or asked for changes on it (githost#1038). */
+  readonly pull: { readonly repo: string; readonly number: number } | null;
 }
 
 export interface GoalHad {
@@ -48,7 +50,18 @@ export function goalsOf(
     }
     const answers = of.flatMap((a): GoalAnswer[] =>
       a.kind === "call"
-        ? [{ verdict: a.verdict, reason: a.reason, by: a.by, at: a.at }]
+        ? [
+            {
+              verdict: a.verdict,
+              reason: a.reason,
+              by: a.by,
+              at: a.at,
+              pull:
+                a.pull === undefined
+                  ? null
+                  : { repo: a.pull.repo, number: a.pull.number },
+            },
+          ]
         : [],
     );
     goals.push({

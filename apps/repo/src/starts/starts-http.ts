@@ -156,6 +156,7 @@ async function routeStarts(
         agent.actor,
         agent.chain,
         url.searchParams.get("path"),
+        url.searchParams.get("codespace") === "true",
       ),
     );
   }
