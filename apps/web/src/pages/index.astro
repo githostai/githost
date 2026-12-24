@@ -25,15 +25,15 @@ import SubNav from "../components/SubNav.astro";
 import ToTry from "../components/home/ToTry.astro";
 import Troubles from "../components/home/Troubles.astro";
 import Waiting from "../components/home/Waiting.astro";
-import { answerOf, troublesOf } from "../lib/home/answer";
+import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
-import { waitsSince } from "../lib/home/led";
+import { movingOf, waitsSince } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, repoPath, soonAt, searchPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, relativeWords, repoPath, soonAt, searchPath } from "../lib/format";
 import { flash } from "../lib/page";
 import { STUCK_PAGE } from "../lib/stuck";
 import { STUCK_SAYS } from "@githost/lib/stuck-words";
@@ -146,20 +146,22 @@ const troubles = needs === null ? [] : troublesOf(needs, me?.name ?? null, soonA
 /** The repositories the work is in whose default branch is failing (lib/home/failing.ts). */
 const failing = home.failing === UNREAD ? [] : home.failing;
 /** Every agent they have, where githost has started none of them yet: a newcomer's first. */
-const unstarted = !home.led.more && home.led.quiet === 0 && led.every((a) => a.unstarted) && home.agents.every((a) => led.some((l) => l.agentId === a.agentId))
-  ? led.map((a) => { const { login } = home.who(a.agentId); return agentShown(login, ownerOfLogin(login)); })
-  : [];
+const nameOf = (a: { agentId: number }): string => { const { login } = home.who(a.agentId); return agentShown(login, ownerOfLogin(login)); };
+/** Every agent they have is one they lead directly, and Home read them all: `agents` has only those that ever said something, so a silent team shows by its lead's `team`. */
+const readAll = home.led.whole && led.every((a) => a.team === null) && home.led.quietTeam === null && home.readBackTo === null && !home.agentsUnread && home.agents.every((a) => led.some((l) => l.agentId === a.agentId) || home.led.quietIds.includes(a.agentId));
+const unstarted = readAll && home.led.quiet === 0 && led.every((a) => a.unstarted) ? led.map(nameOf) : [];
+const counted = home.led.whole ? movingOf(led, home.led.quietTeam) : undefined;
+const moving = counted === undefined ? undefined : { ...counted, last: counted.last === null ? null : relativeWords(counted.last), name: counted.only === null || home.led.quietTeam !== null ? null : nameOf(counted.only), quiet: home.led.quiet > 0, all: readAll };
 /** New agent, with their one repository already in the form: there's nowhere else it could work. */
 const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !mine.moreRepos ? mine.repos[0]?.name : undefined;
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", spends: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.length, waiting: {
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.length, moving, waiting: {
     names: waiting.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: waiting.every((w) => w.who === w.key),
     yours: waiting.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
-    others: agentRows.some((r) => !waiting.some((w) => w.key === r.login)) || atWork.length > 0,
     whole: home.waitingWhole,
   } });
 /** Ready to try stands in one of two places, by the page's width (ToTry.astro): a link to each, and one shows. */
@@ -171,7 +173,7 @@ const TRY = "#try-h";
 const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }, k) => {
   const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
   let parts = [plain(k > 0 && text !== "" ? ` ${text}` : text)];
-  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"], [answer.tries, TRY]] as const)
+  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
     parts = parts.flatMap((p) => {
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];
@@ -258,7 +260,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       ) : goalsFirst ? (atWork.length === 0 && !home.agentsUnread && home.led.quiet === 0 && home.led.away.length === 0 && !home.led.more ? null : (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
-          <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
+          <div class="sec-head"><h2 id="agents-h">Your agents</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
           {atWork.length > 0 && <LedAgents agents={atWork} goals me={me} who={home.who} />}
           <AwayComputers computers={home.led.away} who={home.who} />

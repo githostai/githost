@@ -284,6 +284,8 @@ interface TimelineAnswered {
   readonly heardAt: number;
   /** The session that asked. */
   readonly session: string;
+  /** What stands for the delivery it came in, as auth's GET /answers knows it; absent where one of its helpers asked. */
+  readonly delivery?: string | undefined;
 }
 
 export type {

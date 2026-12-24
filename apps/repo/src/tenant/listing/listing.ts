@@ -104,6 +104,9 @@ const MAX_LED = 6;
 /** How many of the agents a caller leads Home's read looks at to pick MAX_LED: one point read each. */
 const LED_SCAN = 20;
 
+/** How many of the agents below one, of those with a session up, Home's read looks at for whether any is at work. */
+const TEAM_LOOK = 30;
+
 /** How long an agent not at work and asking nobody has been still before Home folds it into a count. */
 const QUIET_MS = 24 * 3_600_000;
 
@@ -201,6 +204,12 @@ interface ListingLed {
   readonly more: boolean;
   /** Of those looked at, how many are stopped or done and have been still a day or more: not shown. */
   readonly quiet: number;
+  /** Which those are, by account id. */
+  readonly quietIds: readonly number[];
+  /** Every agent it leads is in `agents` or `quietIds`. */
+  readonly whole: boolean;
+  /** Of `agents` and `quietIds`, those that agents answer to, and whether any of theirs is at work (githost#157). */
+  readonly teams: readonly ListingTeam[];
   /**
    * Of those looked at, the ones asleep on a computer that has been offline a day or more, with something of the
    * caller's waiting there: a goal still open, or a message they haven't read (githost#944).
@@ -208,6 +217,12 @@ interface ListingLed {
   readonly away: readonly ListingAway[];
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
   readonly opened: readonly ListingOpened[];
+}
+
+/** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
+interface ListingTeam {
+  readonly accountId: number;
+  readonly working: boolean | null;
 }
 
 /** An issue or a pull request an agent opened: its newest open pull request, or else the newest it opened. */
@@ -782,7 +797,7 @@ export {
   runTo,
   tryingOf,
 };
-export { LED_SCAN, QUIET_MS };
+export { LED_SCAN, QUIET_MS, TEAM_LOOK };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingAway as Away,
@@ -818,6 +833,7 @@ export type {
   ListingSaid as Said,
   ListingLed as Led,
   ListingOpened as Opened,
+  ListingTeam as Team,
   ListingSpending as Spending,
   ListingStatus as Status,
   ListingStartableAnswer as StartableAnswer,

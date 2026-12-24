@@ -2336,6 +2336,55 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     });
   });
 
+  it("is what it said after a person's no, or their answer to its question, which come back as the call's own result", async () => {
+    await world();
+    await doing("working");
+    const result = (at: number, call: string, content: unknown): string =>
+      line("user", at, {
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: call,
+              is_error: true,
+              content,
+            },
+          ],
+        },
+      });
+    const of = (call: string) => TranscriptAnswers.deliveryOfCall(call);
+    const no =
+      "Your person said no to this on githost, so none of it was done.";
+    const write = writer();
+    await write(woke(0, words(1, "Publish the hours")) + says(1, "On it."));
+    await write(uses(2));
+    // A no a command printed, or gave as its error further on, is nobody's.
+    await write(result(3, "c0", `Exit code 1\n${no}`));
+    await write(result(4, "c1", no) + says(5, "Then only the hours."));
+    await write(uses(6) + result(7, "c2", [{ type: "text", text: no }]));
+    await write(says(8, "I've stopped there."));
+    await write(
+      result(9, "c3", 'The user answered: "Day?"="May 1".') +
+        says(10, "May 1 it is."),
+    );
+    await doing("idle");
+    const { body } = await ask(
+      [ringOf(1), of("c0"), of("c1"), of("c2"), of("c3")].map((d) => `s1.${d}`),
+    );
+    expect(
+      (body as Session.Answers).answers.map((a) => [
+        a.delivery,
+        a.first?.text,
+        a.last?.text,
+      ]),
+    ).toEqual([
+      [ringOf(1), "On it.", "May 1 it is."],
+      [of("c1"), "Then only the hours.", "May 1 it is."],
+      [of("c2"), "I've stopped there.", "May 1 it is."],
+      [of("c3"), "May 1 it is.", undefined],
+    ]);
+  });
+
   it("goes on past a summary of the conversation in the middle of its turn, and ends at githost's own word to go on", async () => {
     await world();
     await doing("working");
