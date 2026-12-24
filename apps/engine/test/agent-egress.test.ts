@@ -844,6 +844,23 @@ void describe("ContainerEgress", () => {
       204,
     );
     assert.equal((await call("DELETE", await begin())).status, 204);
+    // A person's codespace sends what only it has the same way, to a folder of its own (githost#925).
+    const own = await call("POST", at, {}, "Own");
+    assert.equal(own.status, 201, own.body);
+    const { uploadId } = JSON.parse(own.body) as { uploadId: string };
+    const theirs = `${at}/${encodeURIComponent(uploadId)}`;
+    const only = await call("PUT", `${theirs}/1`, { body: "work" }, "Own");
+    const { etag } = JSON.parse(only.body) as { etag: string };
+    const done = { body: JSON.stringify({ etags: [etag], bytes: 4 }) };
+    assert.equal(
+      (await call("POST", `${theirs}/complete`, done, "Own")).status,
+      204,
+    );
+    assert.equal(
+      (await call("GET", "/disk/left-1.zip", {}, "Own")).body,
+      "work",
+    );
+    assert.equal((await call("GET", "/disk/left-1.zip")).body, pieces.join(""));
     // Only the downloads go so: the memory's own objects are written whole.
     assert.equal((await call("POST", "/disk/manifest/uploads")).status, 404);
   });

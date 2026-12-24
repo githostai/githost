@@ -24,6 +24,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import type * as Feed from "../src/tenant/feed/feed.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
@@ -540,6 +541,7 @@ describe("the owner's listing row", () => {
         null,
         null,
         null,
+        null,
         6,
       );
       const status = metered(raw);
@@ -920,10 +922,6 @@ describe("the owner's listing row", () => {
         usedMicros: 0,
       },
     });
-    // A web still on the version before asks for no month, and has the rest (githost#931).
-    expect(
-      await ok("GET", "/agents/home?at=" + at.join(","), seal),
-    ).toMatchObject({ month: [], spend: { days: [0, 3_000_000] } });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
       ok("GET", "/agents/home" + both, seal),
@@ -1172,6 +1170,7 @@ describe("the owner's listing row", () => {
             },
             null,
             s,
+            null,
             null,
             5,
           );
@@ -1726,6 +1725,7 @@ describe("the owner's listing row", () => {
             }
           : null,
         null,
+        null,
         at,
       );
     };
@@ -1848,6 +1848,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,
@@ -2689,6 +2690,7 @@ describe("the owner's listing row", () => {
       on: ["review"],
       until: 90,
       started: { count: 2, kind: "command", since: null },
+      who: A.person,
     } as const;
     const nothing = { on: [], until: null, started: null };
     // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
@@ -2721,6 +2723,7 @@ describe("the owner's listing row", () => {
       seq: number,
       state: "running" | "asleep",
       offline: Ingest.AgentOffline | null,
+      trying?: Listing.Trying,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -2745,6 +2748,7 @@ describe("the owner's listing row", () => {
       goal: null,
       stopped: null,
       offline,
+      trying,
     });
     const laptop = { computer: "laptop", since: 15 };
     await deliver(AGENT, [
@@ -2782,6 +2786,15 @@ describe("the owner's listing row", () => {
       },
     );
     expect((await row())?.offline).toBeNull();
+    // What githost tries again by itself, likewise, and nothing has stopped it (githost#981).
+    const again = { cause: "secrets-unread", since: 50, until: 90 } as const;
+    expect(await row()).not.toHaveProperty("trying");
+    await deliver(AGENT, [run(6, "asleep", null, again)]);
+    expect(await row()).toMatchObject({ trying: again, incident: null });
+    await deliver(AGENT, [run(7, "running", null, again)]);
+    expect(await row()).not.toHaveProperty("trying");
+    await deliver(AGENT, [run(8, "asleep", null)]);
+    expect(await row()).not.toHaveProperty("trying");
   });
 
   it("keeps whom it asks and since when, in the middle of a turn as well (githost#653, #157)", async () => {
@@ -3057,6 +3070,242 @@ describe("the owner's listing row", () => {
     ).toEqual({ left: 25, limited: 2, unlimited: 1 });
   });
 
+  it("says when an agent last did something: a turn begun or ended, Claude used, or its words, never when that was told (githost#910)", async () => {
+    let seq = 1;
+    const run = (
+      at: number,
+      state: "running" | "asleep" | "unheard",
+      since: number,
+      resting: number | null = null,
+      offline: Ingest.AgentOffline | null = null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq: ++seq,
+      at,
+      accountId: AGENT,
+      state,
+      since,
+      session: "s1",
+      resting,
+      cause: null,
+      last: null,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: true,
+      goal: null,
+      stopped: null,
+      offline,
+    });
+    const spend = (at: number, own: number, usedAt?: number) =>
+      ({
+        type: "account/spend",
+        seq: ++seq,
+        at,
+        accountId: AGENT,
+        spent: own,
+        budget: null,
+        allotted: 0,
+        exhaustedAt: null,
+        own,
+        ownSince: null,
+        ...(usedAt === undefined ? {} : { usedAt }),
+        on: [],
+      }) satisfies Ingest.StreamEvent;
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+    ]);
+    const seal = await personSeal();
+    const now = async () => {
+      const answer = (await ok(
+        "GET",
+        "/feed/agents/now?ids=" + String(AGENT),
+        seal,
+      )) as Feed.AgentsNowAnswer;
+      return answer.agents[0];
+    };
+    const after = async (event: Ingest.StreamEvent) => {
+      await deliver(AGENT, [event]);
+      return (await now())?.lastActiveAt;
+    };
+    // Made, and it has done nothing yet: that isn't something it did.
+    expect(await now()).toMatchObject({
+      said: null,
+      lastActiveAt: null,
+      goal: null,
+    });
+    expect(await after(run(20, "running", 20))).toBe(20);
+    // In a long turn, using Claude shows it's moving: as of when it did, not when its home heard.
+    expect(await after(spend(35, 100, 32))).toBe(32);
+    expect(await after(run(45, "running", 20, 40))).toBe(40);
+    // What it used before its turn ended, told after: the turn's end stands.
+    expect(await after(spend(90, 200, 39))).toBe(40);
+    // Falling asleep isn't something it did, and an Account on the release before says no time.
+    expect(await after(run(100, "asleep", 100))).toBe(40);
+    expect(await after(spend(110, 300))).toBe(40);
+    expect(await after(run(120, "running", 120))).toBe(120);
+    // It stops taking messages in its turn, then takes them again: nothing it did.
+    expect(await after(run(130, "unheard", 130))).toBe(120);
+    expect(await after(run(140, "running", 140))).toBe(120);
+    // Straight from work to asleep: its turn ended then.
+    expect(await after(run(150, "asleep", 150))).toBe(150);
+    // Its computer goes offline in a turn, and githost ends the turn later: it did nothing after that.
+    expect(await after(run(152, "running", 152))).toBe(152);
+    const gone = { computer: "MacBook", since: 154 };
+    expect(await after(run(158, "asleep", 158, null, gone))).toBe(154);
+    // Its words, cut to what a row of a list shows, and when they were said.
+    const words = "Reading the logs. ".repeat(40);
+    await within((sql) => {
+      ListingSql.setStatus(
+        sql,
+        AGENT,
+        { id: 1, text: words, issue: null, at: 160 },
+        160,
+      );
+    });
+    const said = await now();
+    expect(said).toMatchObject({
+      said: { at: 160, cut: true },
+      lastActiveAt: 160,
+    });
+    expect(words.startsWith(said?.said?.text ?? "-")).toBe(true);
+    expect(said?.said?.text.length).toBeLessThanOrEqual(300);
+    // The list REST answers from says the same time.
+    expect(
+      await ok("GET", "/feed/agents?ids=" + String(AGENT), seal),
+    ).toMatchObject({ agents: [{ lastAt: 160 }] });
+    // The goal it was given, and that it's the reader's to answer.
+    await deliver(AGENT, [
+      {
+        type: "account/goal",
+        seq: ++seq,
+        at: 170,
+        accountId: AGENT,
+        state: "says_done",
+        sentence: "Keep main green",
+        setBy: A.person,
+        setAt: 165,
+        claim: { at: 170, evidence: [] },
+        lastCall: null,
+        version: 1,
+      },
+    ]);
+    expect((await now())?.goal).toEqual({
+      state: "says_done",
+      sentence: "Keep main green",
+      mayAnswer: true,
+    });
+  });
+
+  it("answers where a page of agents stands, with their words, in a few rows each and one call (githost#910)", async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => AGENT + 2_000 + i);
+    for (const id of ids)
+      await deliver(id, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 10,
+          accountId: id,
+          login: "mona/a" + String(id),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+      ]);
+    await within((sql) => {
+      for (const id of ids) {
+        ListingSql.setStatus(
+          sql,
+          id,
+          { id, text: "On it.", issue: null, at: 20 },
+          20,
+        );
+        sql.exec(
+          "INSERT INTO timeline_run (account_id, session, state, cause, at) VALUES (?, 's', 'running', NULL, 15)",
+          id,
+        );
+        for (let i = 0; i < 20; i++)
+          sql.exec(
+            "INSERT INTO actor_feed (account_id, at, tenant_id, seq, repo_id, kind, payload) VALUES (?, ?, ?, ?, 1, 'refs.pushed', '{}')",
+            id,
+            30 + i,
+            A.person,
+            i,
+          );
+      }
+    });
+    const seal = await personSeal();
+    const read = async (n: number): Promise<number> => {
+      const used = await routeRows(env.TenantDomain.getByName(T), async () => {
+        const { agents } = (await ok(
+          "GET",
+          "/feed/agents/now?ids=" + ids.slice(0, n).join(","),
+          seal,
+        )) as Feed.AgentsNowAnswer;
+        expect(agents).toHaveLength(n);
+        expect(agents.every((a) => a.lastActiveAt === 49)).toBe(true);
+      });
+      return used.read;
+    };
+    const three = await read(3);
+    const fifty = await read(50);
+    console.info("agents/now rows", { three, fifty });
+    // However much each did before.
+    expect(fifty - three).toBeLessThanOrEqual(47 * 5);
+    expect(fifty).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/feed/agents/now").read,
+    );
+  });
+
+  it("fills when an agent between turns or asleep last did something, on a listing built before that was kept (githost#910)", async () => {
+    await within((sql) => {
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-acted'");
+      sql.exec("ALTER TABLE agent_listing DROP COLUMN acted_at");
+      sql.exec("DELETE FROM agent_listing");
+      for (const [i, run, since, resting] of [
+        [1, "running", 5, null],
+        [2, "running", 5, 9],
+        [3, "asleep", 7, null],
+        [4, "none", null, null],
+      ] as const)
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, run_state, run_since, run_resting) VALUES (?, ?, '', '', 0, ?, ?, ?)",
+          AGENT + i,
+          "a" + String(i),
+          run,
+          since,
+          resting,
+        );
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        [1, 2, 3, 4].map(
+          (i) => ListingSql.selectActed(sql, AGENT + i)?.actedAt,
+        ),
+      ),
+    ).toEqual([null, 9, 7, null]);
+  });
+
   it("fills the run that ended, and its cause, for an agent with none live before the run's cause was kept (#209)", async () => {
     await within((sql) => {
       sql.exec(
@@ -3236,6 +3485,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,

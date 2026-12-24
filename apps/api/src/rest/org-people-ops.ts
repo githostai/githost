@@ -55,12 +55,13 @@ interface Named {
 /**
  * The org and the logins asked, in one read of the directory's primary (a restore reads what it
  * has just written): 404 for no such organization. Each login asked is looked up case-insensitively,
- * a renamed one through its redirect.
+ * a renamed one through its redirect. An agent that's retired is found only where it's asked for.
  */
 async function orgAnd(
   call: RestCall,
   org: string,
   logins: readonly string[],
+  which: "live" | "retired-too" = "live",
 ): Promise<{
   readonly org: Named;
   readonly named: ReadonlyMap<string, Named>;
@@ -70,16 +71,20 @@ async function orgAnd(
   const asked = logins.filter((l) => l !== "" && l.length <= MAX_NAME);
   const [rows, agents] = await primary(call.directory, [
     accountsByLoginsQuery([org, ...asked.filter((l) => !l.includes("/"))]),
-    agentsByLoginsQuery(asked),
+    agentsByLoginsQuery(asked, which),
   ] as const);
   const named = new Map<string, Named>();
-  for (const g of agents)
+  for (const g of agents) {
+    const retired = g.retired_at !== null;
+    // A retired agent's name can be taken again: it's then the one at work.
+    if (retired && named.has(g.asked)) continue;
     named.set(g.asked, {
       id: g.id,
       login: g.owner + "/" + g.name,
       type: "Bot",
-      retired: false,
+      retired,
     });
+  }
   for (const r of rows)
     named.set(r.asked, {
       id: r.id,
@@ -206,8 +211,8 @@ function afterOf(url: URL): number | null {
 /**
  * @route GET /api/v3/orgs/:org/audit-log
  * GitHub's route: the org's audit log, the latest to happen first, for its owners and site administrators (403
- * for anyone else, 401 signed out). `?per_page=≤100&after=<_document_id>&what=&why=`, Link-paged with
- * `after`. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
+ * for anyone else, 401 signed out). `?per_page=≤100&after=<_document_id>&by=&what=&why=`, Link-paged with
+ * `after`; `by` is a person's login or an agent's `owner/name`: only what they did, and what followed from it. Each entry in GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
  * `actor`, `org`, `repo`, `user`) and githost's whole entry as `entry`: `action` is its `what`,
  * `why` what it followed from (`repository-made`).
  */
@@ -220,7 +225,8 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
       : Number.isInteger(Number(perPage)) && Number(perPage) > 0
         ? Math.min(Number(perPage), MAX_PAGE)
         : fail(400, "per_page must be a whole number");
-  const o = await orgAnd(call, org, []);
+  const by = call.url.searchParams.get("by") ?? "";
+  const o = await orgAnd(call, org, [by], "retired-too");
   const tenant = await ownerOrAdmin(call, caller, o.org.id);
   // As GitHub: the organization is there for anyone to see, so a caller who may not read its log
   // is told why (403), and one signed out to sign in (401), never that it doesn't exist.
@@ -233,12 +239,19 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
       });
     return fail(403, AUDIT_REFUSED);
   }
+  const whose = by === "" ? undefined : o.named.get(by.toLowerCase());
+  if (by !== "" && whose === undefined)
+    return fail(
+      400,
+      "by names nobody: a person's login, or an agent's owner/name",
+    );
   const page = await TenantClient.auditLog(
     tenant,
     { tenantId: o.org.id },
     {
       before: afterOf(call.url),
       limit,
+      by: whose?.id ?? null,
       what: wordOf(call.url, "what"),
       why: wordOf(call.url, "why"),
     },

@@ -563,11 +563,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
           key === "POST /machine/down" ? "down" : (params.op ?? ""),
         );
       case "GET /left/:name":
-        return await this.left(context, params.name ?? "", "read");
+        return await this.left(context, opened, params.name ?? "", "read");
       case "DELETE /left/:name":
-        return await this.left(context, params.name ?? "", "drop");
+        return await this.left(context, opened, params.name ?? "", "drop");
       case "DELETE /left":
-        // Everything, its conversation too: a computer's or a codespace's folder is its person's own.
+        // Its downloads and no more: the rest of its folder is its person's own.
+        if (context.entity.kind === "codespace")
+          return await this.left(context, opened, undefined, "drop");
+        // Everything, its conversation too: a computer's folder is its person's own.
         if (context.entity.kind !== "container") throw noLeft();
         storage.transactionSync(() => {
           ForgetActor.queueForget(context, now);
@@ -965,25 +968,31 @@ class RunnerQueueDomain extends DurableObject<Env> {
     return json(standing);
   }
 
-  /** A download of what this retired agent's machine couldn't save, or its deletion: the engine's (1 call). */
+  /**
+   * A download of what this retired agent's machine couldn't save, or of what only this codespace had, or its deletion:
+   * the engine's (1 call). No name: all of them. A codespace's are for its person's own Account to ask for, and a retired
+   * agent's for the agent's.
+   */
   private async left(
     context: Ctx.Context,
-    name: string,
+    opened: OpenedClaims | undefined,
+    name: string | undefined,
     what: "read" | "drop",
   ): Promise<Response> {
     const { ownerId, runnerId, kind } = context.entity;
     const user = userOf(context);
     if (
-      kind !== "container" ||
+      !RunnerQueue.isCloud(kind) ||
+      (kind === "codespace" && !this.actsForOwner(opened, context.entity)) ||
       user === undefined ||
-      !Inbound.LEFT_NAME.test(name)
+      (name !== undefined && !Inbound.LEFT_NAME.test(name))
     )
       throw noLeft();
     const { ports } = context;
     const runner = { runnerId, ownerId, ...user };
-    return await (what === "read"
-      ? ports.left(runner, name)
-      : ports.dropLeft(runner, name));
+    if (what === "drop") return await ports.dropLeft(runner, name);
+    if (name === undefined) throw noLeft();
+    return await ports.left(runner, name);
   }
 
   /**

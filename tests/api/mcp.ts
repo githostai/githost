@@ -1857,8 +1857,8 @@ export async function run(t: Helpers): Promise<void> {
         comments: [{ path: "src/a.txt", line: 2, body: "Two what?" }],
       });
       expect(r1.isError !== true, `review ${r1.content[0]?.text}`);
-      // An approval names the commit that was read.
-      const read = { commit_id: r1.structuredContent.commit_id };
+      // An approval names the commit that was read, and the branch it went into.
+      const read = { commit_id: r1.structuredContent.commit_id, base: "main" };
       // The tool answers the review's id and state; who wrote it is on the route's review.
       const reviewsList = await ok<{ id: number; user: { login: string } }[]>(
         "GET",

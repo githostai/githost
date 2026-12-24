@@ -143,8 +143,12 @@ interface TailAnswer extends EventsAnswer {
 
 interface AgentStats {
   readonly agentId: number;
-  /** Its latest event and its latest push, at any Tenant, in the last 90 days. */
+  /**
+   * When it last did something, as far as is known: its latest event at any Tenant in the last 90 days, and for a
+   * reader of its statuses also its newest status, a turn's beginning or end, and Claude last used.
+   */
   readonly lastAt: number | null;
+  /** Its latest push, at any Tenant, in the last 90 days. */
   readonly lastPushAt: number | null;
   /**
    * The repositories it holds a grant on: here, directly or through a team, and at other Tenants,
@@ -163,6 +167,9 @@ interface AgentStats {
  * as REST's of 100, asks in pieces of this many.
  */
 const MAX_AGENTS = 50;
+
+/** How much of an agent's words a row of a list shows, in characters: the whole of them is `agent`'s. */
+const SAID_SHOWN = 300;
 
 /** The most of an agent's repositories /feed/agents counts: an agent with more reads as this many. */
 const REPOS_COUNTED = 30;
@@ -189,6 +196,20 @@ interface AgentsNowAnswer {
      * else's machine, which is theirs alone to hear.
      */
     readonly asks: Listing.Asks | null;
+    /** What it last said it was on, to SAID_SHOWN; null when it has said nothing. */
+    readonly said: {
+      readonly text: string;
+      readonly at: number;
+      readonly cut: boolean;
+    } | null;
+    /** When it last did something (AgentStats' `lastAt`, for a reader of its statuses); null when nothing is known. */
+    readonly lastActiveAt: number | null;
+    /** The goal it was given: its sentence to SAID_SHOWN, where it stands, and whether it's the reader's to answer. */
+    readonly goal: {
+      readonly state: Listing.GoalState;
+      readonly sentence: string;
+      readonly mayAnswer: boolean;
+    } | null;
   }[];
   readonly refused: readonly number[];
 }
@@ -233,6 +254,7 @@ export {
   KINDS_SAID,
   kindsOf,
   MAX_AGENTS,
+  SAID_SHOWN,
   MAX_PULL_SCAN,
   NO_SIG,
   REPOS_COUNTED,

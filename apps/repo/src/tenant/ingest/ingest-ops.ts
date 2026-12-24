@@ -547,6 +547,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             goal: v.goal,
             stopped: offline === null ? stopped : null,
             offline,
+            trying: Listing.tryingOf(v.trying),
           }
         : null;
     }
@@ -573,6 +574,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             exhaustedAt: v.exhaustedAt,
             own: v.own,
             ownSince: v.ownSince,
+            ...(isInt(v.usedAt) ? { usedAt: v.usedAt } : {}),
             on,
           }
         : null;
@@ -1133,6 +1135,7 @@ function applyEvent(
           : { account: e.answered, at: e.answeredAt },
         e.stopped,
         e.offline,
+        e.trying ?? null,
         e.at,
       );
       // The timeline's history of its runs: each change once (timeline_run).
@@ -1151,6 +1154,7 @@ function applyEvent(
             exhaustedAt: e.exhaustedAt,
             own: e.own,
             ownSince: e.ownSince,
+            usedAt: e.usedAt,
             on: e.on,
           },
           e.at,

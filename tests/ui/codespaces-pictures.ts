@@ -46,6 +46,7 @@ interface Page {
 }
 const every: Page[] = [
   { name: "list", path: "/codespaces" },
+  { name: "saved-delete", path: "/codespaces?ask=saved&of=2#saved-delete" },
   { name: "new", path: "/codespaces/new?repo=acceptance/atlas" },
   {
     name: "new-ten",
@@ -125,7 +126,7 @@ try {
         }));
         if (r?.status() !== 200 || m.w > width)
           console.log(p.name, width, "status", r?.status(), "width", m.w);
-        const tall = Math.min(2400, Math.max(700, m.h));
+        const tall = Math.min(3600, Math.max(700, m.h));
         await page.setViewportSize({ width, height: tall });
         // A frame can come back scaled down (the page narrow, a strip beside it): its height says so, so take it again.
         let cut = "";

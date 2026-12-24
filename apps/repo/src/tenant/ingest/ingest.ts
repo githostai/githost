@@ -214,6 +214,8 @@ interface AccountRunEvent extends StreamEventBase {
    * computer isn't kept. `stopped` is sent all the same, for a Tenant that doesn't know `offline` yet.
    */
   readonly offline: AgentOffline | null;
+  /** What githost tries again by itself; absent where it isn't, or in an event from before this was told. */
+  readonly trying?: Listing.Trying | undefined;
 }
 
 /** A computer that's offline, by name, and since when: the agent asleep on it goes on when it's back. */
@@ -258,6 +260,8 @@ interface AccountSpendEvent extends StreamEventBase {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /** When it last used Claude, however late that's told; absent where its account doesn't know. */
+  readonly usedAt?: number | undefined;
   /**
    * What it spent since it last told, by what for, the most first: an issue's `owner/name#12`, a goal's
    * words in double quotes, "" for no goal, or Spent.UNNAMED.

@@ -7,12 +7,10 @@
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
 import * as ProposalClient from "@githost/auth/proposal-client";
-import * as BudgetClient from "@githost/auth/budget-client";
+import * as PageClient from "@githost/auth/page-client";
 import type * as Goal from "@githost/auth/goal";
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Proposal from "@githost/auth/proposal";
-import type * as Session from "@githost/auth/session";
-import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
@@ -49,6 +47,7 @@ import {
   workingSince,
 } from "./agent-state";
 import { type TasksShown, tasksOf } from "./agent-header";
+import { partOrNull } from "./page-parts";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import {
   pressStart,
@@ -141,6 +140,8 @@ export interface StartedPage {
       /** What it may spend now, which its person may have raised since; null: no limit. */
       readonly of: number | null;
     } | null;
+    /** Somebody retired it: nothing reaches it any more, and what it did stays. */
+    readonly retired: boolean;
     /** How it ended, for one that did. */
     readonly ended: string | null;
     readonly remarks: readonly Remark[];
@@ -263,27 +264,6 @@ async function filesPull(
   };
 }
 
-/**
- * Where the lead's conversation stands now: its session at work, else its newest, and what its helpers are on (1 call).
- * A start that waited for something to run on kept no session, so the same list says whether it still waits.
- */
-async function leadsNow(
-  s: Services,
-  ref: { readonly accountId: number },
-): Promise<{
-  readonly session: Session.Detail | null;
-  readonly waits: boolean;
-  readonly tasks: Session.List["tasks"];
-}> {
-  const { sessions, waitsToStart, tasks } = await onAccount(
-    s,
-    "auth sessions",
-    (a) => SessionClient.listSessions(a, ref, { before: null, limit: 1 }),
-  );
-  const session = sessions[0] ?? null;
-  return { session, waits: session === null && waitsToStart !== null, tasks };
-}
-
 /** The ways to give a lead of `owner`'s something to run on (2 calls). */
 async function waysOf(
   s: Services,
@@ -333,21 +313,28 @@ export async function startedPage(
   const full = `${plan.repository.owner}/${plan.repository.name}`;
   const login = `${plan.repository.owner}/${plan.lead}`;
   const ref = { accountId: agentId };
-  const [page, first, budget, goal, isPublic] = await Promise.all([
+  const [page, about, isPublic] = await Promise.all([
     onRepo(s, "repo issue page", (a) =>
       IssuesClient.page(a, repoId, issue),
     ).catch(unreadable),
-    leadsNow(s, ref).catch(unreadable),
-    onAccount(s, "auth budget", (a) =>
-      BudgetClient.getBudget(a, ref, { before: null, limit: 1 }),
+    // How it stands, its budget and its goal, each part as its own route answers it.
+    onAccount(s, "auth page", (a) =>
+      PageClient.getPage(a, ref, {
+        sessions: 1,
+        ledger: 1,
+        tokens: false,
+        spentSince: null,
+      }),
     ).catch(unreadable),
-    onAccount(s, "auth goal", (a) => GoalClient.getGoal(a, ref)).catch(
-      unreadable,
-    ),
     readIsPublic(s, plan.repository).catch(unreadable),
   ]);
-  const detail = first?.session ?? null;
-  const needs = first?.waits === true;
+  const first = about === null ? null : partOrNull(about.sessions);
+  const budget = about === null ? null : partOrNull(about.budget);
+  const goal = about === null ? null : partOrNull(about.goal);
+  const tree = about === null ? null : partOrNull(about.tree);
+  const detail = first?.sessions[0] ?? null;
+  const needs =
+    first !== null && detail === null && first.waitsToStart !== null;
   const ways = needs ? await waysOf(s, me, plan.repository) : null;
   const said = (
     page === null ? [] : [...page.timeline.head, ...page.timeline.tail]
@@ -388,27 +375,31 @@ export async function startedPage(
       : session.state === "asleep"
         ? session.since
         : restingSince(session);
-  const is: LeadIs = needs
-    ? "needs"
-    : state === null
-      ? first !== null && first.session === null
-        ? "failed"
-        : "unread"
-      : state === "failed"
-        ? "failed"
-        : state === "ended"
-          ? "ended"
-          : state === "exhausted"
-            ? "spent"
-            : state === "starting"
-              ? detail?.queued === true
-                ? "waiting"
-                : "starting"
-              : !answered
-                ? "reading"
+  // Retired, it's over whatever its session or its budget says: one may be up a while to save its work, the other is closed.
+  const retired = tree !== null && tree.retired !== null;
+  const is: LeadIs = retired
+    ? "ended"
+    : needs
+      ? "needs"
+      : state === null
+        ? first !== null && detail === null
+          ? "failed"
+          : "unread"
+        : state === "failed"
+          ? "failed"
+          : state === "ended"
+            ? "ended"
+            : state === "exhausted"
+              ? "spent"
+              : state === "starting"
+                ? detail?.queued === true
+                  ? "waiting"
+                  : "starting"
                 : between
                   ? "asleep"
-                  : "working";
+                  : answered
+                    ? "working"
+                    : "reading";
   const remarks: readonly Remark[] = kept.map((c, i) => ({
     id: c.commentId,
     by: isBy(c, agentId) ? "lead" : "you",
@@ -449,6 +440,7 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
+        wrote: answered,
         wraps: wrapsUp(
           session === null ? null : workingSince(session),
           goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
@@ -470,6 +462,7 @@ export async function startedPage(
         money === null
           ? null
           : { itself: money.spent, given: money.allotted, of: money.budget },
+      retired,
       ended:
         session !== null && (is === "failed" || is === "ended")
           ? endedWords(session, null, me.login)
