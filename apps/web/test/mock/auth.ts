@@ -2713,18 +2713,20 @@ async function sessionRoutes(
       JSON.stringify({
         sessions: Object.values(byId)
           .map((x) =>
-            // Asleep on what it asked, until it's answered.
-            isLate(at.env.ASK) && record(x).id === "s2" && answer === null
-              ? {
-                  ...record(x),
-                  state: "asleep",
-                  since: Date.now() - 1_800_000,
-                  asking: {
-                    for: "permission prompt",
-                    since: Date.now() - 12 * 3_600_000,
-                  },
-                }
-              : x,
+            // Asleep on what it asked until it's answered; then up again, asking nothing.
+            !isLate(at.env.ASK) || record(x).id !== "s2"
+              ? x
+              : answer === null
+                ? {
+                    ...record(x),
+                    state: "asleep",
+                    since: Date.now() - 1_800_000,
+                    asking: {
+                      for: "permission prompt",
+                      since: Date.now() - 12 * 3_600_000,
+                    },
+                  }
+                : { ...record(x), asking: null },
           )
           .sort(
             (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
