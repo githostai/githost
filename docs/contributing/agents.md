@@ -246,7 +246,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.
   A lead that can act and doesn't isn't waited for forever: an agent stuck for an hour is its person's too, and at once where
-  they wrote to it since it stopped, since nobody reads that until it's back (`LEFT_MS`, githost/githost#981). The telling
+  it hasn't heard what they last wrote to it, since nobody reads that until it's back (`LEFT_MS`, githost/githost#981). The telling
   that leaves one out ensures itself again for the hour.
 - What's told is the whole standing, so the last one to arrive is the truth: at most 20 agents by name, and all of them
   in groups, one for each need and cause, with how many and when those that wait go on. So "100 agents are out of

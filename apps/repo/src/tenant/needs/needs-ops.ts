@@ -186,8 +186,8 @@ const alone = (
 const LEFT_MS = 3_600_000;
 
 /**
- * From when `agent`, whose lead can act, is its person's to hear of all the same; null: never. At once where they wrote
- * to it since it stopped: they believe that what they wrote is under way, and nobody reads it.
+ * From when `agent`, whose lead can act, is its person's to hear of all the same; null: never. At once where it
+ * hasn't heard what they last wrote to it, before it stopped or after: they believe that it's under way, and nobody reads it.
  */
 function leftUntil(
   sql: SqlStorage,
@@ -195,7 +195,7 @@ function leftUntil(
   person: number,
 ): number | null {
   if (agent.need !== "stuck") return null;
-  return TimelineSql.heardFrom(sql, agent.agentId, person, agent.since)
+  return TimelineSql.unheardFrom(sql, agent.agentId, person)
     ? agent.since
     : agent.since + LEFT_MS;
 }

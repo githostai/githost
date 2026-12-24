@@ -897,11 +897,11 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await brief(ADA)).toEqual(theirs);
     await say(ORG, WORKER, run());
     expect(await brief(ADA)).toEqual([]);
-    // Written to by its person, it's theirs at once: they think their words are read.
+    // Not having heard its person, it's theirs at once: they think their words are read. Also what came before it stopped.
     const again = Date.now() - 1_000;
     await stop(again);
     expect(await brief(ADA)).toEqual([]);
-    await wrote(ADA, again + 500, "received");
+    await wrote(ADA, again - 500, "received");
     expect(await brief(ADA)).toEqual(theirs);
   });
 

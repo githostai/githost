@@ -16,8 +16,8 @@ const needsPolicies: Queue.Policies<NeedsTellMessage> = {
     ifStuck: "untold",
     why: "Nothing else says that what this person was last told has changed: lost, their Home would go on saying none of their agents is stuck, or that one is. It makes no call: what it tells goes through the outbox (views/deliver).",
     cost: 0,
-    // Three lists of MAX_COUNTED, each row through its index, the agent whose move each would be and whether its
-    // person wrote to it since, and for
+    // Three lists of MAX_COUNTED, each row through its index, the agent whose move each would be and whether it
+    // hasn't heard its person, and for
     // each of those named what it still asks (8 questions in messages at 2, 8 in comments at 3), or the one it asked last.
     rows: {
       read: 12 * Needs.MAX_COUNTED + 76 * Needs.MAX_NAMED + 60,
