@@ -45,6 +45,8 @@ import Time from "../Time.astro";
 import AgentName from "../AgentName.astro";
 import Who from "../Who.astro";
 import Body from "./Body.astro";
+import HiddenText from "../HiddenText.astro";
+import { leftOutOf } from "@githost/lib/left-out";
 import Reactions from "./Reactions.astro";
 interface Props {
   /** Whom each agent acts for, by login (provenance), shown after its name. */
@@ -182,6 +184,7 @@ const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ?
             </div>
           </form>
         ) : <Body text={c.body} html={c.body_html} original={lines} originalTokens={originalTokens} path={t.path} />}
+        {c.body_html !== undefined && <div class="tc-hidden small"><HiddenText words={leftOutOf(c.body_html).words} alone /></div>}
         {isDraft(c) ? (
           <div class="tc-draft">
             <details class="tc-edit">

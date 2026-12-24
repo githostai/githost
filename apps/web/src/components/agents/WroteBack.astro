@@ -1,7 +1,7 @@
 ---
 /**
  * That somebody has answered an agent's question, on a list's row, until the agent goes on. The reader's own answer is
- * said from their Inbox as soon as they've given it, whether or not the agent has read that (githost#388).
+ * said from their Inbox as soon as they've given it (githost#388), which doesn't know whether the agent has read it.
  *
  * @example <WroteBack back={a.wroteBack} self={selfId} shown="tide-reader" />
  */
@@ -19,4 +19,4 @@ const { back, self, shown } = Astro.props;
 ---
 {back.answered === false
   ? <>You closed {shown}'s question <Time at={back.at} format="words" />.</>
-  : <>{back.id === self ? "You" : "Somebody"} wrote back <Time at={back.at} format="words" />{back.answered === true && `, and ${shown} hasn't read that yet`}.</>}
+  : <>{back.id === self ? "You" : "Somebody"} wrote back <Time at={back.at} format="words" />{back.answered === true && `, and ${shown} hasn't gone on yet`}.</>}

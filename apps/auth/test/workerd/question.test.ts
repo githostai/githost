@@ -168,7 +168,7 @@ const askingOf = async (as: "person" | "agent") =>
     (await send(await principalSeal(as, "session"), "GET", "/session"))
       .body as { asking: unknown }
   ).asking;
-const moveTo = (state: "running" | "asleep" | "ended") =>
+const moveTo = (state: "starting" | "running" | "asleep" | "ended") =>
   inAgent((c) => {
     const session = SessionSql.selectLive(c.sql, AGENT);
     if (session === undefined) throw new Error("no live session");
@@ -598,6 +598,19 @@ describe("an agent's question, answered on githost", () => {
     expect(await press(before)).toMatchObject({ status: 409 });
   });
 
+  it("isn't taken yet from a session githost hasn't heard is at work, and says so by a type of its own", async () => {
+    // The plugin tries again on this type alone (notYet, plugins/githost/hooks/register.ts): any other no is final.
+    for (const state of ["starting", "asleep"] as const) {
+      await moveTo(state);
+      expect(await asks()).toMatchObject({
+        status: 409,
+        body: { type: "not-running" },
+      });
+    }
+    await moveTo("running");
+    expect(await asks()).toMatchObject({ status: 200, body: { moved: false } });
+  });
+
   it("is only for the session the agent is live in, and goes only where the conversation may", async () => {
     const id = await asked();
     const other = await principalSeal(
@@ -867,6 +880,16 @@ describe("a question asked in a window on a person's own computer", () => {
       body: { moved: true },
     });
     const id = await asked({ live, noRule: true }, seal);
+    // The name they give it since is what their phone says.
+    const named = await stubOf("person").fetch(
+      "https://auth/machines/" + machine.id,
+      {
+        method: "PATCH",
+        headers: { Authorization: "Bearer " + (await person()) },
+        body: JSON.stringify({ name: "Boat shed" }),
+      },
+    );
+    expect(named.status).toBe(200);
     // They say no for the whole computer: the next question stays there, though the agent hasn't been told.
     await allowed("machine");
     expect(
@@ -875,7 +898,7 @@ describe("a question asked in a window on a person's own computer", () => {
     await allowed("githost");
     await lookIn(31_000);
     expect((await heard()).slice(told)).toEqual([
-      { ...WAITS, title: "mona/scout asks to run a command on studio" },
+      { ...WAITS, title: "mona/scout asks to run a command on Boat shed" },
     ]);
     // Whose computer it is, and not whoever the agent answers to.
     await inAgent((c) =>

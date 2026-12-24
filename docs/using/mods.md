@@ -100,12 +100,16 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
 - **A `pre-receive` hook** is `($, e, next)`:
   - `e` is the push, frozen: `{event: "pre-receive", ref, old, new, pusher: {name, kind}, changes,
     truncated}`. Each change is `{path, status, from?, oldOid?, newOid?, size?, old?, new?, binary?,
-    omitted?}`. `status` is `A`, `M`, `D` or `R` (a rename of the same content, with `from`). `size` is the file's
+    omitted?, commit?}`. `status` is `A`, `M`, `D` or `R` (a rename of the same content, with `from`). `size` is the file's
     size in bytes after the push, however large it is; a deleted file and a submodule have none. So a change that isn't `D` and has
     neither `size` nor `omitted` leaves a submodule there, at the commit in `newOid`.
-  - `changes` is the difference between `old` and `new`, and says nothing of the commits in between. A file that one commit
-    adds and a later one in the same push deletes isn't in it, though it's in the history from then on, and in every clone. So
-    a hook that keeps something out, such as a key or a large file, should say to change the commit that adds it.
+  - `changes` starts with the difference between `old` and `new`. After it comes what only the commits in between hold: a file
+    that one commit adds and a later one in the same push deletes is in the history from then on, and in every clone. Such a
+    change has `commit`, the commit that brings that version of the file, and `old` is the file before that commit. So a hook that keeps something out, such
+    as a key or a large file, needs nothing more to refuse it, and should say to change the commit that adds it. A hook that
+    only cares how the push leaves the files skips each change that has `commit`.
+  - What's already in the repository isn't told again. A hook with `ref: "refs/heads/main"` hears nothing of what the
+    commits in between held when a branch is merged that was pushed here before. To keep something out of the history, leave out `ref`.
   - Return nothing to pass, or `{refuse: "message"}` to refuse. Say what to do instead: the
     message is all the pusher sees.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
@@ -962,11 +966,13 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   Cloudflare may let a hook go past it for a moment. When it stops one, the pushes it was judging are refused, most
   often saying the hooks ran out of memory. Other repositories' pushes go on as usual.
 - **What a hook sees:** at most 1,000 changed paths a push; with `content: true`, text of at most
-  64 KiB per side and 1 MiB in all. A side that isn't text comes as `binary: true` with no text.
+  64 KiB per side and 1 MiB in all. What only the commits in between hold has limits of its own: 1,000 versions of
+  files, and 2 MiB of text. A side that isn't text comes as `binary: true` with no text.
 - **Nothing is cut silently.** If a hook can't see all of what it matched (a file over 64 KiB, the
-  push past 1 MiB of text or 1,000 paths), the push is refused, naming the hook and the limit:
+  push past one of the limits above), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
-  `omitted` on what was left out and `truncated` on the push, and decides itself.
+  `omitted` on what was left out and `truncated` on the push, and decides itself. A file githost couldn't read at all
+  refuses the push whatever `partial` says, and can be sent again.
 - **Size:** a repository has at most 30 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
 - **Mods that judge pushes:** at most 8 may have a `pre-receive` hook. Each runs in a sandbox of its own while the pusher waits, and
   Cloudflare limits how many one request may start.

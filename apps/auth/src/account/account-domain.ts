@@ -894,6 +894,8 @@ class AccountDomain extends DurableObject<Env> {
         return await QuestionDomain.getQuestions(access);
       case "POST /questions":
         return await QuestionDomain.postQuestion(access, request);
+      case "GET /questions/allowed":
+        return QuestionDomain.getAllowed(access);
       case "POST /questions/use":
         return await QuestionDomain.postUse(access, request);
       case "POST /questions/:id/answer":
@@ -1112,6 +1114,12 @@ class AccountDomain extends DurableObject<Env> {
         return await MachineDomain.getChoices(access);
       case "PUT /machine-choices/:id":
         return await MachineDomain.putChoice(
+          access,
+          params["id"] ?? "",
+          request,
+        );
+      case "PATCH /machines/:id":
+        return await MachineDomain.patchMachine(
           access,
           params["id"] ?? "",
           request,

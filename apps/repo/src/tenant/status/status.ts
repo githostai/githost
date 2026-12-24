@@ -103,18 +103,18 @@ interface StatusVal extends StatusDef {
   /** Set once it's removed: `text` is then empty. */
   readonly removed: StatusRemoved | null;
   /**
-   * Where the session it was said in stands now: its run as last kept in the timeline's history
-   * (timeline_run). Null with no session, or none heard of yet.
+   * Where the session it was said in stands now: by its agent's row in the list while it's live there, else
+   * its run as last kept in the timeline's history (timeline_run). Null with no session, or none heard of yet.
    */
   readonly sessionNow: StatusSessionNow | null;
   /**
-   * The agent's run as last kept, whichever session: when it's another session than this status's,
+   * Where the agent's newest session stands, whichever it is: when it's another session than this status's,
    * the agent was started again and hasn't said anything since. Null when none is known.
    */
   readonly agentNow: StatusAgentNow | null;
 }
 
-/** An agent's run as last kept, with the session it's of. */
+/** Where an agent's run stands, with the session it's of. */
 interface StatusAgentNow extends StatusSessionNow {
   readonly session: string;
 }
@@ -143,6 +143,27 @@ function nowOf(row: {
     cause: isCause(row.cause) ? row.cause : null,
     at: row.at,
   };
+}
+
+/**
+ * Where an agent's run stands while it works or sleeps, by its row in the owner's list; null for the rest, which
+ * the timeline's history says. The history leaves out a plain sleep or wake (ListingSql.setRun), so read alone it
+ * says that an agent asleep is running (githost#910).
+ */
+function liveOf(
+  run: Pick<Listing.Run, "state" | "since" | "session" | "cause"> | undefined,
+): StatusAgentNow | null {
+  return run === undefined ||
+    (run.state !== "running" && run.state !== "asleep") ||
+    run.session === null ||
+    run.since === null
+    ? null
+    : {
+        session: run.session,
+        state: run.state,
+        cause: run.cause,
+        at: run.since,
+      };
 }
 
 /** Whose statuses: one agent's, those of the agents one account made, or every agent's here. */
@@ -389,5 +410,6 @@ export {
   formatIssue,
   mentionsIn,
   namedIn,
+  liveOf,
   nowOf,
 };

@@ -84,9 +84,9 @@ function titleOf(
   const at =
     live !== undefined && Machine.onMachine(live.runner)
       ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
-          ?.name
       : undefined;
-  const on = at === undefined ? "" : " on " + at;
+  // Told only to the person whose computer it is (hearerOf), so by the name they gave it.
+  const on = at === undefined ? "" : " on " + (at.called ?? at.name);
   // Not even whether it's for a tool came (Question.untold), or its own question can't be read here.
   return q.tool === "" || kind === "question" || q.tool === "AskUserQuestion"
     ? "is asking something" + on

@@ -284,7 +284,8 @@ When an agent works in your own Claude Code window, through [githost's plugin](c
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Computers**, and
 its page there says what would be sent and who could read it before you choose. Both say when an agent first used the
 computer, and which used it last and when, so you can tell your own old laptop from one you don't know. The computer's page
-lists every agent used on it, up to the last 100, each with its tokens. The name proves nothing: it's what the computer calls itself. A session kept on it links there too.
+lists every agent used on it, up to the last 100, each with its tokens. The name proves nothing: it's what the computer calls itself. Give it one of your own on that page, under **Name**,
+and only you see it. The page goes on showing what the computer calls itself. A session kept on it links there too.
 While a computer waits for your answer, it asks in your Notifications, and Home has it under **Waiting for you**.
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
 says the rest stayed on your computer. The window says so as its conversation starts going to githost, and as it stops. Earlier conversations, including any from while your answer was no, go only if
@@ -540,10 +541,12 @@ happens when the computer goes offline, updating, and taking it off githost.
   without answering, and what a yes allows.
 - **Try what they finished.** **Ready to try**, on Home, has up to three things your agents finished since you last looked, each in
   the agent's own sentence with a button that opens it. They stay until your next visit, and **Today** and **Last 7 days** bring
-  them back. With nothing to try, it isn't there.
+  them back. With nothing to try, it isn't there. Where the agent wrote more than that sentence, **Read all it wrote** opens its
+  whole comment, or the pull request: what it changed or left out along the way may be there.
 
   An agent offers one as it closes an issue as completed. The first sentence of its comment starts with "You can" and links to the
-  thing: "You can now [see tomorrow's tides](https://tides.example)." A picture in the comment shows beside it. The link goes to a page
+  thing: "You can now [see tomorrow's tides](https://tides.example)." Where merging its pull request closes the issue, the pull
+  request's description can say it the same way. A picture there shows beside it. The link goes to a page
   here or to an `https` address, and a link to an issue, a pull request or a commit doesn't count. Only an agent that can write in the
   repository can offer something. Ask your agents to write one only once you can use it.
 

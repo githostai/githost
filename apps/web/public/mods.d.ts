@@ -1654,6 +1654,11 @@ export interface HookChange {
   binary?: true;
   /** A side left out over a cap (a `partial` hook only; any other is refused before it runs). */
   omitted?: "size" | "total" | "unreadable";
+  /**
+   * Only on what a later commit of the same push changed again or deleted: the commit that brings this version of
+   * the file. The branch doesn't end with it, but its history has it.
+   */
+  commit?: string;
 }
 /** An open pull request a `push` hook sees (`e.pulls`): one from its ref, or into it. */
 export interface PushedPull {

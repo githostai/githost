@@ -2622,6 +2622,17 @@ fn look_made(
     Ok((out, found.lfs.told()))
 }
 
+/// A name listed twice in one folder, given all its names: git's own check calls such a tree broken.
+pub(crate) fn listed_twice<'a>(names: impl Iterator<Item = &'a gix::bstr::BStr>) -> Option<&'a gix::bstr::BStr> {
+    let mut names: Vec<&gix::bstr::BStr> = names.collect();
+    // In git's order, but for a folder beside a name it begins, each is past the one before: nothing to sort.
+    if names.windows(2).all(|two| two[0] < two[1]) {
+        return None;
+    }
+    names.sort_unstable();
+    names.windows(2).find(|two| two[0] == two[1]).map(|two| two[0])
+}
+
 /// Decode every object of a pack once, in parallel, walking its delta trees (each base is
 /// inflated once and each delta applied once, however deep the chains), and collect what the
 /// commits, trees and tags reference. Blobs reference nothing. Cost grows with the pack, not
@@ -3116,7 +3127,11 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let w: Vec<_> = w.into_iter().filter(|w| tips.iter().any(|t| t.kind == "commit" && t.oid == w.new)).collect();
             let n = spec.m.len() as u16;
             let names: Vec<String> = w.iter().map(|w| w.name.clone()).collect();
-            hooks.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pushhooks::changes(db, &spec, w))).unwrap_or_else(|_| {
+            let ids: Vec<ObjectId> = commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
+            // Asked of the indexes, so it reads nothing: a client may send again what's here already.
+            let is_new = |id: &ObjectId| new_idx.as_ref().is_some_and(|i| i.lookup(id).is_some()) && !live_idx.iter().any(|i| i.lookup(id).is_some());
+            let brought = pushhooks::Brought { commits: &ids, is_new: &is_new };
+            hooks.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pushhooks::changes(db, &spec, w, Some(brought)))).unwrap_or_else(|_| {
                 eprintln!("receive {repo}: push-hook changes panicked; every matcher cut");
                 names.into_iter().map(|name| pushhooks::RefChanges { name, changes: Vec::new(), cut: (0..n).collect(), gone: false }).collect()
             });

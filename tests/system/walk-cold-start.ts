@@ -9,7 +9,8 @@
 // CLONE_MB (default 300): the goal repository's size, in incompressible bytes, so the clone is most
 // of the home, as it is for agents on githost/program. HISTORY=1 puts those bytes in its history alone,
 // as most of a long-lived repository's are. REPOS=2 gives the agent a second, small repository: its
-// session then begins in its own folder, and a wake waits for no clone (githost#942). CPUS (0.5, say)
+// session then begins in its own folder, and a wake waits for no clone (githost#942). BESIDE=1 keeps the goal repository
+// small, and has the agent make a repository of its own of that size beside it, whose name sorts first. CPUS (0.5, say)
 // holds each machine to that much processor: an agent's usual size has half of one. WAKES (default 3). The harness is the fake
 // (crates/githostd/tests/fake-claude.ts), so no model's turn is in the times: on githost.ai the
 // model's first turn adds about 4 to 7 s (liveness.md's measures); and the folder comes back from
@@ -44,6 +45,7 @@ const WAKES = Number(process.env.WAKES ?? "3");
 const KILL = process.env.KILL !== "0";
 const HISTORY = process.env.HISTORY === "1";
 const TWO = process.env.REPOS === "2";
+const BESIDE = process.env.BESIDE === "1";
 const CPUS = process.env.CPUS ?? "";
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "walk-cold-"));
 
@@ -68,8 +70,15 @@ const actPort = await new Promise<number>((resolve) =>
 // folder before its first turn, so that turn takes deliveries: githost wakes only an agent that has.
 const FOLDER = `/home/agent/.githostd/agents/${PERSON}/sleeper`; // paths-ok
 // A file of the clone's that the wake's turn waits for, and changed once by the first.
-const LAST = HISTORY ? "GOAL.md" : "data-3-7.bin";
+const LAST = HISTORY || BESIDE ? "GOAL.md" : "data-3-7.bin";
+const ASIDE = [
+  "git init -q ../aside",
+  `for f in 0 1 2 3 4 5 6 7; do head -c ${String(Math.floor((CLONE_MB << 20) / 8))} /dev/urandom > ../aside/$f.bin; done`,
+  "git -C ../aside add .",
+  "git -C ../aside -c user.name=a -c user.email=a@example.invalid commit -qm Aside",
+];
 const WORK = [
+  ...(BESIDE ? ASIDE : []),
   "echo unpushed > unpushed.txt && git add unpushed.txt",
   "git -c user.name=a -c user.email=a@example.invalid commit -qm Unpushed",
   `echo changed > changed.txt && echo more >> ${LAST}`,
@@ -357,7 +366,7 @@ try {
     for (let f = 0; f < 8; f++)
       writeFileSync(
         join(work, `data-${String(p)}-${String(f)}.bin`),
-        randomBytes(Math.floor((CLONE_MB << 20) / parts / 8)),
+        randomBytes(Math.floor(((BESIDE ? 4 : CLONE_MB) << 20) / parts / 8)),
       );
     git("add", ".");
     git("commit", "-qm", `Part ${String(p)}`);

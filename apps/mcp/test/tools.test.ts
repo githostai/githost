@@ -13,6 +13,7 @@ import {
   SUPERVISOR_TOOLS,
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
+import { endsAsking } from "../src/tools/asks-kit.ts";
 import { type Tool, named, object } from "../src/tools/tool.ts";
 import { ASKED } from "./asked.ts";
 import type * as Account from "@githost/auth/account";
@@ -33,7 +34,7 @@ import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Projects from "@githost/repo/projects";
 import type * as PushHooks from "@githost/repo/pushhooks";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
@@ -3101,6 +3102,88 @@ describe("each tool", () => {
     ).toBeNull();
   });
 
+  it("take_delivery hands a yes to a command over with the whole command, which the message only begins (githost#1004)", async () => {
+    const ID = "0123456789abcdef0123";
+    const begins = "Allowed, once, until tomorrow: `make …`.";
+    const take = async (
+      messageId: string,
+      status = 200,
+    ): Promise<unknown[]> => {
+      const thread: Inbox.Thread = {
+        threadId: 4,
+        repo: null,
+        subject: {
+          type: "Message",
+          id: messageId,
+          title: "Allowed",
+          url: "/agents/mona/scout",
+        },
+        reason: "message",
+        unread: true,
+        updatedAt: 9,
+        lastReadAt: null,
+        actor: { accountId: PERSON.id, kind: "User", ownerId: null },
+        relation: "person",
+        role: null,
+        retiredMentionId: null,
+        watch: null,
+        reach: "now",
+        change: { by: [PERSON.id], items: [], text: "message" },
+        text: begins,
+      };
+      const w = fakeWorld({
+        inbox: () => ({
+          status: 200,
+          body: {
+            delivery: {
+              deliveryId: "0123456789ab",
+              more: 0,
+              leaseUntil: 0,
+              threads: [thread],
+            },
+          },
+        }),
+        account: (s) =>
+          s.path === "/questions/allowed"
+            ? {
+                status,
+                body: {
+                  allowed: [
+                    {
+                      id: ID,
+                      tool: "Bash",
+                      input: JSON.stringify({
+                        command: "make deploy &&\n  echo '```'",
+                        description: "Deploy",
+                        timeout: 9,
+                      }),
+                      folder: "/srv/harbor",
+                    },
+                  ],
+                },
+              }
+            : { status: 204, body: null },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "take_delivery", {});
+      const d = parseDelivery(at(r.body, "result", "structuredContent"));
+      return [
+        d?.lines[0]?.message?.text,
+        w.repoCalls().filter((c) => c.path === "/questions/allowed").length,
+      ];
+    };
+    expect(await take(ID + "a")).toEqual([
+      begins +
+        "\n\nThe whole command:\n\n````\nmake deploy &&\n  echo '```'\n````\n\n" +
+        "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
+      1,
+    ]);
+    // Its account can't say: the message is handed over as it is.
+    expect(await take(ID + "a", 500)).toEqual([begins, 1]);
+    // Over by now, or another message altogether.
+    expect(await take("f".repeat(20) + "a")).toEqual([begins, 1]);
+    expect(await take(ID + "b")).toEqual([begins, 0]);
+  });
+
   it("ack_delivery acks the delivery; watches lists the caller's watches", async () => {
     const w = fakeWorld({ inbox: answerFor });
     const acked = await callTool(w, w.accounts.agent.token, "ack_delivery", {
@@ -4182,6 +4265,14 @@ describe("the issue tools", () => {
       expect(at(refused.body, "result", "isError")).toBe(true);
     }
     expect(repoWork(w)).toHaveLength(1);
+    // The same words unmarked: only the agent knows whether it's stuck, so it's told while it can say so.
+    const unmarked = await comment({
+      markdown: "@mona, may I have write here?",
+      asks: undefined,
+    });
+    expect(JSON.stringify(at(unmarked.body, "result", "content"))).toContain(
+      "If you can't, ask it again with asks: true",
+    );
   });
 
   it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
@@ -4962,6 +5053,30 @@ describe("the pull request tools", () => {
     expect(at(out, "url")).toMatch(/\/mona\/kiosk\/pull\/7$/);
   });
 
+  it("pull_request names no source repository where it was copied from GitHub, from a fork there (githost#605)", async () => {
+    const w = fakeWorld({
+      repo: (sent) =>
+        sent.path === "/pulls/7"
+          ? {
+              status: 200,
+              body: {
+                ...PULL,
+                head: { ...PULL.head, repoId: Pulls.NEVER_HERE, goneAt: 1 },
+              } satisfies Pulls.Stored,
+            }
+          : repoAnswer(sent),
+    });
+    const r = await callTool(w, w.accounts.person.token, "pull_request", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    expect(at(r.body, "result", "structuredContent", "head")).toEqual({
+      ref: "fix",
+      sha: HEAD,
+      repo_id: null,
+    });
+  });
+
   it("pull_request says that approving it merges it, and what base its reader last read it on (githost#971, githost#972)", async () => {
     const w = fakeWorld({
       repo: (sent) => {
@@ -5156,6 +5271,40 @@ describe("the pull request tools", () => {
     );
     expect(at(r.body, "result", "isError")).toBe(true);
     expect(none.repoCalls().filter((s) => s.path === "/pulls")).toEqual([]);
+  });
+
+  it("open_pull_request asks whom it names to look, and says it's open though they were refused", async () => {
+    const open = async (
+      w: ReturnType<typeof fakeWorld>,
+      more: Record<string, unknown>,
+    ) => {
+      const r = await callTool(w, w.accounts.agent.token, "open_pull_request", {
+        repo: "mona/kiosk",
+        head: "fix",
+        base: "main",
+        title: "Fix",
+        ...more,
+      });
+      expect(at(r.body, "result", "isError")).not.toBe(true);
+      return JSON.stringify(at(r.body, "result"));
+    };
+    const asks = (w: ReturnType<typeof fakeWorld>) =>
+      w
+        .repoCalls()
+        .filter((c) => c.path.endsWith("/requested_reviewers"))
+        .map((c) => [c.method, at(c.body, "reviewers")]);
+    const named = fakeWorld({ repo: repoAnswer });
+    expect(await open(named, { reviewers: ["mona"] })).not.toContain("nobody");
+    expect(asks(named)).toEqual([["POST", [101]]]);
+    const refused = fakeWorld({
+      repo: (s) =>
+        s.path.endsWith("/requested_reviewers")
+          ? { status: 422, body: { type: "validation", message: "no" } }
+          : repoAnswer(s),
+    });
+    expect(await open(refused, { reviewers: ["mona"] })).toContain(
+      "but nobody was asked to look at it",
+    );
   });
 
   it("update_pull_request sends a new base with its tip; review_pull_request needs a body to ask for changes", async () => {
@@ -7615,6 +7764,22 @@ describe("send", () => {
         },
       },
     ]);
+    // Left unmarked, a question to a person is said to leave their list (githost#157): not one to an agent.
+    const saysOf = async (to: string, text: string): Promise<string> => {
+      const plain = fakeWorld({ inbox: answerFor });
+      const sent = await callTool(plain, plain.accounts.agent.token, "send", {
+        to,
+        text,
+      });
+      return String(at(sent.body, "result", "structuredContent", "says"));
+    };
+    expect(await saysOf("mona", "Feet or meters?")).toContain(
+      "If you can go on without their answer, there's nothing to do",
+    );
+    expect(await saysOf("mona/scout", "Feet or meters?")).toBe(
+      "sent to mona/scout",
+    );
+    expect(await saysOf("mona", "I used meters.")).toBe("sent to mona");
     // Taken back, the answer says so too (githost#886).
     const gone = fakeWorld({ inbox: answerFor });
     const back = await callTool(gone, gone.accounts.agent.token, "send", {
@@ -9077,6 +9242,26 @@ describe("carry_question", () => {
       { open: { ...question, tool: "" } },
     ])
       expect(await send(bad)).toMatchObject({ isError: true });
+  });
+
+  it("says in its text that the session isn't at work yet, by the type the plugin asks again on", async () => {
+    const w = fakeWorld({
+      account: () => ({
+        status: 409,
+        body: { type: "not-running", message: "The session isn't at work" },
+      }),
+    });
+    const { body } = await callTool(
+      w,
+      w.accounts.agent.token,
+      "carry_question",
+      { open: question },
+    );
+    // Claude Code leaves an error's structured content out, so the last line is what the plugin reads (errorOf).
+    const text = at(at(at(at(body, "result"), "content"), 0), "text");
+    expect(
+      JSON.parse(String(text).split("\n").at(-1) ?? "") as unknown,
+    ).toMatchObject({ status: 409, type: "not-running" });
   });
 
   it("says whether its token is a runner's session's, and asks nobody", async () => {
@@ -11522,5 +11707,26 @@ describe("ask_for_key", () => {
     const r = await callTool(w, w.accounts.agent.token, "ask_for_key", rest);
     expect(at(r.body, "result", "isError")).toBe(true);
     expect(repoWork(w)).toEqual([]);
+  });
+});
+
+describe("whether a text ends in a question", () => {
+  it.each([
+    ["Feet or meters?", true],
+    [
+      "The table is ready.\n\n@mona, **may I delete the old charts?** They're two years old.",
+      true,
+    ],
+    ["Should it read `tides.csv`?", true],
+    ["Is it [this one](https://harbor.example/a?b=1)?", true],
+    ["Feet or meters?\n\nI'm going on with meters.", false],
+    ["> Feet or meters?\n\nMeters.", false],
+    ["Meters.\n\n> Feet or meters?", false],
+    ["See https://harbor.example/tides?", false],
+    ["Run this:\n\n```sh\ncurl 'x?'\nwhat now?\n```", false],
+    ["Done.", false],
+    ["", false],
+  ])("%j: %s", (text, asks) => {
+    expect(endsAsking(text)).toBe(asks);
   });
 });

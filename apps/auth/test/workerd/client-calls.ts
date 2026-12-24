@@ -1014,6 +1014,8 @@ const CALLS = {
     QuestionClient.listQuestions(account(f, sent), refOf(f)),
   "POST /questions": (f: Fixture<Question.OpenBody, unknown>, sent: Sent[]) =>
     QuestionClient.openQuestion(account(f, sent), refOf(f), f.body),
+  "GET /questions/allowed": (f: AnyFixture, sent: Sent[]) =>
+    QuestionClient.listAllowed(account(f, sent), refOf(f)),
   "POST /questions/use": (
     f: Fixture<Question.UseBody, unknown>,
     sent: Sent[],
@@ -1152,6 +1154,16 @@ const CALLS = {
     ),
   "GET /machines": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.listMachines(account(f, sent), refOf(f)),
+  "PATCH /machines/:id": (
+    f: Fixture<{ readonly name: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    MachineClient.renameMachine(
+      account(f, sent),
+      refOf(f),
+      decodeURIComponent(f.path.slice("/machines/".length)),
+      f.body.name,
+    ),
   "DELETE /machines/:id": (f: AnyFixture, sent: Sent[]) =>
     MachineClient.removeMachine(
       account(f, sent),

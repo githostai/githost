@@ -391,7 +391,15 @@ function code(action: string, p: Record<string, unknown>): Response {
         page: Number(p.page ?? 1),
         perPage: Number(p.perPage ?? 250),
         commits: same ? [] : commits.slice(0, 2).reverse(),
-        files: same ? [] : pullDiff,
+        // Its colors are never ready at once, so a page that doesn't wait asks again.
+        files: same
+          ? []
+          : pullDiff.map((f) =>
+              p.hl === true && p.hlWait !== 0
+                ? { ...f, hl: colorsOf(f.patch) }
+                : f,
+            ),
+        ...(p.hl === true && p.hlWait === 0 && !same ? { hlLate: true } : {}),
         filesTruncated: false,
         totalFiles: same ? 0 : 1,
       });
@@ -1821,6 +1829,7 @@ const pulls = [
   pull(6, "Stream large files", BUILDER, {
     head: "agents/builder-1/stream",
     draft: true,
+    mergeable: "clean",
     waitingOn: { kind: "author", accounts: [BUILDER] },
     at: now - 4 * H,
   }),
@@ -4953,6 +4962,18 @@ const SPOKEN: readonly Listing.Listed[] = [
       machine: null,
       machineName: null,
     },
+    // And something else in a message: each question has its own words and its own button (githost#944's walk).
+    withMe: {
+      chain: [BUILDER, 101],
+      last: null,
+      next: null,
+      asked: {
+        id: "a5ced00000000002",
+        at: now - 2 * H,
+        text: "How many boats tie up there at once?",
+        cut: false,
+      },
+    },
   }),
   // Asleep since Claude refused the key it runs on: a new one wakes it (githost#470).
   teamRow(2 ** 40 + 41, "tide-reader", 0, {
@@ -6792,6 +6813,8 @@ function agentsHome(url: URL, org: boolean): Response {
               words: "You can read a file by its columns' names.",
               href: "https://www.atlas.example/try",
               image: { src: "/acceptance/atlas/images/header", alt: "A table" },
+              comment: null,
+              pull: 9,
             },
             {
               repoId: 999,
@@ -6803,6 +6826,8 @@ function agentsHome(url: URL, org: boolean): Response {
               words: "You can open the vault.",
               href: "/acceptance/vault/wiki",
               image: null,
+              comment: null,
+              pull: null,
             },
           ]
         : [],
@@ -7309,7 +7334,20 @@ export class InboxDomain {
     // What her agents asked her in a comment, which she has read (GET /asked, lib/account/asked-in.ts).
     if (request.method === "GET" && path === "/asked")
       return json({
-        messages: [],
+        // What builder-1 asked her in a message, and one that she has answered (githost#955).
+        messages: (url.searchParams.get("messages") ?? "")
+          .split(",")
+          .flatMap((id) =>
+            id === "b0a5ced1" || id === "b0a5ced2"
+              ? [
+                  {
+                    id,
+                    text: "Should distances be in meters or feet?",
+                    answeredAt: id === "b0a5ced2" ? now : null,
+                  },
+                ]
+              : [],
+          ),
         asked: (url.searchParams.get("on") ?? "")
           .split(",")
           .includes("7.Issue.3")

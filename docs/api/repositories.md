@@ -104,7 +104,9 @@ What **Copy from GitHub** does ([Coming from GitHub](../start/github.md#its-issu
 - `DELETE …/github-import` (administrators) → `200`, the copy stopped. What came stays.
 
 In the API, someone whose words were copied is a `user` of type `Mannequin`, as GitHub's own importer has
-them: `login` is `octocat on GitHub`, `html_url` their page there, and `id` is theirs on GitHub, below zero.
+them: `login` is `github.com/octocat`, which no account here can have, `html_url` their page there, and `id` is
+theirs on GitHub, below zero. A copied pull request that came from a fork has no `head.repo`, and one whose
+commits aren't here lists none in GraphQL, where its `files` are `null`.
 
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)
 
@@ -329,7 +331,9 @@ with one table of what each action needs: roles are
   check "test" is expected`, or `is failing`). Someone the rule lets past (its bypass list, a listed
   team, or an admin where admins aren't enforced) goes through, and the push says what it skipped,
   as GitHub's does ("Bypassed rule violations for refs/heads/main:"), with
-  `required_status_checks` among the ref log's and audit log's `skipped`.
+  `required_status_checks` among the ref log's and audit log's `skipped`. They hold every other write to the
+  branch alike: a commit made through the API or the website (a new commit, so nothing has passed on it),
+  updating the branch, syncing a fork, and putting a kept tip back.
 - **Approvals and merges**: a writer whose patterns permit the pull request's base, or an
   admin (or admin user), other than the pull request's author.
 

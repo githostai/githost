@@ -651,6 +651,10 @@ export async function home(
         words: o.words,
         href: o.href,
         image: o.image,
+        // Where that comment says more than its sentence.
+        comment_id: o.comment,
+        // Or, where the sentence is a merged pull request's, that one's number.
+        pull_number: o.pull,
         author_id: o.authorId,
         opened_by_you: o.openedBy === me,
         closed_at: whenOf(o.closedAt),

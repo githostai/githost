@@ -714,7 +714,7 @@ fn leaving_names_the_files_only_this_computer_has() {
         folder.join(".fake-claude.json"),
         json!({
             "waitFor": ["work"],
-            "write": { "a.txt": "1\n", "b.txt": "2\n", "notes/c.txt": "3\n" },
+            "write": { "a.txt": "1\n", "b.txt": "2\n", "notes/c.txt": "3\n", "work/new.txt": "4\n" },
             "idleMs": 500
         })
         .to_string(),
@@ -740,7 +740,12 @@ fn leaving_names_the_files_only_this_computer_has() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}{err}");
     assert!(
-        said.contains("ended fay's session: its repositories had nothing left to push"),
+        said.contains("ended fay's session, and saved its unpushed work: ")
+            && said.contains("work, on the branch ended/fay/"),
+        "{said}{err}"
+    );
+    assert!(
+        said.contains("Claude Code keeps its conversations with the agents"),
         "{said}{err}"
     );
     assert!(
@@ -786,7 +791,10 @@ fn leaving_says_nothing_of_work_where_a_revoked_agent_had_no_repository() {
     let said = String::from_utf8_lossy(&out.stdout);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}{err}");
-    assert!(said.contains("ended hal's session"), "{said}{err}");
+    assert!(
+        said.contains("ended hal's session: its repositories had nothing left to push"),
+        "{said}{err}"
+    );
     assert!(!said.contains("wasn't all saved"), "{said}{err}");
     assert!(!err.contains("isn't saved to githost"), "{said}{err}");
 }
@@ -1088,7 +1096,7 @@ fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
     .unwrap();
     std::fs::write(
         r.home.join("agents/bob/.fake-claude.json"),
-        json!({ "idleMs": 20000 }).to_string(),
+        json!({ "idleMs": 60000 }).to_string(),
     )
     .unwrap();
     fake.push_job(
@@ -1101,20 +1109,13 @@ fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
         first,
         "the copy's id wasn't followed"
     );
-    let w = fake.wait_call(30, |c| {
-        c.1 == "/api/runner/sessions/s-bob-1/state"
-            && c.2["why"]
-                .as_str()
-                .map(|w| w.contains("hasn't asked for its token"))
-                .unwrap_or(false)
+    // Started again by itself, and asleep once that did no better, with nothing for its person to set.
+    let (_, _, said) = fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-bob-1/state" && !c.2["cause"].is_null()
     });
-    assert!(
-        w.2["why"]
-            .as_str()
-            .unwrap()
-            .contains("resume_repeats_flags"),
-        "{w:?}"
-    );
+    assert_eq!(said["state"], "asleep", "{said}");
+    assert_eq!(said["cause"], "no-githost", "{said}");
+    assert!(!all_records(&r).contains("resume_repeats_flags"));
 
     // Stop it; nothing to keep (no repositories), and the folder stays for a later start.
     fake.push_job(
@@ -1406,18 +1407,13 @@ fn a_session_with_a_budget_that_woke_without_the_plugin_is_stopped() {
     fake.push_job(job("d2", "wake"));
     let a = ack_of(&fake, "d2", 60);
     assert_eq!(a["ok"], true, "{a}");
-    // Stopped though it's in the middle of a turn. Once may be a slow computer; after the same again, it
-    // isn't woken.
-    fake.wait_call(90, asleep);
-    fake.state.0.lock().unwrap().calls.clear();
+    // Stopped though it's in the middle of a turn, once it was started again and that did no better.
+    let (_, _, said) = fake.wait_call(120, asleep);
+    assert_eq!(said["cause"], "no-githost", "{said}");
+    // Its session has the plugin, so once its computer is put right it needn't be renewed.
     fake.push_job(job("d3", "wake"));
     let a = ack_of(&fake, "d3", 60);
     assert_eq!(a["ok"], true, "{a}");
-    fake.wait_call(90, asleep);
-    fake.push_job(job("d4", "wake"));
-    let a = ack_of(&fake, "d4", 60);
-    assert_eq!(a["ok"], false, "{a}");
-    assert!(a["error"].as_str().unwrap().contains("Renew it"), "{a}");
 }
 
 /// The plugin reports a session's use in batches, from inside it: stopped from outside, the turns
@@ -1672,6 +1668,41 @@ fn a_stop_is_done_only_once_the_session_is_gone() {
         .parse()
         .unwrap();
     assert!(!alive(late), "process {late} is still there: {a}");
+}
+
+/// With Claude Code's background service hung, a session can still be ended, though nothing starts until that service
+/// is gone. The failed start says so, and what to do on that computer (githost#1014).
+#[test]
+fn with_claude_codes_service_hung_a_session_ends_and_a_start_says_what_to_do() {
+    let fake = Fake::start();
+    fake.agent("dora", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/dora")).unwrap();
+    std::fs::write(
+        r.home.join("agents/dora/.fake-claude.json"),
+        json!({ "busyMs": 120000 }).to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str, session: &str| json!({ "id": id, "kind": kind, "agent": { "login": "dora" }, "session": session });
+    fake.push_job(job("h1", "start", "s-1"));
+    assert_eq!(ack_of(&fake, "h1", 60)["ok"], true);
+    std::fs::write(
+        r.home.join("claude/fake/knobs.json"),
+        json!({ "serviceHangs": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(job("h2", "stop", "s-1"));
+    let a = ack_of(&fake, "h2", 90);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.push_job(job("h3", "start", "s-2"));
+    let a = ack_of(&fake, "h3", 90);
+    assert_eq!(a["ok"], false, "{a}");
+    let said = a["error"].as_str().unwrap();
+    assert!(
+        said.contains("has stopped answering on this computer")
+            && said.contains("Restart the computer"),
+        "{a}"
+    );
 }
 
 #[test]
@@ -2408,7 +2439,8 @@ fn a_sleeping_session_resumed_in_a_turn_runs() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/sessions/s-iris-1/state" && c.2["state"] == "running"
     });
-    assert!(!ends(&mut back, 3), "a session in a turn was stopped");
+    // Past `wake_check_secs`: how githostd's own launch went, before it slept, isn't held against it.
+    assert!(!ends(&mut back, 9), "a session in a turn was stopped");
     let _ = back.kill();
     let _ = back.wait();
 }
@@ -3196,6 +3228,10 @@ fn ivys_answered(r: &Runner) -> Vec<String> {
     }
 }
 
+fn all_records(r: &Runner) -> String {
+    std::fs::read_to_string(r.home.join("records.jsonl")).unwrap_or_default()
+}
+
 fn never_began(r: &Runner) -> Vec<serde_json::Value> {
     let began = |x: &serde_json::Value| x["never_began"].clone();
     let all = records(r);
@@ -3237,69 +3273,112 @@ fn a_session_told_and_never_asking_its_model_goes_on_in_its_conversation() {
     assert_eq!(never_began(&r)[0]["told"], true);
 }
 
-/// With a budget and no sign of its plugin in time, a session is stopped, since nothing may be counting
-/// what it spends. Once may only be a slow computer, so it wakes; twice in a row, it's refused.
+/// A session that never signs in to githost has none of its tools: with a budget or without, it's started
+/// again once with the same words, which may be all it needs. If not, it sleeps and githost hears why
+/// (githost#1009).
 #[test]
-fn a_session_without_a_sign_of_its_plugin_is_stopped_and_refused_only_after_the_second_time() {
-    let fake = Fake::start();
-    fake.agent("olive", "x");
-    let r = start_runner(
-        &fake,
-        json!({ "plugin_dir": plugin(), "wake_check_secs": 3 }),
-        json!({}),
-    );
-    std::fs::create_dir_all(r.home.join("agents/olive")).unwrap();
-    std::fs::create_dir_all(r.home.join("claude/fake")).unwrap();
-    let asks = |yes: bool| {
-        std::fs::write(
-            r.home.join("claude/fake/knobs.json"),
-            json!({ "skipMcp": !yes }).to_string(),
-        )
-        .unwrap();
+fn a_session_that_cant_sign_in_is_started_again_and_then_sleeps_saying_so() {
+    for budget in [true, false] {
+        let fake = Fake::start();
+        fake.agent("olive", "x");
+        let r = start_runner(
+            &fake,
+            json!({ "plugin_dir": plugin(), "wake_check_secs": 5 }),
+            json!({ "skipMcp": true }),
+        );
+        std::fs::create_dir_all(r.home.join("agents/olive")).unwrap();
         std::fs::write(
             r.home.join("agents/olive/.fake-claude.json"),
-            json!({ "idleMs": if yes { 500 } else { 60_000 } }).to_string(),
+            json!({ "stayAlive": true }).to_string(),
         )
         .unwrap();
-    };
-    let mut slept = 0;
-    let mut run = |id: &str, kind: &str| {
-        fake.push_job(json!({ "id": id, "kind": kind,
-            "agent": { "login": "olive", "budget": true }, "session": "s-olive-1" }));
-        let a = ack_of(&fake, id, 60);
-        if a["ok"] == true {
-            slept += 1;
+        let signs_in = |yes: bool| {
+            std::fs::write(
+                r.home.join("claude/fake/knobs.json"),
+                json!({ "skipMcp": !yes }).to_string(),
+            )
+            .unwrap();
+        };
+        let mut agent =
+            json!({ "login": "olive", "name": "Olive", "email": "9+olive@noreply.githost.test" });
+        agent["budget"] = budget.into();
+        let job = |id: &str, kind: &str| json!({ "id": id, "kind": kind, "agent": agent, "session": "s-olive-1", "message": "Water the ferns", "idle_timeout_minutes": 0 });
+        let asleep = || {
+            let calls = fake.calls("/api/runner/sessions/s-olive-1/state");
+            let said = calls.into_iter().map(|c| c.2);
+            said.filter(|b| b["state"] == "asleep").collect::<Vec<_>>()
+        };
+        let tries = |of: &str| all_records(&r).matches(of).count();
+        let until = |what: &str, done: &dyn Fn() -> bool| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
-            let asleep = || {
-                let calls = fake.calls("/api/runner/sessions/s-olive-1/state");
-                calls.iter().filter(|c| c.2["state"] == "asleep").count()
-            };
-            while asleep() < slept {
-                assert!(std::time::Instant::now() < deadline, "{id}: never asleep");
+            while !done() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{what}: {}",
+                    all_records(&r)
+                );
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
-        }
-        a
-    };
-    asks(false);
-    assert_eq!(run("o1", "start")["ok"], true);
-    asks(true);
-    let a = run("o2", "wake");
-    assert_eq!(a["ok"], true, "slow once, and refused: {a}");
-    asks(false);
-    for id in ["o3", "o4"] {
-        let a = run(id, "wake");
-        assert_eq!(a["ok"], true, "{id}: {a}");
+        };
+
+        fake.push_job(job("o1", "start"));
+        assert_eq!(ack_of(&fake, "o1", 60)["ok"], true);
+        until("never asleep", &|| !asleep().is_empty());
+        let said = &asleep()[0];
+        assert_eq!(said["cause"], "no-githost", "{said}");
+        assert_eq!(
+            said["why"], "It couldn't sign in to githost on its computer, so it can't work there.",
+            "{said}"
+        );
+        assert_eq!(tries("it's started again"), 1);
+
+        // Woken, it has both tries anew. The second one signs in, with what it was told, and it stays.
+        fake.push_job(job("o2", "wake"));
+        assert_eq!(ack_of(&fake, "o2", 60)["ok"], true);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        signs_in(true);
+        std::thread::sleep(std::time::Duration::from_secs(25));
+        assert_eq!(asleep().len(), 1, "{:?}", asleep());
+        assert_eq!(tries("it's started again"), 2);
+        assert_eq!(tries("it's stopped"), 1);
     }
-    let a = run("o5", "wake");
-    assert_eq!(a["ok"], false, "{a}");
-    let said = a["error"].as_str().unwrap();
-    assert!(
-        said.contains("came up twice without githost's plugin"),
-        "{a}"
+}
+
+/// The time a session has to sign in to githost is time its computer was awake: one that slept as the session began
+/// gives it the rest when it wakes. And a githost-runner that starts again doesn't know whether one launched before it
+/// signed in, so it leaves that one alone (githost#1009).
+#[test]
+fn a_session_isnt_stopped_for_the_time_its_computer_slept_or_githost_runner_was_away() {
+    let fake = Fake::start();
+    fake.agent("olive", "x");
+    let cfg = json!({ "plugin_dir": plugin(), "wake_check_secs": 8 });
+    let mut r = start_runner(&fake, cfg.clone(), json!({ "skipMcp": true }));
+    std::fs::create_dir_all(r.home.join("agents/olive")).unwrap();
+    std::fs::write(
+        r.home.join("agents/olive/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "o1", "kind": "start", "session": "s-olive-1", "idle_timeout_minutes": 0,
+        "agent": { "login": "olive", "name": "Olive", "email": "9+olive@noreply.githost.test" } }),
     );
-    // So githost offers a fresh session (githost#468).
-    assert_eq!(a["cause"], "no-plugin", "{a}");
+    assert_eq!(ack_of(&fake, "o1", 60)["ok"], true);
+    let secs = |n| std::thread::sleep(std::time::Duration::from_secs(n));
+    let signal = |r: &Runner, s| unsafe { libc::kill(r.child.id() as i32, s) };
+    signal(&r, libc::SIGSTOP);
+    secs(12);
+    signal(&r, libc::SIGCONT);
+    secs(3);
+    let missed = |r: &Runner| all_records(r).contains("hasn't asked for its sign-in");
+    assert!(!missed(&r), "{}", all_records(&r));
+
+    killed(&mut r, &fake);
+    let home = r.home.clone();
+    r.home = PathBuf::from("/nonexistent-kept-for-the-restart");
+    let r = start_runner_in(home, &fake, cfg, json!({ "skipMcp": true }));
+    secs(15);
+    assert!(!missed(&r), "{}", all_records(&r));
 }
 
 /// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes
@@ -3353,6 +3432,106 @@ fn a_woken_session_slow_to_be_listed_isnt_taken_for_asleep() {
     wait_asleep(2);
     assert!(
         woke.elapsed() < std::time::Duration::from_secs(50),
+        "{:?}",
+        woke.elapsed()
+    );
+}
+
+/// An agent that signs in to githost before Claude Code's own command to launch it has come back did sign in: it isn't
+/// started again in its turn a minute later (githost#1009).
+#[test]
+fn a_session_that_signs_in_before_its_launch_returns_isnt_started_again() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "wake_check_secs": 2 }),
+        json!({ "returnsAfterMs": 4000 }),
+    );
+    std::fs::create_dir_all(r.home.join("agents/wren")).unwrap();
+    std::fs::write(
+        r.home.join("agents/wren/.fake-claude.json"),
+        json!({ "idleMs": 30_000 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "w1", "kind": "start", "agent": { "login": "wren" },
+        "session": "s-wren-1", "message": "Count the nests", "by": "owner" }),
+    );
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    std::thread::sleep(Duration::from_secs(8));
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(
+        !records.contains("hasn't asked for its sign-in"),
+        "{records}"
+    );
+    assert_eq!(roster_of(&r)[0]["runs"], 1);
+}
+
+/// githost#1015: woken for a message on a machine where Claude Code is slow to come up, an agent is waited for while its
+/// process is there. Not called asleep, which would end that process, nor started again for being slow to sign in. One
+/// whose process has gone is asleep soon, so githost can try again.
+#[test]
+fn a_slow_wake_for_a_message_is_waited_for_and_a_failed_one_isnt() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "listed_secs": 3, "wake_check_secs": 5, "begin_secs": 60 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/wren")).unwrap();
+    let script = |idle: u64| {
+        std::fs::write(
+            r.home.join("agents/wren/.fake-claude.json"),
+            json!({ "idleMs": idle }).to_string(),
+        )
+        .unwrap();
+    };
+    let knobs = |v: serde_json::Value| {
+        std::fs::write(r.home.join("claude/fake/knobs.json"), v.to_string()).unwrap();
+    };
+    let path = "/api/runner/sessions/s-wren-1/state";
+    let asleep = || {
+        let calls = fake.calls(path);
+        calls.iter().filter(|c| c.2["state"] == "asleep").count()
+    };
+    let wait_asleep = |n: usize| {
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while asleep() < n {
+            assert!(Instant::now() < deadline, "never asleep {n}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    let agent = json!({ "login": "wren" });
+    script(500);
+    fake.push_job(json!({ "id": "w1", "kind": "start", "agent": agent,
+        "session": "s-wren-1", "message": "Count the nests", "by": "owner" }));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    wait_asleep(1);
+
+    // Slow, and silent about githost for all of it.
+    knobs(json!({ "resumeQuiet": true, "listedAfterMs": 15_000, "skipMcp": true }));
+    script(17_000);
+    fake.push_job(json!({ "id": "w2", "kind": "wake", "agent": agent, "session": "s-wren-1" }));
+    assert_eq!(ack_of(&fake, "w2", 60)["ok"], true);
+    let woke = Instant::now();
+    while woke.elapsed() < Duration::from_secs(14) {
+        assert_eq!(asleep(), 1, "asleep {:?} after its wake", woke.elapsed());
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(roster_of(&r)[0]["runs"], 2, "started again for being slow");
+    wait_asleep(2);
+
+    // Gone before it was ever listed.
+    knobs(json!({ "resumeQuiet": true, "listedAfterMs": 60_000, "skipMcp": true }));
+    script(200);
+    fake.push_job(json!({ "id": "w3", "kind": "wake", "agent": agent, "session": "s-wren-1" }));
+    assert_eq!(ack_of(&fake, "w3", 60)["ok"], true);
+    let woke = Instant::now();
+    wait_asleep(3);
+    assert!(
+        woke.elapsed() < Duration::from_secs(20),
         "{:?}",
         woke.elapsed()
     );

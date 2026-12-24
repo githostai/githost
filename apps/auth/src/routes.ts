@@ -1994,6 +1994,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "question",
+    method: "GET",
+    path: "/questions/allowed",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 0,
+    rows: { read: 110, written: 0 },
+    summary:
+      "The yeses that wait for this agent, for its own live session on githost's own machine: {allowed: [{id, tool, input, folder}]}, each step whole. Empty for any other session, and while it's suspended. The message that says a yes holds only how the step begins, since more people read an agent's messages than could read its question (githost#1004).",
+  },
+  {
+    aspect: "question",
     method: "POST",
     path: "/questions/use",
     accepts: [principal, service(FRONTS, "questions")],
@@ -2686,9 +2696,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). With `atWork`, that agent was at work there now, once in 15 minutes for each agent (1 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
-    // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
+    // about 2 R a machine, and once more, 1 R each, for whether another has its name, which its question says while it's
+    // unanswered (hasAnother): 307 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
     // back for the machine let go, and its first use written: 8 W in all there, the request's floor included (githost#916).
-    rows: { read: 270, written: 9 },
+    rows: { read: 320, written: 9 },
   },
   {
     aspect: "machine",
@@ -2713,6 +2724,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts); its question taken
     // back, queued: at most 3 W past the floor over auth's tests (githost#481).
     rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "machine",
+    method: "PATCH",
+    path: "/machines/:id",
+    accepts: [principal, service(FRONTS, "machines")],
+    subrequests: 0,
+    summary:
+      "{name}: what the person calls one of their computers, in place of what it calls itself, which stays beside it (`callsItself`). In their audit log. The machine. The person themselves only (404 to anyone else); 422 for no name, or one too long.",
+    rows: { read: 25, written: 20 },
   },
   {
     aspect: "machine",
@@ -3134,11 +3155,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    // Taken away from three funders, measured at 50 read and 22 written (funders.test): 40 and 16 as
+    // Taken away from three funders, measured at 51 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
     // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
-    // for an open question (githost#841) and for one that nothing holds (githost#918).
-    rows: { read: 50, written: 22 },
+    // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
+    // answered late (githost#1004).
+    rows: { read: 51, written: 22 },
   },
   {
     aspect: "budget",

@@ -15,7 +15,7 @@
 // The tests drive it in-process; `node plugins/githost/test/stub.ts --port N`
 // serves it for a real Claude Code session, with POST /stub/settle taking a
 // line ({thread, reason, subject, change, range?}, its `now` in `now`). `--session <id>`: the live
-// session it answers with; none without.
+// session it answers with; none without. `--signed-in`: it refuses who comes without a token, as githost does.
 
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -150,9 +150,14 @@ export async function startStub(
     computer?: boolean;
     /** As a githost from before githost#918: every question is one that something waits on. */
     older?: boolean;
+    /** The first so many questions are refused: githost hasn't heard yet that the session is at work (githost#948). */
+    early?: number;
+    /** Refuse whoever comes without a token, as githost does. */
+    signedIn?: boolean;
   } = {},
 ): Promise<Stub> {
   const leaseMs = opts.leaseMs ?? 120_000;
+  let early = opts.early ?? 0;
   const slots = new Map<string, Slot>();
   const acks: string[] = [];
   let acknowledged: readonly { line: string; at: string }[] = [];
@@ -544,6 +549,18 @@ export async function startStub(
             // As githost has it: a window names its generation, and only a runner's own token does without.
             if (a.live === undefined && !runnersToken)
               return text({ moved: true });
+            if (early-- > 0) {
+              const no = {
+                status: 409,
+                error: "The session isn't at work",
+                type: "not-running",
+              };
+              return {
+                isError: true,
+                structuredContent: no,
+                content: [{ type: "text", text: JSON.stringify(no) }],
+              };
+            }
             // On a person's computer, only where Claude Code has said that no data rule applies, or with nothing of it.
             if (
               opts.computer === true &&
@@ -677,6 +694,16 @@ export async function startStub(
           res.writeHead(405).end();
           return;
         }
+        // As githost does: no agent's token, no answer.
+        if (
+          opts.signedIn === true &&
+          !/^Bearer (?!githost-runner-gave-no-token$)\S+$/.test(
+            req.headers.authorization ?? "",
+          )
+        ) {
+          res.writeHead(401).end();
+          return;
+        }
         const m = JSON.parse(body) as Parameters<typeof rpc>[0];
         if (m.id === undefined) {
           res.writeHead(202).end();
@@ -782,7 +809,8 @@ export async function startStub(
 if (import.meta.main) {
   const i = process.argv.indexOf("--port");
   const port = i > 0 ? Number(process.argv[i + 1]) : 0;
-  const stub = await startStub({ port });
+  const signedIn = process.argv.includes("--signed-in");
+  const stub = await startStub({ port, signedIn });
   // Without a live session the plugin sends nothing to the model: it can't know what may be spent.
   const s = process.argv.indexOf("--session");
   if (s > 0)

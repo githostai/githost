@@ -65,8 +65,8 @@ export const stopsOn = (on: string, free: boolean): string =>
 /** The same before there's anywhere to run it, so whose Claude it will use isn't known: both, since either may be it. */
 export const STOPS_EITHER_WAY = `This is a limit, not a price. On a Claude plan, the work ${ON_A_PLAN}. With an API key, Anthropic bills the key for what's used. Either way, the agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
 /** A start's button. "Up to $20" read as a price, and it's the last thing read before it's pressed (githost/program#474). */
-export const startLabel = (limit: string | null): string =>
-  limit === null ? "Start" : `Start, with a ${limit} limit`;
+export const startLabel = (limit: string | null, adds = false): string =>
+  `${adds ? "Add it and start" : "Start"}${limit === null ? "" : `, with a ${limit} limit`}`;
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
 

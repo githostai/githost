@@ -12,7 +12,7 @@ The aim is GitHub's: as safe, and as faithful, so a README written for GitHub re
 
 **There's one renderer,** `crates/engine/src/markdown.rs`. pulldown-cmark parses, then ammonia removes whatever HTML isn't allowed. READMEs, files, issues, comments, reviews and release notes all go through it. Two things don't: the site's own docs, which Astro builds, and a Project's draft issue, which has no repository to render in and shows only paragraphs, code and mentions.
 
-**When its output changes, bump `CODE_CACHE_VERSION`** in `apps/repo/src/code/code-cache.ts`, or readers keep seeing the copies in KV, and the front page's in the repository. A missed bump heals within a day in KV, but a front page keeps the old rendering until its default branch next moves. What's rendered as a push lands is stored with the repository's record, and changes only when that's next built.
+**When its output changes, bump `RENDERED_VERSION`** in `apps/repo/src/code/code-cache.ts`, or readers keep seeing the copies in KV, and the front page's in the repository. A missed bump heals within a day in KV, but a front page keeps the old rendering until its default branch next moves. What's rendered as a push lands is stored with the repository's record, and changes only when that's next built.
 
 **A heading's link to itself is the web's,** added as a page is drawn (`headingLinks` in `apps/web/src/lib/heading-links.ts`), so the engine's HTML and its cached copies have none. Conversations don't get them: two comments may use one heading, and its id would no longer say one place. Like `nest.ts` and `doc.ts`, it finds tags by their text. That's safe only while the engine escapes `<` and `>` inside attributes, which `an_attribute_never_holds_a_bare_tag` in `markdown.rs` holds.
 
@@ -28,6 +28,25 @@ GitHub doesn't publish its list. The nearest one written down is html-pipeline's
 Math becomes MathML on the server, so no script runs to draw it. TeX that doesn't parse is shown as written, and an amount in dollars is prose. Code is highlighted by the file view's own grammars, up to a limit for each document. References such as `#12` and `@login` are links in conversations and plain text in files, as on GitHub.
 
 **A table cell that holds prose is marked `class="prose"`** (`prose_cells`), so a phone can keep that column readable and leave a column of numbers narrow. CSS can't ask how long a cell's text is.
+
+## What it leaves out
+
+**An agent reads the text as it was written, and its person sees it rendered,** so a page says what it doesn't show. The engine
+finds it as it renders (`unwritten` and `unshown` in `markdown.rs`): HTML comments, what's inside `<script>`, `<style>` and
+`<template>`, math that's kept and not drawn, an attribute that holds a sentence, the block between `---` lines at the start,
+words after a code block's language, and link definitions that nothing uses. It writes them after the HTML, in a comment that can
+only be its own, `<!--githost:left-out […]-->` (`packages/lib/src/left-out.ts` reads it).
+
+**A sentence can still hide** in an image's description, a link's title, a `class`, or a comment inside a formula. Those aren't
+counted, because honest ones are everywhere.
+
+- **Pages** show "has hidden text", which opens to the words (`HiddenText.astro`). It's quiet, because templates and tools leave
+  such notes in about a third of public pull requests and comments.
+- **Letters that nobody sees** are drawn where they stand, as in code, but only hidden letters, marks that turn the reading order
+  around, and long runs (`markedProse`). A no-break space in prose is typography.
+- **The API's HTML** has neither, as GitHub's hasn't.
+- **A file's HTML always says it, if only `[]`.** One without it is from an engine that didn't look, so it isn't kept
+  (`settled` in `code-cache.ts`).
 
 ## Outside images
 

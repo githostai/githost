@@ -14,6 +14,7 @@ import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AuditActs from "../../src/audit/audit-acts.ts";
 import * as PermissionLineOps from "../../src/question/permission-line-ops.ts";
 import * as PermissionSql from "../../src/question/permission-sql.ts";
+import * as Question from "../../src/question/question.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
@@ -658,6 +659,46 @@ describe("a yes that waits", () => {
     // Asked for once more, it's a new question.
     expect(await use({ step: "toolu_4" })).toBeNull();
     expect(await asked({ step: "toolu_4" })).not.toBe(id);
+  });
+
+  it("is given whole to the agent's own live session, while its message says that it shows only the beginning (githost#1004)", async () => {
+    const command =
+      "make deploy &&\n  git push origin main # " + "x".repeat(200);
+    const input = inputOf({ command, timeout: 9 });
+    const id = await asked({ input });
+    const whole = async (seal?: string) => {
+      const r = await send(
+        seal ?? (await plugin()),
+        "GET",
+        "/questions/allowed",
+      );
+      return r.status === 200 ? r.body : r.status;
+    };
+    // Nobody has said yes.
+    expect(await whole()).toEqual({ allowed: [] });
+    await press(id, "yes", { digest: await digestOf(input) });
+    const [said] = await saying();
+    expect(said).toMatch(
+      /^Allowed, once, until tomorrow: `make deploy && git push origin main # x+…`\. That's only how it begins: the whole of it is in the call you made\. If you still need it, do exactly the same again, in `\/srv\/harbor`\.$/,
+    );
+    const yes = { id, tool: "Bash", input, folder: "/srv/harbor" };
+    expect(await whole()).toEqual({ allowed: [yes] });
+    expect(Question.yesIn(id + Question.SAID_AS.yes)).toBe(id);
+    for (const other of [id, id + Question.SAID_AS.no, "196f2eb85001182f"])
+      expect(Question.yesIn(other)).toBeUndefined();
+    // Nobody else, its person and another session of the agent's included.
+    expect(await whole(await person())).toBe(403);
+    expect(
+      await whole(
+        await principalSeal("agent", "session", false, "f".repeat(20)),
+      ),
+    ).toEqual({ allowed: [] });
+    // Still on its way up as its plugin takes the message.
+    await moveTo("asleep");
+    expect(await whole()).toEqual({ allowed: [yes] });
+    await moveTo("running");
+    expect(await use({ input })).toEqual({ id });
+    expect(await whole()).toEqual({ allowed: [] });
   });
 
   it("is over in a day, and where the plugin never says how it went, nobody is told that it ran", async () => {

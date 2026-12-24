@@ -207,12 +207,18 @@ impl<D: Find + Copy> Walk<'_, D> {
             return Some(());
         }
         let n = self.tree(new)?;
+        // One name twice: there's no telling which entry is meant.
+        if crate::listed_twice(n.iter().map(|e| e.0.as_bstr())).is_some() {
+            return None;
+        }
         let os = others.iter().map(|o| self.tree(*o)).collect::<Option<Vec<_>>>()?;
         let mut names: Vec<&BString> = n.iter().map(|e| &e.0).chain(os.iter().flatten().map(|e| &e.0)).collect();
         names.sort();
         names.dedup();
         type E = Option<(gix::objs::tree::EntryMode, ObjectId)>;
         let find = |t: &[Entry], name: &BString| -> E { t.iter().find(|e| &e.0 == name).map(|e| (e.1, e.2)) };
+        // Of a name the old folder listed twice, an entry that isn't the new one: putting such a folder right is a change.
+        let was = |t: &[Entry], name: &BString, now: E| -> E { t.iter().filter(|e| &e.0 == name).map(|e| Some((e.1, e.2))).find(|e| *e != now).unwrap_or_else(|| find(t, name)) };
         let sub = |e: E| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
         let leaf = |e: &E| e.is_some_and(|(m, _)| !m.is_tree());
         for name in names {
@@ -220,7 +226,7 @@ impl<D: Find + Copy> Walk<'_, D> {
                 return Some(());
             }
             let ne = find(&n, name);
-            let oe: Vec<E> = os.iter().map(|t| find(t, name)).collect();
+            let oe: Vec<E> = os.iter().map(|t| was(t, name, ne)).collect();
             let at = prefix.len();
             if oe[0] == ne {
                 continue; // unchanged by this push (or, with one side, the same as it)
@@ -398,6 +404,20 @@ mod tests {
     }
     fn list(t: &TipPaths) -> Vec<&str> {
         t.paths.as_ref().unwrap().iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn a_folder_that_lists_one_name_twice_is_unknown_and_putting_it_right_is_a_change() {
+        let r = Repo::new("overlap-twice");
+        let base = r.commit("ci/a.yml", "one\n", "base");
+        let (one, two) = (r.blob("one\n"), r.blob("two\n"));
+        let twice = r.commit_of(&[("ci", r.folder(&[("a.yml", one), ("a.yml", two)]))], base);
+        let got = paths(&r, vec![want("refs/heads/fix", twice, &[base]), want("refs/heads/fix", twice, &[base, base])]);
+        assert!(got.iter().all(|t| t.paths.is_none()));
+        for left in [one, two] {
+            let sound = r.commit_of(&[("ci", r.folder(&[("a.yml", left)]))], twice);
+            assert_eq!(list(&paths(&r, vec![want("refs/heads/main", sound, &[twice])])[0]), ["ci/a.yml"]);
+        }
     }
 
     #[test]

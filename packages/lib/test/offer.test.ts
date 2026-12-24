@@ -21,6 +21,7 @@ void describe("offerOf", () => {
           src: `/mara/tides/images/${PICTURE}`,
           alt: "The page, on a phone",
         },
+        more: true,
       },
     );
   });
@@ -66,8 +67,26 @@ void describe("offerOf", () => {
         words: "You can see tomorrow's tides at https://tides.example/a.html.",
         href: "https://tides.example/a.html",
         image: null,
+        more: true,
       },
     );
+  });
+
+  void it("says whether the comment goes on after that sentence", () => {
+    const it = "You can [open a boat by its name](/mara/tides).";
+    for (const all of [
+      it,
+      `### Done\n\n${it}`,
+      `${it}\n\n![It](/mara/tides/images/${PICTURE})`,
+      `**${it}**`,
+    ])
+      assert.equal(of(all)?.more, false, all);
+    for (const goesOn of [
+      `${it} The numbered addresses are gone.`,
+      `${it}\n\nThat let me take out the lookup by number.`,
+      `${it}\n\n- The numbers are gone.`,
+    ])
+      assert.equal(of(goesOn)?.more, true, goesOn);
   });
 
   void it("offers nothing without a link in that sentence", () => {

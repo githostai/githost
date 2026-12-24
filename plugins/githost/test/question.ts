@@ -63,6 +63,8 @@ interface Case {
   mode?: string;
   /** Its githost is one from before githost#918. */
   older?: boolean;
+  /** Its githost refuses the first so many questions, not having heard yet that the session is at work (githost#948). */
+  early?: number;
   /** Its folder's own `.claude/settings.json`. */
   project?: Record<string, unknown>;
   seconds: number;
@@ -459,6 +461,7 @@ const CASES: Case[] = [
       assert.equal(first.args.rule, "mcp__githost__send");
       assert.match(String(first.args.reason), /^A message to an agent/);
       assert.match(read, /your person has been asked on githost/);
+      assert.doesNotMatch(read, /this rule names by itself/);
       assert.equal(first.over, "allowed");
       assert.equal(stub.questions.length, 2, "one yes is for one step");
       assert.equal(second?.over, undefined);
@@ -499,6 +502,7 @@ const CASES: Case[] = [
       assert.equal(first.args.rule, "Bash(touch:*)");
       assert.match(String(first.args.folder), /\/sub$/);
       assert.match(read, /your person has been asked on githost/);
+      assert.match(read, /this rule names by itself/, "it joins two steps");
       assert.equal(made("sub/ran"), true);
       assert.match(read, /did-it\\?n?"/);
       assert.equal(first.over, "allowed");
@@ -554,6 +558,23 @@ const CASES: Case[] = [
       );
       assert.match(read, /Which regions\?[\\"]+=[\\"]+East, North/);
       assert.equal(q.over, "allowed");
+    },
+  },
+  {
+    // An agent that asks in its first seconds (githost#948).
+    name: "the agent's own question, asked before githost has its session at work: told a little later, and answered",
+    early: 3,
+    call: DATABASE,
+    answer: (stub, q) =>
+      stub.reply(q, [
+        { picked: [0], words: null },
+        { picked: [0], words: null },
+      ]),
+    seconds: 40,
+    holds: ({ stub, read }) => {
+      assert.equal(stub.carried.filter((a) => a.open !== undefined).length, 4);
+      assert.equal(stub.questions[0]?.over, "allowed");
+      assert.match(read, /Which regions\?[\\"]+=[\\"]+East/);
     },
   },
   {
@@ -657,6 +678,7 @@ async function run(c: Case): Promise<string | undefined> {
     runner: c.window !== true,
     computer: c.window === true,
     older: c.older === true,
+    early: c.early ?? 0,
   });
   // As a runner starts one: githost knows the session, and what's said in it goes there.
   if (c.window !== true || c.project !== undefined)

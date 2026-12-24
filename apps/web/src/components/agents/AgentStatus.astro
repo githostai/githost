@@ -129,6 +129,8 @@ const askedPage = askedRepo === null ? null : askedHref(askedRepo, a.asks?.thing
 /** Opened at the question, where the reader's Inbox has it: on a long issue it's far below the top (githost#388). */
 const askedAt = askedPage === null ? null : atWrote(askedPage, askedWords?.wrote ?? null);
 const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").split("/")[1] ?? ""}`;
+/** What it wrote to the reader waits, and so does what it asked on an issue. */
+const askedTwice = held === null && asked !== null && askedAt !== null;
 // Asked about by someone it isn't waiting for you on: the words alone; for you with nothing to answer yet, nothing.
 const asksOther = a.asks !== null && a.asks.id !== selfId && held === null;
 const heldOther = held !== null && !asksMe;
@@ -243,10 +245,17 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {((asksMe && !question) || heldOther) && (
       <div class="sr-asked">
         <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(statusWords(askedWords.words))}</q></> : "."}</> : <>Asked you in a {a.asks?.on === null || a.asks?.on === "message" ? "message" : "comment"} <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
-        {asksMe && held === null && a.asks?.on === "message" ? <QuestionActs login={a.login} shown={shown} on={asked === null ? null : messageAsked(asked.id)} since={a.asks.since}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
+        {asksMe && held === null && (a.asks?.on === "message" || (askedTwice && asked !== null)) ? <QuestionActs login={a.login} shown={shown} on={asked === null ? null : messageAsked(asked.id)} since={askedTwice && asked !== null ? asked.at : a.asks!.since}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
           : answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}
         {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>{held.at.label}<span class="sr-only"> for {shown}</span></a>}
-        {askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
+        {!askedTwice && askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
+      </div>
+    )}
+    {/* Asked in a message and on an issue: each question has its own words above its own button. */}
+    {askedTwice && askedAt !== null && (
+      <div class="sr-asked">
+        <p class="ink-links">Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(statusWords(askedWords.words))}</q></> : "."}</p>
+        <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>
       </div>
     )}
     {steer !== undefined && (!asksMe || (sent !== null && (a.asks?.since ?? 0) <= sent.at)) && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={sent} open={box !== null} /></div>}

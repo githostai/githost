@@ -1109,9 +1109,9 @@ describe("the Inbox's edge", () => {
       let id = "";
       const taken = await rowsOf(stubOf(name), async () => {
         const got = (await send("/deliveries/take")) as {
-          deliveryId: string;
+          delivery: { deliveryId: string };
         };
-        id = got.deliveryId;
+        id = got.delivery.deliveryId;
       });
       // Its lines are remembered while it runs; restarted, it has only the id to go by.
       await evictDurableObject(env.InboxDomain.getByName(name));
@@ -1132,6 +1132,136 @@ describe("the Inbox's edge", () => {
       taken: small.taken.read,
       acked: small.acked.read,
     });
+  });
+
+  it("reads as many rows to take a line, however many it can't hand over yet stand before it (githost#1001)", async () => {
+    /** What a take reads to hand over one line behind `n` others: read before they came, or waiting for a turn. */
+    const costOf = async (n: number, kind: "read" | "waits") => {
+      const name = await fresh("agent");
+      await deliver(name, delivery(1, { event: "first", at: 1 }));
+      await settle(name, 2 * 60_000);
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        const like = String(REPOS.personRepo) + "|Issue|x";
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO slots (key, repo_id, repo, subject, reason, seen_facets, now_facets, said_facets, actor, by, " +
+              "fired, rings, change, at, updated_at) " +
+              "SELECT ? || n, repo_id, repo, subject, reason, seen_facets, now_facets, said_facets, actor, by, " +
+              "fired, rings, change, at - 1, updated_at FROM slots, i WHERE key NOT LIKE '%|x%' RETURNING key",
+            n,
+            like,
+          )
+          .toArray();
+        sql
+          .exec(
+            "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, updated_at, actor) " +
+              "SELECT s.key, s.repo_id, s.repo, s.subject, s.reason, 1, s.at, s.actor FROM slots s " +
+              "WHERE s.key LIKE ? RETURNING key",
+            like + "%",
+          )
+          .toArray();
+        // Each becomes what it is as githost makes it so, one write after another.
+        if (kind === "read")
+          sql.exec(
+            "UPDATE threads SET unread = 0 WHERE key LIKE ?",
+            like + "%",
+          );
+        else {
+          sql.exec(
+            "INSERT INTO asks (key, pending) SELECT key, '[7]' FROM slots WHERE key LIKE ?",
+            like + "%",
+          );
+          sql.exec("UPDATE asks SET outside = 1 WHERE key LIKE ?", like + "%");
+        }
+      });
+      let threads = 0;
+      const rows = await rowsOf(stubOf(name), async () => {
+        const got = (await ok(
+          name,
+          "POST",
+          "/deliveries/take",
+          as("agent"),
+        )) as { delivery: { threads: unknown[] } | null };
+        threads = got.delivery?.threads.length ?? 0;
+      });
+      return { threads, read: rows.read };
+    };
+    for (const kind of ["read", "waits"] as const) {
+      // A take starts a turn, so those that wait go with it: enough of them for a full delivery each time.
+      const few = await costOf(kind === "read" ? 3 : 50, kind);
+      const many = await costOf(300, kind);
+      expect(few.threads, kind).toBe(kind === "read" ? 1 : 20);
+      expect(many, kind).toEqual(few);
+    }
+  });
+
+  it("hands over a line read before it was taken once it's unread again, or rings again after its thread went (githost#1001)", async () => {
+    const name = await fresh("agent");
+    const taken = async (): Promise<number> => {
+      fake.skew += 3 * 60_000;
+      const got = (await ok(
+        name,
+        "POST",
+        "/deliveries/take",
+        as("agent"),
+      )) as Inbox.TakeAnswer;
+      return got.delivery?.threads.length ?? 0;
+    };
+    const write = (query: string): Promise<void> =>
+      runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        state.storage.sql.exec(query).toArray();
+      });
+    await deliver(name, delivery(1, { event: "first", at: 1 }));
+    await settle(name, 2 * 60_000);
+    const [thread] = (await threadsOf(name, "agent")).threads;
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(thread?.threadId) + "/read",
+      as("agent"),
+    );
+    expect(await taken()).toBe(0);
+    await write("UPDATE threads SET unread = 1");
+    expect(await taken()).toBe(1);
+    // Never acknowledged and read, its thread is taken by retention before its slot.
+    await write("UPDATE threads SET unread = 0");
+    expect(await taken()).toBe(0);
+    await write("DELETE FROM threads");
+    await deliver(name, delivery(2, { event: "second", at: 2 }));
+    await settle(name, 2 * 60_000);
+    expect(await taken()).toBe(1);
+  });
+
+  it("counts what's ready for a channel's hello past any number of lines that wait for a turn", async () => {
+    const name = await fresh("agent");
+    for (let i = 1; i <= 41; i++)
+      await deliver(name, {
+        ...delivery(i, { event: "w" + String(i), at: i }),
+        subject: {
+          type: "Issue",
+          number: i,
+          title: "Issue " + String(i),
+          url: "/x",
+        },
+      });
+    await settle(name, 2 * 60_000);
+    // All but the newest were asked for only by others.
+    const counts = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "INSERT INTO asks (key, pending) SELECT key, '[7]' FROM slots ORDER BY at LIMIT 40",
+        );
+        sql.exec("UPDATE asks SET outside = 1");
+        const count = (lane: SlotsSql.Lane): number =>
+          SlotsSql.countReady(sql, now(), [], null, lane, 40);
+        return [count(SlotsSql.LANE.now), count(SlotsSql.LANE.waits)];
+      },
+    );
+    expect(counts).toEqual([1, 40]);
   });
 
   it("asks auth to start an agent that has never called its Inbox for each message to it, and none once it has (githost#813)", async () => {
@@ -1793,6 +1923,29 @@ describe("the Inbox's edge", () => {
       again: 1,
     });
     expect(await hear(three)).toEqual(["2"]);
+
+    // A restart of the third is told at once, and then doesn't start: the third goes on, takes what comes, and
+    // answers again for what it took in (githost#1018).
+    const four = await as_("s-4");
+    const took = await acked(three);
+    const refused = { delivery: null, moved: true };
+    await left("s-3", newest + 3, { to: "s-4" });
+    expect((await three("POST", "/deliveries/take")).body).toMatchObject(
+      refused,
+    );
+    await left("s-4", newest + 4, { to: "s-3" });
+    expect(await acked(three)).toEqual(took);
+    await deliver(name, delivery(3, { event: "l3" }));
+    expect((await four("POST", "/deliveries/take")).body).toMatchObject(
+      refused,
+    );
+    expect(await hear(three)).toEqual(["3"]);
+    // Restarted again since, for good: the first failure, said late, doesn't bring it back.
+    await left("s-3", newest + 6, { to: "s-5" });
+    await left("s-4", newest + 5, { to: "s-3" });
+    expect((await three("POST", "/deliveries/take")).body).toMatchObject(
+      refused,
+    );
   });
 
   it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {
@@ -3928,7 +4081,7 @@ describe("threads: settling, counts and reads", () => {
     await settle(name);
     const used = await ownRowsOf(stubOf(name), () => called(5_000, true));
     // Its declaration has the issue's thread besides (12 and 9).
-    expect(used).toEqual({ read: 70, written: 20 });
+    expect(used).toEqual({ read: 80, written: 40 });
     expect((await unread()).size).toBe(4);
   });
 
@@ -5563,6 +5716,54 @@ describe("push: devices, the allowlist, quiet hours", () => {
     ]);
   });
 
+  it("rings again for what an agent now stands still for, though the first ring was never opened (githost#918)", async () => {
+    const name = await fresh("stranger");
+    const phone = await put(name, "phone", "https://push.example.test/phone");
+    expect(phone.status).toBe(200);
+    await phone.text();
+    const start = now();
+    const said = (n: number, waits: string, step: string, quiet = false) => {
+      const v = start + n;
+      return deliver(name, {
+        ...delivery(0, { event: "ring/" + String(v) }),
+        repo: null,
+        subject: {
+          type: "PermissionAsk",
+          id: String(A.agent),
+          title: "scout asks: " + step,
+          url: "/agents/mona/scout#question",
+        },
+        reason: "permission_ask",
+        state: {
+          v,
+          now: { ask: "1", wants: "ask you something", step, waits },
+          was: {},
+        },
+        at: v,
+        ...(quiet ? { quiet: true } : {}),
+      });
+    };
+    const rung = async () => {
+      await settle(name);
+      await settle(name);
+      return fake.pushes.length;
+    };
+    await said(10, "1", "Which database?");
+    expect(await rung()).toBe(1);
+    // Never opened, and Claude Code stands still for another.
+    await said(20, "held", "Which region?");
+    expect(await rung()).toBe(2);
+    expect(fake.pushes[1]?.push).toMatchObject({
+      title: "scout asks: Which region?",
+      body: "It's waiting for your answer",
+    });
+    // The line goes back to the first one, which is no news. It's one line all along.
+    await said(30, "1", "Which database?", true);
+    expect(await rung()).toBe(2);
+    expect(await unread(name, "stranger")).toBe(1);
+    expect((await threadsOf(name, "stranger")).threads).toHaveLength(1);
+  });
+
   it("sends an account notice that says so, held through quiet hours, and none once it's settled or read (githost#841)", async () => {
     const name = await fresh("stranger");
     for (let i = 0; i < MAX_DEVICES; i++)
@@ -7183,6 +7384,65 @@ describe("taking without the channel, and a narrowed token", () => {
     ]);
   });
 
+  it("gives an agent one act in one delivery: what it's woken for takes along what still settles (githost#1019)", async () => {
+    // A merge: the answer to a watch of its own, and the same pull request's state, which settles for longer.
+    const merged = async (
+      name: string,
+      who: "agent" | "person",
+    ): Promise<string[]> => {
+      const done = { what: "merged", how: "", askedAt: 0, why: "" };
+      await deliver(
+        name,
+        delivery(1, {
+          event: "m1",
+          reason: "watch_done",
+          state: {
+            v: 5,
+            now: { done: JSON.stringify(done) },
+            was: { done: "" },
+          },
+        }),
+      );
+      await deliver(
+        name,
+        delivery(1, {
+          event: "m2",
+          reason: "state_change",
+          state: { v: 6, now: { state: "merged" }, was: { state: "open" } },
+        }),
+      );
+      await settle(name, 3_000);
+      return (await threadsOf(name, who)).threads.map((t) => t.reason);
+    };
+    const agent = await fresh("agent");
+    const take = async (): Promise<number> => {
+      const res = await call(agent, "POST", "/deliveries/take", as("agent"));
+      const got = await res.json<{ delivery: { threads: unknown[] } | null }>();
+      return got.delivery?.threads.length ?? 0;
+    };
+    expect(await take()).toBe(0);
+    expect((await merged(agent, "agent")).toSorted()).toEqual([
+      "state_change",
+      "watch_done",
+    ]);
+    expect(await take()).toBe(2);
+    // Alone, a change of state wakes nobody, and waits for more as before.
+    await deliver(
+      agent,
+      delivery(2, {
+        event: "m3",
+        reason: "state_change",
+        state: { v: 7, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
+    await settle(agent, 3_000);
+    expect(await take()).toBe(0);
+    // A person's list costs nobody a turn: each line keeps its own time.
+    expect(await merged(await fresh("person"), "person")).toEqual([
+      "watch_done",
+    ]);
+  });
+
   it("keeps a waiting answer when its repository is muted, and lets nothing else named like one through", async () => {
     const name = await fresh("agent");
     const done = { what: "closed", how: "", askedAt: 0, why: "then merge #3" };
@@ -8459,7 +8719,7 @@ describe("who's asking", () => {
       });
     const waiting = (name: string): Promise<readonly string[]> =>
       runInDurableObject(stubOf(name), (_: InboxDomain, state) =>
-        SlotsSql.unackedRings(state.storage.sql).map(
+        SlotsSql.findUnacked(state.storage.sql, Infinity, () => true).map(
           (r) => r.key.split("|").at(-1) ?? "",
         ),
       );
@@ -10398,6 +10658,59 @@ describe("what's ready (GET /ready)", () => {
     expect(two.groups[0]?.more).toBe(true);
   });
 
+  it("tells a list of what waits what's unread on something assigned to them, though it names nobody (githost#157)", async () => {
+    const name = await fresh("person");
+    const said = (id: number, words: string): string =>
+      JSON.stringify({
+        by: A.agent,
+        at: id * 1000,
+        words,
+        more: false,
+        passages: [],
+      });
+    const write = (n: number, v: number, now: Record<string, string>) =>
+      deliver(name, {
+        ...on(REPOS.personRepo, n, v, "comment", now, { comments: "0" }),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    const assigned = { assigned: "1", state: "open", comments: "1" };
+    await write(1, 11, {
+      ...assigned,
+      "wrote:comment:11": said(11, "Which of the two dates is right?"),
+    });
+    // Nobody is assigned the second, and the third is closed.
+    await write(2, 12, {
+      comments: "1",
+      "wrote:comment:12": said(12, "Moving on."),
+    });
+    await write(3, 13, {
+      ...assigned,
+      state: "closed",
+      "wrote:comment:13": said(13, "Done."),
+    });
+    await settle(name);
+    const kindsOfHome = "?waiting=1&kinds=review,mention";
+    const waiting = await ready(name, kindsOfHome);
+    expect(waiting.groups).toEqual([]);
+    expect(waiting.mentioned).toEqual([REPOS.personRepo]);
+    expect(waiting.news?.map((n) => n.said)).toEqual([
+      {
+        by: A.agent,
+        words: "Which of the two dates is right?",
+        wrote: { what: "comment", id: 11 },
+      },
+    ]);
+    const { threads } = await threadsOf(name, "person");
+    for (const t of threads)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(t.threadId) + "/read",
+        as("person"),
+      );
+    expect((await ready(name, kindsOfHome)).mentioned).toEqual([]);
+  });
+
   it("gives the messages asked for by id, read or not, in their words, and none it doesn't hold (githost#716)", async () => {
     const name = await fresh("person");
     const text = "May I spend another $20? " + "x".repeat(2_000);
@@ -11658,6 +11971,10 @@ describe("what's ready (GET /ready)", () => {
       if (done) await putAway();
       await deliver(name, turn(12, "1"));
       expect(kinds(await ready(name))).toEqual(["review:1"]);
+      // It says why it's back, and not that somebody asks for a first one (githost#157).
+      const replied = async () =>
+        (await ready(name)).groups[0]?.asks[0]?.replied;
+      expect(await replied()).toBe(true);
       // It's only what's ready that changes: nothing rings.
       await settle(name);
       expect((await threadsOf(name, "person")).threads).toEqual([]);
@@ -11670,6 +11987,7 @@ describe("what's ready (GET /ready)", () => {
       await deliver(name, ask(20));
       await settle(name);
       expect(kinds(await ready(name))).toEqual(["review:1"]);
+      expect(await replied()).toBeUndefined();
       expect(
         (await threadsOf(name, "person")).threads.map((t) => t.reason),
       ).toEqual(["review_requested"]);

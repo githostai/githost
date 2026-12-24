@@ -93,15 +93,10 @@ export default async function walk(w: Walk): Promise<void> {
     console.log(`${name} says: ${says}`);
     if (name !== "tree")
       check(`${name} doesn't say it's resting`, !/resting/i.test(says), says);
-    check(
-      `${name} doesn't say that a message is on its way`,
-      !/on its way|brings it back|wakes it/i.test(says),
-      says,
-    );
     if (REMEDY.has(name))
       check(
-        `${name} says what to do first`,
-        /update githost-runner/i.test(says),
+        `${name} says to start it again, then what to do if that doesn't help`,
+        /start.*update githost-runner/i.test(says),
         says,
       );
     await shot(`${name}-1440-light`);
