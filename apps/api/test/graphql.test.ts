@@ -17,7 +17,7 @@ import type * as Ci from "@githost/repo/ci";
 import type * as Issues from "@githost/repo/issues";
 import type * as Projects from "@githost/repo/projects";
 import type * as Protection from "@githost/repo/protection";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Repo from "@githost/repo/repo";
 import catalog from "../../../tests/gh/catalog.json";
@@ -2212,6 +2212,58 @@ describe("a fork head's repository", () => {
       });
       bounded(r);
     }
+  });
+
+  it("answers null for a fork that was never here, a pull request's copied from GitHub, alone and in a list (githost#605)", async () => {
+    const copied = {
+      ...PULL_VAL,
+      head: { ...PULL_VAL.head, repoId: Pulls.NEVER_HERE, goneAt: 1 },
+    };
+    const w = fakeWorld({
+      repo: (s) => {
+        const path = s.path.split("?")[0] ?? "";
+        if (s.method === "GET" && path.endsWith("/view"))
+          return { status: 200, body: { ...VIEW, pull: copied } };
+        if (s.method === "GET" && path === "/pulls")
+          return {
+            status: 200,
+            body: {
+              items: [{ ...copied, queue: null, checks: null }],
+              next: null,
+              counts: { open: 1, closed: 0 },
+            } satisfies Issues.List<Pulls.Listed>,
+          };
+        return graphqlRepo(s);
+      },
+    });
+    const asked =
+      "number isCrossRepository headRefName headRepository{ nameWithOwner } headRepositoryOwner{ login }";
+    const shown = {
+      number: PULL_VAL.number,
+      isCrossRepository: true,
+      headRefName: PULL_VAL.head.ref,
+      headRepository: null,
+      headRepositoryOwner: null,
+    };
+    const one = await gql(
+      w,
+      "query($id:ID!){ node(id:$id){ ...on PullRequest{ " + asked + " } } }",
+      { id: PR_ID },
+    );
+    expect(answerOf(one)).toEqual({ data: { node: shown }, errors: [] });
+    bounded(one);
+    // As `gh pr list` asks.
+    const list = await gql(
+      w,
+      '{ repository(owner:"acceptance",name:"pin"){ pullRequests(first:5){ nodes{ ' +
+        asked +
+        " } } } }",
+    );
+    expect(answerOf(list)).toEqual({
+      data: { repository: { pullRequests: { nodes: [shown] } } },
+      errors: [],
+    });
+    bounded(list);
   });
 
   it("names a private base's fork to whoever reads the base, private, as GitHub's private forks take on its access", async () => {

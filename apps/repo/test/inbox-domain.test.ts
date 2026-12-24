@@ -5693,6 +5693,54 @@ describe("push: devices, the allowlist, quiet hours", () => {
     ]);
   });
 
+  it("rings again for what an agent now stands still for, though the first ring was never opened (githost#918)", async () => {
+    const name = await fresh("stranger");
+    const phone = await put(name, "phone", "https://push.example.test/phone");
+    expect(phone.status).toBe(200);
+    await phone.text();
+    const start = now();
+    const said = (n: number, waits: string, step: string, quiet = false) => {
+      const v = start + n;
+      return deliver(name, {
+        ...delivery(0, { event: "ring/" + String(v) }),
+        repo: null,
+        subject: {
+          type: "PermissionAsk",
+          id: String(A.agent),
+          title: "scout asks: " + step,
+          url: "/agents/mona/scout#question",
+        },
+        reason: "permission_ask",
+        state: {
+          v,
+          now: { ask: "1", wants: "ask you something", step, waits },
+          was: {},
+        },
+        at: v,
+        ...(quiet ? { quiet: true } : {}),
+      });
+    };
+    const rung = async () => {
+      await settle(name);
+      await settle(name);
+      return fake.pushes.length;
+    };
+    await said(10, "1", "Which database?");
+    expect(await rung()).toBe(1);
+    // Never opened, and Claude Code stands still for another.
+    await said(20, "held", "Which region?");
+    expect(await rung()).toBe(2);
+    expect(fake.pushes[1]?.push).toMatchObject({
+      title: "scout asks: Which region?",
+      body: "It's waiting for your answer",
+    });
+    // The line goes back to the first one, which is no news. It's one line all along.
+    await said(30, "1", "Which database?", true);
+    expect(await rung()).toBe(2);
+    expect(await unread(name, "stranger")).toBe(1);
+    expect((await threadsOf(name, "stranger")).threads).toHaveLength(1);
+  });
+
   it("sends an account notice that says so, held through quiet hours, and none once it's settled or read (githost#841)", async () => {
     const name = await fresh("stranger");
     for (let i = 0; i < MAX_DEVICES; i++)

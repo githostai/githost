@@ -166,7 +166,7 @@ const askingOf = async (as: "person" | "agent") =>
     (await send(await principalSeal(as, "session"), "GET", "/session"))
       .body as { asking: unknown }
   ).asking;
-const moveTo = (state: "running" | "asleep" | "ended") =>
+const moveTo = (state: "starting" | "running" | "asleep" | "ended") =>
   inAgent((c) => {
     const session = SessionSql.selectLive(c.sql, AGENT);
     if (session === undefined) throw new Error("no live session");
@@ -594,6 +594,19 @@ describe("an agent's question, answered on githost", () => {
       (await send(await person(), "GET", "/questions")).body,
     ).toMatchObject({ open: [] });
     expect(await press(before)).toMatchObject({ status: 409 });
+  });
+
+  it("isn't taken yet from a session githost hasn't heard is at work, and says so by a type of its own", async () => {
+    // The plugin tries again on this type alone (notYet, plugins/githost/hooks/register.ts): any other no is final.
+    for (const state of ["starting", "asleep"] as const) {
+      await moveTo(state);
+      expect(await asks()).toMatchObject({
+        status: 409,
+        body: { type: "not-running" },
+      });
+    }
+    await moveTo("running");
+    expect(await asks()).toMatchObject({ status: 200, body: { moved: false } });
   });
 
   it("is only for the session the agent is live in, and goes only where the conversation may", async () => {

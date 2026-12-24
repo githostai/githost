@@ -6516,15 +6516,10 @@ void describe("server rendering", () => {
       draft,
       /This pull request is still a draft It merges by itself once it's marked ready for review\./,
     );
-    assert.match(
-      draft,
-      /Merging is on (?:a )?You turned it on\. It merges by itself as soon as it's marked ready for review\. Turn off/,
-    );
-    // Whoever is about to press it reads what the press does.
-    assert.match(
-      draft,
-      /Marking it ready merges it: nothing else holds it, and merging is on\. Ready for review/,
-    );
+    assert.match(draft, /Merging is on (?:a )?You turned it on\. Turn off/);
+    // The button itself says what the press does, and nothing under it says to mark it ready first.
+    assert.match(draft, /Draft Nothing else holds it\. Mark ready and merge/);
+    assert.doesNotMatch(draft, /Mark it ready for review first/);
     const unapproved = await box(7);
     assert.match(
       unapproved,

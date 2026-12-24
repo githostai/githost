@@ -1169,8 +1169,10 @@ function fireSlot(
     else AsksSql.forget(sql, key);
   }
   // Until it's read, a thread folds later changes in silently. It rings again only when
-  // a request rises; a goal never folds (it's the session's instruction now).
-  if (open && reason !== "goal" && rank(reason) >= rank(thread.reason)) {
+  // a request rises; a goal never folds (it's the session's instruction now), nor does what an agent asks its person: its
+  // Account says when that's news, and sends the rest quiet (githost#918).
+  const folds = reason !== "goal" && reason !== "permission_ask";
+  if (open && folds && rank(reason) >= rank(thread.reason)) {
     ThreadsSql.fold(sql, write);
     SlotsSql.settleFold(sql, key, t, JSON.stringify(settled));
     pushAsItStands(context, key);
