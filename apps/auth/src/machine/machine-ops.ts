@@ -13,6 +13,7 @@ import * as CredentialSql from "../credential/credential-sql.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import * as Machine from "./machine.ts";
 import type * as MachineActor from "./machine-actor.ts";
 import * as MachineClient from "./machine-client.ts";
@@ -111,6 +112,11 @@ function parseAnswerBody(body: unknown): Machine.AnswerBody {
     pictures: flagOf(body, "pictures"),
     subagents: flagOf(body, "subagents"),
   };
+}
+
+/** PATCH /machines/:id's body: what its person calls it. */
+function parseNameBody(body: unknown): string {
+  return RunnerOps.parseName(isObj(body) ? body["name"] : undefined);
 }
 
 /** Only the person themselves reads or answers for their machines; to anyone else there are none. */
@@ -215,6 +221,7 @@ function askedOfKept(
           ) ?? undefined)
         : undefined,
     askedAt: kept.askedAt,
+    called: kept.callsItself === null ? null : kept.name,
   };
 }
 
@@ -222,17 +229,25 @@ function askedOfKept(
 const nameRead = (name: string): string =>
   name.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
 
-/** Whether they keep another computer by that name, from before this one (1 query). */
-const hasAnother = (
+/**
+ * Another computer they keep from before this one that goes by its name, or calls itself that and has a name of
+ * theirs (`as`), if there is one (1 query). One they've named themselves is known by that, and is no second one.
+ */
+function anotherLike(
   { sql, entity }: Account.Context,
   machine: Machine.Val,
-): boolean =>
-  MachineSql.listMachines(sql, entity.accountId).some(
-    (m) =>
-      m.machineId !== machine.machineId &&
-      m.askedAt <= machine.askedAt &&
-      nameRead(m.name) === nameRead(machine.name),
+): Pick<MachineActor.AskMessage, "another" | "as"> {
+  if (machine.callsItself !== null) return {};
+  const name = nameRead(machine.name);
+  const before = MachineSql.listMachines(sql, entity.accountId).filter(
+    (m) => m.machineId !== machine.machineId && m.askedAt <= machine.askedAt,
   );
+  if (before.some((m) => nameRead(m.name) === name)) return { another: true };
+  const as = before.find(
+    (m) => m.callsItself !== null && nameRead(m.callsItself) === name,
+  )?.name;
+  return as === undefined ? {} : { another: true, as };
+}
 
 /** In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. */
 function queueAsk(
@@ -242,7 +257,6 @@ function queueAsk(
   at: number,
   agentId?: number,
 ): void {
-  const another = asked && hasAnother(context, machine);
   const message: MachineActor.AskMessage = {
     type: "machine/ask",
     machineId: machine.machineId,
@@ -250,7 +264,7 @@ function queueAsk(
     asked,
     at,
     ...(agentId === undefined ? {} : { agentId }),
-    ...(another ? { another } : {}),
+    ...(asked ? anotherLike(context, machine) : {}),
   };
   // The same question already waiting to be asked is asked once.
   if (asked)
@@ -310,6 +324,14 @@ async function askPerson(
     heard.answer,
     heard.subagents,
   );
+  if (heard.called !== undefined)
+    MachineSql.setCalled(
+      context.sql,
+      agent.accountId,
+      machine.id,
+      askedId,
+      heard.called,
+    );
   return heard;
 }
 
@@ -334,12 +356,16 @@ async function answerOf(
     );
   const before = choice();
   if (before?.answer === "machine") {
+    let called: Machine.Asked["called"];
     try {
-      await askAt(access, agent, askedId, { machine, atWork: true });
+      ({ called } = await askAt(access, agent, askedId, {
+        machine,
+        atWork: true,
+      }));
     } catch (error) {
       console.error("machine: its person hasn't heard it's in use", error);
     }
-    return { ...UNASKED, answer: "machine" };
+    return { ...UNASKED, answer: "machine", called };
   }
   const chosenAt = before?.answer === "githost" ? before.at : undefined;
   const asked = await askAt(access, agent, askedId, {
@@ -369,6 +395,7 @@ async function answerOf(
       pictures: now.pictures,
       subagents: now.subagents,
       yes: now.answer === "githost" ? now.mark : undefined,
+      called: asked.called,
     };
   return {
     ...asked,
@@ -437,6 +464,36 @@ function answerMachine(
     if (kept === undefined) throw notFound();
     return kept;
   });
+}
+
+/**
+ * PATCH /machines/:id: the person gives one of their computers a name, which only they are shown (githost#928).
+ * What it calls itself stays beside it. In their audit log, as another computer's new name is.
+ */
+function renameMachine(
+  access: Account.ContextAccess,
+  machineId: string,
+  name: string,
+  now: number,
+): Machine.Val {
+  const accountId = requirePerson(access);
+  const { context } = access;
+  const before = MachineSql.selectMachine(context.sql, accountId, machineId);
+  if (before === undefined) throw notFound();
+  if (before.name === name) return before;
+  AuditActs.byCaller(access, now, () => {
+    MachineSql.renameMachine(context.sql, accountId, machineId, name);
+    AuditSql.entry(context.sql, {
+      what: "computer-name",
+      who: null,
+      on: { kind: "computer", id: machineId },
+      before: { name: before.name },
+      after: { name },
+    });
+  });
+  const kept = MachineSql.selectMachine(context.sql, accountId, machineId);
+  if (kept === undefined) throw notFound();
+  return kept;
 }
 
 /**
@@ -614,6 +671,8 @@ export {
   listChoices,
   listMachines,
   removeMachine,
+  renameMachine,
+  parseNameBody,
   parseAnswerBody,
   parseChoiceBody,
   setChoice,
