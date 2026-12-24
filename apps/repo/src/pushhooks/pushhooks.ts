@@ -24,6 +24,10 @@ const MAX_GLOBS = 32;
 const MAX_SPEC = 4096;
 /** The push option an admin skips the program's hooks with. */
 const SKIP_OPTION = "githost.hooks";
+/** Why a run was skipped when an admin pushed mods alone: nothing went wrong, so the Mods page tells it by these words. */
+const ONLY_MODS = "an admin's push that changes only .githost/";
+/** What a pass starts with when its hook judged a push it wasn't shown whole; what was left out follows. The Mods page tells it by these words. */
+const SAW_PART = "saw only part of this push: ";
 /** githost itself, for its own refusals (who may change the hooks). */
 const HOST = "githost";
 
@@ -76,15 +80,6 @@ interface Start {
   /** `-o githost.hooks=skip`, already allowed by start (an admin's, the only value). */
   readonly skip: boolean;
   /** Anyone may read the repository: its saved work is judged too (pushhooks-judge.ts judged). */
-  readonly isPublic: boolean;
-}
-
-/**
- * What a repository's object still on deploy 59 answers in place of `Start`: one file's hooks. For the few minutes a
- * deploy takes; it goes in the deploy after 60 (githost#931).
- */
-interface OlderStart {
-  readonly registration: object | null;
   readonly isPublic: boolean;
 }
 
@@ -240,6 +235,8 @@ interface Listing {
   readonly stopped: readonly RunRow[];
   /** Each hook's latest run that failed, in the past week and by its file as it is, whatever ran since. */
   readonly failed: readonly RunRow[];
+  /** Each hook's latest refusal of a push, however old, whatever ran since. */
+  readonly refused: readonly RunRow[];
   readonly limit: number;
 }
 
@@ -355,7 +352,6 @@ export type {
   Listing,
   Registering,
   ListedMod,
-  OlderStart,
   ModsWrite,
   ModWrite,
   RunRow,
@@ -370,9 +366,11 @@ export {
   MAX_GLOBS,
   MAX_MATCHERS,
   MAX_SPEC,
+  ONLY_MODS,
   REGISTERING_PER_DAY,
   RUNS_MAX,
   RUNS_PER_PUSH,
+  SAW_PART,
   SKIP_OPTION,
   TRIED_PER_DAY,
 };

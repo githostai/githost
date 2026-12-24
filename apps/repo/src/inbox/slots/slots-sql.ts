@@ -314,7 +314,7 @@ function quietSlot(
     .toArray();
 }
 
-/** A look: `seen` and `now` as the look leaves them; closed (nothing pending) unless `open`. */
+/** A look: `seen` and `now` as the look leaves them; closed (nothing pending) unless `open`. `askedAt` is when `ask` was asked, where that's before the look. */
 function lookSlot(
   sql: SqlStorage,
   key: string,
@@ -323,8 +323,9 @@ function lookSlot(
   t: number,
   open: boolean,
   ask: Inbox.AskKind | null | undefined,
+  askedAt = t,
 ): void {
-  const set = askSet(ask, t);
+  const set = askSet(ask, askedAt);
   sql
     .exec(
       "UPDATE slots SET seen_facets = ?, now_facets = ?, updated_at = ?" +
