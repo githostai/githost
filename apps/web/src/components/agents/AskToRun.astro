@@ -172,7 +172,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
         {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
         <OwnQuestion short={short} asks={runs.asks} answerable id={ID} titled={titled} />
       </form>}
-      {may.reply && <p class="ask-about" data-beside-answer>{late ? `${short} has gone to sleep since. Your answer goes to it as a message, with the question, and wakes it.` : `Kept as a message to ${short}, with the question.`}</p>}
+      {may.reply && <p class="ask-about" data-beside-answer>{late ? `${short} has stopped waiting since. Your answer goes to it as a message, with the question, and wakes it.` : `Kept as a message to ${short}, with the question.`}</p>}
       <div class="ask-acts">
         {may.reply && <div class="ask-yes"><Button type="submit" form={`${ID}-form`} name="answer" value="reply">Answer</Button></div>}
         {may.refuse && (
@@ -200,7 +200,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   )}
   {answerable && !asks && (
     <div class="ask-form">
-      {late ? <p class="ask-about">{short} has gone to sleep since. Your answer wakes it. If you allow this, {short} may run exactly this on {there}, once, within a day.</p>
+      {late ? <p class="ask-about">{short} has stopped waiting since. Your answer wakes it. If you allow this, {short} may run exactly this on {there}, once, within a day.</p>
         : !ask.held && <p class="ask-about">{working ? `${short} goes on with other work meanwhile.` : `${short} has done what it could without this.`} If you allow this, {short} may run exactly this, once, within a day.</p>}
       {ask.saidNo !== null && <p class="ask-note"><Icon name="info" /><span>{ask.saidNo.you ? "You" : "Somebody else who may answer"} said no to this <Time at={ask.saidNo.at} format="day-time" />.</span></p>}
       {!may.allow && (

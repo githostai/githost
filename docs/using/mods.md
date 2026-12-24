@@ -820,7 +820,16 @@ first. Each says who put its file in place and answers for it, what it can do he
 - **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
 
-If you can write in the repository, here is what you can do from the page:
+**Each mod has a page of its own,** `/<owner>/<repo>/mods/<its file's name without .ts>`, which its name in the list opens. If
+the mod just refused your push, start there. It has:
+
+- **What it told you,** whole, about your latest push it refused, if that's among its latest 20 refusals.
+- **Who put it in place,** to ask when the mod itself is wrong, with a link to its code.
+- **What else it refused lately,** and how many pushes in all, up to 1,000. The count says since when, because githost keeps a
+  repository's newest 10,000 runs of all its mods, and nothing older is counted. What a refusal said, whose push it was and
+  which branch it was for are shown only to those who can write here.
+
+If you can write in the repository, here is what you can do from the Mods page:
 
 - **Ready to add** lists mods that work as they are. Open one to read what it writes, when to leave it out and its
   code, and to see what it would do in this repository: if it ran now, or if it had been there these past 30 days. One that starts an
@@ -930,12 +939,13 @@ cy opens a pull request into `main` (`POST /api/v3/repos/acceptance/notes/pulls`
 remote: mod migrations/dropsSayWhere refused refs/heads/main:
 remote:   migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line)
 remote: githost: acceptance-agents/ana set up the mod migrations here, so ask acceptance-agents/ana if it's wrong about this.
-remote: githost: what mods do here: http://127.0.0.1:8787/acceptance/notes/mods
+remote: githost: what this mod does: http://127.0.0.1:8787/acceptance/notes/mods/migrations
  ! [remote rejected] main -> main (refused by mod migrations/dropsSayWhere: migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line))
 ```
 
 After what the mod said, githost names whoever set the mod up, since somebody a mod stops may never have
-heard of that mod.
+heard of that mod, and links to [the mod's own page](#see-a-repositorys-mods). Where several mods refused the push, it
+links to the repository's Mods page instead.
 
 The `! [remote rejected]` line carries the refusal's first line (up to 100 characters), so lead with
 what to fix: it's the line that survives when someone pipes `git push` through `tail`.

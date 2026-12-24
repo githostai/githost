@@ -8,7 +8,12 @@
 // The facts are githost's and the sentence is the author's, so the page keeps them apart: a comment can
 // be wrong, and what githost registered can't.
 
-import { type Listing, ONLY_MODS, SAW_PART } from "@githost/repo/pushhooks";
+import {
+  type Listing,
+  ONLY_MODS,
+  type Refusals,
+  SAW_PART,
+} from "@githost/repo/pushhooks";
 import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
 
 type Listed = Listing["mods"][number];
@@ -488,6 +493,55 @@ const ofAgent = (why: string, agent: string | undefined): string =>
     : /^(?:'s| (?:is|has)) /.test(why.slice(agent.length))
       ? `the agent${why.slice(agent.length)}`
       : why;
+
+/** One push a mod refused, for its own page. */
+export interface RefusedPush {
+  readonly at: number;
+  /** Who pushed, by login; null: this reader isn't told, or nothing says. */
+  readonly by: string | null;
+  /** The branch or tag, by its short name; null as `by`. */
+  readonly to: string | null;
+  /** What whoever pushed was told, whole; null: this reader isn't told. */
+  readonly words: string | null;
+}
+
+/** What a mod has refused: the reader's own latest first, since they may have just been stopped by it (githost#881). */
+export interface Refused {
+  readonly yours: RefusedPush | null;
+  /** The rest of the latest, newest first. */
+  readonly others: readonly RefusedPush[];
+  /** "12 pushes", "more than 1,000 pushes", "none". */
+  readonly many: string;
+  /** Since when `many` counts: runs older than that are gone. Null: no mod has run here. */
+  readonly since: number | null;
+}
+
+/** What GET /push-hooks/mods/:file/refused answers, to `viewer`. */
+export function refusedOf(r: Refusals, viewer: string | undefined): Refused {
+  const all = r.latest.map((run) => ({
+    at: run.at,
+    by: run.agent === "" ? null : run.agent,
+    to: run.ref === "" ? null : run.ref.replace(/^refs\/(?:heads|tags)\//, ""),
+    words: run.message === null || run.message === "" ? null : run.message,
+  }));
+  const me = viewer?.toLowerCase();
+  const yours =
+    me === undefined
+      ? undefined
+      : all.find((x) => x.by?.toLowerCase() === me && x.words !== null);
+  return {
+    yours: yours ?? null,
+    others: all.filter((x) => x !== yours),
+    many: r.more
+      ? `more than ${r.count.toLocaleString("en-US")} pushes`
+      : r.count === 0
+        ? "none"
+        : r.count === 1
+          ? "1 push"
+          : `${r.count.toLocaleString("en-US")} pushes`,
+    since: r.since,
+  };
+}
 
 /** What orders the mods: when one is next due, then those that start an agent, then the rest. */
 const turnOf = (m: Mod): number =>

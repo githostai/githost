@@ -65,6 +65,17 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "pushhooks",
+    method: "GET",
+    path: "/push-hooks/mods/:file/refused",
+    accepts: [anonymous, principal, service(FRONTS, "collab")],
+    subrequests: 1,
+    // Its latest 20 for each hook that refuses, and at most 1,001 counted by their index.
+    rows: { read: 1400, written: 0 },
+    summary:
+      "What the mod in :file has refused (contents:read): its latest 20 refusals, what each said and who pushed only for those who can write, and how many since the oldest run still kept, at most 1,000 counted. 404 when there's no such mod.",
+  },
+  {
+    aspect: "pushhooks",
     method: "POST",
     path: "/push-hooks/try",
     accepts: [principal, service(FRONTS, "collab")],
