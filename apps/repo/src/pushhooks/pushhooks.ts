@@ -80,15 +80,6 @@ interface Start {
 }
 
 /**
- * What a repository's object still on deploy 59 answers in place of `Start`: one file's hooks. For the few minutes a
- * deploy takes; it goes in the deploy after 60 (githost#931).
- */
-interface OlderStart {
-  readonly registration: object | null;
-  readonly isPublic: boolean;
-}
-
-/**
  * What a judged write hands commit: the mods it was judged by (commit refuses the push
  * when those registered changed meanwhile), the refs refused with their report-status reason, the
  * pusher's lines, the runs to record, and the mods to write if its ref applies.
@@ -355,7 +346,6 @@ export type {
   Listing,
   Registering,
   ListedMod,
-  OlderStart,
   ModsWrite,
   ModWrite,
   RunRow,

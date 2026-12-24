@@ -4984,68 +4984,6 @@ describe("push hooks on a push", () => {
     ]);
   });
 
-  it("while a repository's object is still on the last release, takes a push no mod would judge, and holds any other (githost#931)", async () => {
-    const r = await repository("private");
-    /** The object, whose start answers as it did before mods had a file each. */
-    const older = (registration: object | null): typeof env => ({
-      ...env,
-      RepoDomain: new Proxy(env.RepoDomain, {
-        get: (namespace, key): unknown =>
-          key !== "getByName"
-            ? Reflect.get(namespace, key)
-            : (name: string) => ({
-                fetch: async (url: string, init?: RequestInit) => {
-                  const res = await namespace
-                    .getByName(name)
-                    .fetch(new Request(url, init));
-                  if (!url.endsWith("/git/receive/start")) return res;
-                  const got = await res.json<{
-                    started: { hooks: Record<string, unknown> };
-                  }>();
-                  const { mods: _, codes: __, ...hooks } = got.started.hooks;
-                  got.started.hooks = { ...hooks, registration, code: null };
-                  return Response.json(got);
-                },
-              }),
-      }),
-    });
-    const send = async (
-      ref: string,
-      registration: object | null,
-      more: Parameters<typeof stored>[1] = {},
-    ) =>
-      push(
-        await pushClaim(OWNER),
-        r.name,
-        [{ ref, old: ZERO_OID, new: B }],
-        fakeEngine((h) => stored(h, more)).engine,
-        false,
-        [],
-        2048,
-        fakeLeaf({}).leaf,
-        undefined,
-        older(registration),
-      );
-    expect(await send("refs/heads/one", null)).toMatchObject({
-      report: { refs: [{ ref: "refs/heads/one", ok: true }] },
-    });
-    const one = { tree: A, bundle: B, hooks: [], permissions: null };
-    // `push` expects 200: a 503's words are git's report (apps/git serve.ts toldInReport).
-    await expect(send("refs/heads/two", one)).rejects.toThrow("503");
-    await expect(
-      send("refs/heads/three", null, {
-        hooks: { githost: { ref: "refs/heads/three", outside: false } },
-      }),
-    ).rejects.toThrow("503");
-    expect(
-      await sql(r.repoId, (q) =>
-        ["one", "two", "three"].map(
-          (b) => RefsSql.select(q, "refs/heads/" + b)?.oid,
-        ),
-      ),
-    ).toEqual([B, undefined, undefined]);
-  });
-
   /** An agent whose session is open: its computer pushes with this token, late or not. */
   const agent: Principal = {
     kind: "agent",
