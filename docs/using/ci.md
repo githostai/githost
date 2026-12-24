@@ -126,6 +126,8 @@ jobs:
   https address, or that holds a secret, is left out, and the job's log says so.
 - **A success replaces the one before it** in the same environment, which then shows as inactive and no
   longer links to the site.
+- **A merged pull request says how its own went,** when the job ran on the commit the merge made: going out, live
+  with a link, or failed.
 - **`deployment: false`** names the environment and records nothing.
 - **A run that gets no secrets records nothing,** such as a pull request's from a fork. Otherwise anyone could
   put their own work down as what's running in production.

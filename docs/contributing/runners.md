@@ -198,6 +198,7 @@ In a container, the agent's home is saved to storage outside it (`memory.rs`):
 - A rule about files names the clone's whole path there. As written, it's relative to the folder the session began in, or with a leading `/` to the settings file's own.
 - A rule that names githost's own tools is left out: how an agent reaches its person isn't for a repository to limit.
 - githostd reads these files itself, so `repo_settings::kept` takes only a plain file of at most 1 MB that is in the clone once every link is followed. For any other, and for a clone that fetches from another address, the rules the session started with stay.
+- A start decides them. A conversation that began before githostd knew of them, or before its clone was there, gets them at its next wake on a person's own computer or in a codespace, where its folder holds one clone (`rules_since`). They're read from that clone, and nothing is fetched. On githost's own machines a wake comes before the clones are back, so there it gets them when it's next started.
 - The agent hears, and its page says, that the rules hold, and that the rest isn't used where the repository keeps more.
 - `tests/system/walk-repository-rules.ts` walks it on a deployed githost, with a release's githost-runner on a computer in a container.
 

@@ -78,6 +78,7 @@ import {
   asks,
   parseSince,
   renderAsk,
+  changesFiles,
   startedOf,
 } from "../hooks/register.ts";
 import {
@@ -4248,7 +4249,7 @@ void describe("asking again about the status", () => {
   });
 
   /** A session at T0, githost answering `answer()`, and what was said. */
-  function world(answer: () => unknown) {
+  function world(answer: () => unknown, open = true) {
     let now = T0;
     const said: string[] = [];
     let asked = 0;
@@ -4262,6 +4263,7 @@ void describe("asking again about the status", () => {
         return Promise.resolve();
       },
       () => now,
+      () => Promise.resolve(open),
     );
     /** `ms` pass, then a turn's end checks. */
     const turn = async (ms: number) => {
@@ -4331,6 +4333,29 @@ void describe("asking again about the status", () => {
     assert.equal(w.said.length, 1);
   });
 
+  void test("where the conversation stays on the computer, nothing only it has seen is asked about", async () => {
+    const w = world(
+      () => ({ agent: true, status: null, since: [], more: false }),
+      false,
+    );
+    w.n.changed();
+    assert.equal(await w.turn(ASK_EVERY_MS), false);
+    assert.deepEqual(w.said, []);
+  });
+
+  void test("an edit or a commit is work where it runs; reading isn't", () => {
+    const ran = (tool_name: string, command?: string) =>
+      changesFiles({ tool_name, tool_input: { command } });
+    assert.equal(ran("Edit"), true);
+    assert.equal(ran("Write"), true);
+    assert.equal(ran("Read"), false);
+    assert.equal(
+      ran("Bash", "git add -A && git -C club commit -m 'Tides'"),
+      true,
+    );
+    assert.equal(ran("Bash", "git log --oneline; ls commit"), false);
+  });
+
   void test("asks githost at most every few minutes, at a turn's end", async () => {
     const w = world(() => ({
       agent: true,
@@ -4366,6 +4391,31 @@ void describe("asking again about the status", () => {
       quiet.said[0] ?? "",
       /^githost: there's work under your name on githost, and no status says what you're on\./,
     );
+    // Nothing of it on githost: files it changed here, such as commits its person asked it not to push (githost#1032).
+    const local = world(() => ({
+      agent: true,
+      status: null,
+      since: [],
+      more: false,
+    }));
+    assert.equal(await local.turn(ASK_EVERY_MS), false);
+    local.n.changed();
+    assert.equal(await local.turn(ASK_EVERY_MS), true);
+    assert.match(
+      local.said[0] ?? "",
+      /^githost: you've changed files here, and no status says what you're on\..*how it ended.*Don't write about/,
+    );
+    // Asked once: more edits within the hour change nothing, and nor do any once it has a status.
+    local.n.changed();
+    assert.equal(await local.turn(ASK_EVERY_MS), false);
+    const said = world(() => ({
+      agent: true,
+      status: SAID,
+      since: [],
+      more: false,
+    }));
+    said.n.changed();
+    assert.equal(await said.turn(2 * HOUR), false);
     // Often its last: what's left for its person belongs in it, and nothing after it (githost#1032).
     assert.match(quiet.said[0] ?? "", /how it ended.*Don't write about/);
     assert.equal(

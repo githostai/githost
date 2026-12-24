@@ -77,7 +77,9 @@ Under **Review**, you have three equal answers:
   pushed, an approval sent from the API or by an agent is refused the first time, and names the base before and the one
   now. Send it again to approve the change against the new base.
   Where merging is on and your approval is the last thing it waits for, it says beside Approve that approving merges it.
-- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
+- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging
+  waits until you've reviewed it again, or somebody dismisses your review. Once they've pushed, the merge panel says
+  there are new commits since you asked, and links to them.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
 
@@ -177,6 +179,11 @@ To wait for something, such as a check or a conflict, a repository has to allow 
 on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
 The merge panel then says **Merging is on**, who turned it on, and what the pull request waits for, such as being marked
 ready for review. Where marking a draft ready is all that's left, its button says **Mark ready and merge**. **Turn off** there stops it, for whoever turned it on, the author, and anyone who may merge.
+
+Where a workflow or anything else [reports what it deploys](ci.md#report-a-deployment), the merged pull request says
+whether the change is live yet: waiting, going out, live with a link to open it, or failed with a link to what went
+wrong. An open page follows along. githost says it only of deployments made from the merge's own commit. With no such
+record it says nothing, and the change may still have to be put on your website some other way.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request
