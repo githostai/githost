@@ -66,7 +66,6 @@ void describe("choose", () => {
       online: true,
       container: null,
       cannotStart: null,
-      callsItself: null,
     });
   });
 
@@ -106,7 +105,6 @@ void describe("choose", () => {
       online: false,
       container: null,
       cannotStart: null,
-      callsItself: null,
     });
   });
 

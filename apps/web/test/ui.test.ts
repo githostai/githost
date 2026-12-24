@@ -7041,16 +7041,6 @@ void describe("server rendering", () => {
       headers: { cookie },
     });
     assert.deepEqual(await poll.json(), { state: "ready" });
-    // A yes only to the words the page showed.
-    const wrong = await post(joinPath, {
-      action: "add",
-      words: "other words here",
-    });
-    assert.equal(wrong.status, 200);
-    assert.match(
-      await wrong.text(),
-      /Those weren(?:'|&#39;)t the words on Sam(?:'|&#39;)s MacBook<[\s\S]*?If you mistyped a word, make a new code and try again\. [\s\S]*?Lisbon, PT/,
-    );
     // What to call it, filled in with what it calls itself. Another computer's name adds nothing, and keeps what was typed.
     assert.match(
       await get(joinPath),
@@ -7076,6 +7066,16 @@ void describe("server rendering", () => {
       name: "Studio",
     });
     assert.match(await called.text(), /Studio is added</);
+    // A yes only to the words the page showed.
+    const wrong = await post(joinPath, {
+      action: "add",
+      words: "other words here",
+    });
+    assert.equal(wrong.status, 200);
+    assert.match(
+      await wrong.text(),
+      /Those weren(?:'|&#39;)t the words on Sam(?:'|&#39;)s MacBook<[\s\S]*?If you mistyped a word, make a new code and try again\. [\s\S]*?Lisbon, PT/,
+    );
     const added = await post(joinPath, {
       action: "add",
       words: "apple river stone",
