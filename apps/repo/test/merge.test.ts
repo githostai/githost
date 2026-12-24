@@ -476,6 +476,70 @@ describe("merge: the gate", () => {
     expect(met.blockers).toEqual([]);
   });
 
+  it("names a rule somebody went past that only decides which approvals count", () => {
+    const reviews = {
+      count: 1,
+      dismissStale: false,
+      lastPush: false,
+      codeOwners: true,
+    };
+    const over = [
+      // Met by itself: the owner approved an earlier push, which counts here.
+      {
+        pattern: "refs/heads/main",
+        rule: { ...Protection.MIGRATED, enforceAdmins: true, reviews },
+      },
+      {
+        pattern: "refs/heads/m*",
+        rule: {
+          ...Protection.MIGRATED,
+          enforceAdmins: false,
+          reviews: { ...reviews, dismissStale: true, codeOwners: false },
+        },
+      },
+    ];
+    const g = judge(
+      {
+        ...base,
+        pull: { ...base.pull, revision: 2 },
+        verdicts: [{ ...approved(OTHER), teams: [7] }],
+        check: {
+          ...base.check,
+          owners: {
+            file: ".github/CODEOWNERS",
+            sets: [
+              {
+                pattern: "/src/",
+                names: ["@acme/core"],
+                accounts: [],
+                teams: [7],
+                unresolved: [],
+                paths: 3,
+                sample: [],
+              },
+            ],
+            truncated: false,
+            error: null,
+            unowned: 0,
+            unownedSample: [],
+          },
+        },
+        who: {
+          acting: acting(OWNER, "admin"),
+          past: ["refs/heads/m*"],
+          reviewers: ALL_WRITE,
+        },
+      },
+      over,
+      () => [],
+    );
+    expect(g.blockers).toEqual([]);
+    expect(g.bypassed.map((b) => [b.rule, b.patterns])).toEqual([
+      ["required_pull_request_reviews", ["refs/heads/m*"]],
+      ["require_code_owner_reviews", ["refs/heads/m*"]],
+    ]);
+  });
+
   it("blocks on a failing or missing required check, which a listed bypasser can't skip and an admin skips only when admins aren't enforced", () => {
     const rule = protectedBy({
       ...Protection.MIGRATED,

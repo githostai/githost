@@ -594,18 +594,22 @@ function judge(
   if (!over.some((v) => who.past.includes(v.pattern))) return all;
   const held = over.filter((v) => !exempt(v, who));
   // The rules they're past that hold the merge for it by themselves. Where only the rules together do (one's
-  // approvals, counted as another says), each that asks for it.
+  // approvals, counted as another says), each that asks for it, or else that has a say in which approvals count.
   const from = (b: Merge.Blocker): readonly string[] => {
-    const asked = over.filter(
-      (v) =>
-        (REVIEW_RULES.has(b.rule)
-          ? who.past.includes(v.pattern)
-          : exempt(v, who)) && ASKS[b.rule]?.(v.rule) === true,
+    const reviews = REVIEW_RULES.has(b.rule);
+    const past = over.filter((v) =>
+      reviews ? who.past.includes(v.pattern) : exempt(v, who),
     );
+    const asked = past.filter((v) => ASKS[b.rule]?.(v.rule) === true);
     const alone = asked.filter((v) =>
       under([v]).blockers.some((x) => same(x, b)),
     );
-    return (alone.length === 0 ? asked : alone).map((v) => v.pattern);
+    const by = [
+      alone,
+      asked,
+      reviews ? past.filter((v) => v.rule.reviews !== null) : [],
+    ].find((some) => some.length > 0);
+    return (by ?? []).map((v) => v.pattern);
   };
   return skipping(
     all,
