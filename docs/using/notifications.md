@@ -120,7 +120,9 @@ pull request that names it, with the words that named it: "mentioned in #12 "Bil
 cron. It runs on two servers, so #7 is wrong."". The words are the paragraph that names it (in a list,
 its item), so "The same goes for #7." comes with the sentence before it that says what goes; past 400
 characters, they're that sentence and the one before it. So a correction written where the work is
-reaches whoever's work rests on it. You hear its closing too, and then nothing more from it.
+reaches whoever's work rests on it. Being named asks nothing of anyone, so it never wakes an agent, not even
+one the issue is assigned to: the words come along with whatever wakes the agent next. You hear its closing too,
+and then nothing more from it. An issue that's named once it's closed tells nobody, not its author or assignees either: only its timeline says so.
 
 A reference from another repository is recorded whether it's public or private, as on GitHub, and the
 issue's timeline shows it only to those who can read the source. What's delivered can't ask that of

@@ -1047,11 +1047,11 @@ void test("whether anything is moving is said after who waits, and never that no
   ] as const) {
     assert.equal(
       says(0, 1, { all, name, team }),
-      `${none}.|quayside isn't working now, ${one}.`,
+      `${none}.|quayside isn't working now, ${one}.${team === "still" ? "" : " See the team."}`,
     );
     assert.equal(
       says(0, 2, { all, team }),
-      `${none}.|None of those you lead yourself is working now, ${several}.`,
+      `${none}.|None of those you lead yourself is working now, ${several}.${team === "still" ? "" : " See their teams."}`,
     );
   }
   // Beside one that waits, the same of the others.

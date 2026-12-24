@@ -392,7 +392,10 @@ async function close(
       at,
     });
     if (on === null) {
-      if (question !== null) WaitingSql.endMessage(sql, a.askerId, question);
+      if (question !== null) {
+        WaitingSql.endMessage(sql, a.askerId, question);
+        ListingSql.asksMoved(sql, a.askerId, Date.now());
+      }
     } else
       await endQuestion(
         context,

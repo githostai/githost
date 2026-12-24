@@ -863,7 +863,14 @@ function movingWords(m: Moving | undefined): readonly string[] {
   if (m === undefined) return [`${none}.`];
   const { working, name, last } = m;
   const n = working + m.not;
-  if (!m.all) return [`${none}.`, ...ofThoseLed(m, false)];
+  if (!m.all)
+    return [
+      `${none}.`,
+      ...ofThoseLed(m, false),
+      working === 0 && (m.team === "working" || m.team === "unknown")
+        ? `${n === 1 ? SEE_TEAM : SEE_TEAMS}.`
+        : "",
+    ];
   if (n === 1 && !m.quiet)
     return working === 1
       ? [`${name ?? "Your agent"} is working, and isn't waiting for you.`]
@@ -889,6 +896,10 @@ const countsWords = ({ working, not }: Moving): string =>
   not === 0
     ? `All ${String(working)} are working now.`
     : `${areWorking(working)}, and ${String(not)} ${not === 1 ? "isn't" : "aren't"}.`;
+
+/** Links to the page that shows who works under whom, where the line says that somebody there does. */
+export const SEE_TEAM = "See the team";
+export const SEE_TEAMS = "See their teams";
 
 /** After one or several that don't work: a lead rests while its team works, and "it stopped" alone would say it all had. */
 const teamWords = (team: Moving["team"], they: "it" | "they"): string =>

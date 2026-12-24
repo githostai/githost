@@ -2198,6 +2198,38 @@ describe("the owner's listing row", () => {
     console.log("SAID ROWS", JSON.stringify(used));
     expect(used.read).toBeLessThanOrEqual(most.read);
     expect(used.written).toBe(0);
+    // A lead whose large team has all stopped costs no more to read, and past TEAM_LOOK between turns it can't tell.
+    const lots = Listing.TEAM_LOOK + 1;
+    await within((sql) => {
+      sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) " +
+          "INSERT INTO agent_listing (account_id, login, name, created_at, path, creator_id, head_id, created, changed_at, run_state) " +
+          "SELECT account_id + 100000 + i, login || i, name || i, created_at, path || (account_id + 100000 + i) || '/', account_id, head_id, created, changed_at, 'none' " +
+          "FROM agent_listing, n WHERE account_id = ?",
+        id(7),
+      );
+    });
+    const large = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, 400 STOPPED", JSON.stringify(large));
+    expect(large.read).toBeLessThanOrEqual(used.read + 5);
+    expect((await ask()).led.teams).toContainEqual({
+      accountId: id(7),
+      working: false,
+    });
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET run_state = 'running', run_resting = 5 WHERE account_id > ? AND account_id <= ?",
+        id(7) + 100000,
+        id(7) + 100000 + lots,
+      );
+    });
+    expect((await ask()).led.teams).toContainEqual({
+      accountId: id(7),
+      working: null,
+    });
+    const up = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, MANY BETWEEN TURNS", JSON.stringify(up));
+    expect(up.read).toBeLessThanOrEqual(most.read);
   });
 
   it("lists agents by when each spoke whichever range their ids are from, and an agent reads all those below it", async () => {

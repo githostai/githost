@@ -25,7 +25,7 @@ import SubNav from "../components/SubNav.astro";
 import ToTry from "../components/home/ToTry.astro";
 import Troubles from "../components/home/Troubles.astro";
 import Waiting from "../components/home/Waiting.astro";
-import { answerOf, troublesOf } from "../lib/home/answer";
+import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
 import { movingOf, waitsSince } from "../lib/home/led";
@@ -173,7 +173,7 @@ const TRY = "#try-h";
 const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }, k) => {
   const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
   let parts = [plain(k > 0 && text !== "" ? ` ${text}` : text)];
-  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"], [answer.tries, TRY]] as const)
+  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
     parts = parts.flatMap((p) => {
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];

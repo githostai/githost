@@ -155,6 +155,40 @@ const endedSession: AgentSession = {
   refused: null,
 };
 
+void test("one with no session waits for whoever it asked in a message, ended or never begun (githost#1017)", () => {
+  const resting = {
+    kind: "waiting",
+    clauses: [],
+    since: 5,
+    asking: "ines",
+    asked: null,
+    wroteBack: null,
+    reviewed: null,
+  } as const;
+  const having = (...sessions: AgentSession[]) =>
+    seen({
+      resting,
+      neverRan: sessions.length === 0,
+      sessions: {
+        compact: { state: "none", since: null, session: null },
+        live: undefined,
+        sessions,
+        budget: null,
+        yourLogin: false,
+      },
+    });
+  for (const head of [having(), having(endedSession)])
+    assert.deepEqual(
+      [head.state.label, head.state.at, head.resting],
+      ["Waiting for you", 5, resting],
+    );
+  // What somebody chose comes first.
+  assert.equal(
+    seen({ resting, halt: { at: 6, by: "ada" } }).state.label,
+    "Stopped",
+  );
+});
+
 /** That agent as ada sees it. */
 const ended = () =>
   headerOf(
