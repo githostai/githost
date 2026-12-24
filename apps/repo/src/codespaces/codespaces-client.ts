@@ -161,6 +161,26 @@ async function removeSelected(
   );
 }
 
+/** Which of an organization's secrets reach a repository: its Repo's `organization-secrets` claim. */
+const reaching = async (
+  access: Access,
+  scope: Codespaces.Scope,
+  query: Codespaces.ReachingQuery,
+): Promise<Codespaces.Reaching> =>
+  (
+    await call(
+      access,
+      scope,
+      "GET",
+      "/reaching" +
+        page(query.limit, query.offset) +
+        "&repoId=" +
+        String(query.repoId) +
+        "&private=" +
+        String(query.private),
+    )
+  ).json<Codespaces.Reaching>();
+
 /** A start's read at one level: what applies in the query's repository. */
 const forStart = async (
   access: Access,
@@ -297,6 +317,7 @@ export {
   useFor,
   chosenFor,
   forStart,
+  reaching,
   get,
   list,
   publicKey,

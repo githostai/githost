@@ -175,7 +175,8 @@ under **Settings › Actions**.
 
 An organization's owners set secrets for several repositories at once, in the organization's settings or with
 `gh secret set --org`: for all of them, its private ones, or the ones they select. Where a repository has a
-secret of the same name, its own is used.
+secret of the same name, its own is used. The repository's page lists the organization's that come to it, by name,
+and says where one isn't used.
 
 A pull request from a fork runs code its author controls, so its runs get no secrets and a
 read-only token, and when its author can't write to the repository, the runs wait until someone
