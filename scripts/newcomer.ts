@@ -138,7 +138,12 @@ export default async function newcomer({
         if (last === undefined) throw new Error("that's the only tab");
         await page.close();
         page = last;
-        return await page.bringToFront();
+        await page.bringToFront();
+        // A headless Chrome takes every tab to be in view, so a page that looks again on coming back never would.
+        await page.evaluate(
+          "void document.dispatchEvent(new Event('visibilitychange'))",
+        );
+        return;
       }
       default:
         throw new Error(

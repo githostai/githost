@@ -21,6 +21,7 @@ import type { AgentProfile } from "../../lib/account/profile";
 import type { GoalActed } from "../../lib/account/goal-row";
 import { issuePath, profilePath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
+import { showsDone } from "../../lib/account/shows-done";
 import { readmeHtml } from "@githost/lib/project-markdown";
 
 interface Props {
@@ -31,6 +32,8 @@ interface Props {
   viewer: string | null;
   /** What the page's references point to now: a goal that's only its issue's name says its title. */
   links: RefsNow;
+  /** What it gave as showing it's done; null while it doesn't say so, and for a reader who isn't told. */
+  shows?: AgentProfile["shows"] | undefined;
   /** How the agent goes by in sentences. */
   short: string;
   /** Why it hasn't read the goal yet, and when it does. */
@@ -40,7 +43,7 @@ interface Props {
   /** What came of a post on this goal just now: the line that says it takes the focus. */
   acted: GoalActed | null;
 }
-const { goal, call, viewer, links, short, unread, earlier, acted } = Astro.props;
+const { goal, call, viewer, links, shows = null, short, unread, earlier, acted } = Astro.props;
 // An answer shows on the line that says who called it; a goal set now, on the goal itself.
 const sent = acted?.called === "sent";
 const setNow = sent && acted.verdict === undefined ? { "data-focus-on-load": "" } : {};
@@ -87,6 +90,8 @@ const asked = goal === null ? "Asked for" : goal.setBy === viewer ? "You asked f
 const stop = (text: string): string => (/[.!?…]$/.test(text.trim()) ? "" : ".");
 const standsAfter = (text: string): string => (goal === null ? `${stop(text)} It's done.` : claims ? `${stop(text)} ${short} says it's done.` : "");
 const stands = standsAfter(sentence);
+// What to look at before Done or Not yet is pressed, so it stands right above them (githost/githost#157).
+const toCheck = shows === null ? null : showsDone(shows, links, Astro.url.origin);
 // Whoever changed it wants to know the agent has it: said while it hasn't, and for a while after it has.
 const heard = goal === null || claims ? null : goal.heard;
 const READ_SHOWN = 15 * 60_000;
@@ -125,6 +130,10 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {of !== null && call !== null && (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}{leftOpen !== null && <>{stop(callLead)} <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
 )}
+{toCheck !== null && toCheck.length > 0 && (
+  <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} {toCheck.map((x, i) => <>{i > 0 && (i === toCheck.length - 1 ? " and " : ", ")}{x.before !== null && `${x.before} `}{x.href === null ? x.name : <a href={x.href}>{x.name}</a>}{x.after !== null && ` (${x.after})`}</>)}.</p>
+)}
+{claims && shows !== null && shows.length === 0 && <p class="goal-line goal-call">{short} gave nothing that shows it.</p>}
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .goal-plain { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; }
@@ -145,6 +154,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
   .goal-says { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
   .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }
+  .goal-shows { color: var(--fg-default); overflow-wrap: anywhere; }
   .goal-dot { display: inline-block; width: 0.5rem; height: 0.5rem; margin-inline-end: var(--space-inline); border-radius: var(--radius-full); background: var(--fg-attention); }
   .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   /* Only the goal's words are underlined as what opens it: where it stands is after them, not part of them. */

@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use gix::ObjectId;
-use gix::bstr::{BString, ByteSlice};
+use gix::bstr::{BStr, BString, ByteSlice};
 use gix::objs::{Find, FindExt, FindHeader};
 use serde::{Deserialize, Serialize};
 
@@ -187,6 +187,19 @@ pub struct Githost {
     /// `.githost/config`, parsed (config.rs); absent: no config file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<serde_json::Value>,
+    /// Why nothing here can be taken as it is: a folder lists one name twice, and git itself shows one of the two
+    /// and checks out the other. In words for whoever pushed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// `folder` lists `name` twice, and what to do about it. Git commits a folder it hasn't been told of again as it was,
+/// both entries and all, and says there's nothing to commit: hence taking it out of the index first, and `--allow-empty`.
+/// With a message, since an agent has no editor to write one in.
+fn twice_in(folder: &str, name: &BStr) -> String {
+    format!(
+        "{folder} lists {name} twice, so githost can't tell which one to use. Check that .githost/ in your checkout holds what you want, then run: git rm -r --cached .githost && git add .githost && git commit --allow-empty -m \"List each file in .githost once\", and push again"
+    )
 }
 
 /// The one file a repository's mods were in.
@@ -737,25 +750,34 @@ pub fn githost(db: impl Db, name: &str, old: Option<ObjectId>, new: Option<Objec
     };
     let (o, n) = (root(old)?, root(new)?);
     let dot = |t: &[Entry]| t.iter().find(|e| e.0 == ".githost" && e.1.is_tree()).map(|e| e.2);
-    let (od, nd) = (dot(&o), dot(&n));
-    if od == nd {
+    let dots = |t: &[Entry]| t.iter().filter(|e| e.0 == ".githost").cloned().collect::<Vec<_>>();
+    if dots(&o) == dots(&n) {
         return None;
     }
+    let (od, nd) = (dot(&o), dot(&n));
     let rest = |t: &[Entry]| t.iter().filter(|e| e.0 != ".githost").cloned().collect::<Vec<_>>();
     let outside = rest(&o) != rest(&n);
     let mut out = Githost { name: name.to_owned(), tree: nd.map(|t| t.to_string()), outside, ..Default::default() };
+    if dots(&n).len() > 1 {
+        out.error = Some(twice_in("the root folder", ".githost".into()));
+        return Some(out);
+    }
     let Some(nd) = nd else { return Some(out) };
     let mut entries = |t: ObjectId| -> Vec<Entry> {
         let Ok(t) = db.find_tree(&t, &mut buf) else { return Vec::new() };
         t.entries.iter().map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned())).collect()
     };
     let (was, now) = (od.map(&mut entries).unwrap_or_default(), entries(nd));
+    let twice = |t: &[Entry], folder: &str| crate::listed_twice(t.iter().map(|e| e.0.as_bstr())).map(|name| twice_in(folder, name));
+    out.error = twice(&now, ".githost");
     let blob_in = |t: &[Entry], name: &str| t.iter().find(|e| e.0 == name && e.1.is_blob()).map(|e| e.2);
     if let Some(id) = blob_in(&now, "register.ts") {
         out.register = Some(OldFile { oid: id.to_string(), changed: blob_in(&was, "register.ts") != Some(id) });
     }
     if let Some(dir) = now.iter().find(|e| e.0 == "mods" && e.1.is_tree()) {
-        let files = entries(dir.2).into_iter().filter(|e| e.1.is_blob() && is_mod(&e.0));
+        let listed = entries(dir.2);
+        out.error = out.error.or_else(|| twice(&listed, ".githost/mods"));
+        let files = listed.into_iter().filter(|e| e.1.is_blob() && is_mod(&e.0));
         out.mods = files.enumerate().map(|(i, e)| mod_file(db, &e.0, e.2, i < MODS)).collect();
     }
     let blob = |name: &str| blob_in(&now, name);
@@ -1142,6 +1164,33 @@ mod tests {
         let many = r.commit("d.md", "d", "many");
         let g = githost(db, "refs/heads/main", Some(beside), Some(many)).unwrap();
         assert_eq!((g.mods.len(), g.mods.iter().filter(|m| m.source.is_some()).count()), (MODS + 3, MODS - 1), "big.ts has an error in place of its source");
+    }
+
+    #[test]
+    fn a_githost_folder_that_lists_one_name_twice_is_told_and_putting_it_right_is_not() {
+        let r = Repo::new("pushhooks-githost-twice");
+        let base = r.commit("a.md", "a", "base");
+        let (one, two) = (r.blob("one\n"), r.blob("two\n"));
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let db = Both { live: &live, new: None };
+        let told = |old, new| githost(db, "refs/heads/main", Some(old), Some(new)).map(|g| g.error);
+        let mods = |files: &[(&str, _)]| r.folder(files);
+        let root = |dot: &[(&str, _)]| r.commit_of(&[(".githost", r.folder(dot))], base);
+        let sound = root(&[("mods", mods(&[("small.ts", one)]))]);
+        assert_eq!(told(base, sound), Some(None));
+        for (twice, says) in [
+            (root(&[("mods", mods(&[("small.ts", one), ("small.ts", two)]))]), ".githost/mods lists small.ts twice"),
+            (root(&[("mods", mods(&[("small.ts", one), ("small.ts", one)]))]), ".githost/mods lists small.ts twice"),
+            (root(&[("mods", mods(&[("a.ts", one)])), ("mods", mods(&[("b.ts", two)]))]), ".githost lists mods twice"),
+            (root(&[("config", one), ("config", two)]), ".githost lists config twice"),
+            // The first of the two is what was there: a change all the same.
+            (r.commit_of(&[(".githost", r.folder(&[("mods", mods(&[("small.ts", one)]))])), (".githost", r.folder(&[("mods", mods(&[("b.ts", two)]))]))], base), "the root folder lists .githost twice"),
+        ] {
+            let got = told(sound, twice).flatten().unwrap_or_default();
+            assert!(got.starts_with(says), "{got:?} for {says}");
+            assert_eq!(told(twice, sound), Some(None), "{says}: put right");
+            assert_eq!(told(twice, twice), None, "{says}: unchanged .githost/ is nothing new");
+        }
     }
 
     #[test]

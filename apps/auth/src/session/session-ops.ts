@@ -1203,7 +1203,8 @@ function recordRun(
         live === undefined || live.goal === null
           ? null
           : Session.goalKey(live.goal),
-      stopped,
+      // On a computer that's offline it waits, and isn't stopped.
+      stopped: offline === null ? stopped : null,
       offline,
       ...(trying === null ? {} : { trying }),
       // Open or closed, githost can't wake it there: its lists say where to go (githost#981).
@@ -3706,7 +3707,7 @@ async function withDevcontainer(
   const url = reposOf([of], null, context.env.PUBLIC_ORIGIN)?.[0]?.url;
   const only = spec.repos?.length === 1 && spec.repos[0]?.url === url;
   const begun: PrepareJob =
-    url === undefined || !only || read.stranger === undefined
+    url === undefined || !only
       ? job
       : {
           ...job,

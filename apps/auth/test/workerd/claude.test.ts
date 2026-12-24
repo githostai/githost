@@ -50,7 +50,6 @@ async function startCloning(
     readonly only: number | null;
     readonly hidden?: boolean;
     readonly stranger?: Stranger;
-    readonly older?: boolean;
   } = {
     only: null,
   },
@@ -80,7 +79,6 @@ async function startCloning(
         devcontainer: made,
         stranger: home.stranger ?? null,
         hidden: home.hidden === true,
-        older: home.older === true,
       }),
   );
   await runInDurableObject(
@@ -503,16 +501,6 @@ describe("a start's pick", () => {
       stranger: "fork",
     });
     expect(await begins(["mona/site", "mona/other"])).toBeUndefined();
-  });
-
-  it("starts with its setup, and in no clone, while the repository is still on the last release (#942)", async () => {
-    const { sent, made } = await startCloning(["mona/site"], {
-      only: null,
-      older: true,
-    });
-    const spec = field(field(sent, "body"), "spec");
-    expect(field(spec, "devcontainer")).toEqual(made.devcontainer);
-    expect(field(spec, "begins_in")).toBeUndefined();
   });
 
   it.each([
