@@ -2,6 +2,7 @@
 // (their numbers, migration 3), which breaks ties between equally specific patterns.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../migrations/protection/0004-tables.sql";
+import migration0005 from "../../migrations/protection/0005-created.sql";
 import type { Migration } from "@githost/lib/migrate";
 import { normalizePattern } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -10,6 +11,7 @@ import { MIGRATED } from "./protection.ts";
 
 const protectionMigrations: readonly Migration[] = [
   { aspect: "protection", version: 4, name: "tables", sql: migration0004 },
+  { aspect: "protection", version: 5, name: "created", sql: migration0005 },
 ];
 
 type ProtectionRow = {
@@ -18,6 +20,7 @@ type ProtectionRow = {
   readonly rule: string | null;
   readonly updatedBy: number | null;
   readonly updatedAt: number | null;
+  readonly createdAt: number | null;
   /** The rule's own `off`, as JSON; null for one that's on, or was written before rules could be off. */
   readonly off: string | null;
 };
@@ -31,6 +34,7 @@ function fromProtectionRow(r: ProtectionRow): Protection.Val {
         migrated: true,
         updatedBy: r.updatedBy,
         updatedAt: r.updatedAt,
+        createdAt: r.createdAt,
       }
     : {
         pattern: r.pattern,
@@ -43,6 +47,7 @@ function fromProtectionRow(r: ProtectionRow): Protection.Val {
         migrated: false,
         updatedBy: r.updatedBy,
         updatedAt: r.updatedAt,
+        createdAt: r.createdAt,
       };
 }
 
@@ -53,7 +58,7 @@ function fromProtectionRow(r: ProtectionRow): Protection.Val {
 function listRules(sql: SqlStorage): Protection.Val[] {
   return sql
     .exec<ProtectionRow>(
-      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt, json_extract(rule, '$.off') AS off FROM protection ORDER BY number",
+      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt, created_at AS createdAt, json_extract(rule, '$.off') AS off FROM protection ORDER BY number",
     )
     .toArray()
     .map(fromProtectionRow);
@@ -70,7 +75,7 @@ function selectRule(
 ): Protection.Val | undefined {
   return sql
     .exec<ProtectionRow>(
-      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt, json_extract(rule, '$.off') AS off FROM protection WHERE pattern = ?",
+      "SELECT pattern, number, rule, updated_by AS updatedBy, updated_at AS updatedAt, created_at AS createdAt, json_extract(rule, '$.off') AS off FROM protection WHERE pattern = ?",
       normalizePattern(pattern),
     )
     .toArray()
@@ -104,19 +109,20 @@ function putRule(
   rule: Protection.Rule | null,
   by: Repo.AccountId | null,
   now: number,
-  number?: number,
+  moved?: Pick<Protection.Val, "number" | "createdAt">,
 ): void {
-  // A new pattern takes the next number, or `number` when it's a rule moved from another pattern;
-  // one already protected keeps its own, and its id.
+  // A new pattern takes the next number and is made now, or keeps both when it's a rule moved from another
+  // pattern; one already protected keeps its own.
   sql.exec(
-    "INSERT INTO protection (pattern, rule, updated_by, updated_at, number) " +
-      "VALUES (?, ?, ?, ?, COALESCE(?, (SELECT next FROM protection_numbers))) " +
+    "INSERT INTO protection (pattern, rule, updated_by, updated_at, created_at, number) " +
+      "VALUES (?, ?, ?, ?, ?, COALESCE(?, (SELECT next FROM protection_numbers))) " +
       "ON CONFLICT (pattern) DO UPDATE SET rule = excluded.rule, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
     normalizePattern(pattern),
     rule === null ? null : JSON.stringify(rule),
     by,
     now,
-    number ?? null,
+    moved === undefined ? now : moved.createdAt,
+    moved?.number ?? null,
   );
   sql.exec(
     "UPDATE protection_numbers SET next = (SELECT MAX(number) FROM protection) + 1 " +
