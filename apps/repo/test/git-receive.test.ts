@@ -5896,7 +5896,7 @@ describe("a stopped agent's push", () => {
   const savedUnder = async (
     pattern: string,
     asks: Partial<Protection.Rule>,
-    admin = false,
+    { admin = false, addedAfter = 0 } = {},
   ): Promise<{ made: unknown; added: unknown; forced: unknown }> => {
     const r = await repository("private", [["refs/heads/main", C]]);
     await sql(r.repoId, (q) =>
@@ -5930,8 +5930,13 @@ describe("a stopped agent's push", () => {
         engine,
       );
     };
+    const made = await send(ZERO_OID, A);
+    // As if the save had been made that long ago.
+    await sql(r.repoId, (q) =>
+      q.exec("UPDATE ref_log SET at = at - ? WHERE ref = ?", addedAfter, SAVED),
+    );
     return {
-      made: await send(ZERO_OID, A),
+      made,
       added: await send(A, B),
       forced: await send(B, C, true),
     };
@@ -5942,7 +5947,7 @@ describe("a stopped agent's push", () => {
     "saves its work, and adds to it, under a rule on every branch: %s (githost#1051)",
     async (_, asks) => {
       for (const admin of [false, true]) {
-        const got = await savedUnder("**", asks, admin);
+        const got = await savedUnder("**", asks, { admin });
         expect(got.made, String(admin)).toMatchObject(TAKEN);
         expect(got.added, String(admin)).toMatchObject(TAKEN);
         // More than adding to it isn't saving: the rule holds an administrator's agent there as anywhere.
@@ -5954,11 +5959,26 @@ describe("a stopped agent's push", () => {
   it.each(REFUSING.slice(1, 3))(
     "never lets an administrator's agent rewrite its save past a rule that allows force pushes: %s (githost#1051)",
     async (_, asks) => {
-      const got = await savedUnder("**", { ...asks, forcePushes: true }, true);
+      const got = await savedUnder(
+        "**",
+        { ...asks, forcePushes: true },
+        { admin: true },
+      );
       expect(got.added).toMatchObject(TAKEN);
       expect(got.forced).not.toMatchObject(TAKEN);
     },
   );
+
+  it("holds an administrator's agent to a locked branch once its save is over a day old (githost#1051)", async () => {
+    const after = async (hours: number) =>
+      await savedUnder(
+        "**",
+        { lock: true },
+        { admin: true, addedAfter: hours * 3_600_000 },
+      );
+    expect((await after(23)).added).toMatchObject(TAKEN);
+    expect((await after(25)).added).not.toMatchObject(TAKEN);
+  });
 
   it("is held by a rule written for saved work by name (githost#1051)", async () => {
     const none = await savedUnder("ended/**", { blockCreations: true });
