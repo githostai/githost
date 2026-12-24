@@ -431,6 +431,7 @@ function mergedByPush(
       },
       null,
       // Another pull's merge brought them: nobody said anything of this one.
+      // Judged by the base's last move: a push made after that merge, before this check, still reads as a push of them.
       { what: pushed ? "merged" : "landed" },
     );
     merged(access, number);
