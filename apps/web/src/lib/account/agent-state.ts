@@ -7,6 +7,7 @@ import * as Session from "@githost/auth/session";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
+import { isOffline, type LostComputer } from "./away-computer.ts";
 
 /** Its state as a StateLabel's state and word, since when, and why it isn't working. */
 export interface AgentState {
@@ -58,7 +59,7 @@ export interface AgentState {
    * It waits for its computer, offline since `since`, and starts somewhere else at `movesAt` if it may; null:
    * nothing moves it by itself, so it goes on when the computer is back (githost#237).
    */
-  readonly lost?: Session.Lost;
+  readonly lost?: LostComputer;
   /**
    * The codespace its last session was in was deleted, and what went with it (githost#860). Nothing failed; a start
    * begins a new conversation, and no message starts one.
@@ -228,7 +229,7 @@ export interface AgentStateFacts {
   /** That computer is the viewer's own: a stop of it was theirs. */
   readonly offMine?: boolean;
   /** Its computer went offline under it, from its sessions' list (auth's `lost`); null where it doesn't wait for one. */
-  readonly lost?: Session.Lost | null;
+  readonly lost?: LostComputer | null;
 }
 
 /**
@@ -261,7 +262,9 @@ export const asleepOff = (
   s.state === "asleep" &&
   s.queued !== true &&
   (s.asleepWhy === null ||
-    s.asleepWhy.detail === `${off} was stopped by its person`);
+    // Its name is told only to those auth names it to (githost#994).
+    s.asleepWhy.detail === `${off} was stopped by its person` ||
+    s.asleepWhy.detail === "its computer was stopped by its person");
 
 /**
  * What's said of an agent asleep on a computer that's off: its state's word, and what starts it again. `stopped`:
@@ -404,8 +407,8 @@ export function notHeard(st: AgentState, sentAt: number): string {
   // Its computer is offline (githost#237): nothing is waking there, so the line says what it waits for.
   if (st.lost !== undefined)
     return st.lost.movesAt === null
-      ? `Not read yet. It reads this once ${st.lost.computer} is back.`
-      : `Not read yet. It reads this once ${st.lost.computer} is back, or when it starts somewhere else.`;
+      ? `Not read yet. It reads this once ${st.lost.called} is back.`
+      : `Not read yet. It reads this once ${st.lost.called} is back, or when it starts somewhere else.`;
   return "Not read yet";
 }
 
@@ -586,7 +589,7 @@ export function agentState(f: AgentStateFacts): AgentState {
         at: compact.since,
         live: true,
         by: null,
-        why: `Its computer, ${lost.computer}, is offline`,
+        why: isOffline(lost, "Its"),
         session: compact.session,
         next: "none",
         lost,
