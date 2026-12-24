@@ -17,12 +17,11 @@ use gix::bstr::{BString, ByteSlice};
 use gix::objs::{Find, FindExt};
 use serde::{Deserialize, Serialize};
 
-/// Tree reads per push, over every ref.
+/// Tree reads per push, over every ref. They bound how many refs one push may have, too: entries not
+/// to change take a few small reads a ref, so a repository's first push, with every tag it has, fits.
 pub const BUDGET: usize = 20_000;
 /// Commits walked per push to find merge bases, over every ref.
 pub const COMMITS: usize = 20_000;
-/// Refs checked per push, at most; past it the rest are `unknown`.
-pub const REFS: usize = 21;
 /// Paths outside the scopes collected per ref before the merge base is consulted; past it `unknown`.
 pub const CANDIDATES: usize = 1000;
 /// Paths outside the scopes reported per ref (the refusal names the first).
@@ -186,22 +185,14 @@ fn is_zero(n: &usize) -> bool {
 }
 
 /// Each wanted ref's paths outside the scopes, spending from one budget of tree reads and one of
-/// commits. Refs past REFS are `unknown`.
+/// commits. Refs past either are `unknown`.
 pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefCheck> {
     let mut trees = BUDGET;
     let mut commits = COMMITS;
     wants
         .into_iter()
-        .enumerate()
-        .map(|(i, w)| {
+        .map(|w| {
             let name = w.name.clone();
-            if i >= REFS {
-                return RefCheck {
-                    name,
-                    unknown: true,
-                    ..Default::default()
-                };
-            }
             match one(db, spec, &w, &mut trees, &mut commits) {
                 Some(Found {
                     mut paths,
@@ -799,7 +790,7 @@ mod tests {
     }
 
     #[test]
-    fn out_of_budget_or_too_many_refs_is_unknown() {
+    fn out_of_budget_is_unknown() {
         let r = Repo::new("pathgrant-caps");
         r.write("x/a", "1");
         let old = c(&r, "one");
@@ -823,16 +814,47 @@ mod tests {
             ),
             None
         );
-        let many: Vec<_> = (0..REFS + 1)
-            .map(|i| want(&format!("refs/heads/b{i}"), Some(old), new, None))
-            .collect();
-        let got = run(&r, &s, many);
-        assert!(
-            got[..REFS]
-                .iter()
-                .all(|c| !c.unknown && c.outside == ["x/a"])
-        );
-        assert!(got[REFS].unknown, "past REFS: unknown, refused");
+    }
+
+    /// A first push brings every branch and tag at once (githost/githost#1011), each judged at its own tip.
+    #[test]
+    fn a_first_push_is_judged_whole_however_many_tags_it_has() {
+        let r = Repo::new("pathgrant-first-push");
+        let mut wants = Vec::new();
+        for i in 0..150 {
+            r.write("src/a", &i.to_string());
+            r.write(".github/workflows/ci.yml", &i.to_string());
+            if i == 140 {
+                r.write(".githost/config", "[agents]");
+            }
+            if i == 141 {
+                std::fs::remove_file(r.dir.join(".githost/config")).unwrap();
+            }
+            r.git(&["add", "-A"]);
+            // A minute apart: walks take commits newest first, and go past the base among commits of one second.
+            r.git_as(&["commit", "-q", "-m", "release"], "alice@example", Some(1_700_000_000 + i * 60));
+            let tip = r.head();
+            wants.push(want(&format!("refs/tags/v{i}"), None, tip, None));
+        }
+        let s = Spec::parse(r#"{"s":[],"n":[".githost/config"]}"#).unwrap();
+        let got = run(&r, &s, wants);
+        assert_eq!(got.len(), 150);
+        assert!(got.iter().all(|c| !c.unknown), "{got:?}");
+        let refused: Vec<_> = got.iter().filter(|c| !c.outside.is_empty()).collect();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].name, "refs/tags/v140");
+        assert_eq!(refused[0].outside, [".githost/config"]);
+
+        // The tags again, by a writer who may not change workflows, beside a main that's moved on: each holds an
+        // older workflow, and walks to where it left main. It's main's own there, so none is the writer's.
+        let main = r.head();
+        let wants = (0..150).rev().map(|n| {
+            let tip = ObjectId::from_hex(r.git(&["rev-parse", &format!("HEAD~{n}")]).trim().as_bytes()).unwrap();
+            want(&format!("refs/tags/again{n}"), None, tip, Some(main))
+        });
+        let s = Spec::parse(r#"{"s":[],"n":[".github/workflows/"]}"#).unwrap();
+        let got = run(&r, &s, wants.collect());
+        assert!(got.iter().all(|c| !c.unknown && c.outside.is_empty()), "{got:?}");
     }
 
     #[test]
