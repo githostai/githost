@@ -391,7 +391,8 @@ function code(action: string, p: Record<string, unknown>): Response {
         page: Number(p.page ?? 1),
         perPage: Number(p.perPage ?? 250),
         commits: same ? [] : commits.slice(0, 2).reverse(),
-        // Its colors are never ready at once, so a page that doesn't wait asks again.
+        // Its colors are never ready at once, so a page that doesn't wait asks again. topic/001's aren't after a wait
+        // either, as a large diff's.
         files: same
           ? []
           : pullDiff.map((f) =>
@@ -399,7 +400,11 @@ function code(action: string, p: Record<string, unknown>): Response {
                 ? { ...f, hl: colorsOf(f.patch) }
                 : f,
             ),
-        ...(p.hl === true && p.hlWait === 0 && !same ? { hlLate: true } : {}),
+        ...(p.hl === true &&
+        !same &&
+        (p.hlWait === 0 || short(p.head) === "topic/001")
+          ? { hlLate: true }
+          : {}),
         filesTruncated: false,
         totalFiles: same ? 0 : 1,
       });
@@ -5361,7 +5366,7 @@ const TENANTS: Record<
         repositories: 3,
         notPublic: 1,
         agents: 1,
-        working: 0,
+        working: 1,
         stopping: 0,
         budgetLeft: 0,
       } satisfies Usage.DeletionFacts);
@@ -6387,6 +6392,7 @@ const TENANTS: Record<
         at: now - hoursAgo * H,
         agentId: BUILDER,
         kind: "message",
+        question: null,
         direction: fromAda ? "received" : "sent",
         fromId: fromAda ? 101 : BUILDER,
         fromKind: fromAda ? "user" : "agent",
@@ -6425,6 +6431,7 @@ const TENANTS: Record<
             at: Date.now() - 4 * 60_000,
             agentId: 2 ** 40 + 42,
             kind: "message",
+            question: null,
             direction: "received",
             fromId: 101,
             fromKind: "user",
@@ -6470,6 +6477,7 @@ const TENANTS: Record<
         at: Date.now() - ago * 60_000,
         agentId: LEDGER,
         kind: "message",
+        question: null,
         direction: sent ? "sent" : "received",
         fromId: sent ? LEDGER : 101,
         fromKind: sent ? "agent" : "user",
@@ -6522,6 +6530,7 @@ const TENANTS: Record<
         at: at + mins * 60_000,
         agentId: BUILDER,
         kind: "message",
+        question: null,
         direction: received ? "received" : "sent",
         fromId: received ? 101 : BUILDER,
         fromKind: received ? "user" : "agent",

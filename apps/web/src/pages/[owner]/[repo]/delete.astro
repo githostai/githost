@@ -25,6 +25,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
+import { modRefused } from "../../../lib/repo/mods-here";
 import { actionsPath, blobPath, bytes, comparePath, plural, refName, repoParam, shortRef, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { deletedPatch } from "../../../lib/repo/deleted-patch";
@@ -87,7 +88,7 @@ if (posted) {
       } else if (!(e instanceof HttpError && e.status === 409 && e.type === "gone")) {
         // Gone needs no words of its own: the page finds no file, and says so.
         try {
-          error = failure(e);
+          error = (await modRefused(s, found.repoId, e)) ?? failure(e);
         } catch (fault) {
           console.error("delete: the commit failed", fault);
           error = "Something went wrong on our side, and nothing was deleted. Try again in a moment.";

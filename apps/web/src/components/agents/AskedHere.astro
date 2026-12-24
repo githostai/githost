@@ -8,7 +8,9 @@
  * moment and the card keeps its height, so a finger already on its way down lands on nothing (githost/githost#841).
  *
  * githost lets go of the words once a question is over. This page still shows what was asked, and what its reader wrote
- * with a no, until it's left or loaded again: only the tab has them, for the one load that a press takes.
+ * with a no, until it's left or loaded again: only the tab has them, for the one load that a press takes. The
+ * tab has the last answer longer, until the next one is sent: where it didn't reach the agent it's put back in the
+ * form as it was, also for somebody who left and came back, so nobody writes it twice (githost/githost#157).
  *
  * @example <AskedHere asked={asked} short="scout" on="studio" working about={null} at={null} action="/agents/ines/scout" />
  */
@@ -40,6 +42,12 @@ const { asked, ...rest } = Astro.props;
     readonly words: string;
   }
   const KEPT = "githost:asked";
+  /** The last answer sent from this tab: which question it was to, and each field's name and value. */
+  interface Gave {
+    readonly id: string;
+    readonly fields: readonly (readonly [string, string])[];
+  }
+  const GAVE = "githost:answered";
   /** One of its own questions as it's remembered: its words, what was chosen, and what was written. */
   const replyTo = (ask: Element, card: HTMLElement, answers: boolean): Kept["said"] => {
     const asked = ask.querySelector("legend") ?? card.querySelector("h2");
@@ -87,6 +95,17 @@ const { asked, ...rest } = Astro.props;
     }
   };
   let kept = taken();
+  const isGave = (v: unknown): v is Gave =>
+    typeof v === "object" && v !== null && typeof Reflect.get(v, "id") === "string" && Array.isArray(Reflect.get(v, "fields"));
+  const given = (): Gave | undefined => {
+    try {
+      const v: unknown = JSON.parse(sessionStorage.getItem(GAVE) ?? "null");
+      return isGave(v) ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  let gave = given();
   const line = (tag: "p" | "pre", text: string): HTMLElement => {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -111,13 +130,30 @@ const { asked, ...rest } = Astro.props;
     if (body === null) card.append(box);
     else body.after(box);
   };
+  /** Asked again, since the answer didn't arrive: the form has what was chosen and written, for them to send or change. Once a load, so what they clear stays cleared. */
+  const putBack = (card: HTMLElement | null): void => {
+    if (card === null || !card.hasAttribute("data-awaits") || gave === undefined || gave.id !== card.dataset["question"]) return;
+    for (const [name, value] of gave.fields)
+      for (const field of card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type=hidden])")) {
+        if (field.name !== name) continue;
+        if (field instanceof HTMLTextAreaElement) {
+          if (field.value === "") field.value = value;
+          const folded = field.closest("details");
+          if (folded !== null) folded.open = true;
+        } else if (field.value === value) field.checked = true;
+      }
+    gave = undefined;
+  };
   document.addEventListener("submit", (e) => {
     const form = e.target;
     const card = form instanceof HTMLFormElement ? form.closest<HTMLElement>("[data-question]") : null;
     if (card === null || !(form instanceof HTMLFormElement)) return;
     const words = form.querySelector<HTMLTextAreaElement>("textarea[name=words]")?.value.trim() ?? "";
+    const id = card.dataset["question"];
+    const fields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input:checked")].flatMap((x) => (x.value.trim() === "" ? [] : [[x.name, x.value]]));
     try {
       sessionStorage.setItem(KEPT, JSON.stringify(keptFrom(card, words, form.classList.contains("ask-own"))));
+      sessionStorage.setItem(GAVE, JSON.stringify({ id, fields }));
     } catch {
       // No room, or none allowed: the page after says what became of it all the same.
     }
@@ -130,6 +166,7 @@ const { asked, ...rest } = Astro.props;
   };
   let last = cardOf();
   remind(last);
+  putBack(last);
   let stood = standing(last);
   let height = last?.offsetHeight ?? 0;
   let timer = 0;
@@ -154,6 +191,7 @@ const { asked, ...rest } = Astro.props;
     const card = cardOf();
     name(card);
     remind(card);
+    putBack(card);
     if (card !== null && last?.dataset["question"] === card.dataset["question"] && card.offsetHeight < height) card.style.minHeight = `${String(height)}px`;
     const stands = standing(card);
     if (card !== null && stands !== stood) hold();

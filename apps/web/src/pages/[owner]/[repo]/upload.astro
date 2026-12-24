@@ -21,6 +21,7 @@ import Layout from "../../../layouts/Layout.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
+import { modRefused } from "../../../lib/repo/mods-here";
 import { blobPath, comparePath, refName, repoParam, shortRef, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { commitOffer, type Folder, freshFields, MAX_COMMIT_BYTES, MAX_FILE_BYTES, MAX_UPLOAD_FILES, messageOf, pathOf, postedFields, pullCommittedTo, targetOf, tipOf, uploadFiles } from "../../../lib/repo/file-writes";
@@ -108,7 +109,7 @@ if (posted) {
       }
     } catch (e) {
       try {
-        const why = failure(e);
+        const why = (await modRefused(s, found.repoId, e)) ?? failure(e);
         const named = /^changed since you read it: (.*?)\.?$/s.exec(why)?.[1];
         if (named === undefined) error = why;
         else {
