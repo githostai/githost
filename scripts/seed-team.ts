@@ -24,6 +24,8 @@
 //               a hundred scratch pull requests in harbor/trials (SEED_TRIALS), a fifth with failing checks
 //   coming back an issue of 105 comments that mara opened yesterday, 15 of them since, with SEED_LONG_ISSUE=1
 //   a night     four agents pushing to harbor/host until morning, with SEED_NIGHT=1 (scripts/seed-night.ts)
+//   breakfast   a finished page to try that went wrong after it was finished, and a command to allow, with SEED_BREAKFAST=1
+//               beside the night and the morning (scripts/newcomer-breakfast.ts)
 //   access      with SEED_ACCESS=1: people beside mara, different roles, a dozen keys, and names that look alike (below)
 //
 // The host stamps what it records with its own clock; seed-team-clock.ts moves those times onto the story's day
@@ -31,6 +33,7 @@
 // warns on stderr and the rest go on. Writes <workdir>/seed.json: mara's token and session, the runner's credential
 // and the live sessions, which demo-team.ts reports every minute so the runner reads as up.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
@@ -63,6 +66,8 @@ const REPOS = [HOST, PROGRAM, TRIALS];
 const MORNING = process.env.SEED_MORNING === "1";
 /** Four agents at work in harbor/host all night, and what they did between two and three (scripts/seed-night.ts). */
 const NIGHT = process.env.SEED_NIGHT === "1";
+/** What somebody comes back to beside the morning and the night: a page to try and a command to allow (below). */
+const BREAKFAST = process.env.SEED_BREAKFAST === "1";
 /** Who can change what, and who has which key, at the size of a real program (below). */
 const ACCESS = process.env.SEED_ACCESS === "1";
 /** An issue of 105 comments that mara opened yesterday, with 15 of them since (scripts/seed-long-issue.ts). */
@@ -2452,6 +2457,137 @@ function night(): void {
   }
 }
 if (NIGHT) night();
+
+// ---- SEED_BREAKFAST=1, with the night: what else somebody comes back to in the morning (githost/githost#157). Both
+// agents are mara's own.
+//
+//   tide-board  finished what she asked for yesterday afternoon, a page of the week's low tides, at a quarter past one, and
+//               offers it to her. The page was right then. It reads tides/table.js, which tide-page changed an hour
+//               later to keep the table it had read first, so this morning it starts with yesterday. Nobody has noticed.
+//   chart-tidy  wants to delete two folders of old charts, which its settings ask about, and stands still until she says.
+const TIDE_BOARD = "https://tides.harbor.example/week";
+function breakfast(): void {
+  const two = minutesSinceTwo(T0, process.env.LOOK_ZONE ?? "America/Chicago");
+  const live = ["tide-board", "chart-tidy"] as const;
+  live.forEach((name, i) => {
+    const member = mate(name, P, "running");
+    crewLive.push(member);
+    at(two + 590 - i, `make ${name}`, () => makeCrewmate(name, P, 20, false));
+    at(two + 580 - i, `start ${name}`, () => start(member));
+  });
+  const says = (name: string, text: string): Promise<J> =>
+    asAgent(name).then((t) =>
+      call("POST", "/api/v3/user/statuses", t, { text }),
+    );
+  const rests = async (): Promise<void> => {
+    const t = await asAgent("tide-board");
+    await mcp(t, "report_usage", {
+      session: String(sessions.get("tide-board")),
+      turns: [
+        {
+          turn: "tide-board-end",
+          state: "idle",
+          at: new Date().toISOString(),
+          usage: [],
+        },
+      ],
+    });
+    await mcp(t, "turn_end", {});
+  };
+  at(two + 595, "mara asks for the week's low tides", async () => {
+    const r = await call("POST", `/api/v3/repos/${HOST}/issues`, maraToken, {
+      title: "The week's low tides on one page",
+      body: "Ruth's class wants to see the rock pools this week, and I have to give her a morning. One page I can open on my phone: today and the six days after, with each day's low tides. They can only come between 8 and noon, and it has to be 0.5 ft or lower.",
+    });
+    issueNumbers.set("lowtides", Number(r.number));
+  });
+  at(two + 560, "tide-board says what it's on", async () => {
+    await says(
+      "tide-board",
+      `Making one page of the week's low tides, for a phone (${HOST}#${String(issueNumbers.get("lowtides"))}).`,
+    );
+  });
+  at(two + 60, "tide-board pushes the page", async () => {
+    const author = { login: login("tide-board"), token: tok("tide-board") };
+    git("remote", "set-url", "origin", authed(author));
+    git("fetch", "-q", "origin");
+    git("checkout", "-q", "-B", "seed/tide-board", "origin/main");
+    commit(
+      author,
+      "One page of the week's low tides",
+      {
+        "tides/week.html": `<!doctype html>
+<title>Low tides this week</title>
+<h1>Low tides this week</h1>
+<ol id="days"></ol>
+<script type="module">
+  import { readTable } from "./table.js";
+  // The table starts with the day it was read on.
+  const days = await readTable();
+  document.querySelector("#days").replaceChildren(
+    ...days.slice(0, 7).map((d) => {
+      const li = document.createElement("li");
+      li.textContent = \`\${d.name}: \${d.lows.join(", ")}\`;
+      return li;
+    }),
+  );
+</script>
+`,
+      },
+      ago(two + 60),
+    );
+    push(author, "main");
+    await crewSpend("tide-board", 6.4, two + 60);
+  });
+  at(two + 45, "tide-board finishes it", async () => {
+    const t = await asAgent("tide-board");
+    const number = issueNumbers.get("lowtides") ?? 1;
+    await mcp(t, "comment", {
+      repo: HOST,
+      number,
+      markdown: `You can [see this week's low tides on one page](${TIDE_BOARD}), made for a phone. It lists today and the six days after, with every low tide's time and height, and marks the ones Ruth's class could come for: between 8 and noon, at 0.5 ft or lower.\n\nThe times come from \`tides/table.js\`, which the tide page reads too.`,
+    });
+    await mcp(t, "update_issue", {
+      repo: HOST,
+      number,
+      state: "closed",
+      state_reason: "completed",
+    });
+    await says(
+      "tide-board",
+      `The week's low tides are on one page, for a phone (${HOST}#${String(number)}).`,
+    );
+  });
+  at(two + 43, "tide-board's turn ends", rests);
+  at(75, "chart-tidy says what it's on", async () => {
+    await crewSpend("chart-tidy", 2.8, 75);
+    await says(
+      "chart-tidy",
+      "Making the charts folder smaller, so that a fresh copy of it takes seconds, not minutes. 2021 to 2025 are packed. The two oldest years are left, and nothing links to them.",
+    );
+  });
+  at(62, "chart-tidy asks to delete two folders", async () => {
+    const input = JSON.stringify({
+      command: "rm -r charts/2019 charts/2020",
+      description: "Delete the two oldest years of charts",
+    });
+    await mcp(await asAgent("chart-tidy"), "carry_question", {
+      // On harbor's own computer, whose Claude Code says that no data rule covers what's said there.
+      no_data_rule: true,
+      open: {
+        step: "toolu_chart_tidy_1",
+        tool: "Bash",
+        input,
+        digest: createHash("sha256").update(input).digest("hex"),
+        reason: "Delete the two oldest years of charts",
+        folder: "/home/agent/harbor/host",
+        // Claude Code stands still there until it's answered.
+        held: true,
+      },
+    });
+  });
+}
+if (BREAKFAST) breakfast();
 
 // ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
 // left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
