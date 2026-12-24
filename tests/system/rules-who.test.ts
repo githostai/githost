@@ -52,6 +52,12 @@ async function ask(
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  // One account may only do so much a minute: wait it out, as a client would.
+  if (res.status === 429) {
+    await res.body?.cancel();
+    await new Promise((r) => setTimeout(r, 5_000));
+    return ask(who, method, path, body);
+  }
   const text = await res.text();
   const json: unknown = text === "" ? null : JSON.parse(text);
   return { status: res.status, body: json };
@@ -249,13 +255,8 @@ const FROM = {
 let opens = 0;
 /** A pull request, opened by each of the four in turn: one account opens only so many a minute. */
 async function opened(title: string, body: object): Promise<unknown> {
-  for (;;) {
-    const by = ACTORS[opens++ % ACTORS.length] ?? "wes";
-    const a = await ask(by, "POST", `${REPO}/pulls`, { title, ...body });
-    if (a.status < 300) return a.body;
-    ok(a.status === 429, `${by}: ${JSON.stringify(a.body)}`);
-    await new Promise((r) => setTimeout(r, 5_000));
-  }
+  const by = ACTORS[opens++ % ACTORS.length] ?? "wes";
+  return did(by, "POST", `${REPO}/pulls`, { title, ...body });
 }
 
 /** A refusal in a few words. */
@@ -393,9 +394,21 @@ async function tryRule(part: string, way: string): Promise<string[]> {
           merge_method: method,
         });
       }
+      // A merge commit has two parents.
+      const made =
+        a.status < 300 && method === "merge"
+          ? field(
+              await did(
+                "bob",
+                "GET",
+                `${REPO}/git/commits/${String(field(a.body, "sha"))}`,
+              ),
+              "parents",
+            )
+          : null;
       const blockers = field(a.body, "merge_blockers");
       note(
-        method,
+        Array.isArray(made) ? `merge (${String(made.length)} parents)` : method,
         a.status < 300
           ? null
           : `${String(a.status)} ${Array.isArray(blockers) ? blockers.map((b) => String(field(b, "rule"))).join(",") : String(field(a.body, "message"))}`,
