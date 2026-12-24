@@ -4,7 +4,9 @@
 // finds slow can be read in their own browser's devtools, signed in as them.
 //
 // A page being opened also gives up on a call that hasn't begun its answer in time (githost#787): `within`.
-// What it gave up on, it doesn't ask again: each further call there would wait as long. A form's post isn't
+// What it gave up on is given only AGAIN_MS from then on, and once that passes too, it isn't asked again: each further
+// call there would wait as long. One slow read isn't silence, as a repository's templates are read by the engine while
+// its labels are its own, so it gets that second chance, and is trusted again once it answers. A form's post isn't
 // cut short, since what it asked for may have been done, but for one that can be sent again safely (lib/sent.ts).
 
 import type { Env } from "../../cloudflare";
@@ -51,9 +53,13 @@ interface Fetches {
 /** How long the call to a path may take to begin its answer, in ms. */
 type Within = (path: string) => number;
 
-/** How long a call may take, and what this page has given up on. */
+/** How long an object that was given up on once has to answer the next call: one that's there does in a few ms. */
+export const AGAIN_MS = 1_000;
+
+/** How long a call may take, and what this page has given up on: once, or for good. */
 interface Patience {
   readonly within: Within;
+  readonly slow: Set<string>;
   readonly gone: Set<string>;
 }
 
@@ -63,7 +69,7 @@ function letGo(late: unknown): void {
 }
 
 /**
- * `call`'s answer, or a throw once it hasn't begun in time; `who` is then not asked again. Null `who` is a
+ * `call`'s answer, or a throw once it hasn't begun in time; `who` then has AGAIN_MS for the next. Null `who` is a
  * service, which answers for many objects: one of them silent says nothing of the others.
  */
 async function answered<T>(
@@ -72,21 +78,26 @@ async function answered<T>(
   path: string,
   patience: Patience,
 ): Promise<T> {
-  const { gone } = patience;
-  const within = patience.within(path);
+  const { slow, gone } = patience;
+  const again = who !== null && slow.has(who);
+  const within = again
+    ? Math.min(patience.within(path), AGAIN_MS)
+    : patience.within(path);
   if (who !== null && gone.has(who))
     throw new Error("didn't answer this page before");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const asked = call();
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      if (who !== null) gone.add(who);
+      if (who !== null) (again ? gone : slow).add(who);
       asked.then(letGo, () => undefined);
       reject(new Error(`no answer within ${String(within)} ms`));
     }, within);
   });
   try {
-    return await Promise.race([asked, late]);
+    const answer = await Promise.race([asked, late]);
+    if (again) slow.delete(who);
+    return answer;
   } finally {
     clearTimeout(timer);
   }
@@ -138,7 +149,10 @@ export function timedEnv<E extends Timeable>(
   budget: Budget | null,
   within: Within | null,
 ): E {
-  const patience = within === null ? null : { within, gone: new Set<string>() };
+  const patience =
+    within === null
+      ? null
+      : { within, slow: new Set<string>(), gone: new Set<string>() };
   return new Proxy(env, {
     get(t, key) {
       const v: unknown = Reflect.get(t, key);

@@ -729,7 +729,7 @@ describe("releases", () => {
       }
     });
     const ask = async (commits: readonly string[]) =>
-      as(stub, OWNER, "POST", "/releases/notes/pulls", { commits });
+      as(stub, OWNER, "POST", "/releases/notes/pulls", { commits, issues: [] });
     expect((await ask([merged(3), A, merged(5)])).body).toEqual({
       items: [
         { number: 5, title: "Change 5", authorId: OWNER },

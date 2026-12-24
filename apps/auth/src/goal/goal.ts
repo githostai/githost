@@ -397,6 +397,26 @@ function answeredOn(goal: GoalVal, origin: string): GoalOnPull | undefined {
   return state === "done" || last.at > (claim?.at ?? 0) ? last : undefined;
 }
 
+/**
+ * Whether merging `pull` now is `me`'s Done, as the pull request's page says it by the button (githost#1038): they set
+ * the goal, the agent says it's done, and this is the one thing it gave to show that. The rule is answeredOn's.
+ */
+function mergeIsDone(
+  { goal, mayCall }: Pick<GoalView, "goal" | "mayCall">,
+  me: number,
+  pull: Pick<GoalOnPull, "repo" | "number">,
+  origin: string,
+): boolean {
+  if (goal?.state !== "says_done" || goal.setBy !== me || !mayCall)
+    return false;
+  const [shown, ...more] = goal.claim?.evidence ?? [];
+  return (
+    shown?.kind === "pull_request" &&
+    more.length === 0 &&
+    namesPull(shown.ref, pull, origin)
+  );
+}
+
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
 function briefOf(body: string): string | null {
   if (body.trim() === "") return null;
@@ -484,6 +504,7 @@ export {
   briefOf,
   doneWords,
   isHeld,
+  mergeIsDone,
   isOpen,
   leadOf,
   notYetWords,

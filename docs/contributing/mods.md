@@ -93,6 +93,10 @@ The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) 
 - **A schedule's day and hour are never written as the file has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
 - **"Hasn't run yet" is said only when every run the repository keeps was read.** Otherwise the page says nothing of its last run.
 - **The mods on offer are files in `apps/web/src/content/mods`** (`mods-offered.ts`): the words of a card, then the whole mod. A card's page tries it on the repository with `mods/try`, so nobody has to add one to find out what it does. One on a schedule is tried as if it were due now. Any other is tried on the past 30 days, in at most five requests (`PAST_ASKS`), and the page says how far back it got. One that starts an agent has `"your-agent"` where the agent goes, and its page asks which. Once added it's the repository's own file, and githost doesn't change it again.
+- **A mod's own page is written for somebody it has just stopped** (`ModAlone.astro`), who may never have heard of it. Doing
+  what the refusal says is nearly always the way on, so its words come first, whole. That it can be taken out comes later and
+  says it's for everybody, or one annoying push ends a rule somebody else relied on. How many it refused always says since when:
+  runs past `RUNS_MAX` are dropped, so a bare count would be wrong without looking wrong (`selectRefusals`).
 - **A failure stays after later runs go well** (`selectFailed` in `pushhooks-sql.ts`). A hook runs on every event of its kind and returns early from most, and githost can't tell that from a run that did its work. When the page showed only the last run, one unrelated event hid a broken mod.
 
 ## Calling out

@@ -95,7 +95,7 @@ void test("a signed-in page's timing line lists each call by when it was asked, 
   assert.deepEqual(line.calls[0], ["TenantDomain /feed/events", 20, 30]);
 });
 
-void test("a page being opened gives up on an object that doesn't answer, asks it no more, and goes on with the others", async () => {
+void test("a page being opened gives up on an object that doesn't answer, asks it once more, and goes on with the others", async () => {
   const budget = new Budget();
   const asked: string[] = [];
   const env = {
@@ -115,8 +115,34 @@ void test("a page being opened gives up on an object that doesn't answer, asks i
     fetchDomain(RepoDomain.getByName(name), "http://repo/", {});
   await assert.rejects(ask("silent"), (e) => isUnanswered(e));
   await assert.rejects(ask("silent"), (e) => isUnanswered(e));
+  await assert.rejects(ask("silent"), (e) => isUnanswered(e));
   assert.equal((await ask("well")).status, 200);
-  assert.deepEqual(asked, ["silent", "well"]);
+  assert.deepEqual(asked, ["silent", "silent", "well"]);
+});
+
+void test("one slow read doesn't stop the page asking that object for what it answers at once", async () => {
+  const env = {
+    RepoDomain: {
+      getByName: () => ({
+        fetch: (input: string): Promise<Response> =>
+          input.endsWith("/templates")
+            ? new Promise(() => undefined)
+            : Promise.resolve(new Response("")),
+      }),
+    },
+  };
+  const { RepoDomain } = timedEnv(env, null, () => 20);
+  const repo = RepoDomain.getByName();
+  const templates = () => fetchDomain(repo, "http://repo/templates", {});
+  await assert.rejects(templates(), (e) => isUnanswered(e));
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      (await fetchDomain(repo, "http://repo/labels", {})).status,
+      200,
+    );
+  // Answering made up for it: the next slow read is its first again.
+  await assert.rejects(templates(), (e) => isUnanswered(e));
+  assert.equal((await fetchDomain(repo, "http://repo/labels", {})).status, 200);
 });
 
 void test("a service that's slow once is still asked again: it answers for many", async () => {

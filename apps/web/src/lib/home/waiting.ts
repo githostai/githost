@@ -47,6 +47,14 @@ export const WAITING_SHOWN = 5;
 export type Stands = "until-you" | "asked" | "may-pass";
 const STANDS: readonly Stands[] = ["until-you", "asked", "may-pass"];
 
+/** Work an agent of the reader's asks them to look at. */
+export interface Asked {
+  readonly title: string;
+  readonly href: string;
+  readonly repo: string | null;
+  readonly then: string;
+}
+
 /** One thing that waits for the reader. */
 export interface WaitingRow {
   readonly key: string;
@@ -65,6 +73,10 @@ export interface WaitingRow {
   readonly session?: true | undefined;
   /** The command or the file it asks to be allowed, as it is, or the start of its first line; undefined for any other question. */
   readonly step?: string | undefined;
+  /** Where the rest of that command is, said under it; undefined where it's whole. */
+  readonly rest?: string | undefined;
+  /** What the agent says that command is for: its own claim, which a page says as that. */
+  readonly why?: string | undefined;
   /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
   readonly shows?: readonly ShowsDone[] | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
@@ -72,6 +84,10 @@ export interface WaitingRow {
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
   readonly others: number;
   readonly on: { readonly title: string; readonly href: string } | null;
+  /** What it asks of `on` besides, after its name. */
+  readonly then?: string | undefined;
+  /** The one review the same agent asks for too: one job, so not a row of its own (githost#1038). */
+  readonly also?: Asked | undefined;
   /** It asks about a computer, first used `since`, or about several, the newest `since`; undefined for anything else (githost#916). */
   readonly computer?: "one" | "several" | undefined;
   /** `owner/name`, where the reader's Inbox says whose thing it is. */
@@ -97,6 +113,9 @@ const ASKED: Readonly<Record<ReadyLine["kind"], string>> = {
   ask: "",
 };
 
+/** What one that says it's done waits for. */
+const FOR_DONE = ", and waits for your Done or Not yet.";
+
 /** What an agent waits for, by what it asked on (needs.ts why), and where on its page that's answered. */
 function onItsPage(
   why: string | null,
@@ -104,7 +123,7 @@ function onItsPage(
   switch (why) {
     case "goal":
       return {
-        words: "It says its goal is done, and waits for your Done or Not yet.",
+        words: `It says its goal is done${FOR_DONE}`,
         label: "Answer",
         at: "#goal",
       };
@@ -209,7 +228,7 @@ function onIts(
     quote,
     words:
       done !== null
-        ? `It ${saysDoneWords(done)}, and waits for your Done or Not yet.`
+        ? `It ${saysDoneWords(done)}${FOR_DONE}`
         : quote !== null
           ? "In a message to you."
           : words,
@@ -342,8 +361,66 @@ function onNeeds(a: Needs["agents"][number]): On | null {
 export const placesAsked = (needs: Needs): On[] =>
   needs.agents.flatMap((a) => onNeeds(a) ?? []);
 
+/** An address without the part of the page it opens: a pull request's, whichever of its tabs a link leads to. */
+const pullOf = (href: string): string =>
+  (href.split(/[?#]/)[0] ?? href).replace(/\/files$/, "");
+
+/**
+ * A review one of the reader's own agents asks for, as what there is to do. "Review" and "approve" name neither, and a
+ * newcomer didn't know which button the agent waited for (githost#1038). What's in the reader's own repository is theirs
+ * to merge; whether they may in an organization's isn't known here.
+ */
+function lookAt(l: ReadyLine, reader: string): Asked | null {
+  const mine = `${reader}/`.toLowerCase();
+  if (l.kind !== "review" || l.who?.toLowerCase().startsWith(mine) !== true)
+    return null;
+  return {
+    title: l.title,
+    href: pullOf(l.href),
+    repo: l.repo,
+    then: l.repo?.toLowerCase().startsWith(mine) === true ? "and merge it" : "",
+  };
+}
+
+const LOOK = "asks you to look at";
+const lookAct = ({ href }: Asked): WaitingRow["act"] => ({
+  label: "Look at it",
+  href,
+});
+
+/**
+ * An agent's row with the one review it asks for: one job, asked once. Said to be done, the work is what there is to
+ * look at, so the row leads there and not to Done. Null where they may be two jobs.
+ */
+function withReview(row: WaitingRow, asks: readonly Asked[]) {
+  const shown = (row.shows ?? []).flatMap((s) => s.href ?? []).map(pullOf);
+  const work =
+    row.shows === undefined || shown.length === 0
+      ? asks
+      : asks.filter((a) => shown.includes(a.href));
+  const [one] = work;
+  if (one === undefined || work.length > 1 || row.stands !== "until-you")
+    return null;
+  if (row.shows === undefined)
+    return row.going ? null : { asked: one, row: { ...row, also: one } };
+  return {
+    asked: one,
+    row: {
+      ...row,
+      words: row.words.replace(FOR_DONE, `, and ${LOOK}`),
+      on: { title: one.title, href: one.href },
+      repo: one.repo,
+      then: one.then,
+      shows: row.shows.filter(
+        (s) => s.href === null || pullOf(s.href) !== one.href,
+      ),
+      act: lookAct(one),
+    },
+  };
+}
+
 /** What the reader's Inbox holds: a review, an invitation, a question of a person's or of an agent with no session. */
-function readyRow(l: ReadyLine): WaitingRow {
+function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
   const quoted = l.quote !== null;
   // Which agent was used on the computer is in the words: it isn't the one that waits.
   const computer = l.kind === "transcripts";
@@ -360,14 +437,25 @@ function readyRow(l: ReadyLine): WaitingRow {
     going: false,
     stands: l.kind === "mention" ? "until-you" : "asked",
     quote: l.quote,
-    words: who === null ? l.words : quoted ? "On" : ASKED[l.kind],
-    on,
+    words:
+      look !== null
+        ? "Asks you to look at"
+        : who === null
+          ? l.words
+          : quoted
+            ? "On"
+            : ASKED[l.kind],
+    on: look ?? on,
+    then: look?.then,
     repo: l.repo,
     others: 0,
-    act: {
-      label: l.kind === "mention" ? "Answer there" : l.act,
-      href: l.href,
-    },
+    act:
+      look !== null
+        ? lookAct(look)
+        : {
+            label: l.kind === "mention" ? "Answer there" : l.act,
+            href: l.href,
+          },
     closes:
       l.kind === "mention" && l.who?.includes("/") === true
         ? l.href.split("#")[0]
@@ -416,10 +504,10 @@ const restOf = (
   step: NonNullable<ReadyLine["step"]>,
   question: boolean,
   who: string | null,
-): string =>
+): string | undefined =>
   !question && startOf(step.what).more
-    ? ` This is only the start of the command. ${who === null ? "The agent" : (who.split("/").at(-1) ?? who)}'s page has the rest.`
-    : "";
+    ? `This is only the start of the command. ${who === null ? "The agent" : (who.split("/").at(-1) ?? who)}'s page has the rest.`
+    : undefined;
 
 /** How an agent stands with its step open. */
 const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
@@ -445,9 +533,13 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
     going: !step.waits,
     stands: step.waits ? ("until-you" as const) : ("asked" as const),
     ...(what === "" ? {} : question ? { quote: what } : { step: what }),
+    ...(what === "" || question || step.why === ""
+      ? {}
+      : { why: startOf(step.why).text }),
     words:
       (question ? "Asks you a question" : asksTo(step)) +
-      `, and ${meanwhile(step)}${restOf(step, question, l.who)}`,
+      `, and ${meanwhile(step)}`,
+    rest: restOf(step, question, l.who),
     on: null,
   };
 }
@@ -479,7 +571,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
                 words:
                   row.quote !== null
                     ? LATE_LINE
-                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.${restOf(line.step, false, line.who)}`,
+                    : `${asksTo(line.step)}, and stopped waiting before you answered. Your answer wakes it.`,
               }
             : {}),
           startedBy: said.startedBy,
@@ -490,7 +582,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       else if (said === undefined) agents.set(row.key, row);
       continue;
     }
-    const row = readyRow(line);
+    const row = readyRow(line, lookAt(line, from.reader));
     if (line.kind !== "mention" || row.who?.includes("/") !== true)
       things.push(row);
     else if (!agents.has(row.who))
@@ -502,6 +594,20 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     if (row !== undefined && a.need === "asks")
       agents.set(row.key, { ...row, others: a.other_questions_count });
   }
+  // One job is one row, with what it waits for in it: said twice, nobody knows whether one press settles both.
+  const folded = new Set<string>();
+  for (const [login, row] of agents) {
+    const asks = from.ready.flatMap((l) =>
+      l.who === login ? (lookAt(l, from.reader) ?? []) : [],
+    );
+    const whole = withReview(row, asks);
+    if (whole === null) continue;
+    agents.set(login, whole.row);
+    folded.add(`${login} ${whole.asked.href}`);
+  }
+  const apart = things.filter(
+    (t) => !folded.has(`${t.who ?? ""} ${pullOf(t.on?.href ?? "")}`),
+  );
   // Nothing waits on whether a computer is theirs, so whoever asked comes first, one that works on meanwhile too. What
   // nobody knows the age of comes after what has waited longest.
   const place = (r: WaitingRow): number =>
@@ -510,7 +616,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       : r.going
         ? STANDS.length
         : STANDS.indexOf(r.stands);
-  const rows = [...agents.values(), ...things].sort((a, b) =>
+  const rows = [...agents.values(), ...apart].sort((a, b) =>
     place(a) === place(b)
       ? (a.since ?? LAST) - (b.since ?? LAST)
       : place(a) - place(b),

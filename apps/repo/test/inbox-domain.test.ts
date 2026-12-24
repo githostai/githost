@@ -11476,6 +11476,7 @@ describe("what's ready (GET /ready)", () => {
           ask,
           wants: over.wants ?? "run a command",
           step: over.step ?? "make deploy",
+          ...(over.step === undefined ? { why: "Puts it live" } : { why: "" }),
           waits: over.waits ?? "0",
         },
         was: {},
@@ -11513,6 +11514,7 @@ describe("what's ready (GET /ready)", () => {
       {
         wants: "run a command",
         what: "make deploy",
+        why: "Puts it live",
         waits: false,
         held: false,
       },
@@ -11536,12 +11538,24 @@ describe("what's ready (GET /ready)", () => {
     const id = (await threadsOf(name, "person")).threads[0]?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await steps()).toEqual([
-      { wants: "change a file", what: "notes.md", waits: true, held: false },
+      {
+        wants: "change a file",
+        what: "notes.md",
+        why: "",
+        waits: true,
+        held: false,
+      },
     ]);
     // Claude Code stands still for one (githost#841).
     await deliver(name, said(33, "1", { waits: "held" }));
     expect(await steps()).toEqual([
-      { wants: "run a command", what: "make deploy", waits: true, held: true },
+      {
+        wants: "run a command",
+        what: "make deploy",
+        why: "Puts it live",
+        waits: true,
+        held: true,
+      },
     ]);
     // Answered, and the asking that comes late opens nothing again. The step's words are nowhere here any more.
     expect(await holds(name, "notes.md")).not.toEqual([]);

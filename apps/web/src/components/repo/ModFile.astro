@@ -14,7 +14,7 @@ import Button from "../Button.astro";
 import Coming from "../Coming.astro";
 import Confirm from "../Confirm.astro";
 import Who from "../Who.astro";
-import { blobPath, pullPath, refName } from "../../lib/format";
+import { blobPath, modPath, pullPath, refName } from "../../lib/format";
 import { type MadeUp, type MadeUpTried, tryPlan } from "../../lib/repo/mods-offered";
 import type { Mod } from "../../lib/repo/mods-words";
 import { OFFERED } from "../../lib/repo/offered";
@@ -43,6 +43,7 @@ const trying = acts?.trying === true;
 const called = m.title ?? m.file;
 const quoted = m.title === null ? m.file : `“${m.title}”`;
 const file = blobPath(repo, ref, m.path);
+const page = modPath(repo, m.file);
 const branch = refName(ref);
 const only = m.hooks.length === 1 ? m.hooks[0] : undefined;
 const says = m.says ?? only?.says ?? null;
@@ -57,13 +58,13 @@ const tryHref = `${here}?${new URLSearchParams({ try: m.file })}`;
 <li class="mod-file" id={row}>
   {only !== undefined ? (
     <ModHookRow hook={only} only repo={repo} allRuns={allRuns} file={file}>
-      <h2 class="mod-file-name"><a class="item-title" href={file}>{called}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
+      <h2 class="mod-file-name"><a class="item-title" href={page}>{called}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
       {says !== null && <p class="mod-file-says">{says}</p>}
     </ModHookRow>
   ) : (
     <>
     <div class="mod-file-top">
-      <h2 class="mod-file-name"><a class="item-title" href={file}>{called}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
+      <h2 class="mod-file-name"><a class="item-title" href={page}>{called}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
       {says !== null && <p class="mod-file-says">{says}</p>}
     </div>
     <ul class="mod-file-hooks">{m.hooks.map((h) => <ModHookRow hook={h} repo={repo} allRuns={allRuns} file={file} />)}</ul>
@@ -94,7 +95,7 @@ const tryHref = `${here}?${new URLSearchParams({ try: m.file })}`;
   )}
   {acts?.takingOut === true && (
     <Confirm id="take-out" level={3} title={`Take out ${quoted}?`} action={here} value="take-out" confirm={`Take out ${quoted}`} cancel={`${here}#${row}`}>
-      {acts.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
+      {acts.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}, for everybody who works here{judges.length > 0 ? " and from then on, not for one push" : ""}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
       <Fragment slot="fields"><input type="hidden" name="file" value={m.file} /><input type="hidden" name="bundle" value={m.bundle} /></Fragment>
     </Confirm>
   )}
