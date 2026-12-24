@@ -1785,6 +1785,18 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// `s` as one word for the system's own shell, which is what runs Claude Code's `headersHelper`: cmd.exe on Windows,
+/// where a single quote is a letter like any other and the command would name no program (githost#997). A Windows path
+/// holds no double quote, and Git's bash reads a path in double quotes the same way. Hooks and git's helpers run in a
+/// Unix shell on every system, so theirs are `quote`'s.
+fn system_quote(s: &str) -> String {
+    if cfg!(windows) {
+        format!("\"{s}\"")
+    } else {
+        quote(s)
+    }
+}
+
 /// An agent's folder under the root: its login's parts (`acme/reviewer` → `acme/reviewer`), each
 /// checked so a login can't name a path outside the root.
 /// The person's home, where Claude Code keeps its sign-in.
@@ -4583,7 +4595,6 @@ impl Runner {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let exe = quote(&self.exe.display().to_string());
         let addr = self.helper_addr();
-        let sock = quote(&addr);
         let host = self.cfg.host();
         let git_addr = self.git_helper_addr();
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
@@ -4870,7 +4881,11 @@ impl Runner {
             json!({
                 "type": "http",
                 "url": self.mcp_url()?,
-                "headersHelper": format!("{exe} token --socket {sock}")
+                "headersHelper": format!(
+                    "{} token --socket {}",
+                    system_quote(&self.exe.display().to_string()),
+                    system_quote(&addr)
+                )
             }),
             &s.kit,
             container,
@@ -7695,6 +7710,11 @@ impl Runner {
 
     /// git's environment for running it as the session's agent: githost's credential from the
     /// runner, and no other (the empty helper clears every one configured before it).
+    ///
+    /// A clone it makes has the repository's files byte for byte, as the agent's own git reads them, which has none of
+    /// the computer's settings (session_env.rs). Git for Windows comes set to give every file Windows' line endings:
+    /// an agent that changed one line then changed the whole file, and a clone nobody had touched was saved as work
+    /// not pushed (githost#997). A repository that wants them says so in its .gitattributes, which still holds.
     fn git_as(&self, s: &Session) -> Vec<(String, String)> {
         let helper = format!(
             "!{} credential --socket {}",
@@ -7706,11 +7726,13 @@ impl Runner {
             [
                 ("GITHOST_SESSION", s.nonce.clone()),
                 ("GIT_TERMINAL_PROMPT", "0".to_string()),
-                ("GIT_CONFIG_COUNT", "2".into()),
+                ("GIT_CONFIG_COUNT", "3".into()),
                 ("GIT_CONFIG_KEY_0", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_0", String::new()),
                 ("GIT_CONFIG_KEY_1", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_1", helper),
+                ("GIT_CONFIG_KEY_2", "core.autocrlf".into()),
+                ("GIT_CONFIG_VALUE_2", "false".into()),
                 (crate::lfs::GO_ON.0, crate::lfs::GO_ON.1.into()),
             ]
             .map(|(k, v)| (k.to_string(), v)),

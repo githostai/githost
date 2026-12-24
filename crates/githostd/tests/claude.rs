@@ -1211,6 +1211,8 @@ fn bare_runner(
             &port.to_string(),
             "--session",
             &format!("s-{login}"),
+            // An agent that can't sign in to githost there does nothing (githost#997).
+            "--signed-in",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1309,6 +1311,12 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     assert!(
         within(120, || home.join("agents/works/before").exists()),
         "its git didn't fetch before the switch"
+    );
+    // Byte for byte, though Git for Windows comes set to change every line's ending (githost#997).
+    assert_eq!(
+        std::fs::read(home.join("agents/works/work/README.md")).unwrap(),
+        b"hello\n",
+        "its clone's files aren't the repository's"
     );
 
     // As install.ps1 does it.
@@ -1665,7 +1673,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     c.others.push(
         Command::new("node")
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/githost/test/stub.ts"))
-            .args(["--port", &port.to_string(), "--session", &session])
+            .args([
+                "--port",
+                &port.to_string(),
+                "--session",
+                &session,
+                "--signed-in",
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()
