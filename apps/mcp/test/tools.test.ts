@@ -787,6 +787,7 @@ function accountAnswer(s: Sent): Answer {
         tasks: null,
         waitsToStart: null,
         ownersTold: false,
+        window: null,
         waitsOn: null,
         held: null,
         lost: null,
@@ -2697,6 +2698,44 @@ describe("each tool", () => {
     expect(at(nobody.body, "result", "isError")).toBe(true);
   });
 
+  it("status takes a #7 alone as in the one repository named only when it's known that no goal names one", async () => {
+    const issue = { repoId: 501, repo: "mona/kiosk", number: 7 };
+    const refused = (status: number, type: string): Answer => ({
+      status,
+      body: { type, message: "no" },
+    });
+    const holding = (over: Partial<Session.View>): Answer => ({
+      status: 200,
+      body: { ...SCOUT_SESSION, ...over } satisfies Session.View,
+    });
+    const taken =
+      "People with access to mona/kiosk can read this. Your #7 was taken as mona/kiosk#7, the one repository you named that you can read. If you meant another, remove_status takes this back.";
+    for (const [name, session, about] of [
+      ["no session", refused(404, "no-session"), issue],
+      ["no goal", holding({ goal: null }), issue],
+      ["words alone", holding({ goal: { text: "Tidy up" } }), issue],
+      ["not read", refused(503, "unavailable"), null],
+      ["not found otherwise", refused(404, "not-found"), null],
+      ["ended", holding({ endedAt: 1 }), null],
+    ] as const) {
+      const w = fakeWorld({
+        account: (c) => (c.path === "/session" ? session : accountAnswer(c)),
+        reads: answerFor,
+        tenant: tenantAnswer,
+        repo: repoAnswer,
+      });
+      const { body } = await callTool(w, w.accounts.agent.token, "status", {
+        text: "Opened PR #7 on mona/kiosk",
+      });
+      const kept = w.repoCalls().filter((c) => c.path === "/statuses");
+      expect(at(kept[0]?.body, "issue"), name).toEqual(about);
+      expect(kept, name).toHaveLength(about === null ? 1 : 2);
+      const readers = at(body, "result", "structuredContent", "readers");
+      if (about === null) expect(readers, name).not.toMatch(/was taken as/);
+      else expect(readers, name).toBe(taken);
+    }
+  });
+
   it("status reads a #12 alone as the goal's repository's, one unseen indexes nothing, and a person is refused", async () => {
     const w = fakeWorld({
       account: accountAnswer,
@@ -3484,6 +3523,7 @@ describe("the issue tools", () => {
                     title: "From 502",
                     isPull: false,
                     state: "open",
+                    closedAt: null,
                   },
                 ],
                 unread: [{ ref: 2, repo: "hubot/till" }],
@@ -6513,6 +6553,7 @@ describe("the supervisor tools", () => {
                 tasks: null,
                 waitsToStart: null,
                 ownersTold: false,
+                window: null,
                 waitsOn: null,
                 held: null,
                 lost: null,
@@ -6604,6 +6645,7 @@ describe("the supervisor tools", () => {
                   tasks: null,
                   waitsToStart: null,
                   ownersTold: false,
+                  window: null,
                   waitsOn: null,
                   held: null,
                   lost: null,
@@ -6687,6 +6729,7 @@ describe("the supervisor tools", () => {
                   tasks: null,
                   waitsToStart: null,
                   ownersTold: false,
+                  window: null,
                   waitsOn: null,
                   held,
                   lost: null,

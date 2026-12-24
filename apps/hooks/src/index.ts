@@ -244,9 +244,7 @@ const isModSecret = (v: unknown): v is ModSecret =>
 /** The request's bundle, or why it isn't one. */
 function bundleOf(body: unknown): HooksBundle | string {
   if (!isObject(body)) return "the body isn't a JSON object";
-  // Before a repository had several, its one mod came without a name: repo's objects answer from that code for some
-  // minutes after this Worker is new (githost#573). Goes in the next deploy, with one mod alone in /register and /pre-receive.
-  const { key, file = "register.ts", bundle, code } = body;
+  const { key, file, bundle, code } = body;
   if (typeof key !== "string" || key === "") return "key: a string";
   if (typeof file !== "string" || !isModFile(file)) return "file: a mod's name";
   if (typeof bundle !== "string" || bundle === "") return "bundle: a string";
@@ -290,10 +288,7 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
     return json({ message: "the body isn't JSON" }, 400);
   }
   const registers = path === ROUTES.register;
-  if (
-    (registers || path === ROUTES.preReceive) &&
-    !(isObject(body) && "bundle" in body)
-  ) {
+  if (registers || path === ROUTES.preReceive) {
     const mods = bundlesOf(body, registers ? MODS_MAX : JUDGES_MAX);
     if (typeof mods === "string") return json({ message: mods }, 400);
     const loader = env.HookLoader;
@@ -312,7 +307,7 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
   if (typeof b === "string") return json({ message: b }, 400);
   // The runtime checks its input's shape itself, and repo checks what comes back: passed as given.
   const input = isObject(body) ? body.input : undefined;
-  if (path !== ROUTES.call)
+  if (path === ROUTES.event)
     return json(await call(isolate(env.HookLoader, b), path, input));
   const seal = isObject(body) ? body.seal : undefined;
   if (typeof seal !== "string" || seal === "")

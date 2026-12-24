@@ -116,6 +116,8 @@ interface Props {
   timer?: TimerShown | null | undefined;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. */
   wroteBack?: { readonly login: string; readonly at: number; readonly unread: boolean } | null | undefined;
+  /** A review it waited for is in, and it hasn't gone on (githost#1028). */
+  reviewed?: AgentHead["reviewed"] | undefined;
   /** Its last words to the viewer, with nothing back from them since, on the page that has them whole (`#said-<id>`). */
   wrote?: { readonly id: string; readonly at: number; readonly text: string } | null | undefined;
   /** Where on this page the viewer answers it; null where they can't write to it here. */
@@ -140,7 +142,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -181,6 +183,11 @@ const heldPlace = (() => {
 // A pull request that asks for their review waits on them too. Beside a goal that says it's done, the one line names
 // both, so the two read as what they are: two answers, the review and the goal's. Alone, while it's live, it takes the
 // badge from Working the way the goal does; once it isn't, its state stays and the line says it.
+/** What a review that's in said, before and after the pull request it's on: the reader's own as what they did. */
+const reviewSaid = reviewed === null ? null
+  : reviewed.said === "changes_requested" ? { before: reviewed.byReader ? "You asked for changes on " : "Changes were requested on ", after: "" }
+  : reviewed.said === "approved" ? (reviewed.byReader ? { before: "You approved ", after: "" } : { before: "", after: " was approved" })
+  : { before: "", after: reviewed.said === "merged" ? " was merged" : " was reviewed" };
 const reviewWaits = steer && !halted && reviews.length > 0;
 // The word for how it is, as everywhere else (lib's standing.ts). The lines under it say what else there is to know.
 const mark = stands === null ? null : standsLabel(stands, viewer);
@@ -316,6 +323,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
       {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && (wroteBack.unread ? ", and it hasn't read that yet" : ", and it hasn't gone on yet")}.</p>}
+      {reviewed !== null && reviewSaid !== null && <p class="ah-need">{reviewSaid.before}<a href={reviewed.on.href}>{reviewed.on.text}</a>{reviewSaid.after}{state.state === "waiting" && `, and ${short} hasn't gone on yet`}.</p>}
       {/* Its own page has the panel or card that settles each of these, right under this. */}
       {level > 1 && steer && halted && <p class="ah-need">It stays stopped until it's started again, on <a href={here}>its page</a>.</p>}
       {level > 1 && stands?.is === "stuck" && stands.cause === "budget" && <p class="ah-need">It goes on where it stopped once it's funded.{canFund && <> <a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a></>}</p>}

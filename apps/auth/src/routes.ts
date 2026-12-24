@@ -758,7 +758,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Retire an agent (202): its person owner, its chain (its creator first), an owner of its organization (1) or an administrator (1). Its credentials end and its version reaches its home Tenant (1) first; its session is stopped on its runner from the agent's queue (session/stop), and may only save its work until then; the `tree/step` saga frees its name, moves its children up to its creator and hands its repositories to its owner.",
-    rows: { read: 28, written: 26 },
+    // By what its session was: ended 91 R / 32 W, or 101 / 36 with work still to save; stopping 106 / 31; running
+    // 119 / 37 (session.test.ts, 2026-12-24). The rest of auth's tests reach 129 / 48, and
+    // each machine it left before is asked too, a few rows more.
+    rows: { read: 150, written: 60 },
   },
   {
     aspect: "tree",
@@ -849,7 +852,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "At an agent making another, before the child's Account exists: in one transaction, the maker is live and may start agents (githost#530), what the child may start agents on (null: the maker's own) lies within the maker's, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, its models and effort, whose budget the maker spends from and where the token making it came from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
-    rows: { read: 40, written: 10 },
+    // auth's own tests read 36 and write 4 at most. A budget given moves its maker's, and that looks at the maker's run
+    // (BudgetToldOps.moved): where session/told hasn't said the run's last change yet, it's told here, which a loaded
+    // machine's suite wrote 12 for.
+    rows: { read: 55, written: 20 },
   },
   {
     aspect: "tree",
@@ -2803,8 +2809,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Another looks for a step it asked about and went on without (githost#918), and one for a question of its own
     // that can still be answered late (githost#1004).
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
+    // Measured with their floor, the reports of a few turns in auth's own tests read 50 at most, and one turn in a
+    // system suite on a loaded machine read 54. The few rows past that are for what varies.
     rows: {
-      read: 43,
+      read: 48,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },

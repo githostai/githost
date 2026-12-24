@@ -39,6 +39,7 @@ import type { AgentKeys } from "./agent-keys";
 import {
   isOffline,
   type AwayComputer,
+  type ClosedWindow,
   type LostComputer,
 } from "./away-computer.ts";
 import type { RestClause, RestShown } from "./rest-words";
@@ -96,6 +97,8 @@ export interface HeaderFacts extends Pick<
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: LostComputer | null;
+  /** The Claude Code window it's asleep in, from the same list; null where it isn't in one, or githost doesn't say. */
+  readonly window: ClosedWindow | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: AwayComputer | null;
   readonly sessions: Pick<
@@ -129,6 +132,8 @@ export interface AgentHead {
     readonly at: number;
     readonly unread: boolean;
   } | null;
+  /** A review it waited for is in, and it hasn't gone on: what the review said, and on what. Said whatever holds it now. */
+  readonly reviewed: Extract<RestShown, { kind: "waiting" }>["reviewed"];
   readonly login: string;
   readonly short: string;
   readonly name: string | null;
@@ -329,6 +334,7 @@ export function headerOf(
       (r) => r.id === live?.runner && r.owner === viewer.login,
     ),
     lost: a.lost,
+    window: a.window === null ? null : { who: short, ...a.window },
     // With a goal and no session ever, it hasn't started: never "Not running", as if it had been (githost#583).
     unstarted: a.goal !== null && a.neverRan,
   });
@@ -486,11 +492,14 @@ export function headerOf(
     sessions?.compact.state === "asleep" || restingSince(live) !== null;
   // On a computer that's off, too: what it asked, or waits for, is as true there.
   const off = head.state.state === "asleep" && head.state.next === "none";
+  // With no session, what it asked in a message still waits for them (githost#1017).
+  const asksWithNone = live === undefined && stands?.is === "asking";
   const between =
-    (atRest(head.state) || (off && head.state.limited !== true)) &&
-    head.state.trying !== true &&
-    head.state.lost === undefined &&
-    rested;
+    asksWithNone ||
+    ((atRest(head.state) || (off && head.state.limited !== true)) &&
+      head.state.trying !== true &&
+      head.state.lost === undefined &&
+      rested);
   const until =
     head.state.lost !== undefined
       ? head.state.lost.movesAt
@@ -505,6 +514,10 @@ export function headerOf(
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
       : null;
+  const reviewed =
+    rested && head.state.live && a.resting?.kind === "waiting"
+      ? a.resting.reviewed
+      : null;
   const wroteBack =
     back === null
       ? null
@@ -518,6 +531,7 @@ export function headerOf(
       resting: null,
       asksNow: asksNowOf(a.resting, head.state, live),
       wroteBack,
+      reviewed,
       until,
     };
   // It said whose answer it can't go on without: that, never "Resting".
@@ -527,11 +541,12 @@ export function headerOf(
     resting: a.resting,
     asksNow: null,
     wroteBack,
+    reviewed,
     until,
     state:
       asking === null
-        ? // Their words wait for it, so it isn't resting, and nothing says it's at work on them.
-          wroteBack === null
+        ? // Their words or their review wait for it, so it isn't resting, and nothing says it's at work on them.
+          wroteBack === null && reviewed === null
           ? head.state
           : { ...head.state, state: "waiting", label: undefined, at: null }
         : {

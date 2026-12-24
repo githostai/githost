@@ -498,7 +498,7 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?>Search is slow<[\s\S]*?Out of budget/,
+      /Your agents<[\s\S]*?>ledger-bot<[\s\S]*?>Search is slow<[\s\S]*?Out of budget/,
     );
     // Its goal leads to where its page has it, as it looks like it does (githost#267).
     assert.match(
@@ -687,7 +687,7 @@ void describe("server rendering", () => {
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
     }
-    // And when that read fails, the heading says so and never that none is stuck (githost#157).
+    // And when that read fails, the heading says so and never that none waits (githost#157).
     await failRead("t101", "GET", "/views/needs", 503);
     try {
       const says = await heading();
@@ -695,7 +695,7 @@ void describe("server rendering", () => {
         says,
         /Home couldn(?:'|&#39;)t read how your agents are doing just now\./,
       );
-      assert.doesNotMatch(says, /is stuck/);
+      assert.doesNotMatch(says, /None of/);
     } finally {
       await failRead("t101", "GET", "/views/needs", null);
     }
@@ -4660,7 +4660,7 @@ void describe("server rendering", () => {
       "githost-web",
     );
     /** The comparison answers after `ms`; below zero, it fails. */
-    const standing = async (ms: number): Promise<void> => {
+    const standing = async (ms: number | "held"): Promise<void> => {
       await ns.get(ns.idFromName("r10")).fetch("https://repo/__standing", {
         method: "PUT",
         headers: { authorization: "Bearer test" },
@@ -4682,6 +4682,16 @@ void describe("server rendering", () => {
       const now = await (await get("/ada/notes")).text();
       assert.match(now, stands);
       assert.doesNotMatch(now, /LateFork|Comparing/);
+      assert.match(now, /Sync fork/);
+      // Where the branch's own rule takes no sync, the card offers a pull request in its place.
+      await standing("held");
+      const held = await (await get("/ada/notes")).text();
+      assert.match(held, stands);
+      assert.doesNotMatch(held, /Sync fork/);
+      assert.match(
+        held,
+        /The rule for <[^>]+>(?:<[^>]+>)*main(?:<[^>]+>)* doesn(?:'|&#39;)t let a sync change it: <a[^>]*href="\/ada\/notes\/compare[^"]+"[^>]*>open a pull request<\/a> instead\./,
+      );
       await standing(2_500);
       const began = Date.now();
       const res = await get("/ada/notes");
@@ -10101,7 +10111,7 @@ void describe("server rendering", () => {
     );
     // Its protected branches, from the Repo object's view: main, the default.
     const branches = await get("/acceptance/atlas/settings/branches");
-    assert.match(branches, /1 rule/);
+    assert.match(branches, /2 rules, 1 off/);
     // What the rule asks for, in a line, from the rule itself.
     assert.match(branches, /A pull request with 1 approval and 1 check/);
     assert.match(branches, />main<\/a><span[^>]*> default<\/span>/);
@@ -10574,7 +10584,67 @@ void describe("server rendering", () => {
     assert.doesNotMatch(fresh, /Delete this rule/);
     assert.match(
       await get("/acceptance/atlas/settings/branches/main?confirm=delete"),
-      /Delete the rule for main\?[\s\S]*Anyone who can write here, agents included, can then /,
+      /Delete the rule for main\?[\s\S]*Anyone who can write here, agents included, can then [^.]*\. Pull requests set to merge/,
+    );
+    // Turning it off asks first, and says how many branches it covers; one that's off says so first, with the way back.
+    const said = (html: string) =>
+      html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    assert.match(main, /href="[^"]*\?confirm=off#off"/);
+    assert.match(
+      said(await get("/acceptance/atlas/settings/branches/main?confirm=off")),
+      /Turn off the rule for main\?.*Anyone who can write here, agents included, can then [^.]*\. Pull requests set to merge when they(?:'|&#39;)re ready stop waiting for what this rule asks\. Some may merge at once, and turning the rule on again undoes none of that\. The rule is kept as it is/,
+    );
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/main", [
+          ["action", "off"],
+        ]),
+      ),
+      /done=This rule is off\./,
+    );
+    const off = await get("/acceptance/atlas/settings/branches/spell/*");
+    assert.match(off, /name="action" value="on"/);
+    assert.doesNotMatch(off, /confirm=off/);
+    assert.match(
+      said(off),
+      /This rule is off\. Turned off by \S+ .*Nothing in it holds spell\/\* until it(?:'|&#39;)s turned on\./,
+    );
+    // A repository still on an older release takes the write and leaves the rule on: it isn't said to be off.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/spell/*", [
+          ["action", "off"],
+        ]),
+      ),
+      /failed=The rule for spell\/\* is still on: githost is being updated\./,
+    );
+    // Auto-merge that could never land says it's off and why, whatever refused it, and names nobody.
+    const samples = said(await get("/-/ui"));
+    assert.match(
+      samples,
+      /Auto-merge was turned off ?protected: merge commits are not allowed on main/,
+    );
+    assert.doesNotMatch(samples, /refused by a push hook/);
+    assert.match(samples, /There(?:'|&#39;)s no way to merge it here:/);
+    // Turning on a rule somebody deleted meanwhile protects nothing, and says so.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/gone", [
+          ["action", "on"],
+        ]),
+      ),
+      /failed=The rule for gone was deleted, so it can't be turned on\. Nothing protects gone now\./,
+    );
+    // Its page for whoever can read here says the same.
+    assert.match(
+      said(await get("/acceptance/atlas/rules")),
+      /spell\/\* ?Off.*This rule is off: until it(?:'|&#39;)s turned on, none of this is asked\./,
+    );
+    const list = said(await get("/acceptance/atlas/settings/branches"));
+    assert.match(list, /2 rules, 1 off/);
+    assert.match(
+      list,
+      /spell\/\* ?Off ?.*Off, so it holds nobody\. When it(?:'|&#39;)s on:/,
     );
   });
 

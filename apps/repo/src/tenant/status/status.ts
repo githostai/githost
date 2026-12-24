@@ -299,8 +299,8 @@ interface StatusMention {
 
 /**
  * The issues and pull requests a status's words name, in order, as a comment names one: `owner/name#12`,
- * or `#12` alone (`repo` null), which is the agent's goal's repository's. Not inside a word, a path, a
- * URL or an HTML entity, as issues/issues-xref.ts reads a comment.
+ * or `#12` alone (`repo` null), whose repository said-about.ts works out. Not inside a word, a path, a URL
+ * or an HTML entity, as issues/issues-xref.ts reads a comment.
  */
 function mentionsIn(text: string): readonly StatusMention[] {
   const all = text.matchAll(

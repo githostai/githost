@@ -90,6 +90,14 @@ const ON_PURPOSE: readonly {
   readonly declared: string;
   readonly why: string;
 }[] = [
+  // The mods' code for deploy 59, taken out for 62.
+  ...["key", "pusher", "mods", "codes", "registering", "admin", "skip"].map(
+    (field) => ({
+      field,
+      declared: "apps/repo/src/pushhooks/pushhooks.ts",
+      why: "61's objects send this in every answer; its type also lists 59's form, which lacks it, and that's all the comparison sees. Goes in the deploy after 62 (githost#931)",
+    }),
+  ),
   {
     field: "away",
     declared: "apps/repo/src/tenant/listing/listing.ts",
@@ -101,35 +109,15 @@ const ON_PURPOSE: readonly {
     why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
   },
   {
-    field: "file",
-    declared: "apps/hooks/src/contract.ts",
-    why: "the hooks Worker fills in the one file's name for a run that an older repository began (githost#573)",
-  },
-  {
     field: "registration",
     declared: "apps/repo/src/pushhooks/pushhooks.ts",
-    why: "git's older service would judge a push in a form this version's repository can't take: the push is refused, and nothing goes in unjudged (githost#573)",
+    why: "61's git asks first whether an answer has it, and takes one without it as this version's form. Goes in the deploy after 62 (githost#931)",
   },
-  {
-    field: "code",
-    declared: "apps/repo/src/pushhooks/pushhooks.ts",
-    why: "git's older service would judge a push in a form this version's repository can't take: the push is refused, and nothing goes in unjudged (githost#573)",
-  },
-  {
-    field: "tree",
-    declared: "apps/hooks/src/types.ts",
-    why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
-  },
-  {
-    field: "module",
-    declared: "apps/hooks/src/types.ts",
-    why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
-  },
-  {
-    field: "permissions",
-    declared: "apps/hooks/src/types.ts",
-    why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
-  },
+  ...["registration", "permissions", "landed"].map((field) => ({
+    field,
+    declared: "apps/repo/src/pushhooks/pushhooks-client.ts",
+    why: "61 reads this only from an answer in 59's form, without `mods`, and every answer has had `mods` since 60. Goes in the deploy after 62 (githost#931)",
+  })),
   {
     field: "offline",
     declared: "apps/repo/src/tenant/listing/listing.ts",

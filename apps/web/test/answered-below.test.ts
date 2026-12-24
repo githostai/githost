@@ -2,7 +2,11 @@
 // agent has read it (githost#981).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answeredOf, askedBy } from "../src/lib/account/asked-there.ts";
+import {
+  answeredOf,
+  askedBy,
+  onceAnswered,
+} from "../src/lib/account/asked-there.ts";
 
 const VIEWER = 7;
 type Row = Parameters<typeof answeredOf>[0];
@@ -71,4 +75,28 @@ void test("their Inbox is asked about both at once, and about nobody else's", ()
   });
   const answered = new Map([["m3", 200]]);
   assert.equal(answeredOf(theirs, VIEWER, { ...NOTHING, answered }), false);
+});
+
+void test("once answered it waits on no answer, and still on a review", () => {
+  const run = {
+    state: "asleep",
+    since: 5,
+    session: "s1",
+    resting: null,
+    cause: null,
+    last: null,
+  } as const;
+  const waits = (...on: string[]) => ({
+    asks: inComment.asks,
+    run: { ...run, rests: { on, until: null, started: null, who: VIEWER } },
+  });
+  const left = onceAnswered(waits("mention", "review"));
+  assert.equal(left.asks, null);
+  assert.deepEqual(left.run.rests.on, ["review"]);
+  assert.deepEqual(onceAnswered(waits("message")).run.rests.on, []);
+  // Not known what it waits on, it still isn't.
+  assert.deepEqual(onceAnswered({ asks: inComment.asks, run }), {
+    asks: null,
+    run,
+  });
 });

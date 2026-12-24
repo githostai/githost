@@ -235,6 +235,13 @@ interface TimelineQuery {
   readonly limit: number;
 }
 
+/** A question an agent asked in a message: which, whom by account id, and when. */
+interface OpenQuestion {
+  readonly id: string;
+  readonly otherId: number;
+  readonly at: number;
+}
+
 interface TimelinePage {
   /** Newest first. */
   readonly events: readonly TimelineEvent[];
@@ -249,6 +256,11 @@ interface TimelinePage {
    * reaches; null where it has none, or its newest was removed. Null otherwise.
    */
   readonly latest: Status.Val | null;
+  /**
+   * One agent's whole timeline, of one with no session: the oldest question it asked a person in a message that nobody
+   * has answered (githost#1017). Absent for any other: its account says whom one with a session asks.
+   */
+  readonly asks?: OpenQuestion | undefined;
   /**
    * One agent's whole timeline: the newest status of each agent it made, newest first (at most
    * MADE_SAID). Empty otherwise.
@@ -272,6 +284,8 @@ interface TimelineAnswered {
   readonly heardAt: number;
   /** The session that asked. */
   readonly session: string;
+  /** What stands for the delivery it came in, as auth's GET /answers knows it; absent where one of its helpers asked. */
+  readonly delivery?: string | undefined;
 }
 
 export type {

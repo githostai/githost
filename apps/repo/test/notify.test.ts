@@ -627,6 +627,49 @@ describe("notify at ingest: the recorder", () => {
     expect(told(late?.puts ?? [])["inbox:" + String(AGENT)]).toBeUndefined();
   });
 
+  it("asks nothing of an issue's assignees by naming it, and tells nobody once it's closed", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Cron", assignees: [AGENT] }, mentions: [] },
+        T0,
+      ).number;
+      const namedBy = (title: string) => {
+        const after = EventsSql.lastSeq(sql);
+        IssuesOps.openIssue(
+          access,
+          person,
+          {
+            create: { title, body: "As in #" + String(n) + "." },
+            mentions: [],
+          },
+          T0 + 1,
+        );
+        return recordAll(access, after)
+          .filter((e) => e.type === "issues.cross_referenced")
+          .map((e) => told(e.puts));
+      };
+      const open = namedBy("Billing");
+      IssuesOps.editIssue(
+        access,
+        owner,
+        { number: n, patch: { state: "closed" }, mentions: [] },
+        T0 + 2,
+      );
+      return { open, closed: namedBy("What landed") };
+    });
+    expect(out.open).toEqual([
+      {
+        ["inbox:" + String(OWNER)]: "author",
+        ["inbox:" + String(AGENT)]: "comment",
+        ["inbox:" + String(PERSON)]: "look",
+      },
+    ]);
+    expect(out.closed).toEqual([{}]);
+  });
+
   it("tells nobody that a mod's list named an issue, though its timeline says so", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;

@@ -122,7 +122,7 @@ function land(
   if (out.conflicts.length > 0) return end(move.conflicts, "conflicts");
   if (RefsSql.select(sql, ref)?.oid !== ours)
     return end("the branch moved meanwhile: try again", "branch moved");
-  // A push of a merge commit here is refused (required_linear_history holds for everyone).
+  // A push of a merge commit here is refused (required_linear_history), as it is for whoever the rule holds.
   if (move.linear !== null && out.method === "merge")
     return end(
       "protected: merge commits are not allowed (required_linear_history); " +

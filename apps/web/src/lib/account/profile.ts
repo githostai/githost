@@ -97,12 +97,20 @@ import {
   savedOn,
   type LeftWork,
 } from "./left-work";
-import { answeredOf, askedBy, askedWords, NOTHING_ASKED } from "./asked-there";
+import {
+  answeredOf,
+  askedBy,
+  askedWords,
+  NOTHING_ASKED,
+  onceAnswered,
+} from "./asked-there";
 import {
   restAsLeft,
   restIds,
   restMessages,
+  restOfQuestion,
   restPlaces,
+  restReviewed,
   restRepos,
   restShown,
   withMessages,
@@ -114,6 +122,8 @@ import {
   awayIds,
   awayOf,
   lostOf,
+  type ClosedWindow,
+  windowOf,
   type AwayComputer,
   type LostComputer,
 } from "./away-computer";
@@ -620,6 +630,8 @@ export interface AgentProfile {
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: LostComputer | null;
+  /** The Claude Code window it's asleep in, from the same list (auth's `window`, githost#981); null where it isn't in one. */
+  readonly window: ClosedWindow | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: AwayComputer | null;
   /** It has never had a session here, one since let go included. */
@@ -1226,6 +1238,13 @@ async function profileOf(
   // A null sentence is one whose issue the viewer isn't told and which said only that issue: GoalLine
   // reads an empty sentence with no issue as an issue they can't read.
   const goalView = partOrNull(page.goal);
+  const restNow =
+    goalView === null
+      ? null
+      : (goalView.rest ??
+        (streamRead?.asks === undefined
+          ? null
+          : restOfQuestion(streamRead.asks)));
   const shown = goalView?.goal ?? null;
   // The call that says where its goal stands: a not yet on the goal as it is, said on while the agent
   // says again that it's done, since whoever answers looks for what they asked; or the done that ended
@@ -1314,7 +1333,7 @@ async function profileOf(
   ];
   const ids = [
     // First, since only so many are named, and its header says whose computer it waits for.
-    ...awayIds(list?.lost ?? null, list?.offline ?? null),
+    ...awayIds(list?.lost ?? null, list?.offline ?? null, list?.window ?? null),
     ...eventIds(kept),
     ...streamEvents.flatMap((e) =>
       e.kind === "message"
@@ -1325,7 +1344,7 @@ async function profileOf(
     ),
     ...chain,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
-    ...restIds(goalView?.rest ?? null),
+    ...restIds(restNow),
     ...(creatorLeft === null ? [] : [creatorLeft.orgId]),
     ...sessions.flatMap(sessionIds),
     ...ledger.flatMap((e) => [
@@ -1350,7 +1369,7 @@ async function profileOf(
   // The message it asked the reader in, where it waits on one: their Inbox knows whether they've answered that.
   // With the message each of its questions to the reader was asked in, where they can be answered apart (githost#955).
   const rest = withMessages(
-    goalView?.rest ?? null,
+    restNow,
     (streamRead?.events ?? []).flatMap((e) =>
       e.kind === "message" && e.question !== null && e.toId === s.viewerId
         ? [{ id: e.question, at: e.at }]
@@ -1375,7 +1394,7 @@ async function profileOf(
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
-      ...restRepos(goalView?.rest ?? null),
+      ...restRepos(restNow),
       ...(repos?.repos ?? []).map((r) => r.repoId),
       ...(left?.pulls ?? []).map((p) => p.repoId),
       ...(left?.runs ?? []).map((r) => r.repoId),
@@ -1404,7 +1423,7 @@ async function profileOf(
       : inInbox.messages.get(answer);
   /** One below it as the viewer left it: what they've answered, it asks no more, read or not (githost#981). */
   const asLeft = <T extends (typeof below)[number]>(m: T): T =>
-    answeredOf(m, s.viewerId, inInbox) ? { ...m, asks: null } : m;
+    answeredOf(m, s.viewerId, inInbox) ? onceAnswered(m) : m;
   const standsOfMade = (m: (typeof below)[number]): StartedAgent["stands"] => {
     const stands = Tenant.Standing.ofRow(asLeft(m), now);
     return m.statusWithheld && stands.is === "not-started"
@@ -1496,7 +1515,7 @@ async function profileOf(
   const readable = await readableOf(s, [
     // First, so a long list never cuts it: the role's line is shown only where this one is read.
     ...shownSessions.slice(0, 1).flatMap((x) => x.role?.program ?? []),
-    ...restRepos(goalView?.rest ?? null).flatMap((id) => {
+    ...restRepos(restNow).flatMap((id) => {
       const name = repo(id);
       return name === undefined ? [] : [name];
     }),
@@ -1634,7 +1653,26 @@ async function profileOf(
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
-      restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+      restReviewed(
+        restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+        pullEntries.flatMap(({ repoId, number, state, pull }) =>
+          pull === null
+            ? []
+            : [
+                {
+                  repoId,
+                  number,
+                  state,
+                  reviewers:
+                    pull.waitingOn.kind === "reviewers"
+                      ? pull.waitingOn.accounts
+                      : [],
+                  review: pull.reviewState,
+                  mine: pull.myVerdict?.state ?? null,
+                },
+              ],
+        ),
+      ),
       loginOf,
       (id) => {
         const name = repo(id);
@@ -1646,6 +1684,7 @@ async function profileOf(
     tasks: list?.tasks ?? null,
     lost: lostOf(list?.lost ?? null, loginOf),
     offline: awayOf(list?.offline ?? null, loginOf),
+    window: windowOf(list?.window ?? null, loginOf),
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

@@ -51,9 +51,10 @@ export async function readStatusLinks(
   const now = new Map<string, RefNow | null>(
     refs.map((r) => [refKey(r), null]),
   );
-  for (const { ref, ...to } of answer.found) {
+  for (const { ref, closedAt, ...to } of answer.found) {
     const r = refs[ref];
-    if (r !== undefined) now.set(refKey(r), to);
+    if (r !== undefined)
+      now.set(refKey(r), closedAt === null ? to : { ...to, closedAt });
   }
   for (const { ref } of answer.unread) {
     const r = refs[ref];

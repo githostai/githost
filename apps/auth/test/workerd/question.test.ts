@@ -19,6 +19,7 @@ import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
+import * as TranscriptAnswers from "../../src/transcript/transcript-answers.ts";
 import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -989,7 +990,12 @@ describe("a question of the agent's own (githost/githost#948)", () => {
           "SELECT payload FROM actor_queue WHERE type = 'question/keep'",
         )
         .toArray()
-        .map((r) => JSON.parse(r.payload) as { kept: { text: string } }),
+        .map(
+          (r) =>
+            JSON.parse(r.payload) as {
+              kept: { text: string; delivery?: string };
+            },
+        ),
     );
   const canOf = async () =>
     (
@@ -1034,6 +1040,8 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       at: expect.any(Number) as unknown,
       heardAt: expect.any(Number) as unknown,
       session: await liveId(),
+      // The call its answer came back to: what the agent says next is found by it.
+      delivery: TranscriptAnswers.deliveryOfCall("toolu_1"),
     });
     expect(await kept(id)).toMatchObject({
       input: null,
@@ -1070,10 +1078,18 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     await press(closed, {
       digest: await digestOf(ASKS),
       answer: "no",
-      words: "Not now.",
     });
     await take(closed);
     await over(closed, "refused");
+    // Said no to, and then answered where it runs before Claude Code went on with that.
+    const both = await own({ step: "toolu_6" });
+    await press(both, {
+      digest: await digestOf(ASKS),
+      answer: "no",
+      words: "Not now.",
+    });
+    await take(both);
+    await over(both, "refused_there");
     // Its plugin went quiet, and githost gave up on it: the card is put right, and its words are gone.
     const quiet = await own({ step: "toolu_5" });
     await reply(quiet, GOOD);
@@ -1083,6 +1099,35 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     await over(quiet, "allowed");
     expect(await kept(quiet)).toMatchObject({ ended: "allowed" });
     expect(await toKeep()).toEqual([]);
+  });
+
+  it("keeps that a person said no, with their words, and never the step", async () => {
+    const texts = async () => (await toKeep()).map((m) => m.kept.text);
+    const refuse = async (id: string, input: string, words?: string) => {
+      await press(id, {
+        digest: await digestOf(input),
+        answer: "no",
+        ...(words === undefined ? {} : { words }),
+      });
+      await take(id);
+      await over(id, "refused");
+    };
+    await refuse(await asked(), INPUT, "Don't delete anything.");
+    await refuse(await asked({ step: "toolu_2" }), INPUT);
+    // A question of its own, closed with a word.
+    await refuse(await own({ step: "toolu_3" }), ASKS, "Not now.");
+    expect(new Set(await texts())).toEqual(
+      new Set([
+        "> No to the command you asked to run.\n\nDon't delete anything.",
+        "No to the command you asked to run.",
+        "> Which database?\n> Go ahead and deploy.\n> Which regions?\n\nNot now.",
+      ]),
+    );
+    // What a helper is told, it's told in a conversation of its own.
+    await refuse(await asked({ step: "toolu_4", helper: "Explore" }), INPUT);
+    expect(
+      (await toKeep()).filter((m) => m.kept.delivery === undefined),
+    ).toHaveLength(1);
   });
 
   it("takes a reply only to what was asked, from who may answer, and to nothing else", async () => {
@@ -1247,6 +1292,36 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         body: { type: "answered" },
       });
       expect(await saying()).toHaveLength(1);
+    });
+
+    it("answered, the agent waits for nobody, though its computer went saying that it does", async () => {
+      const says = (kind: string) =>
+        inAgent((c) => {
+          const live = SessionSql.selectLive(c.sql, AGENT);
+          if (live === undefined) throw new Error("no live session");
+          SessionSql.setAsking(c.sql, live, { for: kind, since: Date.now() });
+        });
+      const one = await own({ noRule: true });
+      const other = ASKS.replace("Which regions?", "Where?");
+      const two = await own({ noRule: true, step: "toolu_2", input: other });
+      await says("input needed");
+      await moveTo("asleep");
+      expect((await reply(one, GOOD)).status).toBe(200);
+      // The other still waits.
+      expect(await askingOf("person")).toMatchObject({ for: "input needed" });
+      expect(await asksNow()).toBe("late");
+      const digest = (await kept(two))?.digest;
+      expect((await press(two, { digest, answer: "no" })).status).toBe(200);
+      expect(await askingOf("person")).toBeNull();
+      expect(await asksNow()).toBeNull();
+
+      // Nobody signed in to Claude there is no question, and no answer ends it.
+      await moveTo("running");
+      const three = await own({ noRule: true, step: "toolu_3" });
+      await says("sign-in");
+      await moveTo("asleep");
+      await reply(three, GOOD);
+      expect(await askingOf("person")).toMatchObject({ for: "sign-in" });
     });
 
     it("is closed without a word to the agent, and with the person's words when there are some", async () => {

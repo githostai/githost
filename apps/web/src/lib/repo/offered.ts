@@ -4,17 +4,23 @@ import type { PastTrial } from "@githost/repo/pushhooks";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import {
   codeFor,
+  madeUpFile,
   MODS_FOLDER,
   PAST_ASKS,
   PAST_DAYS,
   readOffered,
+  saysOfMadeUp,
   unpicked,
   wouldHave,
   wouldHavePast,
+  type MadeUp,
+  type MadeUpTried,
   type Offered,
   type Tried,
   type TryPlan,
 } from "./mods-offered";
+import { failure } from "../collab-forms";
+import { formText } from "../form";
 import type { Services } from "../services/request";
 import * as CommitsClient from "@githost/repo/commits-client";
 import { onRepo } from "./collab";
@@ -114,6 +120,38 @@ export async function tryHere(
     plan.schedule ? tryNow(s, repoId, { file }, login) : null,
   ]);
   return { past, now };
+}
+
+/** The file made up in `form` (ModMadeUp). */
+export const madeUpIn = (form: FormData): MadeUp => {
+  const path = formText(form, "path");
+  return form.has("text")
+    ? { path, text: formText(form, "text") }
+    : { path, megabytes: formText(form, "megabytes") };
+};
+
+/** What the mod in `mod.file` says of a push that adds `made`: with `code`, that text; without, the file as the repository runs it. 1 subrequest. */
+export async function tryMadeUp(
+  s: Services,
+  repoId: number,
+  mod: { readonly file: string; readonly code?: string },
+  made: MadeUp,
+): Promise<MadeUpTried> {
+  const file = madeUpFile(made);
+  if ("kind" in file) return file;
+  try {
+    const got = await ask(s, repoId, mod, { files: [file] });
+    if ("events" in got)
+      throw new Error("a made-up file's trial answered the past");
+    return saysOfMadeUp(got.hooks);
+  } catch (e) {
+    try {
+      return { kind: "failed", words: [failure(e)] };
+    } catch (fault) {
+      console.error(`tryMadeUp: ${mod.file}:`, fault);
+      return { kind: "failed", words: ["Try again in a moment."] };
+    }
+  }
 }
 
 /** Commit offered mod `mod` with `code`. False: there's a file by its name already. 1 subrequest. */

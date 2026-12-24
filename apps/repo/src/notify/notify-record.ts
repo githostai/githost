@@ -1222,6 +1222,8 @@ function deliver(
   const { sql, entity } = context;
   const row = IssuesSql.selectRow(sql, number);
   if (row === undefined) return;
+  // One that's over is named in passing, as in a list of what landed: its timeline says so, and nobody is told.
+  if (event.type === "issues.cross_referenced" && row.state !== "open") return;
   const named = namedOf(event);
   const told = toldOf(event);
   const teamMentions =

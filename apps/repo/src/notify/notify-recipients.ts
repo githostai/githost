@@ -50,8 +50,8 @@ const AUTHOR_REASON: Partial<Readonly<Record<Events.Type, Inbox.Reason>>> = {
   "issues.opened": "author",
   "pulls.opened": "author",
   "issues.comment_created": "comment",
-  // Named from another issue: its author, assignees and subscribers hear the sentence; the author as
-  // of a thread they opened.
+  // Named from another issue, while it's open: its author, assignees and subscribers hear the sentence; the author as
+  // of a thread they opened. GitHub tells nobody.
   "issues.cross_referenced": "author",
   "pulls.review_submitted": "comment",
   "pulls.review_comment_created": "comment",
@@ -209,7 +209,10 @@ function recipientsOf(input: RecipientsInput): Notify.Recipients {
   const namedReason = NAMED_REASON[input.type];
   if (authorReason !== undefined) {
     out.set(input.authorId, authorReason);
-    for (const a of input.assignees) out.set(a, "assign");
+    // Naming an issue asks nothing of whoever it's assigned to, so it wakes no agent: it comes along with what does.
+    const assigned =
+      input.type === "issues.cross_referenced" ? "comment" : "assign";
+    for (const a of input.assignees) out.set(a, assigned);
     for (const m of input.mentions) out.set(m, "mention");
     if (heardByParticipants(input.type))
       for (const p of input.participants)

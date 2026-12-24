@@ -1821,6 +1821,7 @@ describe("the merged reads", () => {
         title: "Round the totals",
         isPull: true,
         state: "merged",
+        closedAt: expect.any(Number) as number,
       },
       {
         ref: 2,
@@ -1828,6 +1829,7 @@ describe("the merged reads", () => {
         title: "Drop the receipts",
         isPull: true,
         state: "closed",
+        closedAt: null,
       },
     ];
     // By their repositories' ids too, as a mention from one is kept.
@@ -1855,6 +1857,7 @@ describe("the merged reads", () => {
           title: "Count the till in ledger",
           isPull: false,
           state: "open",
+          closedAt: null,
         },
         ...open,
       ],

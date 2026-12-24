@@ -140,6 +140,7 @@ const resting = (
       asking: null,
       asked: null,
       wroteBack: null,
+      reviewed: null,
       ...over,
     },
   }) as Partial<AccountRead>;
@@ -390,6 +391,19 @@ const MOMENTS: Readonly<
       stop: { at: 500 },
     }),
     "Stopped",
+  ],
+  "asked in a message, with no session ever": [
+    account(undefined, { neverRan: true, ...resting({ asking: "ada" }) }),
+    row({
+      run: rest({
+        state: "none",
+        since: null,
+        resting: null,
+        rests: undefined,
+      }),
+      ...asks("message", null),
+    }),
+    "Waiting for you",
   ],
   "never started": [
     account(undefined, { neverRan: true }),

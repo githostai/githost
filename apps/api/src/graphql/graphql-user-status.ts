@@ -250,7 +250,8 @@ async function changeUserStatus(
     const { issue, copies } = await SaidAbout.about(
       text,
       ctx.origin,
-      () => Promise.resolve(undefined),
+      // Not asked here, so a #12 alone is only words.
+      () => Promise.resolve({ kind: "unknown" }),
       (names) => readable(deps.reads, { names }),
     );
     const said = await TenantClient.changeUserStatus(deps.tenant, ref, {

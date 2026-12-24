@@ -6,6 +6,7 @@ use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 pub const SOCKET: &str = "/var/run/docker.sock";
@@ -93,9 +94,46 @@ fn pass_on(
     .boxed()
 }
 
+/// Where the machine's processes are counted and limited (cgroup v2).
+const GROUPS: &str = "/sys/fs/cgroup";
+
+/// Let Docker limit a container's memory and CPU, as `docker run --memory` and a Compose file ask. The kernel
+/// hands a group's controllers down only while no process is in that group itself, and a container's processes
+/// all begin in the top one. So they get a group beside Docker's, as Docker's own image for running it in a
+/// container does. Without this Docker still runs, and refuses whatever has a limit.
+fn let_docker_limit() -> io::Result<()> {
+    let top = Path::new(GROUPS);
+    let Ok(controllers) = std::fs::read_to_string(top.join("cgroup.controllers")) else {
+        return Ok(()); // cgroup v1, where nothing's in the way.
+    };
+    let down: Vec<String> = controllers
+        .split_whitespace()
+        .map(|c| format!("+{c}"))
+        .collect();
+    let own = top.join("machine");
+    std::fs::create_dir_all(&own)?;
+    let mut given = Ok(());
+    // Again for whatever a process started while it was being moved.
+    for _ in 0..5 {
+        for pid in std::fs::read_to_string(top.join("cgroup.procs"))?.lines() {
+            // One that has ended by now can't be moved, and needn't be.
+            std::fs::write(own.join("cgroup.procs"), pid).ok();
+        }
+        given = std::fs::write(top.join("cgroup.subtree_control"), down.join(" "));
+        if given.is_ok() {
+            break;
+        }
+    }
+    given
+}
+
 /// Listen where Docker does, and hand the socket to `dockerd` at its first connection (systemd's
 /// socket activation). The connection that woke it waits in the socket until it's ready.
 pub fn on_demand() -> io::Result<()> {
+    // Before a job begins, so that a Docker it starts itself has this too.
+    if let Err(e) = let_docker_limit() {
+        eprintln!("runner: docker can't limit a container's memory or CPU here: {e}");
+    }
     std::fs::remove_file(SOCKET).ok();
     let listener = UnixListener::bind(SOCKET)?;
     // The job may be root here, so there's nobody to keep from Docker.

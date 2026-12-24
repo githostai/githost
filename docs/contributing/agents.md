@@ -241,7 +241,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
   nothing the agent waits on (`stoppedAgain`). While it's in a turn or starting, it isn't `idle` whoever woke it, though
-  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so "none of your agents is stuck" stays true.
+  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so that none waits for you stays true.
   The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
@@ -257,7 +257,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   so they never hide that the rest are the person's own to put right. A group says who can put it right only where that's the person told or
   the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
-  clear it, which is why "none is stuck" is read from here and not from notifications.
+  clear it, which is why whether any needs somebody is read from here and not from notifications.
 - Home also names the reader's repositories whose default branch is failing, whether or not anybody's words name them: each
   owner's `GET /agents/home` lists up to 10 by id, pushed to within two weeks (`selectFailing`), and they go first in the one
   `readable` read Home makes (githost/githost#157). Repositories of owners where the reader isn't one aren't looked through.
@@ -269,6 +269,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
   then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
+- A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
+  what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
+  [#1028](https://githost.ai/githost/githost/issues/1028)).
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `standsOf`, and in both of its readers.
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
@@ -288,7 +291,11 @@ how many more there are (`others`). A person's message says which it answers: `a
 or `covers`, the time up to which it answers all, which is when the page they wrote on was drawn. With neither, it answers all sent before
 it. So nothing ends a question the person can't have seen. Home's **Answer** opens the agent's page with `?answer=<message id>`: the box quotes that question and sends `answers`,
 since the page may show others. The agent's delivery names the message a person's words are about (`about_message`), and a
-closing quotes the question. A `covers` of 0 answers none. `asks: false` in a message takes back all that the
+closing quotes the question. An agent with no session, such as one that works with only a token, has no rest to keep a question on.
+Its row takes the oldest open one to a person from the home's messages (`ListingSql.asksMoved`), and so does its page
+(`asks` in the timeline's answer). Of one whose session ended, only
+the question that still waited as it ended and those asked since: an earlier one may have been answered in the agent's own window
+([#1017](https://githost.ai/githost/githost/issues/1017)). A `covers` of 0 answers none. `asks: false` in a message takes back all that the
 agent had asked them in messages, and **Close without answering** ends only the question shown, by its id, settled as the button is pressed. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
 past the questions from before it, until it ends: the person may have answered in the agent's own window, which githost
 doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
@@ -443,6 +450,7 @@ An agent answers where it's spoken to, in its session. So the page a person wrot
 - **A message may not have one:** it was heard before this was kept, or its conversation isn't. `GET /answers` leaves those out, along with what this reader may not read, and doesn't say which.
 - **An answer may stay on the agent's computer,** under a data rule, or where Claude Code there doesn't say whether one applies ([#987](https://githost.ai/githost/githost/issues/987)). githost-runner says so with a line of its own, once, and sends no more. So auth keeps from when to when that was (`keptBackFrom` and `keptBackTo` on the transcript), and answers it for a message it has no line of. When the message was read is known to whoever asks, so they match the two. A message whose turn was the last to come before that says `keptBack` beside what did come. What stayed may begin in that turn or with the next message, and auth can't tell which, so the page says only that anything more is there. Claude Code has about a minute to say whether a rule applies (`RULES_WAIT`), so the first of these in a session is known about a minute and a half after its turn.
 - **A message can come beside another prompt.** What waits when a turn starts, such as what somebody wrote while the agent was starting for the first time, is given with that turn's prompt, and Claude Code writes it as a hook's context, not as a message. Both senders (`said.rs` and the plugin's `conversation`) send it as one that came in the middle of the turn, so its answer is found the same way and the session's page shows it.
+- **A person's answer on githost can come as a call's own result:** a no to a step, or what they chose when the agent asked a question. It's kept as their message, but no delivery brought it. So auth makes one's name from the call's id (`deliveryOfCall`), in the message and in the notes alike, and what the agent says next shows under the no. A subagent's call has none, since its conversation isn't the session's.
 - **How soon:** githostd sends a conversation as each turn ends, and every 30 seconds while one goes on. In a person's own Claude Code window, the plugin sends it as the turn ends.
 - **A turn is `over` once what it said has had time to arrive,** 30 seconds after the agent rests (`turnStage`). The plugin says that the agent rests before githostd has sent the end of the conversation, so until then a page can't say that the agent said nothing.
 
