@@ -28,6 +28,20 @@ const isOs = (v: unknown): v is Ci.Computer["os"] => OS.some((o) => o === v);
 const isArch = (v: unknown): v is Ci.Computer["arch"] =>
   ARCH.some((a) => a === v);
 
+const isName = (v: unknown): v is string =>
+  typeof v === "string" && v !== "" && v.length <= MAX_NAME;
+
+/** PUT /ci/computers/:runnerId/name's body, else 422. */
+function parseName(body: unknown): string {
+  const name: unknown =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "name")
+      : undefined;
+  if (!isName(name))
+    throw invalid("name is the computer's name, 1 to 100 characters");
+  return name;
+}
+
 /** PUT /ci/computers/:runnerId's body, else 422. */
 function parseOffer(body: unknown): Ci.ComputerOffer {
   if (typeof body !== "object" || body === null)
@@ -38,7 +52,7 @@ function parseOffer(body: unknown): Ci.ComputerOffer {
   const arch: unknown = Reflect.get(body, "arch");
   if (typeof ownerId !== "number" || !Number.isSafeInteger(ownerId))
     throw invalid("ownerId is the computer's owner's account id");
-  if (typeof name !== "string" || name === "" || name.length > MAX_NAME)
+  if (!isName(name))
     throw invalid("name is the computer's name, 1 to 100 characters");
   if (!isOs(os)) throw invalid("os is linux or macos");
   if (!isArch(arch)) throw invalid("arch is x64 or arm64");
@@ -124,6 +138,25 @@ async function offerComputer(
       return computer;
     },
   );
+}
+
+/**
+ * PUT /ci/computers/:runnerId/name: what its owner calls it now, from its own queue, acting for that owner. It
+ * changes who may do what nowhere, so it isn't in this repository's audit log: the owner's has the rename. One
+ * taken off since, or another owner's, is left as it is.
+ */
+function renameComputer(
+  access: Repo.ContextAccess,
+  runnerId: string,
+  name: string,
+): void {
+  const { claims } = access;
+  if (claims?.kind !== "service" || claims.acting.kind !== "for") return;
+  CiComputersSql.renameComputer(access.context.sql, {
+    runnerId,
+    ownerId: claims.acting.id,
+    name,
+  });
 }
 
 /**
@@ -229,7 +262,9 @@ export {
   computerGone,
   listComputers,
   offerComputer,
+  parseName,
   parseOffer,
+  renameComputer,
   runnerIdOf,
   withdrawComputer,
 };

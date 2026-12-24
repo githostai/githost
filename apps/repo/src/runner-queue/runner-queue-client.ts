@@ -86,6 +86,15 @@ async function revokeRunnerQueue(
   await callRunnerQueue(access, ref, "POST", "/revoke", body);
 }
 
+/** `PUT /name` (S(auth, runner-renamed), for the owner on the row): what its owner calls it now. Idempotent. */
+async function renameRunnerQueue(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  name: string,
+): Promise<void> {
+  await callRunnerQueue(access, ref, "PUT", "/name", { name });
+}
+
 /** `POST /org-removed` (S(auth, org-removed)): its organization goes for good, so it does, once its Tenant says so. */
 async function goWithOrg(
   access: RunnerQueue.DomainAccess,
@@ -469,6 +478,7 @@ export {
   runnerEnded as ended,
   runnerUnsaved as unsaved,
   reportRunner as report,
+  renameRunnerQueue as rename,
   revokeRunnerQueue as revoke,
   runnerSessionAgent as agent,
   runnerSessionState as sessionState,

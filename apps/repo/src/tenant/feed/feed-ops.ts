@@ -460,8 +460,12 @@ function latestOf(...times: readonly (number | null)[]): number | null {
 /**
  * `GET /feed/agents`: the owner's agents this Tenant holds (≤ MAX_AGENTS), or those among `ids`
  * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
- * times at any Tenant (its home's actor_feed, a row each), and how many repositories it holds a
- * grant on, here and at other Tenants, counted to REPOS_COUNTED: a fixed number of rows an agent.
+ * times at any Tenant (its home's actor_feed, a row each), and how many repositories it was added to,
+ * counted to REPOS_COUNTED: its own rows here, and its grants at other Tenants. One an agent made is counted by those
+ * of the agent above it that a person made (as in ViewsOps.agentRepos), or its own if more. A fixed number of rows an
+ * agent. Its roles too for whoever `manages` them: one an agent made has only its own rows at other Tenants, and this
+ * home may not have heard of them all, so its highest is told only where neither it nor the agent above has any,
+ * or where one it was given is already the highest there is.
  * Where its newest session stands, and what it did that left nothing on githost, only for one whose
  * statuses the caller `reads`.
  */
@@ -469,6 +473,7 @@ function agents(
   context: Tenant.Context,
   ids: readonly number[] | null,
   reads: (agentId: number) => boolean,
+  manages: boolean,
 ): Feed.AgentsAnswer {
   const owner = context.entity.tenantId;
   const rows =
@@ -480,8 +485,18 @@ function agents(
   return {
     agents: rows.map((a) => {
       const made = MadeOps.of(context, a.accountId);
-      const from = made?.anchorId ?? a.accountId;
-      const here = FeedSql.grantedRepos(context.sql, from, REPOS_COUNTED);
+      const here = FeedSql.ownRoles(context.sql, a.accountId, REPOS_COUNTED);
+      const own = ViewsSql.countGrants(context.sql, a.accountId, REPOS_COUNTED);
+      const above =
+        made === undefined
+          ? 0
+          : ViewsSql.countGrants(context.sql, made.anchorId, REPOS_COUNTED).n;
+      const elsewhere = Math.max(own.n, above);
+      const highest = Math.max(here.rank, own.rank);
+      // Past the cap, one of those not counted may be higher.
+      const known =
+        highest === ReachSql.rankOf("admin") ||
+        (made === undefined ? elsewhere < REPOS_COUNTED : elsewhere === 0);
       const told = reads(a.accountId);
       const acted = ViewsSql.latestActed(context.sql, a.accountId);
       return {
@@ -493,10 +508,17 @@ function agents(
               ListingSql.selectActed(context.sql, a.accountId)?.actedAt ?? null,
             )
           : acted.lastAt,
-        repos: Math.min(
-          REPOS_COUNTED,
-          here + ViewsSql.countGrants(context.sql, from, REPOS_COUNTED - here),
-        ),
+        repos: Math.min(REPOS_COUNTED, here.n + elsewhere),
+        ...(manages
+          ? {
+              roles: {
+                every: ReachSql.roleAt(
+                  ReachSql.heldAll(context.sql, a.accountId),
+                ),
+                highest: known ? ReachSql.roleAt(highest) : null,
+              },
+            }
+          : {}),
         now: told ? TimelineSql.selectAgentNow(context.sql, a.accountId) : null,
       };
     }),

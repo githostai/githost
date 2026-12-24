@@ -506,6 +506,7 @@ const TENANT_FIXTURES = {
           lastAt: null,
           lastPushAt: null,
           repos: 0,
+          roles: { every: null, highest: null },
           now: null,
         },
       ],
