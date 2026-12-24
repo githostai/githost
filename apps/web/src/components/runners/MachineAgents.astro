@@ -6,7 +6,7 @@
  * in the log. That log has who was let in, roles, keys and rules, and no pushes, so the link says what it changed and
  * never promises all it did. A link, since beside Revoked a button reads as a second state. Past FIRST the rest open.
  *
- * @example <MachineAgents name="mona's laptop" used={[{ at: 1765400000000, by: "ada/builder-1", ended: null, log: undefined }]} />
+ * @example <MachineAgents name="mona's laptop" used={[{ at: 1765400000000, by: "ada/builder-1", ended: null, log: undefined, activity: undefined }]} />
  */
 import Button from "../Button.astro";
 import Label from "../Label.astro";
@@ -18,7 +18,7 @@ interface Props {
   /** The computer's name. */
   name: string;
   /** Each agent's `owner/name`, null for one that's gone, and how its access ended, null while it hasn't. */
-  used: readonly { readonly at: number; readonly by: string | null; readonly ended: "revoked" | "retired" | null; /** Its entries in the audit log or the reader's Security log, where they can open it. */ readonly log: string | undefined }[];
+  used: readonly { readonly at: number; readonly by: string | null; readonly ended: "revoked" | "retired" | null; /** Its entries in the audit log or the reader's Security log, where they can open it. */ readonly log: string | undefined; /** Its activity: pushes and comments, which no log has. */ readonly activity: string | undefined }[];
 }
 const { name, used } = Astro.props;
 const FIRST = 20;
@@ -30,11 +30,12 @@ const parts = [{ rows: used.slice(0, FIRST), label: `Agents used on ${name}`, op
     <ul class="ma" aria-label={label}>
       {rows.map((u) => (
         <li>
-          <span class="ma-who">{u.by === null ? "An agent that's gone" : <Who name={u.by} kind="Bot" />} <span class="ma-at"><Time at={u.at} /></span></span>
+          <span class="ma-who">{u.by === null ? "An agent that's gone" : <Who name={u.by} kind="Bot" />} <span class="ma-at"><Time at={u.at} format="day-time" /></span></span>
           {u.ended !== null ? (
             <span class="ma-acts">
               <Label size="sm">{u.ended === "revoked" ? "Revoked" : "Retired"}</Label>
               {u.log !== undefined && <a class="ma-log" href={u.log} aria-label={`What it changed (${String(u.by)})`}>What it changed</a>}
+              {u.activity !== undefined && <a class="ma-log" href={u.activity} aria-label={`What it pushed and wrote (${String(u.by)})`}>What it pushed and wrote</a>}
             </span>
           ) : u.by !== null && (
             <span class="ma-acts">

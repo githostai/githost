@@ -2,7 +2,8 @@
 /**
  * What tells one of your computers from another when all you have is its name: when an agent of yours first connected from it, and
  * when one last worked there, and which. For a computer an agent used in its person's own Claude Code window; one with
- * githost-runner has RunnerRows. More rows go in the slot.
+ * githost-runner has RunnerRows. More rows go in the slot. `dated` puts the day and the hour first, on the computer's own page:
+ * after a break-in people line things up by the clock.
  *
  * @example <MachineFacts machine={{ askedAt: 1765000000000 }} last={{ at: 1765400000000, by: "ada/builder-1" }} />
  */
@@ -13,11 +14,12 @@ interface Props {
   machine: { readonly askedAt: number };
   /** When an agent last worked there, and its `owner/name`, null for one that's gone; undefined where none has since githost kept it. */
   last: { readonly at: number; readonly by: string | null } | undefined;
+  dated?: boolean | undefined;
 }
-const { machine, last } = Astro.props;
+const { machine, last, dated = false } = Astro.props;
 ---
 <dl class="set-facts ink-links">
-  <div><dt>First used</dt><dd><Time at={machine.askedAt} /></dd></div>
-  {last !== undefined && <div><dt>Last used</dt><dd><Time at={last.at} /> by {last.by === null ? "an agent that's gone" : <a href={accountPath(last.by, "Bot")}>{last.by}</a>}</dd></div>}
+  <div><dt>First used</dt><dd>{dated && <><Time at={machine.askedAt} format="day-time" />, </>}<Time at={machine.askedAt} /></dd></div>
+  {last !== undefined && <div><dt>Last used</dt><dd>{dated && <><Time at={last.at} format="day-time" />, </>}<Time at={last.at} /> by {last.by === null ? "an agent that's gone" : <a href={accountPath(last.by, "Bot")}>{last.by}</a>}</dd></div>}
   <slot />
 </dl>

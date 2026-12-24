@@ -2,7 +2,7 @@
 // Where your agents run: on githost, on the Claude credential you keep as a Codespaces secret, and
 // on your runners (docs/api/runners.md), the machines that run your agents' sessions, as GitHub's
 // self-hosted runners in settings. Add a computer makes a code, shown
-// once, in this response. On auth's runner client (lib/account/runners.ts): the list, two calls; whether this githost runs containers, one; who added each, and which agent used each last, named, one.
+// once, in this response. On auth's runner client (lib/account/runners.ts): the list, two calls; whether this githost runs containers, one; who added each, and which agent used each last, named, one; the organizations you own, two.
 import Flash from "../../../components/Flash.astro";
 import OwnersOnly from "../../../components/OwnersOnly.astro";
 import PageHeader from "../../../components/PageHeader.astro";
@@ -16,6 +16,7 @@ import { claudeHere } from "../../../lib/account/start";
 import { claudeKeyPath } from "../../../lib/ways";
 import { viewerRef } from "../../../lib/account/read";
 import { listMachines } from "../../../lib/account/machines";
+import { myOrgs } from "../../../lib/account/orgs";
 import Icon from "../../../components/Icon.astro";
 import type { JoinMade } from "../../../lib/account/join";
 
@@ -35,16 +36,19 @@ if (!ownersOnly && Astro.request.method === "POST") {
   if ("formError" in r) formError = r.formError;
   else made = r.made;
 }
-const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id), listMachines(services)]);
+const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id), listMachines(services), myOrgs(services)]);
+// Somebody looking for a computer they don't know shouldn't have to know there are other lists.
+const owned = read === null ? [] : read[3].filter((o) => o.role === "owner").map((o) => o.org);
 const named = read === null ? null : await withAdders(services, read[0], read[2].flatMap((m) => m.used.slice(0, 1).map((u) => u.agentId)));
 // What each answer means, said as the row's fact; the computer's page says the rest.
 const kept = { unasked: "Not chosen yet: kept on the computer", githost: "Kept on githost", machine: "Kept on the computer" } as const;
 const note = flash(Astro.url);
+const ORGS_NAMED = 5;
 ---
 {read === null || named === null ? <OwnersOnly agent={me?.name ?? ""} what="runners" /> : (
 <SettingsLayout title="Computers" current="runners">
   <PageHeader title="Computers">
-    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers, with githost-runner.</> : "Computers of yours that run your agents, with githost-runner. One takes work from githost when it's on; nothing listens on a port."}</Fragment>
+    <Fragment slot="description">{read[1]?.containers === true ? <>Your agents run on githost, on a Claude credential you keep as a <a href={claudeKeyPath({ login: owner.login, org: false })}>Codespaces secret</a>, or on your own computers, with githost-runner.</> : "Computers of yours that run your agents, with githost-runner. One takes work from githost when it's on; nothing listens on a port."}{owned.length > 0 && <> An organization's own computers are in its settings: {owned.slice(0, ORGS_NAMED).map((o, i) => <>{i > 0 && ", "}<a href={runnersPath(o)}>{o}</a></>)}{owned.length > ORGS_NAMED && <>, and <a href="/orgs">your other organizations</a></>}.</>}</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
