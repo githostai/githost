@@ -228,6 +228,13 @@ function putSecret(sql: SqlStorage, w: Write): void {
     );
 }
 
+/** Every secret's name: at most MAX_SECRETS. */
+const selectNames = (sql: SqlStorage): string[] =>
+  sql
+    .exec<{ name: string }>("SELECT name FROM codespaces_secrets ORDER BY name")
+    .toArray()
+    .map((r) => r.name);
+
 /**
  * A holder's write-back (a refreshed login): the box replaced, its version kept, and only while it is still
  * `version`. Whether it was.
@@ -787,6 +794,7 @@ export {
   takeFrom,
   usesSecret,
   selectApplying,
+  selectNames,
   selectForAgent,
   selectSelectedAgents,
   setSelectedAgents,

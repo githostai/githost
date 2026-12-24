@@ -110,6 +110,11 @@ export function keepBoxes(store: Storage, login: string): void {
       // A browser that filled the form itself chose it already.
       unapprove();
     }
+    /** Words somebody typed are never folded away from them (a review's box folds until it's asked for). */
+    const unfold = (): void => {
+      const folded = box.closest("details");
+      if (folded !== null) folded.open = true;
+    };
     const fill = (words: Box.BoxDraft): void => {
       // An edit begun from an older text still says so, and the save is compared with that.
       if (was !== undefined && was !== null) {
@@ -122,8 +127,7 @@ export function keepBoxes(store: Storage, login: string): void {
       const answer = answers(box).find((a) => a.value === words.choice);
       if (answer !== undefined && !(rebased && words.choice === "APPROVE"))
         answer.checked = true;
-      const folded = box.closest("details");
-      if (folded !== null) folded.open = true;
+      unfold();
       // What reads the box as it's typed in (the reach line) hears of it.
       box.dispatchEvent(new Event("input", { bubbles: true }));
     };
@@ -140,7 +144,9 @@ export function keepBoxes(store: Storage, login: string): void {
       const returned = e.persisted || cameBack();
       // The browser chooses the answer again too, after this page's script has run and whatever the page says now.
       if ((returned || rebased) && !Box.approves(words, base)) unapprove();
+      const typed = lf(box.value) !== lf(box.defaultValue);
       if (words !== undefined) {
+        if (typed) unfold();
         // The browser can fill a page it reads again with what the box held before the last words. Those kept are the
         // newest, unless they're typing in it now.
         if (
@@ -152,12 +158,12 @@ export function keepBoxes(store: Storage, login: string): void {
           fill(words);
         return;
       }
-      const typed = lf(box.value) !== lf(box.defaultValue);
       if (returned && id !== undefined && id !== null) id.value = newSendId();
       if (!typed) return;
       if (!returned || !wasLetGo(store, at, login, box.value)) {
         // The words stay.
         save();
+        unfold();
         return;
       }
       // An edit is saved over what was there, so saving it again posts nothing twice.

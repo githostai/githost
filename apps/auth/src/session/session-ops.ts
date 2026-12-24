@@ -1539,8 +1539,36 @@ function setRest(
   const keeps =
     still && before !== null && asks !== null && sameWait(before, asks);
   GoalSql.setRest(context.sql, live, keeps ? { ...next, at: prior.at } : next);
-  if (!sameAsk(asks, before) || answeredOf(prior)?.at !== answeredOf(next)?.at)
+  if (
+    !sameAsk(asks, before) ||
+    answeredOf(prior)?.at !== answeredOf(next)?.at
+  ) {
+    if (asks !== null) restsOnAsk(context, live);
     recordNow(context);
+  }
+}
+
+/**
+ * It asked somebody and its turn is over: its home is told of the rest with the question, and not once that has
+ * lasted RESTING_TOLD_MS, or lists would say it's working while its page says whom it waits for (githost#1026).
+ * Before the recordNow that tells it.
+ */
+function restsOnAsk(context: Account.Context, ref: Session.Ref): void {
+  const compact = compactNow(context);
+  const session = SessionSql.select(context.sql, ref);
+  if (
+    compact.state === "running" &&
+    compact.session === ref.id &&
+    session !== undefined &&
+    session.doing !== null &&
+    session.doing.activity === "idle" &&
+    session.doing.activitySince >= session.since
+  )
+    SessionSql.setResting(
+      context.sql,
+      ref.accountId,
+      session.doing.activitySince,
+    );
 }
 
 // Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
@@ -1616,10 +1644,11 @@ function activityMoved(
         scheduled: now + Session.RESTING_TOLD_MS,
       },
     );
-    // A question still open is told now: as the turn began its home was told of none, and lists would say it's
-    // working until the rest had lasted, while its page says whom it asked (githost#1026).
-    if (asksOf(GoalSql.selectRest(context.sql, ref)) !== null)
+    // A question still open is told now, and that it rests on it: as the turn began its home was told of neither.
+    if (asksOf(GoalSql.selectRest(context.sql, ref)) !== null) {
+      restsOnAsk(context, ref);
       recordNow(context);
+    }
     return;
   }
   const row = SessionSql.selectState(context.sql, ref.accountId);

@@ -378,6 +378,15 @@ export const restartWords = (short: string, afresh: boolean): string =>
 const FRESH_SAID_MS = 86_400_000;
 
 /**
+ * Why a session couldn't go on with its last conversation, in a reader's words: githost-runner names the conversation
+ * by its id, which tells a person nothing (githost#981).
+ */
+export const freshWords = (why: string): string =>
+  /^no conversation \S+ in its folder$/.test(why)
+    ? "that conversation is no longer on its computer"
+    : why;
+
+/**
  * Its session was to go on with its last conversation and couldn't, which only its machine finds out: said for a day,
  * with the machine's reason, since whoever pressed was told it would (githost#388).
  */
@@ -395,7 +404,7 @@ export const beganFresh = (
   s.resumed !== false ||
   now - s.startedAt >= FRESH_SAID_MS
     ? null
-    : `${short} couldn't go on with its last conversation${s.freshWhy === null ? "" : ` (${s.freshWhy})`}, so it began a fresh one, on the same goal.`;
+    : `${short} couldn't go on with its last conversation${s.freshWhy === null ? "" : ` (${freshWords(s.freshWhy)})`}, so it began a fresh one, on the same goal.`;
 
 /** Of an agent that came up for what waits for it, and went back to sleep first. */
 export const WOKE_UNREAD =
