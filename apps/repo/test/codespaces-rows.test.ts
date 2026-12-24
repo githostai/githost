@@ -177,6 +177,13 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
   await at("GET /codespaces/public-key", name, user, "GET", "/public-key");
   await at("GET /codespaces/secrets", name, user, "GET", "/secrets?limit=100");
   await at("GET /codespaces/secrets/:name", name, user, "GET", "/secrets/T");
+  await at(
+    "GET /codespaces/reaching",
+    name,
+    await claim("repo", "organization-secrets", 1),
+    "GET",
+    "/reaching?limit=100&offset=0&repoId=1&private=true",
+  );
   await at("POST /codespaces/start", name, start, "POST", "/start", {
     repoId: 1,
     private: true,

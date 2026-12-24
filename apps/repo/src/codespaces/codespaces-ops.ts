@@ -610,6 +610,24 @@ function forStart(
   };
 }
 
+/** Which of an organization's secrets reach the query's repository, by the start's own rule: names and dates. */
+function reaching(
+  context: Context,
+  query: Codespaces.ReachingQuery,
+): Codespaces.Reaching {
+  // Read whole, since a level keeps at most MAX_SECRETS, so the page and the count are one read.
+  const all = CodespacesSql.selectReaching(
+    context.sql,
+    query.repoId,
+    query.private,
+    Codespaces.MAX_SECRETS,
+  );
+  return {
+    totalCount: all.length,
+    secrets: all.slice(query.offset, query.offset + query.limit),
+  };
+}
+
 /**
  * The key door's ask for one use of a held-back secret by one start: its box and place while it still applies
  * to that start by the start's own rule (forStart's) and is still held back. A secret deleted, deselected for
@@ -839,6 +857,7 @@ export {
   useFor,
   deleteSecret,
   forStart,
+  reaching,
   getSecret,
   listSecrets,
   listSelected,

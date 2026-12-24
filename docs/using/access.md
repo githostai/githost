@@ -561,6 +561,10 @@ and one for `main` that asks for a check, a change to `main` needs both. Someone
 other. So use a broad rule for what always holds, and a narrower one for what a branch asks for besides. The narrower one can't ask for
 less: to let some branches off, leave them out of the broad rule. Each rule's page names the others that cover its branches.
 
+**A broad rule never stops an agent's work from being saved.** When an agent stops, githost saves what it hadn't pushed to an
+`ended/…` branch, and a rule such as `**` doesn't hold that. A rule written for those branches by name, such as `ended/**`,
+does, except its required checks: nothing runs there, so none could pass.
+
 The rule's page sets all of this, and three things more:
 
 - **Branches it leaves out,** where the rule is for a pattern: names or patterns this rule doesn't hold, such as `wip/**`.

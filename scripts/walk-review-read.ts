@@ -53,6 +53,9 @@ export default async function walk(w: Walk): Promise<void> {
     ["approved", "APPROVE", ""],
   ] as const) {
     const form = page.locator(".review-form").first();
+    // Folded until it's asked for, on a pull request of your own agent's (githost#1038).
+    const folded = form.locator("details.rf-again:not([open]) > summary");
+    if ((await folded.count()) > 0) await folded.click();
     await form.locator(`input[name="event"][value="${verdict}"]`).check();
     if (words !== "") await form.locator("textarea[name=body]").fill(words);
     await form.locator(".rf-send").click();
@@ -186,5 +189,22 @@ export default async function walk(w: Walk): Promise<void> {
     ),
     never,
   );
+  const next = page.locator(".next-line");
+  await next.locator(".reach-go").waitFor();
+  const says = (await next.innerText()).replace(/\s+/g, " ");
+  check(
+    "and what's next, at the top, is to start it",
+    /new-hand isn't running\. Once you start it, new-hand can .*\. Start it…/.test(
+      says,
+    ),
+    says,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await next.scrollIntoViewIfNeeded();
+      await shot(`next-start-it-${String(width)}-${colorScheme}`);
+    }
   await pictures("never-started");
 }
