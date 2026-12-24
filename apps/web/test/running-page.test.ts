@@ -63,7 +63,22 @@ void test("blockedWords: what wasn't loaded, by where it's from", () => {
   );
   assert.equal(
     said(`${HERE}/mara/trip/style.css`, "style-src-elem"),
-    "This page asks for another file, style.css, which isn't loaded here. A page made as one file works.",
+    "This page asks for a stylesheet in another file, style.css, which isn't loaded here.",
+  );
+  assert.equal(
+    said(`${HERE}/mara/trip/menu.js`, "script-src-elem"),
+    "This page has a script in a file of its own, menu.js, which isn't run here, so parts of the page may not work.",
+  );
+  // One its source names, by how it turned out: nothing where it's about to show.
+  const boat = { blocked: `${HERE}/mara/trip/boat.png`, as: "img-src" };
+  assert.equal(blockedWords(boat, HERE, "here"), undefined);
+  assert.equal(
+    blockedWords(boat, HERE, "missing"),
+    "This page asks for boat.png, which isn't in the repository at this version.",
+  );
+  assert.equal(
+    blockedWords(boat, HERE, "failed"),
+    "This page asks for boat.png, which couldn't be loaded just now. Reload to try again.",
   );
   assert.equal(said("eval", "script-src"), undefined);
   assert.equal(said("javascript:alert(1)", "script-src"), undefined);
