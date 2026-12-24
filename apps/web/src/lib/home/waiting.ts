@@ -73,6 +73,8 @@ export interface WaitingRow {
   readonly session?: true | undefined;
   /** The command or the file it asks to be allowed, as it is, or the start of its first line; undefined for any other question. */
   readonly step?: string | undefined;
+  /** Where the rest of that command is, said under it; undefined where it's whole. */
+  readonly rest?: string | undefined;
   /** What the agent says that command is for: its own claim, which a page says as that. */
   readonly why?: string | undefined;
   /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
@@ -502,10 +504,10 @@ const restOf = (
   step: NonNullable<ReadyLine["step"]>,
   question: boolean,
   who: string | null,
-): string =>
+): string | undefined =>
   !question && startOf(step.what).more
-    ? ` This is only the start of the command. ${who === null ? "The agent" : (who.split("/").at(-1) ?? who)}'s page has the rest.`
-    : "";
+    ? `This is only the start of the command. ${who === null ? "The agent" : (who.split("/").at(-1) ?? who)}'s page has the rest.`
+    : undefined;
 
 /** How an agent stands with its step open. */
 const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
@@ -536,7 +538,8 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
       : { why: startOf(step.why).text }),
     words:
       (question ? "Asks you a question" : asksTo(step)) +
-      `, and ${meanwhile(step)}${restOf(step, question, l.who)}`,
+      `, and ${meanwhile(step)}`,
+    rest: restOf(step, question, l.who),
     on: null,
   };
 }
@@ -568,7 +571,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
                 words:
                   row.quote !== null
                     ? LATE_LINE
-                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.${restOf(line.step, false, line.who)}`,
+                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.`,
               }
             : {}),
           startedBy: said.startedBy,
