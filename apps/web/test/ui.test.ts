@@ -7474,7 +7474,7 @@ void describe("server rendering", () => {
       name: "",
       on: "r2",
     });
-    assert.match(madeFor.headers.get("location") ?? "", /&made=1&on=r2$/);
+    assert.match(madeFor.headers.get("location") ?? "", /&made=1&nowhere=1&on=r2$/);
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
       action: "create",

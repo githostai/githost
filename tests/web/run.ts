@@ -13882,7 +13882,7 @@ export function register(on) {
       expect(
         made.status === 303 &&
           made.location!.endsWith(
-            "/agents/ada/ada-helper?tab=sessions&start=1&made=1",
+            "/agents/ada/ada-helper?tab=sessions&start=1&made=1&nowhere=1",
           ),
         `create: ${made.status} ${made.location}`,
       );
