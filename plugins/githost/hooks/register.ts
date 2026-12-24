@@ -4846,6 +4846,8 @@ export class Questions {
   private readonly dock: QuestionDock;
   /** What githost hasn't heard yet of how questions ended here, each to be said again, and its first try. */
   private readonly unheard = new Map<() => Promise<void>, Promise<void>>();
+  /** Those of them that end nothing, such as how a step went: no yes waits for them (allHeard). */
+  private readonly beside = new WeakSet<() => Promise<void>>();
   /** Steps that ended here before githost had a question of them, until it's first told so (useUp). */
   private readonly unsaid = new Set<AskedStep>();
   /** Something was settled here that couldn't be told to githost at all, so no yes that waits there is used here. */
@@ -4937,7 +4939,12 @@ export class Questions {
     const { question, answer } = step;
     if (result === undefined || question === undefined) return;
     if (answer?.says !== "yes" || step.tool === OWN_QUESTION) return;
-    void this.mustHear(() => this.dock.over(question, "allowed", result));
+    // Its yes may have been turned down here, and the step allowed at the terminal.
+    if (this.endOf(step) !== "allowed") return;
+    void this.mustHear(
+      () => this.dock.over(question, "allowed", result),
+      false,
+    );
   }
 
   /** Every step of a batch has its result. One of a tool that isn't followed and hasn't run by now never will. */
@@ -5438,7 +5445,10 @@ export class Questions {
    * How something ended here, until githost has heard it: again whenever it's back in reach. A yes may wait there that
    * this ends, so meanwhile none is used (allHeard).
    */
-  private async mustHear(call: () => Promise<unknown>): Promise<void> {
+  private async mustHear(
+    call: () => Promise<unknown>,
+    counts = true,
+  ): Promise<void> {
     let tried: () => void = () => undefined;
     const first = new Promise<void>((ok) => {
       tried = ok;
@@ -5461,13 +5471,19 @@ export class Questions {
       );
     };
     this.unheard.set(say, first);
+    if (!counts) this.beside.add(say);
     await say();
   }
 
   /** Whether githost knows how everything here ended, once each has been tried. */
   private async allHeard(): Promise<boolean> {
-    await Promise.all(this.unheard.values());
-    return !this.untold && this.unsaid.size + this.unheard.size === 0;
+    const ends = [...this.unheard].filter(([say]) => !this.beside.has(say));
+    await Promise.all(ends.map(([, first]) => first));
+    return (
+      !this.untold &&
+      this.unsaid.size === 0 &&
+      ends.every(([say]) => !this.unheard.has(say))
+    );
   }
 
   /** As `twice`, and for some seconds more where githost doesn't have the session at work yet. */

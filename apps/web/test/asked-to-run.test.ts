@@ -542,36 +542,23 @@ void test("an agent at work is looked up where its session says so, on githost's
 void test("a folder is said short only where it's the one its runner keeps for that agent", () => {
   const mine = (folder: string): string | null =>
     inOwnFolder(folder, "ada/scout");
+  const [home, mac] = ["/home/node", "/Users/ada"]; // paths-ok: made up
+  const kept = ".githost-runner/agents/ada";
+  assert.equal(mine(`${home}/${kept}/scout/harbor`), "harbor");
   assert.equal(
-    mine("/home/node/.githost-runner/agents/ada/scout/harbor"),
-    "harbor",
-  );
-  assert.equal(
-    mine("/home/agent/.githostd/agents/ada/scout/harbor/tides"),
+    mine(`${home}/.githostd/agents/ada/scout/harbor/tides`),
     "harbor/tides",
   );
-  assert.equal(
-    mine("/Users/ada/.githost-runner/agents/ada/scout/harbor"),
-    "harbor",
-  );
-  assert.equal(mine("/root/.githostd/agents/ada/scout/harbor"), "harbor");
+  assert.equal(mine(`${mac}/${kept}/scout/harbor`), "harbor");
+  assert.equal(mine(`/root/${kept}/scout/harbor`), "harbor");
   // Another agent's, a person's own, one made to look like it, and one that climbs out.
-  assert.equal(
-    mine("/home/node/.githost-runner/agents/ada/other/harbor"),
-    null,
-  );
-  assert.equal(
-    mine("/home/node/.githost-runner/agents/ada/scout-2/harbor"),
-    null,
-  );
-  assert.equal(mine("/Users/ada/harbor"), null);
-  assert.equal(
-    mine("/Users/ada/Documents/.githost-runner/agents/ada/scout/harbor"),
-    null,
-  );
-  assert.equal(
-    mine("/home/node/.githost-runner/agents/ada/scout/../../../../x"),
-    null,
-  );
-  assert.equal(mine("/home/node/.githost-runner/agents/ada/scout"), null);
+  for (const other of [
+    `${home}/${kept}/other/harbor`,
+    `${home}/${kept}/scout-2/harbor`,
+    `${home}/${kept}/scout`,
+    `${home}/${kept}/scout/../../../../x`,
+    `${mac}/harbor`,
+    `${mac}/Documents/${kept}/scout/harbor`,
+  ])
+    assert.equal(mine(other), null, other);
 });

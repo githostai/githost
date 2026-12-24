@@ -1205,3 +1205,36 @@ void test("how a step allowed on githost went is told once it's over, and nothin
   assert.deepEqual(g.over.at(-1), ["q7", "allowed"]);
   assert.equal(g.went.length, 2);
 });
+
+void test("a yes that was turned down here says nothing of how the step went, though the terminal then allowed it", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "make" });
+  await settled();
+  // Turned off here as the answer came, and the first word of it didn't get through.
+  g.choice.on = false;
+  g.down.over = 1;
+  g.answer("q1", { allow: true });
+  assert.equal(await held, undefined);
+  g.questions.ran("t1");
+  g.questions.ended("t1", { result: { stdout: "" } });
+  await settled();
+  assert.deepEqual(g.went, []);
+  assert.deepEqual(g.over, [["q1", "only_there"]]);
+});
+
+void test("a yes that waits is used though githost hasn't heard yet how the step before it went", async () => {
+  const g = githost();
+  const first = g.step("t1", { command: "make" });
+  await settled();
+  g.answer("q1", { allow: true });
+  await first;
+  g.questions.ran("t1");
+  await settled();
+  g.down.over = Infinity;
+  g.questions.ended("t1", { result: { stdout: "" } });
+  await settled();
+  g.yeses.push("y1");
+  assert.deepEqual(await g.step("t2", { command: "make tides" }), {
+    behavior: "allow",
+  });
+});

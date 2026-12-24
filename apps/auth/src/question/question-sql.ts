@@ -331,7 +331,6 @@ function end(
     );
 }
 
-/** The plugin says after all how one ended that githost gave up on. */
 /** How its step went, once it was allowed here and ran: the first word stands. Whether anything changed. */
 function setResult(
   sql: SqlStorage,
@@ -347,6 +346,7 @@ function setResult(
   );
 }
 
+/** The plugin says after all how one ended that githost gave up on. */
 function setEnded(sql: SqlStorage, id: string, ended: Question.Said): void {
   sql.exec(
     "UPDATE Question SET ended = ? WHERE id = ? AND ended = 'unknown'",
