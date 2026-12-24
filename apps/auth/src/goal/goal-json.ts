@@ -41,6 +41,11 @@ function evidenceOf(value: unknown): Goal.Evidence[] {
   });
 }
 
+const whatOf = (value: unknown): Goal.OnPull["what"] => {
+  if (value !== "merged" && value !== "changes") throw malformed("pull");
+  return value;
+};
+
 function calledOf(v: Readonly<Record<string, unknown>>): Goal.Called {
   if (v.verdict !== "done" && v.verdict !== "not_yet") throw malformed("call");
   return {
@@ -48,6 +53,16 @@ function calledOf(v: Readonly<Record<string, unknown>>): Goal.Called {
     reason: str(v.reason, "call"),
     evidence: evidenceOf(v.evidence),
     overrules: v.overrules === null ? null : int(v.overrules, "call"),
+    ...(isRecord(v.pull)
+      ? {
+          pull: {
+            what: whatOf(v.pull.what),
+            repo: str(v.pull.repo, "call"),
+            number: int(v.pull.number, "call"),
+            at: int(v.pull.at, "call"),
+          },
+        }
+      : {}),
   };
 }
 
@@ -58,6 +73,22 @@ function claim(text: string | null): Goal.Claim | null {
   if (text === null) return null;
   const v = parse(text, "claim");
   return { at: int(v.at, "claim"), evidence: evidenceOf(v.evidence) };
+}
+
+function pulls(text: string | null): Goal.OnPull[] {
+  const all: unknown = text === null ? [] : JSON.parse(text);
+  if (!Array.isArray(all)) throw malformed("pulls");
+  return all.map((p: unknown) => {
+    if (!isRecord(p)) throw malformed("pulls");
+    return {
+      what: whatOf(p.what),
+      by: int(p.by, "pulls"),
+      repoId: int(p.repoId, "pulls"),
+      repo: str(p.repo, "pulls"),
+      number: int(p.number, "pulls"),
+      at: int(p.at, "pulls"),
+    };
+  });
 }
 
 function lastCall(text: string | null): Goal.LastCall | null {
@@ -125,4 +156,4 @@ function rest(text: string): Session.Rest {
   };
 }
 
-export { claim, issue, lastCall, rest, said };
+export { claim, issue, lastCall, pulls, rest, said };

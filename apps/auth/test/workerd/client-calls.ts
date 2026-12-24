@@ -1017,6 +1017,8 @@ const CALLS = {
     f: Fixture<Goal.AnsweredBody, unknown>,
     sent: Sent[],
   ) => GoalClient.answeredOnGoal(account(f, sent), refOf(f), f.body),
+  "POST /goal/pull": (f: Fixture<Goal.OnPull, unknown>, sent: Sent[]) =>
+    GoalClient.pullOnGoal(account(f, sent), refOf(f), f.body),
   "GET /questions": (f: AnyFixture, sent: Sent[]) =>
     QuestionClient.listQuestions(account(f, sent), refOf(f)),
   "POST /questions": (f: Fixture<Question.OpenBody, unknown>, sent: Sent[]) =>

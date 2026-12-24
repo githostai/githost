@@ -95,12 +95,15 @@ pub fn wont_start(
     env: &[(String, String)],
     agents: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> Option<String> {
-    let theirs = env
-        .iter()
-        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
-        .map_or_else(crate::runner::claude_dir, |(_, v)| v.into());
-    let settings = std::fs::read(theirs.join("settings.json")).unwrap_or_default();
+    let settings = std::fs::read(folder_in(env).join("settings.json")).unwrap_or_default();
     wont_start_with(claude, env, &settings, agents)
+}
+
+/// Claude Code's folder for what runs in `env`.
+pub fn folder_in(env: &[(String, String)]) -> std::path::PathBuf {
+    env.iter()
+        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
+        .map_or_else(crate::runner::claude_dir, |(_, v)| v.into())
 }
 
 /// What signs Claude Code in from its environment.

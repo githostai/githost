@@ -648,6 +648,8 @@ interface AsleepBody {
   readonly again?: true | undefined;
   /** The session ended: nothing it says from now on takes or acknowledges a message here (githost#279). */
   readonly ended?: true | undefined;
+  /** The agent has a goal it hasn't said is done, so a merge of its pull request wakes it (githost#1039). */
+  readonly goalOpen?: true | undefined;
 }
 
 /** `POST /left` (auth): another session went on from this one at `at` (githost#742). */
