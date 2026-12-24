@@ -47,6 +47,8 @@ let bo: Agent;
 /** Two people: ada, with a public repository, and max, who is somebody from outside there. */
 let ada: Agent;
 let max: Agent;
+/** ada's signed-in session, for what a person does on a page. */
+let adaSession = "";
 let idp: Awaited<ReturnType<typeof claimIdp>> | undefined;
 
 const field = (v: unknown, ...path: string[]): unknown =>
@@ -245,6 +247,48 @@ async function clone(
   return dir;
 }
 
+/**
+ * `bytes` as `name`, uploaded to `main` on the repository's page as its script does it: the file sent ahead, in a
+ * pack of its own, then the commit that names it. What the page says then, or "" when it's in.
+ */
+async function upload(
+  repo: string,
+  name: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  const as = { cookie: `githost_session=${adaSession}`, origin: base };
+  const page = `${base}/${repo}/upload?ref=main`;
+  const shown = await (await fetch(page, { headers: as })).text();
+  const opened = /name="opened" value="([^"]*)"/.exec(shown)?.[1];
+  ok(opened !== undefined, shown.slice(0, 300));
+  const sent = await fetch(`${base}/${repo}/upload/file?ref=main`, {
+    method: "POST",
+    headers: { ...as, "content-type": "application/octet-stream" },
+    body: bytes,
+  });
+  const stored: unknown = JSON.parse(await sent.text());
+  strictEqual(sent.status, 201, JSON.stringify(stored));
+  const form = new FormData();
+  form.set("opened", opened);
+  form.set("summary", "");
+  form.set("description", "");
+  form.set("target", "direct");
+  form.set(
+    "staged",
+    JSON.stringify([{ name, id: field(stored, "id"), size: bytes.length }]),
+  );
+  const made = await fetch(page, {
+    method: "POST",
+    headers: as,
+    body: form,
+    redirect: "manual",
+  });
+  const said = await made.text();
+  if (made.status === 303 || made.status === 302) return "";
+  ok(said !== "", String(made.status));
+  return said;
+}
+
 /** Commit `files` on what `branch` holds now and push it. */
 async function push(
   dir: string,
@@ -343,6 +387,7 @@ before(async () => {
     });
   const admin = await claimFirstAdminSession(base, CODE, "ada");
   ada = { name: "ada", token: admin.token };
+  adaSession = admin.session;
   await call(ada.token, "POST", "/api/v3/admin/users", { login: "max" });
   // A sign-in link is made in a session the administrator signed in to, never with a token.
   const url = field(
@@ -1013,6 +1058,18 @@ export function register(on) {
     const moved = await git(adas, "push", "origin", "HEAD:refs/heads/main");
     ok(moved.ok, moved.said);
 
+    // Uploaded on the page it's the same: refused by its size, and a small one goes in (githost#1020).
+    const uploaded = await upload(
+      "ada/offered",
+      "video.bin",
+      new Uint8Array(11_000_000),
+    );
+    ok(uploaded.includes("video.bin is 11.0 MB"), uploaded);
+    strictEqual(
+      await upload("ada/offered", "tiny.bin", new Uint8Array(1_000)),
+      "",
+    );
+
     // Somebody's home folder is refused by its place and not its words, on a line the push adds.
     const old = await push(adas, "main", {
       "notes.md": "Notes\nIn /Users/zoe/web/\n", // paths-ok
@@ -1022,6 +1079,39 @@ export function register(on) {
       ".githost/mods/no-home-paths.ts": offered("no-home-paths"),
     });
     ok(paths.ok, paths.said);
+    // An uploaded file's text is read as a pushed one's, and so is what the contents API writes. A hook that reads
+    // text and doesn't take part of a push refuses what it can't see, so it says the uploads were all seen.
+    const strict = await push(adas, "main", {
+      ".githost/mods/strict.ts": `export const permissions = {};
+export function register(on) {
+  on("pre-receive", { content: true, paths: ["**/*.txt"] }, function strict($, e, next) {
+    return e.changes.some((c) => c.new?.includes("secret plan")) ? { refuse: "that's a secret plan" } : next(e);
+  });
+}
+`,
+    });
+    ok(strict.ok, strict.said);
+    const words = (text: string) => new Uint8Array(Buffer.from(text));
+    const home = "cd /Users/zoe\n"; // paths-ok
+    const lines = await upload("ada/offered", "up.sh", words(home));
+    ok(lines.includes("up.sh:1 names a folder"), lines);
+    const plan = await upload("ada/offered", "a.txt", words("a secret plan\n"));
+    ok(plan.includes("a secret plan"), plan);
+    strictEqual(await upload("ada/offered", "b.txt", words("a plan\n")), "");
+    const over = await fetch(`${base}${V3}/contents/api.sh`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${ada.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        message: "By the API",
+        content: Buffer.from(home).toString("base64"),
+      }),
+    });
+    const why = await over.text();
+    strictEqual(over.status, 422, why);
+    ok(why.includes("api.sh:1 names a folder"), why);
     const named = await push(adas, "topic-3", {
       "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
       "run.sh": "cd ~/web\ncd /Users/zoe\n", // paths-ok
