@@ -12,12 +12,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AuditActs from "../../src/audit/audit-acts.ts";
+import * as PermissionLineOps from "../../src/question/permission-line-ops.ts";
 import * as PermissionSql from "../../src/question/permission-sql.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StopOps from "../../src/stop/stop-ops.ts";
+import type * as InboxClient from "@githost/repo/inbox";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
@@ -163,6 +165,42 @@ const lookIn = (ms: number) =>
     QuestionOps.lookNow(c, Date.now() + ms);
   });
 const notices = () => inAgent((c) => QuestionSql.selectNotices(c.sql));
+/** What somebody's Inbox was told of the agent's steps, oldest first, once what's queued to tell it has run. */
+const heard = async (who: number = ACCOUNTS.person) => {
+  await runInDurableObject(stubOf("agent"), async (instance, state) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("no context");
+    const context = instance.view(reads(env.directory), reads(env.signin));
+    if (context === undefined) throw new Error("no context");
+    const { sql } = state.storage;
+    const sends = sql
+      .exec<{ payload: string }>(
+        "SELECT payload FROM actor_queue WHERE type = 'question/line'",
+      )
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as PermissionLineOps.Send);
+    sql.exec("DELETE FROM actor_queue WHERE type = 'question/line'");
+    for (const one of sends) await PermissionLineOps.send(context, one);
+  });
+  return (await sentTo(env.InboxDomain, "i" + String(who)))
+    .filter((s) => s.path === "/deliver")
+    .map((s) => s.body as InboxClient.Delivery)
+    .filter((d) => d.subject.type === "PermissionAsk");
+};
+/** Each as its line reads: its title, the step, whether the agent waits for it, and whether a phone rings. */
+const lines = async (who?: number) =>
+  (await heard(who)).map((d) => [
+    d.subject.title,
+    d.state?.now["ask"] === "1" ? d.state.now["step"] : null,
+    d.state?.now["waits"] === "1" ? "waits" : "goes on",
+    d.quiet === true ? "quiet" : "rings",
+  ]);
+const RUN = "mona/scout asks to run a command";
+const OVER = [
+  "mona/scout needs no answer from you any more",
+  null,
+  "goes on",
+  "quiet",
+];
 const rest = (resting: boolean) =>
   inAgent((c) => {
     SessionSql.setResting(c.sql, AGENT, resting ? Date.now() : null);
@@ -241,19 +279,11 @@ describe("a question nothing holds", () => {
     await lookIn(31_000);
     expect(await looksIn()).toEqual([]);
     expect(await notices()).toEqual([]);
-    // Its turn ends with the question still open: they're told, once, and that stands through the turns after.
+    // Its turn ends with the question still open: that's its line in their Inbox, and no notice.
     await rest(true);
     await lookIn(32_000);
-    await rest(false);
-    await lookIn(33_000);
-    expect(await notices()).toMatchObject([
-      {
-        title:
-          "It asks to run a command, and has done what it could without it",
-        over: false,
-      },
-    ]);
-    // One that Claude Code stands still for is news of its own.
+    expect(await notices()).toEqual([]);
+    // One that Claude Code stands still for is a notice, as any is.
     expect(await asks({ step: "toolu_7", held: true })).toMatchObject({
       status: 200,
       body: { held: true },
@@ -267,6 +297,136 @@ describe("a question nothing holds", () => {
     await moveTo("ended");
     expect(await kept(id)).toMatchObject({ ended: null, input: inputOf() });
     expect(await list()).toMatchObject({ open: [{ id }] });
+  });
+
+  it("is a line in its person's Inbox from when it's asked, which rings once the agent has stopped, and once", async () => {
+    const id = await asked();
+    const [first] = await heard();
+    expect(first).toMatchObject({
+      repo: null,
+      subject: {
+        type: "PermissionAsk",
+        id: String(AGENT),
+        title: RUN,
+        url: "/agents/mona/scout#question",
+      },
+      reason: "permission_ask",
+      actor: { accountId: AGENT, kind: "Bot", ownerId: ACCOUNTS.person },
+      state: {
+        v: first?.at,
+        now: {
+          ask: "1",
+          wants: "run a command",
+          step: "make deploy",
+          waits: "0",
+        },
+      },
+      quiet: true,
+    });
+    const goes = [RUN, "make deploy", "goes on", "quiet"];
+    const rings = [RUN, "make deploy", "waits", "rings"];
+    const waits = [RUN, "make deploy", "waits", "quiet"];
+    // It rests before the question is half a minute old: not yet.
+    await rest(true);
+    await lookIn(10_000);
+    expect(await lines()).toEqual([goes]);
+    await lookIn(31_000);
+    expect(await lines()).toEqual([goes, rings]);
+    await lookIn(32_000);
+    await rest(false);
+    await lookIn(33_000);
+    await rest(true);
+    await lookIn(34_000);
+    // Back at work and stopped again before the queue ran: what stands is told, once.
+    expect(await lines()).toEqual([goes, rings, waits]);
+    // Another while that one is open waits behind it, and takes its place without ringing.
+    await inAgent((c) =>
+      c.sql.exec("UPDATE Permission SET askedAt = askedAt - 60000"),
+    );
+    await asked({
+      step: "toolu_3",
+      tool: "Write",
+      input: JSON.stringify({ file_path: "/srv/harbor/a.md", content: "x" }),
+    });
+    expect(await lines()).toHaveLength(3);
+    expect((await press(id, "no")).status).toBe(200);
+    const all = await heard();
+    expect(all.at(-1)).toMatchObject({
+      subject: { title: "mona/scout asks to write a file" },
+      state: { now: { wants: "write a file", step: "/srv/harbor/a.md" } },
+      quiet: true,
+    });
+    const times = all.map((d) => d.state?.v ?? 0);
+    expect(times).toEqual([...new Set(times)].toSorted((a, b) => a - b));
+  });
+
+  it("leaves its person's Inbox once it's answered, with none of its words, and the next rings again", async () => {
+    const id = await asked();
+    await rest(true);
+    await lookIn(31_000);
+    const rings = [RUN, "make deploy", "waits", "rings"];
+    expect(await lines()).toEqual([rings]);
+    expect((await press(id, "no")).status).toBe(200);
+    expect(await lines()).toEqual([rings, OVER]);
+    expect((await heard()).at(-1)?.state?.now).toEqual({
+      ask: "0",
+      wants: "",
+      step: "",
+      waits: "0",
+    });
+    expect(await inAgent((c) => PermissionSql.selectLines(c.sql))).toEqual([]);
+    await asked({ step: "toolu_5" });
+    await lookIn(62_000);
+    expect(await lines()).toEqual([rings, OVER, rings]);
+  });
+
+  it("keeps the command off a locked screen, and cuts a long one", async () => {
+    await asked({ input: inputOf({ command: "x".repeat(400) }) });
+    const [one] = await heard();
+    expect(one?.subject.title).toBe(RUN);
+    expect(one?.state?.now["step"]).toBe("x".repeat(300) + "…");
+  });
+
+  it("moves to whoever the agent answers to now", async () => {
+    await asked();
+    expect(await lines()).toHaveLength(1);
+    // As it would stand had it answered to somebody else when it asked.
+    await inAgent((c) => {
+      c.sql.exec("UPDATE PermissionLine SET person = ?", ACCOUNTS.stranger);
+    });
+    await lookIn(1_000);
+    expect(await lines(ACCOUNTS.stranger)).toEqual([OVER]);
+    expect(await lines()).toHaveLength(2);
+    expect(
+      await inAgent((c) =>
+        PermissionSql.selectLines(c.sql).map((l) => l.person),
+      ),
+    ).toEqual([ACCOUNTS.person]);
+  });
+
+  it("is told again when their Inbox couldn't hear it, and still rings", async () => {
+    await runInDurableObject(
+      env.InboxDomain.getByName("i" + String(ACCOUNTS.person)),
+      async (_i, state) => {
+        await state.storage.put("answers:POST /deliver", [
+          { status: 503, body: {} },
+        ]);
+      },
+    );
+    await asked();
+    await rest(true);
+    await lookIn(31_000);
+    const [failed] = await heard();
+    expect(
+      await inAgent((c) => PermissionSql.selectLines(c.sql)),
+    ).toMatchObject([{ rung: false, sent: false }]);
+    const all = await heard();
+    expect(all).toHaveLength(2);
+    expect(all[1]).toEqual(failed);
+    expect(
+      await inAgent((c) => PermissionSql.selectLines(c.sql)),
+    ).toMatchObject([{ rung: true, sent: true }]);
+    expect(await heard()).toHaveLength(2);
   });
 
   it("is one question however often the same step is asked for, and leaves room for those Claude Code waits on", async () => {

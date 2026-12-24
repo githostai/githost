@@ -35,6 +35,17 @@ interface PermissionVal {
   readonly endedAt: number | null;
 }
 
+/** How the line in a person's Inbox stands about the steps nobody has answered (permission-line-ops.ts). */
+interface PermissionLine {
+  readonly person: number;
+  readonly at: number;
+  /** The step it's about, by its id; null once none is left. */
+  readonly ask: string | null;
+  readonly waits: boolean;
+  readonly rung: boolean;
+  readonly sent: boolean;
+}
+
 /** When a yes is over by itself; null where there's none. */
 const goodUntil = (
   q: Pick<PermissionVal, "answer" | "answeredAt">,
@@ -65,5 +76,5 @@ function answersTo(
   }
 }
 
-export type { PermissionVal as Val };
+export type { PermissionLine as Line, PermissionVal as Val };
 export { GOOD_FOR_MS, MAX_OPEN, MAX_RULE, RAN, answersTo, goodUntil, stateOf };
