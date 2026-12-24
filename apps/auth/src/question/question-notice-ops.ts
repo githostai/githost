@@ -94,12 +94,13 @@ function titleOf(
     kind === "server" || (kind === "other" && q.tool !== "ExitPlanMode");
   const what = named ? "use a tool" : wants;
   if (!q.held) return "It asks to " + what + DONE_WITHOUT;
-  const on =
+  const at =
     live !== undefined && Machine.onMachine(live.runner)
       ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
-          ?.name
       : undefined;
-  return "It wants to " + what + (on === undefined ? "" : " on " + on);
+  // Told only to the person whose computer it is (hearerOf), so by the name they gave it.
+  const on = at === undefined ? "" : " on " + (at.called ?? at.name);
+  return "It wants to " + what + on;
 }
 
 /** Whether the agent has ended its turn and rests, asleep and between sessions too. */
