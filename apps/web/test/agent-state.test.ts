@@ -673,7 +673,7 @@ void test("a question open in its session is waited on, never work (githost#760)
     questionWords(mine.question, "ada", "studio-mac"),
     "It's asking for your permission in its session on studio-mac, and waits until you answer there.",
   );
-  assert.match(notHeard(mine, 2), /once you've answered it/);
+  assert.match(notHeard(mine, 2), /once you've answered its question/);
   // Nobody signed in to Claude on its computer: no question to answer, but it waits for its person all the same.
   const out = on("running", "sign-in");
   assert.equal(out.label, "Waiting for you");

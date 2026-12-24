@@ -14,6 +14,13 @@ import {
 } from "../account/spoke-words.ts";
 import { onOf, overOn, type AskedThere } from "../account/ask-words.ts";
 import { dollars } from "../spend/spent.ts";
+import { shownRefs } from "../account/shows-done.ts";
+import {
+  goalWords,
+  onlyRef,
+  type RefsNow,
+  type StatusRef,
+} from "../status-refs.ts";
 
 /**
  * What Home shows of an agent's words: their first paragraph, whole, so a long status isn't cut
@@ -53,7 +60,20 @@ export interface LedGoal {
   readonly sentence: string;
   /** It says it's done and nobody has answered, or somebody said it is. */
   readonly state: "open" | "says_done" | "done";
+  /** What it gave as showing it's done, while it says so (account/shows-done.ts). */
+  readonly shows: readonly Listing.Evidence[];
+  /** The sentence is an issue's title, which may name the trouble and not the wish. */
+  readonly titled?: true | undefined;
 }
+
+/** That it's done, before "and waits for…": an issue called "Search is slow" is what it's done with, never its goal. */
+export const saysDoneWords = ({
+  sentence,
+  titled,
+}: Pick<LedGoal, "sentence" | "titled">): string =>
+  titled === true
+    ? `says it's done with “${sentence}”`
+    : `says its goal is done: “${sentence}”`;
 
 export interface LedAgent extends AgentSaid {
   /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
@@ -221,10 +241,7 @@ export function waitOf(
   return {
     kind: "done",
     since,
-    says:
-      a.goal === null
-        ? "says it's done"
-        : `says its goal is done: “${a.goal.sentence}”`,
+    says: a.goal === null ? "says it's done" : saysDoneWords(a.goal),
     act: "answer",
     at: null,
   };
@@ -237,7 +254,25 @@ function goalOf({ held: h }: Listing.Listed): LedGoal | null {
     : {
         sentence: h.sentence,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
+        shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
       };
+}
+
+/** The issues and pull requests that their goals are, and that show one is done, for the page's one lookup of titles. */
+export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
+  agents.flatMap(({ goal }) =>
+    goal === null
+      ? []
+      : [onlyRef(goal.sentence) ?? [], shownRefs(goal.shows)].flat(),
+  );
+
+/** With its goal in words, by the titles that lookup found. */
+export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
+  if (a.goal === null) return a;
+  const sentence = goalWords(a.goal.sentence, links);
+  return sentence === a.goal.sentence
+    ? a
+    : { ...a, goal: { ...a.goal, sentence, titled: true } };
 }
 
 function stoppedOf(

@@ -10,6 +10,7 @@ import type { News } from "../../lib/home/ready";
 import { askShown } from "../../lib/account/ask-words";
 import { statusWords } from "../../lib/status-html";
 import { accountPath, agentShown, plural, repoPath } from "../../lib/format";
+import ShownDone from "../agents/ShownDone.astro";
 import QuestionActs from "../agents/QuestionActs.astro";
 import CouldntRead from "../CouldntRead.astro";
 import Icon from "../Icon.astro";
@@ -81,6 +82,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               {(r.words !== "" || (r.who !== null && r.on !== null)) && (
                 <p class:list={["ink-links", r.quote !== null || r.step !== undefined ? "wt-on" : "wt-words"]}>{r.who === null && r.computer === undefined ? r.words.replace(/^./, (c) => c.toUpperCase()) : r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`) && <>{(r.who !== null && r.on !== null) || /[^.]$/.test(r.words) ? " in " : " In "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.who !== null && r.on !== null) || r.repo !== null ? "." : ""}{r.others > 0 && ` ${plural(r.others, "more question")} waiting.`}</p>
               )}
+              {r.shows !== undefined && r.shows.length > 0 && <p class="wt-words ink-links">To check it, see <ShownDone shows={r.shows} />.</p>}
               {r.act !== null && (
                 <div class="wt-act">
                   {r.closes !== undefined && r.who !== null && name !== null
