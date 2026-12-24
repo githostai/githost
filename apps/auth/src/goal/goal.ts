@@ -1,6 +1,7 @@
 // The goal aspect's types: the one goal an agent has, set by whoever it answers to, claimed done by
 // the agent and called done or not yet by its supervisor (docs/contributing/agents.md#the-goal). The goal is the
 // agent's, so it outlives its sessions; the live session's goal follows it (session-ops.ts).
+import { afterBrief } from "@githost/lib/start-words";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Session from "../session/session.ts";
 
@@ -317,12 +318,13 @@ function briefOf(body: string): string | null {
   return body.slice(0, Session.MAX_MESSAGE - rest.length) + rest;
 }
 
-/** Words a session was told, with its goal's `body` whole where they end in the start of it (briefOf). */
+/** Words a session was told, with its goal's `body` whole where they have only the start of it (briefOf). */
 function whole(message: string, body: string): string {
   const cut = briefOf(body);
-  return cut !== null && cut !== body && message.endsWith(cut)
-    ? message.slice(0, message.length - cut.length) + body
-    : message;
+  const at = cut === null || cut === body ? -1 : message.indexOf(cut);
+  return at === -1 || cut === null
+    ? message
+    : message.slice(0, at) + body + message.slice(at + cut.length);
 }
 
 /** The Not yet it still has to answer: its last call, where it hasn't said it's done or been given another since. */
@@ -338,18 +340,10 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
 
 /**
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
- * knows nothing of the goal has its brief after them, so what's wrong with the work is read first.
+ * knows nothing of the goal has its brief before them.
  */
 const notYetWords = (reason: string, brief: string | null): string =>
-  withBrief("Not yet: " + reason, brief) ?? "";
-
-/** Words said to it (null: none), and its goal's brief after them. */
-function withBrief(said: string | null, brief: string | null): string | null {
-  if (said === null || said.trim() === "") return brief ?? said;
-  return brief === null
-    ? said
-    : said + "\n\nThe goal's brief, from when it was set:\n\n" + brief;
-}
+  afterBrief("Not yet: " + reason, brief);
 
 export type {
   GoalAct as Act,
@@ -399,5 +393,4 @@ export {
   standingNotYet,
   toSession,
   whole,
-  withBrief,
 };

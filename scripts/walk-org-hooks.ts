@@ -72,4 +72,47 @@ export default async function walk(w: Walk): Promise<void> {
   await everywhere("delete");
   await page.goto(base + list);
   await everywhere("list");
+
+  // Each way of changing one is in the log, for the organization's and for a repository's: somebody who had a stranger
+  // in reads one page, and not every repository's webhooks.
+  const send = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(`${base}/api/v3/${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    check(`${method} ${path}`, r.ok, r.status);
+    return r;
+  };
+  for (const at of ["orgs/harbor", "repos/harbor/host"]) {
+    const made = (await (
+      await send("POST", `${at}/hooks`, {
+        name: "web",
+        config: { url: "https://logged.harbor.invalid/hooks" },
+        events: ["push"],
+      })
+    ).json()) as { id: number };
+    await send("PATCH", `${at}/hooks/${String(made.id)}`, { active: false });
+    await send("DELETE", `${at}/hooks/${String(made.id)}`);
+  }
+  const all = [
+    /added a webhook for logged\.harbor\.invalid to harbor\b(?!\/)/,
+    /changed the webhook for logged\.harbor\.invalid on harbor\b(?!\/)/,
+    /removed the webhook for logged\.harbor\.invalid from harbor\b(?!\/)/,
+    /added a webhook for logged\.harbor\.invalid to harbor\/host/,
+    /changed the webhook for logged\.harbor\.invalid on harbor\/host/,
+    /removed the webhook for logged\.harbor\.invalid from harbor\/host/,
+  ];
+  let log = "";
+  for (let i = 0; i < 20 && !all.every((re) => re.test(log)); i++) {
+    if (i > 0) await page.waitForTimeout(1000);
+    await page.goto(`${base}/orgs/harbor/settings/audit-log?what=webhook`);
+    log = await page.locator("main").innerText();
+  }
+  for (const re of all)
+    check(`the audit log has: ${re.source}`, re.test(log), log.slice(0, 1500));
+  await everywhere("log");
 }

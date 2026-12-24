@@ -31,6 +31,7 @@
 import MarkdownBox from "../../../components/MarkdownBox.astro";
 import { withLeftOut } from "../../../lib/mentions";
 import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
 import CloneUrl from "../../../components/CloneUrl.astro";
 import CommitTable from "../../../components/CommitTable.astro";
 import Diff from "../../../components/Diff.astro";
@@ -60,7 +61,7 @@ import { repoPage } from "../../../lib/repo/page";
 import { queueRef } from "../../../lib/queueref";
 import { pullSince } from "../../../lib/pull-since";
 import { readRefs } from "../../../lib/repo/read";
-import { publishBranch } from "../../../lib/account/wiki-left";
+import { discardLeft, isLeft, publishBranch } from "../../../lib/account/wiki-left";
 import { isWikiRepo, PUBLISH_GUIDE, wikiRecentPath } from "../../../lib/wiki";
 
 const name = repoParam(Astro.params);
@@ -79,8 +80,14 @@ let posted: { title: string; body: string } | null = null;
 let refused: string | null = null;
 // A wiki's branch is published here instead: merged into the default one, which its readers see.
 let unpublished: string | null = null;
+// Or the work githost saved there is discarded, by an administrator.
+let undiscarded: string | null = null;
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
-if (form !== null && isWikiRepo(name)) {
+if (form !== null && isWikiRepo(name) && form.get("action") === "discard-wiki") {
+  const r = await discardLeft(s, found.repoId, String(form.get("branch") ?? ""));
+  if ("done" in r) return Astro.redirect(wikiRecentPath(name.replace(/\.wiki$/i, "")), 303);
+  undiscarded = r.failed;
+} else if (form !== null && isWikiRepo(name)) {
   const r = await publishBranch(s, found.repoId, { branch: refName(String(form.get("branch") ?? "")), tip: String(form.get("tip") ?? "") });
   if ("done" in r) return Astro.redirect(wikiRecentPath(name.replace(/\.wiki$/i, "")), 303);
   unpublished = "failed" in r ? r.failed : `${new Intl.ListFormat("en-US").format(r.clash)} changed on the wiki since, in the same lines. Merge ${refName(repo.defaultBranch ?? "")} into the branch, then publish it.`;
@@ -165,6 +172,9 @@ const headName = from.elsewhere ?? name;
 // A wiki's own repository takes no pull requests (repo refuses them).
 const wiki = isWikiRepo(name);
 const mayPropose = from.elsewhere === null ? viewerCan(repo, "contents:write") : s.viewerId !== null && viewerCan(repo, "pulls:write");
+/** Work githost saved in a wiki, which an administrator may discard (repo's can.ts keeps saved work to them). */
+const mayDiscard = wiki && from.elsewhere === null && between && isLeft(refName(from.ref)) && viewerCan(repo, "administration:write");
+const discarding = q.get("confirm") === "discard-wiki";
 let cmp: Compare | null = null;
 let existing: { number: number; title: string } | null = null;
 let error: string | null = null;
@@ -211,6 +221,8 @@ const propose: "form" | "existing" | "nothing" | "not-branches" | "no-access" | 
   : !mayPropose ? "no-access"
   : existing ? "existing"
   : "form";
+/** A wiki's branch with something its readers don't have, and somebody who may write there. */
+const mayPublish = propose === "wiki" && between && proposes && mayPropose && from.elsewhere === null && refName(base) === refName(repo.defaultBranch ?? "");
 const defaults = posted ?? proposalDefaults(from.ref, cmp?.commits ?? []);
 // What the changes start from, where a commit holds it: the older change put on a newer base is in none.
 const startsAt = cmp === null || differs !== null ? null : cmp.since === undefined || cmp.since === null ? cmp.mergeBase : cmp.since.carried && cmp.since.moved ? null : cmp.base;
@@ -300,12 +312,23 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
         {propose === "no-access" && <p class="where-more">{from.elsewhere === null ? <>Opening a pull request from a branch here takes write access to {name}.</> : <>Sign in to open a pull request from {from.elsewhere}.</>}</p>}
         {propose === "wiki" && between && proposes && <p class="where-more">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
         {unpublished !== null && <Flash variant="danger" title="Not published." focus>{unpublished}</Flash>}
-        {propose === "wiki" && between && proposes && mayPropose && from.elsewhere === null && refName(base) === refName(repo.defaultBranch ?? "") && (
-          <form method="post" action={comparePath(name, base, head)}>
-            <input type="hidden" name="branch" value={refName(from.ref)} />
-            <input type="hidden" name="tip" value={cmp.head} />
-            <Button type="submit" variant="primary">Publish</Button>
-          </form>
+        {undiscarded !== null && <Flash variant="danger" title="Not discarded." focus>{undiscarded}</Flash>}
+        {mayDiscard && discarding ? (
+          <Confirm neutral level={3} title="Discard these changes?" action={comparePath(name, base, head)} value="discard-wiki" confirm="Discard" cancel={comparePath(name, base, head)}>
+            <input slot="fields" type="hidden" name="branch" value={refName(from.ref)} />
+            The wiki stays as it is. For 90 days, its Branches page can restore them.
+          </Confirm>
+        ) : (mayPublish || mayDiscard) && (
+          <div class="where-do">
+            {mayPublish && (
+              <form method="post" action={comparePath(name, base, head)}>
+                <input type="hidden" name="branch" value={refName(from.ref)} />
+                <input type="hidden" name="tip" value={cmp.head} />
+                <Button type="submit" variant="primary">Publish</Button>
+              </form>
+            )}
+            {mayDiscard && <a class="link" href={`${comparePath(name, base, head)}&confirm=discard-wiki`}>Discard…</a>}
+          </div>
         )}
         {since !== null && <p class="where-more">{since.text}</p>}
         {differs !== null && pull !== undefined && <p class="where-more ink-links">{/* The heading says it already. */}{cmp.totalFiles !== 0 ? differs.text : cmp.base === cmp.head ? "Nothing was pushed since." : ""}{differs.whole && <> <a href={pullFilesPath(name, pull.number)}>Read the whole change</a></>}</p>}
@@ -407,6 +430,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
   .where-ic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); }
   .where-ahead .where-ic, .where-diverged .where-ic { background: var(--bg-accent-subtle); color: var(--fg-accent); }
   .where-identical .where-ic { background: var(--bg-success-subtle); color: var(--fg-success); }
+  .where-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); padding-left: calc(2rem + var(--space-parts)); } /* spacing: in line with the words after the mark above */
   .where-more { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); padding-left: calc(2rem + var(--space-parts)); } /* spacing: in line with the words after the mark above */
   .sum { padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); }
   .sum dd { --gap: var(--space-3); }

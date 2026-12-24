@@ -188,7 +188,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
-  rule: "branch rule",
+  rule: "branch or environment rule",
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
   import: "issue imported from a file",
@@ -354,6 +354,9 @@ const FIELD: Readonly<Record<string, string>> = {
   savedAt: "Saved",
   where: "Sent to",
   agents: "Agents that get it",
+  host: "Sends to",
+  hasSecret: "Signed with a secret",
+  insecureSsl: "Skips the SSL check",
 };
 /** What a mod's own fields are called: a permission it holds is a mod's, not a token's. */
 const MODS_FIELD: Readonly<Record<string, string>> = {
@@ -393,8 +396,8 @@ const GOAL_STATE: Readonly<Record<string, string>> = {
 const STARTS_ON: ReadonlySet<string> = new Set(["may-start", "grant"]);
 /** Their own words for a field, where another kind's differ: a choice's effort is what it runs at. */
 const STARTS_FIELD: Readonly<Record<string, string>> = {
-  models: "Can start agents on",
-  effort: "Starts agents at most at",
+  models: "Models it may give them",
+  effort: "Highest effort it may give them",
 };
 const fieldName = (k: string, what = ""): string => {
   const own = STARTS_ON.has(what)
@@ -476,6 +479,8 @@ function valueWords(
         : v.map((m) => modelLabel(String(m))).join(", ");
   }
   if (v === undefined) return "—";
+  if (what === "webhook" && Array.isArray(v) && v.includes("*"))
+    return "everything";
   if (what === "secret" && typeof v === "string") {
     if (k === "visibility") return SECRET_REACH[v] ?? v;
     if (k === "agents") return SECRET_AGENTS[v] ?? v;
@@ -728,6 +733,12 @@ function changesOf(
       )
       // Where issues were copied from is in its sentence.
       .filter((k) => what !== "github-import" || k !== "from")
+      // Where a webhook sends is in its sentence, and its number and count of edits aren't a reader's.
+      .filter(
+        (k) =>
+          what !== "webhook" ||
+          (k !== "webhookId" && k !== "version" && !(whole && k === "host")),
+      )
       // A rule's branches are in its sentence.
       .filter(
         (k) =>
@@ -1031,10 +1042,12 @@ function sentenceOf(
     }
     case "webhook":
       return made
-        ? `${by} added a webhook to ${r.on}`
+        ? `${by} added a webhook for ${hostOf(after)} to ${r.on}`
         : gone
-          ? `${by} removed a webhook from ${r.on}`
-          : `${by} changed a webhook on ${r.on}`;
+          ? `${by} removed the webhook for ${hostOf(before)} from ${r.on}`
+          : hookMoved(before, after)
+            ? `${by} changed the webhook for ${hostOf(after)} on ${r.on}`
+            : `${by} changed the address or secret of the webhook for ${hostOf(after)} on ${r.on}`;
     case "visibility":
       return `${by} changed who can see ${r.on}`;
     case "owner":
@@ -1127,6 +1140,22 @@ function sentenceOf(
   }
 }
 
+/** Where a webhook sends, by its host: its path may be its receiver's secret, so the entry never had it. */
+const hostOf = (hook: Audit.State | null): string =>
+  typeof hook?.["host"] === "string" ? hook["host"] : "an address";
+
+/**
+ * Whether anything the entry can show moved. Where only its count of edits did, it was what the entry leaves out: the
+ * address past its host, or the secret.
+ */
+const hookMoved = (
+  before: Audit.State | null,
+  after: Audit.State | null,
+): boolean =>
+  ["host", "events", "active", "insecureSsl", "hasSecret"].some(
+    (k) => JSON.stringify(before?.[k]) !== JSON.stringify(after?.[k]),
+  );
+
 /**
  * A computer or a codespace by the name it had then. An entry from before names were kept has only its id: its first
  * eight characters tell two apart.
@@ -1173,8 +1202,13 @@ function placeOf(
     what !== "issue"
   )
     return {
-      href: `${repoPath(`${org}/${l.repository}`)}/settings`,
-      label: "Settings",
+      href: `${repoPath(`${org}/${l.repository}`)}/settings${what === "webhook" ? "/hooks" : ""}`,
+      label: what === "webhook" ? "Webhooks" : "Settings",
+    };
+  if (on.kind === "organization" && what === "webhook")
+    return {
+      href: `/orgs/${encodeURIComponent(org)}/settings/hooks`,
+      label: "Webhooks",
     };
   const place = ACCOUNT_PLACE[what];
   // An account's own: its settings are the reader's only when it's theirs, and an agent's are on its page.

@@ -233,11 +233,21 @@ const visibility = project.public ? "public" : "private";
                       <p class="set-row-h">Visibility</p>
                       <p class="set-row-d">This Project is {visibility}. {project.public ? "Anyone can see it, signed in or not; its items from private repositories stay hidden from those who can't read them." : "Only those with access can see it."}</p>
                     </div>
-                    <form method="post" action={`${here}#danger`} class="set-row-side">
-                      <input type="hidden" name="public" value={project.public ? "false" : "true"} />
-                      <Button type="submit" variant={project.public ? "default" : "outline-danger"} name="action" value="visibility">{project.public ? "Make private" : "Make public"}</Button>
-                    </form>
+                    {project.public ? (
+                      <form method="post" action={`${here}#danger`} class="set-row-side">
+                        <input type="hidden" name="public" value="false" />
+                        <Button type="submit" name="action" value="visibility">Make private</Button>
+                      </form>
+                    ) : confirm !== "public" && (
+                      <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=public#danger`}>Make public…</Button></div>
+                    )}
                   </div>
+                  {confirm === "public" && !project.public && (
+                    <Confirm id="public" title={`Make ${project.title} public?`} action={`${here}#danger`} value="visibility" confirm={`Make ${project.title} public`} cancel={`${here}#danger`}>
+                      Anyone will be able to read it, signed in or not: its README, its views and fields, its drafts and its status updates. That includes everything from while it was private, and making it private again doesn't take back what somebody copied. Its items from private repositories stay hidden from those who can't read them.
+                      <Fragment slot="fields"><input type="hidden" name="public" value="true" /></Fragment>
+                    </Confirm>
+                  )}
                 </li>
               )}
               <li>
