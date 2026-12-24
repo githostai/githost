@@ -3,6 +3,7 @@ import Opened from "../../../../../components/collab/Opened.astro";
 import LeftOff from "../../../../../components/collab/LeftOff.astro";
 import LeftOffLine from "../../../../../components/collab/LeftOffLine.astro";
 import Pinned from "../../../../../components/collab/Pinned.astro";
+import { answeredTo } from "../../../../../lib/answered";
 import { pinnedRows } from "../../../../../lib/pinned";
 import { leftOff } from "../../../../../lib/inbox/read";
 import { lineBefore } from "../../../../../lib/left-off";
@@ -494,7 +495,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <Follow on={follows} now={stands}>
   <div class="stack-lg">
-    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
+    <PullHeader live={editing ? undefined : "head"} canAssign={can.can_label.ok} canRequest={mayRequest} me={Astro.locals.me?.name} answered={answeredTo(Astro.locals.me?.name, pull.head.sha, reviews.items)} canWeighIn={weighs} canMerge={can.can_merge.ok} repo={name} pull={pull} tab="conversation" note={inBox ? null : note} editHref={can.can_edit.ok ? `${here}?edit=1` : undefined} editing={editing ? { body: pull.body ?? "", here } : undefined} />
 
     <div class="cols">
       <div class="conv-col">
