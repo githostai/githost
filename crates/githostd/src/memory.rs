@@ -1752,9 +1752,12 @@ impl Memory {
                         Err(std::io::Error::other("each read of it failed partway"))
                     } else {
                         match (self.open)(&path) {
-                            Ok(f) => packer.add(f)?.inspect_err(|_| {
+                            Ok(f) => packer.add(f)?.inspect_err(|e| {
                                 let (len, at) = as_it_is;
-                                self.failed.insert(rel.clone(), (len, at, fails + 1));
+                                // One that passes is waited for, as often as it takes.
+                                if !passes(e) {
+                                    self.failed.insert(rel.clone(), (len, at, fails + 1));
+                                }
                             }),
                             Err(e) => Err(e),
                         }
@@ -2616,6 +2619,29 @@ mod tests {
         fs::write(a.join("bad"), b"wednesday").unwrap();
         m.save().unwrap();
         assert_eq!(reads(), 2 * FAILS + 1);
+    }
+
+    #[test]
+    fn a_read_that_ran_out_of_memory_is_waited_for_however_often() {
+        struct Short;
+        impl Read for Short {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::OutOfMemory.into())
+            }
+        }
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        fs::write(a.join("good"), b"all of it").unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        let open = std::mem::replace(&mut m.open, |_| Ok(Box::new(Short)));
+        for _ in 0..FAILS + 2 {
+            assert_eq!(m.save().unwrap().unread, 1);
+        }
+        assert!(m.unsaved().lock().unwrap().is_empty());
+        m.open = open;
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(fs::read(b.join("good")).unwrap(), b"all of it");
     }
 
     /// Taken for a file that can't be read, a good one would be left at its old copy, and the machine would go.
