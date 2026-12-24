@@ -142,9 +142,13 @@ export function beside(s: Stretch, way: -1 | 1): Stretch {
   return day ?? { from: s.from + by, to: s.to + by };
 }
 
-/** What its neighbors are called: "hour", "day" or "stretch". */
-export const lengthWord = (s: Stretch): string =>
-  s.to - s.from === HOUR ? "hour" : isDay(s) ? "day" : "stretch";
+/** What its neighbors are called: "hour", "day", "12 hours", or "stretch" for an odd length. */
+export function lengthWord(s: Stretch): string {
+  const hours = (s.to - s.from) / HOUR;
+  if (hours === 1) return "hour";
+  if (isDay(s)) return "day";
+  return Number.isInteger(hours) ? `${String(hours)} hours` : "stretch";
+}
 
 /** A time of day, its minutes only where there are some ("2 AM", "2:30 AM"). */
 const time = (ms: number, zoned: boolean): string =>

@@ -7,6 +7,7 @@ import {
   choiceOf,
   chosen,
   dayChoices,
+  lengthWord,
   stretchOf,
   stretchPath,
   stretchWords,
@@ -77,6 +78,12 @@ void test("a day the clocks change on is its own length, and so are the days bes
   const night = chosen("last-night", "", at);
   assert.ok(night !== undefined);
   assert.equal(stretchWords(night, at), "Yesterday, 6 PM to today, 6 AM PST");
+  assert.deepEqual(
+    [night, sunday, { from: 0, to: 3_600_000 }, { from: 0, to: 90_000 }].map(
+      lengthWord,
+    ),
+    ["12 hours", "day", "hour", "stretch"],
+  );
 });
 
 void test("the days to choose from go back as far as the feed, each once", () => {

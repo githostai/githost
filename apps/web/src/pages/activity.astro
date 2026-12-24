@@ -48,16 +48,23 @@ try {
   stretch = undefined;
   page = await read(null);
 }
+const viewer = Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind };
 const live = before === null && stretch === undefined;
 const picked = named === undefined ? { day: dateValue(now), hour: "" } : choiceOf(named);
 const olderHref = page.older !== null ? `/activity?before=${encodeURIComponent(page.older)}` : undefined;
 const owners = ownersIn(page.events);
 // What the feed shows: a pull request's own ref and a merge's push fold into their acts
 // (lib/feedrows.ts), so the side counts them once.
-const shownEvents = feedRows(page.events).flatMap((r) => ("one" in r ? [r.one] : r.run));
-// What of the page happened in the stretch, and the newest thing before it.
-const inside = stretch === undefined ? [] : shownEvents.filter((e) => e.at >= stretch.from);
-const prior = stretch === undefined ? undefined : shownEvents.reduce<number | undefined>((m, e) => (e.at < stretch.from && (m === undefined || e.at > m) ? e.at : m), undefined);
+const foldedOf = (events: EventsPage["events"]) => feedRows(events).flatMap((r) => ("one" in r ? [r.one] : r.run));
+// A stretch's own events and what came before them are two lists, so where it began shows.
+const start = stretch?.from ?? 0;
+const then = page.events.filter((e) => e.at >= start);
+const earlier = page.events.filter((e) => e.at < start);
+const inside = foldedOf(then);
+// The side counts the stretch where anything happened in it, so it says who did what then.
+const shownEvents = inside.length > 0 ? inside : foldedOf(earlier);
+// The newest thing before the stretch.
+const prior = earlier.reduce<number | undefined>((m, e) => (m === undefined || e.at > m ? e.at : m), undefined);
 // The page ended before the stretch did: more of it is on the next.
 const more = prior === undefined && page.older !== null;
 const who = new Map<string, { kind: Kind; n: number; at: number; repos: Set<string> }>();
@@ -97,7 +104,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
             {inside.length > 0
               ? more
                 ? `The latest ${plural(inside.length, "event")} of it. Older has the rest.`
-                : `${plural(inside.length, "event")}, latest first${prior === undefined ? "." : ", then what came before."}`
+                : `${plural(inside.length, "event")}, latest first.`
               : prior !== undefined
                 ? <>Nothing you can see happened then. The last thing before it was <Time at={prior} format="day-time" />.</>
                 : more
@@ -112,7 +119,13 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       )}
       {ahead !== undefined && <p class="act-when">{stretchWords(ahead, now)} hasn't come yet, so this is the newest. <a href={stretchPath({ from: ahead.from - 86_400_000, to: ahead.to - 86_400_000 })}>See the same time a day earlier</a></p>}
       <Pagination label="Activity pages" newest={live ? undefined : "/activity"} older={olderHref}>
-        <ActivityFeed zone={currentZone()} client:load viewer={Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind }} live={live} src="/-/read/events" initial={page.events} cursor={page.tail ?? ""} />
+        {(live || then.length > 0 || (before !== null && page.events.length === 0)) && <ActivityFeed zone={currentZone()} client:load viewer={viewer} live={live} src="/-/read/events" initial={then} cursor={page.tail ?? ""} />}
+        {earlier.length > 0 && (
+          <>
+            {inside.length > 0 && <h2 class="act-before">Before that</h2>}
+            <ActivityFeed zone={currentZone()} client:load viewer={viewer} label="Before that" initial={earlier} cursor="" />
+          </>
+        )}
       </Pagination>
     </section>
     {people.length > 0 && (
@@ -184,6 +197,10 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   }
   .act-when p {
     margin: var(--space-line) 0 0;
+  }
+  .act-before {
+    margin: var(--gap-section) 0 var(--gap-rows);
+    font-size: var(--text-md);
   }
   .act-steps {
     display: flex;
