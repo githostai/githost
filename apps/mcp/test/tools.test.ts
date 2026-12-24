@@ -6027,6 +6027,8 @@ describe("the supervisor tools", () => {
       agent: "scout",
       kinds: ["message", "status"],
       limit: 5,
+      // Says nothing of one agent, and small models send it all the same (githost#913).
+      depth: 1,
     });
     const onePaths = one.repoCalls().map((c) => c.path);
     expect(onePaths.some((p) => p.startsWith("/agents?"))).toBe(false);
@@ -6036,7 +6038,7 @@ describe("the supervisor tools", () => {
         "&kinds=message%2Cstatus&limit=5",
     );
     for (const bad of [
-      { agent: "scout", depth: 2 },
+      { agent: "scout", under: "scout" },
       { kinds: ["acts"] },
       { depth: 9 },
     ])

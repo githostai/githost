@@ -2850,6 +2850,12 @@ async function startAs(
       message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
+      // Told that what stands under its name is its own. Not one taken over, which is told whom it answers to now.
+      ...(resumes === undefined &&
+      !theirs &&
+      SessionSql.everBegan(sql, accountId)
+        ? { worked_before: true as const }
+        : {}),
       // Resumed, it's in the folder it has, with the clones it kept there.
       repos: reposOf(repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).

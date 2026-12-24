@@ -1293,6 +1293,10 @@ describe("starting", () => {
       runner: "r1",
       role: { role: "lead", program: "mona/program" },
     });
+    // Its first start: it has worked under its name nowhere yet.
+    expect(field((await jobs()).at(-1), "spec")).not.toHaveProperty(
+      "worked_before",
+    );
     await move(moveOf(first, 1, "running"));
     // A renew needs a live session, on its own runner.
     const renew = await start({ fresh: true, goal: null });
@@ -1350,7 +1354,13 @@ describe("starting", () => {
         .status,
     ).toBe(404);
     expect((await jobs()).at(-1)).toMatchObject({
-      spec: { kind: "fresh", session: second, ends: first },
+      // Told that what stands under its name is its own (githost#913).
+      spec: {
+        kind: "fresh",
+        session: second,
+        ends: first,
+        worked_before: true,
+      },
     });
     // The renewed one ends; the new one runs, then stops as asked.
     await move(moveOf(first, 2, "ended", { why: "renewed" }));
@@ -1370,6 +1380,17 @@ describe("starting", () => {
     expect(resumed.body).toMatchObject({ resumes: second, runner: "r1" });
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "resume", resumes: second, native_id: "n-" + second },
+    });
+    expect(field((await jobs()).at(-1), "spec")).not.toHaveProperty(
+      "worked_before",
+    );
+    // It crashes, and a start begins without that conversation: told the same as a renewed one.
+    const third = text(resumed.body, "id");
+    await move(moveOf(third, 1, "running"));
+    await move(moveOf(third, 2, "ended", { why: "it crashed" }));
+    expect((await start({})).status).toBe(202);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "start", worked_before: true },
     });
   });
 

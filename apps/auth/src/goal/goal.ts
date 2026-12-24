@@ -336,19 +336,25 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
     : undefined;
 }
 
+const BRIEF = "The goal's brief, from when it was set:\n\n";
+
 /**
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
  * knows nothing of the goal has its brief after them, so what's wrong with the work is read first.
  */
 const notYetWords = (reason: string, brief: string | null): string =>
-  withBrief("Not yet: " + reason, brief) ?? "";
+  "Not yet: " + reason + (brief === null ? "" : "\n\n" + BRIEF + brief);
 
-/** Words said to it (null: none), and its goal's brief after them. */
+/**
+ * What a start says (null: nothing), after its goal's brief. The brief is the older of the two, and may be done
+ * already: read last, it passed for the newest word, and an agent told to carry on did what the brief had said to
+ * begin with (githost#913).
+ */
 function withBrief(said: string | null, brief: string | null): string | null {
   if (said === null || said.trim() === "") return brief ?? said;
   return brief === null
     ? said
-    : said + "\n\nThe goal's brief, from when it was set:\n\n" + brief;
+    : BRIEF + brief + "\n\nSaid now, with this start:\n\n" + said;
 }
 
 export type {

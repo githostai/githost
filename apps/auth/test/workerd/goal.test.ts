@@ -624,7 +624,8 @@ describe("an agent's goal", () => {
   });
 
   describe("set before a start, its brief is told as it starts (#831)", () => {
-    const AFTER = "\n\nThe goal's brief, from when it was set:\n\n";
+    const BRIEF = "The goal's brief, from when it was set:\n\n";
+    const NOW = "\n\nSaid now, with this start:\n\n";
     const begin = async (over: object = {}, as: As = "person") => {
       const answer = await call(as, "POST", "/session", {
         runner: null,
@@ -664,7 +665,7 @@ describe("an agent's goal", () => {
           .toArray();
       });
 
-    it("its first conversation has it, with what whoever starts it says first", async () => {
+    it("its first conversation has it, with what whoever starts it says last, being the newest (#913)", async () => {
       await set();
       const alone = { message: WORDS.body, job: WORDS.body, version: 0 };
       expect(await begin()).toMatchObject(alone);
@@ -672,7 +673,7 @@ describe("an agent's goal", () => {
       await ended();
       expect(await begin()).toMatchObject(alone);
       await ended();
-      const both = "Begin with the web." + AFTER + WORDS.body;
+      const both = BRIEF + WORDS.body + NOW + "Begin with the web.";
       expect(await begin({ message: "Begin with the web." })).toMatchObject({
         message: both,
         job: both,
@@ -743,7 +744,7 @@ describe("an agent's goal", () => {
       await ended();
       expect((await judge("not_yet")).status).toBe(201);
       expect(await begin({ resume: true })).toMatchObject({
-        message: "Not yet: Because." + AFTER + body,
+        message: "Not yet: Because.\n\n" + BRIEF + body,
       });
     });
 
@@ -767,7 +768,7 @@ describe("an agent's goal", () => {
       expect(await taken()).toMatchObject({ message: most });
       await ended();
       const said = "s".repeat(10_000);
-      const both = said + AFTER + most;
+      const both = BRIEF + most + NOW + said;
       await begin({ message: said });
       expect(await taken()).toMatchObject({ message: both });
       // Started on another machine, it's told as much of the conversation it left.
