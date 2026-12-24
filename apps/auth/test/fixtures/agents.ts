@@ -149,6 +149,19 @@ const list = {
   match: ["next", "total"],
 } satisfies Fixture<null, Agents.Page>;
 
+const named = {
+  name: "a person finds one of their agents by part of its name",
+  method: "GET",
+  route: "/tree/named",
+  path: "/tree/named?part=cou&limit=50",
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 200,
+  answer: { agents: list.answer.agents, total: 1, within: null },
+  match: ["total", "within"],
+} satisfies Fixture<null, Agents.Named>;
+
 const tree = {
   name: "a person lists their agents as a tree, each with its depth and how many it made",
   method: "GET",
@@ -503,6 +516,7 @@ const AGENTS_FIXTURES = {
   createElsewhere,
   placeholder,
   list,
+  named,
   tree,
   retire,
   child,

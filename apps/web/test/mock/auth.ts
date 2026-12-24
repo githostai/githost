@@ -2125,6 +2125,30 @@ async function agentRoutes(
               ] ?? { agents: [], next: null },
             ),
           );
+    // Of one state, with how many there are of each; by a part of the name, those of both.
+    const revoked = (r: unknown) => record(record(r).key).revoked === true;
+    const state = asked.get("state");
+    if (method === "GET" && path === "/agents" && state !== null) {
+      const agents = rows.filter((r) => revoked(r) === (state === "revoked"));
+      return Response.json({
+        agents,
+        next: null,
+        total: agents.length,
+        counts: {
+          active: rows.filter((r) => !revoked(r)).length,
+          revoked: rows.filter(revoked).length,
+        },
+      });
+    }
+    if (method === "GET" && path === "/tree/named") {
+      // An account whose object can't answer it yet.
+      if (asked.get("part") === "unanswered")
+        return refused(404, "not-found", "Not Found");
+      const agents = rows.filter((r) =>
+        String(record(record(r).key).name).includes(asked.get("part") ?? ""),
+      );
+      return Response.json({ agents, total: agents.length, within: null });
+    }
     if (method === "GET" && path === "/agents")
       return json(JSON.stringify(page));
     if (method === "POST" && path === "/agents") {

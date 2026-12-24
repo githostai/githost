@@ -14089,7 +14089,19 @@ export function register(on) {
         rv.status === 303 && rv.location!.includes("done="),
         `revoke: ${rv.status} ${rv.location}`,
       );
-      const revoked = row((await b.get(page)).html);
+      expect(
+        row((await b.get(page)).html) === "",
+        "a revoked agent is still among those that can work",
+      );
+      // Found by a part of its name, revoked or not.
+      const found = await b.get(`${page}?name=HELP`);
+      expect(
+        row(found.html).includes(">Revoked<"),
+        "finding it by a part of its name doesn't show it as revoked",
+      );
+      v = await audit(`${page}?name=HELP`, found.html);
+      expect(v.length === 0, v.join("\n    "));
+      const revoked = row((await b.get(`${page}?state=revoked`)).html);
       expect(
         revoked.includes(">Revoked<") &&
           revoked.includes("until it's restored") &&
@@ -14230,7 +14242,7 @@ export function register(on) {
         rv.status === 303 && rv.location!.includes("done="),
         `revoke: ${rv.status} ${rv.location}`,
       );
-      const revoked = row((await b.get(manage)).html);
+      const revoked = row((await b.get(`${manage}?state=revoked`)).html);
       expect(
         revoked.includes(">Revoked<") &&
           revoked.includes("until it's restored") &&
