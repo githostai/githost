@@ -1680,6 +1680,14 @@ fn a_repositorys_settings_hold_wherever_its_agent_works() {
     assert!(!own.join("asked.txt").exists() && !own.join("after").exists());
 
     println!("in their codespace");
+    // A copy: Claude Code writes a tsconfig.json into a plugin's folder as it loads it.
+    let plugin = b.base.join("plugin");
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([&plugin_here(), &plugin])
+        .status()
+        .unwrap();
+    assert!(copied.success());
     // Another machine, where nothing of this one's runs: githost-runner clears what Claude Code kept of it.
     b.c.stops_claude();
     fake.agent("spaced", "unused-until-minted");
@@ -1705,7 +1713,7 @@ fn a_repositorys_settings_hold_wherever_its_agent_works() {
             .env("GITHOSTD_TOKEN", &fake.runner_token)
             .env("GITHOST_URL", &fake.url)
             .env("GITHOST_GATEWAY", &fake.url)
-            .env("GITHOSTD_PLUGIN_DIR", plugin_here())
+            .env("GITHOSTD_PLUGIN_DIR", &plugin)
             .env("GITHOSTD_TICK_SECS", "1")
             .env("GITHOSTD_IDLE_SECS", "600")
             .env(
