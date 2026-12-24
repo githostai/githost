@@ -837,7 +837,7 @@ function readThread(
 
 /**
  * Read what's unread and updated up to `lastReadAt` (in one repository, or all), at most `limit` of
- * it, found through threads_unread. The keys read.
+ * it, found through threads_unread. The threads read.
  */
 function readUpTo(
   sql: SqlStorage,
@@ -846,15 +846,15 @@ function readUpTo(
   now: number,
   scope: Inbox.Scope | null,
   limit: number,
-): string[] {
+): { readonly key: string; readonly updatedAt: number }[] {
   const scoped = scopeTerm(scope);
   return sql
-    .exec<{ key: string }>(
+    .exec<{ key: string; updatedAt: number }>(
       "UPDATE threads SET unread = 0, last_read_at = ? WHERE thread_id IN (" +
         "SELECT thread_id FROM threads INDEXED BY threads_unread " +
         "WHERE unread = 1 AND done = 0 AND updated_at <= ? AND (? IS NULL OR repo_id = ?) AND " +
         scoped.sql +
-        " LIMIT ?) RETURNING key",
+        " LIMIT ?) RETURNING key, updated_at AS updatedAt",
       now,
       lastReadAt,
       repoId,
@@ -862,8 +862,50 @@ function readUpTo(
       ...scoped.args,
       limit,
     )
-    .toArray()
-    .map((r) => r.key);
+    .toArray();
+}
+
+/** Where a walk of the list is. */
+interface ListAt {
+  readonly updatedAt: number;
+  readonly threadId: number;
+}
+
+/**
+ * Of the `limit` threads after `cursor`, newest first and none updated before `from`, those last read at `at` and
+ * read still: the keys, and where the walk goes on; null at its end.
+ */
+function readAt(
+  sql: SqlStorage,
+  at: number,
+  from: number,
+  cursor: ListAt | null,
+  scope: Inbox.Scope | null,
+  limit: number,
+): { readonly keys: readonly string[]; readonly next: ListAt | null } {
+  const scoped = scopeTerm(scope);
+  const rows = sql
+    .exec<{ key: string; updatedAt: number; threadId: number; hit: number }>(
+      "SELECT key, updated_at AS updatedAt, thread_id AS threadId, (unread = 0 AND last_read_at IS ? AND " +
+        scoped.sql +
+        ") AS hit FROM threads INDEXED BY threads_list WHERE done = 0 AND updated_at >= ?" +
+        (cursor === null ? "" : " AND (updated_at, thread_id) < (?, ?)") +
+        " ORDER BY updated_at DESC, thread_id DESC LIMIT ?",
+      at,
+      ...scoped.args,
+      from,
+      ...(cursor === null ? [] : [cursor.updatedAt, cursor.threadId]),
+      limit,
+    )
+    .toArray();
+  const last = rows.at(-1);
+  return {
+    keys: rows.filter((r) => r.hit === 1).map((r) => r.key),
+    next:
+      last === undefined || rows.length < limit
+        ? null
+        : { updatedAt: last.updatedAt, threadId: last.threadId },
+  };
 }
 
 /** Done: out of the list for good (until it rings again). Its key, or undefined. */
@@ -921,6 +963,23 @@ function visit(sql: SqlStorage, now: number): number | null {
   return since;
 }
 
+/** A marker as it stands; undefined where it was never set. */
+const selectMark = (sql: SqlStorage, thing: string): number | undefined =>
+  sql
+    .exec<{ at: number }>("SELECT at FROM marks WHERE thing = ?", thing)
+    .toArray()[0]?.at;
+
+/** Set a marker, back as well as on. */
+function setMark(sql: SqlStorage, thing: string, at: number): void {
+  sql
+    .exec(
+      "INSERT INTO marks (thing, at) VALUES (?, ?) ON CONFLICT (thing) DO UPDATE SET at = excluded.at RETURNING thing",
+      thing,
+      at,
+    )
+    .toArray();
+}
+
 /**
  * Move the read marker for `thing` to `at` unless it's already later (two tabs can't move it back);
  * `at` 0 only reads. Where it stood before. One row for each thing somebody has read (`read:<repoId>/<number>`, a
@@ -972,7 +1031,7 @@ function oldestThread(sql: SqlStorage): number | null {
     .one().updatedAt;
 }
 
-export type { ThreadState, ThreadWrite };
+export type { ListAt, ThreadState, ThreadWrite };
 export {
   unreadKey,
   unreadNotices,
@@ -995,6 +1054,9 @@ export {
   readKeys,
   readThread as read,
   readUpTo,
+  readAt,
+  selectMark,
+  setMark,
   ringThread as ring,
   seenAdd,
   seenHas,

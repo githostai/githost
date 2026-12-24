@@ -149,8 +149,19 @@ async function markInboxRead(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   body: Inbox.ReadBody,
+): Promise<Inbox.ReadAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/threads/read", body)
+  ).json<Inbox.ReadAnswer>();
+}
+
+/** `POST /threads/unread` (the owner): undo the last markInboxRead, by when it answered. */
+async function undoInboxRead(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.UnreadBody,
 ): Promise<void> {
-  await callInbox(access, ref, "POST", "/threads/read", body);
+  await callInbox(access, ref, "POST", "/threads/unread", body);
 }
 
 /** `POST /threads/:threadId/read` (the owner). */
@@ -909,6 +920,7 @@ export {
   listInboxWatches as watches,
   waitingOnInboxWatch as waitingOnWatch,
   markInboxRead as markRead,
+  undoInboxRead as undoRead,
   lookedAtInboxSubjects as lookedAtSubjects,
   markInboxSubjectsRead as markSubjectsRead,
   markInboxThreadDone as markThreadDone,
