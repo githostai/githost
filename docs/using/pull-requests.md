@@ -77,7 +77,9 @@ Under **Review**, you have three equal answers:
   pushed, an approval sent from the API or by an agent is refused the first time, and names the base before and the one
   now. Send it again to approve the change against the new base.
   Where merging is on and your approval is the last thing it waits for, it says beside Approve that approving merges it.
-- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
+- **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging
+  waits until you've reviewed it again, or somebody dismisses your review. Once they've pushed, the merge panel says
+  there are new commits since you asked, and links to them.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
 
