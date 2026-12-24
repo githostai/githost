@@ -77,13 +77,15 @@ interface Props {
   waits: boolean;
   /** What the start that waits asked, said back so they see it was kept; null where it waits on a message or an assignment. */
   asked: { readonly goal: Goal | null; readonly message: string | null } | null;
+  /** What its last start was asked, where that never began (githost#983): in the form again, to send or change; null for none. */
+  before: string | null;
   /** Its organization's owners have heard that it waits. */
   told: boolean;
   /** The agent's own page. */
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -166,8 +168,8 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {!waiting && <div class="field">
       <label for="start-message">What should it do?</label>
-      <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
-      <span class="hint" id="start-message-hint">{first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
+      <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? before ?? ""}</textarea>
+      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
     </div>}
     {!waiting && (
     <details class="form-more" open={roles !== null || (byRepo !== null && waits) || (values !== null && values.goal !== "")}>

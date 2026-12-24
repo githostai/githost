@@ -4042,6 +4042,30 @@ describe("the agent's spend, as its home hears it", () => {
     expect(now.every((t) => t <= Date.now())).toBe(true);
   });
 
+  it("says when it last used Claude, however late a turn is reported, and never a time ahead (githost#910)", async () => {
+    await world();
+    const { agent } = ACCOUNTS;
+    await funded(1_000_000);
+    const now = Date.now();
+    const HOUR = 3_600_000;
+    const usedAt = async (): Promise<unknown> => {
+      await tell(agent);
+      return Reflect.get(Object((await told(agent)).at(-1)), "usedAt");
+    };
+    // Nothing used yet: not said.
+    expect(await usedAt()).toBeUndefined();
+    expect((await report([turn("t0", now - HOUR, 50)])).status).toBe(200);
+    expect(await usedAt()).toBe(now - HOUR);
+    // An older turn, reported after it: the newest stands.
+    expect((await report([turn("t1", now - 2 * HOUR, 50)])).status).toBe(200);
+    expect(await usedAt()).toBe(now - HOUR);
+    // A machine's clock ahead of this one's.
+    expect((await report([turn("t2", now + 60_000, 50)])).status).toBe(200);
+    const last = Number(await usedAt());
+    expect(last).toBeGreaterThanOrEqual(now);
+    expect(last).toBeLessThanOrEqual(Date.now());
+  });
+
   it("is what it spent itself, with no budget, for one that spends from a budget above", async () => {
     await world();
     const below = ACCOUNTS.agent + 410;

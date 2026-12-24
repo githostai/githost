@@ -1652,6 +1652,17 @@ function tenantAnswer(s: Sent): Answer {
             now: SCOUT_FAILED.now,
             waitsForPlace: false,
             asks: null,
+            said: {
+              text: "Reading the logs",
+              at: Date.UTC(2026, 11, 16, 8),
+              cut: true,
+            },
+            lastActiveAt: Date.UTC(2026, 11, 16, 8, 30),
+            goal: {
+              state: "says_done",
+              sentence: "Keep main green",
+              mayAnswer: true,
+            },
           },
         ],
         refused: [],
@@ -5574,10 +5585,54 @@ describe("the supervisor tools", () => {
             cause: "fetch-failed",
             at: "2026-12-16T09:00:00.000Z",
           },
+          // Whether it's moving, in the same call: what it last said, when it last did something, its goal (#910).
+          said: {
+            text: "Reading the logs",
+            at: "2026-12-16T08:00:00.000Z",
+            cut: true,
+          },
+          last_active_at: "2026-12-16T08:30:00.000Z",
+          goal: {
+            sentence: "Keep main green",
+            state: "says_done",
+            may_answer: true,
+          },
         },
       ],
       next: null,
     });
+    expect(w.repoCalls().filter((c) => c.to === "tenant")).toHaveLength(1);
+    // A home on the release before sends none of the three: they're left out, never null.
+    const older = fakeWorld({
+      account: accountAnswer,
+      reads: answerFor,
+      tenant: (s) =>
+        s.path.startsWith("/feed/agents/now?")
+          ? {
+              status: 200,
+              body: {
+                agents: [
+                  {
+                    agentId: SCOUT_FAILED.agentId,
+                    now: null,
+                    waitsForPlace: false,
+                    asks: null,
+                  },
+                ],
+                refused: [],
+              },
+            }
+          : tenantAnswer(s),
+    });
+    const [plain] = at(
+      (await callTool(older, older.accounts.person.token, "agents", {})).body,
+      "result",
+      "structuredContent",
+      "agents",
+    ) as readonly object[];
+    expect(plain).toMatchObject({ login: "mona/scout", now: null });
+    for (const field of ["said", "last_active_at", "goal"])
+      expect(plain).not.toHaveProperty(field);
     expect(at(r.body, "result", "structuredContent", "now_unread")).toBe(
       undefined,
     );
@@ -5606,6 +5661,9 @@ describe("the supervisor tools", () => {
                     now: null,
                     waitsForPlace: true,
                     asks: null,
+                    said: null,
+                    lastActiveAt: null,
+                    goal: null,
                   },
                 ],
                 refused: [],
@@ -5646,6 +5704,9 @@ describe("the supervisor tools", () => {
                       machine: null,
                       machineName: null,
                     },
+                    said: null,
+                    lastActiveAt: null,
+                    goal: null,
                   },
                 ],
                 refused: [],

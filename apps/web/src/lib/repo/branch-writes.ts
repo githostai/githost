@@ -3,10 +3,11 @@
 // person. A deletion keeps the branch's tip (docs/api/archived-refs.md), so the branches page's
 // Deleted branches restores it.
 //
-// Bounds, in subrequests: create 2 (the source's tip, then the ref); delete 1.
+// Bounds, in subrequests: create 2 (the source's tip, then the ref); delete 1, and what it would close 1.
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ObjectsClient from "@githost/repo/objects-client";
+import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import type { Services } from "../services/request";
 import { onRepo } from "./collab";
@@ -74,6 +75,36 @@ export async function createBranch(
     throw e;
   }
   return branch;
+}
+
+/** The most pull requests a branch's deletion is asked about by name. */
+const CLOSES_NAMED = 10;
+
+/** The open pull requests from `branch`, oldest first, which deleting it closes; whether there are `more`. */
+export async function openFrom(
+  s: Services,
+  repoId: number,
+  branch: string,
+): Promise<{
+  readonly items: readonly {
+    readonly number: number;
+    readonly title: string;
+  }[];
+  readonly more: boolean;
+}> {
+  const page = await onRepo(s, "repo open pulls from a branch", (a) =>
+    PullsClient.list(a, repoId, {
+      state: "open",
+      head: { repoId, ref: branch },
+      sort: "created",
+      direction: "asc",
+      limit: CLOSES_NAMED,
+    }),
+  );
+  return {
+    items: page.items.map((p) => ({ number: p.number, title: p.issue.title })),
+    more: page.next !== null,
+  };
 }
 
 /** Delete branch `name` (its tip is kept, to restore); the default branch is refused by the Repo. */
