@@ -3,7 +3,7 @@
 // diff reads the way it runs. The list of characters is @githost/lib/unseen's. A command somebody is about to allow
 // marks them all; code is read all day, so here honest text keeps its own: an emoji's joiners, the marks Arabic and
 // Hebrew are written with, French spacing. A page full of marks on honest text would teach people to pass over them.
-import { codeOf, isUnseen } from "@githost/lib/unseen";
+import { codeOf, hidesAny, isUnseen } from "@githost/lib/unseen";
 
 /** Characters side by side that don't show: line.slice(at, end), and what's drawn in their place. */
 export interface Unseen {
@@ -78,7 +78,7 @@ const APART = 3;
 
 /** What `line` holds that nobody sees, in order. */
 export function unseenIn(line: string): readonly Unseen[] {
-  if (PLAIN.test(line)) return [];
+  if (PLAIN.test(line) || !hidesAny(line)) return [];
   const emoji = new Set<number>();
   for (const { 0: whole, index } of line.matchAll(EMOJI))
     for (let i = index; i < index + whole.length; i++) emoji.add(i);
