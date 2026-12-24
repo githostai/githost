@@ -78,6 +78,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/zone.ts": 3, // the time zone the viewer's browser is in, kept by their Account (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
+  "-/read/base-since.ts": 3, // what merging a pull request does now that it didn't on its old base: the comparison (1), plus the shell's 2
   "-/read/opened.ts": 3, // marking what was looked at read, in the viewer's Inbox (1), plus the shell's 2
   "-/read/reached.ts": 3, // how far the viewer got in a conversation, kept in their Inbox (1), plus the shell's 2
   "-/read/unread.ts": 3, // marking it unread again, in the viewer's Inbox (1), plus the shell's 2
@@ -100,7 +101,7 @@ export const CEILINGS: Record<string, number> = {
   "429.astro": 2, // the page-view limit's answer, a rewrite from the middleware; requested directly, a 404
   "500.astro": 2,
   "[org].astro": 10, // the login (4 with a base role) and a page of repositories (1), plus the shell's 2; to a member, the team: its members and their names (2) and its agents (1)
-  "[owner]/[repo]/actions/index.astro": 9, // +1 one workflow's file, for Run workflow (writers); a run by hand +1
+  "[owner]/[repo]/actions/index.astro": 13, // the list, 8; one workflow's page, its file for Run workflow (writers) and what it cost this month (whoever pays): 10. An actor's login, a workflow past those listed, and a run by hand that's refused, 1 each
   "[owner]/[repo]/actions/jobs/[id].astro": 12, // +4 for a job that wrote a step summary: the summary, then its Markdown rendered as a comment's is (at most 3: link facts, accounts, the render)
   "[owner]/[repo]/actions/runs/[id].astro": 14, // +1 the run's artifacts (one page); +5 for a run that deploys: its approvals, the reviewers' names and teams, and what would go out to two environments
   // A download passes through: the shell's 2, the repository's name, the stream.

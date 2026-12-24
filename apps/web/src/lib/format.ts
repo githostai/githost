@@ -1005,6 +1005,8 @@ export function blamePath(repo: string, ref: string, path: string): string {
 export interface PullInto {
   number: number;
   onto: string;
+  /** The commit of the branch it went into as it was read, when that was another: what merging it does now that it didn't. */
+  was?: string | undefined;
 }
 /**
  * Target: `/<owner>/<repo>/compare/<base>...<head>`. With `pull`, base and head are
@@ -1020,6 +1022,7 @@ export function comparePath(
   if (pull !== undefined) {
     q.set("pull", String(pull.number));
     q.set("onto", pull.onto);
+    if (pull.was !== undefined) q.set("was", pull.was);
   }
   if (base !== undefined && base !== null && base !== "") q.set("base", base);
   if (head !== undefined && head !== null && head !== "") q.set("head", head);

@@ -455,13 +455,23 @@ export function ranWhere(
   runners: readonly WhereRunner[],
   codespaces: readonly WhereCodespace[],
 ): string | null {
-  if (session.place === "githost") return "on githost";
-  const codespace = codespaces.find((c) => c.id === session.runner);
-  if (codespace !== undefined) return `on ${codespace.displayName}`;
-  const computer = runners.find(
-    (r) => r.id === session.runner && r.kind !== "container",
+  const at = ranAt(session, runners, codespaces);
+  return at === null ? null : `on ${at}`;
+}
+
+/** The same place by its name alone: "githost", a codespace's or a computer's. */
+export function ranAt(
+  session: { readonly runner: string; readonly place: string | null },
+  runners: readonly WhereRunner[],
+  codespaces: readonly WhereCodespace[],
+): string | null {
+  if (session.place === "githost") return "githost";
+  return (
+    codespaces.find((c) => c.id === session.runner)?.displayName ??
+    runners.find((r) => r.id === session.runner && r.kind !== "container")
+      ?.name ??
+    null
   );
-  return computer === undefined ? null : `on ${computer.name}`;
 }
 
 /**
