@@ -3272,7 +3272,12 @@ async function tellPrepare(
     );
     // Side by side: what's said of the wiki adds nothing to the wait for the other.
     const [read, wiki] = await Promise.all([
-      withDevcontainer(context, access.rid, kept),
+      withDevcontainer(
+        context,
+        access.rid,
+        kept,
+        open()?.place === "codespace",
+      ),
       wikiBeside(context, access.rid, kept),
     ]);
     const job =
@@ -3672,29 +3677,39 @@ async function withOnlyRepo(
  * Only for githost's own container, whose machine it configures, and only as a session begins: a wake
  * keeps what its start read, as a codespace keeps its config until it's rebuilt. A repository the agent
  * can't read (gone, or not its own) starts without one, as its clone will fail and say so. For another owner's repository, or a fork, the Repo answers one that applies nothing.
+ * In its person's codespace it brings only whose the files are, for its session to begin in the clone (githost#1034).
  */
 async function withDevcontainer(
   context: Account.Context,
   rid: string,
   job: PrepareJob,
+  inCodespace: boolean,
 ): Promise<PrepareJob> {
   const { spec, container } = job;
   const agent = context.entity;
   const goal = spec.goal;
-  if (container === undefined || !BEGINS.has(spec.kind) || agent.type !== "Bot")
+  if (
+    (container === undefined && !inCodespace) ||
+    !BEGINS.has(spec.kind) ||
+    agent.type !== "Bot"
+  )
     return job;
+  // Its machine is its person's codespace, whose repository, setup and size are the person's.
+  const noteRepo = (id: number | null): void => {
+    if (container !== undefined) noteMachineRepo(context, id);
+  };
   const of =
     goal !== undefined && "repo" in goal
       ? goal.repo
       : onlyRepo(spec.repos, context.env.PUBLIC_ORIGIN);
   if (of === undefined) {
-    noteMachineRepo(context, null);
+    noteRepo(null);
     return job;
   }
   const [owner = "", name = ""] = of.split("/");
   const repo = await repoByName(context.directory, owner, name);
   // What its codespace is of, as GitHub's is of one repository: the one this start is for.
-  noteMachineRepo(context, repo?.id ?? null);
+  noteRepo(repo?.id ?? null);
   if (repo === undefined) return job;
   // Read as the agent alone, with its chain: the file goes only into its machine, which clones the repository anyway,
   // and who may start it was judged at the start with the starter's own claims. A read as the starter guards nothing
@@ -3713,6 +3728,7 @@ async function withDevcontainer(
       repo.id,
       null,
       { ownerId: agent.ownerId, chain: chainOf(context) },
+      inCodespace ? "codespace" : "githost",
     );
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) {
@@ -3741,7 +3757,7 @@ async function withDevcontainer(
           },
         };
   const setup = read.devcontainer;
-  if (setup === null) return begun;
+  if (setup === null || container === undefined) return begun;
   if (setup.size !== undefined) noteMachineSizeAtLeast(context, setup.size);
   return {
     ...begun,

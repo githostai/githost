@@ -39,19 +39,22 @@ async function readGuide(
 
 /**
  * `GET /starts/unasked`: what of the repository's own runs with nobody asked, its devcontainer.json's part and whose
- * files they are (auth's, acting for the agent that starts, with its owner and its chain as auth records them).
+ * files they are (auth's, acting for the agent that starts, with its owner and its chain as auth records them), for a
+ * session on githost's own machine or in its person's codespace.
  */
 async function readUnasked(
   access: CollabAccess,
   repoId: number,
   path: string | null,
   agent: { readonly ownerId: number; readonly chain: readonly number[] },
+  where: "githost" | "codespace" = "githost",
 ): Promise<RunsUnasked> {
   const q: Record<string, string> = {
     owner: String(agent.ownerId),
     chain: agent.chain.join(","),
   };
   if (path !== null) q["path"] = path;
+  if (where === "codespace") q["codespace"] = "true";
   return (
     await callRepo(access, repoId, "GET", "/starts/unasked" + query(q))
   ).json<RunsUnasked>();

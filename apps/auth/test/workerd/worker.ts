@@ -405,6 +405,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       await this.ctx.storage.put("devcontainerFor", {
         owner: url.searchParams.get("owner"),
         chain: url.searchParams.get("chain"),
+        ...(url.searchParams.has("codespace") ? { codespace: true } : {}),
       });
       if ((await this.ctx.storage.get<boolean>("hidden")) === true)
         return Response.json(

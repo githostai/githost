@@ -278,9 +278,13 @@ pub struct Session {
     /// whatever its agent is given since, and in the agent's folder without it (githost#942).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub begins_in: Option<PathBuf>,
-    /// Why it began in its agent's folder instead, where githost asked for the clone: for its agent's page.
+    /// What isn't used of its repository's Claude Code settings, and why, where it didn't begin in the clone: for its
+    /// agent's page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_in_clone: Option<NotInClone>,
+    /// The rules of its repository that hold though it didn't begin in the clone (githost#1034).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<crate::repo_settings::Rules>,
     /// Its start is waiting for that clone's newest files.
     #[serde(skip)]
     pub getting: bool,
@@ -303,24 +307,6 @@ pub struct Session {
 pub struct NotInClone {
     /// For its agent's person, in sentences.
     pub said: String,
-    /// Where the repository's files are a stranger's, its clone: that's only worth saying of one that keeps settings.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub strangers: Option<PathBuf>,
-}
-
-impl NotInClone {
-    /// What its page says, once there's something to say.
-    fn to_say(&self) -> Option<&str> {
-        let keeps = |clone: &PathBuf| {
-            [".claude/settings.json", ".mcp.json"]
-                .iter()
-                .any(|f| clone.join(f).exists())
-        };
-        self.strangers
-            .as_ref()
-            .is_none_or(keeps)
-            .then_some(self.said.as_str())
-    }
 }
 
 impl Session {
@@ -1686,6 +1672,8 @@ struct Behind {
 /// How long a start waits for its repository's newest commits. Past it, the session begins in the agent's folder and the
 /// clone is made behind it: githost gives a start 15 minutes, which whole clones of a large repository have used up.
 const FILES_WITHIN: Duration = Duration::from_secs(150);
+/// How long a start waits for its repository's rules, where it doesn't begin in the clone.
+const RULES_WITHIN: Duration = Duration::from_secs(30);
 /// Whether `dir` is a clone of `url`, by the address it fetches from.
 fn clone_of(dir: &Path, url: &str) -> bool {
     let plain = |u: &str| {
@@ -4896,6 +4884,14 @@ impl Runner {
                     settings["disableAllHooks"] = json!(false);
                 }
             }
+            if c.codespace && cwd != s.workdir {
+                // Its own folder, for its notes and its wiki's clone: the session begins in the clone beside those.
+                settings["permissions"]["additionalDirectories"] = json!([s.workdir]);
+                // Only where it's the repository that turns them off: a person may have done so everywhere.
+                if crate::repo_settings::turns_hooks_off(cwd) {
+                    settings["disableAllHooks"] = json!(false);
+                }
+            }
             if c.codespace {
                 // On the person's own sign-in, straight to Anthropic, as on their computer.
             } else if s.agent.remote_control {
@@ -4939,7 +4935,7 @@ impl Runner {
         // the program or the repository stands: ours would win over theirs.
         if let Some(m) = &s.agent.fallback_model {
             let own = |p: PathBuf| std::fs::read(p).is_ok_and(|b| names_fallback(&b));
-            let work = s.workdir.join(".claude");
+            let work = cwd.join(".claude");
             if !s
                 .kit
                 .settings
@@ -4956,14 +4952,17 @@ impl Runner {
             }
         }
         let container = self.cfg.container.is_some();
-        let settings = match theirs {
+        let mut settings = match theirs {
             Some(theirs) => {
                 let closed = self.closed_settings(&dir);
                 crate::agents_settings::under(settings, theirs, &closed)
             }
             None => crate::kit::settings(settings, &s.kit, !self.cfg.persons()),
         };
-        let mcp = crate::kit::mcp(
+        if let Some(rules) = &s.rules {
+            crate::kit::add(&mut settings, rules.now());
+        }
+        let mut mcp = crate::kit::mcp(
             json!({
                 "type": "http",
                 "url": self.mcp_url()?,
@@ -4976,6 +4975,12 @@ impl Runner {
             &s.kit,
             container,
         );
+        // The repository's own servers, given here where Claude Code would otherwise load the person's with them, which
+        // act as the person (`Launch::repositorys`).
+        if self.cfg.codespace() && cwd != s.workdir {
+            let its = serde_json::Value::Object(crate::repo_settings::servers_of(cwd));
+            crate::kit::add(&mut mcp, json!({ "mcpServers": its }));
+        }
         let (sp, mp) = (dir.join("settings.json"), dir.join("mcp.json"));
         crate::util::write_private(&sp, &serde_json::to_vec_pretty(&settings).unwrap())
             .map_err(|e| e.to_string())?;
@@ -5208,7 +5213,7 @@ impl Runner {
         let prompt = self.telling_clock(s, prompt);
         let prompt = self.telling_unsaved(prompt);
         Ok(Launch {
-            repositorys: cwd != s.workdir,
+            repositorys: cwd != s.workdir && self.cfg.agents_machine().is_some(),
             prompt,
             session_uuid: s.native.session_id.clone(),
             name: s.agent.login.clone(),
@@ -7756,6 +7761,7 @@ impl Runner {
             ran: None,
             begins_in: None,
             not_in_clone: None,
+            rules: None,
             getting: false,
         };
         // The session is the runner's from here, so the helpers answer for it while it clones.
@@ -8730,12 +8736,17 @@ impl Runner {
             said: "The agent went on without this repository's Claude Code settings, because its clone hadn't come back \
                    from its saved files as it woke. It gets them when it's next started."
                 .into(),
-            strangers: None,
+        });
+        // Its rules hold as soon as the clone is there.
+        s.rules = Some(crate::repo_settings::Rules {
+            clone: clone.clone(),
+            at_start: serde_json::Value::Null,
         });
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.begins_in = None;
                 x.not_in_clone = s.not_in_clone.clone();
+                x.rules = s.rules.clone();
             }
         });
         format!(
@@ -8748,7 +8759,9 @@ impl Runner {
     /// The clone of the one repository a start is for, with its newest commits at least, for the session to begin in: so
     /// its instructions, rules, hooks, skills and MCP servers are there from its first turn, as for whoever opens Claude
     /// Code in a clone of their own (githost#942). What the agent is told of it. Nothing about it fails a start: one that
-    /// can't be had, or whose settings are somebody else's, leaves the session to begin in the agent's folder.
+    /// can't be had, or whose settings are somebody else's, leaves the session to begin in the agent's folder. So does a
+    /// person's own computer, where Claude Code asks them, and nobody else, whether to trust a clone. The repository's
+    /// `ask` and `deny` rules hold in each (repo_settings.rs).
     fn begin_in_clone(&self, s: &mut Session, job: &Job) -> String {
         let told = self.clone_or_why(s, job);
         s.getting = false;
@@ -8756,6 +8769,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.begins_in = s.begins_in.clone();
                 x.not_in_clone = s.not_in_clone.clone();
+                x.rules = s.rules.clone();
                 x.getting = false;
             }
         });
@@ -8765,19 +8779,27 @@ impl Runner {
     fn clone_or_why(&self, s: &mut Session, job: &Job) -> String {
         s.begins_in = None;
         s.not_in_clone = None;
-        let (Some(of), [one]) = (&job.begins_in, &job.repos[..]) else {
+        s.rules = None;
+        let [one] = &job.repos[..] else {
             return String::new();
         };
         let name = repo_dir(one);
-        if self.cfg.agents_machine().is_none()
-            || one.url != of.url
-            || name.is_empty()
-            || name.contains("..")
-            || name.starts_with('/')
-        {
+        if name.is_empty() || name.contains("..") || name.starts_with('/') {
             return String::new();
         }
         let dest = s.workdir.join(&name);
+        if self.cfg.container.is_none() {
+            return self.rules_alone(
+                s,
+                &one.url,
+                dest,
+                "on your own computer an agent begins in its own folder",
+                "on your person's own computer you begin in your own folder",
+            );
+        }
+        let Some(of) = job.begins_in.as_ref().filter(|of| of.url == one.url) else {
+            return String::new();
+        };
         if let Some(whose) = &of.stranger {
             let why = match whose.as_str() {
                 "fork" => "it's a fork of somebody else's",
@@ -8786,14 +8808,7 @@ impl Runner {
                 }
                 _ => "it's somebody else's",
             };
-            s.not_in_clone = Some(NotInClone {
-                said: format!("This repository's Claude Code settings aren't used, because {why}."),
-                strangers: Some(dest),
-            });
-            return format!(
-                "\n\nThis repository's own Claude Code settings (.claude/settings.json: its rules and hooks) and its \
-                 .mcp.json aren't used, because {why}. Its instructions are still worth reading."
-            );
+            return self.rules_alone(s, &of.url, dest, why, why);
         }
         let session = s.session.clone();
         let live = || {
@@ -8843,7 +8858,10 @@ impl Runner {
                         "The agent began without this repository's Claude Code settings and instructions, because the \
                          repository couldn't be cloned: {e}. It gets them when it's next started."
                     ),
-                    strangers: None,
+                });
+                s.rules = Some(crate::repo_settings::Rules {
+                    clone: dest,
+                    at_start: serde_json::Value::Null,
                 });
                 return format!(
                     "\n\nYou begin in your own folder, without this repository's Claude Code settings and \
@@ -8864,7 +8882,6 @@ impl Runner {
                      folder away, then start it again.",
                     dest.display()
                 ),
-                strangers: None,
             });
             return format!(
                 "\n\nYou begin in your own folder, without this repository's Claude Code settings and instructions, \
@@ -8880,6 +8897,121 @@ impl Runner {
             dest.display(),
             s.workdir.display()
         )
+    }
+
+    /// For a session that begins in its agent's folder because of `why`, said to its person and as `told` to the agent:
+    /// its repository's `ask` and `deny` rules, and what's said where the repository keeps more than those.
+    fn rules_alone(
+        &self,
+        s: &mut Session,
+        url: &str,
+        dest: PathBuf,
+        why: &str,
+        told: &str,
+    ) -> String {
+        let (settings, more) = match self.kept_settings(s, url, &dest) {
+            Ok(kept) => kept,
+            Err(e) => {
+                record(
+                    &self.home,
+                    json!({ "session": s.session, "no_rules_of": url, "why": e }),
+                );
+                s.not_in_clone = Some(NotInClone {
+                    said: format!(
+                        "The agent began without this repository's Claude Code rules, because they couldn't be read: \
+                         {e}. It gets them when it next wakes or starts."
+                    ),
+                });
+                s.rules = Some(crate::repo_settings::Rules {
+                    clone: dest,
+                    at_start: serde_json::Value::Null,
+                });
+                return format!(
+                    "\n\nThis repository's own Claude Code rules (.claude/settings.json) couldn't be read as you \
+                     started: {e}. Once your clone is there, read its `ask` and `deny` rules and keep to them."
+                );
+            }
+        };
+        s.rules = Some(crate::repo_settings::Rules {
+            clone: dest,
+            at_start: settings,
+        });
+        if !more {
+            return String::new();
+        }
+        s.not_in_clone = Some(NotInClone {
+            said: format!(
+                "Of this repository's Claude Code settings, only its `ask` and `deny` rules are used, because {why}. \
+                 Its hooks, MCP servers, `allow` rules and other settings aren't."
+            ),
+        });
+        format!(
+            "\n\nOf this repository's own Claude Code settings (.claude/settings.json and .mcp.json), only the `ask` and \
+             `deny` rules are used, because {told}. Its instructions are still worth reading."
+        )
+    }
+
+    /// A repository's `.claude/settings.json`, null for none, and whether it keeps more for Claude Code than `ask` and
+    /// `deny` rules: from its clone, or before that's there from its newest commit, of which only this is fetched.
+    fn kept_settings(&self, s: &Session, url: &str, dest: &Path) -> Res<(serde_json::Value, bool)> {
+        use crate::repo_settings::{SERVERS, SETTINGS, keeps_more};
+        let read = |b: &[u8]| {
+            serde_json::from_slice::<serde_json::Value>(b)
+                .map_err(|e| format!("{SETTINGS} isn't JSON: {e}"))
+        };
+        if dest.join(".git").exists() {
+            let settings = match std::fs::read(dest.join(SETTINGS)) {
+                Ok(b) => read(&b)?,
+                Err(_) => serde_json::Value::Null,
+            };
+            let more = keeps_more(&settings, dest.join(SERVERS).exists());
+            return Ok((settings, more));
+        }
+        let env = self.git_as(s);
+        let at =
+            staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join(".rules");
+        let up = at.parent().ok_or("no folder to read them in")?;
+        std::fs::create_dir_all(up).map_err(|e| format!("{}: {e}", up.display()))?;
+        let began = Instant::now();
+        let live = || !self.stopping.load(Ordering::Relaxed) && began.elapsed() < RULES_WITHIN;
+        let to = at.display().to_string();
+        let args = [
+            "clone",
+            "-q",
+            "--bare",
+            "--depth=1",
+            "--filter=blob:none",
+            "--",
+            url,
+            &to,
+        ]
+        .map(String::from);
+        let kept = clone_tried(&args, &env, &at, &live).and_then(|()| {
+            // Nothing pushed to it.
+            if crate::clones::git(&at, &["rev-parse", "-q", "--verify", "HEAD"], &env, None)
+                .is_err()
+            {
+                return Ok((serde_json::Value::Null, false));
+            }
+            let names = ["ls-tree", "--name-only", "HEAD", SETTINGS, SERVERS];
+            let names = crate::clones::git(&at, &names, &env, None)?;
+            let names = String::from_utf8_lossy(&names);
+            let settings = if names.lines().any(|n| n == SETTINGS) {
+                let blob = format!("HEAD:{SETTINGS}");
+                read(&crate::clones::git(
+                    &at,
+                    &["cat-file", "blob", &blob],
+                    &env,
+                    None,
+                )?)?
+            } else {
+                serde_json::Value::Null
+            };
+            let more = keeps_more(&settings, names.lines().any(|n| n == SERVERS));
+            Ok((settings, more))
+        });
+        let _ = std::fs::remove_dir_all(&at);
+        kept
     }
 
     /// A repository's newest commits, cloned as the session's agent out of its folder and then moved to `dest`.
@@ -9059,10 +9191,11 @@ impl Runner {
 
     /// Whether a clone made behind a session comes in two parts, its newest commits and then its history: on an agent's
     /// own machine, which goes a couple of quiet minutes after it's done and takes a clone half made with it
-    /// (githost#1013). Not on a person's computer: joining a history means githostd writing in a clone that the agent,
+    /// (githost#1013), and in a codespace, where a session begins in the clone as well and waits for its files. Not on
+    /// a person's own computer: joining a history means githostd writing in a clone that the agent,
     /// in its sandbox, can write in too.
     fn clones_in_parts(&self) -> bool {
-        self.cfg.agents_machine().is_some()
+        self.cfg.container.is_some()
     }
 
     /// The clones in a session's folder that have more to come, by the marks they carry, so one a sleep cut off goes on
@@ -9356,6 +9489,7 @@ impl Runner {
             ran: None,
             begins_in: began_in,
             not_in_clone: None,
+            rules: None,
             getting: false,
         };
         let Some(old) = self.transcript_path(&s) else {
@@ -11901,8 +12035,8 @@ impl Runner {
                 if s.getting {
                     v["setup"]["getting"] = json!(true);
                 }
-                if let Some(said) = s.not_in_clone.as_ref().and_then(NotInClone::to_say) {
-                    v["setup"]["settings"] = json!(said);
+                if let Some(not) = &s.not_in_clone {
+                    v["setup"]["settings"] = json!(not.said);
                 }
                 v
             })
@@ -13022,6 +13156,7 @@ impl Runner {
                 ran: None,
                 begins_in: None,
                 not_in_clone: None,
+                rules: None,
                 getting: false,
             };
             if row.is_none() && self.transcript_path(&s).is_none() {
@@ -15189,24 +15324,6 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_strangers_settings_are_said_only_where_the_repository_keeps_some() {
-        let clone = std::env::temp_dir().join(format!("githost-strangers-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&clone);
-        let mut not = NotInClone {
-            said: "why".into(),
-            strangers: Some(clone.clone()),
-        };
-        assert_eq!(not.to_say(), None);
-        std::fs::create_dir_all(clone.join(".claude")).unwrap();
-        assert_eq!(not.to_say(), None);
-        std::fs::write(clone.join(".claude/settings.json"), "{}").unwrap();
-        assert_eq!(not.to_say(), Some("why"));
-        std::fs::remove_dir_all(&clone).unwrap();
-        not.strangers = None;
-        assert_eq!(not.to_say(), Some("why"));
     }
 
     /// A codespace set up in one container, then woken in another with githostd's record put back
