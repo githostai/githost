@@ -24,7 +24,7 @@ import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
-import { mostSpecific } from "@githost/repo/patterns";
+import { covering } from "@githost/repo/patterns";
 import { rulePath } from "../../../../lib/protection";
 import { rulesOf } from "../../../../lib/repo/protection";
 import { ruleAlso, ruleInShort } from "../../../../lib/rule-words";
@@ -129,10 +129,10 @@ const q = Astro.url.searchParams;
 // found however many are here; on a page of one role it's there already.
 const named = typed.login !== "" ? typed.login : ((q.get("add") === "1" || q.get("confirm") === "remove" ? q.get("login") : q.get("edit")) ?? "").trim();
 const finding = find === "" && role === undefined && !everywhere && !writesMain ? named.slice(0, 100) : find;
-/** The default branch, and the pattern that protects it, if any: known from the repository itself. Its rule is one read. */
+/** The default branch, and the patterns of the rules that cover it: known from the repository itself. The rules are one read. */
 const main = found.view.empty ? null : found.view.repo.defaultBranch;
-const ruleOnMain = main === null ? undefined : mostSpecific(`refs/heads/${main}`, repo.protected.map((pattern) => ({ pattern })))?.pattern;
-const [view, allows, rules] = await Promise.all([accessView(services, found, { role, after: role === undefined ? null : at.after, find: finding, everywhere, writesMain }), forkAllows(services, found), ruleOnMain === undefined ? null : rulesOf(services, found.repoId)]);
+const onMain = main === null ? [] : covering(`refs/heads/${main}`, repo.protected).map((r) => r.pattern);
+const [view, allows, rules] = await Promise.all([accessView(services, found, { role, after: role === undefined ? null : at.after, find: finding, everywhere, writesMain }), forkAllows(services, found), onMain.length === 0 ? null : rulesOf(services, found.repoId)]);
 const { groups } = view;
 const collaborators = groups.flatMap((g) => g.collaborators);
 /** Those given a role here themselves, whose role is changed here. */
@@ -155,7 +155,7 @@ const links = role === undefined ? { previous: undefined, next: undefined } : ke
 /** Everyone listed who has a role here; undefined where they weren't all read. */
 const total = groups.filter((g) => g.key !== "none").reduce<number | undefined>((n, g) => (n === undefined || g.total === undefined ? undefined : n + g.total), 0);
 const some = role !== undefined || finding !== "" || everywhere || writesMain;
-const mainRule = rules?.find((r) => r.pattern === ruleOnMain)?.rule;
+const mainRules = onMain.flatMap((p) => rules?.filter((r) => r.pattern === p) ?? []);
 const mayRule = viewerCan(repo, "rules:admin");
 // Someone added meanwhile is changed from here on, not added.
 const taken = changedMeanwhile ? given.find((c) => c.login.toLowerCase() === typed.login.toLowerCase()) : undefined;
@@ -274,9 +274,9 @@ const FEW = 10;
       {main !== null && !everywhere && finding === "" && role === undefined && (
         <p class="ac-every ink-links"><span class="ac-main-icon"><Icon name="git-branch" /></span> <span>
           {view.writers !== undefined && !writesMain && <><strong>{view.writers.ref} can push to <code>{main}</code>.</strong>{view.writers.elsewhere > 0 && ` ${view.writers.elsewhere === 1 ? "1 other can write, but only" : `${String(view.writers.elsewhere)} others can write, but only`} to other branches.`} <a href={`${here}?main=1#direct-h`}>See who</a>.{" "}</>}
-          {ruleOnMain === undefined
+          {onMain.length === 0
             ? <><code>{main}</code> has no rule, so what they push there lands at once.{mayRule && <> <a href={rulePath(name, main)}>Add a rule</a></>}</>
-            : mainRule !== undefined && <>What <code>{main}</code>'s rule asks: {[`${ruleInShort(mainRule)}.`, ...ruleAlso(mainRule)].join(" ")}{mayRule && <> <a href={rulePath(name, ruleOnMain.replace(/^refs\/heads\//, ""))}>See the rule</a></>}</>}
+            : mainRules.map(({ pattern, rule }, i) => { const p = pattern.replace(/^refs\/heads\//, ""); return <>{i > 0 && " "}What {mainRules.length === 1 ? <><code>{main}</code>'s rule</> : <>the rule for <code>{p}</code></>} asks: {[`${ruleInShort(rule)}.`, ...ruleAlso(rule)].join(" ")}{mayRule && <> <a href={rulePath(name, p)}>See the rule{mainRules.length > 1 && <span class="sr-only"> for {p}</span>}</a></>}</>; })}
         </span></p>
       )}
       {!some && (view.everywhere === null || view.everywhere > 0) && (

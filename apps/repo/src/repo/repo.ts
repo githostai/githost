@@ -37,6 +37,7 @@ import type * as Usage from "../tenant/usage/usage.ts";
 import type { RunMessage } from "../pushhooks/pushhooks.ts";
 import type * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import type { Reads } from "@githost/directory/d1";
+import type { Covers } from "./patterns.ts";
 
 /** An account's id (directory.accounts): a user, an organization or an agent. */
 type AccountId = number;
@@ -206,6 +207,8 @@ interface RepoView {
   readonly empty: boolean;
   /** The protected ref patterns, in the order they were protected (our `protected_refs`). */
   readonly protectedRefs: readonly string[];
+  /** The rules in force, in that order: each pattern with those it leaves out. */
+  readonly protects: readonly Covers[];
   /** Open pull requests (the header's count): one aggregate over the issues table. */
   readonly openPulls: number;
   /**

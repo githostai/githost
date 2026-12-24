@@ -219,7 +219,7 @@ function owner(scopes: PathScope[] = []): CanAnswer {
     through: null,
     byOrg: false,
     bypass: null,
-    bypasser: false,
+    past: [],
     skipped: [],
     act: actOf(OWNER, null, {
       login: "octo",
@@ -547,9 +547,25 @@ describe("POST /commits", () => {
       const held = await refused(commit(owner()));
       const tip = tipOf(w.access) === c.commit;
       const elsewhere = await commit(owner(), "topic");
-      const past = await commit({ ...owner(), bypasser: true });
+      // A new branch is held where its rule's checks hold one: a commit nobody has made has passed none.
+      Rules.put(
+        w.access.context.sql,
+        "hotfix",
+        {
+          ...MIGRATED,
+          reviews: null,
+          blockCreations: false,
+          checks: { strict: false, contexts: ["test"], runner: [] },
+          checksOnCreate: true,
+        },
+        OWNER,
+        1,
+      );
+      const heldNew = await refused(commit(owner(), "hotfix"));
+      const past = await commit({ ...owner(), past: ["refs/heads/main"] });
       return {
         held,
+        heldNew,
         tip,
         elsewhere: tipOf(w.access, "topic") === elsewhere.commit,
         moved: tipOf(w.access) === past.commit,
@@ -570,6 +586,12 @@ describe("POST /commits", () => {
         status: 403,
         message: expect.stringContaining(
           'required status check "test" is expected',
+        ) as string,
+      },
+      heldNew: {
+        status: 403,
+        message: expect.stringContaining(
+          "start it from a commit that has passed",
         ) as string,
       },
       tip: true,

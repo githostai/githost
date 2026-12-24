@@ -22,6 +22,7 @@ import * as IssuesOps from "../issues/issues-ops.ts";
 import * as CiSql from "../ci/ci-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Issues from "../issues/issues.ts";
+import { strictest, type Strictest } from "../protection/protection-held.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as Protection from "../protection/protection.ts";
 import * as PullsBaseRead from "../pulls/pulls-base-read.ts";
@@ -31,13 +32,14 @@ import * as Pulls from "../pulls/pulls.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
-import { mostSpecific } from "../repo/patterns.ts";
+import { covering } from "../repo/patterns.ts";
 import { recorded } from "../repo/acting.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import {
-  evaluate,
+  exempt,
   isBehind,
+  judge,
   type GateVerdicts,
   type Verdict,
 } from "./merge-gate.ts";
@@ -69,14 +71,22 @@ function pullSubject(number: number): Events.Subject {
 
 // ---- the gate ----
 
-/** The rule that applies to `baseRef`: the most specific matching pattern's, as can() matches. */
-function ruleFor(
+/** Every rule that covers `baseRef`, the most specific first, as can() matches. */
+const covered = (
   sql: Repo.Context["sql"],
   baseRef: string,
-): { readonly pattern: string; readonly rule: Protection.Rule } | null {
-  const best = mostSpecific(fullRef(baseRef), ProtectionSql.applied(sql));
-  return best === null ? null : { pattern: best.pattern, rule: best.rule };
-}
+): readonly Protection.Val[] =>
+  covering(fullRef(baseRef), ProtectionSql.applied(sql));
+
+/** covered()'s rules. */
+const rulesOn = (
+  sql: Repo.Context["sql"],
+  baseRef: string,
+): readonly Protection.Rule[] => covered(sql, baseRef).map((v) => v.rule);
+
+/** What the rules that cover `baseRef` ask together, or null without one. */
+const askedAt = (sql: Repo.Context["sql"], baseRef: string): Strictest | null =>
+  strictest(rulesOn(sql, baseRef));
 
 /** Who the gate is asked for, from can()'s answer for the pulls:merge action. */
 function whoOf(
@@ -84,7 +94,7 @@ function whoOf(
   answer: CanAnswer | null,
   reviewers: Merge.Who["reviewers"],
 ): Merge.Who {
-  return { acting, bypass: answer?.bypass != null, reviewers };
+  return { acting, past: answer?.past ?? [], reviewers };
 }
 
 /** The gate for pull `number`: rows only, no subrequests. */
@@ -102,13 +112,13 @@ function gate(
   const issue =
     IssuesSql.selectRow(sql, number) ??
     notFound("pull request " + String(number) + " not found");
-  const protection = ruleFor(sql, pull.baseRef);
+  const over = covered(sql, pull.baseRef);
   const tip = RefsSql.select(sql, fullRef(pull.baseRef))?.oid ?? null;
   const check = checkNow(sql, number, pull, tip);
   const opened = ActsSql.select(sql, pull.act);
-  return evaluate({
+  const { verdicts, verdictsCut } = withVerdict(verdictsOf(sql, number), given);
+  const input = {
     number,
-    protection,
     pull: {
       author: issue.authorId,
       authorCountsAs: opened.roleFrom,
@@ -119,20 +129,23 @@ function gate(
       draft: pull.draft !== 0,
     },
     tip,
-    ...withVerdict(verdictsOf(sql, number), given),
+    verdicts,
+    verdictsCut,
     pusher: PullsSql.selectPusher(sql, number, pull.revision),
-    // The rule's required contexts, each read exactly, and the other failing ones (CiSql).
-    checks: CiSql.checkStates(
-      sql,
-      pull.headOid,
-      protection?.rule.checks?.contexts ?? [],
-      protection?.rule.checks?.runner ?? [],
-    ),
     unresolvedThreads: PullsSql.countUnresolvedThreads(sql, number),
     check,
     who,
     headGone: PullsSql.headGoneWhy(sql, access.context.entity.repoId, number),
-  });
+  };
+  // The rules' required contexts, each read exactly, and the other failing ones (CiSql).
+  return judge(input, over, (asked) =>
+    CiSql.checkStates(
+      sql,
+      pull.headOid,
+      asked?.contexts ?? [],
+      asked?.runner ?? [],
+    ),
+  );
 }
 
 /**
@@ -661,7 +674,7 @@ function enableAutoMerge(
       invalid("this pull request is closed");
     // It lands by the rule, whoever turned it on; through a queue, by the queue's own method.
     const refused =
-      ruleFor(context.sql, pull.baseRef)?.rule.mergeQueue != null
+      askedAt(context.sql, pull.baseRef)?.mergeQueue != null
         ? null
         : methodRefused(access, pull.baseRef, enable.method, () => false);
     if (refused !== null) invalid(refused);
@@ -834,7 +847,7 @@ function attemptDue(
   const auto = MergeSql.selectAutoMerge(sql, number);
   if (auto === null) return null;
   ensureChecked(access, number);
-  const g = gate(access, { acting: null, bypass: false, reviewers }, number);
+  const g = gate(access, { acting: null, past: [], reviewers }, number);
   return isReady(g) ? { auto, gate: g } : null;
 }
 
@@ -865,7 +878,7 @@ function approvalMerges(
   const { accountId, ownerId } = acting.actor;
   const asked = {
     acting: null,
-    bypass: false,
+    past: [],
     reviewers:
       who.reviewers === null
         ? null
@@ -932,7 +945,7 @@ function pullVal(access: Repo.ContextAccess, pull: Pulls.Stored): Pulls.Val {
     // The queue is stage 4's: no entry yet, but whether the base requires one is the rule's.
     queue: null,
     queueEntry: null,
-    queueRequired: ruleFor(sql, pull.base.ref)?.rule.mergeQueue != null,
+    queueRequired: askedAt(sql, pull.base.ref)?.mergeQueue != null,
   };
 }
 
@@ -945,7 +958,7 @@ function standing(
   number: number,
   reviewers: Merge.Who["reviewers"],
 ): Pulls.Standing {
-  const g = gate(access, { acting: null, bypass: false, reviewers }, number);
+  const g = gate(access, { acting: null, past: [], reviewers }, number);
   return {
     mergeableState: g.mergeableState,
     decision:
@@ -987,26 +1000,16 @@ function listedStatus(
   }));
 }
 
-/** Whether `rule` doesn't hold `acting` at all, `bypass` theirs to use: an admin where it doesn't enforce admins. */
-const exempt = (
-  rule: Protection.Rule | undefined,
-  acting: Issues.Acting | null,
-  bypass: boolean,
-): boolean =>
-  bypass && acting?.role === "admin" && rule?.enforceAdmins === false;
-
 /**
- * How a pull request may land under `rule`, the first the one to offer: the methods the repository
- * allows. A rule that refuses merge commits leaves out making one, or for whoever it doesn't hold
- * (`free`) puts it last.
+ * How a pull request may land, the first the one to offer: the methods the repository allows. Where a rule
+ * refuses merge commits (`linear`), making one is left out, or put last for whoever no such rule holds (`free`).
  */
 function allowedMethods(
   entity: Repo.Context["entity"],
-  rule: Protection.Rule | undefined,
+  linear: boolean,
   free: boolean,
 ): Pulls.MergeMethod[] {
   const s = entity.settings;
-  const linear = rule?.linearHistory === true;
   const merge = s.allowMergeCommit ? ["merge" as const] : [];
   return [
     ...(linear ? [] : merge),
@@ -1021,12 +1024,17 @@ function methodRefused(
   access: Repo.ContextAccess,
   baseRef: string,
   method: Pulls.MergeMethod,
-  free: (rule: Protection.Rule | undefined) => boolean,
+  free: (v: Protection.Val) => boolean,
 ): string | null {
   const { sql, entity } = access.context;
-  const rule = ruleFor(sql, baseRef)?.rule;
-  if (allowedMethods(entity, rule, free(rule)).includes(method)) return null;
-  return allowedMethods(entity, undefined, false).includes(method)
+  const linear = covered(sql, baseRef).filter((v) => v.rule.linearHistory);
+  if (
+    allowedMethods(entity, linear.length > 0, linear.every(free)).includes(
+      method,
+    )
+  )
+    return null;
+  return allowedMethods(entity, false, false).includes(method)
     ? `protected: merge commits are not allowed on ${baseRef.replace(/^refs\/heads\//, "")} (required_linear_history): squash or rebase instead`
     : `Merge method ${method} is not allowed on this repository`;
 }
@@ -1043,16 +1051,18 @@ function mergeBox(
   const { sql } = access.context;
   const pull = PullsSql.selectRow(sql, number);
   const open = IssuesSql.selectRow(sql, number)?.state === "open";
-  const rule =
-    pull === undefined ? undefined : ruleFor(sql, pull.baseRef)?.rule;
+  const linear =
+    pull === undefined
+      ? []
+      : covered(sql, pull.baseRef).filter((v) => v.rule.linearHistory);
   const writer = who.acting !== null && IssuesOps.atLeast(who.acting, "write");
   return {
     gate: g,
     notCounted: notCounted(access.context.sql, number, who.reviewers),
     allowed: allowedMethods(
       access.context.entity,
-      rule,
-      exempt(rule, who.acting, who.bypass),
+      linear.length > 0,
+      linear.every((v) => exempt(v, who)),
     ),
     autoMerge: MergeSql.selectAutoMerge(access.context.sql, number),
     approvalMerges: approvalMerges(access, who, teams, number),
@@ -1170,7 +1180,9 @@ function sweep(
 }
 
 export {
-  ruleFor,
+  covered,
+  rulesOn,
+  askedAt,
   emitFor,
   whoOf,
   gate,

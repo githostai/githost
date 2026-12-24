@@ -53,9 +53,9 @@ import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable, isStray } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
+import { checking, unmetUnder } from "../protection/protection-checks.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
-import * as CiSql from "../ci/ci-sql.ts";
-import { mostSpecific, normalizePattern } from "../repo/patterns.ts";
+import { covering, normalizePattern } from "../repo/patterns.ts";
 import * as ProvenanceOps from "../provenance/provenance-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import { recordedSession } from "../provenance/session.ts";
@@ -94,7 +94,6 @@ import {
   skippedRules,
   toldOnce,
   bypassLines,
-  unmetChecks,
   growRefusal,
   updateRefusal,
   type PushFacts,
@@ -245,7 +244,11 @@ async function refCheck(
   grows = false,
 ): Promise<
   | { error: string; code?: RefusalCode | undefined }
-  | { bypass: boolean; bypasser: boolean; act: Acts.Def }
+  | {
+      bypass: boolean;
+      past: readonly string[];
+      act: Acts.Def;
+    }
 > {
   try {
     const answer = await can(access, "contents:write", {
@@ -258,7 +261,7 @@ async function refCheck(
     });
     return {
       bypass: answer.bypass !== null,
-      bypasser: answer.bypasser,
+      past: answer.past,
       act: answer.act,
     };
   } catch (error) {
@@ -515,7 +518,7 @@ async function openReceive(
   const refused: RefReport[] = [];
   const allowed: EngineCommand[] = [];
   const bypass: string[] = [];
-  const bypassers: string[] = [];
+  const past: Record<string, readonly string[]> = {};
   const seen = new Set<string>();
   // The default branch is what HEAD names and a clone checks out: deleting it would leave HEAD
   // naming nothing. Choose another default first (settings), then delete it.
@@ -543,7 +546,7 @@ async function openReceive(
       // The branch's own: it says which pull request let them.
       if (maintainers) act = checked.act;
       if (checked.bypass) bypass.push(c.ref);
-      if (checked.bypasser) bypassers.push(c.ref);
+      if (checked.past.length > 0) past[c.ref] = checked.past;
     }
   }
   if (allowed.length === 0 || (req.atomic && refused.length > 0))
@@ -625,7 +628,12 @@ async function openReceive(
       },
       refused,
       bypass,
-      bypassers,
+      past,
+      bypassers: Object.keys(past).filter((ref) =>
+        covering(normalizePattern(ref), rules).every(
+          (r) => past[ref]?.includes(r.pattern) === true,
+        ),
+      ),
       scopes: paths.scopes,
       admin,
       act,
@@ -1142,7 +1150,6 @@ function applyReceive(
     const refused: RefRefusal[] = [];
     const going: Refs.Command[] = [];
     const bypass = new Set(req.bypass);
-    const bypassers = new Set(req.bypassers);
     // Each moved ref's required checks that hadn't passed at its new commit, said to a bypasser.
     const unmetAt = new Map<string, readonly string[]>();
     // refs/for refs become pull requests, never refs: protection and path grants are a branch's. What
@@ -1177,10 +1184,9 @@ function applyReceive(
       // What anyone may add to a save of their own. can() let an administrator past what holds ended work, which
       // is past nothing here, unless a rule locks the branch or asks for a pull request.
       const ownSave = addsTo(c) && grow === null;
-      const over = mostSpecific(normalizePattern(c.ref), rules);
+      const over = covering(normalizePattern(c.ref), rules);
       const bypassed =
-        bypass.has(c.ref) &&
-        !(ownSave && over?.pr !== true && over?.lock !== true);
+        bypass.has(c.ref) && !(ownSave && !over.some((r) => r.pr || r.lock));
       const own =
         updateRefusal(
           c,
@@ -1194,24 +1200,23 @@ function applyReceive(
         (req.admin && stopped === undefined ? null : grow);
       // A branch's required checks hold a direct push as they hold a merge, as on GitHub: the new
       // commit has passed each, or the pusher may go past the rule and is told so. A new branch
-      // isn't held (creating one is the rule's block_creations), nor is a deletion. One probe per
+      // is held by the rules whose checks hold one (checksOnCreate), and a deletion by none. One probe per
       // required context (CiSql.checkStates), for each of the push's capped refs.
-      const checks =
-        c.new === ZERO_OID || c.old === ZERO_OID
-          ? null
-          : (mostSpecific(normalizePattern(c.ref), stored)?.rule.checks ??
-            null);
-      const unmet =
-        checks === null || checks.contexts.length === 0
-          ? []
-          : unmetChecks(
-              checks.contexts,
-              CiSql.checkStates(sql, c.new, checks.contexts, checks.runner),
+      const { unmet, holding } =
+        c.new === ZERO_OID
+          ? { unmet: [], holding: [] }
+          : unmetUnder(
+              sql,
+              checking(normalizePattern(c.ref), stored),
+              // An annotated tag's checks are its commit's.
+              facts.tips.get(c.new)?.peeled ?? c.new,
+              req.past[c.ref] ?? [],
+              c.old === ZERO_OID,
             );
       const held =
-        unmet.length > 0 && !bypassers.has(c.ref)
+        holding.length > 0
           ? {
-              error: "protected: " + unmet.join("; "),
+              error: "protected: " + holding.join("; "),
               code: "branch_protected" as const,
             }
           : null;

@@ -5,11 +5,12 @@
  *
  * @example <Bypassed bypass={e.bypass} />
  */
-import { bypassParts } from "@githost/repo/merge-bypass";
+import { between, bypassParts, bypassRules } from "@githost/repo/merge-bypass";
 import type * as Issues from "@githost/repo/issues";
 interface Props {
   bypass: Issues.Bypass;
 }
 const { bypass } = Astro.props;
+const rules = bypassRules(bypass);
 ---
-<>, <strong>bypassing the rule{bypass.pattern !== null && <> on <code>{bypass.pattern.replace(/^refs\/heads\//, "")}</code></>}</strong>: {bypassParts(bypass).map((p, i) => <>{i > 0 && ", "}{p.split("`").map((t, j) => (j % 2 === 1 ? <code>{t}</code> : t))}</>)}</>
+<>, <strong>bypassing the {rules.length > 1 ? "rules" : "rule"}{rules.map((r, i) => <>{i === 0 ? " on " : between(i, rules.length)}<code>{r}</code></>)}</strong>: {bypassParts(bypass).map((p, i) => <>{i > 0 && ", "}{p.split("`").map((t, j) => (j % 2 === 1 ? <code>{t}</code> : t))}</>)}</>

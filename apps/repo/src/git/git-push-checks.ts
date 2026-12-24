@@ -8,8 +8,9 @@ import type {
   TipInfo,
 } from "@githost/engine/contract";
 import type * as Protection from "../protection/protection.ts";
+import { exempts } from "../protection/protection-held.ts";
 import { pathsAllowed, type PathScope } from "../repo/path-gate.ts";
-import { mostSpecific, normalizePattern } from "../repo/patterns.ts";
+import { covering, normalizePattern, rulesNamed } from "../repo/patterns.ts";
 import { ENDED, ZERO_OID } from "../refs/refs.ts";
 import type { RefusalCode } from "@githost/lib/http-error";
 import type { Command } from "../packs/packs.ts";
@@ -28,7 +29,7 @@ function protectedPush(
   admin = false,
 ): string | null {
   if (c.old === ZERO_OID || c.new === ZERO_OID) return null;
-  if (admin && !rule.enforceAdmins) return null;
+  if (exempts(rule, admin)) return null;
   // The engine checks every update within one budget per push; past it, a protected ref is
   // refused rather than moved unchecked.
   if (check === undefined)
@@ -44,7 +45,7 @@ function protectedPush(
 }
 
 /**
- * The parts of its branch's rule an allowed update was let past, by GitHub's rule names: what can() let
+ * The parts of its branch's rules an allowed update was let past, by GitHub's rule names: what can() let
  * the pusher bypass (a lock, the pull request requirement, that the rule refuses creating or deleting the
  * branch), and the force push or merge commits of an admin the rule doesn't hold (protectedPush).
  */
@@ -60,15 +61,31 @@ function skippedRules(
   // Ended work an administrator moved, as nobody else may: audited as that, not a rule's.
   if (bypassed && !ownSave && c.ref.startsWith(ENDED) && c.old !== ZERO_OID)
     return ["ended_work"];
-  const rule = mostSpecific(normalizePattern(c.ref), rules);
-  if (rule === null) return [];
+  const check = facts.protect.get(c.ref);
+  // The update was allowed, so what any rule that covers its branch refuses, it was let past.
+  return [
+    ...new Set(
+      covering(normalizePattern(c.ref), rules).flatMap((rule) =>
+        skippedOf(c, check, rule, bypassed, admin),
+      ),
+    ),
+  ];
+}
+
+/** skippedRules' for one rule. */
+function skippedOf(
+  c: Command,
+  check: ProtectCheck | undefined,
+  rule: Protection.Summary,
+  bypassed: boolean,
+  admin: boolean,
+): string[] {
   const locked = bypassed && rule.lock ? ["update"] : [];
   if (c.new === ZERO_OID)
     return bypassed && !rule.deletions ? [...locked, "deletion"] : locked;
   if (c.old === ZERO_OID)
     return bypassed && rule.blockCreations ? [...locked, "creation"] : locked;
-  const exempt = admin && !rule.enforceAdmins;
-  const check = facts.protect.get(c.ref);
+  const exempt = exempts(rule, admin);
   return [
     ...locked,
     ...(bypassed && rule.pr ? ["pull_request"] : []),
@@ -307,8 +324,8 @@ interface UpdateRefusal {
  * protected ref's force and merge rules hold, and a path-limited writer's branch or tag stays in
  * its scopes (a tag's commit runs CI too, and needn't be on any branch). A new branch or tag at a
  * commit that was a tip here brings nothing in, so it needs no such check; moving one there may
- * undo someone's changes, so it does. `rules`: the repository's protection rules, most specific
- * wins. `admin`: the writer is an admin (protectedPush).
+ * undo someone's changes, so it does. `rules`: the repository's protection rules, each that
+ * covers the ref holding it. `admin`: the writer is an admin (protectedPush).
  */
 function updateRefusal(
   c: Command,
@@ -321,11 +338,18 @@ function updateRefusal(
   const branch = c.ref.startsWith("refs/heads/");
   if (branch && c.new !== ZERO_OID && facts.tips.get(c.new)?.kind !== "commit")
     return { error: "branch must point to a commit" };
-  const rule = mostSpecific(normalizePattern(c.ref), rules);
-  if (rule !== null) {
-    const refused = protectedPush(c, rule, facts.protect.get(c.ref), admin);
-    if (refused !== null) return { error: refused, code: "branch_protected" };
-  }
+  const over = covering(normalizePattern(c.ref), rules);
+  // Every rule that refuses it, as can() names them.
+  const held = over.flatMap((rule) => {
+    const why = protectedPush(c, rule, facts.protect.get(c.ref), admin);
+    return why === null
+      ? []
+      : over.length === 1
+        ? [why]
+        : [`${why}, by the ${rulesNamed([rule])}`];
+  });
+  if (held.length > 0)
+    return { error: held.join("; "), code: "branch_protected" };
   if (
     scopes.length > 0 &&
     (branch || c.ref.startsWith("refs/tags/")) &&

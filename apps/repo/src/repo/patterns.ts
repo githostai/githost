@@ -54,28 +54,89 @@ function specificity(p: string): [number, number, number] {
   return [wild > 0 ? 0 : 1, n.replace(/\*/g, "").length, -wild];
 }
 
+/** What a rule covers: its pattern, less the patterns it leaves out. */
+export interface Covers {
+  readonly pattern: string;
+  readonly exclude: readonly string[];
+}
+
+/** A rule that says what it leaves out, or a stored one, whose settings do. Neither may leave it unsaid. */
+type Covering =
+  | Covers
+  | {
+      readonly pattern: string;
+      readonly rule: { readonly exclude: readonly string[] };
+    };
+
+/** Whether a rule covers `ref`: its pattern matches, and none of those it leaves out does. */
+export const covers = (ref: string, rule: Covering): boolean =>
+  compile(rule.pattern).test(ref) &&
+  !matchesAny(ref, "rule" in rule ? rule.rule.exclude : rule.exclude);
+
+/** Whether `excluded` leaves out every name `pattern` matches. A pattern stands for its names: `**`, one with a slash and one without. */
+export const coversAll = (
+  excluded: readonly string[],
+  pattern: string,
+): boolean =>
+  excluded.some((e) =>
+    ["*", "*/*"].every((some) =>
+      compile(e).test(normalizePattern(pattern).replaceAll("**", some)),
+    ),
+  );
+
 /**
- * The most specific of `items` whose pattern matches `ref` (branch protection), or null. Ties
- * (equal specificity: no wildcards, literal length, wildcard count) go to the first in `items`,
- * i.e. `protected` order: deterministic, and the only case where order matters.
+ * Every rule that covers `ref`, the most specific first, ties in `rules`' order: each holds it by
+ * itself, so what one doesn't ask for another still may (githost#1047).
  */
-export function mostSpecific<T extends { pattern: string }>(
+export function covering<T extends Covering>(
   ref: string,
-  items: readonly T[],
-): T | null {
-  let best: T | null = null;
-  let bs: [number, number, number] | null = null;
-  for (const it of items) {
-    if (!compile(it.pattern).test(ref)) continue;
-    const s = specificity(it.pattern);
-    if (
-      bs === null ||
-      s[0] > bs[0] ||
-      (s[0] === bs[0] && (s[1] > bs[1] || (s[1] === bs[1] && s[2] > bs[2])))
-    ) {
-      best = it;
-      bs = s;
-    }
+  rules: readonly T[],
+): T[] {
+  return rules
+    .filter((r) => covers(ref, r))
+    .map((r) => ({ r, s: specificity(r.pattern) }))
+    .sort((a, b) => {
+      const differs = b.s.findIndex((n, i) => n !== a.s[i]);
+      return differs === -1 ? 0 : (b.s[differs] ?? 0) - (a.s[differs] ?? 0);
+    })
+    .map(({ r }) => r);
+}
+
+/** "rule for main", "rules for main and release/*": how a refusal names the rules that hold a branch. */
+export function rulesNamed(rules: readonly Pick<Covers, "pattern">[]): string {
+  const names = rules.map((r) => r.pattern.replace(/^refs\/heads\//, ""));
+  return names.length === 1
+    ? `rule for ${names.join("")}`
+    : `rules for ${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+}
+
+/**
+ * Whether some name could match both patterns. `*` stops at a slash and `**` doesn't. Each step reads one
+ * character of one of them, so it's at most the product of their lengths.
+ */
+export function overlaps(a: string, b: string): boolean {
+  const parts = (p: string): string[] =>
+    normalizePattern(p).match(/\*\*|[^]/g) ?? [];
+  const [x, y] = [parts(a), parts(b)];
+  const wild = (c: string | undefined): boolean => c === "*" || c === "**";
+  /** What a wildcard takes in: a character, or the other's wildcard, whose names it then shares. */
+  const takes = (w: string, c: string): boolean => w === "**" || c !== "/";
+  const seen = new Set<number>();
+  const go: [number, number][] = [[0, 0]];
+  for (let at = go.pop(); at !== undefined; at = go.pop()) {
+    const [i, j] = at;
+    const key = i * (y.length + 1) + j;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (i === x.length && j === y.length) return true;
+    const [c, d] = [x[i], y[j]];
+    // A wildcard may stand for nothing more.
+    if (wild(c)) go.push([i + 1, j]);
+    if (wild(d)) go.push([i, j + 1]);
+    if (c === undefined || d === undefined) continue;
+    if (wild(c) && !wild(d) && takes(c, d)) go.push([i, j + 1]);
+    else if (wild(d) && !wild(c) && takes(d, c)) go.push([i + 1, j]);
+    else if (c === d) go.push([i + 1, j + 1]);
   }
-  return best;
+  return false;
 }

@@ -140,7 +140,7 @@ function moveProposal(
         : acting.act,
       pastPaths: move.pastPaths,
       keepApprovals:
-        MergeOps.ruleFor(sql, row.baseRef)?.rule.reviews?.dismissStale !== true,
+        MergeOps.askedAt(sql, row.baseRef)?.reviews?.dismissStale !== true,
     },
     now,
   );

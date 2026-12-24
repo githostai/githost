@@ -48,7 +48,7 @@ if (Astro.request.method === "POST") {
 }
 ---
 <SettingsLayout title="Branches" repo={{ name, detail: repo, openPulls: found.openPulls }} current="branches">
-  <PageHeader title="Branch protection" description="A rule sets what a branch asks for before a change lands there: approving reviews, checks that pass, or both. A rule that asks for reviews takes every change by pull request, and refuses direct pushes from everyone, administrators too, unless it lets them skip it." />
+  <PageHeader title="Branch protection" description="A rule sets what a branch asks for before a change lands there: approving reviews, checks that pass, or both. A rule that asks for reviews takes every change by pull request, and refuses direct pushes from everyone, administrators too, unless it lets them skip it. A branch that several rules cover has to meet every one." />
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
   <section class="set-sec" aria-labelledby="prot-h">
     <div class="set-head">

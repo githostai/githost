@@ -19,7 +19,7 @@ import { MAX_WAITING } from "../deployments/deployments-routes.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as Issues from "../issues/issues.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
-import { matchesAny } from "../repo/patterns.ts";
+import { covers, matchesAny } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
@@ -78,7 +78,8 @@ function refRefused(
     ", and this run is for " +
     (ref === "" ? "none" : ref.replace(/^refs\/(heads|tags)\//, ""));
   if (refs === "protected")
-    return ref.startsWith(HEADS) && matchesAny(ref, ProtectionSql.patterns(sql))
+    return ref.startsWith(HEADS) &&
+      ProtectionSql.applied(sql).some((r) => covers(ref, r))
       ? undefined
       : only("branches that a branch rule protects");
   if (refs.policies.some((p) => lets(p, ref))) return undefined;

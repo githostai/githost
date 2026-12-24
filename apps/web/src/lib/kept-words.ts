@@ -64,6 +64,7 @@ export const KEPT_AS = "kept_as";
 /** Text areas that hold a list or a value rather than prose: not kept (kept-words.test.ts knows every one). */
 export const NOT_PROSE: ReadonlySet<string> = new Set([
   "domains",
+  "except",
   "hosts",
   "options",
   "paths",

@@ -36,7 +36,7 @@ describe("a repository's size, from one on the version before", () => {
     const read = async (repo: object) =>
       (
         await RepoClient.get(
-          { RepoDomain: answering({ repo }), token: undefined },
+          { RepoDomain: answering({ repo, protects: [] }), token: undefined },
           1,
         )
       ).repo;
@@ -45,6 +45,24 @@ describe("a repository's size, from one on the version before", () => {
       repoId: 1,
       gitBytes: 9,
     });
+  });
+});
+
+describe("a repository's branch rules, from one on the version before", () => {
+  it("leave nothing out, as none could there (githost#1047)", async () => {
+    const view = await RepoClient.get(
+      {
+        RepoDomain: answering({
+          repo: { repoId: 1 },
+          protectedRefs: ["refs/heads/main"],
+        }),
+        token: undefined,
+      },
+      1,
+    );
+    expect(view.protects).toEqual([
+      { pattern: "refs/heads/main", exclude: [] },
+    ]);
   });
 });
 

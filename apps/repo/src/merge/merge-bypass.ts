@@ -31,20 +31,36 @@ function bypassParts(b: Issues.Bypass): string[] {
   ];
 }
 
+/** What goes before item `i` of a list of `n` in words: "a, b and c". */
+const between = (i: number, n: number): string =>
+  i === 0 ? "" : i === n - 1 ? " and " : ", ";
+
+/** The branches or patterns of the rules skipped, by their short names; [] when the merge kept none. */
+function bypassRules(b: Issues.Bypass): string[] {
+  const each = new Set(b.skipped.flatMap((s) => s.patterns ?? []));
+  return [
+    ...(each.size > 0 ? each : b.pattern === null ? [] : [b.pattern]),
+  ].map((p) => p.replace(/^refs\/heads\//, ""));
+}
+
 /**
  * A merge past its base's rule, in words: "bypassing the rule on `main`: failing check `test`,
  * merge queue required".
  */
 function bypassWords(b: Issues.Bypass): string {
+  const rules = bypassRules(b);
   return (
-    "bypassing the rule" +
-    // As the page says it (Bypassed.astro): a branch by its short name.
-    (b.pattern === null
+    // As the page says it (Bypassed.astro).
+    (rules.length > 1 ? "bypassing the rules" : "bypassing the rule") +
+    (rules.length === 0
       ? ""
-      : " on `" + b.pattern.replace(/^refs\/heads\//, "") + "`") +
+      : " on " +
+        rules
+          .map((p, i) => between(i, rules.length) + "`" + p + "`")
+          .join("")) +
     ": " +
     bypassParts(b).join(", ")
   );
 }
 
-export { bypassParts, bypassWords };
+export { between, bypassParts, bypassRules, bypassWords };

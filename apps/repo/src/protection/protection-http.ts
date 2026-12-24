@@ -7,13 +7,13 @@ import type { Env } from "../cloudflare.ts";
 import { json, openedOf, readBody, writer } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import { allows, can } from "../repo/can.ts";
-import { mostSpecific, validPattern } from "../repo/patterns.ts";
+import { covering, normalizePattern, validPattern } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Protection from "./protection.ts";
-import { MAX_BYPASS } from "./protection.ts";
+import { MAX_BYPASS, MAX_CHECKS, MAX_EXCLUDE } from "./protection.ts";
 import * as ProtectionOps from "./protection-ops.ts";
-import { MAX_CHECKS, PROTECTION_ROUTES } from "./protection-routes.ts";
+import { PROTECTION_ROUTES } from "./protection-routes.ts";
 import * as ProtectionSql from "./protection-sql.ts";
 
 type Body = Readonly<Record<string, unknown>>;
@@ -103,6 +103,38 @@ function parseQueue(q: Body | null): Protection.QueueConfig | null {
   };
 }
 
+/** The patterns a rule leaves out, normalized, duplicates dropped. */
+function parseExclude(v: unknown): string[] {
+  const list = [...new Set(Parse.strs(v, "exclude").map(normalizePattern))];
+  if (list.length > MAX_EXCLUDE)
+    invalid("exclude: at most " + String(MAX_EXCLUDE) + " patterns");
+  for (const p of list) {
+    if (!validPattern(p))
+      invalid(
+        "exclude: each pattern is 1 to 256 characters, without spaces or backslashes",
+      );
+    const never = neverIn(p);
+    if (never !== undefined)
+      invalid(
+        `exclude: no branch or tag has "${never}" in its name, so ${p} would leave nothing out; the wildcards are * and **`,
+      );
+  }
+  return list;
+}
+
+/** What of a pattern no ref's name can have, or undefined. */
+const neverIn = (pattern: string): string | undefined =>
+  /[?[~^:]|\.\.|@\{/.exec(pattern)?.[0];
+
+/** What a rule's ruleset is called, as it was written; null for its pattern. */
+function parseName(v: unknown): string | null {
+  if (v === null) return null;
+  const name = Parse.str(v, "name");
+  return name.trim() === "" || name.length > 255 || /\p{Cc}/u.test(name)
+    ? invalid("name: 1 to 255 characters, on one line")
+    : name;
+}
+
 /** PUT /protection/:pattern's body. Absent flags are false; absent or null parts are off. */
 function parseRuleWrite(body: unknown): Protection.RuleWrite {
   const b = Parse.record(body);
@@ -134,6 +166,13 @@ function parseRuleWrite(body: unknown): Protection.RuleWrite {
     ...(b["blockCreations"] === undefined
       ? {}
       : { blockCreations: optFlag(b, "blockCreations") }),
+    ...(b["exclude"] === undefined
+      ? {}
+      : { exclude: parseExclude(b["exclude"]) }),
+    ...(b["checksOnCreate"] === undefined
+      ? {}
+      : { checksOnCreate: optFlag(b, "checksOnCreate") }),
+    ...(b["name"] === undefined ? {} : { name: parseName(b["name"]) }),
     ...(b["on"] === undefined ? {} : { on: optFlag(b, "on") }),
     lock: optFlag(b, "lock"),
     conversationResolution: optFlag(b, "conversationResolution"),
@@ -200,11 +239,11 @@ async function routeProtection(
           // A branch's protection, as GitHub reads it: the most specific rule that applies to it,
           // a wildcard's (release/*) when that's the only one.
           (/[*?[]/.test(pattern)
-            ? null
-            : mostSpecific(
+            ? undefined
+            : covering(
                 "refs/heads/" + pattern.replace(/^refs\/heads\//, ""),
                 ProtectionSql.applied(sql),
-              )) ??
+              )[0]) ??
           (() => {
             throw new HttpError({
               status: 404,
@@ -216,7 +255,7 @@ async function routeProtection(
     }
     case "PUT /protection/:pattern": {
       const pattern = patternOf(params);
-      const never = /[?[~^:]|\.\.|@\{/.exec(pattern)?.[0];
+      const never = neverIn(pattern);
       const refuse = (): never =>
         invalid(
           `pattern: no branch or tag has "${never}" in its name, so a rule for ${pattern} would hold nothing; the wildcards are * and **`,

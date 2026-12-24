@@ -157,7 +157,7 @@ function owner(): CanAnswer {
     through: null,
     byOrg: false,
     bypass: null,
-    bypasser: false,
+    past: [],
     skipped: [],
     act: actOf(OWNER, null, { login: "octo", role: "admin" }),
     teams: [],

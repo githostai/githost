@@ -15,7 +15,7 @@ import { JOB_ID } from "@githost/directory/read";
 import { JOB_USER } from "@githost/github-shapes/users";
 import {
   enforcementOf,
-  patternName,
+  rulesetName,
   ruleCount,
   rulesetId,
 } from "@githost/rest/branches";
@@ -1579,7 +1579,7 @@ class RepositoryNode {
     return sliceConnection(
       rules.map((v) => ({
         databaseId: rulesetId(r.dir.id, v),
-        name: patternName(v.pattern),
+        name: rulesetName(v),
         target: v.pattern.startsWith("refs/tags/") ? "TAG" : "BRANCH",
         enforcement: enforcementOf(v) === "active" ? "ACTIVE" : "DISABLED",
         source: this,

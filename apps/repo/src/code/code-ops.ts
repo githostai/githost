@@ -43,7 +43,7 @@ import * as CommitsOps from "../search/commits-ops.ts";
 import * as SearchOps from "../search/search-ops.ts";
 import type * as Engine from "../repo/engine-port.ts";
 import { callerOf, can, sameCaller } from "../repo/can.ts";
-import { matchesAny } from "../repo/patterns.ts";
+import { covers, normalizePattern } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import type {
   CodeRead,
@@ -1689,7 +1689,7 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
     page,
     perPage,
   });
-  const rules = ProtectionSql.applied(sql).map((r) => r.pattern);
+  const rules = ProtectionSql.applied(sql);
   return {
     default: head,
     total:
@@ -1699,7 +1699,7 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
     perPage,
     branches: out.branches.map((x) => ({
       ...x,
-      protected: matchesAny(x.name, rules),
+      protected: rules.some((r) => covers(normalizePattern(x.name), r)),
     })),
   };
 }

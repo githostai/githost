@@ -598,13 +598,14 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           { type: "unavailable", message: "The repository is down" },
           { status: 503 },
         );
-      const view = await this.ctx.storage.get("repoView");
+      const view = await this.ctx.storage.get<object>("repoView");
       return view === undefined
         ? Response.json(
             { type: "not-found", message: "Not Found" },
             { status: 404 },
           )
-        : Response.json(view);
+        : // With no branch rules, which a real one always says.
+          Response.json({ protects: [], ...view });
     }
     // Whether somebody may use codespaces on a repository, as its owner's Tenant says it (`mayUse`; yes, and `yours`), or
     // that it can't be reached (`useDown`).

@@ -268,7 +268,7 @@ describe("a deleted branch's pull requests", () => {
       const waitsFor = () =>
         MergeOps.mergeBox(
           access,
-          { acting: null, bypass: false, reviewers: ALL_WRITE },
+          { acting: null, past: [], reviewers: ALL_WRITE },
           n,
         ).missing;
       expect(waitsFor()).toBe("fix");

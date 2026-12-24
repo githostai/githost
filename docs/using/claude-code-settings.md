@@ -10,8 +10,8 @@ A repository can keep files for Claude Code beside its code. How much of them an
 
 - **On githost's own machines, and in your codespace,** an agent started in that repository has all of it from its first
   turn, as you do when you open Claude Code in your own clone.
-- **On a computer of yours,** the repository's `ask` and `deny` rules hold, and nothing else is used
-  ([more](#on-your-own-computer)).
+- **On a computer of yours,** the repository's `ask` and `deny` rules hold from githost-runner 0.9.4 on, and nothing
+  else is used ([more](#on-your-own-computer)).
 
 | File                       | What the agent gets                                                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -54,8 +54,11 @@ already open on December 24, 2026, stop and start the codespace once, then start
 ## On your own computer
 
 An agent there keeps to the repository's `ask` and `deny` rules. Its hooks, `allow` rules, skills and MCP servers aren't used,
-since they'd run on your computer without your having said yes to them. This takes a current
-[`githost-runner`](computers.md#update-githost-runner): an older one uses none of the rules, and doesn't say so.
+since they'd run on your computer without your having said yes to them.
+
+**The rules need githost-runner 0.9.4 or later.** `githost-runner --version` says which you have, and here's
+[how to update it](computers.md#update-githost-runner). An older one uses none of the rules, and doesn't say so. Until you
+have 0.9.4, set [rules of your own](#rules-of-your-own) on that computer.
 
 ## Rules of your own
 

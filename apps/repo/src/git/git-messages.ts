@@ -455,6 +455,18 @@ function parseReader(body: unknown): Acts.Def {
   );
 }
 
+/** By ref, the rules a push may go past. One the release before started doesn't say: it's held to them. */
+function pastOf(v: unknown): Readonly<Record<string, readonly string[]>> {
+  if (v === undefined) return {};
+  if (!isRecord(v)) return contract("past must be an object");
+  return Object.fromEntries(
+    Object.entries(v).map(([ref, patterns]) => [
+      ref,
+      strings(patterns, "past"),
+    ]),
+  );
+}
+
 function parseReceiveCommit(body: unknown): ReceiveCommit {
   if (!isRecord(body)) return contract("Body must be an object");
   return {
@@ -463,7 +475,7 @@ function parseReceiveCommit(body: unknown): ReceiveCommit {
     commands: commands(body.commands),
     refused: refReports(body.refused, "refused"),
     bypass: strings(body.bypass, "bypass"),
-    bypassers: strings(body.bypassers, "bypassers"),
+    past: pastOf(body.past),
     scopes: scopes(body.scopes),
     admin: bool(body.admin, "admin"),
     choosesDefault: bool(body.choosesDefault, "choosesDefault"),

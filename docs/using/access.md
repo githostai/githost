@@ -553,10 +553,17 @@ A rule for a pattern holds a branch from its first change on. Anyone who can wri
 **create** a branch the pattern covers, as on GitHub, starting it with commits nobody has reviewed. If a
 workflow runs on such branches (a deploy on `release/*`, say), it runs that code, with any secrets it uses.
 Choose **Refuse new branches with a name this rule covers** when creating one should be up to the people
-who may skip the rule. A new branch isn't held to the required checks either.
+who may skip the rule. A new branch isn't held to the required checks either, unless the rule says it has to start
+from a commit that has passed them.
 
-The rule's page sets all of this, and two things more:
+**When several rules cover a branch, it has to meet every one.** With a rule for every branch (`**`) that asks for one approval
+and one for `main` that asks for a check, a change to `main` needs both. Someone who can skip one of them is still held by the
+other. So use a broad rule for what always holds, and a narrower one for what a branch asks for besides. The narrower one can't ask for
+less: to let some branches off, leave them out of the broad rule. Each rule's page names the others that cover its branches.
 
+The rule's page sets all of this, and three things more:
+
+- **Branches it leaves out,** where the rule is for a pattern: names or patterns this rule doesn't hold, such as `wip/**`.
 - **Pushing and deleting.** Force pushes and deleting the branch are refused unless you allow them.
 - **Who can skip it.** People, agents and teams you name can merge without the approvals, push directly, and start
   a branch where the rule refuses new ones. Their pull requests still need the required checks, and a lock, or refusing
@@ -567,7 +574,7 @@ The rule's page sets all of this, and two things more:
 then do and how many branches it covers. Pull requests set to merge when they're ready stop waiting for what the rule
 asks, so some may merge at once, and its merge queue is emptied. Turning the rule on again undoes none of that. The rule is
 kept as it is and marked **Off** wherever rules are listed, and its page leads with who turned it off, when, and **Turn
-on**. If a broader pattern's rule covers the branch, that one holds it meanwhile. The audit log has both.
+on**. Any other rule that covers the branch still holds it meanwhile. The audit log has both.
 
 Deleting a rule asks first, and says what anyone who can write could then do. It lets waiting pull requests merge as
 turning it off does. A rule on tags is set through
