@@ -83,6 +83,7 @@ type Mutation {
   convertPullRequestToDraft(input: ConvertPullRequestToDraftInput!): ConvertPullRequestToDraftPayload
   markPullRequestReadyForReview(input: MarkPullRequestReadyForReviewInput!): MarkPullRequestReadyForReviewPayload
   updatePullRequest(input: UpdatePullRequestInput!): UpdatePullRequestPayload
+  requestReviews(input: RequestReviewsInput!): RequestReviewsPayload
   requestReviewsByLogin(input: RequestReviewsByLoginInput!): RequestReviewsByLoginPayload
   createProjectV2(input: CreateProjectV2Input!): CreateProjectV2Payload
   updateProjectV2(input: UpdateProjectV2Input!): UpdateProjectV2Payload
@@ -289,6 +290,8 @@ type Organization implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   projectsV2(first: Int, after: String, last: Int, before: String, query: String, orderBy: ProjectV2Order, minPermissionLevel: ProjectV2PermissionLevel = READ): ProjectV2Connection!
   "githost: whether the viewer may make Projects here (an org's members may)."
   viewerCanCreateProjects: Boolean!
+  "By the name in their address, for somebody inside the organization; anyone else sees none."
+  teams(first: Int, after: String, last: Int, before: String, orderBy: TeamOrder): TeamConnection!
 }
 
 type OrganizationEdge { cursor: String!, node: Organization }
@@ -300,6 +303,11 @@ type Team implements Node {
   slug: String!
   organization: Organization!
 }
+
+enum TeamOrderField { NAME }
+input TeamOrder { field: TeamOrderField!, direction: OrderDirection! }
+type TeamEdge { cursor: String!, node: Team }
+type TeamConnection { nodes: [Team], edges: [TeamEdge], totalCount: Int!, pageInfo: PageInfo! }
 
 type PageInfo {
   hasNextPage: Boolean!
@@ -1265,6 +1273,16 @@ input UpdatePullRequestInput {
   clientMutationId: String
 }
 type UpdatePullRequestPayload { clientMutationId: String, pullRequest: PullRequest }
+input RequestReviewsInput {
+  pullRequestId: ID!
+  userIds: [ID!]
+  botIds: [ID!]
+  teamIds: [ID!]
+  union: Boolean
+  clientMutationId: String
+}
+type RequestReviewsPayload { clientMutationId: String, pullRequest: PullRequest }
+
 input RequestReviewsByLoginInput {
   pullRequestId: ID!
   userLogins: [String!]

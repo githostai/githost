@@ -137,7 +137,6 @@ const held =
 const isLive = s.state !== "ended";
 // What it changed and hasn't pushed, as its runner last saw it (githost#709): only where there's some.
 const unpushed = read.notPushed === null ? null : notPushedOf(read.notPushed.clones);
-const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept, s.place === "githost");
 // Its current session: live, and not renewed by another (a renewed one may still be stopping). One put
 // back to work because its renewal failed is its current session again (githost#981).
 const isCurrent = isLive && (read.renewedBy === null || s.state !== "stopping");
@@ -157,6 +156,9 @@ const off = offOf(s, read.runners);
 const offThere = asleepOff(s, off);
 // The agent's header says how this session stands: it's the one the agent is in.
 const inHeader = head.state.session === s.id;
+// The agent's newest: a stopped agent is in no session, and goes on from this one when it starts again.
+const isNewest = read.about.sessions?.sessions[0]?.id === s.id;
+const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept, s.place === "githost", isNewest && read.about.retired === null && !read.about.revoked);
 // Asked for and not begun: where it was sent says why it waits only a moment later, so the header is read again until
 // it begins. "Working" would otherwise stand over an agent that waits for its person (githost/program#474).
 const toBegin = inHeader && s.state === "starting";
@@ -335,7 +337,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         <h2 id="kept-h" class="ss-h">Its work</h2>
         {wentHere !== null && <p class="ss-went">{s.nativeId === null ? wentUnbegunWords(short, wentHere) : wentWords(short, wentHere)}</p>}
         {!wikiAlone && unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
-          <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
+          <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" || unpushedWhere.kind === "folder" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}
         {s.kept !== null && s.kept.length > 0 && !wikiAlone && <KeptWork kept={wikiGone === null ? s.kept : s.kept.filter((k) => k.repository !== wikiGone.wiki)} computer={s.place === "githost" ? null : runner} counted={read.notPushed !== null} />}
         {wikiGone !== null && <p class="ss-went" id="wiki-left">githost had kept changes {short} left for <a href={wikiPath(wikiGone.repo)}>{wikiGone.repo}'s wiki</a> on a branch, and that branch was deleted. For 90 days after that, the wiki's <a href={branchesPath(wikiGone.wiki)}>Branches page</a> can restore it.</p>}
@@ -362,6 +364,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.resumes !== null && s.resumed === false && <><dt>Started fresh</dt><dd>couldn't resume <a href={sessionPath(name, s.resumes)}>{resumedFrom !== undefined ? <>the session of <Time at={resumedFrom.startedAt} /></> : "its earlier session"}</a>{s.freshWhy !== null ? <>: {s.freshWhy}</> : null}</dd></>}
         {newer && <><dt>{byHandThere ? "Followed by" : "Renewed as"}</dt><dd><a href={sessionPath(name, newer.id)}>the session of <Time at={newer.startedAt} /></a></dd></>}
       </dl>
+      {/* Folded, and far from the message box: whoever comes to write shouldn't meet it. */}
+      {canDelete && !confirmDelete && <p class="ss-delete-link"><a href={`${here}?confirm=delete#delete`}>Delete this transcript…</a></p>}
     </details>
 
     <section aria-labelledby="tx-h" class="ss-conv">
@@ -398,9 +402,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete this transcript" cancel={here}>
         The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.{goes !== null && ` ${goes}`}
       </Confirm>
-    ) : canDelete && (
-      <p class="ss-delete-link"><a href={`${here}?confirm=delete#delete`}>Delete this transcript…</a></p>
-    )}
+    ) : null}
 
     {canWrite && (
       <div class="stack ss-note">
@@ -446,7 +448,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-old pre { margin-block: var(--space-inline); overflow-x: auto; }
   .ss-old-else { margin-block-start: var(--space-inline); font-size: var(--text-sm); }
   .ss-deleted { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
-  .ss-delete-link { margin: 0; font-size: var(--text-sm); }
+  .ss-delete-link { margin: var(--space-parts) 0 var(--space-pair); font-size: var(--text-sm); }
   .ss-delete-link a { color: var(--fg-muted); }
 </style>
 <style is:global>

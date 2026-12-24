@@ -1652,7 +1652,7 @@ export interface HookChange {
   old?: string;
   /** The text after (A, M, R). */
   new?: string;
-  /** A side that isn't text. */
+  /** What the push leaves isn't text, such as a photo, so there's no `new`. An `old` that wasn't text is only absent. */
   binary?: true;
   /** A side left out over a cap (a `partial` hook only; any other is refused before it runs). */
   omitted?: "size" | "total" | "unreadable";

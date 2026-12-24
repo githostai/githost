@@ -221,9 +221,20 @@ void test("a restart that failed says where and why, and what to do where the ne
     ),
     {
       lead: "The restart on studio failed",
-      why: "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again",
+      why: "Claude Code has stopped answering on studio, so no agent can start there. Restart studio, then start the agent again",
       next: null,
     },
+  );
+  // githost-runner 0.9.2 calls it "this computer", which on a phone would be the phone.
+  const ended =
+    "failed: it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: Starting background service\u2026 / Couldn't reach";
+  assert.equal(
+    of(ended, "studio").why,
+    "it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on studio, so no agent can start there. Restart studio, then start the agent again",
+  );
+  assert.equal(
+    of(ended).why,
+    "it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on its computer, so no agent can start there. Restart that computer, then start the agent again",
   );
   // Never a session's id. The computer goes by name only where the reader may see it.
   const still =
