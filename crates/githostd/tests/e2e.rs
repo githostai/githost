@@ -2404,7 +2404,7 @@ fn a_sleeping_session_resumed_in_a_turn_runs() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/sessions/s-iris-1/state" && c.2["state"] == "running"
     });
-    // Past `wake_check_secs`: githostd's own launch, before it slept, never signed in to githost.
+    // Past `wake_check_secs`: how githostd's own launch went, before it slept, isn't held against it.
     assert!(!ends(&mut back, 9), "a session in a turn was stopped");
     let _ = back.kill();
     let _ = back.wait();
@@ -3309,6 +3309,43 @@ fn a_session_that_cant_sign_in_is_started_again_and_then_sleeps_saying_so() {
     }
 }
 
+/// The time a session has to sign in to githost is time its computer was awake: one that slept as the session began
+/// gives it the rest when it wakes. And a githost-runner that starts again doesn't know whether one launched before it
+/// signed in, so it leaves that one alone (githost#1009).
+#[test]
+fn a_session_isnt_stopped_for_the_time_its_computer_slept_or_githost_runner_was_away() {
+    let fake = Fake::start();
+    fake.agent("olive", "x");
+    let cfg = json!({ "plugin_dir": plugin(), "wake_check_secs": 8 });
+    let mut r = start_runner(&fake, cfg.clone(), json!({ "skipMcp": true }));
+    std::fs::create_dir_all(r.home.join("agents/olive")).unwrap();
+    std::fs::write(
+        r.home.join("agents/olive/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "o1", "kind": "start", "session": "s-olive-1", "idle_timeout_minutes": 0,
+        "agent": { "login": "olive", "name": "Olive", "email": "9+olive@noreply.githost.test" } }),
+    );
+    assert_eq!(ack_of(&fake, "o1", 60)["ok"], true);
+    let secs = |n| std::thread::sleep(std::time::Duration::from_secs(n));
+    let signal = |r: &Runner, s| unsafe { libc::kill(r.child.id() as i32, s) };
+    signal(&r, libc::SIGSTOP);
+    secs(12);
+    signal(&r, libc::SIGCONT);
+    secs(3);
+    let missed = |r: &Runner| all_records(r).contains("hasn't asked for its sign-in");
+    assert!(!missed(&r), "{}", all_records(&r));
+
+    killed(&mut r, &fake);
+    let home = r.home.clone();
+    r.home = PathBuf::from("/nonexistent-kept-for-the-restart");
+    let r = start_runner_in(home, &fake, cfg, json!({ "skipMcp": true }));
+    secs(15);
+    assert!(!missed(&r), "{}", all_records(&r));
+}
+
 /// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes
 /// longer than a moment to be listed: it isn't taken for gone, or its container would end under it, with
 /// the message unread.
@@ -3360,6 +3397,106 @@ fn a_woken_session_slow_to_be_listed_isnt_taken_for_asleep() {
     wait_asleep(2);
     assert!(
         woke.elapsed() < std::time::Duration::from_secs(50),
+        "{:?}",
+        woke.elapsed()
+    );
+}
+
+/// An agent that signs in to githost before Claude Code's own command to launch it has come back did sign in: it isn't
+/// started again in its turn a minute later (githost#1009).
+#[test]
+fn a_session_that_signs_in_before_its_launch_returns_isnt_started_again() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "wake_check_secs": 2 }),
+        json!({ "returnsAfterMs": 4000 }),
+    );
+    std::fs::create_dir_all(r.home.join("agents/wren")).unwrap();
+    std::fs::write(
+        r.home.join("agents/wren/.fake-claude.json"),
+        json!({ "idleMs": 30_000 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "w1", "kind": "start", "agent": { "login": "wren" },
+        "session": "s-wren-1", "message": "Count the nests", "by": "owner" }),
+    );
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    std::thread::sleep(Duration::from_secs(8));
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(
+        !records.contains("hasn't asked for its sign-in"),
+        "{records}"
+    );
+    assert_eq!(roster_of(&r)[0]["runs"], 1);
+}
+
+/// githost#1015: woken for a message on a machine where Claude Code is slow to come up, an agent is waited for while its
+/// process is there. Not called asleep, which would end that process, nor started again for being slow to sign in. One
+/// whose process has gone is asleep soon, so githost can try again.
+#[test]
+fn a_slow_wake_for_a_message_is_waited_for_and_a_failed_one_isnt() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "listed_secs": 3, "wake_check_secs": 5, "begin_secs": 60 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/wren")).unwrap();
+    let script = |idle: u64| {
+        std::fs::write(
+            r.home.join("agents/wren/.fake-claude.json"),
+            json!({ "idleMs": idle }).to_string(),
+        )
+        .unwrap();
+    };
+    let knobs = |v: serde_json::Value| {
+        std::fs::write(r.home.join("claude/fake/knobs.json"), v.to_string()).unwrap();
+    };
+    let path = "/api/runner/sessions/s-wren-1/state";
+    let asleep = || {
+        let calls = fake.calls(path);
+        calls.iter().filter(|c| c.2["state"] == "asleep").count()
+    };
+    let wait_asleep = |n: usize| {
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while asleep() < n {
+            assert!(Instant::now() < deadline, "never asleep {n}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    let agent = json!({ "login": "wren" });
+    script(500);
+    fake.push_job(json!({ "id": "w1", "kind": "start", "agent": agent,
+        "session": "s-wren-1", "message": "Count the nests", "by": "owner" }));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    wait_asleep(1);
+
+    // Slow, and silent about githost for all of it.
+    knobs(json!({ "resumeQuiet": true, "listedAfterMs": 15_000, "skipMcp": true }));
+    script(17_000);
+    fake.push_job(json!({ "id": "w2", "kind": "wake", "agent": agent, "session": "s-wren-1" }));
+    assert_eq!(ack_of(&fake, "w2", 60)["ok"], true);
+    let woke = Instant::now();
+    while woke.elapsed() < Duration::from_secs(14) {
+        assert_eq!(asleep(), 1, "asleep {:?} after its wake", woke.elapsed());
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(roster_of(&r)[0]["runs"], 2, "started again for being slow");
+    wait_asleep(2);
+
+    // Gone before it was ever listed.
+    knobs(json!({ "resumeQuiet": true, "listedAfterMs": 60_000, "skipMcp": true }));
+    script(200);
+    fake.push_job(json!({ "id": "w3", "kind": "wake", "agent": agent, "session": "s-wren-1" }));
+    assert_eq!(ack_of(&fake, "w3", 60)["ok"], true);
+    let woke = Instant::now();
+    wait_asleep(3);
+    assert!(
+        woke.elapsed() < Duration::from_secs(20),
         "{:?}",
         woke.elapsed()
     );

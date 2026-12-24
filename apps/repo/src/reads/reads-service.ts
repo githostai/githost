@@ -493,6 +493,7 @@ async function mergedPage<T, R>(
         tenantId: p.tenantId,
         items: Merge.itemsOf(p.page, kind.pick),
         cursor,
+        readTo: p.page.readTo,
       });
       if (p.page.head !== undefined) heads.set(p.tenantId, String(p.page.head));
     }
