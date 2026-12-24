@@ -426,7 +426,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <div class="set-sheet">
           {turningOff ? (
             <Confirm id="off" title={`Turn off the rule for ${pattern}?`} action={here} name="action" value="off" confirm="Turn off this rule" cancel={here} neutral>
-              {covers !== null && `It covers ${covers === 0 ? "no branch" : covers === 1 ? "1 branch" : `${covers} branches`} now. `}{without} {lets} Some may merge at once, and turning the rule on again undoes none of that. The rule is kept as it is, and shown as off, until somebody turns it on.
+              {covers !== null && `It covers ${covers === 0 ? "no branch" : covers === 1 ? "1 branch" : `${covers} branches`} now. `}{`${without} ${lets}`} Some may merge at once, and turning the rule on again undoes none of that. The rule is kept as it is, and shown as off, until somebody turns it on.
             </Confirm>
           ) : (
             <div class="set-row skip-row">
@@ -444,7 +444,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <div class="set-sheet">
           {deleting ? (
             <Confirm id="delete" title={`Delete the rule for ${pattern}?`} action={here} name="action" value="delete" confirm="Delete this rule" cancel={here}>
-              {off !== null ? "It's off, so nothing changes but that it can't be turned on again." : under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} from then on.`} {off === null && `${lets} Some may merge at once.`} The branch and its commits stay as they are.
+              {off !== null ? "It's off, so nothing changes but that it can't be turned on again." : under === null ? onceDeleted(rule, pattern, isDefault) : `The rule for ${shortName(under.pattern)} covers ${pattern} from then on.`}{off === null && ` ${lets} Some may merge at once.`} The branch and its commits stay as they are.
             </Confirm>
           ) : (
             <div class="set-row skip-row">

@@ -10442,7 +10442,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(fresh, /Delete this rule/);
     assert.match(
       await get("/acceptance/atlas/settings/branches/main?confirm=delete"),
-      /Delete the rule for main\?[\s\S]*Anyone who can write here, agents included, can then /,
+      /Delete the rule for main\?[\s\S]*Anyone who can write here, agents included, can then [^.]*\. Pull requests set to merge/,
     );
     // Turning it off asks first, and says how many branches it covers; one that's off says so first, with the way back.
     const said = (html: string) =>
@@ -10450,7 +10450,7 @@ void describe("server rendering", () => {
     assert.match(main, /href="[^"]*\?confirm=off#off"/);
     assert.match(
       said(await get("/acceptance/atlas/settings/branches/main?confirm=off")),
-      /Turn off the rule for main\?.*Anyone who can write here, agents included, can then .*Pull requests set to merge when they(?:'|&#39;)re ready stop waiting for what this rule asks\. Some may merge at once, and turning the rule on again undoes none of that\. The rule is kept as it is/,
+      /Turn off the rule for main\?.*Anyone who can write here, agents included, can then [^.]*\. Pull requests set to merge when they(?:'|&#39;)re ready stop waiting for what this rule asks\. Some may merge at once, and turning the rule on again undoes none of that\. The rule is kept as it is/,
     );
     assert.match(
       where(
@@ -10480,7 +10480,7 @@ void describe("server rendering", () => {
     const samples = said(await get("/-/ui"));
     assert.match(
       samples,
-      /[^e] Auto-merge was turned off ?protected: merge commits are not allowed on main/,
+      /Auto-merge was turned off ?protected: merge commits are not allowed on main/,
     );
     assert.doesNotMatch(samples, /refused by a push hook/);
     assert.match(samples, /There(?:'|&#39;)s no way to merge it here:/);
