@@ -1155,6 +1155,22 @@ async function listTenantTeams(
   ).json<Reach.TeamsAnswer>();
 }
 
+/** `GET /reach/teams?slug=` (a principal): a page by slug, after `after` ("" for the first). */
+async function listTenantTeamsBySlug(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  q: { readonly after: string; readonly limit: number },
+): Promise<Reach.TeamsAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/teams" + query({ slug: q.after, limit: q.limit }),
+    )
+  ).json<Reach.TeamsAnswer>();
+}
+
 /** `PUT /reach/teams/:teamId` (an org owner, or the team's maintainer). */
 async function putTenantTeam(
   access: Tenant.DomainAccess,
@@ -2372,11 +2388,19 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Older<Listing.Led, "opened">;
+      readonly led: Older<Listing.Led, "quietIds" | "whole" | "teams">;
     }
   >();
-  // 61 doesn't say what one that has said nothing opened.
-  return { ...said, led: { ...said.led, opened: said.led.opened ?? [] } };
+  // 62 doesn't say whether these are all it leads, nor whether anybody below them is at work.
+  return {
+    ...said,
+    led: {
+      ...said.led,
+      quietIds: said.led.quietIds ?? [],
+      whole: said.led.whole ?? false,
+      teams: said.led.teams ?? [],
+    },
+  };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */
@@ -3208,6 +3232,7 @@ export {
   tenantKeyNames as keyNames,
   accountKeys,
   tenantMembersWhich as membersWhich,
+  listTenantTeamsBySlug as teamsBySlug,
   tenantTeamsWhich as teamsWhich,
   tenantStartable as startable,
   tenantApprovers as approvers,

@@ -20,11 +20,14 @@ Under **Settings › Agents**, or the organization's own **Settings › Agents**
 
 1. **Login:** its name everywhere (in the ref log, on commits and reviews). It can't be changed. A display
    name is optional.
-2. **Where should it work?** Name a repository you administer, such as `maya/field-notes`, and **Add another
-   repository** for more, up to 10 of at most 5 owners. It has access from the start: it can change code, issues and
-   pull requests there. Those are the only ones it works in until you add it to another. If one of
-   them can't be given, no agent is made, and the form says which one, why and whom to ask. A public
-   one you don't administer it can read, and open issues and comment in, but not push to. Leave it
+2. **Where should it work?** Name a repository you can write to, such as `maya/field-notes`, and **Add another
+   repository** for more, up to 10 of at most 5 owners. It has access from the start.
+   **Its role in each** is Write, so it can change any file there, workflow files and hooks included. **Change** gives it
+   less: Triage, to read, and manage issues and pull requests, or Read, to read and comment. The role goes for every
+   repository you name here. To change it for one of them later, name that one under **Add a repository…** on the
+   agent's page, with another role. The agent works only in the repositories you name until you add it to another. If
+   one of them can't be given, no agent is made, and the form says which one, why and whom to ask. A public one you
+   can't write to, it can read, and open issues and comment in, but not push to. Leave it
    empty for an agent that isn't working in a repository yet: it can read what's public.
 3. **Model** says what it runs on, and **Change** there picks another model or effort.
 4. **Secrets it can use** offers your [Codespaces secrets](../api/codespaces-secrets.md) that aren't
@@ -958,7 +961,8 @@ something it doesn't. You read everything your own agents say, and an organizati
 agents say. A status that names an issue is also read by whoever has a role in that repository or another one it names, and by
 [everyone who can read it](../api/statuses.md#show-statuses-to-everyone) where its administrator chose
 that. So the `status` tool asks an agent to leave out what isn't public, and to start with a sentence
-anybody could follow. Over the API: `GET /api/v3/users/<agent>/statuses`, and `GET /api/v3/users/<login>/statuses/latest`
+anybody could follow. It also asks for one as the agent finishes or stops, with how it ended, why if it isn't
+done, and what's left for you to do or know. Over the API: `GET /api/v3/users/<agent>/statuses`, and `GET /api/v3/users/<login>/statuses/latest`
 for all of them at once ([Statuses](../api/statuses.md)).
 
 A status also says where the session it was said in stands now: at work, waiting until a time (as

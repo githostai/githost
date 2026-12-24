@@ -31,6 +31,8 @@ export interface RefNow {
   readonly title: string;
   readonly isPull: boolean;
   readonly state: "open" | "closed" | "merged";
+  /** When it was merged, or else closed; undefined while it's open, and where nothing says. */
+  readonly closedAt?: number | undefined;
   /** What landed for an issue, where the page asked. */
   readonly landed?: Said.Landed | undefined;
 }

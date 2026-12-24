@@ -188,9 +188,12 @@ function parseAnswered(body: Json): Timeline.Answered {
     !isInt(body.at) ||
     !isInt(body.heardAt) ||
     !isStr(body.session) ||
-    body.session === ""
+    body.session === "" ||
+    (body.delivery !== undefined && !isStr(body.delivery))
   )
-    return contract("an answer is {id, by, text, via, at, heardAt, session}");
+    return contract(
+      "an answer is {id, by, text, via, at, heardAt, session, delivery?}",
+    );
   return {
     id: body.id,
     by: body.by,
@@ -199,6 +202,7 @@ function parseAnswered(body: Json): Timeline.Answered {
     at: body.at,
     heardAt: body.heardAt,
     session: body.session,
+    ...(body.delivery === undefined ? {} : { delivery: body.delivery }),
   };
 }
 
@@ -242,6 +246,7 @@ function keepAnswer(
       accountId: agentId,
       at: a.heardAt,
       session: a.session,
+      delivery: a.delivery,
     });
   });
 }

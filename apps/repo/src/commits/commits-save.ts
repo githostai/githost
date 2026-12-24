@@ -10,7 +10,11 @@
 // Subrequests, a fixed bound: the read of a renamed file 1, then two rounds of commitFiles (≤12,
 // COMMIT_CALLS), a read of the file now 1 and the merge 1: ≤29. Two rounds and never a third: a
 // file that moves again in between answers unsaved, merged as far as it goes.
-import type { CodeActions, CodeGranted } from "@githost/engine/contract";
+import type {
+  CodeActions,
+  CodeGranted,
+  PathTwice,
+} from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
 import { readableFor } from "../packs/readable-ops.ts";
@@ -32,6 +36,8 @@ interface Now {
   readonly blob: Repo.Oid;
   readonly mode: number;
   readonly content: string | null;
+  /** Its path is listed twice in a folder on the way, and this is the first of the two. */
+  readonly twice?: PathTwice | undefined;
 }
 
 /** The commit a save reads the file at: its branch's tip, or where its new branch starts. */
@@ -56,6 +62,7 @@ async function fileNow(
     readonly oid: string;
     readonly mode: string;
     readonly content?: string | undefined;
+    readonly twice?: PathTwice | undefined;
   }>(grant, "contents", { commit, path });
   if (!r.ok) {
     if (r.status === 404) return null;
@@ -73,6 +80,7 @@ async function fileNow(
     blob: r.value.oid,
     mode: Number.parseInt(r.value.mode, 8) === 0o100755 ? 0o100755 : 0o100644,
     content,
+    twice: r.value.twice,
   };
 }
 

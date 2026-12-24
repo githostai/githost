@@ -640,7 +640,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "The org's teams by id, paged, each with its member count, and the total (a trigger-kept count).",
+      "The org's teams by id after `after`, or by slug after `slug`, paged, each with its member count, and the total (a trigger-kept count).",
     // A page (≤100) and the trigger-kept total: measured 13 read with 6 teams, 107 with 121, a full page.
     rows: { read: 115, written: 0 },
   },
@@ -2135,9 +2135,10 @@ const TENANT_ROUTES: readonly Route[] = [
     // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead. One on a computer
     // that's been offline a day reads the caller's newest message to it, by its index. One that has never said
     // anything reads what it opened (at most 4 rows, by its index), and those repositories are ranked for the caller.
-    rows: { read: 80, written: 0, each: { read: 11, written: 0, most: 100 } },
+    // Whether anybody below one is at work reads one of them and at most TEAM_LOOK + 1 with a session up, for each of the LED_SCAN, by index.
+    rows: { read: 760, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it; each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",

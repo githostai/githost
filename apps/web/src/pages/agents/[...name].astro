@@ -745,13 +745,14 @@ const computers = Object.fromEntries(sessions.flatMap((x) => {
 const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 // What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
 const workLeft = a?.retired?.work ?? a?.halt?.work ?? null;
-const workSaid = workLeft === null ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null, a?.agent.name ?? login);
+// Revoked, it isn't started again as it is: revokedThere below says where its folder is and what to do.
+const workSaid = workLeft === null || (workLeft.still && a?.leftByRevoked != null) ? null : leftWorkWords(workLeft, nameOfRunner(workLeft.runner) ?? null, "it", retired !== null, a?.agent.name ?? login);
 const workAt = workLeft === null ? null : sessionPath(login, workLeft.session);
 // What an earlier session left in a codespace it no longer runs in, and the one place that settles it: the codespace
 // to start, for its person, or that session for why it couldn't be saved.
 const leftBehind = (a?.leftElsewhere ?? []).filter((w) => w.session !== workLeft?.session).flatMap((w) => {
   const there = codespaces.find((c) => c.id === w.runner);
-  const said = leftWorkWords(w, nameOfRunner(w.runner) ?? null, "an earlier session");
+  const said = leftWorkWords(w, nameOfRunner(w.runner) ?? null, "an earlier session", false, a?.agent.name ?? login);
   if (said === null) return [];
   const link = said.more !== null ? { href: sessionPath(login, w.session), text: said.more } : there !== undefined ? { href: ownCodespacePath(there.name), text: `Open ${there.displayName}` } : null;
   return [{ ...said, link }];
@@ -1203,7 +1204,7 @@ const haltRunner = live === undefined ? null : (() => {
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
           {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-          {onlyThere}{madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
+          {onlyThere}{madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "You can restore it from this page."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
         </Confirm>
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
@@ -1218,7 +1219,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
-        <OnCard status={on.latest} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
@@ -1367,7 +1368,7 @@ const haltRunner = live === undefined ? null : (() => {
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
               {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-              {onlyThere}{madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
+              {onlyThere}{madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "You can restore it from this page."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
             </Confirm>
           ) : (
             <ul class="sheet pf-creds">

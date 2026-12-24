@@ -293,18 +293,19 @@ function troubleOf(
         act: i.owner === viewer ? { kind: "sign-in" } : many,
       };
     case "no-githost":
-      // The computer may only have been slow, so starting it again comes first. Where that doesn't help, something there keeps
-      // its tools from githost-runner, and a new githost-runner is what to try (githost#1009).
+      // The computer may only have been slow, so waking it comes first: it has what it was asked, which a new session
+      // wouldn't. Where that doesn't help, something there keeps its tools from githost-runner, and a new
+      // githost-runner is what to try (githost#1009).
       return {
         ...base,
         title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
         detail:
           i.machine === null
             ? null
-            : `Start ${n === 1 ? "it" : "them"} again. If this happens again, update githost-runner on ${n === 1 ? "its" : "their"} computer.`,
+            : `Wake, or a message, has ${n === 1 ? "it" : "each of them"} try again. If this happens again, update githost-runner on ${n === 1 ? "its" : "their"} computer.`,
         act:
           i.machine === null && one !== null
-            ? { kind: "restart", agent: one }
+            ? { kind: "wake", agent: one }
             : there,
       };
     case "disk-full":
@@ -353,8 +354,14 @@ function troubleOf(
           detail: `${they} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
           act: null,
         };
-      // Asleep or still up, it goes on in the same conversation: Wake is on its page (githost#915).
-      if (i.cause === "turn-refused")
+      // Asleep or still up, it goes on in the same conversation: Wake is on its page (githost#915). So does whatever a
+      // message wakes: a new session wouldn't have what it was asked (githost#1009).
+      if (
+        i.cause === "turn-refused" ||
+        (i.cause !== null &&
+          isCause(i.cause) &&
+          causeRow(i.cause).messageWakes === true)
+      )
         return {
           ...base,
           title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
@@ -829,13 +836,124 @@ export interface Answer {
   readonly bad: boolean;
 }
 
-/** Of somebody whose agents have all yet to be started: that none is stuck would sound as if they were at work. */
+/** Of somebody whose agents have all yet to be started: that none waits would sound as if they were at work. */
 function notBegun(names: readonly string[]): string | undefined {
   const [only] = names;
   if (only === undefined) return undefined;
   return names.length === 1
     ? `githost hasn't started ${only} yet.`
     : "githost hasn't started any of your agents yet.";
+}
+
+/** The agents the reader leads directly that don't wait for them: how many are in a turn or on their way up. */
+export interface Moving {
+  readonly working: number;
+  readonly not: number;
+  /** When one last stopped, in words ("20 minutes ago"); null where nothing says. */
+  readonly last: string | null;
+  /** The one, by name, where it's one. */
+  readonly name: string | null;
+  /** Others stopped or were done a day ago or more, and aren't in the counts. */
+  readonly quiet: boolean;
+  /** Whether any agent that those not at work started, at any depth, is: "unknown" where Home can't tell; null for none started. */
+  readonly team: "working" | "still" | "unknown" | null;
+  /** Whether that's every agent of theirs, or some that Home doesn't read were started by those. */
+  readonly all: boolean;
+}
+
+/**
+ * That none waits for the reader, then whether anything is moving. githost can't tell one that's done from one that
+ * stopped halfway without a goal, so it never says that none is stuck, nor that one rests (githost#157).
+ */
+function movingWords(m: Moving | undefined): readonly string[] {
+  const none = "None of your agents is waiting for you";
+  if (m === undefined) return [`${none}.`];
+  const { working, name, last } = m;
+  const n = working + m.not;
+  if (!m.all)
+    return [
+      `${none}.`,
+      ...ofThoseLed(m, false),
+      working === 0 && (m.team === "working" || m.team === "unknown")
+        ? `${n === 1 && name !== null ? SEE_TEAM : SEE_TEAMS}.`
+        : "",
+    ];
+  if (n === 1 && !m.quiet)
+    return working === 1
+      ? [`${name ?? "Your agent"} is working, and isn't waiting for you.`]
+      : [
+          `${name ?? "Your agent"} isn't working now, and isn't waiting for you.`,
+          last === null ? "" : `It stopped ${last}.`,
+        ];
+  if (working === 0)
+    return n === 0 && !m.quiet
+      ? [`${none}.`]
+      : [
+          `${none}, and none is working now.`,
+          last === null ? "" : `The last one stopped ${last}.`,
+        ];
+  return [`${none}.`, m.quiet ? `${areWorking(working)}.` : countsWords(m)];
+}
+
+const areWorking = (n: number): string =>
+  `${String(n)} ${n === 1 ? "is" : "are"} working now`;
+
+/** "3 are working now, and 2 aren't." */
+const countsWords = ({ working, not }: Moving): string =>
+  not === 0
+    ? `All ${String(working)} are working now.`
+    : `${areWorking(working)}, and ${String(not)} ${not === 1 ? "isn't" : "aren't"}.`;
+
+/** Links to the page that shows who works under whom, where the line says that somebody there does. */
+export const SEE_TEAM = "See the team";
+export const SEE_TEAMS = "See their teams";
+
+/** After one or several that don't work: a lead rests while its team works, and "it stopped" alone would say it all had. */
+const teamWords = (team: Moving["team"], they: "it" | "they"): string =>
+  team === "working"
+    ? `, but agents ${they} started are`
+    : team === "unknown"
+      ? `, but agents ${they} started may be`
+      : team === "still"
+        ? `, and neither is any agent ${they} started`
+        : "";
+
+/** Of somebody whose agents started others, only what those they lead do: a single lead by its name. */
+function ofThoseLed(m: Moving, others: boolean): readonly string[] {
+  const { working, last, name } = m;
+  const n = working + m.not;
+  if (n === 0 && m.team === null) return [];
+  if (n === 1 && name !== null)
+    return working === 1
+      ? [`${name} is working now.`]
+      : [
+          `${name} isn't working now${teamWords(m.team, "it")}.`,
+          last === null || m.team !== null ? "" : `It stopped ${last}.`,
+        ];
+  if (working === 0)
+    return [
+      `None of ${others ? "the others" : "those"} you lead yourself is working now${teamWords(m.team, "they")}.`,
+      last === null || m.team !== null ? "" : `The last one stopped ${last}.`,
+    ];
+  return [
+    `Of ${m.quiet ? (others ? "the others" : "those") : `the ${String(n)}${others ? " others" : ""}`} you lead yourself, ${areWorking(working)}.`,
+  ];
+}
+
+/** The same of the others, beside those that wait for the reader. */
+function othersMoving(m: Moving | undefined): string {
+  if (m === undefined || m.working + m.not === 0) return "";
+  const { working, not } = m;
+  if (!m.all) return ofThoseLed(m, true)[0] ?? "";
+  if (working + not === 1 && !m.quiet)
+    return working === 1
+      ? "The other one is working now."
+      : "The other one isn't working now.";
+  if (working === 0) return "None of the others is working now.";
+  if (m.quiet) return `Of the others, ${areWorking(working)}.`;
+  return not === 0
+    ? "The others are working now."
+    : `Of the others, ${countsWords(m)}`;
 }
 
 /** Who waits for the reader, or how much: the page's list under it holds as many. */
@@ -851,8 +969,8 @@ function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
 
 /**
  * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
- * then what goes on by itself, with when. Spend joins it when it's far past usual. It says that none is stuck only
- * where every agent of theirs was counted, in every organization, and each was heard from (githost#157).
+ * then what goes on by itself, with when, or else whether anything is moving. Spend joins it when it's far past usual.
+ * It says how many work only where every agent of theirs was read, and each says whether it does (githost#157).
  */
 export function answerOf(i: {
   readonly needs: Needs | Failed;
@@ -864,7 +982,7 @@ export function answerOf(i: {
   readonly anyAgents: boolean;
   /** Every agent of the viewer's, where githost has started none of them yet: by name. Empty otherwise. */
   readonly unstarted?: readonly string[] | undefined;
-  /** What waits for the viewer, as the page lists it, and whether the viewer has other agents (githost#388). */
+  /** What waits for the viewer, as the page lists it, (githost#388). */
   readonly waiting?:
     | {
         /** Who waits, by name, one for each thing in the list; null where nobody is known to. */
@@ -873,11 +991,12 @@ export function answerOf(i: {
         readonly agents: boolean;
         /** They're all the viewer's own; else some are other people's, who asked the viewer. */
         readonly yours: boolean;
-        readonly others: boolean;
         /** Everything asked of the viewer was read: without it, one that waits may be missing. */
         readonly whole: boolean;
       }
     | undefined;
+  /** Those that don't wait for them; undefined where not every agent was read. */
+  readonly moving?: Moving | undefined;
   /** How many things their agents finished stand under Ready to try. */
   readonly tries?: number | undefined;
 }): Answer {
@@ -947,23 +1066,25 @@ export function answerOf(i: {
   const past = needs.more || i.waiting?.whole === false;
   const others =
     // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to try, the
-    // line is long enough for a phone: anything stuck has its own entry.
-    i.waiting?.others !== true || goesOn !== "" || past || tries !== ""
+    // line is long enough for a phone.
+    waits === "" || goesOn !== "" || past || tries !== ""
       ? ""
-      : "Nothing else is stuck.";
-  // One that waits isn't at work, and nobody can say it of one that isn't getting messages, so with one it's never said that none is stuck.
+      : othersMoving(i.moving);
+  const begun = notBegun(i.unstarted ?? []);
   const fine =
     news.length > 0
-      ? others
+      ? [others]
       : past
-        ? "None of the agents counted here is stuck."
-        : anyAgents
-          ? (notBegun(i.unstarted ?? []) ?? "None of your agents is stuck.")
-          : "No agents at work yet.";
+        ? ["None of the agents counted here is waiting for you."]
+        : !anyAgents
+          ? ["No agents at work yet."]
+          : begun !== undefined
+            ? [begun]
+            : movingWords(i.moving);
   const said = [
     spends,
     ...news,
-    fine,
+    ...fine,
     ...(waits === "" ? [theirs] : []),
     ...(spends === "" && tries === "" && anyAgents && usual !== null
       ? ["Spend is within the usual."]

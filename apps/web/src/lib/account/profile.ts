@@ -136,7 +136,13 @@ import {
   type Under,
   type Unsettled,
 } from "./answers";
-import { readAnswers } from "./read-answers";
+import { readSaid } from "./read-answers";
+import {
+  settledBy,
+  stoppedSince,
+  wordsToShow,
+  type LastWords,
+} from "./last-words";
 import { mayDo, type MayDo, type RolesRead } from "./may-do";
 
 const accountAccess = async (
@@ -844,6 +850,10 @@ export interface AgentStream {
   readonly under: ReadonlyMap<string, Under>;
   /** Those an open page asks about again. */
   readonly unsettled: Unsettled;
+  /** Since when it has done nothing in its newest session; null while it's at work there. */
+  readonly stopped: number | null;
+  /** The last thing it said there, once it has stopped, where that's newer than `latest` (last-words.ts). */
+  readonly last: LastWords | null;
 }
 
 /**
@@ -1390,7 +1400,12 @@ async function profileOf(
       : [],
   );
   const askedBelow = askedBy(below, s.viewerId);
-  const [{ who, personRevoked }, repo, answers, inInbox] = await Promise.all([
+  const newest = sessions.find(isCurrent) ?? sessions[0];
+  const stopped =
+    streamRead === null || newest === undefined
+      ? null
+      : stoppedSince(sessionFrom(newest, agent.login, String));
+  const [{ who, personRevoked }, repo, said, inInbox] = await Promise.all([
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
@@ -1401,7 +1416,12 @@ async function profileOf(
       ...saidOn.flatMap((st) => (st.issue === null ? [] : [st.issue.repoId])),
       ...pullEntries.map((e) => e.repoId),
     ]),
-    readAnswers(s, agent.id, toAsk(askedIt)),
+    readSaid(
+      s,
+      agent.id,
+      toAsk(askedIt),
+      stopped === null ? undefined : newest?.id,
+    ),
     // Whether the reader has answered what it asked them (1, only where it asked them something). Without it, the
     // page says so once the agent has read the answer.
     // The same of those below it, in the same call.
@@ -1588,6 +1608,8 @@ async function profileOf(
       : sessionFrom(current, agent.login, loginOf),
   );
   const read = Date.now();
+  const under = answersUnder(askedIt, said.answers, doing, read);
+  const waits = unsettled(askedIt, said.answers, doing, read);
   return {
     agent,
     name: shownName(account.name, agent.login),
@@ -1929,11 +1951,21 @@ async function profileOf(
             }),
             latest: latestRead === null ? null : statusOf(latestRead),
             unheard: streamRead.unheard ?? 0,
-            under: answersUnder(askedIt, answers, doing, read),
-            unsettled: unsettled(askedIt, answers, doing, read),
+            under,
+            unsettled: {
+              ...waits,
+              until: soonest([waits.until, settledBy(stopped, read)]),
+            },
+            stopped,
+            last: wordsToShow(said.last, stopped, latestRead, under),
           },
   };
 }
+
+const soonest = (times: readonly (number | null)[]): number | null => {
+  const known = times.flatMap((t) => t ?? []);
+  return known.length === 0 ? null : Math.min(...known);
+};
 
 /** An agent's activity as its page read it: from its home, or the merged reads. */
 interface FeedRead {

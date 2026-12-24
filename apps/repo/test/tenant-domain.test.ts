@@ -14142,6 +14142,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       at: now - 60_000,
       heardAt: now - 50_000,
       session: "s-1",
+      delivery: "0a1b2c3d",
     };
     const as_ = (who: Account): Caller => ({
       kind: "service",
@@ -14173,6 +14174,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         heard: expect.objectContaining({
           at: kept.heardAt,
           session: "s-1",
+          delivery: kept.delivery,
         }) as unknown,
       }),
     ]);

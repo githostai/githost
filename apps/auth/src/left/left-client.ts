@@ -1,16 +1,10 @@
 // Typed calls to the left aspect: at a retired agent's object, and what that asks of a person's.
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type * as Account from "../account/account.ts";
-import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import type * as Left from "./left.ts";
 
 const pathOf = (id: number): string => "/left/" + String(id);
-
-/** A row as an Account answers it that still runs release 61: it says nothing of what a download lacks. */
-type OlderPage = Omit<Left.Page, "left"> & {
-  readonly left: readonly Older<Left.View, "missing">[];
-};
 
 /** `GET /left`: what a retired agent's machine couldn't save, as this caller sees it. */
 async function viewLeft(
@@ -24,11 +18,7 @@ async function viewLeft(
     "/left",
     null,
   );
-  const page = await response.json<OlderPage>();
-  return {
-    ...page,
-    left: page.left.map((l) => ({ ...l, missing: l.missing ?? null })),
-  };
+  return await response.json<Left.Page>();
 }
 
 /** `GET /left/:id`: one download's bytes, as they come. */

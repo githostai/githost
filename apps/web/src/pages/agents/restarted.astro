@@ -22,7 +22,7 @@ const { agents: found, unread, links, ownerIds } = await agentsRestarted(service
 const pressed = pressedAt(Astro.url);
 const justPressed = pressed !== undefined;
 const agents = notBackFirst(found.map((f) => ({ ...f, since: sinceOf(f, unread.includes(f.owner), pressed) })));
-const failed = await restartsFailed(services, agents.flatMap((f) => f.since === "not" && f.agent.trouble?.kind === "unheard" ? [f.agent] : []), ownerIds);
+const failed = await restartsFailed(services, agents.flatMap((f) => f.since === "not" && (f.agent.trouble?.kind === "unheard" || (f.agent.trouble?.kind === "fault" && f.agent.trouble.cause === "start-failed")) ? [f.agent] : []), ownerIds);
 const self = me.name.toLowerCase();
 const words = sinceWords(agents.map((f) => ({ name: f.agent.login.slice(f.agent.login.indexOf("/") + 1), since: f.since })), !justPressed);
 // One that runs again and still gets nothing is known about a minute after, so for a while an answer isn't the last.

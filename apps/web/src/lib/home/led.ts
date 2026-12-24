@@ -1,6 +1,11 @@
 // The agents the viewer leads directly, as Home shows them, with no reads (./agents.ts reads): each with
 // its newest words, the goal it was set, and why it isn't working where it has stopped.
-import { Listing } from "@githost/repo/tenant";
+import {
+  standingWords,
+  type Standing as StandingName,
+} from "@githost/lib/standing";
+import { Listing, Standing } from "@githost/repo/tenant";
+import { waitsForPlace } from "@githost/lib/machine-state";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
@@ -20,6 +25,8 @@ import {
   onlyRef,
   type RefsNow,
   type StatusRef,
+  refKey,
+  statusRefs,
 } from "../status-refs.ts";
 
 /**
@@ -75,7 +82,64 @@ export const saysDoneWords = ({
     ? `says it's done with “${sentence}”`
     : `says its goal is done: “${sentence}”`;
 
+/** How one that isn't at work stands, and since when: its status is from before that, however fresh it reads (githost#157). */
+export interface NotAtWork {
+  readonly words: string;
+  readonly since: number;
+  /** `words` say something that happened then; otherwise it has gone on since. */
+  readonly happened: boolean;
+}
+
+/** Those a row says nothing of beside its status: it's at work, or something else on the row has said it. */
+const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
+  "working",
+  "starting",
+  "stuck",
+  "stopped",
+  "revoked",
+  "retired",
+  "unavailable",
+  // It may be at work with a token alone, where githost has no session of its to go by.
+  "not-started",
+]);
+
+/** Null for one at work, and where nothing says since when. */
+function notAtWork(
+  a: Listing.Listed,
+  viewerId: number | null,
+  now: number,
+): NotAtWork | null {
+  if (
+    a.asks === null &&
+    a.stop === null &&
+    a.machine !== null &&
+    waitsForPlace(a.run.state, a.machine.state)
+  )
+    return {
+      words: "Waiting for a place to run",
+      since: a.machine.since,
+      happened: false,
+    };
+  const stands = Standing.ofRow(a, now);
+  if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
+  const happened = stands.is === "goal-not-done" || stands.is === "ended";
+  return {
+    words:
+      stands.is === "goal-not-done"
+        ? "Ended its turn with its goal not done"
+        : standingWords(stands, viewerId).label,
+    since: stands.since,
+    happened,
+  };
+}
+
 export interface LedAgent extends AgentSaid {
+  /** How it stands where it isn't at work; null where it is, or `stopped` says it. */
+  readonly rests: NotAtWork | null;
+  /** Whether any agent below it is at work: "unknown" past those Home's read looks at; null where none answers to it. */
+  readonly team: "working" | "still" | "unknown" | null;
+  /** What its status names that is done since (doneSince). */
+  readonly since: readonly DoneSince[];
   /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
   readonly opened: Opened | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
@@ -266,6 +330,54 @@ export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
       : [onlyRef(goal.sentence) ?? [], shownRefs(goal.shows)].flat(),
   );
 
+/** The issues and pull requests that their words name, whoever spoke last first: what has become of them since. */
+export const saidRefs = (agents: readonly LedAgent[]): StatusRef[] =>
+  agents
+    .flatMap(({ said }) => said ?? [])
+    .toSorted((a, b) => b.at - a.at)
+    .flatMap((said) => statusRefs(said));
+
+/** One its status names that has been merged or closed since it said so. */
+export interface DoneSince extends StatusRef {
+  readonly title: string;
+  readonly isPull: boolean;
+  readonly merged: boolean;
+  readonly at: number;
+}
+
+const MOST_SINCE = 2;
+
+/**
+ * What its status names that was merged or closed after it said so, the newest first: "waiting for you to merge #2"
+ * stays up long after its reader has (githost#157). An agent seldom says more once that's done.
+ */
+export const doneSince = (
+  said: LedAgent["said"],
+  links: RefsNow,
+): readonly DoneSince[] =>
+  said === null
+    ? []
+    : statusRefs(said)
+        .flatMap((r): DoneSince[] => {
+          const now = links.get(refKey(r));
+          return now == null ||
+            now.closedAt === undefined ||
+            now.closedAt <= said.at
+            ? []
+            : [
+                {
+                  repo: now.repo,
+                  number: r.number,
+                  title: now.title,
+                  isPull: now.isPull,
+                  merged: now.state === "merged",
+                  at: now.closedAt,
+                },
+              ];
+        })
+        .toSorted((a, b) => b.at - a.at)
+        .slice(0, MOST_SINCE);
+
 /** With its goal in words, by the titles that lookup found. */
 export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
   if (a.goal === null) return a;
@@ -335,24 +447,90 @@ export function awayOf(
     .toSorted((a, b) => a.since - b.since);
 }
 
+const teamOf = (t: Listing.Team | undefined): LedAgent["team"] =>
+  t === undefined
+    ? null
+    : t.working === null
+      ? "unknown"
+      : t.working
+        ? "working"
+        : "still";
+
+/** What several teams come to: one at work settles it. */
+const teamOfAll = (teams: readonly LedAgent["team"][]): LedAgent["team"] =>
+  (["working", "unknown", "still"] as const).find((t) => teams.includes(t)) ??
+  null;
+
+/**
+ * How many of `agents` work and how many don't, of those that don't wait for the viewer, and when one last stopped.
+ * Undefined where one can't be told: it may be at work with a token alone.
+ */
+export function movingOf(
+  agents: readonly LedAgent[],
+  quietTeam: LedAgent["team"] = null,
+):
+  | {
+      readonly working: number;
+      readonly not: number;
+      readonly last: number | null;
+      /** The one, where it's one. */
+      readonly only: LedAgent | null;
+      /** Of those that don't work, and those left out for being still (`quietTeam`), whether any agent below them does, as LedAgent's `team`. */
+      readonly team: LedAgent["team"];
+    }
+  | undefined {
+  let working = 0;
+  const stopped: (number | null)[] = [];
+  const counted = agents.filter((x) => waitsSince(x) === null);
+  for (const a of counted)
+    if (a.stopped !== null) stopped.push(a.stopped.since);
+    else if (a.rests !== null) stopped.push(a.rests.since);
+    else if (a.working) working++;
+    else return undefined;
+  const known = stopped.flatMap((at) => at ?? []);
+  return {
+    working,
+    not: stopped.length,
+    last: known.length === 0 ? null : Math.max(...known),
+    team: teamOfAll([
+      quietTeam,
+      ...counted.flatMap((a) => (a.rests === null ? [] : a.team)),
+    ]),
+    only: counted.length === 1 ? (counted[0] ?? null) : null,
+  };
+}
+
+/** The agents that answer to the viewer directly. */
+export interface Led {
+  readonly agents: readonly LedAgent[];
+  readonly more: boolean;
+  /** Stopped or done and still a day or more: counted, not shown (the Agents page has them). */
+  readonly quiet: number;
+  readonly quietIds: readonly number[];
+  /** Whether any agent below one of those is at work, as LedAgent's `team`. */
+  readonly quietTeam: LedAgent["team"];
+  /** Every agent they lead is in one or the other. */
+  readonly whole: boolean;
+  readonly away: readonly AwayComputer[];
+}
+
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
 export function ledOf(
   pages: readonly Listing.Led[],
   viewer: string | null,
   viewerId: number | null = null,
   shown = LED_SHOWN,
-): {
-  readonly agents: readonly LedAgent[];
-  readonly more: boolean;
-  /** Stopped or done and still a day or more: counted, not shown (the Agents page has them). */
-  readonly quiet: number;
-  readonly away: readonly AwayComputer[];
-} {
+  now = Date.now(),
+): Led {
   const opened = new Map(
     pages.flatMap((p) =>
       p.opened.map(({ accountId, ...o }) => [accountId, o] as const),
     ),
   );
+  const teams = new Map(
+    pages.flatMap((p) => p.teams.map((t) => [t.accountId, t] as const)),
+  );
+  const quietIds = pages.flatMap((p) => p.quietIds);
   const all = pages
     .flatMap((p) => p.agents)
     .map((a): LedAgent => {
@@ -394,6 +572,9 @@ export function ledOf(
             ? null
             : { id: a.wroteBack.account, at: a.wroteBack.at },
         stopped: stoppedOf(a, viewer),
+        rests: notAtWork(a, viewerId, now),
+        since: [],
+        team: teamOf(teams.get(a.accountId)),
         working:
           Listing.isLiveRun(a.run.state) &&
           (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),
@@ -438,6 +619,9 @@ export function ledOf(
     agents: all.slice(0, shown),
     more: all.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
+    quietIds,
+    quietTeam: teamOfAll(quietIds.map((id) => teamOf(teams.get(id)))),
+    whole: all.length <= shown && pages.every((p) => p.whole),
     away: awayOf(
       pages.flatMap((p) => p.away),
       new Set(

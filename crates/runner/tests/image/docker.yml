@@ -5,6 +5,7 @@ jobs:
     steps:
       - run: pgrep dockerd || echo no-docker-yet
       - run: docker run --rm alpine:3.22 echo pull-run-ok
+      - run: echo "limit=$(docker run --rm --memory 64m --cpus 0.5 alpine:3.22 cat /sys/fs/cgroup/memory.max)"
   services:
     runs-on: ubuntu-latest
     services:

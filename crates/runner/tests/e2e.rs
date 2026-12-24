@@ -2706,7 +2706,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          echo "me=$(id -un) $(id -u) user=$USER root=$(sudo id -u)"
+          echo "me=$(id -un) $(id -u) user=$USER shell=$SHELL text=$(locale charmap) root=$(sudo id -u)"
           [ "$(readlink -f ~runner)" = "$HOME" ] && echo "home=same"
           pwd
       - run: sudo apt-get install -y sl && test -x /usr/games/sl && echo installed
@@ -2731,7 +2731,7 @@ jobs:
     for want in [
         "Hello, world!",
         "picture=true",
-        "me=runner 1001 user=runner root=0",
+        "me=runner 1001 user=runner shell=/bin/bash text=UTF-8 root=0",
         "home=same",
         "installed",
         "PONG",
@@ -2816,7 +2816,7 @@ fn image_runs_docker() {
         200
     );
     for (i, (job, want)) in [
-        ("plain", &["no-docker-yet", "pull-run-ok"][..]),
+        ("plain", &["no-docker-yet", "pull-run-ok", "limit=67108864"][..]),
         (
             "services",
             &[

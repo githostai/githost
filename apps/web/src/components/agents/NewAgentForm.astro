@@ -1,7 +1,8 @@
 ---
 /**
  * New agent (githost#648): its login, where it should work, what it runs on and the secrets it can use.
- * Naming a repository is all it takes for the agent to work there. Where one can't be given nothing is
+ * Naming a repository is all it takes for the agent to work there. Its role in each is one line, Write unless that's
+ * changed (githost#557). Where one can't be given nothing is
  * made: the form comes back with everything typed, and why beside that repository. Create leads to the
  * agent's own start form, which asks what it should do. The POST is lib/account/agents.ts agentsAction.
  *
@@ -12,6 +13,7 @@
  * @example <NewAgentForm here="/settings/agents" org={null} refused={null} secrets={secrets} repo="ada/site" on={null} owned={["harbor"]} />
  */
 import type { RefusedAgent } from "../../lib/account/agents";
+import { ADD_ROLES } from "../../lib/account/may-do";
 import { orgAgentsSettingsPath } from "../../lib/format";
 import { MOST_NAMED } from "../../lib/new-agent";
 import { NEW_RUNS_ON } from "../../lib/runs-on";
@@ -19,6 +21,7 @@ import type { SecretChoices } from "../../lib/secrets/secrets";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
+import RoleChoices from "./RoleChoices.astro";
 import RunsOnFields from "./RunsOnFields.astro";
 
 interface Props {
@@ -40,6 +43,8 @@ interface Props {
 const { here, org, refused, secrets, repo, on, owned = [] } = Astro.props;
 const sent = refused?.sent ?? null;
 const named = sent !== null ? sent.repos : repo !== null ? [{ typed: repo, why: null }] : [];
+const [usual] = ADD_ROLES;
+const role = ADD_ROLES.find((r) => r.key === sent?.role) ?? usual;
 const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
 ---
 <section class="set-sec" aria-labelledby="new-h" id="new">
@@ -64,7 +69,7 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
         </details>
       </div>
 
-      <fieldset class="na-where" data-na-where data-most={String(MOST_NAMED)} aria-describedby="agent-where-can agent-where-none">
+      <fieldset class="na-where" data-na-where data-most={String(MOST_NAMED)} aria-describedby="agent-where-none">
         <legend>Where should it work?</legend>
         <ul data-na-list>
           {boxes.map((b, i) => (
@@ -76,10 +81,16 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
         </ul>
         <datalist id="agent-repos"></datalist>
         <button type="button" class="btn btn-sm" data-na-add hidden>Add another repository</button>
-        <p class="hint" id="agent-where-can">It writes there: it can change any file, workflow files and hooks included, and work on issues and pull requests. You can add more later.</p>
         <p class="hint" id="agent-where-none">{org === null
           ? "Leave this empty if it isn't working in a repository yet. It can read what's public, and you can add one later on its page."
           : `Leave this empty if it isn't working in a repository yet. It can read what's public, and an owner of ${org} can add one later on its page.`}</p>
+        <details class="na-role" data-na-role open={role !== usual}>
+          <summary>Its role in each<span class="na-said">: <span data-na-label>{role.label}</span><span class="na-does">. It can <span data-na-does>{role.does}</span>.</span></span> <span class="na-c">Change</span></summary>
+          <fieldset>
+            <legend class="sr-only">Its role in each repository you name</legend>
+            <RoleChoices role={role.key} />
+          </fieldset>
+        </details>
       </fieldset>
 
       <RunsOnFields id="agent" next={NEW_RUNS_ON} unpicked="This is what your agents get unless you choose." sent={sent?.runsOn ?? null} />
@@ -153,6 +164,20 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
     });
     settle();
   }
+  const roles = document.querySelector<HTMLElement>("[data-na-role]");
+  const label = roles?.querySelector<HTMLElement>("[data-na-label]");
+  const does = roles?.querySelector<HTMLElement>("[data-na-does]");
+  if (roles && label && does) {
+    const say = () => {
+      const picked = roles.querySelector<HTMLInputElement>('input[name="gives"]:checked');
+      if (picked === null) return;
+      label.textContent = picked.dataset.label ?? "";
+      does.textContent = picked.dataset.does ?? "";
+    };
+    roles.addEventListener("change", say);
+    // A browser that goes back to this page puts back what was picked, and not the words.
+    window.addEventListener("pageshow", say);
+  }
 </script>
 
 <style>
@@ -162,6 +187,13 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
   .na-where > .btn { justify-self: start; }
   .na-where > .btn[hidden] { display: none; }
   .na-where > p { margin: 0; }
+  .na-role > summary { cursor: pointer; list-style: none; font-size: var(--text-sm); }
+  .na-role > summary::-webkit-details-marker { display: none; }
+  .na-role > fieldset { margin-top: var(--space-inline); }
+  .na-c { margin-left: var(--space-inline); color: var(--fg-accent); text-decoration: underline; text-underline-offset: 0.2em; }
+  .na-does { color: var(--fg-muted); }
+  /* Open, the choices say it, and without the script this would still say the first. */
+  .na-role[open] :is(.na-c, .na-said) { display: none; }
   .na-why { display: flex; gap: var(--space-inline); align-items: flex-start; margin: var(--space-pair) 0 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .na-why > :global(svg) { flex: none; }
   .na-secrets ul { gap: var(--space-pair); max-height: 14rem; overflow-y: auto; }

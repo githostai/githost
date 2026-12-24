@@ -21,11 +21,12 @@ import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
 import {
   goalNamed,
+  doneSince,
   goalRefs,
+  saidRefs,
   ledAsLeft,
   openedReadable,
-  type AwayComputer,
-  type LedAgent,
+  type Led,
 } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
@@ -95,13 +96,7 @@ export interface Home {
   /** What the agents the viewer answers for said last, whoever spoke last first. */
   readonly agents: readonly AgentSaid[];
   /** The agents that answer to the viewer directly (./led.ts): a few, and whether there are more. */
-  readonly led: {
-    readonly agents: readonly LedAgent[];
-    readonly more: boolean;
-    /** Stopped or done and still a day or more: counted, not shown. */
-    readonly quiet: number;
-    /** The computers their agents wait for, gone a day or more (./led.ts awayOf). */
-    readonly away: readonly AwayComputer[];
+  readonly led: Led & {
     /** The repositories their asks name that the viewer reads, by id: where each asked them. */
     readonly askedIn: ReadonlyMap<number, string>;
   };
@@ -301,10 +296,13 @@ export async function readHome(
       // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
       // Without it, a row still says where it asked.
       askedWords(s, places, sent).catch(() => NOTHING_ASKED),
-      // The titles of the issues their goals are, and of what they gave as showing one is done: 1, and none for none.
+      // The titles of the issues their goals are, and of what they gave as showing one is done, and whether what their
+      // words name is done since: 1, and none for none.
       readStatusLinks(
         s,
-        goalRefs(saying.led.agents).map((issue) => ({ text: "", issue })),
+        [...goalRefs(saying.led.agents), ...saidRefs(saying.led.agents)].map(
+          (issue) => ({ text: "", issue }),
+        ),
       ),
     ]);
   // Unread, no issue is named: the words still show.
@@ -334,6 +332,7 @@ export async function readHome(
     )
     .map((a) => ({
       ...goalNamed(a, links),
+      since: doneSince(a.said, links),
       opened: openedReadable(a.opened, names),
     }));
   return {
