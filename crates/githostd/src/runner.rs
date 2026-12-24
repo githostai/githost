@@ -1739,6 +1739,18 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// `s` as one word for the system's own shell, which is what runs Claude Code's `headersHelper`: cmd.exe on Windows,
+/// where a single quote is a letter like any other and the command would name no program (githost#997). A Windows path
+/// holds no double quote, and Git's bash reads a path in double quotes the same way. Hooks and git's helpers run in a
+/// Unix shell on every system, so theirs are `quote`'s.
+fn system_quote(s: &str) -> String {
+    if cfg!(windows) {
+        format!("\"{s}\"")
+    } else {
+        quote(s)
+    }
+}
+
 /// An agent's folder under the root: its login's parts (`acme/reviewer` → `acme/reviewer`), each
 /// checked so a login can't name a path outside the root.
 /// The person's home, where Claude Code keeps its sign-in.
@@ -4491,7 +4503,6 @@ impl Runner {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let exe = quote(&self.exe.display().to_string());
         let addr = self.helper_addr();
-        let sock = quote(&addr);
         let host = self.cfg.host();
         let git_addr = self.git_helper_addr();
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
@@ -4778,7 +4789,11 @@ impl Runner {
             json!({
                 "type": "http",
                 "url": self.mcp_url()?,
-                "headersHelper": format!("{exe} token --socket {sock}")
+                "headersHelper": format!(
+                    "{} token --socket {}",
+                    system_quote(&self.exe.display().to_string()),
+                    system_quote(&addr)
+                )
             }),
             &s.kit,
             container,
