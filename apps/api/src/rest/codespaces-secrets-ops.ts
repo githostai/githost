@@ -26,6 +26,7 @@ import {
 import { iso } from "@githost/github-shapes/time";
 import { paging, linkHeader, PagingError } from "@githost/github-shapes/paging";
 import { HttpError } from "@githost/lib/http-error";
+import * as CiClient from "@githost/repo/ci-client";
 import type * as Codespaces from "@githost/repo/codespaces";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as CodespacesRepo from "@githost/repo/codespaces-repo-client";
@@ -254,7 +255,8 @@ async function accountRoute(
     { AccountDomain: call.env.AccountDomain, token: o.seal },
     { accountId: o.accountId },
     {
-      for: "codespaces",
+      // What a refusal names: which secrets, and who can change them.
+      for: kind,
       write,
       // Every write that names a secret names it to auth, its selection's included: which machines get a
       // subscriber's credential is as much the site administrator's call as its value.
@@ -464,6 +466,38 @@ async function agentsRoute(
 }
 
 /**
+ * @route GET /api/v3/repos/:owner/:repo/actions/organization-secrets
+ * @route GET /api/v3/repos/:owner/:repo/codespaces/organization-secrets
+ *
+ * Its organization's secrets that reach it, for whoever may list its own: GitHub's {total_count, secrets}, names and
+ * dates. GitHub has the Actions one. The Codespaces one is githost's, in the same shape, since they're what an
+ * agent's machine gets. One of the repository's own of the same name takes its place, on either list as on GitHub's.
+ */
+async function reachingRoute(
+  call: RestCall,
+  owner: string,
+  repo: string,
+  kind: "codespaces" | "actions",
+): Promise<Response> {
+  if (call.request.method !== "GET") return notAllowed();
+  const deps = await depsOf(call, WRITE_METER);
+  signedIn(deps);
+  const p = pageOf(call);
+  const id = (await repoByName(deps.directory, owner, repo))?.id ?? notFound();
+  const list =
+    kind === "actions" ? CiClient.listOrgSecrets : CodespacesRepo.listOrg;
+  const r = await list(deps.collab, id, p.perPage, (p.page - 1) * p.perPage);
+  return paged(call, p, r.totalCount, {
+    total_count: r.totalCount,
+    secrets: r.secrets.map((s) => ({
+      name: s.name,
+      created_at: iso(s.createdAt),
+      updated_at: iso(s.updatedAt),
+    })),
+  });
+}
+
+/**
  * @route GET /api/v3/repos/:owner/:repo/codespaces/secrets
  * @route GET /api/v3/repos/:owner/:repo/codespaces/secrets/public-key
  * @route GET|PUT|DELETE /api/v3/repos/:owner/:repo/codespaces/secrets/:secret_name
@@ -530,6 +564,7 @@ export {
   isId,
   pageOf,
   paged,
+  reachingRoute,
   repoRoute,
   repositoriesPage,
 };

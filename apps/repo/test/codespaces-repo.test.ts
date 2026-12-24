@@ -19,6 +19,12 @@ const WRITER = 77;
 /** An agent of OWNER's (agent ids are 2^40 and up), and one of STRANGER's. */
 const AGENT = 2 ** 40 + 11;
 const STRANGERS_AGENT = 2 ** 40 + 99;
+/** Who makes every write straight to a keys object here. */
+const ACTOR = {
+  by: { kind: "user", id: OWNER, owner: null, chain: [] },
+  through: { kind: "signed-in", id: null, session: null },
+  login: "u11",
+};
 let next = 0;
 
 function stub(repoId: number): DurableObjectStub<RepoDomain> {
@@ -27,7 +33,9 @@ function stub(repoId: number): DurableObjectStub<RepoDomain> {
   ) as DurableObjectStub<RepoDomain>;
 }
 
-async function repository(): Promise<number> {
+async function repository(
+  visibility: "public" | "private" = "public",
+): Promise<number> {
   const repoId = 8800 + next++;
   const seal = await testSeal({
     iss: "repo",
@@ -42,7 +50,7 @@ async function repository(): Promise<number> {
       ownerId: OWNER,
       tenantId: OWNER,
       name: "codespaces-" + String(repoId),
-      visibility: "public",
+      visibility,
     }),
   });
   expect(made.status).toBe(201);
@@ -221,8 +229,11 @@ async function joins(repoId: number, id: number, role: string): Promise<void> {
   await post(id, "/reach/invitations/" + String(inviteId) + "/accept");
 }
 
-/** A person signed in, as auth seals them. */
-const person = (id: number): Promise<string> =>
+/** A person signed in, as auth seals them, or on a fine-grained token of theirs with `scopes`. */
+const person = (
+  id: number,
+  scopes?: Record<string, "read" | "write">,
+): Promise<string> =>
   testSeal({
     iss: "auth",
     key: TEST_KEYS.authPrivate,
@@ -232,9 +243,23 @@ const person = (id: number): Promise<string> =>
       login: "u" + String(id),
       owner: null,
       chain: [],
-      token: null,
+      token:
+        scopes === undefined
+          ? null
+          : {
+              id: "t",
+              scopes,
+              repos: "all",
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
       grantVersion: null,
-      credential: { kind: "signed-in" },
+      credential:
+        scopes === undefined
+          ? { kind: "signed-in" }
+          : { kind: "token", id: "t", expiresAt: null },
       session: null,
     },
   });
@@ -406,6 +431,120 @@ describe("Repo's /codespaces", () => {
         })
       ).status,
     ).toBe(200);
+  });
+
+  it("names an organization's secrets that reach the repository to whoever may list its own, and never a person's", async () => {
+    const r = await repository();
+    const owner = await person(OWNER);
+    const writer = await person(WRITER);
+    const reader = await person(STRANGER);
+    await joins(r, WRITER, "write");
+    await joins(r, STRANGER, "read");
+    const auths = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "codespaces", for: OWNER },
+    });
+    // The same in both of the owner's objects, each name with its object's letter: Actions secrets in `o`,
+    // Codespaces ones in `a`, which for a person holds their own.
+    for (const level of ["o", "a"]) {
+      const at = (method: string, path: string, body?: unknown) =>
+        env.KeysDomain.getByName(level + String(OWNER)).fetch(
+          "https://keys.local/codespaces" + path,
+          {
+            method,
+            headers: { authorization: "Bearer " + auths },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          },
+        );
+      const k = await (
+        await at("GET", "/public-key")
+      ).json<{ keyId: string; key: string }>();
+      const encrypted = sealValue("made-up", k.key);
+      if (encrypted === undefined) throw new Error("no public key");
+      for (const [name, more] of [
+        ["EVERYWHERE", { visibility: "all" }],
+        ["PRIVATE_ONES", { visibility: "private" }],
+        ["CHOSEN", { selected: [r] }],
+        ["ELSEWHERE", { selected: [r + 999] }],
+      ] as const) {
+        const res = await at(
+          "PUT",
+          "/secrets/" + level.toUpperCase() + "_" + name,
+          {
+            actor: ACTOR,
+            home: null,
+            value: { encrypted, keyId: k.keyId },
+            ...more,
+          },
+        );
+        expect(res.status, name + ": " + (await res.text())).toBe(201);
+      }
+    }
+    const secret = await repository("private");
+    const list = async (
+      token: string,
+      area: string,
+      query = "",
+      repoId = r,
+    ) => {
+      const res = await stub(repoId).fetch(
+        `https://repo/${area}/organization-secrets${query}`,
+        { headers: { authorization: "Bearer " + token } },
+      );
+      return {
+        status: res.status,
+        body: await res.json<Codespaces.Reaching>(),
+      };
+    };
+    const nothing = { totalCount: 0, secrets: [] };
+    // Theirs, as a person's: nobody here is told of it, an administrator included.
+    for (const token of [owner, writer])
+      for (const area of ["ci", "codespaces"])
+        expect((await list(token, area)).body, area).toEqual(nothing);
+
+    await env.directory
+      .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
+      .bind(OWNER)
+      .run();
+    try {
+      for (const [area, letter] of [
+        ["ci", "O"],
+        ["codespaces", "A"],
+      ] as const) {
+        const got = await list(writer, area);
+        expect(got.status, area).toBe(200);
+        // Not the private repositories' (this one is public), nor another repository's.
+        expect(
+          got.body.secrets.map((s) => s.name),
+          area,
+        ).toEqual([letter + "_CHOSEN", letter + "_EVERYWHERE"]);
+        for (const s of got.body.secrets)
+          expect(Object.keys(s).toSorted()).toEqual([
+            "createdAt",
+            "name",
+            "updatedAt",
+          ]);
+        const second = await list(writer, area, "?limit=1&offset=1");
+        expect(second.body.totalCount).toBe(2);
+        expect(second.body.secrets.map((s) => s.name)).toEqual([
+          letter + "_EVERYWHERE",
+        ]);
+        // A private one gets those for private repositories too, and not what's chosen for this one.
+        expect(
+          (await list(owner, area, "", secret)).body.secrets.map((s) => s.name),
+        ).toEqual([letter + "_EVERYWHERE", letter + "_PRIVATE_ONES"]);
+        // As the repository's own list answers them: a reader, and a writer's token that doesn't carry secrets.
+        expect((await list(reader, area)).status, area).toBe(403);
+        const token = await person(WRITER, { contents: "write" });
+        expect((await list(token, area)).status, area).toBe(403);
+      }
+    } finally {
+      await env.directory
+        .prepare("UPDATE accounts SET type = 'User' WHERE id = ?")
+        .bind(OWNER)
+        .run();
+    }
   });
 
   it("says whether an agent's start may have this repository's secrets: an agent of its owner's yes, a stranger's no", async () => {

@@ -1430,6 +1430,12 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/actions/secrets", PIN_ + "/actions/secrets", undefined],
   [
     "GET",
+    R_ + "/actions/organization-secrets",
+    PIN_ + "/actions/organization-secrets",
+    undefined,
+  ],
+  [
+    "GET",
     R_ + "/actions/secrets/public-key",
     PIN_ + "/actions/secrets/public-key",
     undefined,
@@ -1472,6 +1478,12 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
   ["GET", R_ + "/codespaces/secrets", PIN_ + "/codespaces/secrets", undefined],
+  [
+    "GET",
+    R_ + "/codespaces/organization-secrets",
+    PIN_ + "/codespaces/organization-secrets",
+    undefined,
+  ],
   [
     "GET",
     R_ + "/codespaces/secrets/public-key",
@@ -6395,6 +6407,7 @@ describe("each route's subrequest bound", () => {
       "GET /actions/cache/usage-policy": CALLER + 2,
       "PATCH /actions/cache/usage-policy": CALLER + 2,
       "GET /actions/secrets": CALLER + 2,
+      "GET /actions/organization-secrets": CALLER + 2,
       "GET /actions/secrets/public-key": CALLER + 2,
       "GET /actions/secrets/:secret_name": CALLER + 2,
       "PUT /actions/secrets/:secret_name": CALLER + 2,

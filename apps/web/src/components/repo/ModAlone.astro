@@ -73,7 +73,7 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
       <div class="sec-head"><h2 id="refused">{r?.yours != null ? "What else it refused" : "What it refused"}</h2></div>
       {r === null ? <p class="sec-sub">githost couldn't read what it refused just now. <a href="">Try again</a></p> : (
         <>
-          <p class="sec-sub">{r.since === null ? "No push has come here since it was added." : r.many === "none" ? <>No push since <Time at={r.since} format="date" />.</> : <>{r.many.charAt(0).toUpperCase() + r.many.slice(1)} in all since <Time at={r.since} format="date" />.</>}{r.since !== null && " githost keeps no count from before that."}{!mayWrite && r.others[0] !== undefined && <> The latest was <Time at={r.others[0].at} />. What it said, and to whom, is shown to those who can write here.</>}</p>
+          <p class="sec-sub">{r.since === null ? "No push has come here since it was added." : r.many === "none" ? <>No push since <Time at={r.since} format="date" />.</> : r.onlyYours ? <>Nothing else since <Time at={r.since} format="date" />.</> : <>{r.many.charAt(0).toUpperCase() + r.many.slice(1)} in all since <Time at={r.since} format="date" />.</>}{r.since !== null && " githost keeps no count from before that."}{!mayWrite && r.others[0] !== undefined && <> The latest was <Time at={r.others[0].at} />. What it said, and to whom, is shown to those who can write here.</>}</p>
           {mayWrite && r.others.length > 0 && (
             <ul class="sheet alone-list" aria-label="Pushes it refused">
               {r.others.map((x) => (

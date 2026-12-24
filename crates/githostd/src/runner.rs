@@ -5183,18 +5183,11 @@ impl Runner {
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
         // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
         // before each launch since it can become one between two. Any other needs no line of its own in
-        // the person's file (tried with Claude Code 2.1.348 on Linux and a Mac). `.git` is a file in a
-        // worktree.
+        // the person's file (tried with Claude Code 2.1.348 on Linux and a Mac). Another session may
+        // write that line away before Claude Code reads it: `Claude::launches` sees to that.
         if let Err(e) = std::fs::create_dir_all(&s.workdir)
             .map_err(|e| e.to_string())
-            .and_then(|()| cwd.real().map_err(|e| e.to_string()))
-            .and_then(|dir| {
-                if dir.join(".git").symlink_metadata().is_ok() {
-                    crate::trust::trust(&crate::trust::state_file(), &dir).map(|_| ())
-                } else {
-                    Ok(())
-                }
-            })
+            .and_then(|()| crate::trust::trust_if_repository(&cwd))
         {
             record(
                 &self.home,

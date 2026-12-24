@@ -90,6 +90,23 @@ describe("an account's codespace secrets", () => {
       expect(String(field(variables.body, "message"))).toContain(
         "Organization variables are managed by a person",
       );
+      // Its Actions secrets too (githost#638), and each says who can change them, an agent and a person alike.
+      const actions = await claim("org", await seal("agent"), {
+        for: "actions",
+        write,
+      });
+      expect(actions.status).toBe(403);
+      expect(String(field(actions.body, "message"))).toMatch(
+        /^Organization Actions secrets are managed by a person, not an agent: .*\. An owner of \S+ can change them$/,
+      );
+      const member = await claim("org", await seal("stranger"), {
+        for: "actions",
+        write,
+      });
+      expect(member.status).toBe(403);
+      expect(String(field(member.body, "message"))).toMatch(
+        /^Organization Actions secrets .*An owner of \S+ can change them$/,
+      );
       expect(
         (
           await claim("person", await principalSeal("person", "fine-grained"), {

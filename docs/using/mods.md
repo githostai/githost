@@ -938,8 +938,7 @@ cy opens a pull request into `main` (`POST /api/v3/repos/acceptance/notes/pulls`
 ```
 remote: mod migrations/dropsSayWhere refused refs/heads/main:
 remote:   migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line)
-remote: githost: acceptance-agents/ana set up the mod migrations here, so ask acceptance-agents/ana if it's wrong about this.
-remote: githost: what this mod does: http://127.0.0.1:8787/acceptance/notes/mods/migrations
+remote: githost: acceptance-agents/ana set up this mod, so ask acceptance-agents/ana if it's wrong about this. What this mod does: http://127.0.0.1:8787/acceptance/notes/mods/migrations
  ! [remote rejected] main -> main (refused by mod migrations/dropsSayWhere: migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line))
 ```
 

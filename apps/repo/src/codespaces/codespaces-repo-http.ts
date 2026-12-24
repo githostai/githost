@@ -22,6 +22,7 @@ import { readObject } from "../tenant/tenant-parse.ts";
 import type * as Codespaces from "./codespaces.ts";
 import * as CodespacesClient from "./codespaces-client.ts";
 import * as CodespacesOps from "./codespaces-ops.ts";
+import { orgSecretsReaching } from "./codespaces-org.ts";
 import { REPO_CODESPACES_ROUTES } from "./codespaces-routes.ts";
 
 const invalid = (message: string): never => {
@@ -126,6 +127,18 @@ async function routeCodespaces(
       type: "forbidden",
       message: "A secret is managed by someone with an account",
     });
+  const limit = Number(url.searchParams.get("limit") ?? "30");
+  const offset = Number(url.searchParams.get("offset") ?? "0");
+  if (route.path === "/codespaces/organization-secrets")
+    return json(
+      await orgSecretsReaching(
+        access.context,
+        "codespaces",
+        subject.accountId,
+        limit,
+        offset,
+      ),
+    );
   const { env, entity } = access.context;
   const keys: CodespacesClient.Access = {
     KeysDomain: env.KeysDomain,
@@ -140,8 +153,6 @@ async function routeCodespaces(
     home: { tenantId: entity.tenantId, generation: entity.generation },
   };
   const name = (params["name"] ?? "").toUpperCase();
-  const limit = Number(url.searchParams.get("limit") ?? "30");
-  const offset = Number(url.searchParams.get("offset") ?? "0");
   switch (route.method + " " + route.path.replace(/\(.*?\)/g, "")) {
     case "GET /codespaces/public-key":
       return json(await CodespacesClient.publicKey(keys, scope));
