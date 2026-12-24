@@ -623,7 +623,7 @@ export interface PullReview {
   revision: number | null;
   /** The agents its author asked to look now, as collab judged it at submit (lib/reach.ts ReachMark). */
   reach?: ReachMark[] | undefined;
-  /** The agents it told, the pull request's author first, and when each heard it (githost#1028), as a comment's are. */
+  /** The agents it told, such as the pull request's author, and when each heard it (githost#1028), as a comment's are. */
   mentioned?: Mentioned[] | undefined;
 }
 /** The viewer's pending review (…/pulls/:n/page `pending_review`): only they see it. */

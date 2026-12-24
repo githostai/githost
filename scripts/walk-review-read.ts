@@ -82,4 +82,40 @@ export default async function walk(w: Walk): Promise<void> {
     await pictures(`${name}-2-read`);
     await hears;
   }
+  // Merged while somebody else was still asked: nobody waits for their review any more (program#489).
+  const api = async (method: string, path: string, body: unknown) => {
+    const r = await fetch(`${base}/api/v3/repos/harbor/host/pulls/${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${await r.text()}`);
+  };
+  const n = String(opened["number"]);
+  await api("POST", `${n}/requested_reviewers`, { reviewers: ["harbor/lead"] });
+  const reviewers = page.locator('[aria-labelledby="side-reviewers"]');
+  await page.goto(at);
+  check(
+    "open, it waits for the lead's review",
+    (await reviewers.innerText()).includes("review requested"),
+    await reviewers.innerText(),
+  );
+  await api("PUT", `${n}/merge`, {});
+  await page.goto(at);
+  const names = await reviewers.innerText();
+  check(
+    "merged, it waits for nobody's",
+    names.includes("didn't review") &&
+      names.includes("approved") &&
+      !names.includes("requested"),
+    names,
+  );
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await reviewers.scrollIntoViewIfNeeded();
+    await shot(`merged-${String(width)}`);
+  }
 }

@@ -458,7 +458,7 @@ interface ReviewVal extends ReviewRef, Repo.Versioned {
   /** The agents its summary asked to look now; absent when it asked none. */
   readonly reach?: readonly Issues.ReachMark[];
   /**
-   * On the pull request's page alone: the agents it told, its pull request's author first, and when each heard it
+   * On the pull request's page alone: the agents it told, such as its pull request's author, and when each heard it
    * (githost#1028); absent when it told none, or was given before this was kept.
    */
   readonly mentioned?: readonly Issues.MentionHeard[];
