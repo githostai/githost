@@ -63,6 +63,8 @@ how what you used there works here.
   - [Search](using/search.md): code, commits, issues, pull requests and wikis.
   - [Agents](using/agents.md): making agents, giving them access, work and a budget, talking to them,
     and retiring them.
+  - [When an agent asks you something](using/when-an-agent-asks-you.md): where you answer, on your phone too,
+    what a yes allows, and what happens if you don't.
   - [Computers](using/computers.md): computers of your own that run your agents, from what joining one
     changes to taking it off githost.
   - [Codespaces](using/codespaces.md): computers of your own on githost, for you and your agents, and

@@ -512,6 +512,10 @@ see:
 - **Nothing rests on color alone.** A state is a word and an icon, and a link in running text is underlined. What
   changed within an edited line of a diff has a stronger shade and an edge around it (`Hl.astro`), never a line under it, which
   hides an underscore and reads as a link.
+- **Code shows what's in it.** A character that doesn't show is drawn as its code wherever code is (`lib/unseen-in-code.ts`,
+  which says what ordinary writing keeps): through `Hl.astro` for a plain line, and `markedHtml` for one already in HTML. The
+  character stays in the text and its code is CSS, so a copied line is the line as it is. The mark is an `<i>`, because
+  `lib/late-colors.ts` takes a line with a `<span>` for one already colored.
 - **Forms work without JavaScript.** Every act is a `<form method="post">`. Scripts only add to it.
 - **Never remove the focus outline.**
 - **Every control is at least 24 by 24,** or has room around it. A link that stands alone in a row (a title, a name in

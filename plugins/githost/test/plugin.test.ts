@@ -3757,6 +3757,9 @@ void describe("in Claude Code", () => {
     register((event: string) => events.push(event));
     assert.deepEqual(events.toSorted(), [
       "classic.PermissionRequest",
+      "classic.PostToolBatch",
+      "classic.PostToolUse",
+      "classic.PostToolUseFailure",
       "classic.Stop",
       "command.run",
       "prompt.compose",
@@ -3769,6 +3772,8 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.call",
       "tool.check",
+      "tool.check",
+      "tool.describe",
       "tool.offer",
       "tool.run",
       "tool.run",

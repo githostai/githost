@@ -11,16 +11,22 @@
  * "removed", and a word spoken at every mark would break the line up. It's never a <span>: a line with one is a
  * line that has its colors (lib/late-colors.ts).
  *
+ * A character that doesn't show is drawn as its code where it stands (lib/unseen-in-code.ts, content.css .un), in an <i>
+ * for the same reason. The character itself stays in the page, so a copied line is the line as it is; the <i> is an
+ * isolate, so nothing in it turns the rest of the line around.
+ *
  * @example <Hl tokens={tok.at(i)} text={l.text} marks={marks.get(i)} />
  */
 import type { Tokens } from "../lib/diff";
-import { runsOf, type Marks } from "../lib/hl";
+import { runsOf, type Hiding, type Marks } from "../lib/hl";
+import { unseenHtml } from "../lib/unseen-in-code";
 interface Props { tokens?: Tokens | null; text: string; marks?: Marks | undefined }
 const { tokens, text, marks } = Astro.props;
 ---
 {runsOf(tokens, text, marks).map((r) => {
   const drawn = r.pieces.map(({ cls, parts, tail }) => {
-    const body = parts.map((p, i) => (i > 0 ? <><wbr />{p}</> : p));
+    const text = (p: string | Hiding) => (typeof p === "string" ? p : p.around.map((a) => (typeof a === "string" ? a : <i class="un" data-un={a.code} set:html={unseenHtml(a.unseen)} />)));
+    const body = parts.map((p, i) => (i > 0 ? <><wbr />{text(p)}</> : text(p)));
     return <>{cls !== undefined ? <span class={cls}>{body}</span> : body}{tail && <wbr />}</>;
   });
   return r.marked ? <u>{drawn}</u> : drawn;
