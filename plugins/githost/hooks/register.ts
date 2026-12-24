@@ -10690,6 +10690,8 @@ export function register(on: On): void {
     }
     return said;
   });
+  /** The rules that asked about a tool that isn't followed, where githost couldn't ask, by step, until it has run or not. */
+  const unsettled = new Map<string, string>();
   // Any other tool a person is asked about (isFollowed): from the asking to its result. Where a rule asks and nobody
   // can be asked here, its person is asked on githost (githost#918), and it's refused with that said, in the verdict
   // itself: a hook around the call would change how it runs.
@@ -10718,12 +10720,13 @@ export function register(on: On): void {
         rule,
         async () => await $.session.cwd(),
       );
-      return said === "yes"
-        ? { decision: "allow", reason: ALLOWED_ONCE }
-        : {
-            decision: "deny",
-            reason: said === "asked" ? askedHint(rule) : askRuleHint(rule),
-          };
+      if (said === "yes") return { decision: "allow", reason: ALLOWED_ONCE };
+      if (said === "asked")
+        return { decision: "deny", reason: askedHint(rule) };
+      // Not githost's to settle: auto mode, or a hook of the person's own, may still allow it. Where it's refused,
+      // what to do is said once the step's batch is over.
+      unsettled.set(id, rule);
+      return verdict;
     }
     if (
       id !== undefined &&
@@ -10743,22 +10746,38 @@ export function register(on: On): void {
   });
   on("classic.PostToolUse", async (_$, e, next) => {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
-    if (id !== undefined) questions?.finished(id);
+    if (id !== undefined) {
+      unsettled.delete(id);
+      questions?.finished(id);
+    }
     return await next(e);
   });
   on("classic.PostToolUseFailure", async (_$, e, next) => {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
-    if (id !== undefined) questions?.finished(id);
+    if (id !== undefined) {
+      unsettled.delete(id);
+      questions?.finished(id);
+    }
     return await next(e);
   });
   on("classic.PostToolBatch", async (_$, e, next) => {
     const calls = isObj(e) && Array.isArray(e.tool_calls) ? e.tool_calls : [];
-    questions?.batchOver(
-      calls.flatMap((c: unknown) =>
-        isObj(c) ? (str(c, "tool_use_id") ?? []) : [],
-      ),
+    const ids = calls.flatMap((c: unknown) =>
+      isObj(c) ? (str(c, "tool_use_id") ?? []) : [],
     );
-    return await next(e);
+    questions?.batchOver(ids);
+    const rules = new Set(ids.flatMap((id) => unsettled.get(id) ?? []));
+    for (const id of ids) unsettled.delete(id);
+    const said = await next(e);
+    if (rules.size === 0) return said;
+    const theirs =
+      isObj(said) && Array.isArray(said.additionalContext)
+        ? said.additionalContext
+        : [];
+    return {
+      ...(isObj(said) ? said : {}),
+      additionalContext: [...theirs, ...[...rules].map(askRuleHint)],
+    };
   });
   on("classic.PermissionRequest", async ($, e, next) => {
     const below = next(e);

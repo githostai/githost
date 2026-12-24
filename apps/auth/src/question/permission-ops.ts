@@ -81,18 +81,30 @@ function codeOf(text: string, most: number): string {
   );
 }
 
-/** The step as a message names it, on one line: "make deploy", or the file it writes. */
+/** What a message names Claude Code's own tools' steps by. */
+const NAMED_BY: Readonly<Record<string, string>> = {
+  Bash: "command",
+  Edit: "file_path",
+  Write: "file_path",
+  NotebookEdit: "notebook_path",
+  WebFetch: "url",
+};
+
+/**
+ * The step as a message names it, on one line: "make deploy", or the file it writes. Any other tool by its name and
+ * what it was given, so an agent with two such steps can tell which was answered.
+ */
 function nameOf(q: Pick<Permission.Val, "tool" | "input">): string {
   const input: unknown = JSON.parse(q.input ?? "{}");
-  const of = (key: string): string | undefined => {
-    const v: unknown =
-      typeof input === "object" && input !== null
-        ? Reflect.get(input, key)
-        : undefined;
-    return typeof v === "string" ? v : undefined;
-  };
-  const page = q.tool === "WebFetch" ? of("url") : undefined;
-  return codeOf(of("command") ?? of("file_path") ?? page ?? q.tool, NAMED_MOST);
+  const by = Object.hasOwn(NAMED_BY, q.tool) ? NAMED_BY[q.tool] : undefined;
+  const named: unknown =
+    by !== undefined && typeof input === "object" && input !== null
+      ? Reflect.get(input, by)
+      : undefined;
+  return codeOf(
+    typeof named === "string" ? named : `${q.tool} ${q.input ?? ""}`,
+    NAMED_MOST,
+  );
 }
 
 /** What a person said about `q`, to the agent. In the transaction that keeps it. */

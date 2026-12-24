@@ -319,11 +319,21 @@ describe("a question nothing holds", () => {
     });
   });
 
-  it("names a web page by its address, to the agent that hears of its answer", async () => {
-    const input = '{"url":"https://harbor.example/tides","prompt":"When?"}';
-    const id = await asked({ tool: "WebFetch", input });
-    await press(id, "no", { digest: await digestOf(input) });
-    expect(await saying()).toEqual(["No to `https://harbor.example/tides`."]);
+  it("names a page by its address, and any other tool by its name and what it was given, to the agent", async () => {
+    const page = '{"url":"https://harbor.example/tides","prompt":"When?"}';
+    // A field called `command` is a server's own word, not what Claude Code would run.
+    const pay = '{"command":"pay","amount":7}';
+    for (const [tool, input] of [
+      ["WebFetch", page],
+      ["mcp__bank__pay", pay],
+    ] as const) {
+      const id = await asked({ step: "toolu_" + tool, tool, input });
+      await press(id, "no", { digest: await digestOf(input) });
+    }
+    expect(await saying()).toEqual([
+      "No to `https://harbor.example/tides`.",
+      "No to `mcp__bank__pay " + pay + "`.",
+    ]);
   });
 
   it("is closed by a no, which the agent hears with its words, and which is said when it asks again", async () => {
