@@ -14005,7 +14005,7 @@ export function register(on) {
         /Role<\/dt>[\s\S]*>Write in 1 repository<[\s\S]*Last active<\/dt>\s*<dd[^>]*><time/.test(
           row(reach.html),
         ),
-        `ada-helper's row doesn't say its role in 1 repository, active: ${row(
+        `ada-helper's row doesn't say Write in 1 repository, active: ${row(
           reach.html,
         )
           .replace(/<[^>]+>/g, " ")
