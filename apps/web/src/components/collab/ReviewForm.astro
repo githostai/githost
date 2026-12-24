@@ -9,6 +9,8 @@
  * Once the viewer's own approval of this head stands, the sheet folds to one quiet row ("You approved
  * ‹sha› · 2 minutes ago") with "Review again", a <details> holding the rest of the sheet (no Approve:
  * it's done). A push moves the head and the full sheet comes back.
+ * `later`: merging is the viewer's answer (lib/theirs-to-merge.ts), so the sheet folds the same way until "Request
+ * changes" beside the merge button, or its own summary, opens it. What's new since they read it opens it too.
  * Request a review asks someone for theirs (GitHub's requested_reviewers), for the author and whoever may
  * triage. A viewer whose own review was requested hands it on: theirs is withdrawn once the other is
  * asked. What they typed is posted as their comment (lib/collab-forms.ts).
@@ -58,12 +60,15 @@ interface Props {
   rebased?: { by: string; from: string; read: string; pushed: boolean; was: string | undefined } | undefined;
   /** The viewer's pending review: how many line comments it holds, and the earlier commit it was begun on. */
   pending?: PendingSummary | null | undefined;
+  /** Merging is the viewer's answer: this one waits, folded. */
+  later?: boolean;
   /** The pull request, for the reach line under the note; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { pull, can, counts = true, approving, id = "review", me = null, reviewers = [], approved, earlier, rebased, pending = null, here } = Astro.props;
+const { pull, can, counts = true, approving, id = "review", me = null, reviewers = [], approved, earlier, rebased, pending = null, later = false, here } = Astro.props;
 // A draft unfolds the sheet: there is something to send.
 const folded = approved !== undefined && pending === null;
+const waits = later && approved === undefined && pending === null;
 const into = { number: pull.number, onto: pull.base.ref };
 /** Where to see what merging it does now that it didn't, and where the words for it are asked. */
 const news = rebased?.was === undefined || here === undefined ? undefined : {
@@ -90,22 +95,29 @@ const told = !full && !finishing
     ? "Everyone else subscribed to this pull request is notified."
     : `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.`;
 // The sheet's own head and form go straight in the section, or under "Review again" once folded.
-const Rest = folded ? "details" : Fragment;
+const Rest = folded || waits ? "details" : Fragment;
+const rest = folded ? { class: "rf-again" } : waits ? { class: "rf-again", open: earlier !== undefined || rebased !== undefined, "data-later": "" } : {};
 // Never the author (they can't review their own pull request) nor the viewer.
 const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
 ---
 {open && (full || ask || (me !== null && can.can_comment.ok) || finishing) && (
-  <section class:list={["review-form", { "rf-full": full, "rf-folded": folded }]} aria-labelledby={`${id}-h`} id={id}>
+  <section class:list={["review-form", { "rf-full": full, "rf-folded": folded || waits }]} aria-labelledby={`${id}-h`} id={id}>
     {approved !== undefined && (
       <div class="rf-fold">
         <span class="rf-icon rf-fold-icon" aria-hidden="true"><Icon name="check" /></span>
         <h2 id={`${id}-h`} class="rf-fold-t ink-links">You approved <a class="mono" href={approved.href}>{short(pull.head.sha)}</a> <span class="rf-fold-at">· <Time at={approved.at} /></span></h2>
       </div>
     )}
-    <Rest class={folded ? "rf-again" : undefined}>
-    {folded && <summary class="rf-again-s">Review again</summary>}
+    {waits && (
+      <div class="rf-fold">
+        <span class="rf-icon" aria-hidden="true"><Icon name="eye" /></span>
+        <h2 id={`${id}-h`} class="rf-fold-t">Not ready to merge it?</h2>
+      </div>
+    )}
+    <Rest {...rest}>
+    {(folded || waits) && <summary class="rf-again-s">{folded ? "Review again" : "Review it"}</summary>}
     <header class="rf-head">
-      <h2 id={folded ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
+      <h2 id={folded || waits ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
       {full && !counts && <p class="rf-pending">Only reviews from those with write access count toward merging, so yours won't. {sentenceName(pull.user, naming)} still sees it.</p>}
       {/* One line for what's new since they read it, whichever moved: a new base takes in what was pushed too. */}
       {rebased !== undefined && !folded ? (
@@ -208,6 +220,20 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   // What merging it does now that it didn't, once it's worked out; the page writes this part again as it keeps up.
   fillBaseSince();
   document.addEventListener(WRITTEN, fillBaseSince);
+
+  // "Request changes" beside the merge button: the answer chosen, and what to change waiting to be typed.
+  document.addEventListener("click", (e) => {
+    if (!(e.target instanceof Element) || e.target.closest("[data-request-changes]") === null) return;
+    const form = document.querySelector<HTMLElement>("#review");
+    const answer = form?.querySelector<HTMLInputElement>('input[name="event"][value="REQUEST_CHANGES"]');
+    if (form === null || answer === null || answer === undefined) return;
+    e.preventDefault();
+    const rest = answer.closest("details");
+    if (rest !== null) rest.open = true;
+    answer.checked = true;
+    form.scrollIntoView({ block: "start" });
+    form.querySelector<HTMLElement>("textarea[name=body]")?.focus({ preventScroll: true });
+  });
 
   // Keys for the review, shown on each choice: A, R, K, C. Active only while focus is in the review
   // (WCAG 2.1.4: single-key shortcuts only on focus), and never while typing the note.

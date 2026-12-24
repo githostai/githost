@@ -192,7 +192,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   const box2 = page.locator(".composer textarea").first();
   await box2.fill("Kept through it");
-  await station.locator("summary", { hasText: "Commit message" }).click();
+  await station.locator("summary", { hasText: "Change…" }).click();
   await station.locator("#commit-title").fill("Tides, squashed");
   await station.locator("#commit-message").fill("Five minutes of care.");
   await page.locator(".live-off button", { hasText: "Reload" }).click();
