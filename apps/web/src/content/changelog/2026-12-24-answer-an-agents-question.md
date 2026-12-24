@@ -4,8 +4,8 @@ date: "2026-12-24"
 order: 1
 added: "2026-12-24T18:00:00Z"
 docs:
-  label: "Answer from your phone"
-  href: "/docs/using/claude-code-plugin#answer-from-your-phone"
+  label: "When an agent asks you something"
+  href: "/docs/using/when-an-agent-asks-you"
 shot:
   name: answer-a-question
   alt: "A question on an agent's page: builder-1 wants to run a command on laptop. The command, pnpm test, is shown with its folder, above two buttons, Allow once and Don't allow."
