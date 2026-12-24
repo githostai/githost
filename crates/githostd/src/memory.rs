@@ -368,7 +368,33 @@ struct Manifest {
     entries: BTreeMap<String, Entry>,
     /// Each pack's size before compression.
     packs: BTreeMap<String, u64>,
+    /// What was there and couldn't be read, and won't be at another try: so it isn't here, or only as it was before.
+    /// True for one already unread on the machine before, whose agent has heard that it didn't come back.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    unread: BTreeMap<String, bool>,
 }
+
+impl Manifest {
+    /// Whether it has anything of `rel`, a file or what a folder holds.
+    fn has_of(&self, rel: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|(at, e)| under_rel(at, rel) && !matches!(e, Entry::Dir { .. }))
+    }
+}
+
+/// A file or folder that couldn't be read, so no save has it as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsaved {
+    /// An older copy is saved.
+    pub older: bool,
+    /// It was on the machine before this one, and went with it.
+    pub gone: bool,
+}
+
+/// What its agent hasn't been told of yet ([`Memory::unsaved`]), by where each is under the root, as [`name_of`]
+/// writes it.
+pub type ToTell = std::sync::Arc<std::sync::Mutex<BTreeMap<String, Unsaved>>>;
 
 /// What a save did.
 #[derive(Debug, Default, PartialEq)]
@@ -414,6 +440,7 @@ pub struct Memory {
     /// Clones (their folders, relative to the root) a restore left for [`Behind`] that aren't back
     /// yet: a save carries their saved entries over as they were, and walks none of them.
     pending: Pending,
+    unsaved: ToTell,
     /// The histories that are to come after their clones ([`Memory::history_of`]). A save carries their saved entries
     /// over too, or a wake cut short here would leave only half of a clone saved.
     late: Late,
@@ -597,6 +624,8 @@ struct Unread {
     names: Vec<String>,
     /// Those another try may read ([`passes`]).
     passing: usize,
+    /// Those none will, while they are as they are.
+    closed: BTreeSet<String>,
     /// Why the first of those couldn't be.
     why: Option<String>,
 }
@@ -610,11 +639,13 @@ impl Unread {
         ) {
             return;
         }
-        self.names.extend(name);
         if passes(e) {
             self.passing += 1;
             self.why.get_or_insert_with(|| e.to_string());
+        } else {
+            self.closed.extend(name.clone());
         }
+        self.names.extend(name);
     }
 }
 
@@ -1081,6 +1112,7 @@ impl Memory {
             first: |_| false,
             store: std::sync::Arc::from(store),
             pending: std::sync::Arc::default(),
+            unsaved: ToTell::default(),
             late: std::sync::Arc::default(),
             last: Manifest::default(),
             tag: Expect::Any,
@@ -1239,6 +1271,17 @@ impl Memory {
         stats.packs_ms = put.packs_ms;
         *self.pending.lock().unwrap_or_else(|e| e.into_inner()) =
             clones.into_iter().map(|c| (c.clone(), c)).collect();
+        let mut unread = std::mem::take(&mut m.unread);
+        {
+            let mut unsaved = self.unsaved.lock().unwrap_or_else(|e| e.into_inner());
+            for (rel, heard) in &mut unread {
+                if !std::mem::replace(heard, true) {
+                    let older = m.has_of(rel);
+                    unsaved.insert(rel.clone(), Unsaved { older, gone: true });
+                }
+            }
+        }
+        m.unread = unread;
         self.last = m;
         stats.ms = clock.elapsed().as_millis();
         self.restored = stats;
@@ -1469,6 +1512,12 @@ impl Memory {
             }
             *to = aside;
         }
+    }
+
+    /// What no save could read, for its agent to be told of. Read without the memory's lock, which a save can hold for
+    /// minutes.
+    pub fn unsaved(&self) -> ToTell {
+        self.unsaved.clone()
     }
 
     /// The clones not back yet, as they stand from now on.
@@ -1715,6 +1764,11 @@ impl Memory {
             for (rel, e) in &carried {
                 next.entries.insert(rel.clone(), e.clone());
             }
+            for rel in &unread.closed {
+                let heard = self.last.unread.get(rel).copied().unwrap_or(false);
+                next.unread.insert(rel.clone(), heard);
+            }
+            shape_changed |= next.unread != self.last.unread;
             if saved.changed == 0 && !shape_changed && self.last.version == VERSION {
                 return Ok(());
             }
@@ -1798,6 +1852,16 @@ impl Memory {
         }
         self.sent.clear();
         self.sent_packs.clear();
+        {
+            let mut unsaved = self.unsaved.lock().unwrap_or_else(|e| e.into_inner());
+            unsaved.retain(|rel, u| u.gone || next.unread.contains_key(rel));
+            for rel in next.unread.keys() {
+                if !self.last.unread.contains_key(rel) {
+                    let older = next.has_of(rel);
+                    unsaved.insert(rel.clone(), Unsaved { older, gone: false });
+                }
+            }
+        }
         self.last = next;
         // Once: a sweep that can't list (an engine without the list, say) isn't tried at every save.
         if std::mem::take(&mut self.sweep)
@@ -2440,6 +2504,57 @@ mod tests {
         assert_eq!(fs::read(b.join("work/deep/plan")).unwrap(), b"a week of it");
         assert_eq!(fs::read(b.join("notes")).unwrap(), b"kept");
         assert!(!b.join("gone").exists());
+    }
+
+    /// A file with mode 600 that root made, say. It goes with the machine, so its agent has to hear (githost#985).
+    #[test]
+    fn what_no_save_can_read_is_to_be_told_once_here_and_once_when_it_didnt_come_back() {
+        let (a, b, c, store) = (dir("a"), dir("b"), dir("c"), Fake::default());
+        fs::write(a.join("notes"), b"kept").unwrap();
+        fs::write(a.join("key"), b"only here").unwrap();
+        fs::write(a.join("plan"), b"monday").unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        set_mode(&a.join("key"), 0).unwrap();
+        if fs::File::open(a.join("key")).is_ok() {
+            // Root reads it whatever its mode.
+            return;
+        }
+        let taken = |m: &Memory| std::mem::take(&mut *m.unsaved().lock().unwrap());
+        let one = |rel: &str, older, gone| BTreeMap::from([(rel.into(), Unsaved { older, gone })]);
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert_eq!(taken(&m), one("key", false, false));
+        m.save().unwrap();
+        assert_eq!(taken(&m), BTreeMap::new());
+        // Closed since it was saved.
+        fs::write(a.join("plan"), b"tuesday, all of it").unwrap();
+        set_mode(&a.join("plan"), 0).unwrap();
+        m.save().unwrap();
+        assert_eq!(taken(&m), one("plan", true, false));
+
+        // The next machine, where one of them is made again as it starts.
+        let mut m = mem(&b, &store);
+        assert!(m.restore().unwrap());
+        assert_eq!(fs::read(b.join("plan")).unwrap(), b"monday");
+        assert!(!b.join("key").exists());
+        let mut both = one("key", false, true);
+        both.extend(one("plan", true, true));
+        assert_eq!(*m.unsaved().lock().unwrap(), both);
+        fs::write(b.join("key"), b"made again").unwrap();
+        set_mode(&b.join("key"), 0).unwrap();
+        m.save().unwrap();
+        assert_eq!(taken(&m), both);
+        let mut m = mem(&c, &store);
+        assert!(m.restore().unwrap());
+        assert_eq!(taken(&m), BTreeMap::new());
+
+        // Opened before anybody was told: it's saved, and there's nothing to say.
+        fs::write(c.join("late"), b"soon").unwrap();
+        set_mode(&c.join("late"), 0).unwrap();
+        m.save().unwrap();
+        set_mode(&c.join("late"), 0o600).unwrap();
+        m.save().unwrap();
+        assert_eq!(taken(&m), BTreeMap::new());
     }
 
     #[test]

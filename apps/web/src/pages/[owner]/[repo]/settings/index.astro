@@ -168,12 +168,16 @@ if (Astro.request.method === "POST" && canDelete) {
     }
   }
   if (form.get("action") === "visibility" && deletable) {
-    // Going public can't be taken back, so its name is typed first. A page left open from when it was public asks too.
+    // Which way it was meant, since somebody else may have changed it while the page was open.
+    const meant = form.get("public") === "true" ? "public" : form.get("public") === "false" ? "private" : undefined;
+    if (meant === undefined) return Astro.redirect(`${here}?confirm=visibility#danger`, 303);
+    if (meant === visibility) return Astro.redirect(`${here}?${new URLSearchParams({ done: `${fullName} was already ${meant}. Nothing was changed.` })}#danger`, 303);
+    // Going public can't be taken back, so its name is typed first.
     const typed = String(form.get("verify") ?? "").trim();
-    if (other === "public" && typed !== fullName) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "visibility", typed: typed.slice(0, 200) })}#danger`, 303);
+    if (meant === "public" && typed !== fullName) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "visibility", typed: typed.slice(0, 200) })}#danger`, 303);
     try {
-      await setVisibility(services, found.repoId, other);
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${fullName} is now ${other}.` })}#danger`, 303);
+      await setVisibility(services, found.repoId, meant);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${fullName} is now ${meant}.` })}#danger`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}#danger`, 303);
@@ -434,6 +438,7 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                 {confirm === "visibility" && other === "private" && (
                   <Confirm id="visibility" title={`Make ${fullName} private?`} action={here} value="visibility" confirm={`Make ${fullName} private`} cancel={`${here}#danger`}>
                     Only the users, agents and teams with access will see it. Anyone else loses it at once.
+                    <input slot="fields" type="hidden" name="public" value="false" />
                   </Confirm>
                 )}
                 {confirm === "visibility" && other === "public" && (
@@ -445,7 +450,10 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                       <li><strong>Can't be taken back:</strong> making it private again doesn't reach what somebody copied.</li>
                       <li><strong>Stays as it is:</strong> only those with access can push{merging.publicStatuses ? "" : ", or read what agents say about it"}.</li>
                     </Fragment>
-                    <TypeName slot="fields" id="verify-public" name={fullName} typed={typed} nothing="Nothing was changed." mono />
+                    <Fragment slot="fields">
+                      <input type="hidden" name="public" value="true" />
+                      <TypeName id="verify-public" name={fullName} typed={typed} nothing="Nothing was changed." mono />
+                    </Fragment>
                   </Confirm>
                 )}
               </li>

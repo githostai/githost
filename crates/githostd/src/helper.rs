@@ -7,7 +7,7 @@
 //! only on this machine, only while its session is the runner's, and is never a credential githost
 //! accepts.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::Duration;
@@ -198,7 +198,29 @@ fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io:
     writeln!(w, "{reply}")
 }
 
-/// Ask the runner for the session's current credential.
+/// What the runner has left at `file` for the session's agent, once, as Claude Code takes it from the hook before a
+/// tool (`alive`): the agent reads it with what that tool answers. `asked` is what Claude Code says of the tool. A
+/// subagent's is passed over, as what it hears ends with it.
+pub fn left_word(file: &std::path::Path, asked: impl Read) -> Option<serde_json::Value> {
+    // Nearly always, and before anything else: it's looked for at every tool.
+    if !file.exists() {
+        return None;
+    }
+    let asked: serde_json::Value = serde_json::from_reader(asked).ok()?;
+    if asked["agent_id"].is_string() {
+        return None;
+    }
+    // Two tools can begin at once: only one of them takes it.
+    let mine = file.with_extension(std::process::id().to_string());
+    std::fs::rename(file, &mine).ok()?;
+    let words = std::fs::read_to_string(&mine);
+    let _ = std::fs::remove_file(&mine);
+    Some(serde_json::json!({ "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "additionalContext": words.ok()?.trim(),
+    } }))
+}
+
 /// Whether the runner answers at `addr`, trying for `within`: long enough to ride out its restart
 /// into a new version, which leaves the address unanswered for a moment.
 pub fn answers(addr: &str, within: Duration) -> bool {
@@ -218,6 +240,7 @@ pub fn answers(addr: &str, within: Duration) -> bool {
     }
 }
 
+/// Ask the runner for the session's current credential.
 pub fn ask(addr: &str, nonce: &str, asker: Asker) -> Result<(String, String), String> {
     let req = format!(
         "{}\n",
@@ -413,6 +436,24 @@ fn headers(token: &str) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_left_for_the_agent_is_heard_once_and_by_no_subagent() {
+        let d = crate::util::TestDir::new("left-word");
+        let file = d.join("word");
+        let tool = |more: &str| format!(r#"{{"tool_name":"Bash"{more}}}"#);
+        assert_eq!(left_word(&file, tool("").as_bytes()), None);
+        std::fs::write(&file, "\n\nit can't be read").unwrap();
+        let subagents = tool(r#","agent_id":"a1""#);
+        assert_eq!(left_word(&file, subagents.as_bytes()), None);
+        let said = left_word(&file, tool("").as_bytes()).unwrap();
+        assert_eq!(
+            said["hookSpecificOutput"],
+            serde_json::json!({ "hookEventName": "PreToolUse", "additionalContext": "it can't be read" })
+        );
+        assert_eq!(left_word(&file, tool("").as_bytes()), None);
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 0);
+    }
 
     #[test]
     fn a_port_taken_for_a_moment_is_waited_for() {

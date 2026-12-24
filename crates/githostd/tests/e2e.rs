@@ -6264,6 +6264,44 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
     }
 }
 
+/// Nobody can download it either, so the retire is over, and its answer is the last that names it (githost#985).
+#[test]
+fn a_file_that_cant_be_read_is_named_as_its_agent_is_retired_and_holds_up_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    let person = asleep_with_its_home_saved(&fake, "ivy", once(unpushed()));
+    let c = Contained::start(&fake, &person);
+    let work = c.folder("ivy").join("work");
+    let until = Instant::now() + Duration::from_secs(60);
+    while !work.join("scratch.txt").exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::fs::write(work.join("key.pem"), "somebody's").unwrap();
+    std::fs::set_permissions(work.join("key.pem"), std::fs::Permissions::from_mode(0o0)).unwrap();
+    if std::fs::File::open(work.join("key.pem")).is_ok() {
+        // Root reads it whatever its mode.
+        return;
+    }
+    fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": { "login": "ivy", "name": "ivy" }, "session": "s-ivy", "by": "owner" }));
+    let a = ack_of(&fake, "j3", 60);
+    assert_eq!(
+        (&a["ok"], &a["work"]),
+        (&json!(true), &json!("saved")),
+        "{a}"
+    );
+    let k = &a["kept"][0];
+    assert_eq!(
+        (&k["result"], &k["left_out"]),
+        (&json!("kept"), &json!(1)),
+        "{a}"
+    );
+    let named = "couldn't be read, and go with the machine: key.pem";
+    assert!(k["notes"].to_string().contains(named), "{a}");
+    assert_eq!(a["kept"].as_array().unwrap().len(), 1, "{a}");
+    assert!(!work.exists(), "its folder is gone");
+    drop(c);
+}
+
 /// githost is away as a retired agent's machine asks for its token. That says nothing of the agent's access, so nothing
 /// is bundled, and the next try pushes.
 #[test]

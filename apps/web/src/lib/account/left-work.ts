@@ -354,7 +354,11 @@ export function leftWorkWords(
       warn: true,
     };
   if (left.leftOut === 0) return left.saved ? SAVED(whose, left.wiki) : null;
-  const rest = `${counted(left.leftOut, "file")} couldn't be saved, and ${left.leftOut === 1 ? "is" : "are"} only in its folder ${where === "where it ran" ? where : `on ${where}`}.`;
+  // On githost's own machine what's too large can be downloaded, and is no longer counted here: the rest couldn't be read.
+  const rest =
+    retired && left.githosts
+      ? `${counted(left.leftOut, "file")} couldn't be read, and went with its machine.`
+      : `${counted(left.leftOut, "file")} couldn't be saved, and ${left.leftOut === 1 ? "is" : "are"} only in its folder ${where === "where it ran" ? where : `on ${where}`}.`;
   const saved = left.saved ? `${SAVED(whose, left.wiki).line} ` : "";
   return { line: saved + rest, more: "See which", warn: true };
 }
@@ -375,10 +379,21 @@ export function leftOutWords(
     const [, why] = n.split(/\bfile\(s\) left out, (?:or folder\(s\), as )?/);
     return why === undefined || why === ""
       ? []
-      : [why.charAt(0).toUpperCase() + why.slice(1)];
+      : [
+          (count === 1
+            ? why
+                .replace("they couldn't be read", "it couldn't be read")
+                .replace("read, and go with", "read, and goes with")
+            : why
+          ).replace(/^./, (first) => first.toUpperCase()),
+        ];
   });
+  // What can't be read isn't in the folder githost saves of its own machine either.
+  const goes = k.notes.some((n) => n.includes("and go with the machine"));
   return [
-    `${counted(count, "file")} couldn't be saved, and ${count === 1 ? "is" : "are"} only in its folder${on === null ? "" : ` on ${on}`}`,
+    goes
+      ? `${counted(count, "file")} couldn't be saved`
+      : `${counted(count, "file")} couldn't be saved, and ${count === 1 ? "is" : "are"} only in its folder${on === null ? "" : ` on ${on}`}`,
     ...which,
   ].join(". ");
 }
