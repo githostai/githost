@@ -11,7 +11,11 @@ import { describe, test } from "node:test";
 import { findLeaks } from "../../../packages/lib/src/leaked.ts";
 import { keepConversation } from "../../../packages/lib/src/conversation.ts";
 import { KNOWN_KEYS } from "../../../packages/lib/src/known-keys.ts";
-import { parse, sentOut } from "../../../apps/web/src/lib/transcript.ts";
+import {
+  endedAs,
+  parse,
+  sentOut,
+} from "../../../apps/web/src/lib/transcript.ts";
 
 const byteLength = (text: string): number =>
   new TextEncoder().encode(text).byteLength;
@@ -31,6 +35,7 @@ import {
   KEY_PREFIXES,
   logged,
   PIECE_BYTES,
+  saidNo,
   Shipper,
   Unreached,
   shipId,
@@ -2872,6 +2877,14 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.ok(!w.githost().includes("under no"));
     assert.ok(w.githost().includes('"isCompactSummary":true'));
   });
+});
+
+void test("the session's log on githost knows a person's no by the plugin's words", () => {
+  for (const words of [undefined, "Not 2019."])
+    assert.equal(
+      endedAs({ name: "Bash", error: true, result: saidNo(words) }),
+      "refused",
+    );
 });
 
 void describe("the plugin's log", () => {

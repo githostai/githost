@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { keepConversation } from "@githost/lib/conversation";
 import {
   deliveryOf,
+  endedAs,
   endedWords,
   HOLD_BYTES,
   holds,
@@ -713,6 +714,13 @@ void test("a message to a subagent says what it's about, not the id it went to",
     "Sort the names",
   );
   assert.equal(
+    toolWhat("AskUserQuestion", {
+      questions: [{ question: "Which color?", options: [] }],
+    }),
+    "Which color?",
+  );
+  assert.equal(toolWhat("AskUserQuestion", {}), "");
+  assert.equal(
     toolWhat("SendMessage", { to, message: "Sort the names.\nThen stop." }),
     "Sort the names.",
   );
@@ -772,4 +780,37 @@ void test("an ended session is all there once its computer closed it", () => {
     endedWords(false, T0, false, T0 + 3600_000),
     "The session has ended. The end of the conversation may not have reached githost.",
   );
+});
+
+void test("a step its person said no to was refused, and one that broke has failed", () => {
+  const ended = (result: string | null, error = true, name = "Bash") =>
+    endedAs({ name, error, result });
+  assert.equal(ended("pushed", false), null);
+  assert.equal(ended(null, false), null);
+  assert.equal(ended("Exit code 1\nfatal: not a git repository"), "failed");
+  const no =
+    "Your person said no to this on githost, so none of it was done. They wrote:\nNot 2019.";
+  assert.equal(ended(no), "refused");
+  assert.equal(
+    ended(
+      "Your person said no to this on githost, and gave no reason. None of it was done.",
+    ),
+    "refused",
+  );
+  const there =
+    "The user doesn't want to proceed with this tool use. The tool use was rejected";
+  assert.equal(ended(there), "refused");
+  // A command that printed those words ran.
+  assert.equal(ended(`Exit code 1\n${no}`), "failed");
+  assert.equal(ended(no, false), null);
+  // A question of its own wasn't refused: nobody answered it.
+  assert.equal(
+    ended(
+      "Your person closed this question on githost without answering it. Go on with your best guess, and say what you assumed.",
+      true,
+      "AskUserQuestion",
+    ),
+    "unanswered",
+  );
+  assert.equal(ended(there, true, "AskUserQuestion"), "unanswered");
 });
