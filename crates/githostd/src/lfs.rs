@@ -43,7 +43,7 @@ const POINTER_THERE: &str =
 const NAMED: usize = 20;
 
 /// A pointer is under this, as git-lfs has it.
-const MAX_POINTER: usize = 1024;
+pub const MAX_POINTER: usize = 1024;
 
 /// What a pointer stands for.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,6 +51,15 @@ pub struct Pointer {
     /// The file's SHA-256, in hex.
     pub oid: String,
     pub bytes: u64,
+}
+
+impl Pointer {
+    /// Where git-lfs keeps its own copy, in the folder it keeps them in (`.git/lfs`, as a rule).
+    pub fn within(&self) -> PathBuf {
+        ["objects", &self.oid[..2], &self.oid[2..4], &self.oid]
+            .iter()
+            .collect()
+    }
 }
 
 /// The pointer that's all of `held`, if it's one.

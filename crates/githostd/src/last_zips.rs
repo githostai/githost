@@ -9,7 +9,7 @@
 //! Each is sent as a retired agent's are (kept_zip.rs), and what can't be read is named in it and passed over: tried
 //! again tomorrow, it still couldn't be.
 
-use crate::ended::{self, Beside, Bundle, Kept, Reach};
+use crate::ended::{self, Beside, Bundle, Kept, LargeFile, Reach};
 use crate::kept_zip::{CHANGED, NOTE, Out, PIECE, Upload, Zip, slashed};
 use crate::memory::path_of;
 use serde::Serialize;
@@ -24,6 +24,8 @@ type Res<T> = Result<T, String>;
 
 /// Where git's ignored files are in a clone's download.
 const IGNORED: &str = "ignored";
+/// Where the contents are of the files that a clone's commits have only pointers to, as git-lfs keeps them.
+const LARGE: &str = "lfs";
 /// What couldn't be read, in the download it would have been in.
 const MISSING: &str = "Not here.txt";
 /// The most downloads (auth's codespace.ts MAX_DOWNLOADS).
@@ -214,6 +216,21 @@ impl OneClone<'_> {
             let path = path_of(path);
             files.missing.push(format!("{CHANGED}/{}", slashed(&path)));
         }
+        let large = bundle.as_ref().map_or(&[][..], |b| b.large);
+        let (mut there, mut never) = (false, Vec::new());
+        for file in large {
+            match contents_of(file, self.from.apart) {
+                Contents::At(path) => {
+                    there = true;
+                    let name = format!("{LARGE}/{}", slashed(&file.is.within()));
+                    files.found.push((name, path));
+                }
+                Contents::Unread => files
+                    .missing
+                    .push(format!("{} (kept in Git LFS)", slashed(&file.path))),
+                Contents::Nowhere => never.push(slashed(&file.path)),
+            }
+        }
         let mut text = self.first_words(kept);
         if !left.changed.is_empty() {
             text += &format!("\n{CHANGED}/\n  Each file that was new or changed.\n");
@@ -226,6 +243,19 @@ impl OneClone<'_> {
                 "\ncommits.bundle\n  The same work as git commits. In a clone of the repository:\n\n  \
                  git fetch /path/to/commits.bundle {}\n  git switch -c from-codespace FETCH_HEAD\n",
                 bundle.refname
+            );
+        }
+        if there {
+            text += &format!(
+                "\n{LARGE}/\n  The files those commits keep in Git LFS. Copy `{LARGE}` into that clone's `.git` folder, \
+                 and git-lfs finds them:\n  `git lfs checkout` puts them in place, and `git push` sends them.\n"
+            );
+        }
+        if !never.is_empty() {
+            text += &format!(
+                "\nThe commits also have these, kept in Git LFS. The codespace had only their pointers, so they aren't \
+                 here:\n\n  {}\n",
+                never.join("\n  ")
             );
         }
         let commits = if bundle.is_some() { kept.commits } else { 0 };
@@ -297,6 +327,44 @@ impl OneClone<'_> {
                 .and_then(|u| on_githost(self.from.host, u)),
         })
     }
+}
+
+/// Where a file kept in Git LFS was found.
+enum Contents {
+    At(PathBuf),
+    /// There's one here that can't be read, or isn't what it's said to be.
+    Unread,
+    /// Nobody brought it here.
+    Nowhere,
+}
+
+/// Read to the end to know it's the file: git-lfs takes its copy at its name.
+fn contents_of(file: &LargeFile, apart: &[PathBuf]) -> Contents {
+    let mut found = Contents::Nowhere;
+    for (i, at) in file.at.iter().enumerate() {
+        if apart.contains(at) {
+            continue;
+        }
+        match std::fs::symlink_metadata(at) {
+            Ok(m) if m.is_file() && m.len() == file.is.bytes => {
+                match ended::open_itself(at) {
+                    Ok(f) if crate::lfs::is_file_of(&file.is, &f) => {
+                        return Contents::At(at.clone());
+                    }
+                    // Another file of its size at its path in the clone is only a later one.
+                    Ok(_) if i > 0 => {}
+                    _ => found = Contents::Unread,
+                }
+            }
+            // git-lfs's own copy cut short.
+            Ok(m) if m.is_file() && i == 0 => found = Contents::Unread,
+            Err(x) if x.kind() != std::io::ErrorKind::NotFound && i == 0 => {
+                found = Contents::Unread
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// Tells an error in what's written to from one in what's read.
