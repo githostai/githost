@@ -2,7 +2,7 @@
 // Who started whom: the team as a tree (lib/account/team.ts readMembers), each agent under the one
 // that started it, with its state, its newest words whole and the issue they name, its spend and what
 // the agents below it spent. An agent sees those below itself. ?under=<owner/name> is the part of the
-// tree below one agent. /agents has what each last said, newest first.
+// tree below one agent, retired or not, since its page still leads here. /agents has what each last said, newest first.
 import { isAgentId } from "@githost/directory/read";
 import AgentTreeList from "../../components/AgentTreeList.astro";
 import FindAgent from "../../components/agents/FindAgent.astro";
@@ -38,7 +38,7 @@ const fallback = asked === null && Astro.url.searchParams.get("under") === null 
 const org = asked !== null ? (orgs.find((o) => o.org.toLowerCase() === asked.toLowerCase()) ?? null) : fallback;
 // Below one agent: its owner's tree, from it. auth decides whether the viewer may read it.
 const belowName = Astro.url.searchParams.get("under");
-const below = belowName !== null && belowName !== "" ? await agentNamed(services, loginParam(belowName)).catch(() => null) : null;
+const below = belowName !== null && belowName !== "" ? await agentNamed(services, loginParam(belowName), "retired-too").catch(() => null) : null;
 if (belowName !== null && below === null) return Astro.rewrite("/404");
 const owner: AgentsOwner | null = below !== null ? { id: below.ownerId, login: below.owner } : org !== null ? { id: org.id, login: org.org } : self;
 if (owner === null) return Astro.rewrite("/404");
@@ -51,6 +51,8 @@ const page = await readMembers(services, owner, { under, after: at.after }, Astr
 // Where the viewer answers for them all, the team's own total, as Spend counts it: whoever retired is in it, and has
 // no row here. Else what the rows they may see come to.
 const all = page?.spent ?? null;
+// The agent's page links here with this figure, and with everyone below it retired no row is left to say it (program#191).
+const gone = page !== null && page.agents.length === 0 ? (all?.usd ?? 0) : 0;
 const spent = (page?.agents ?? []).reduce((n, a) => n + (a.spent ?? 0), 0);
 // What an agent spends goes with its words: a total that leaves some out says whose it counts.
 const seen = (page?.agents ?? []).filter((a) => !a.withheld).length;
@@ -82,8 +84,8 @@ const description = belowShort !== null ? `The agents ${belowShort} started, and
       {page === null ? (
         <p class="tr-note">Only those who answer for {owner.login}'s agents see how they started one another.</p>
       ) : page.agents.length === 0 && at.after === null ? (
-        <Blankslate icon="cpu" title={belowShort !== null ? `${belowShort} hasn't started any agents` : under !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
-          When an agent starts another for part of its work, it shows here under the one that started it.
+        <Blankslate icon="cpu" title={belowShort !== null ? `${belowShort} has no agents now` : under !== null ? "You have no agents now" : gone > 0 ? "No agents now" : "No agents yet"} level={2}>
+          {gone > 0 ? <>Those that worked here have retired. They spent {usdRow(gone)} {all === null || all.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={all.since} format="date" /></>}.</> : "When an agent starts another for part of its work, it shows here under the one that started it."}
         </Blankslate>
       ) : page.agents.length === 0 ? (
         <p class="tr-note">Nobody on this page.</p>

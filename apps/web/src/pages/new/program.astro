@@ -319,7 +319,34 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
       // They named another repository, or changed which kind it is, meanwhile.
       if (typed.has("have") || typed.has("kind")) look();
     }
+    // Back from the page beside this one, where a computer was added, say (githost#979): asked again until there's a way for
+    // the lead to run, for a little while, since a computer takes a few seconds to connect. Then it's named here, before Start.
+    const canRunNow = async (): Promise<boolean> => {
+      const sent = new FormData(form, one<HTMLButtonElement>("[data-sp-look]"));
+      const answer = await fetch(location.href, { method: "POST", body: sent }).catch(() => undefined);
+      if (answer?.ok !== true) return false;
+      const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+      return page.querySelector("form[data-start-program]") !== null && page.querySelector("[data-sf-ways]") === null;
+    };
+    let asking = false;
+    const back = async (): Promise<void> => {
+      if (asking) return;
+      asking = true;
+      for (const wait of [0, 4_000, 8_000, 16_000]) {
+        await new Promise((go) => setTimeout(go, wait));
+        if (document.visibilityState !== "visible" || one("[data-sf-ways]") === null) break;
+        if (await canRunNow()) return look();
+      }
+      asking = false;
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && one("[data-sf-ways]") !== null) void back();
+    });
     name?.addEventListener("input", () => (suggested = name.value === ""));
+    // A name that's still ours gives way to theirs, rather than being added to.
+    name?.addEventListener("focus", () => {
+      if (suggested) name.select();
+    });
     form.addEventListener("input", update);
     form.addEventListener("change", (e) => {
       const t = e.target;
