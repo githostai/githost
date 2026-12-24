@@ -19336,7 +19336,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(asked.status).toBe(200);
     expect(await asked.json()).toEqual({
       agents: [
-        { agentId: A.orgAgent, now: null, waitsForPlace: false, asks: null },
+        {
+          agentId: A.orgAgent,
+          now: null,
+          waitsForPlace: false,
+          asks: null,
+          said: null,
+          lastActiveAt: null,
+          goal: null,
+        },
       ],
       refused: [],
     });
@@ -19360,7 +19368,15 @@ describe("the feed and reviews, as a reader sees them", () => {
       ),
     ).toEqual({
       agents: [
-        { agentId: A.orgAgent, now: null, waitsForPlace: true, asks: null },
+        {
+          agentId: A.orgAgent,
+          now: null,
+          waitsForPlace: true,
+          asks: null,
+          said: null,
+          lastActiveAt: null,
+          goal: null,
+        },
       ],
       refused: [],
     });
@@ -19373,6 +19389,23 @@ describe("the feed and reviews, as a reader sees them", () => {
         as("member"),
       ),
     ).toEqual({ agents: [], refused: [A.orgAgent] });
+    // Nor when it last used Claude or said something: only what it left on githost, as before (githost#910).
+    await runInDurableObject(
+      env.TenantDomain.getByName(org),
+      (_d: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE agent_listing SET acted_at = 77 WHERE account_id = ?",
+          A.orgAgent,
+        );
+      },
+    );
+    for (const [who, lastAt] of [
+      ["member", null],
+      ["person", 77],
+    ] as const)
+      expect(
+        await ok(org, "GET", "/feed/agents?ids=" + String(A.orgAgent), as(who)),
+      ).toMatchObject({ agents: [{ agentId: A.orgAgent, lastAt }] });
     // Whom it can't go on without, whoever they are; a start held on somebody's machine says so, and which
     // and why only to them (#373); one held on the organization's own computer says it all (#763).
     const asking = async (
