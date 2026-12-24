@@ -215,7 +215,9 @@ async function add(
         "githost-runner on that computer hasn't said yes yet: answer y there, then say yes here.",
     });
   const name = yes.name === asked.name ? null : yes.name;
-  if (name !== null) RunnerOps.requireNameFree(context, name, null);
+  // Pressed again once the computer joined, the name is its own by now.
+  if (name !== null && asked.addedAt === null)
+    RunnerOps.requireNameFree(context, name, null);
   const row = JoinSql.add(
     context.sql,
     { accountId, id },

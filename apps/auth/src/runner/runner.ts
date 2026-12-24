@@ -56,6 +56,8 @@ const SEEN_MS = 60_000;
  */
 const REMOVED_RETRY_BASE_MS = 2_000;
 const REMOVED_RETRY_CAP_MS = 10 * 60_000;
+/** Tries at a queue that answers 404 to a computer's new name, over about 17 minutes: longer than a deploy takes to reach every object. */
+const RENAMED_TRIES = 10;
 
 /** The wait before runner/removed's next try, after `attempt` failures before this one. */
 function removedRetryMs(attempt: number): number {
@@ -765,6 +767,7 @@ export {
   MAX_RUNNERS,
   ONLINE_MS,
   REMOVED_RETRY_CAP_MS,
+  RENAMED_TRIES,
   SEEN_MS,
   removedRetryMs,
   RUNNER_KINDS,

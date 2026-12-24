@@ -659,6 +659,12 @@ async function joinsRoute(
         message:
           "words: the three words the computer's terminal shows, as one string or a list",
       });
+    if (name !== undefined && name !== null && typeof name !== "string")
+      throw new HttpError({
+        status: 422,
+        type: "invalid",
+        message: "name: what to call the computer, as a string",
+      });
     return json(
       joinOut(
         await JoinClient.add(
@@ -668,7 +674,7 @@ async function joinsRoute(
           {
             words: said,
             others: [],
-            name: typeof name === "string" ? name : undefined,
+            name: name ?? undefined,
           },
         ),
       ),

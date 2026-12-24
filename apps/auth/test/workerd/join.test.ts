@@ -155,6 +155,9 @@ describe("adding a computer with a code", () => {
     expect(await runners("person")).toMatchObject([
       { name: "Studio", callsItself: "laptop [2K" },
     ]);
+    // Pressed again once it has joined, the name it has by now isn't another computer's.
+    expect((await yes("Studio")).status).toBe(200);
+    expect(await runners("person")).toHaveLength(1);
   });
 
   it("goes by its own name when the page leaves it as it was", async () => {

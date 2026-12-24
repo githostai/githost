@@ -94,7 +94,7 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
   "runner/renamed": {
     kind: "must-not-be-lost",
     ifStuck: "tidying",
-    why: "Queued with the new name on a computer's row: its RunnerQueue keeps a copy, and tells the repositories whose workflows run on it. Lost, those go on calling it what it was. The name is read as it's sent, so whichever message lands last says the one it has. The receiver never throws: a failure queues its own successor with backoff until the queue has it; a computer removed meanwhile, or with no queue (404), has nothing to tell.",
+    why: "Queued with the new name on a computer's row: its RunnerQueue keeps a copy, and tells the repositories whose workflows run on it. Lost, those go on calling it what it was. The name is read as it's sent, so whichever message lands last says the one it has. The receiver never throws: a failure queues its own successor with backoff until the queue has it; a computer removed meanwhile has nothing to tell. A 404 is tried again too, since a queue still on the last release doesn't know the route; after Runner.RENAMED_TRIES there's no queue, and it's let go.",
     cost: 1,
     // The account and the runner's row read; a failure's successor queued.
     rows: { read: 6, written: 3 },

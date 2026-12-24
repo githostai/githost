@@ -238,6 +238,16 @@ describe("a runner's credential", () => {
     await world();
     const { id } = await register("person", "person", "ip-10-2-41-7");
     const { id: other } = await register("person", "person", "laptop");
+    // Its queue is still on the last release at first, which has no such route: it's told again.
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("r" + id),
+      async (_instance, state) => {
+        await state.storage.put("answers:PUT /name", [
+          { status: 404, body: { type: "not_found", message: "Not Found" } },
+          { status: 404, body: { type: "not_found", message: "Not Found" } },
+        ]);
+      },
+    );
     const rename = async (of: string, name: unknown) =>
       await call("person", await seal("person"), "PATCH", "/runners/" + of, {
         name,
@@ -294,6 +304,12 @@ describe("a runner's credential", () => {
     ).toBe(403);
     // The object's own alarm may have it already.
     await vi.waitFor(async () => {
+      await inAccount("person", (context) => {
+        context.sql.exec(
+          "UPDATE actor_queue SET scheduled = ? WHERE type = 'runner/renamed'",
+          Date.now() - 1,
+        );
+      });
       await runDurableObjectAlarm(stubOf("person"));
       const waiting = await inAccount("person", (context) =>
         context.sql

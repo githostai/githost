@@ -652,14 +652,15 @@ function queueRenamed(
 
 /**
  * The runner/renamed message: the computer's RunnerQueue is told the name it has now (1), on a service seal from
- * auth (`runner-renamed`) acting for its owner. Never throws: anything but a queue that isn't there is tried
- * again by a successor, with runner/removed's backoff.
+ * auth (`runner-renamed`) acting for its owner. Never throws: a failure is tried again by a successor, with
+ * runner/removed's backoff. A 404 too, since a queue still on the last release has no such route; after
+ * Runner.RENAMED_TRIES it's a queue that isn't there, and is let go.
  */
 async function tellName(
   context: Account.Context,
   message: RunnerActor.RenamedMessage,
 ): Promise<void> {
-  const { runnerId } = message;
+  const { runnerId, attempt = 0 } = message;
   const { accountId } = context.entity;
   const runner = RunnerSql.select(context.sql, { accountId, id: runnerId });
   if (runner === undefined || runner.revokedAt !== null) return;
@@ -678,13 +679,13 @@ async function tellName(
     );
     return;
   } catch (error) {
-    if (error instanceof HttpError && error.status === 404) {
-      console.error("runner/renamed: no queue to tell", error);
-      return;
-    }
-    console.error("runner/renamed: failed", error);
+    const last =
+      error instanceof HttpError &&
+      error.status === 404 &&
+      attempt + 1 >= Runner.RENAMED_TRIES;
+    console.error("runner/renamed: " + (last ? "let go" : "failed"), error);
+    if (last) return;
   }
-  const attempt = message.attempt ?? 0;
   context.storage.transactionSync(() =>
     queueRenamed(
       context,
