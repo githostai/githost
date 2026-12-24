@@ -1109,9 +1109,9 @@ describe("the Inbox's edge", () => {
       let id = "";
       const taken = await rowsOf(stubOf(name), async () => {
         const got = (await send("/deliveries/take")) as {
-          deliveryId: string;
+          delivery: { deliveryId: string };
         };
-        id = got.deliveryId;
+        id = got.delivery.deliveryId;
       });
       // Its lines are remembered while it runs; restarted, it has only the id to go by.
       await evictDurableObject(env.InboxDomain.getByName(name));
@@ -1132,6 +1132,136 @@ describe("the Inbox's edge", () => {
       taken: small.taken.read,
       acked: small.acked.read,
     });
+  });
+
+  it("reads as many rows to take a line, however many it can't hand over yet stand before it (githost#1001)", async () => {
+    /** What a take reads to hand over one line behind `n` others: read before they came, or waiting for a turn. */
+    const costOf = async (n: number, kind: "read" | "waits") => {
+      const name = await fresh("agent");
+      await deliver(name, delivery(1, { event: "first", at: 1 }));
+      await settle(name, 2 * 60_000);
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        const like = String(REPOS.personRepo) + "|Issue|x";
+        sql
+          .exec(
+            "WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) " +
+              "INSERT INTO slots (key, repo_id, repo, subject, reason, seen_facets, now_facets, said_facets, actor, by, " +
+              "fired, rings, change, at, updated_at) " +
+              "SELECT ? || n, repo_id, repo, subject, reason, seen_facets, now_facets, said_facets, actor, by, " +
+              "fired, rings, change, at - 1, updated_at FROM slots, i WHERE key NOT LIKE '%|x%' RETURNING key",
+            n,
+            like,
+          )
+          .toArray();
+        sql
+          .exec(
+            "INSERT INTO threads (key, repo_id, repo, subject, reason, unread, updated_at, actor) " +
+              "SELECT s.key, s.repo_id, s.repo, s.subject, s.reason, 1, s.at, s.actor FROM slots s " +
+              "WHERE s.key LIKE ? RETURNING key",
+            like + "%",
+          )
+          .toArray();
+        // Each becomes what it is as githost makes it so, one write after another.
+        if (kind === "read")
+          sql.exec(
+            "UPDATE threads SET unread = 0 WHERE key LIKE ?",
+            like + "%",
+          );
+        else {
+          sql.exec(
+            "INSERT INTO asks (key, pending) SELECT key, '[7]' FROM slots WHERE key LIKE ?",
+            like + "%",
+          );
+          sql.exec("UPDATE asks SET outside = 1 WHERE key LIKE ?", like + "%");
+        }
+      });
+      let threads = 0;
+      const rows = await rowsOf(stubOf(name), async () => {
+        const got = (await ok(
+          name,
+          "POST",
+          "/deliveries/take",
+          as("agent"),
+        )) as { delivery: { threads: unknown[] } | null };
+        threads = got.delivery?.threads.length ?? 0;
+      });
+      return { threads, read: rows.read };
+    };
+    for (const kind of ["read", "waits"] as const) {
+      // A take starts a turn, so those that wait go with it: enough of them for a full delivery each time.
+      const few = await costOf(kind === "read" ? 3 : 50, kind);
+      const many = await costOf(300, kind);
+      expect(few.threads, kind).toBe(kind === "read" ? 1 : 20);
+      expect(many, kind).toEqual(few);
+    }
+  });
+
+  it("hands over a line read before it was taken once it's unread again, or rings again after its thread went (githost#1001)", async () => {
+    const name = await fresh("agent");
+    const taken = async (): Promise<number> => {
+      fake.skew += 3 * 60_000;
+      const got = (await ok(
+        name,
+        "POST",
+        "/deliveries/take",
+        as("agent"),
+      )) as Inbox.TakeAnswer;
+      return got.delivery?.threads.length ?? 0;
+    };
+    const write = (query: string): Promise<void> =>
+      runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        state.storage.sql.exec(query).toArray();
+      });
+    await deliver(name, delivery(1, { event: "first", at: 1 }));
+    await settle(name, 2 * 60_000);
+    const [thread] = (await threadsOf(name, "agent")).threads;
+    await ok(
+      name,
+      "POST",
+      "/threads/" + String(thread?.threadId) + "/read",
+      as("agent"),
+    );
+    expect(await taken()).toBe(0);
+    await write("UPDATE threads SET unread = 1");
+    expect(await taken()).toBe(1);
+    // Never acknowledged and read, its thread is taken by retention before its slot.
+    await write("UPDATE threads SET unread = 0");
+    expect(await taken()).toBe(0);
+    await write("DELETE FROM threads");
+    await deliver(name, delivery(2, { event: "second", at: 2 }));
+    await settle(name, 2 * 60_000);
+    expect(await taken()).toBe(1);
+  });
+
+  it("counts what's ready for a channel's hello past any number of lines that wait for a turn", async () => {
+    const name = await fresh("agent");
+    for (let i = 1; i <= 41; i++)
+      await deliver(name, {
+        ...delivery(i, { event: "w" + String(i), at: i }),
+        subject: {
+          type: "Issue",
+          number: i,
+          title: "Issue " + String(i),
+          url: "/x",
+        },
+      });
+    await settle(name, 2 * 60_000);
+    // All but the newest were asked for only by others.
+    const counts = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "INSERT INTO asks (key, pending) SELECT key, '[7]' FROM slots ORDER BY at LIMIT 40",
+        );
+        sql.exec("UPDATE asks SET outside = 1");
+        const count = (lane: SlotsSql.Lane): number =>
+          SlotsSql.countReady(sql, now(), [], null, lane, 40);
+        return [count(SlotsSql.LANE.now), count(SlotsSql.LANE.waits)];
+      },
+    );
+    expect(counts).toEqual([1, 40]);
   });
 
   it("asks auth to start an agent that has never called its Inbox for each message to it, and none once it has (githost#813)", async () => {
@@ -3928,7 +4058,7 @@ describe("threads: settling, counts and reads", () => {
     await settle(name);
     const used = await ownRowsOf(stubOf(name), () => called(5_000, true));
     // Its declaration has the issue's thread besides (12 and 9).
-    expect(used).toEqual({ read: 70, written: 20 });
+    expect(used).toEqual({ read: 80, written: 40 });
     expect((await unread()).size).toBe(4);
   });
 
@@ -8459,7 +8589,7 @@ describe("who's asking", () => {
       });
     const waiting = (name: string): Promise<readonly string[]> =>
       runInDurableObject(stubOf(name), (_: InboxDomain, state) =>
-        SlotsSql.unackedRings(state.storage.sql).map(
+        SlotsSql.findUnacked(state.storage.sql, Infinity, () => true).map(
           (r) => r.key.split("|").at(-1) ?? "",
         ),
       );
