@@ -9250,6 +9250,7 @@ async function sessionMoved(
       else if (mayWork) {
         SessionSql.revert(context.sql, ref, body.state, now);
         caught.notRenewed = true;
+        // There is one: only a start that renews `ref` puts it in the stopping this takes it out of.
         if (renewal !== undefined)
           goesOnAfterAll(context, ref, renewal.id, now);
         // Asleep on its owner's limit: the wake at its reset may have come and gone meanwhile.
