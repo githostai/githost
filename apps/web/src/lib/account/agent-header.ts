@@ -686,6 +686,8 @@ export function waitsFor(
   if (h.state.lost !== undefined)
     return `${h.short} reads this when ${h.state.lost.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   if (h.state.trying === true) return triesSooner(h.short);
+  if (h.state.sendWaits === true)
+    return `${h.short} reads this once it's started again.`;
   if (!h.stateKnown || h.state.why !== null) return null;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)

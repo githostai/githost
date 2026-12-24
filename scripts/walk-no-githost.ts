@@ -93,6 +93,11 @@ export default async function walk(w: Walk): Promise<void> {
     console.log(`${name} says: ${says}`);
     if (name !== "tree")
       check(`${name} doesn't say it's resting`, !/resting/i.test(says), says);
+    check(
+      `${name} doesn't say that a message is on its way`,
+      !/on its way|brings it back|wakes it/i.test(says),
+      says,
+    );
     if (REMEDY.has(name))
       check(
         `${name} says what to do first`,

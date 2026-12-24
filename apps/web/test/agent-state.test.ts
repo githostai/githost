@@ -185,6 +185,30 @@ void test("refused a wake githost tries again by itself, it waits, with nothing 
   const over = asleep({ ...refused, until: null, next: "restart" });
   assert.equal(over.trying, undefined);
   assert.equal(over.label, "Failed");
+  // What's sent then doesn't start it, so it isn't said to be on its way (githost#1009).
+  assert.equal(
+    notHeard(over, 2),
+    "Not read yet. It reads this when it's started again.",
+  );
+  const barred = asleep({
+    cause: "no-githost",
+    why: "couldn't sign in to githost on its computer",
+    detail: null,
+    until: null,
+    next: "restart",
+  });
+  assert.equal(barred.sendWaits, true);
+  // Its provider was away: a message has it try again.
+  assert.equal(
+    asleep({
+      cause: "provider-away",
+      why: "its model provider wasn't answering",
+      detail: null,
+      until: null,
+      next: "restart",
+    }).sendWaits,
+    undefined,
+  );
   // Its owner's usage limit is a wait too, and not a try githost makes.
   assert.equal(
     asleep({

@@ -4,6 +4,7 @@
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import * as Session from "@githost/auth/session";
+import { causeRow, isCause } from "@githost/lib/causes";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
@@ -40,6 +41,8 @@ export interface AgentState {
   readonly keptFailing?: true;
   /** What puts it right before it's started again, where that's something to do elsewhere: a sentence. */
   readonly first?: string;
+  /** Asleep on something that a message doesn't wake it from: what's sent waits until somebody starts it. */
+  readonly sendWaits?: true;
   /** Claude refused the key it runs on: a person saves a new one, and where is the page's to say (githost#470). */
   readonly keyRefused?: true;
   /** Claude refused the sign-in its person saved for its Remote Control: they save another, in their own settings. */
@@ -167,6 +170,13 @@ export const MONTHLY: ReadonlySet<string> = new Set([
 /** Between turns: resting, or waiting for something it started. */
 export const atRest = (s: Pick<AgentState, "state">): boolean =>
   s.state === "done" || s.state === "waiting";
+
+/** Whether what's sent waits until somebody starts it: no message wakes it, and nothing it's given does (causes.ts). */
+const waitsForStart = (cause: string): boolean => {
+  if (!isCause(cause)) return false;
+  const row = causeRow(cause);
+  return row.messageWakes !== true && row.onceGiven !== true;
+};
 
 /** The causes githost wakes a session from by itself until they come too often in a row (cut-ops.ts). */
 const KEPT_FAILING: ReadonlySet<string> = new Set([
@@ -397,6 +407,8 @@ export function notHeard(st: AgentState, sentAt: number): string {
   if (st.limited === true)
     return "Not read yet. It reads this when it carries on.";
   if (st.trying === true) return TRYING_READS;
+  if (st.sendWaits === true)
+    return "Not read yet. It reads this when it's started again.";
   // Held before it could start: on no step yet, though its session is the live one.
   if (st.held !== undefined)
     return st.held.didnt
@@ -653,6 +665,11 @@ export function agentState(f: AgentStateFacts): AgentState {
         next: against.next,
         ...(KEPT_FAILING.has(against.cause) && against.next === "restart"
           ? { keptFailing: true as const }
+          : {}),
+        ...(!MONTHLY.has(against.cause) &&
+        against.next === "restart" &&
+        waitsForStart(against.cause)
+          ? { sendWaits: true as const }
           : {}),
         ...(against.cause === "no-githost" && newest?.place === "computer"
           ? {
