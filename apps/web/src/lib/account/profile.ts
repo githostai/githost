@@ -103,6 +103,7 @@ import {
   restIds,
   restMessages,
   restPlaces,
+  restReviewed,
   restRepos,
   restShown,
   withMessages,
@@ -1638,7 +1639,26 @@ async function profileOf(
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
-      restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+      restReviewed(
+        restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+        pullEntries.flatMap(({ repoId, number, state, pull }) =>
+          pull === null
+            ? []
+            : [
+                {
+                  repoId,
+                  number,
+                  state,
+                  reviewers:
+                    pull.waitingOn.kind === "reviewers"
+                      ? pull.waitingOn.accounts
+                      : [],
+                  review: pull.reviewState,
+                  mine: pull.myVerdict?.state ?? null,
+                },
+              ],
+        ),
+      ),
       loginOf,
       (id) => {
         const name = repo(id);

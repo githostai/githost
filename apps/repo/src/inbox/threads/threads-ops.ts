@@ -69,7 +69,29 @@ const readPolicy: Queue.TypePolicy = {
   cost: 0,
   // A page of READ_PAGE threads and their slots, and the next turn queued: measured, 501 read and
   // 202 written.
-  rows: { read: 530, written: 210 },
+  rows: { read: 540, written: 216 },
+};
+
+/** Threads one turn of undoing that walks at most: each is its thread, and its slot where that marked it read. */
+const UNREAD_PAGE = 50;
+
+/** Undoing it, past the request's page (githost#157): the threads updated before `cursor`, a turn at a time. */
+interface UnreadMessage {
+  readonly type: "threads/unread";
+  /** When what's undone was asked: the threads it read say so. */
+  readonly at: number;
+  readonly cursor: ThreadsSql.ListAt | null;
+  readonly scope: Inbox.Scope | null;
+}
+
+const unreadPolicy: Queue.TypePolicy = {
+  kind: "must-not-be-lost",
+  ifStuck: "tidying",
+  why:
+    "Someone took back marking everything read: what one request didn't reach would stay read, and a question in it " +
+    "off their Home. Queued because it's a page at a time; it can throw only on a bug.",
+  cost: 0,
+  rows: { read: 800, written: 220 },
 };
 
 /**
@@ -380,15 +402,82 @@ function readUpTo(
   now: number,
   scope: Inbox.Scope | null,
 ): void {
-  context.storage.transactionSync(() =>
+  context.storage.transactionSync(() => {
+    // Kept for undoing it, the last one only: when, and how far back what it read goes.
+    ThreadsSql.setMark(context.sql, READ_AT, now);
+    ThreadsSql.setMark(context.sql, READ_FROM, body.lastReadAt);
     readPage(context, {
       type: "threads/read",
       lastReadAt: body.lastReadAt,
       repoId: body.repoId,
       scope,
       at: now,
-    }),
+    });
+  });
+}
+
+/** Marks: when everything was last marked read, how far back that went, and which one was undone. */
+const READ_AT = "read-all:at";
+const READ_FROM = "read-all:from";
+const READ_UNDONE = "read-all:undone";
+
+/**
+ * `POST /threads/unread`: what the last `POST /threads/read` marked read is unread again, and what it asked is ready
+ * again (githost#157). What was read before it, or put away since, stays so. A page now, and the rest a turn at a time.
+ */
+function undoRead(
+  context: Ctx.Context,
+  at: number,
+  now: number,
+  scope: Inbox.Scope | null,
+): void {
+  context.storage.transactionSync(() => {
+    if (ThreadsSql.selectMark(context.sql, READ_AT) !== at)
+      throw new HttpError({
+        status: 409,
+        type: "conflict",
+        message:
+          "That can't be undone any more: something was marked read after it, or it's undone already.",
+      });
+    ThreadsSql.setMark(context.sql, READ_AT, 0);
+    ThreadsSql.setMark(context.sql, READ_UNDONE, at);
+    unreadPage(
+      context,
+      { type: "threads/unread", at, cursor: null, scope },
+      now,
+    );
+  });
+}
+
+/** threads/unread: the next page. */
+function unreadRest(
+  access: Queue.ReceiveAccess<Ctx.Context>,
+  message: UnreadMessage,
+): Promise<void> {
+  const context = access.context;
+  context.storage.transactionSync(() =>
+    unreadPage(context, message, context.ports.now()),
   );
+  return Promise.resolve();
+}
+
+/** One page of them unread again, and the next queued when this one was full. Call inside a transaction. */
+function unreadPage(context: Ctx.Context, m: UnreadMessage, now: number): void {
+  const { keys, next } = ThreadsSql.readAt(
+    context.sql,
+    m.at,
+    ThreadsSql.selectMark(context.sql, READ_FROM) ?? 0,
+    m.cursor,
+    m.scope,
+    UNREAD_PAGE,
+  );
+  for (const key of keys) SlotsOps.unread(context, key, now);
+  if (next !== null)
+    QueueSql.enqueue(
+      context.sql,
+      { ...m, cursor: next },
+      { priority: PRIORITY_BACKGROUND, scheduled: now },
+    );
 }
 
 /** threads/read: the next page. */
@@ -401,9 +490,12 @@ function readRest(
   return Promise.resolve();
 }
 
-/** One page read, and the next queued when this one was full. Call inside a transaction. */
+/**
+ * One page read, and the next queued when this one was full; none once it's undone. Call inside a transaction.
+ */
 function readPage(context: Ctx.Context, m: ReadMessage): void {
-  const keys = ThreadsSql.readUpTo(
+  if (ThreadsSql.selectMark(context.sql, READ_UNDONE) === m.at) return;
+  const read = ThreadsSql.readUpTo(
     context.sql,
     m.lastReadAt,
     m.repoId,
@@ -411,6 +503,13 @@ function readPage(context: Ctx.Context, m: ReadMessage): void {
     m.scope,
     READ_PAGE,
   );
+  const from = Math.min(...read.map((r) => r.updatedAt));
+  if (
+    ThreadsSql.selectMark(context.sql, READ_AT) === m.at &&
+    from < (ThreadsSql.selectMark(context.sql, READ_FROM) ?? 0)
+  )
+    ThreadsSql.setMark(context.sql, READ_FROM, from);
+  const keys = read.map((r) => r.key);
   SlotsOps.readSubjects(context, keys, m.at);
   if (keys.length === READ_PAGE)
     QueueSql.enqueue(context.sql, m, {
@@ -848,6 +947,14 @@ function readBodyOf(body: Readonly<Record<string, unknown>>): Inbox.ReadBody {
   return { lastReadAt: body.lastReadAt, repoId: body.repoId };
 }
 
+/** `POST /threads/unread`'s body. */
+function unreadBodyOf(
+  body: Readonly<Record<string, unknown>>,
+): Inbox.UnreadBody {
+  if (!isInt(body.at)) return contract("unread takes {at}");
+  return { at: body.at };
+}
+
 /** `POST /subjects/read`'s body, its subjects as slot keys. */
 function subjectsReadOf(body: Readonly<Record<string, unknown>>): {
   readonly keys: readonly string[];
@@ -905,6 +1012,7 @@ export type {
   ClosedMessage,
   Reachable,
   ReadMessage,
+  UnreadMessage,
   StartMessage,
 };
 export {
@@ -933,5 +1041,9 @@ export {
   readPolicy,
   readRest,
   readUpTo,
+  undoRead,
+  unreadBodyOf,
+  unreadPolicy,
+  unreadRest,
   subjectsReadOf,
 };

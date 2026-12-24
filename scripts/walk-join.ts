@@ -253,7 +253,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open("/settings/security-log");
   await says(
     "the log says who renamed it",
-    new RegExp(`renamed the computer ${NAME} to Boat shed`),
+    new RegExp(`renamed the computer “${NAME}” to “Boat shed”`),
   );
   await page.goto(page1);
   await page.getByLabel("What to call it on githost").fill(NAME);

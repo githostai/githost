@@ -9,6 +9,7 @@ import { LATE_LINE } from "../src/lib/account/spoke-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
   placesAsked,
+  WAITING_SHOWN,
   waitingOf,
   type WaitingFrom,
 } from "../src/lib/home/waiting.ts";
@@ -114,6 +115,8 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
   messages: new Map(),
   answered: new Map(),
   names: new Map([[5, "mara/tides"]]),
+  links: new Map(),
+  origin: "https://githost.test",
   self: 1,
   reader: "mara",
   ...over,
@@ -429,6 +432,24 @@ void test("a computer's question is the computer's, though it says which agent w
   assert.equal(row.since, 5);
 });
 
+void test("a computer's question comes after every agent's, one that works on too, and always has a row (githost#157)", () => {
+  const ready = [line("transcripts", { href: "/c", since: T0 - 90 * HOUR })];
+  const asking = (n: number) =>
+    needs(
+      ...Array.from({ length: n }, (_, i) =>
+        asks(`mara/a${String(i)}`, { since: at(i), working: true }),
+      ),
+    );
+  assert.deepEqual(keys({ ready, needs: asking(2) }), [
+    "mara/a0",
+    "mara/a1",
+    "transcripts /c",
+  ]);
+  const many = keys({ ready, needs: asking(8) });
+  assert.equal(many.length, 9);
+  assert.equal(many.indexOf("transcripts /c"), WAITING_SHOWN - 1);
+});
+
 void test("a question its session fell asleep on is quoted, and answered where it stands (githost#1004)", () => {
   const session = needs(
     asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),
@@ -546,4 +567,48 @@ void test("a question Claude Code stands still for is said in its own words, in 
     }),
   );
   assert.equal(comment?.step, undefined);
+});
+
+void test("one that says its goal is done leads to the work it gave, by its title and how that stands (githost#157)", () => {
+  const [row] = waitingOf(
+    from({
+      led: [
+        led("mara/ebb", {
+          asksYou: null,
+          ask: null,
+          saysDone: T0,
+          goal: {
+            sentence: "A page with tomorrow's tides",
+            state: "says_done",
+            titled: true,
+            shows: [{ kind: "pull_request", ref: "mara/tides#2" }],
+          },
+        }),
+      ],
+      links: new Map([
+        [
+          "mara/tides#2",
+          {
+            repo: "mara/tides",
+            title: "Tomorrow's tides",
+            isPull: true,
+            state: "open",
+          },
+        ],
+      ]),
+    }),
+  );
+  // An issue is often named after the trouble, which nobody's goal is.
+  assert.equal(
+    row?.words,
+    "It says it's done with “A page with tomorrow's tides”, and waits for your Done or Not yet.",
+  );
+  assert.deepEqual(row.shows, [
+    {
+      before: "pull request",
+      name: "Tomorrow's tides",
+      href: "/mara/tides/pull/2",
+      after: "not merged yet",
+    },
+  ]);
 });

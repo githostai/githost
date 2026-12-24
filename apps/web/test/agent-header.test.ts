@@ -709,6 +709,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     setup: null,
     asked: null,
     wroteBack: null,
+    reviewed: null,
   } as const;
   const asked = head({ ...rests, asking: "ada" });
   assert.deepEqual(
@@ -731,6 +732,14 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   const read = head({ ...rests, wroteBack: back });
   assert.deepEqual(read.wroteBack, { ...back, unread: false });
   assert.equal(waitsFor(read), null);
+  // A review that's in waits for it the same way: it isn't resting (githost#1028).
+  const reviewed = {
+    said: "changes_requested",
+    byReader: true,
+    on: { text: "harbor/host#142", href: "/harbor/host/pull/142" },
+  } as const;
+  const since = head({ ...rests, reviewed });
+  assert.deepEqual([since.state.state, since.reviewed], ["waiting", reviewed]);
   // What holds it now is said in its state's own words, with theirs still said beside it.
   const out = head(
     { ...rests, wroteBack: back },
@@ -793,6 +802,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
               ? null
               : { ...question, since: asked, message: null },
           wroteBack: null,
+          reviewed: null,
         },
         sessions: {
           sessions: [{ ...live, state }],

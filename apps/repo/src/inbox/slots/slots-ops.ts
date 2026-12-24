@@ -2693,11 +2693,11 @@ function readSubjects(
 
 /**
  * A thread its reader keeps for later is unread again (githost#793). The words last read there, and a mention
- * in them, are unread with it, so what it asked is ready again. Nothing rings: they know of it.
+ * in them, are unread with it, so what it asked is ready again. Nothing rings: they know of it, and it says when it happened, not when they pressed.
  */
 function unread(context: Ctx.Context, key: string, t: number): void {
   const { sql } = context;
-  ThreadsSql.unreadKey(sql, key);
+  const happened = ThreadsSql.unreadKey(sql, key);
   const row = SlotsSql.select(sql, key);
   if (row === undefined || row.due !== null) return;
   const now = SlotsSql.heldOf(row.now);
@@ -2706,7 +2706,7 @@ function unread(context: Ctx.Context, key: string, t: number): void {
       ([k]) => k !== "mention" && k !== "assigned" && !k.startsWith(WROTE),
     ),
   );
-  SlotsSql.look(sql, key, seen, now, t, true, rowAsk(row, seen, now));
+  SlotsSql.look(sql, key, seen, now, t, true, rowAsk(row, seen, now), happened);
 }
 
 /**

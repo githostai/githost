@@ -427,7 +427,7 @@ export function notHeard(st: AgentState, sentAt: number): string {
   if (st.question?.signIn === true)
     return "It can't answer this until you sign in to Claude on its computer.";
   if (st.question !== undefined && !st.question.asleep)
-    return `Not read yet. It reads this once ${st.question.mine ? "you've answered it" : "its question is answered"}.`;
+    return `Not read yet. It reads this once ${st.question.mine ? "you've answered its question" : "its question is answered"}.`;
   if (st.unheard !== undefined)
     return "Not read yet: nothing is taking its messages.";
   // Before what its session last said: at work or waking as githost last heard, it reads nothing there (githost#926).

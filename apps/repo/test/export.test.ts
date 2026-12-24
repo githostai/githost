@@ -276,9 +276,20 @@ describe("RepoService /export", () => {
         );
       }
       context.sql.exec("UPDATE exports SET until = 1");
+      const inSchema = (like: string): number =>
+        context.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM sqlite_master WHERE name LIKE ? ESCAPE '\\'",
+            like,
+          )
+          .one().n;
+      const [all, own] = [inSchema("%"), inSchema("\\_x\\_%")];
       const meter = counted(context);
       ExportOps.expire(meter.context, m.id);
       within("export/expire", meter.rows());
+      // The schema once for each of the export's own, and nothing that grows with the repository: a scan of these
+      // 1,000 pins for each drop would be 435,000 more.
+      expect(meter.rows().read).toBeLessThanOrEqual(own * all);
       for (const t of ["exports", "export_pins", "export_people"])
         expect(
           context.sql.exec(`SELECT 1 FROM ${t} LIMIT 1`).toArray(),

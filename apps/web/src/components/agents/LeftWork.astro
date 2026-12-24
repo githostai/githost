@@ -8,7 +8,7 @@
  */
 import type * as Left from "@githost/auth/left";
 import { NO_REPOSITORY } from "@githost/lib/inbound";
-import { isLeftOut, leftDeleting, leftLead, leftSays, leftSize, leftTitle, leftWhy } from "../../lib/account/left-words";
+import { isLeftOut, leftDeleting, leftLead, leftMissing, leftSays, leftSize, leftTitle, leftWhy } from "../../lib/account/left-words";
 import { counted } from "../../lib/format";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
@@ -39,6 +39,7 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
     {page.left.map((l) => {
       const title = leftTitle(l);
       const size = leftSize(l);
+      const missing = leftMissing(l);
       const lines = [leftWhy(l), leftSays(l)].filter((x) => x !== null);
       return (
         <li>
@@ -52,11 +53,12 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
               <div class="left-what">
                 {loose && size !== null ? <p class="left-title">{size}</p> : <p class="left-title">{title}{size !== null && <span class="left-size">{" "}{size}</span>}</p>}
                 {lines.length > 0 && <p class="left-says">{lines.join(" ")}</p>}
+                {missing !== null && <p class="left-says left-missing" id={`left-missing-${String(l.id)}`}><span class="left-mark"><Icon name="alert" /></span><span>{missing}</span></p>}
                 {l.goesAt !== null && <p class="left-says">githost deletes {l.folder === NO_REPOSITORY && l.files !== 1 ? "them" : "it"} on <Time at={l.goesAt} format="date" />.</p>}
               </div>
               {l.may && (
                 <div class="left-acts">
-                  {l.bytes !== null && <a class="btn btn-sm" href={zip(l.id)} download aria-label={`Download ${title}`}>Download</a>}
+                  {l.bytes !== null && <a class="btn btn-sm" href={zip(l.id)} download aria-label={`Download ${title}`} aria-describedby={missing === null ? undefined : `left-missing-${String(l.id)}`}>Download</a>}
                   <a class="btn btn-sm btn-outline-danger" href={ask(l.id)} aria-label={`Delete ${title}…`}>Delete…</a>
                 </div>
               )}
@@ -75,6 +77,7 @@ const zip = (id: number) => `${here}/left?of=${String(id)}`;
   .left-lead { display: flex; align-items: baseline; gap: var(--space-inline); margin: 0 0 var(--space-line); }
   .left-mark { flex: none; color: var(--fg-attention); }
   .left-about, .left-says { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .left-missing { display: flex; align-items: baseline; gap: var(--space-inline); color: var(--fg-default); }
   .left-work ul { margin: var(--gap-rows) 0 0; padding: 0; list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-container); }
   .left-work li { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); align-items: center; padding: var(--pad-row); }
   .left-work li + li { border-block-start: 1px solid var(--border-default); }

@@ -28,6 +28,7 @@ type InboxMessage =
   | TimelineOps.SendMessage
   | MentionsOps.SendMessage
   | ThreadsOps.ReadMessage
+  | ThreadsOps.UnreadMessage
   | ThreadsOps.AnsweredMessage
   | ThreadsOps.ClosedMessage
   | ThreadsOps.StartMessage;
@@ -59,6 +60,8 @@ async function receiveInboxMessage(
       return MentionsOps.send(access, message);
     case "threads/read":
       return ThreadsOps.readRest(access, message);
+    case "threads/unread":
+      return ThreadsOps.unreadRest(access, message);
     case "threads/answered":
       return ThreadsOps.tellAsker(access, message);
     case "threads/closed":
@@ -82,6 +85,7 @@ const inboxPolicies: Queue.Policies<InboxMessage> = {
   "timeline/send": TimelineOps.sendPolicy,
   "mentions/send": MentionsOps.sendPolicy,
   "threads/read": ThreadsOps.readPolicy,
+  "threads/unread": ThreadsOps.unreadPolicy,
   "threads/answered": ThreadsOps.answeredPolicy,
   "threads/closed": ThreadsOps.closedPolicy,
   "threads/start": ThreadsOps.startPolicy,
