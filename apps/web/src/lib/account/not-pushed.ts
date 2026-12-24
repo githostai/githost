@@ -11,13 +11,16 @@ type NotPushedWhere =
   | {
       readonly kind: "saved";
       readonly ref: string;
-      /** How many of them weren't, too large perhaps: they're only on its computer. */
+      /**
+       * How many files and folders weren't, as one too large or one that couldn't be read. Never taken from `files`,
+       * which may not have counted them. KeptWork.astro says which they are, and what became of them.
+       */
       readonly leftOut: number;
     }
   /** It ended, and none of them could be saved for what they are, as one too large. */
   | { readonly kind: "left-out" }
-  /** It ended and keeping them was refused, so they're only on that computer. */
-  | { readonly kind: "only-there" }
+  /** It ended and keeping them was refused, so they're only on that computer: one of githost's own goes (`githosts`). */
+  | { readonly kind: "only-there"; readonly githosts: boolean }
   /** Its computer never came back to say. */
   | { readonly kind: "gone" };
 
@@ -69,7 +72,7 @@ function notPushedOf(clones: readonly ClonePushed[]): {
  * Where a session's unpushed files are: on its computer while it's live, or with nothing said of what was
  * kept; once it ended, on the one branch githost kept them on, or only there where keeping any was
  * refused. Null where there's nothing to add to the list of what was kept: it was all pushed, or it's on
- * more than one branch, each named there.
+ * more than one branch, each named there. `githosts`: it ran on githost's own machine.
  */
 function notPushedWhere(
   live: boolean,
@@ -80,13 +83,14 @@ function notPushedWhere(
         readonly leftOut: number;
       }[]
     | null,
+  githosts = false,
 ): NotPushedWhere | null {
   if (live || kept === null || kept.length === 0) return { kind: "computer" };
   const leftOut = kept.reduce((n, k) => n + k.leftOut, 0);
   if (kept.every((k) => k.result === "nothing"))
     return leftOut === 0 ? null : { kind: "left-out" };
   if (kept.some((k) => k.result === "failed" || k.result === "skipped"))
-    return { kind: "only-there" };
+    return { kind: "only-there", githosts };
   const refs = [
     ...new Set(
       kept.flatMap((k) => (k.result === null && k.ref !== null ? [k.ref] : [])),
@@ -129,23 +133,16 @@ function notPushedWords(f: NotPushedFacts): NotPushedPart[] {
       : ["When it ended ", { at: f.at }, ", "];
   if (none) return [...when, "everything it changed was pushed."];
   const was = `${n} ${f.files === 1 && !f.unsure ? "wasn't" : "weren't"} pushed`;
-  if (
-    f.where.kind === "left-out" ||
-    (f.where.kind === "saved" && f.where.leftOut >= f.files)
-  )
-    return [
-      ...when,
-      `${was}, and couldn't be saved: ${f.files === 1 && !f.unsure ? "it's" : "they're"} only on its computer.`,
-    ];
+  if (f.where.kind === "left-out")
+    return [...when, `${was}, and couldn't be saved.`];
   if (f.where.kind === "saved")
     return [
       ...when,
-      `${was}. githost kept ${f.files === 1 && !f.unsure ? "it" : "them"} on `,
+      `${was}. githost kept ${f.where.leftOut > 0 ? "what it could" : f.files === 1 && !f.unsure ? "it" : "them"} on `,
       { ref: f.where.ref },
-      f.where.leftOut === 0
-        ? "."
-        : `, except ${f.where.leftOut.toLocaleString("en-US")} that ${f.where.leftOut === 1 ? "is" : "are"} only on its computer.`,
+      ".",
     ];
+  if (f.where.githosts) return [...when, `${was}, and couldn't be saved.`];
   return [
     ...when,
     `${was}, and keeping ${f.files === 1 && !f.unsure ? "it" : "them"} was refused: ${f.files === 1 && !f.unsure ? "it's" : "they're"} only on its computer.`,
