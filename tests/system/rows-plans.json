@@ -52,6 +52,7 @@
     "RepoDomain scan: SELECT 1 FROM pack_roots LIMIT 1": "reads one row: the first, in key order",
     "RepoDomain scan: SELECT 1 FROM packs p WHERE p.bytes > ? AND p.duplicates > 0 AND NOT EXISTS (SELECT 1 FROM pack_live l WHERE l.key = p.key) LIMIT 1": "to sweep",
     "RepoDomain scan: SELECT COUNT(*) AS n, SUM(visible) AS v FROM pack_job_roots": "to sweep",
+    "RepoDomain scan: DELETE FROM push_hook_runs WHERE seq <= (SELECT max(seq) FROM push_hook_runs) - ? AND NOT (outcome = 'refuse' AND seq = ( SELECT max(r.seq) FROM push_hook_runs r WHERE r.hook = push_hook_runs.hook AND r.outcome = 'refuse') AND hook IN (SELECT json_extract(h.value, '$.name') FROM push_hook_mods m, json_each(m.hooks) h))": "the repository's mods, one row a file, at most 30 (MODS_MAX) with 64 hooks over all of them (MAX_MATCHERS): the runs themselves, and each hook's latest refusal, are read through an index",
     "RepoDomain scan: SELECT hook, every, at, due, last_due, last_run, last_at, last_outcome FROM push_hook_schedules": "the whole table: at most 64 rows, its mods' schedule hooks",
     "RepoDomain scan: SELECT id, act, started FROM issue_closing ORDER BY id DESC LIMIT 1": "reads one row: the first, in key order",
     "RepoDomain scan: SELECT key, merged FROM packs WHERE hidden = 0": "to sweep",
