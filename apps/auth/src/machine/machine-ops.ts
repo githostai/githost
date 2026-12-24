@@ -229,27 +229,38 @@ function askedOfKept(
 const nameRead = (name: string): string =>
   name.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
 
-/** Whether they keep another computer by that name, from before this one (1 query). */
-const hasAnother = (
+/**
+ * Another computer they keep from before this one that goes by its name, or calls itself that and has a name of
+ * theirs (`as`), if there is one (1 query). One they've named themselves is known by that, and is no second one.
+ */
+function anotherLike(
   { sql, entity }: Account.Context,
   machine: Machine.Val,
-): boolean =>
-  MachineSql.listMachines(sql, entity.accountId).some(
-    (m) =>
-      m.machineId !== machine.machineId &&
-      m.askedAt <= machine.askedAt &&
-      nameRead(m.name) === nameRead(machine.name),
+): Pick<MachineActor.AskMessage, "another" | "as"> {
+  if (machine.callsItself !== null) return {};
+  const name = nameRead(machine.name);
+  const before = MachineSql.listMachines(sql, entity.accountId).filter(
+    (m) => m.machineId !== machine.machineId && m.askedAt <= machine.askedAt,
   );
+  if (before.some((m) => nameRead(m.name) === name)) return { another: true };
+  const as = before.find(
+    (m) => m.callsItself !== null && nameRead(m.callsItself) === name,
+  )?.name;
+  return as === undefined ? {} : { another: true, as };
+}
 
-/** In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. */
+/**
+ * In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. `anew`: the question
+ * stands, and says its new name without telling them again.
+ */
 function queueAsk(
   context: Account.Context,
   machine: Machine.Val,
   asked: boolean,
   at: number,
   agentId?: number,
+  anew?: true,
 ): void {
-  const another = asked && hasAnother(context, machine);
   const message: MachineActor.AskMessage = {
     type: "machine/ask",
     machineId: machine.machineId,
@@ -257,7 +268,8 @@ function queueAsk(
     asked,
     at,
     ...(agentId === undefined ? {} : { agentId }),
-    ...(another ? { another } : {}),
+    ...(asked ? anotherLike(context, machine) : {}),
+    ...(anew === undefined ? {} : { anew }),
   };
   // The same question already waiting to be asked is asked once.
   if (asked)
@@ -483,6 +495,9 @@ function renameMachine(
       before: { name: before.name },
       after: { name },
     });
+    const named = MachineSql.selectMachine(context.sql, accountId, machineId);
+    if (named?.answer === "unasked")
+      queueAsk(context, named, true, now, named.used[0]?.agentId, true);
   });
   const kept = MachineSql.selectMachine(context.sql, accountId, machineId);
   if (kept === undefined) throw notFound();
