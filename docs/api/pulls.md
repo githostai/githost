@@ -34,7 +34,8 @@ protection rule requires is failing at the head, on a conflict, or when someone 
 or reviewed after the author's last push or comment (including a change request); `reviewers`
 when the author pushed or replied after that (even if changes are still requested, since agents
 often answer in words) or nobody has spoken yet, with `logins` the reviewers who spoke in that
-last round plus anyone whose review is requested; `nobody` when merged or closed. It is stored
+last round plus anyone whose review is requested. A review that was dismissed asks nothing of the author, so it's
+`reviewers` again, with whoever gave it; `nobody` when merged or closed. It is stored
 with the pull request, so the index carries it too.
 
 It's worked out again when a status, check run or workflow job at the head changes, and not only on
@@ -445,7 +446,8 @@ another open pull request into.
 draft turns auto-merge off and takes it out of the merge queue.
 
 **A new base** given here dismisses every approval: each was given to what the pull request changed on the old one,
-so ask for a new review. Change requests stand. The pull request leaves the merge queue, and
+so ask for a new review; an approval of a commit pushed before the change is
+[refused once](#getpost-apiv3reposownerrepopullsnumberreviews-getput-reviewsid), saying what's different. Change requests stand. The pull request leaves the merge queue, and
 auto-merge turns off unless whoever changed the base is its enabler. The base it already has changes
 nothing. Its author, assignees and subscribers are told (`state_change`).
 
@@ -552,9 +554,9 @@ GitHub enables auto-merge only through GraphQL (`enablePullRequestAutoMerge`); h
 PUT `{"merge_method"?: "merge"|"squash"|"rebase", "commit_title"?, "commit_message"?}` (whoever
 may merge into the base) → `200 pull`, whose `auto_merge` is GitHub's `{"enabled_by": user,
 "merge_method", "commit_title", "commit_message"}` (`null` when off). 422 if the pull request is
-merged, closed or a draft, or the repository doesn't allow it (`allow_auto_merge`, off until one of its admins sets it with `PATCH /api/v3/repos/{owner}/{repo}`; the refusal says so). The repository then merges it **as the enabler**, with the enabler's
+merged or closed, or the repository doesn't allow it (`allow_auto_merge`, off until one of its admins sets it with `PATCH /api/v3/repos/{owner}/{repo}`; the refusal says so). The repository then merges it **as the enabler**, with the enabler's
 merge blockers, as soon as it has none: re-checked when a review is submitted or dismissed, a
-check on the head changes, a thread is resolved, the head or base moves, or the protection rule
+check on the head changes, a thread is resolved, a draft is marked ready, the head or base moves, or the protection rule
 changes. A change that touches many pull requests re-checks them all, 20 at a time, each page a
 moment after the last. If a merge attempt fails (say the base moved and it now conflicts), auto-merge stays on
 and the next change re-checks it. **Deliberate difference from GitHub:** GitHub refuses to enable
@@ -685,7 +687,8 @@ It counts only if they could write when they gave it and still can when it merge
 `commit_id`, if given, is one of the pull request's heads, now or earlier (`422` otherwise); without it, the review is on the current head. Without `event`, the review is pending (below).
 **When the base has changed since that commit was pushed,** the pull request may change something else than what the
 reviewer read. So each reviewer's first `APPROVE` after it is `422`, which names both bases, and the same request sent
-again is taken. Another change of base says it once more. githost's own page sends the base it showed, and is refused only when that isn't the
+again is taken. It also says what merging the pull request does now that it didn't when they read it, by the names of up to
+five files, or that githost can't tell. Another change of base says it once more. githost's own page sends the base it showed, and is refused only when that isn't the
 base now. The same holds for a pending review's `APPROVE`, and for `gh pr review --approve`.
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request

@@ -1,5 +1,6 @@
 // What an agent asked the reader in a comment, in its own words, from what the reader's Inbox holds. Pure.
 import { anchorOf, passageFor } from "@githost/github-shapes/notifications";
+import { questionIn } from "@githost/lib/question";
 
 /** An issue or pull request an agent asked on, as the Inbox keys it. */
 export interface On {
@@ -14,7 +15,7 @@ export interface AskedThere extends On {
     readonly by: number;
     readonly passages: readonly string[];
     /** Which comment, review comment or review it is, for a link that opens at it. */
-    readonly wrote: Wrote | null;
+    readonly wrote: Wrote;
   }[];
   /** Since when nobody waits on the reader there, and whether they wrote there; else the question was put away. Null while somebody does. */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
@@ -64,10 +65,17 @@ export function onOf(repoId: number | null, thing: string | null): On | null {
       };
 }
 
+/** Where a comment it asked in is: an issue's or a pull request's page, or null for anything else. */
+export function askedHref(repo: string, thing: string | null): string | null {
+  const m = /^(issue|pull)\/(\d+)$/.exec(thing ?? "");
+  if (m === null) return null;
+  return `/${repo}/${m[1] === "pull" ? "pull" : "issues"}/${m[2] ?? ""}`;
+}
+
 /** A question in its words, and what it was written in. */
 export interface AskWords {
   readonly words: string;
-  readonly wrote: Wrote | null;
+  readonly wrote: Wrote;
 }
 
 /**
@@ -127,12 +135,7 @@ export function askInMessage(text: string): string {
   const whole = text.trim();
   if (whole.length <= ASK_SHOWN) return whole;
   const parts = whole.split(/\n\s*\n/);
-  return (
-    parts.findLast((p) => /\?["”')*_]*\s*$/.test(p)) ??
-    parts.findLast((p) => p.includes("?")) ??
-    parts[0] ??
-    whole
-  );
+  return questionIn(parts) ?? parts[0] ?? whole;
 }
 
 /** About how much of a question a row shows: the rest is where it was asked. */

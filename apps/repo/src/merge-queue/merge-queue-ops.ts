@@ -1498,7 +1498,8 @@ function followBranch(
 
 /**
  * A pull's edit, in its transaction (the PATCH routes): closing turns auto-merge off and takes it
- * out of the queue; turning it draft or moving its base takes it out; a new base keeps auto-merge
+ * out of the queue; turning it draft or moving its base takes it out, and marking it ready lets the
+ * auto-merge that waited for it go ahead; a new base keeps auto-merge
  * only when its enabler moved it; reopening or a new base lists it for mergeability and computes it, and
  * a reopened one follows its branch to where it is now.
  */
@@ -1546,6 +1547,7 @@ function pullEdited(
       now,
     );
   }
+  if (change.draft === false) MergeOps.reconsider(access, number, now);
   if (change.baseBy !== undefined) {
     leave("its base changed", true);
     const auto = MergeSql.selectAutoMerge(sql, number);

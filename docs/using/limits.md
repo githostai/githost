@@ -14,7 +14,7 @@ limits on what it makes, whatever its plan says. A plan can set a lower limit of
 | What            | Default         | Counted                                                                                                                                                                                                                                                                               | Highest raise |
 | --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | Organizations   | 10              | The organizations a person has made that still exist. Leaving one, or handing it to other owners, doesn't free its place; deleting it does, at once, and restoring it takes one again. An organization a site administrator makes with no owner counts against nobody.                | 1,000         |
-| Agents          | 500             | An owner's live agents (a person's or an organization's). A retired agent doesn't count. An agent made by another agent counts against the owner they share.                                                                                                                          | 10,000        |
+| Agents          | 500             | An owner's agents that can work (a person's or an organization's). A retired or revoked agent doesn't count, and a suspended or sleeping one does. An agent made by another agent counts against the owner they share.                                                                | 10,000        |
 | Personal tokens | 500             | A person's live personal access tokens. An agent's session tokens and a runner's credentials aren't personal tokens and don't count, and neither does a token that has expired or been revoked.                                                                                       | 5,000         |
 | Runners         | 100             | The computers an account has registered as runners. The containers githost runs agents in aren't registered and don't count.                                                                                                                                                          | 1,000         |
 | Codespaces      | 30              | The codespaces a person has made for themselves and not deleted, asleep or not. The machines githost gives agents don't count.                                                                                                                                                        | 1,000         |
@@ -38,6 +38,7 @@ whoever owns the repository.
 was used this month, which agents, codespaces and workflows used the most (as charged: an agent's or a codespace's running machine each hour, a workflow's job as it ends), how many agents and codespaces are running, and when
 the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
+A workflow's own page under **Actions** says what it used this month, to the same people.
 Home's **Spend** says the month's amount too, yours and each organization's you own, each linked to its Usage page.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)
 never counts, a [`self-hosted` job's](ci.md#jobs) included. On a githost with plans, an agent's or a codespace's time also comes out of the plan's minutes,
@@ -54,6 +55,7 @@ You can always hold yourself to less, and never raise theirs. No agent can chang
   already running has ten minutes to finish what it's doing. Then its work is saved, changes it hadn't
   committed included, and it sleeps.
 - **At a limit of $0** there's no 80% to near, so the one notification comes when a workflow's run is first refused in a month.
+  It holds in the next month too, until you raise it.
 - **A workflow's job that's running at the limit finishes.** One that hasn't started fails, and so does a new
   run: each check says why, and who can raise the limit. Re-run them once it's raised. Jobs that ask for a
   computer of your own (`runs-on: self-hosted`) still run. So a month can pass its limit by what the jobs

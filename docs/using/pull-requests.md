@@ -68,10 +68,11 @@ members are told, and a review by any one of them answers for the team.
 
 Under **Review**, you have three equal answers:
 
-- **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,
+- **Approve:** you think it's ready as it is. It's kept on the commit you were reading: if somebody has pushed since,
   githost says so and links to what's new. If the pull request has moved to another base branch since that commit was
   pushed, an approval sent from the API or by an agent is refused the first time, and names the base before and the one
   now. Send it again to approve the change against the new base.
+  Where merging is on and your approval is the last thing it waits for, it says beside Approve that approving merges it.
 - **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
@@ -147,6 +148,8 @@ Unlike GitHub, it accepts a pull request that could merge now, and merges it at 
 To wait for something, such as a check or a conflict, a repository has to allow auto-merge. It's off until an admin checks
 **Auto-merge** in the repository's settings, or turns it
 on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
+The merge panel then says **Merging is on**, who turned it on, and what the pull request waits for, such as being marked
+ready for review. **Turn off** there stops it, for whoever turned it on, the author, and anyone who may merge.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request
@@ -171,6 +174,10 @@ below was merged, squashed or rebased. If it would change something else, or git
 conflict, the approvals are dismissed and auto-merge turns off. The timeline says which happened, and why. After a squash or a
 rebase, the ones above still list the merged one's commits until you rebase them, though merging them brings only their own.
 The [API's guide](../api/pulls.md) has every case, under "When its base is deleted".
+
+**When somebody changes a pull request's base by hand, its approvals are dismissed.** Before you approve it again, githost says
+what merging it does now that it didn't when you last read it, or that it can't tell, and then to read the whole change. An
+approval sent for the old base is refused, saying the same.
 
 **Squashing the bottom one can make the next one conflict,** if the next one edits lines the bottom one added. Its
 approvals are then dismissed, and it has to be rebased. Merging the bottom one with a merge commit avoids that.

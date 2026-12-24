@@ -7,8 +7,9 @@
 // the log kept no name, and a Project by its title as now. Where neither is there (a team or a Project
 // since deleted, a directory that didn't answer), the sentence says the number.
 //
-// Bounds, in subrequests: auditOf 1 (the Tenant).
+// Bounds, in subrequests: auditOf 1 (the Tenant), whoseActs 1 (the directory).
 
+import { accountByLogin, agentsNamedEver } from "@githost/directory/read";
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
 import type * as Issues from "@githost/repo/issues";
@@ -29,10 +30,93 @@ export function emptyWords(q: {
   readonly first: boolean;
   readonly narrowed: boolean;
   readonly more: boolean;
+  /** Whose acts alone are asked for, as the page calls them. */
+  readonly by: string | null;
 }): string {
   if (q.more) return "None in this part of the log. Next looks further back.";
   if (!q.first) return "No earlier entries.";
+  if (q.by !== null)
+    return q.narrowed
+      ? `${q.by} changed nothing of this kind.`
+      : `${q.by} changed nothing that this log keeps.`;
   return q.narrowed ? "None of this kind." : "Nothing recorded yet.";
+}
+
+/** Whose acts a page shows. */
+export interface Whose {
+  readonly id: number;
+  readonly login: string;
+  /** When it was retired, where it's an agent that was. */
+  readonly retiredAt: number | undefined;
+  /** It's the one that goes by the login now, or did last: the one its page is about. */
+  readonly isLatest: boolean;
+  /** The other agents that have had the same name, the one at work first and then the latest retired. */
+  readonly others: readonly {
+    readonly id: number;
+    readonly retiredAt: number | undefined;
+  }[];
+}
+
+/**
+ * Whose acts a page shows: a person or an agent, retired ones too, by the login in `?by=`; null when nobody goes by it.
+ * Of agents that had one name, the one whose id is `id`, else the one at work, else the latest.
+ */
+export async function whoseActs(
+  s: Services,
+  login: string,
+  id: number | null,
+): Promise<Whose | null> {
+  const directory = await s.directory();
+  s.budget.spend("directory account by login");
+  if (!login.includes("/")) {
+    const person = await accountByLogin(directory, login);
+    return person === undefined
+      ? null
+      : {
+          id: person.id,
+          login: person.login,
+          retiredAt: undefined,
+          isLatest: true,
+          others: [],
+        };
+  }
+  const all = await agentsNamedEver(directory, login);
+  const [latest] = all;
+  if (latest === undefined) return null;
+  const one = all.find((a) => a.id === id) ?? latest;
+  return {
+    id: one.id,
+    login: one.login,
+    retiredAt: one.retiredAt,
+    isLatest: one === latest,
+    others: all.filter((a) => a !== one),
+  };
+}
+
+/** The login and id a log's address asks for: `?by=`, and `&id=` for one of several agents that had one name. */
+export function askedFor(url: URL): {
+  readonly login: string;
+  readonly id: number | null;
+} {
+  const id = Number(url.searchParams.get("id") ?? "");
+  return {
+    login: (url.searchParams.get("by") ?? "").trim(),
+    id: Number.isSafeInteger(id) && id > 0 ? id : null,
+  };
+}
+
+/** The address of a log narrowed by `name` too, keeping whose acts it shows. */
+export function narrowedTo(
+  url: URL,
+  name: "what" | "why",
+  word: string,
+): string {
+  const q = new URLSearchParams();
+  const { login, id } = askedFor(url);
+  if (login !== "") q.set("by", login);
+  if (login !== "" && id !== null) q.set("id", String(id));
+  q.set(name, word);
+  return `${url.pathname}?${q.toString()}`;
 }
 
 /** One entry as the list shows it. */
@@ -174,7 +258,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "withdrawn-above": "as access above it was taken back",
   "revoked-above": "as access above it was taken back",
   "access-set": "as its access was written down",
-  "made-by-agent": "as an agent made it",
+  "made-by-agent": "as the agent was made",
   "program-started": "as a program was started",
   granted: "as its grant names them",
   "key-deleted": "as the key was deleted",
@@ -1219,7 +1303,13 @@ export async function auditOf(
   s: Services,
   org: string,
   tenantId: number,
-  q: { before: number | null; what: string | null; why: string | null },
+  q: {
+    before: number | null;
+    /** An account's id. */
+    by: number | null;
+    what: string | null;
+    why: string | null;
+  },
   /** Who reads it, by login: they're "you" in its sentences. */
   viewer: string | null,
 ): Promise<{ items: AuditRow[]; next: string | null }> {
@@ -1228,7 +1318,13 @@ export async function auditOf(
     return Tenant.auditLog(
       { TenantDomain: (await s.env()).TenantDomain, token: on ?? undefined },
       { tenantId },
-      { before: q.before, limit: AUDIT_PAGE, what: q.what, why: q.why },
+      {
+        before: q.before,
+        limit: AUDIT_PAGE,
+        by: q.by,
+        what: q.what,
+        why: q.why,
+      },
     );
   });
   const accepted = acceptedActs(page.entries);

@@ -375,7 +375,7 @@ async function runnerUnsaved(
   await callRunnerQueue(access, ref, "POST", "/unsaved", body);
 }
 
-/** `GET /left/:name` or `DELETE`, or `DELETE /left` for all of it (auth, for the retired agent). One call. */
+/** `GET /left/:name` or `DELETE`, or `DELETE /left` for all of it (auth, for the retired agent or the codespace's person). One call. */
 async function leftCall(
   access: {
     readonly RunnerQueueDomain: {

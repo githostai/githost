@@ -5307,6 +5307,7 @@ jobs:
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
         "/agents/needs?need=unheard",
+        "/agents/restarted?agent=ada/ada-bot",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
@@ -5603,7 +5604,7 @@ export function register(on) {
           "Before a push",
           "can refuse it",
           `datetime="${new Date(next).toISOString()}"`,
-          "and answers for what it does",
+          "answers for what it does",
         ])
           expect(html.includes(said), `${who}: missing "${said}"`);
       };
@@ -5759,6 +5760,87 @@ export function register(on) {
       expect(
         !(await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
         "it's still listed once taken back",
+      );
+      // One that's ready to add (githost#881): its page says what it writes, adding it is one press, and so is taking it out.
+      const offered = await owns.get(`${P}/mods`);
+      expect(
+        offered.html.includes("Ready to add") &&
+          offered.html.includes(`${P}/mods/what-landed`),
+        "nothing is offered to whoever can write there",
+      );
+      expect(
+        !(await browser().get(`${P}/mods`)).html.includes("Ready to add") &&
+          (await browser().get(`${P}/mods/what-landed`)).status === 404,
+        "a stranger is offered a mod",
+      );
+      const card = await owns.get(`${P}/mods/what-landed`);
+      expect(
+        card.html.includes("What it writes") &&
+          card.html.includes("Add this mod"),
+        `an offered mod's page: ${String(card.status)}`,
+      );
+      const w3 = await audit(`${P}/mods/what-landed`, card.html);
+      expect(w3.length === 0, w3.join("\n    "));
+      // One that starts an agent isn't added until somebody says which.
+      const starts = await owns.get(`${P}/mods/fix-the-build`);
+      const picks = starts.html.includes('name="agent"');
+      expect(
+        picks || starts.html.includes("none can work in this repository yet"),
+        "a mod that starts an agent doesn't ask which",
+      );
+      const nobody = await owns.post(`${P}/mods/fix-the-build`, { agent: "" });
+      expect(
+        nobody.location === null,
+        `a mod that starts nobody was added: ${String(nobody.location)}`,
+      );
+      const w5 = await audit(`${P}/mods/fix-the-build`, starts.html);
+      expect(w5.length === 0, w5.join("\n    "));
+      // What each would do here comes after its page: one on a schedule, one that runs on what happened, one that refuses.
+      for (const [mod, says] of [
+        ["what-landed", 'class="trials"'],
+        ["fix-the-build", "It would have done"],
+        ["no-large-files", "It would have refused"],
+      ] as const) {
+        const its = (await owns.get(`${P}/mods/${mod}`)).html;
+        const trial = await owns.get(
+          must(
+            /fetch\("(\/_server-islands\/LateModTrial\?[^"]+)"/.exec(its)?.[1],
+            `${mod}'s trial`,
+          ),
+        );
+        expect(
+          trial.status === 200 &&
+            trial.html.includes(says) &&
+            !trial.html.includes("trial-failed"),
+          `${mod}'s trial: ${String(trial.status)} ${trial.html.slice(0, 600)}`,
+        );
+      }
+      const added = await owns.post(`${P}/mods/what-landed`, {});
+      expect(
+        added.location?.includes("did=added") === true,
+        `adding it went to ${String(added.location)}`,
+      );
+      const asks = await owns.get(
+        `${P}/mods?confirm=take-out&file=what-landed.ts`,
+      );
+      expect(
+        asks.html.includes("whatLanded") &&
+          asks.html.includes("Take out what-landed.ts?") &&
+          !asks.html.includes(`${P}/mods/what-landed"`),
+        "an added mod isn't listed, can't be taken out, or is still offered",
+      );
+      const w4 = await audit(`${P}/mods?confirm=take-out`, asks.html);
+      expect(w4.length === 0, w4.join("\n    "));
+      const out2 = await owns.post(`${P}/mods`, {
+        action: "take-out",
+        file: "what-landed.ts",
+        bundle:
+          /name="bundle" value="([0-9a-f]{40})"/.exec(asks.html)?.[1] ?? "",
+      });
+      expect(
+        out2.location?.includes("did=taken-out") === true &&
+          !(await owns.get(`${P}/mods`)).html.includes("whatLanded"),
+        `taking it out went to ${String(out2.location)}`,
       );
       // Signed out no island answers, so the Overview draws the short form itself.
       const home = await browser().get(P);
@@ -10814,6 +10896,20 @@ export function register(on) {
       const pull = await api<Pull>("POST", `${R}/pulls`, {
         body: { title: "Grow a limb", head: "limb/one", base: "main" },
       });
+      await api("POST", `${R}/git/refs`, {
+        body: {
+          ref: "refs/heads/trunk",
+          sha: (
+            await api<{ object: { sha: string } }>(
+              "GET",
+              `${R}/git/ref/heads/main`,
+            )
+          ).object.sha,
+        },
+      });
+      const other = await api<Pull>("POST", `${R}/pulls`, {
+        body: { title: "Graft the limb", head: "limb/one", base: "trunk" },
+      });
       const list = await b.get(here);
       expect(
         list.html.includes("confirm=delete&amp;branch=limb%2Fone"),
@@ -10824,8 +10920,9 @@ export function register(on) {
       expect(
         ask.html.includes("Delete limb/one?") &&
           ask.html.includes("Grow a limb") &&
-          ask.html.includes("so deleting the branch closes it"),
-        "the question doesn't name the pull request, or say that it closes",
+          ask.html.includes("Graft the limb") &&
+          ask.html.includes("so deleting the branch closes them"),
+        "the question doesn't name both pull requests, or say that they close",
       );
       v = await audit(confirm, ask.html);
       expect(v.length === 0, v.join("\n    "));
@@ -10840,11 +10937,16 @@ export function register(on) {
         "the deleted branch isn't offered back",
       );
       // It closes as the repository works through what the push set off.
-      await until(
-        () => api<{ state: string }>("GET", `${R}/pulls/${pull.number}`),
-        (p) => p.state === "closed",
-        "its pull request closed",
-      );
+      for (const { number } of [pull, other])
+        await until(
+          () => api<{ state: string }>("GET", `${R}/pulls/${number}`),
+          (p) => p.state === "closed",
+          `its pull request #${number} closed`,
+        );
+      // Asked for again now there's a second branch and a deleted one. The list reads open pull requests only once
+      // there's a branch besides the default, and names only once one was deleted: a call or two each, however many
+      // there are, and more than MORE_TO_SHOW together.
+      expect((await b.get(form)).status === 200, `${form}, asked again`);
       // Never the default branch, whatever is posted.
       r = await b.post(here, { action: "delete", branch: "main" });
       expect(
@@ -19110,6 +19212,7 @@ export function register(on) {
       // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
       // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
       await asked("/codespaces", 200);
+      await asked("/codespaces/downloads?of=1", 404);
       await asked("/settings/sign-in?confirm=sign-out-everywhere", 200);
       await asked("/codespaces/new", 200);
       await asked(

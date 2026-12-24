@@ -22,11 +22,18 @@ const OPEN_FOR_MS = 12 * 60 * 60_000;
 const KEPT = 100;
 
 /**
- * Why the input isn't all of what the step would do: something was masked in it, it was too long, or answering from
- * githost is `off` in that window, so nothing of it came and only the terminal can answer.
+ * Why the input isn't all of what the step would do: something was masked in it, or it was too long. Or nothing of it
+ * came and only the terminal can answer: answering from githost is `off` in that window, a data `rule` covers the
+ * Claude account there, or Claude Code left `unsaid` whether one does.
  */
-const HIDDEN = ["masked", "long", "off"] as const;
+const HIDDEN = ["masked", "long", "off", "rule", "unsaid"] as const;
 type QuestionHidden = (typeof HIDDEN)[number];
+/** Whether nothing of what's asked came: it's answered where the agent runs. */
+const staysThere = (hidden: QuestionHidden | null): boolean =>
+  hidden === "off" || underRule(hidden);
+/** Whether a data rule keeps it there, or may: then not even which tool it is comes. */
+const underRule = (hidden: QuestionHidden | null): boolean =>
+  hidden === "rule" || hidden === "unsaid";
 /** `reply`: what the person says to a question of the agent's own (githost/githost#948). It allows nothing. */
 type QuestionAnswer = "yes" | "no" | "reply";
 /** What a person may press: an answer, or `back`, a yes nobody has used taken back (githost/githost#918). */
@@ -178,7 +185,10 @@ interface QuestionVal {
   readonly reason: string | null;
   readonly folder: string | null;
   readonly helper: string | null;
+  /** When it was last asked: how long it stays open, and which asking a yes is to, go by this. */
   readonly askedAt: number;
+  /** When it was first asked, where githost gave it up and it was asked again; null where it was asked once. */
+  readonly firstAskedAt: number | null;
   readonly answer: QuestionAnswer | null;
   /** What was said with a no; the replies as JSON, with a `reply`. */
   readonly words: string | null;
@@ -271,7 +281,7 @@ function answersTo(
   const state = stateOf(q, now);
   if (
     askedTool(q.tool, null).kind === "other" ||
-    q.hidden === "off" ||
+    staysThere(q.hidden) ||
     (state !== "open" && state !== "missed")
   )
     return [];
@@ -318,4 +328,6 @@ export {
   TELL_AFTER_MS,
   answersTo,
   stateOf,
+  staysThere,
+  underRule,
 };

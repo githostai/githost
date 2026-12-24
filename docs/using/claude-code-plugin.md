@@ -184,8 +184,9 @@ This is what githost's does:
 - **It adds a hint to three kinds of refusal.** When a command that uses both `cd` and `git` was refused, it says how to
   write it so Claude Code can run it. When Claude Code refuses an agent its own question tool, as it does on githost's
   machines, it says to ask you on githost instead. When your repository's settings have an `ask` rule and nobody can be
-  asked there, it names the rule and says to tell you what it would run and why. Those two are only where
-  githost-runner started the agent. What was refused stays refused.
+  asked there, it says that you've been asked on githost ([below](#answer-from-your-phone)). Where githost can't ask you, it
+  names the rule and says to tell you what it would run and why. Those two are only where githost-runner started the
+  agent. What was refused stays refused, until you allow it.
 - **It tells githost of the timers an agent sets itself,** with their words where the conversation goes to githost too, and adds a sentence to the tool's answer
   where githost can't keep one. When an agent's session starts, it sets the ones the last session lost again
   ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
@@ -207,11 +208,21 @@ your phone too. The page shows the whole command or change. Whoever answers firs
 Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
 too.
 
+**When your agent asks you something of its own,** such as which database to use, the page shows its question and the
+choices it gives. Pick one, write your own words, or both, and the agent goes on with your answer. Close the question
+instead, and the agent goes on with its best guess. githost keeps your answer, with the question, as a message from you
+to the agent. That message stays when the conversation is deleted, and when its repository keeps conversations only for
+so many days.
+
 | Where the agent runs                                          | Answering from githost                                  |
 | ------------------------------------------------------------- | ------------------------------------------------------- |
 | Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
 | In a window you opened yourself                               | Off, until you turn it on there                         |
-| On githost's own machines                                     | Nothing to answer: Claude Code doesn't ask there        |
+| On githost's own machines                                     | On, where your repository's settings have an `ask` rule |
+
+**On githost's own machines, nothing waits for you.** Claude Code refuses what an `ask` rule covers, githost asks you, and
+the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that command in that
+folder, once, and lasts a day. You can take it back until the command has run.
 
 On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.
@@ -221,15 +232,18 @@ session there. `/githost-answers` by itself says which it is. An answer on githo
 repository's settings.
 
 - **A yes counts once, for exactly what the page showed you.** If part of it was masked as a secret, or it was too long
-  to send, you can't say yes on githost.
+  to send, you can't say yes on githost. A question of the agent's own can be answered with a part masked, but not when
+  it was too long.
 - **No answer is never a yes.** The question stays open where Claude Code asked it.
 - **What's asked goes to githost only where the conversation may.** Where a data rule covers it, or in a window whose
   conversation you haven't said yes to sharing, nothing of it is sent. While answering from githost is off, githost
   hears that something is asked, and not what.
 - **With an API key or through a gateway, you may have to answer at the computer.** Claude Code may not say there whether
-  a data rule applies, and the plugin then sends nothing of what's asked. The agent's page still says that it's waiting
-  for you.
-- **Only commands, edits and new files,** for now. Claude Code's other questions are answered where it asks them.
+  a data rule applies, and the plugin then sends nothing of what's asked.
+- **Where only the computer can take your answer, the agent's page says why,** and you're told all the same that
+  something waits there.
+- **Only commands, edits, new files and the agent's own questions,** for now. Whatever else Claude Code asks is answered
+  where it asks it.
 
 ## An agent started on a runner knows its goal
 

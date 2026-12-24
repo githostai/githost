@@ -90,7 +90,8 @@ Why it's built this way:
 - **A step an agent asks to take, and goes on without, stands in its person's Inbox until it's answered** (`PermissionAsk`, githost/githost#918). It's one line an agent. Sent `quiet`, it's on Home at once and tells nobody; sent again with `waits` once the agent has done what it could, it rings. The command is a facet (`step`) and never the title, because the title shows on a locked phone.
 - **An agent that asked for a key waits for its person, for a week** (`key_asked`). The key's own object keeps the ask, and tells the agent's home when it's made and when it's over, so a turn's end reads it where it reads the rest. After a week with no answer, the agent is asked to look at its goal again. The row stays until the ask is over, however old it is, because it's also how the asks of an agent that's gone are found and ended.
 - **With no goal, githost keeps the rest itself** (`restWithNoGoal`). There's nothing for the plugin to decide, but its person still wants to know that it waits for them. A turn that ends with nothing pending clears the last one.
-- **githost keeps the time for the second look.** A rest says when its last unanswered word stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **githost keeps the time for the second look.** A rest says when the last thing it waits on stops counting, and `goal/look` is queued for then. The plugin has no timer, so a session that slept or restarted still gets it.
+- **A command left running counts for two hours** ([#984](https://githost.ai/githost/githost/issues/984)), from when the last of them began (`countsUntil`). Claude Code reports a build and a web server alike, and a server never ends, so an agent that started one and stopped early would rest on it for good. Two hours and ten minutes after its turn, the agent is asked to look at its goal again (`COMMAND_LOOK_MS`). That's just past the two hours after which githost's own machines stop a quiet command and wake the agent to say so: asked any earlier, it would take a turn, and the machine's two hours would start over. A helper ends by itself and a watch was chosen, so both count until they're over. If the agent is asleep by then, waking it could start the same server again, and so on, or start it on another computer while its own is offline. So its goal goes idle, and whoever set the goal hears that instead (`lookAgain`).
 - **What Claude Code asks a person can be answered on githost** ([#841](https://githost.ai/githost/githost/issues/841), `apps/auth/src/question/`). Such an answer lets a command run where the agent works, often a person's own computer. So:
   - **Who answers** is whoever may type there already (`requireAnswerer`): the machine rule, and on a person's own computer or codespace only that person. Never an agent. They alone read what's asked. Everyone else who sees the agent reads that it's waiting.
   - **What's allowed is what was read.** The input travels as one string, and a yes names its digest. Nobody can allow what's masked or cut, or a tool whose start the plugin can't hear (`answersTo`).
@@ -197,7 +198,20 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for a quiet agent until something about it changes. Fill what's already stored once, with a statement run against githost.ai before anything reads the column, the way any change to stored data is carried across.
 
+**When an agent last did something is one time, everywhere it's said** (githost/githost#910). The row's `acted_at` moves
+when a turn begins or ends, and when the agent used Claude (`usedAt`, on `account/spend`): the time of the use and never the time its
+home heard, since a laptop opened in the morning reports last night's work. Falling asleep, or no longer taking messages, is nothing it did. The latest of
+that, its newest status and its newest event in the feed is `last_active_at` in REST and in MCP's `agents`. Only a reader of its statuses is given the first two;
+anyone else gets the feed's. It says when the agent moved, not how it is: two agents equally still can be waiting for a review or stuck.
+
 **An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
+
+**An agent between turns may still wait for something.** Its row says for what in `run.rests`, told with `resting`: the kinds of
+thing it waits `on`, whose review or answer that is where it's one account's (`who`), when it wakes if it set itself a time (`until`), and what it `started` that still runs. Three empty ones say it
+waits for nothing. `rests` is absent where nobody has said: read that as "not known", never as a no. A command left running may be a
+test run or a web server, and githost can't tell which, so a page says that it runs, and not that the agent waits for it.
+
+**An agent githost is about to wake again by itself hasn't stopped either.** Asleep after a wake that failed for something that may pass, its row has `trying`: the cause, since when, and when githost next tries (githost#981). It becomes an incident once githost gives up.
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So `GET /user/home/stops` says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
@@ -216,7 +230,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
-  nothing the agent waits on (`stoppedAgain`): Home says how things stand, so "none of your agents is stuck" stays true.
+  nothing the agent waits on (`stoppedAgain`). While it's in a turn or starting, it isn't `idle` whoever woke it, though
+  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so "none of your agents is stuck" stays true.
   The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
@@ -364,7 +379,7 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 - **A wake githost will try again asks nobody for anything** (githost#815). The Inbox says with each wake when it tries next (`again`), and the session keeps that (`Session.wakeAgainAt`). While another try is coming, for a cause that can pass by itself (`passes` in `packages/lib/src/causes.ts`), such as secrets githost couldn't read, nothing is owed. The last try names no next one, so its refusal is told, even when the reason is the same each time (`session/still-refused` covers a try that never came). A cause only a person can put right is told at the first refusal.
 - **An agent that wakes and sleeps again without taking what waits doesn't show as resting** (`wokeUnread` in `apps/web/src/lib/account/woke-unread.ts`). Nothing refused the wake, so nothing else would say it until the sixth try. The page says that it was woken and hasn't read its messages, and when githost tries next. It's read from what the session keeps: any take clears `wakeAgainAt`, so while it stands the last wake took nothing.
 - **A person has one line for each agent.** It says the latest, unread again for each new thing, and for each message or assignment that couldn't start it. Once it's over (the agent is at work again, was started again, was retired or revoked, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
-- **A disk that's filling is the agent's to put right first** (githost#891). The repo Worker reads each container's minute report (`disk-ops.ts`) and says what it came to. The agent hears as it drops past 15% and 5%. Whoever made it hears after ten minutes without enough room, or at once if it's under 1% or the agent is asleep. Once there's room again, their line is over.
+- **A disk that's filling is the agent's to put right first** (githost#891). The repo Worker reads each container's minute report (`disk-ops.ts`) and says what it came to. The agent hears as it drops past 15% and 5%. Whoever made it hears after ten minutes without enough room, or at once if it's under 1% or the agent is asleep. Both read which folders are the largest, where githostd has counted them (`disk_largest` in its report, githost#891), so that somebody can delete one before paying for a larger size. Once there's room again, their line is over.
 - **It's settled with whoever was told,** not whoever is the maker by then. A new maker is told what still stands.
 - **Agents stopped by one cause share a line** (`many`). Each one that's over takes itself off, so the line counts who's left and the last settles it. A cause that's over, such as a computer back online, settles it whole.
 

@@ -169,6 +169,10 @@ when and why; and, once it's done, the goal that was met and who called it done.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
+Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
+agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
+nothing, and nothing is said when the agent has nothing left or has another goal.
+
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
@@ -752,8 +756,8 @@ organization gave it by name. **Take away…** beside one asks on that key's pag
 it. After those come the keys its organization gave a repository it writes in, with which one: it has each only while it
 works there, as every agent that writes there does.
 
-Taking a repository from an agent leaves its keys there given but unusable, and the page says so beside each: *it has no
-role there now*. Given a role there again, it can use them again, and the page says which when you add the repository. If it shouldn't,
+Taking a repository from an agent leaves its keys there given but unusable, and the page says so beside each: _it has no
+role there now_. Given a role there again, it can use them again, and the page says which when you add the repository. If it shouldn't,
 take the key away too.
 
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
@@ -869,7 +873,9 @@ it says that they just stopped getting messages, and asks nothing of you, as mos
 that wait for another agent of yours are counted with that agent, on Home.
 
 When several haven't been getting messages for 20 minutes, **Restart all…** restarts up to 10 at once. Each goes on with its conversation and its
-files, and what it was doing that moment starts over. One that gets messages again by then is left alone.
+files, and what it was doing that moment starts over. One that gets messages again by then is left alone. The page after that
+follows them: it says how many are still starting, when all of them are running again, and which one isn't back, with **Restart…** beside
+it. After two minutes it says which are taking longer than usual: an agent's own page says if its computer is off or full.
 
 ### Where the money went
 
@@ -1033,7 +1039,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   and can do nothing.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
-  own page. Its person, an owner of its organization or a site administrator can restore it, but
+  own page. A revoked agent takes up no place at its owner's [limit](limits.md), so restoring one needs a free place:
+  with none, retire another first. Its person, an owner of its organization or a site administrator can restore it, but
   only a site administrator can undo a site administrator's revocation. An administrator restores it without a
   token, and its person or its organization's owner makes it one. When a person's account is
   revoked, it stays revoked, and only a site administrator can restore their agents. An agent of their
@@ -1048,7 +1055,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
   its work to a new `ended/<agent>/…` branch, and can do nothing else. Until then, the People page of its owner's repositories says it's retired and keeps its role until that's done. In a codespace that's asleep, that work is saved
   the next time the codespace starts, and retiring the agent doesn't start it. In githost's cloud, what couldn't be saved is
-  [on its page to download](#what-couldnt-be-saved). What's handed on: the agents it
+  [on its page to download](#what-couldnt-be-saved). On your own computer or codespace, its folder stays until you
+  delete it, and the question before **Retire** says where it is. What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had
   started finish, with the access they had, such as the release its last merge began, unless you

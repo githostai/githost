@@ -93,8 +93,8 @@ interface MachineLimit {
   readonly accountId: number;
   readonly account: string;
   readonly setBy: PlanLimitSetBy;
-  /** When the month turns and it lifts by itself, ms. */
-  readonly until: number;
+  /** When the month turns and it lifts by itself, ms; null: only raising it does, as at $0. */
+  readonly until: number | null;
   /** Whether this reader may raise it. */
   readonly mayRaise: boolean;
   /** Where they raise it; null where they can't. */

@@ -82,7 +82,7 @@ interface Fakes {
   readonly boots: Ctx.Boot[];
   readonly forgets: Ctx.Boot[];
   /** What was asked of a retired agent's downloads. */
-  readonly lefts: (readonly ["read" | "drop", string, string])[];
+  readonly lefts: (readonly ["read" | "drop", string, string | undefined])[];
   readonly idles: Ctx.Boot[];
   /** Whether the engine takes the next idle limits. */
   idleTaken: boolean;
@@ -5698,6 +5698,43 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toBeNull();
   });
 
+  it("boots to send what only it has as downloads, reads one to its person's Account, and drops them all at once (githost#925)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const LAST = {
+      id: "l-1",
+      downloads: "harbor",
+      author: { name: "mona", email: "101+mona@noreply.githost.test" },
+    };
+    const put = (acts: number, body: unknown) =>
+      call(CS, "PUT", "/codespace/keep", acting("codespace", acts), body);
+    expect((await put(A.stranger, LAST)).status).toBe(404);
+    for (const bad of [{ downloads: "" }, { downloads: 7 }, { author: null }])
+      expect((await put(A.person, { ...LAST, ...bad })).status).toBe(400);
+    expect((await put(A.person, LAST)).status).toBe(204);
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    expect(await ok(CS, "POST", "/jobs/take", seal, {})).toMatchObject({
+      job: { kind: "keep", ...LAST },
+    });
+    expect(await takeOne()).toBeNull();
+    // Its downloads: one read, one dropped, then all. Only its person's Account asks.
+    const left = (method: string, path: string, acts: number = A.person) =>
+      call(CS, method, path, acting("left", acts));
+    expect((await left("GET", "/left/left-0x2.zip", A.stranger)).status).toBe(
+      404,
+    );
+    expect((await left("GET", "/left/left-0x2.zip")).status).toBe(200);
+    expect((await left("DELETE", "/left/left-0x2.zip")).status).toBe(204);
+    expect((await left("DELETE", "/left")).status).toBe(204);
+    expect(f.lefts).toEqual([
+      ["read", "cs-1", "left-0x2.zip"],
+      ["drop", "cs-1", "left-0x2.zip"],
+      ["drop", "cs-1", undefined],
+    ]);
+    expect(f.forgets).toEqual([]);
+  });
+
   it("tells each held start's agent what it waits on its person for, again as that changes, and clears it once nothing holds it (program#474)", async () => {
     const f = await fresh(CS);
     await putOk();
@@ -9497,11 +9534,17 @@ describe("a container runner", () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await answered();
-    const report = (body: Record<string, number>) =>
+    const report = (body: Record<string, unknown>) =>
       ok(CN, "POST", "/report", seal, { sessions: [], folders: [], ...body });
     // 2 GB free is 25% of standard-1's nominal 8 GB, but 10% of the 20 GB disk it really has.
     await report({ disk_free: 2e9, disk_total: 20e9 });
     expect(f.disks).toMatchObject([{ free: 2e9, total: 20e9 }]);
+    // What takes the most of it goes along, where githostd has counted that.
+    const largest = [{ path: "~/harbor/target", bytes: 5e9 }];
+    await report({ disk_free: 1e8, disk_total: 20e9, disk_largest: largest });
+    expect(f.disks.splice(1)).toMatchObject([{ says: "full", largest }]);
+    await report({ disk_free: 19e9, disk_total: 20e9, disk_largest: largest });
+    expect(f.disks[1]).not.toHaveProperty("largest");
     // A total of 0 (unread) or under what's free isn't the disk's: the nominal one stands in.
     const g = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));

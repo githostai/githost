@@ -559,6 +559,7 @@ function viewOf(
     folder: q.folder,
     helper: q.helper,
     askedAt: q.askedAt,
+    firstAskedAt: null,
     answer: q.answer,
     answeredBy: q.answeredBy,
     through: QuestionOps.throughFor(q.through, theirs),

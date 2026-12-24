@@ -1557,6 +1557,35 @@ describe("an organization's agent", () => {
       });
     });
     expect(await listed("stranger")).toEqual(seen);
+    // Between turns, what it waits on is for whoever reads its words too (githost#981).
+    const rests = { on: ["review"], until: null, started: null };
+    await runInDurableObject(org, async (_instance, state) => {
+      const rows = await state.storage.get<Record<string, object>>("listing");
+      await state.storage.put("listing", {
+        [String(id)]: {
+          ...rows?.[String(id)],
+          run: { state: "running", since: 6, session: "s1", resting: 7, rests },
+          stop: null,
+        },
+      });
+    });
+    expect(field(await listed("person"), "0", "session")).toMatchObject({
+      resting: 7,
+      rests,
+    });
+    const run = field(await listed("stranger"), "0", "session");
+    expect(run).toMatchObject({ resting: 7 });
+    expect(run).not.toHaveProperty("rests");
+    await runInDurableObject(org, async (_instance, state) => {
+      const rows = await state.storage.get<Record<string, object>>("listing");
+      await state.storage.put("listing", {
+        [String(id)]: {
+          ...rows?.[String(id)],
+          run: { state: "asleep", since: 6, session: "s1", resting: null },
+          stop: { at: 7, by: "mona", why: "on hold" },
+        },
+      });
+    });
     // Whoever heads its chain reads it still, once they're a member and no owner.
     await runInDurableObject(org, async (_instance, state) => {
       await state.storage.put("owners", []);

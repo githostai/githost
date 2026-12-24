@@ -385,6 +385,24 @@ describe("an agent's question, answered on githost", () => {
       expect(
         await press(off, { answer, digest: await digestOf("") }),
       ).toMatchObject({ status: 409, body: { type: "not-here" } });
+    // A data rule keeps it there, or may: only that a question is open comes, and the check for a rule isn't asked of it.
+    for (const hidden of ["rule", "unsaid"]) {
+      const bare = { step: hidden, hidden, input: "", noRule: false };
+      expect(await asks(bare), hidden).toMatchObject({ status: 422 });
+      const ruled = await asked({ ...bare, tool: "" });
+      expect(await kept(ruled)).toMatchObject({
+        hidden,
+        tool: "",
+        reason: null,
+        folder: null,
+      });
+      expect(
+        await press(ruled, { answer: "no", digest: await digestOf("") }),
+      ).toMatchObject({ status: 409, body: { type: "not-here" } });
+    }
+    expect(await asks({ step: "bare", tool: "" })).toMatchObject({
+      status: 422,
+    });
     // Not what a command is given: nobody could have read it as one.
     const odd = await asked({ step: "toolu_4", input: '{"cmd":"ls"}' });
     expect(
@@ -509,6 +527,8 @@ describe("an agent's question, answered on githost", () => {
   it("is over, its words gone, when its session sleeps, somebody takes the agent over, or nothing more is heard", async () => {
     await inboxSays("now", "now");
     const slept = await asked();
+    const first = await kept(slept);
+    expect(first).toMatchObject({ firstAskedAt: null });
     await moveTo("asleep");
     expect(await kept(slept)).toMatchObject({ ended: "left", input: null });
     expect(await askingOf("person")).toBeNull();
@@ -522,10 +542,19 @@ describe("an agent's question, answered on githost", () => {
     const again = await asked();
     expect(again).not.toBe(slept);
     expect(await kept(slept)).toBeUndefined();
-    expect(await kept(again)).toMatchObject({ ended: null, input: INPUT });
+    expect(await kept(again)).toMatchObject({
+      ended: null,
+      input: INPUT,
+      firstAskedAt: first?.askedAt,
+    });
+    // However often its computer sleeps, the agent has been held up since the first time.
+    await moveTo("asleep");
+    await moveTo("running");
+    const third = await asked();
+    expect(await kept(third)).toMatchObject({ firstAskedAt: first?.askedAt });
     // Not one that the plugin ended: the same step is the same question.
-    await over(again, "refused_there");
-    expect(await asked()).toBe(again);
+    await over(third, "refused_there");
+    expect(await asked()).toBe(third);
 
     // Taken, and never a word of how it ended: gone in five minutes, and put right if it's heard after all.
     const quiet = await asked({ step: "toolu_2" });
@@ -612,6 +641,9 @@ describe("an agent's question, answered on githost", () => {
       body: { type: "stays-there" },
     });
     expect((await asks({ step: "toolu_2", noRule: true })).status).toBe(200);
+    // Nothing of what's asked: only that its person has something to answer there, and why it isn't here.
+    const ruled = { step: "toolu_3", tool: "", input: "", hidden: "unsaid" };
+    expect((await asks(ruled)).status).toBe(200);
   });
 
   it("asks eight at once at most, and an agent's own never push out what a person answered", async () => {

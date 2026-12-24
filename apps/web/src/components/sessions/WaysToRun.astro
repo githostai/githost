@@ -25,7 +25,7 @@ interface Props {
 }
 const { ways, org = null, short, within = short, waits, told = false } = Astro.props;
 ---
-<div class="ways" data-sf-ways>
+<div class="ways" data-sf-ways data-starting={!waits}>
   <p class="ways-h">{waits ? `${short} starts as soon as it can use Claude.` : needsAWay(short)}</p>
   {ways.length === 0 && org !== null && <p>An <a href={orgPeoplePath(org)} target="_blank" rel="noopener">owner of {org}</a> can connect a computer or add an Anthropic API key.{waits && told && ` ${org}'s owners have been told that ${within} is waiting.`}</p>}
   {ways.length > 0 && <ul>
@@ -39,6 +39,16 @@ const { ways, org = null, short, within = short, waits, told = false } = Astro.p
   </ul>}
   {!waits && <p class="hint">{ways.length === 0 ? `Press Start now, and ${within} starts by itself once they have.` : `${ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Or press Start now, and ${within} starts by itself once one is set up.`}</p>}
 </div>
+<script>
+  // The page that adds a computer asks whether a start waits in another tab, to lead back to it (githost#979).
+  import { STARTING } from "../../lib/ways";
+  if (document.querySelector("[data-sf-ways][data-starting]") !== null) {
+    const others = new BroadcastChannel(STARTING);
+    others.addEventListener("message", (e) => {
+      if (e.data === "who" && document.querySelector("[data-sf-ways][data-starting]") !== null) others.postMessage("here");
+    });
+  }
+</script>
 <style>
   .ways { display: grid; gap: var(--space-parts); }
   .ways p { margin: 0; }

@@ -4,6 +4,7 @@
 import { isCodespaceShut } from "@githost/lib/codespace-shut";
 import * as Inbound from "@githost/lib/inbound";
 import { cannotStartOf } from "@githost/lib/cannot-start";
+import { diskLargestOf } from "@githost/lib/disk-largest";
 import { machineSetupOf } from "@githost/lib/machine-setup";
 import { machineUnsavedOf } from "@githost/lib/machine-unsaved";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
@@ -182,10 +183,6 @@ function parseCodespace(body: Json): CodespaceBody {
 function parseKeep(body: Json): KeepBody {
   if (!upTo(MAX_ID)(body.id) || body.id === "")
     return contract("id must be a string");
-  if (!upTo(MAX_PATH)(body.ref) || !body.ref.startsWith("refs/heads/ended/"))
-    return contract("ref must be a ref under refs/heads/ended/");
-  if (!upTo(MAX_ID)(body.token) || body.token === "")
-    return contract("token must be a string");
   const author = body.author;
   if (
     !isObject(author) ||
@@ -193,6 +190,19 @@ function parseKeep(body: Json): KeepBody {
     !upTo(MAX_ID)(author.email)
   )
     return contract("author must be {name, email}");
+  if (body.downloads !== undefined) {
+    if (!upTo(MAX_PATH)(body.downloads) || body.downloads === "")
+      return contract("downloads must be what its person calls it");
+    return {
+      id: body.id,
+      downloads: body.downloads,
+      author: { name: author.name, email: author.email },
+    };
+  }
+  if (!upTo(MAX_PATH)(body.ref) || !body.ref.startsWith("refs/heads/ended/"))
+    return contract("ref must be a ref under refs/heads/ended/");
+  if (!upTo(MAX_ID)(body.token) || body.token === "")
+    return contract("token must be a string");
   return {
     id: body.id,
     ref: body.ref,
@@ -797,6 +807,7 @@ function parseReport(body: Json): Report {
       isCount(body.disk_total) && body.disk_total > 0
         ? body.disk_total
         : undefined,
+    disk_largest: diskLargestOf(body.disk_largest),
     // Not said is no: a budget nothing keeps is worse than a refusal.
     budgets: body.budgets === true,
     conditions: conditionsOf(body.conditions),

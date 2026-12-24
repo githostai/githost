@@ -16,7 +16,7 @@
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, cannot_start?, platform?: {os, arch},
-//        workflows?: {refused: string | null}} → {stop, unknown}
+//        workflows?: {refused: string | null}, disk_largest?: [{path, bytes}]} → {stop, unknown}
 //        a codespace's: {unpushed?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //        and held [login, …]: the agents its person's Stop holds there, until they let them go on
 //        and wants_room: true, here and from take, while a start or a wake waits for a place and every one is taken
@@ -77,6 +77,7 @@
 //
 // Access ends: with the take, within WAIT_MAX_S. A computer's own socket is its queue's (repo's link-ops.ts).
 import { cannotStartOf } from "@githost/lib/cannot-start";
+import { diskLargestOf } from "@githost/lib/disk-largest";
 import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
@@ -956,6 +957,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
     }),
     disk_free: typeof diskFree === "number" ? diskFree : undefined,
     disk_total: typeof diskTotal === "number" ? diskTotal : undefined,
+    disk_largest: diskLargestOf(b["disk_largest"]),
     budgets: b["budgets"] === true,
     // What stands on the computer (its queue keeps the first few, each cut to a sentence).
     conditions: Array.isArray(b["conditions"])
@@ -1612,19 +1614,27 @@ async function kept(
 ): Promise<Response> {
   const body = await bodyOf(call.request);
   const clones = body["clones"];
+  const downloads = body["downloads"];
   const failed = body["failed"];
   if (
-    !Array.isArray(clones) ||
+    (!Array.isArray(clones) && !Array.isArray(downloads)) ||
     (failed !== undefined && typeof failed !== "string")
   )
-    throw refuse(422, "the answer is {clones, failed?}");
+    throw refuse(
+      422,
+      "the answer is {clones, failed?} or {downloads, failed?}",
+    );
   await CodespaceClient.kept(
     { AccountDomain: call.env.AccountDomain, token: who.seal },
     { accountId: who.ownerId },
     id,
-    // auth reads each clone, and refuses what isn't one (422), which is answered as it came.
+    // auth reads each clone or download, and refuses what isn't one (422), which is answered as it came.
     {
-      clones: clones.filter(isCloneShaped),
+      ...(Array.isArray(downloads)
+        ? { downloads }
+        : {
+            clones: Array.isArray(clones) ? clones.filter(isCloneShaped) : [],
+          }),
       ...(failed === undefined ? {} : { failed }),
     },
   );

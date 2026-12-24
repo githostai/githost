@@ -8,10 +8,12 @@
 // With `?agent=<owner/name>`, an agent's place in it: the agent's own folder, what it does as it does it, and its session.
 // Of one that has left, the folder it left there, where its person works as themselves.
 //
-// Calls: 6 at most (lib/own-codespace.ts), beyond the page's own: 1, 1 for whether a limit stops it, 2 for who's there, and 2 for its repository's name; 1 for an agent that isn't there.
+// Calls: 9 at most beyond the page's own: 1, 1 for whether a limit stops it, 2 for its repository's name, 2 for who's there with
+// what agentsThere adds (lib/own-codespace.ts), and 3 for what the person and the agent last said, or 1 for an agent that isn't there.
 import { HttpError } from "@githost/lib/http-error";
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
+import { lastExchange } from "../../lib/account/last-exchange";
 import { ownMachineLimit } from "../../lib/account/machine-limit";
 import { agentNamed } from "../../lib/account/sessions";
 import { critter, critterId } from "../../lib/critters";
@@ -68,6 +70,8 @@ const left = folder === undefined || folder.session ? undefined : {
   settings: `${home}/settings#folder-${folder.agent}`,
 };
 const mark = agent === undefined ? critter(left?.login ?? codespace.name, false, 64, critterId()) : critter(agent.login, false, 64, critterId());
+// What the two last said, read before its place opens: the machine tells only what's said from then on.
+const before = agent === undefined ? undefined : await lastExchange(services, agent.login);
 // Not running: its files show from its repository while it starts, so opening it is never an empty page.
 const repo = shut ? undefined : await repoOf(services, codespace);
 const standIn = shut ? undefined : standInOf(codespace, repo);
@@ -92,7 +96,7 @@ const standIn = shut ? undefined : standInOf(codespace, repo);
   ) : agent === undefined ? (
     <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes repo={repo} standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} unsaved={codespace.unsaved} agents={agents} limited={limit} />
   ) : (
-    <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} back={home} backTo={short} mark={mark} limited={limit} />
+    <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} before={before} back={home} backTo={short} mark={mark} limited={limit} />
   )}
   <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
 </Layout>

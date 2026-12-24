@@ -140,13 +140,24 @@ export default async function walk({ page, base, shot, check }: Walk) {
         { sum, total },
       );
     }
-    if (name === "today")
+    if (name === "today") {
+      // The seed's agents that stopped did two hours ago: early in the day, that was yesterday.
+      const hour = Number(await page.evaluate("new Date().getHours()"));
+      const agents = page.locator("section[aria-labelledby=who-h] .sp-row");
+      const all = await agents.count();
+      const gone = await agents.filter({ hasText: "last spent" }).count();
+      check(
+        "today: says when an agent that stopped last spent, and not of one still at it",
+        hour < 3 || (gone > 0 && gone < all),
+        { gone, all },
+      );
       check(
         "today: a usual day costs what Home says it does",
         onHome !== undefined &&
           usual(await page.locator(".sp-usual").innerText()) === onHome,
         onHome,
       );
+    }
     await shot(`spend-${name}`, true);
     await page.setViewportSize({ width: 390, height: 844 });
     const wide = Number(
