@@ -37,6 +37,10 @@ type Res<T> = Result<T, String>;
 
 /// A pack's size before compression, about. A larger file spans several.
 const PACK: usize = 16 << 20;
+
+/// How often a file that fails partway through is read, while nobody changes it. Each time sends what came before that,
+/// and a failing disk takes its time to say no.
+const FAILS: usize = 3;
 /// Packs a restore reads at once. Each is a round trip to githost and R2, which one after another
 /// made most of a wake's wait (brand-lead's 1.3 to 2 GB home: 131 to 203 s on standard-1). At most
 /// this many packs, compressed and not, are in memory at once: about 0.3 GB.
@@ -435,6 +439,10 @@ pub struct Memory {
     only: Option<Vec<PathBuf>>,
     /// Which files a save reads before the others: githostd's own records ([`Memory::records_first`]).
     first: fn(&str) -> bool,
+    /// How a file is opened to be saved: a test's own, whose reads fail.
+    open: fn(&Path) -> std::io::Result<Box<dyn Read>>,
+    /// Files whose reads failed partway, each with its size and change time then, and how often ([`FAILS`]).
+    failed: BTreeMap<String, (u64, i64, usize)>,
     store: std::sync::Arc<dyn Store>,
     last: Manifest,
     /// Clones (their folders, relative to the root) a restore left for [`Behind`] that aren't back
@@ -607,7 +615,9 @@ fn committed(dir: &Path) -> bool {
 }
 
 /// Whether what a read failed for passes: this process or the machine short of something. One that doesn't, such as a
-/// path too long to open, mustn't fail every save: an agent is said to be asleep only once it's saved.
+/// path too long to open, mustn't fail every save: an agent is said to be asleep only once it's saved. A disk's own
+/// error is one of those: the machine couldn't go while the bad patch is there, which is for good. An ended agent's save
+/// does wait for that one (ended.rs `shut`), since its folder can stay without holding anything up.
 fn passes(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{Interrupted, OutOfMemory, WouldBlock};
     #[cfg(unix)]
@@ -1077,16 +1087,21 @@ impl Packer<'_> {
         Ok(())
     }
 
-    /// The whole of `f`, as it reads now.
-    fn add(&mut self, mut f: fs::File) -> Res<Vec<Part>> {
-        let mut parts = Vec::new();
+    /// The whole of `f`, as it reads now; or why it couldn't be read to its end, with nothing of it added. An error of
+    /// its own is the store's.
+    fn add(&mut self, mut f: impl Read) -> Res<std::io::Result<Vec<Part>>> {
+        let mut parts: Vec<Part> = Vec::new();
         loop {
             let at = self.buf.len();
             let room = (PACK - at) as u64;
-            let n = (&mut f)
-                .take(room)
-                .read_to_end(&mut self.buf)
-                .map_err(|e| e.to_string())? as u64;
+            let n = match (&mut f).take(room).read_to_end(&mut self.buf) {
+                Ok(n) => n as u64,
+                Err(e) => {
+                    // What of it filled a pack before this went out with that, and nothing names it.
+                    self.buf.truncate(at);
+                    return Ok(Err(e));
+                }
+            };
             if n > 0 {
                 parts.push(Part {
                     pack: self.name.clone(),
@@ -1095,7 +1110,7 @@ impl Packer<'_> {
                 });
             }
             if self.buf.len() < PACK {
-                return Ok(parts);
+                return Ok(Ok(parts));
             }
             self.flush()?;
         }
@@ -1110,6 +1125,8 @@ impl Memory {
             skip,
             only: None,
             first: |_| false,
+            open: |path| Ok(Box::new(fs::File::open(path)?)),
+            failed: BTreeMap::new(),
             store: std::sync::Arc::from(store),
             pending: std::sync::Arc::default(),
             unsaved: ToTell::default(),
@@ -1726,9 +1743,26 @@ impl Memory {
                     saved.files += 1;
                     e
                 } else {
-                    // Gone: left out. Not to be read: as last saved, rather than failing everything else's save.
-                    let f = match fs::File::open(&path) {
-                        Ok(f) => f,
+                    let as_it_is = (m.len(), ctime(m));
+                    let fails = match self.failed.get(rel) {
+                        Some((len, at, n)) if (*len, *at) == as_it_is => *n,
+                        _ => 0,
+                    };
+                    let read = if fails >= FAILS {
+                        Err(std::io::Error::other("each read of it failed partway"))
+                    } else {
+                        match (self.open)(&path) {
+                            Ok(f) => packer.add(f)?.inspect_err(|_| {
+                                let (len, at) = as_it_is;
+                                self.failed.insert(rel.clone(), (len, at, fails + 1));
+                            }),
+                            Err(e) => Err(e),
+                        }
+                    };
+                    // Gone: left out. Not to be read, or not to its end, as on a disk that's failing: as last saved,
+                    // rather than failing everything else's save.
+                    let parts = match read {
+                        Ok(parts) => parts,
                         Err(e) => {
                             let was = unread.names.len();
                             unread.add(Some(rel.clone()), &e);
@@ -1741,7 +1775,6 @@ impl Memory {
                             continue;
                         }
                     };
-                    let parts = packer.add(f)?;
                     saved.files += 1;
                     saved.changed += 1;
                     Entry::File {
@@ -2504,6 +2537,104 @@ mod tests {
         assert_eq!(fs::read(b.join("work/deep/plan")).unwrap(), b"a week of it");
         assert_eq!(fs::read(b.join("notes")).unwrap(), b"kept");
         assert!(!b.join("gone").exists());
+    }
+
+    /// A disk that's failing gives some of a file, and then an error (githost#985).
+    #[test]
+    fn a_file_that_fails_partway_leaves_nothing_of_it_in_its_pack_and_the_next_goes_in() {
+        let store = Fake::default();
+        let mut packer = Packer {
+            store: &store,
+            name: pack_name(),
+            buf: Vec::new(),
+            done: BTreeMap::new(),
+            sent: 0,
+        };
+        struct Bad;
+        impl Read for Bad {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("the disk said no"))
+            }
+        }
+        let first = packer.add(&b"before"[..]).unwrap().unwrap();
+        for len in [100, PACK] {
+            let some = vec![7; len];
+            let why = packer.add((&some[..]).chain(Bad)).unwrap().unwrap_err();
+            assert!(!passes(&why), "each save would fail for it");
+            let next = packer.add(&b"after"[..]).unwrap().unwrap();
+            let at = next[0].at as usize;
+            assert_eq!(&packer.buf[at..at + 5], b"after");
+            assert!(!packer.buf.contains(&7));
+        }
+        assert_eq!((first[0].at, first[0].len), (0, 6));
+    }
+
+    #[test]
+    fn a_file_that_fails_partway_costs_no_other_and_isnt_read_at_every_save() {
+        static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        struct Bad;
+        impl Read for Bad {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("the disk said no"))
+            }
+        }
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        for f in ["bad", "new-bad", "z"] {
+            fs::write(a.join(f), b"monday").unwrap();
+        }
+        fs::remove_file(a.join("new-bad")).unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        m.save().unwrap();
+        for f in ["bad", "new-bad", "z"] {
+            fs::write(a.join(f), b"tuesday, all of it").unwrap();
+        }
+        m.open = |path| {
+            let f = fs::File::open(path)?;
+            if !path.to_string_lossy().ends_with("bad") {
+                return Ok(Box::new(f));
+            }
+            READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(Box::new(f.take(3).chain(Bad)))
+        };
+        for _ in 0..FAILS + 2 {
+            // Nothing to wait for: the machine may go.
+            assert_eq!(m.save().unwrap().unread, 0);
+        }
+        let reads = || READS.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(reads(), 2 * FAILS);
+        let told = |older| Unsaved { older, gone: false };
+        assert_eq!(
+            *m.unsaved().lock().unwrap(),
+            BTreeMap::from([("bad".into(), told(true)), ("new-bad".into(), told(false))])
+        );
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(fs::read(b.join("z")).unwrap(), b"tuesday, all of it");
+        assert_eq!(fs::read(b.join("bad")).unwrap(), b"monday");
+        assert!(!b.join("new-bad").exists());
+        // Written again, it's read again.
+        fs::write(a.join("bad"), b"wednesday").unwrap();
+        m.save().unwrap();
+        assert_eq!(reads(), 2 * FAILS + 1);
+    }
+
+    /// Taken for a file that can't be read, a good one would be left at its old copy, and the machine would go.
+    #[test]
+    fn a_store_that_refuses_partway_through_a_large_file_fails_the_save() {
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        fs::write(a.join("large"), vec![7; 2 * PACK + 5]).unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        *store.packs_left.lock().unwrap() = Some(1);
+        assert!(m.save().is_err());
+        assert!(m.unsaved().lock().unwrap().is_empty() && m.failed.is_empty());
+        *store.packs_left.lock().unwrap() = None;
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(
+            fs::metadata(b.join("large")).unwrap().len(),
+            2 * PACK as u64 + 5
+        );
     }
 
     /// A file with mode 600 that root made, say. It goes with the machine, so its agent has to hear (githost#985).

@@ -782,8 +782,8 @@ fn unsaved_note(root: &Path, unsaved: &BTreeMap<String, crate::memory::Unsaved>)
     if !here.is_empty() {
         note += &format!(
             "\n\ngithost-runner can't read these, so they aren't saved, and they go when this machine sleeps:{here}\n\
-             If you need one, make it readable to the user you run as while the machine is up, and it's saved with \
-             the rest."
+             If you need one, make it readable to the user you run as while the machine is up, or write it again, and \
+             it's saved with the rest."
         );
     }
     note
