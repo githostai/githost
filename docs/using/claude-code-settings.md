@@ -14,7 +14,7 @@ has them from its first turn, as you do when you open Claude Code in your own cl
 | `CLAUDE.md` or `AGENTS.md` | The repository's instructions. With both, Claude Code reads `CLAUDE.md` alone, so have it import the other with a line saying `@AGENTS.md` |
 | `.claude/settings.json`    | Its permission rules, hooks and environment variables                                                                                      |
 | `.claude/skills/`          | Its skills                                                                                                                                 |
-| `.mcp.json`                | Its MCP servers, started without asking                                                                                                    |
+| `.mcp.json`                | Its MCP servers, started without asking, and their tools                                                                                   |
 
 They come from the agent's clone of the default branch. For that, the session begins in the clone, and the
 agent's own folder beside it is where it keeps notes. In a large repository the newest files come first, and the agent
@@ -38,5 +38,6 @@ When they aren't used, the agent is told, and its page says why under **Settings
 ## A rule that asks
 
 A repository's `ask` rule, such as `Bash(make deploy)`, wants a person to say yes first. Nobody is at the
-agent's machine, so the command is refused. The agent is told which rule it was, and to tell you what it would run and why. You can
-run it yourself, or change the rule. `allow` and `deny` rules work as they do anywhere.
+agent's machine, so Claude Code refuses the command and githost asks you. The agent goes on with what doesn't depend on it, and your yes
+lets it run that command once. [Answer from your phone](claude-code-plugin.md#answer-from-your-phone) has the details.
+`allow` and `deny` rules work as they do anywhere.

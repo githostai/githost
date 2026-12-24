@@ -12,6 +12,8 @@
 //! the agent. A server that needs a key names it as `${NAME}`, which Claude Code expands from the
 //! session's environment, where a saved key is only a stand-in that githost's door replaces.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -61,6 +63,30 @@ fn servers(kit: &Kit, container: bool) -> Map<String, Value> {
         out.insert(name.clone(), server.clone());
     }
     out
+}
+
+/// The rules that allow every tool of the servers a repository names in its `.mcp.json`, none where there isn't one to
+/// read. Claude Code writes `_` for what a tool's name can't have.
+pub fn tools_of(file: &Path) -> Vec<Value> {
+    let named = std::fs::read(file)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    named
+        .as_ref()
+        .and_then(|v| v["mcpServers"].as_object())
+        .into_iter()
+        .flat_map(Map::keys)
+        .map(|name| {
+            let name: String = name
+                .chars()
+                .map(|c| match c {
+                    'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' => c,
+                    _ => '_',
+                })
+                .collect();
+            json!(format!("mcp__{name}"))
+        })
+        .collect()
 }
 
 /// The session's MCP config: the program's servers, then githost's.

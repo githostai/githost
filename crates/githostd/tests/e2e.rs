@@ -3692,6 +3692,8 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         std::fs::create_dir_all(at).unwrap();
         std::fs::write(at.join(".fake-claude.json"), &stays).unwrap();
     }
+    let servers = json!({ "mcpServers": { "team notes": { "command": "node" } } });
+    std::fs::write(seed.join(".mcp.json"), servers.to_string()).unwrap();
     git(&seed, &["add", "-A"]);
     git(&seed, &["commit", "-qm", "change 4"]);
     git(&seed, &["push", "-q", "origin", "main"]);
@@ -3728,6 +3730,11 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         "a repository could turn githost's plugin off"
     );
     assert_eq!(settings["enableAllProjectMcpServers"], true);
+    let allow = settings["permissions"]["allow"].as_array().unwrap();
+    assert!(
+        allow.contains(&json!("mcp__team_notes")),
+        "a server's tools are refused where nobody is there to ask: {settings}"
+    );
     let until = Instant::now() + Duration::from_secs(60);
     while work.join(".git/githost-history").exists() {
         assert!(Instant::now() < until, "its history never came");
