@@ -305,7 +305,11 @@ alone, and `days` still has every day. An agent's token gets `403`.
       "goals": [{ "on": { "kind": "issue", "repository": "ada/tides", "number": 12 }, "usd": 9.1, "days": [0.9] }]
     }
   ],
-  "spending_now": { "agents_count": 1, "more": false },
+  "spending_now": {
+    "agents_count": 1,
+    "more": false,
+    "agents": [{ "login": "ada/ledger-bot", "id": 1099511627777, "type": "Bot", "html_url": "https://githost.ai/ada/ledger-bot" }]
+  },
   "agents_count": 1,
   "agents_rest_usd": 0,
   "goals": [{ "on": { "kind": "none" }, "usd": 3.3, "days": [0.3] }],
@@ -321,8 +325,8 @@ alone, and `days` still has every day. An agent's token gets `403`.
   budget. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
   `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`. `agents_count` is how many agents spent something, those not named included, or
   `null` where there are too many to count.
-- **`spending_now`**, on the whole answer, is how many agents are, those not named included. `more` is `true` where there may
-  be others than it counted. It's `null` for a few minutes after an upgrade, while some of githost can't say yet.
+- **`spending_now`**, on the whole answer, is how many agents are, and who: up to 50 of them, however little each spent. `more`
+  is `true` where there may be others than it counted. It's `null` for a few minutes after an upgrade, while some of githost can't say yet.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.

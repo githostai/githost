@@ -153,43 +153,46 @@ void describe("where the money went, in words", () => {
   });
 });
 
-void it("says how many are spending now, the first few by name, and that nobody is", () => {
-  const agents = (...now: boolean[]) =>
-    now.map((spending_now, i) => ({
-      agent: {
-        login: "ada/a" + String(i),
-        id: i,
-        type: "Bot" as const,
-        html_url: null,
-      },
-      usd: 1,
-      retired: false,
-      below_usd: 0,
-      last_spent_at: null,
-      days: [],
-      goals: [],
-      spending_now,
-    }));
-  const said = (count: number, more: boolean, ...now: boolean[]) =>
+void it("says how many are spending now, the first few by name, the rest behind a press, and that nobody is", () => {
+  const said = (count: number, more: boolean, ...logins: (string | null)[]) =>
     spendingNow({
-      agents: agents(...now),
-      spending_now: { agents_count: count, more },
+      spending_now: {
+        agents_count: count,
+        more,
+        agents: logins.map((login, id) => ({
+          login,
+          id,
+          type: "Bot" as const,
+          html_url: null,
+        })),
+      },
     });
-  assert.deepEqual(said(0, false, false), {
+  assert.deepEqual(said(0, false), {
     text: "No agent is spending now",
     logins: [],
-    others: 0,
+    folded: [],
+    unnamed: 0,
   });
-  assert.deepEqual(said(1, false, false, true), {
+  assert.deepEqual(said(1, false, "ada/a"), {
     text: "1 agent is spending now",
-    logins: ["ada/a1"],
-    others: 0,
+    logins: ["ada/a"],
+    folded: [],
+    unnamed: 0,
   });
-  assert.deepEqual(said(6, false, true, true, true, true), {
+  // One more isn't worth a press.
+  assert.deepEqual(said(4, false, "a", "b", "c", "d"), {
+    text: "4 agents are spending now",
+    logins: ["a", "b", "c", "d"],
+    folded: [],
+    unnamed: 0,
+  });
+  // One that's deleted has no name.
+  assert.deepEqual(said(6, false, "a", "b", "c", "d", null, "e"), {
     text: "6 agents are spending now",
-    logins: ["ada/a0", "ada/a1", "ada/a2"],
-    others: 3,
+    logins: ["a", "b", "c"],
+    folded: ["d", "e"],
+    unnamed: 1,
   });
   assert.equal(said(200, true)?.text, "More than 200 agents are spending now");
-  assert.equal(spendingNow({ agents: [], spending_now: null }), undefined);
+  assert.equal(spendingNow({ spending_now: null }), undefined);
 });

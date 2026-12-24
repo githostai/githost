@@ -183,6 +183,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */
   readonly last: string | null;
+  /** The one that ended went with its codespace before a conversation began in it; absent where one did, or not told. */
+  readonly unbegun?: true | undefined;
   /** Whom its live session's rest says it can't go on without (`send`'s asks), by account id; null for nobody. */
   readonly asks: number | null;
   /** Since when it has asked; null with `asks`. */

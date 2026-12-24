@@ -11,6 +11,7 @@ import CouldntRead from "../../components/CouldntRead.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import ListState from "../../components/ListState.astro";
 import PageHeader from "../../components/PageHeader.astro";
+import AgentLinks from "../../components/agents/AgentLinks.astro";
 import SpendDays from "../../components/agents/SpendDays.astro";
 import SpendRows from "../../components/agents/SpendRows.astro";
 import SpentOn from "../../components/agents/SpentOn.astro";
@@ -70,7 +71,9 @@ const spending = s === null || (day !== null && day !== now) ? undefined : spend
 const goals = s?.goals.filter((g) => shows(g.usd)) ?? [];
 /** An agent by its name alone where every one here is one owner's, or the reader's own. */
 const owner = s === null ? undefined : ownerOf(s.agents);
-const short = (login: string) => agentShown(login, owner ?? me?.name);
+/** Whose agents go by their name alone. */
+const nameOwner = owner ?? me?.name;
+const short = (login: string) => agentShown(login, nameOwner);
 /** Who started whom shows one owner's agents: those that spent the most, where the reader picked nobody's. */
 const theirs = org ?? (mine ? undefined : orgs.find((o) => o.org === agents.find((a) => a.agent.login !== null)?.agent.login?.split("/")[0]));
 const tree = `/agents/tree?${theirs === undefined ? "mine=1" : new URLSearchParams({ org: theirs.org }).toString()}`;
@@ -109,7 +112,9 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
           <section class="sheet padded sp-total" aria-label="In all">
             <p class="sp-big">{shows(s.total_usd) ? usd(s.total_usd) : "Nothing spent"} <span>{over}</span></p>
             {spending !== undefined && (
-              <p class:list={["sp-now", spending.others + spending.logins.length > 0 && "on"]}>{spending.text}{spending.logins.length > 0 && <>: {spending.logins.map((l, i) => <>{i > 0 && (i === spending.logins.length - 1 && spending.others === 0 ? " and " : ", ")}<a href={agentPath(l)} title={l}>{short(l)}</a></>)}{spending.others > 0 && ` and ${plural(spending.others, "other")}`}</>}</p>
+              <div class:list={["sp-now", spending.logins.length + spending.unnamed > 0 && "on"]}>{spending.text}{spending.logins.length > 0 && <>: <AgentLinks logins={spending.logins} beside={nameOwner} ends={spending.folded.length + spending.unnamed === 0} /></>}{spending.folded.length === 0
+                ? spending.unnamed > 0 && spending.logins.length > 0 && ` and ${plural(spending.unnamed, "other")}`
+                : <>{" "}<details><summary>and {plural(spending.folded.length + spending.unnamed, "other")}</summary><p><AgentLinks logins={spending.folded} beside={nameOwner} ends={spending.unnamed === 0} />{spending.unnamed > 0 && ` and ${String(spending.unnamed)} more`}</p></details></>}</div>
             )}
             {usual !== null && <p class:list={["sp-usual", (usual.high || usual.since !== null) && "high"]}>{usualWords(usual)}</p>}
             <SpendDays days={s.days} day={day} href={(d) => href(whose, span, d)} />
@@ -199,6 +204,9 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-now { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .sp-now.on { color: var(--fg-default); }
   .sp-now.on::before, .sp-still::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-inline-end: 0.4em; border-radius: var(--radius-full); background: var(--fg-success); vertical-align: 0.1em; } /* spacing: a mark that scales with its text */
+  .sp-now details, .sp-now summary { display: inline; }
+  .sp-now summary { margin-inline-start: var(--space-pair); cursor: pointer; color: var(--fg-accent); }
+  .sp-now details p { margin: var(--space-pair) 0 0; }
   .sp-still { color: var(--fg-success); }
   .sp-usual { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .sp-usual.high { color: var(--fg-attention); font-weight: var(--fw-medium); }

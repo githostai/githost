@@ -258,6 +258,25 @@ void test("a turn Claude refused leads to Wake on the agent's page, never to sta
   ]);
 });
 
+void test("a session its computer won't wake for want of the plugin leads to Renew, never to starting it again (githost#468)", () => {
+  const acts = (of: Needs): unknown[] =>
+    troublesOf(of, "jun", when).map((t) => [t.title, t.act, t.detail]);
+  assert.deepEqual(acts(one("jun/fixer", "no-plugin")), [
+    [
+      "fixer can't go on: its session came up without githost's plugin",
+      { kind: "start-fresh", agent: "jun/fixer" },
+      "The plugin keeps an agent to its budget. Renewed, fixer goes on in a fresh session that has it.",
+    ],
+  ]);
+  assert.deepEqual(acts(needs([group("no-plugin", 2)])), [
+    [
+      "2 agents can't go on: their sessions came up without githost's plugin",
+      { kind: "agents" },
+      "The plugin keeps agents to their budget. Renewed, each of them goes on in a fresh session that has it.",
+    ],
+  ]);
+});
+
 void test("several stopped by one computer lead to that computer, whose page names it", () => {
   const act = (n: number, machine: Group["machine"]) =>
     troublesOf(needs([group("credential", n, { machine })]), "mara", when)[0]
