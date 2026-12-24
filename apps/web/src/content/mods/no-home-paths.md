@@ -3,7 +3,7 @@ title: "Keep your computer's paths out"
 does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published."
 writes: "Which file and line each is in, and what to write there instead. It reads every commit a push brings, so a path that a later commit takes out again is refused too."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
-example_what: "Refuses the push"
+example_what: "Refuses a push that adds notes/setup.md"
 example: "notes/setup.md:12 names a folder on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
 order: 0
 ---

@@ -218,6 +218,22 @@ function forget(sql: SqlStorage, id: string): void {
   );
 }
 
+/** One its session fell asleep on has ended where it was asked, as `ended`: what's kept of it goes. */
+function endThere(
+  sql: SqlStorage,
+  id: string,
+  ended: Question.Said,
+  at: number,
+): void {
+  sql.exec(
+    "UPDATE Question SET ended = ?, endedAt = ?, input = NULL, words = NULL, reason = NULL, folder = NULL, helper = NULL " +
+      "WHERE id = ? AND endedAt IS NOT NULL",
+    ended,
+    at,
+    id,
+  );
+}
+
 /**
  * Its step is asked again after all, from the window's generation `live`: it stands again under its own id, from `now`,
  * with the answer it was given meanwhile, if any, there to take.
@@ -355,6 +371,7 @@ export {
   deleteNotice,
   end,
   endLate,
+  endThere,
   forget,
   insert,
   questionMigrations as migrations,
