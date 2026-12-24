@@ -4686,6 +4686,27 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await standingTold()).toMatchObject({ state: "ended" });
   });
 
+  it("retired while its runner refuses a stop, as it has nothing to stop, still has its folder asked for", async () => {
+    const { id } = await running();
+    await move(moveOf(id, 2, "stopping"));
+    const before = (await jobs()).length;
+    await inAccount(AGENT, async (c) => {
+      const refusing = answering(c.env.RunnerQueueDomain, 409, "ended");
+      const RunnerQueueDomain = afterAnswer(refusing, () => {
+        AccountSql.update(c.sql, { accountId: AGENT, retiredAt: Date.now() });
+      });
+      await SessionOps.tellStop(
+        { ...c, env: { ...c.env, RunnerQueueDomain } },
+        { session: id },
+      );
+    });
+    expect(await newest()).toMatchObject({ id, state: "ended" });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(before)).toEqual([
+      having({ spec: having({ kind: "retire", session: id }) }),
+    ]);
+  });
+
   it("is stopped when the agent that made it is revoked, by a runner that answers late", async () => {
     const { id } = await running();
     await inAccount(AGENT, async (c) => {

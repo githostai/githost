@@ -5817,7 +5817,7 @@ async function queueStop(
     // The runner has no live session to stop (it ended there, or the runner is gone): it's over.
     const now = Date.now();
     context.storage.transactionSync(() => {
-      SessionSql.move(context.sql, open, "ended", now, {
+      const ended = SessionSql.move(context.sql, open, "ended", now, {
         ...stoppedEnd(context, open, {
           why:
             "stopped; the runner had nothing to stop (" +
@@ -5828,6 +5828,10 @@ async function queueStop(
       });
       recompact(context);
       TranscriptOps.sessionEnded(context, open.id, now);
+      // Retired while its runner was asked for a stop, which asks nothing of its folder.
+      const since =
+        agent.retiredAt === null && refreshAgent(context).retiredAt !== null;
+      if (ended !== undefined && since) askEnded(context, ended, now);
       endSeals(context, now);
     });
   }
