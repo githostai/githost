@@ -313,7 +313,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .review-form:has(input[name="event"]:checked) .rf-l0 { display: none; }
   /* The note belongs to an answer: it opens once one is chosen, so at rest the page has one comment
      box (the conversation's own, below). Sending with no answer chosen asks for one (required). */
-  .review-form:not(:has(input[name="event"]:checked, .rf-to)) .rf-note { display: none; }
+  .review-form:not(:has(input[name="event"]:checked, .rf-to, textarea[name="body"]:not(:placeholder-shown))) .rf-note { display: none; } /* never over words already there: back on the page, Approve is theirs to choose again */
   /* Folded: your approval of this head stands, so the sheet is one quiet row, and "Review again" (a
      link-style summary at the row's right) opens the rest of it below the row. */
   .rf-folded { box-shadow: none; }

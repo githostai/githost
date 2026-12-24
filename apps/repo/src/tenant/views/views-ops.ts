@@ -2,6 +2,7 @@
 // standing here changes (a member's role, a direct grant, neither), tell its home in order, through
 // this Tenant's outbox. As a home: apply a sender's items once each, in order, and keep each
 // account's sources with what they signed last.
+import * as NamesKeptSql from "../names-kept/names-kept-sql.ts";
 import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import * as ChainSince from "@githost/lib/chain-since";
@@ -574,6 +575,7 @@ function repoGone<T>(
   });
   ReachSql.deleteMadeRepo(context.sql, repoId);
   ReachSql.deleteRepoKeys(context.sql, repoId);
+  NamesKeptSql.forget(context.sql, repoId);
   const removed = remove();
   for (const id of grantees) standingChanged(context, id, now);
   return removed;

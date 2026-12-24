@@ -530,6 +530,48 @@ fn files_kept_in_git_lfs_come_with_the_commits_that_only_point_to_them() {
 }
 
 #[test]
+fn work_never_pushed_anywhere_comes_back_as_its_note_says() {
+    let d = dir("own");
+    let at = d.0.join("home/own");
+    std::fs::create_dir_all(&at).unwrap();
+    git(&at, &["init", "-q"]);
+    commit(&at, "mine.txt", "mine");
+    put(at.join("draft.txt"), "not committed");
+    let out = Stored::default();
+    let (sent, failed) = send(&[home(&d.0.join("home"))], &[], &out);
+    assert!(failed.is_empty(), "{failed:?}");
+    let zip = out.read(&sent[0].name);
+    let note = String::from_utf8(zip[NOTE].clone()).unwrap();
+    assert!(
+        note.contains("in the repository in the folder `own` in the codespace Quiet harbor"),
+        "{note}"
+    );
+    assert!(!note.contains("In a clone"), "{note}");
+
+    let new = d.0.join("new");
+    std::fs::create_dir_all(&new).unwrap();
+    let bundle = d.0.join("commits.bundle");
+    std::fs::write(&bundle, &zip["commits.bundle"]).unwrap();
+    let typed: Vec<_> = note
+        .lines()
+        .filter_map(|l| l.strip_prefix("  git "))
+        .collect();
+    assert_eq!(typed.len(), 3, "{note}");
+    for line in typed {
+        let line = line.replace("/path/to/commits.bundle", bundle.to_str().unwrap());
+        git(&new, &line.split(' ').collect::<Vec<_>>());
+    }
+    assert_eq!(
+        git(&new, &["log", "--format=%s", "HEAD^"]),
+        "mine.txt",
+        "their commit, under the one with the draft"
+    );
+    for (file, text) in [("mine.txt", "mine"), ("draft.txt", "not committed")] {
+        assert_eq!(std::fs::read_to_string(new.join(file)).unwrap(), text);
+    }
+}
+
+#[test]
 fn a_clone_git_cannot_read_gives_its_files() {
     let d = dir("unreadable");
     let at = d.0.join("odd");
