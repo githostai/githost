@@ -126,7 +126,7 @@ const shown = text === null || lfs !== undefined ? undefined : deletedPatch(text
       <>
         {error !== null && <Flash variant="danger" title="Not deleted." focus>{error}</Flash>}
         {changed !== undefined && <Flash variant="attention" title="Not deleted yet." focus>{changed.by === undefined ? "Somebody" : changed.by.name === me.name ? "You" : <Who name={changed.by.name} kind={changed.by.kind} size={16} />} changed this file while this page was open. Below is the file as it is now. Deleting it takes that version.</Flash>}
-        {isWorkflow(path) && <p class="del-note">This is a workflow. Once it's deleted, nothing starts it on {branch} anymore. Its past runs stay.</p>}
+        {isWorkflow(path) && <p class="del-note">This is a workflow. Once it's deleted, nothing starts it on {branch} anymore. If another branch has the file, it can still run there. Its past runs stay.</p>}
         {lfs !== undefined && <p class="del-note">This file is kept in Git LFS. Deleting it takes only its pointer.{inLfs && ` Its contents (${bytes(lfs.size)}) stay in storage, for the earlier commits.`}{inLfs && viewerCan(repo, "members:admin") && <>{" "}<a href={removeFilePath(name, branch, path, lfs.oid)}>Remove its contents for good</a>.</>}</p>}
         <form method="post">
           <input type="hidden" name="base" value={blob.oid} />

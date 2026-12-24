@@ -4225,15 +4225,19 @@ jobs:
       );
       const R = `/api/v3/repos/${full_name}`;
       const FILE = ".github/workflows/once.yml";
-      await api("PUT", `${R}/contents/${FILE}`, {
-        ...auth,
-        body: {
-          message: "Add a workflow",
-          content: Buffer.from(
-            "name: Once\non: push\njobs:\n  ran-once:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n",
-          ).toString("base64"),
+      const added = await api<{ commit: { sha: string } }>(
+        "PUT",
+        `${R}/contents/${FILE}`,
+        {
+          ...auth,
+          body: {
+            message: "Add a workflow",
+            content: Buffer.from(
+              "name: Once\non: push\njobs:\n  ran-once:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n",
+            ).toString("base64"),
+          },
         },
-      });
+      );
       const job = await jobHere("ran-once", 0);
       const at = Date.now();
       await says(job, "", {
@@ -4282,6 +4286,25 @@ jobs:
         list.status === 200 && list.html.includes(run),
         `Actions doesn't list its past run: ${list.status}`,
       );
+
+      // As the page says: a branch that has the file still runs it.
+      expect(
+        page.html.includes("If another branch has the file"),
+        "the page doesn't say so",
+      );
+      await api("POST", `${R}/git/refs`, {
+        ...auth,
+        body: { ref: "refs/heads/kept", sha: added.commit.sha },
+      });
+      await api("PUT", `${R}/contents/after.md`, {
+        ...auth,
+        body: {
+          message: "Push to the other branch",
+          content: Buffer.from("There.\n").toString("base64"),
+          branch: "kept",
+        },
+      });
+      await until(total, (n) => n > 1, "a run on the branch that has the file");
     },
   );
 
