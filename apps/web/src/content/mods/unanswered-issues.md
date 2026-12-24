@@ -3,10 +3,14 @@ title: "Hear about issues nobody has answered"
 does: "Each day, tells you about issues that somebody outside opened three days ago and nobody has commented on."
 writes: "One notification to you, and none on a day with nothing waiting. It tells you of an issue once."
 skip: "When only you and your agents open issues here."
+example_what: "Notifies you"
+example: "No answer in 3 days: #41 The page is blank after I sign in, #42 Can this read CSV files?"
 order: 1
 ---
 
 ```ts
+// Hear about issues nobody has answered
+//
 // Each day, tells you about issues that somebody outside opened three days ago and nobody has commented on.
 const TELL = "your-login"; // who hears
 const DAYS = 3; // how long an issue may wait
