@@ -744,18 +744,6 @@ fn disk_note(folder: &Path) -> String {
 /// Files and folders `unsaved_note` names, of each kind.
 const UNSAVED_NAMED: usize = 10;
 
-/// Those in `word` are heard, and no longer `unsaved`, once the agent has taken the file at `file`.
-fn word_taken(
-    file: &Path,
-    unsaved: &mut BTreeMap<String, crate::memory::Unsaved>,
-    word: &mut BTreeSet<String>,
-) {
-    if !word.is_empty() && !file.exists() {
-        unsaved.retain(|rel, _| !word.contains(rel));
-        word.clear();
-    }
-}
-
 /// What no save of the home at `root` could read (memory.rs), said to its agent. Empty when there's none.
 fn unsaved_note(root: &Path, unsaved: &BTreeMap<String, crate::memory::Unsaved>) -> String {
     let list = |gone: bool, older: &str| -> String {
@@ -3435,6 +3423,7 @@ impl Runner {
             let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             m.only(conversations(&st, &self.home, &claude_dir()));
         }
+        self.hear_unsaved();
         let saved = m.save();
         self.leave_unsaved();
         let saved = saved.and_then(|s| {
@@ -4208,59 +4197,57 @@ impl Runner {
     }
 
     /// `prompt`, and what of the agent's home no save could read, once: only the agent can do something about it, and
-    /// only while the machine is up.
-    fn telling_unsaved(&self, s: &Session, prompt: String) -> String {
+    /// only while the machine is up. A wake with no words of its own, as by a message its plugin gives it, has them left
+    /// for its first tool.
+    fn telling_unsaved(&self, prompt: String) -> String {
+        if prompt.is_empty() {
+            self.leave_unsaved();
+            return prompt;
+        }
         let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
             return prompt;
         };
-        if prompt.is_empty() {
-            return prompt;
-        }
+        self.hear_unsaved();
         let mut unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut word = self
-            .unsaved_word
+        self.unsaved_word
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let file = self.home.join(UNSAVED_WORD);
-        word_taken(&file, &mut unsaved, &mut word);
-        word.clear();
-        let _ = std::fs::remove_file(file);
-        let older = self.older_conversations(&unsaved);
-        // Another agent's is left for its own launch.
-        let (others, mut told): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut *unsaved)
-            .into_iter()
-            .partition(|(rel, _)| older.get(rel).is_some_and(|of| *of != s.session));
-        *unsaved = others;
-        let all = told.len();
-        told.retain(|rel, _| !older.contains_key(rel));
-        let own = if told.len() < all {
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        let _ = std::fs::remove_file(self.home.join(UNSAVED_WORD));
+        prompt + &self.unsaved_words(coming.root(), &std::mem::take(&mut *unsaved))
+    }
+
+    /// `unsaved_note`, but its own conversation, which came back as an older copy, said in words before the rest. Only
+    /// githost's own machines have any of this, and those have one agent each.
+    fn unsaved_words(
+        &self,
+        root: &Path,
+        unsaved: &BTreeMap<String, crate::memory::Unsaved>,
+    ) -> String {
+        let sessions = self.sessions();
+        let own = |rel: &str, u: &crate::memory::Unsaved| {
+            let id = rel
+                .rsplit('/')
+                .next()
+                .and_then(|n| n.strip_suffix(".jsonl"));
+            u.gone
+                && u.older
+                && id.is_some_and(|id| sessions.iter().any(|s| s.native.session_id == id))
+        };
+        let mut rest = unsaved.clone();
+        rest.retain(|rel, u| !own(rel, u));
+        let older = if rest.len() < unsaved.len() {
             format!("\n\n{OLDER_CONVERSATION}")
         } else {
             String::new()
         };
-        prompt + &own + &unsaved_note(coming.root(), &told)
+        older + &unsaved_note(root, &rest)
     }
 
-    /// Which of `unsaved` are the conversation of a session here that came back as an older copy, and whose.
-    fn older_conversations(
-        &self,
-        unsaved: &BTreeMap<String, crate::memory::Unsaved>,
-    ) -> BTreeMap<String, String> {
-        let sessions = self.sessions();
-        unsaved
-            .iter()
-            .filter(|(_, u)| u.gone && u.older)
-            .filter_map(|(rel, _)| {
-                let id = rel.rsplit('/').next()?.strip_suffix(".jsonl")?;
-                let of = sessions.iter().find(|s| s.native.session_id == id)?;
-                Some((rel.clone(), of.session.clone()))
-            })
-            .collect()
-    }
-
-    /// The same for an agent at work, left where its next tool call takes it.
-    fn leave_unsaved(&self) {
-        let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
+    /// What the agent has taken from where `leave_unsaved` left it is told. Before a save, which writes down for the next
+    /// machine what isn't.
+    fn hear_unsaved(&self) {
+        let Some(unsaved) = &self.unsaved else {
             return;
         };
         let mut unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
@@ -4268,15 +4255,24 @@ impl Runner {
             .unsaved_word
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if !word.is_empty() && !self.home.join(UNSAVED_WORD).exists() {
+            unsaved.retain(|rel, _| !word.contains(rel));
+            word.clear();
+        }
+    }
+
+    /// The same for an agent at work, left where its next tool call takes it.
+    fn leave_unsaved(&self) {
+        let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
+            return;
+        };
+        self.hear_unsaved();
+        let unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut word = self
+            .unsaved_word
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let file = self.home.join(UNSAVED_WORD);
-        word_taken(&file, &mut unsaved, &mut word);
-        // An older conversation is told to its own agent, as that's launched.
-        let older = self.older_conversations(&unsaved);
-        let unsaved: BTreeMap<_, _> = unsaved
-            .iter()
-            .filter(|(rel, _)| !older.contains_key(*rel))
-            .map(|(rel, u)| (rel.clone(), *u))
-            .collect();
         let now: BTreeSet<String> = unsaved.keys().cloned().collect();
         if now == *word {
             return;
@@ -4285,7 +4281,7 @@ impl Runner {
         let left = if now.is_empty() {
             std::fs::remove_file(&file)
         } else {
-            std::fs::write(&part, unsaved_note(coming.root(), &unsaved))
+            std::fs::write(&part, self.unsaved_words(coming.root(), &unsaved))
                 .and_then(|()| std::fs::rename(&part, &file))
         };
         // What couldn't be left is tried again at the next save.
@@ -5141,7 +5137,7 @@ impl Runner {
         let prompt = self.telling_history(s, prompt);
         let prompt = self.telling_secrets(s, prompt, told);
         let prompt = self.telling_clock(s, prompt);
-        let prompt = self.telling_unsaved(s, prompt);
+        let prompt = self.telling_unsaved(prompt);
         Ok(Launch {
             repositorys: cwd != s.workdir,
             prompt,
@@ -14640,7 +14636,6 @@ mod tests {
     fn an_agent_at_work_hears_once_what_a_save_couldnt_read() {
         let (r, _, dir) = with_storage_away("unread", 0);
         std::fs::create_dir_all(&r.home).unwrap();
-        let s = a_session("s1", "n1");
         let word = r.home.join(UNSAVED_WORD);
         let close = |name: &str| {
             use std::os::unix::fs::PermissionsExt;
@@ -14658,11 +14653,11 @@ mod tests {
         // Its tool call takes it.
         std::fs::remove_file(&word).unwrap();
         assert!(r.save() && !word.exists());
-        assert_eq!(r.telling_unsaved(&s, "Go".into()), "Go");
+        assert_eq!(r.telling_unsaved("Go".into()), "Go");
         // Another, and a launch comes before its next tool.
         close("other.pem");
         assert!(r.save());
-        let told = r.telling_unsaved(&s, "Go".into());
+        let told = r.telling_unsaved("Go".into());
         assert!(
             told.contains("other.pem") && !told.contains("key.pem"),
             "{told}"
@@ -14680,39 +14675,48 @@ mod tests {
         .unwrap()
     }
 
-    /// It would take what it did since as not done, and do it again (githost#999).
+    /// It would take what it did since as not done, and do it again (githost#999). Woken by a message, it has no first
+    /// words of ours, and hears at its first tool (githost#985).
     #[test]
-    fn an_agent_whose_conversation_came_back_older_is_told_so_and_no_other_agent_is() {
+    fn an_agent_whose_conversation_came_back_older_is_told_so_however_its_woken() {
         use crate::memory::Unsaved;
         let (r, _, _dir) = with_storage_away("older-conversation", 0);
         std::fs::create_dir_all(&r.home).unwrap();
-        let (one, two) = (a_session("s1", "n1"), a_session("s2", "n2"));
         r.with_state(|st| {
-            for s in [&one, &two] {
-                st.sessions.insert(s.session.clone(), s.clone());
-            }
+            st.sessions.insert("s1".into(), a_session("s1", "n1"));
         });
-        let gone = |older| Unsaved { older, gone: true };
-        *r.unsaved.as_ref().unwrap().lock().unwrap() = BTreeMap::from([
-            (".claude/projects/-w/n2.jsonl".into(), gone(true)),
-            ("plan".into(), gone(true)),
+        let gone = || Unsaved {
+            older: true,
+            gone: true,
+        };
+        let all = BTreeMap::from([
+            (".claude/projects/-w/n1.jsonl".into(), gone()),
+            ("plan".into(), gone()),
         ]);
-        // One at work leaves it for whose it is.
-        r.leave_unsaved();
-        let word = std::fs::read_to_string(r.home.join(UNSAVED_WORD)).unwrap();
-        assert!(word.contains("plan") && !word.contains("n2"), "{word}");
-        let told = r.telling_unsaved(&one, "Go".into());
-        assert!(
-            told.contains("/plan (an older")
-                && !told.contains("n2")
-                && !told.contains(OLDER_CONVERSATION),
-            "{told}"
-        );
+        let right = |told: &str| {
+            let (own, rest) = told.split_once(OLDER_CONVERSATION).unwrap();
+            assert!(own.trim().is_empty() || own == "Go\n\n", "{told}");
+            assert!(
+                rest.contains("/plan (an older") && !rest.contains("n1"),
+                "{told}"
+            );
+        };
+        let to_tell = r.unsaved.as_ref().unwrap();
+        *to_tell.lock().unwrap() = all.clone();
+        right(&r.telling_unsaved("Go".into()));
+        assert_eq!(r.telling_unsaved("Go".into()), "Go");
+
+        *to_tell.lock().unwrap() = all;
+        assert_eq!(r.telling_unsaved(String::new()), "");
+        let word = r.home.join(UNSAVED_WORD);
+        right(&std::fs::read_to_string(&word).unwrap());
         assert_eq!(
-            r.telling_unsaved(&two, "Go".into()),
-            format!("Go\n\n{OLDER_CONVERSATION}")
+            to_tell.lock().unwrap().len(),
+            2,
+            "not told until it's taken"
         );
-        assert_eq!(r.telling_unsaved(&two, "Go".into()), "Go");
+        std::fs::remove_file(&word).unwrap();
+        assert!(r.save() && to_tell.lock().unwrap().is_empty());
     }
 
     #[test]
