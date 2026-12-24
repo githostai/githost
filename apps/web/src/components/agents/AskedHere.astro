@@ -10,7 +10,7 @@
  * githost lets go of the words once a question is over. This page still shows what was asked, and what its reader wrote
  * with a no, until it's left or loaded again: only the tab has them, for the one load that a press takes.
  *
- * @example <AskedHere asked={asked} short="scout" on="studio" about={null} at={null} action="/agents/ines/scout" />
+ * @example <AskedHere asked={asked} short="scout" on="studio" working about={null} at={null} action="/agents/ines/scout" />
  */
 import AskToRun from "./AskToRun.astro";
 import type { Asked } from "../../lib/account/asked-to-run";
@@ -19,6 +19,7 @@ interface Props {
   asked: Asked | null;
   short: string;
   on: string | null;
+  working: boolean;
   about: string | null;
   at: string | null;
   action: string;
@@ -27,7 +28,7 @@ const { asked, ...rest } = Astro.props;
 ---
 {/* However the page was opened: a press on another of its forms may have brought them here, still tapping. */}
 {asked !== null && <span hidden data-asked-at-open></span>}
-<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} away={asked.away} {...rest} />}</div>
+<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} kept={asked.kept} away={asked.away} {...rest} />}</div>
 <script>
   /** How long presses are held back after what stands here has changed by itself. */
   const HOLD_MS = 700;
@@ -39,10 +40,27 @@ const { asked, ...rest } = Astro.props;
     readonly words: string;
   }
   const KEPT = "githost:asked";
-  const keptFrom = (card: HTMLElement, words: string): Kept | undefined => {
+  /** One of its own questions as it's remembered: its words, what was chosen, and what was written. */
+  const replyTo = (ask: Element, card: HTMLElement, answers: boolean): Kept["said"] => {
+    const asked = ask.querySelector("legend") ?? card.querySelector("h2");
+    const text = asked?.textContent.trim() ?? "";
+    if (!answers) return [{ text, whole: false }];
+    const chosen = [...ask.querySelectorAll("input:checked")].flatMap((x) => x.closest("label")?.querySelector("[data-label]")?.textContent ?? []);
+    const wrote = ask.querySelector("textarea")?.value.trim() ?? "";
+    return [
+      text,
+      chosen.length === 0 ? "" : `You chose: ${chosen.join(", ")}`,
+      wrote === "" ? "" : `You wrote: \u201C${wrote}\u201D`,
+    ].flatMap((t) => (t === "" ? [] : [{ text: t, whole: false }]));
+  };
+  /** `answers`: its choices and words are on their way, and not a no. */
+  const keptFrom = (card: HTMLElement, words: string, answers = false): Kept | undefined => {
     const id = card.dataset["question"];
+    if (id === undefined) return undefined;
+    const own = [...card.querySelectorAll("form [data-ask]")];
+    if (own.length > 0) return { id, said: own.flatMap((ask) => replyTo(ask, card, answers)), words };
     const body = card.querySelector(".ask-body:not([data-kept])");
-    if (id === undefined || body === null) return undefined;
+    if (body === null) return undefined;
     // A quotation's marks are drawn by the page's style, which its text alone doesn't have.
     const shown = body.cloneNode(true);
     if (!(shown instanceof Element)) return undefined;
@@ -80,7 +98,8 @@ const { asked, ...rest } = Astro.props;
     const words = kept !== undefined && kept.id === card.dataset["question"] ? kept.words : "";
     kept = keptFrom(card, words) ?? kept;
     if (kept === undefined || kept.id !== card.dataset["question"]) return;
-    const parts = card.querySelector(".ask-body") === null ? kept.said.map((x) => line(x.whole ? "pre" : "p", x.text)) : [];
+    // A question of its own that can be answered stands there whole, in its form.
+    const parts = card.querySelector(".ask-body, [data-ask]") === null ? kept.said.map((x) => line(x.whole ? "pre" : "p", x.text)) : [];
     if (kept.words !== "" && !card.hasAttribute("data-awaits")) parts.push(line("p", `You wrote: \u201C${kept.words}\u201D`));
     if (parts.length === 0) return;
     const box = document.createElement("div");
@@ -98,7 +117,7 @@ const { asked, ...rest } = Astro.props;
     if (card === null || !(form instanceof HTMLFormElement)) return;
     const words = form.querySelector<HTMLTextAreaElement>("textarea[name=words]")?.value.trim() ?? "";
     try {
-      sessionStorage.setItem(KEPT, JSON.stringify(keptFrom(card, words)));
+      sessionStorage.setItem(KEPT, JSON.stringify(keptFrom(card, words, form.classList.contains("ask-own"))));
     } catch {
       // No room, or none allowed: the page after says what became of it all the same.
     }
