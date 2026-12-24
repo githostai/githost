@@ -17,7 +17,7 @@
 # This relies on the queue's groups being commits of their own (as on GitHub; githost since
 # 16a5c30b): a check at the pull request's head never stands in for the group's.
 #
-# The runner passes jobs a clean environment (PATH, USER, LOGNAME; HOME and TMPDIR in the job's
+# The runner passes jobs a clean environment (PATH, USER, LOGNAME, SHELL; HOME and TMPDIR in the job's
 # own directory), so where the machine keeps its toolchains and caches comes from the
 # repository's variables: CARGO_HOME, RUSTUP_HOME, CARGO_TARGET_DIR (kept between runs: a cold
 # build is most of a gate), PNPM_STORE and XDG_CACHE_HOME (tests/gh's pinned gh). Set them all:

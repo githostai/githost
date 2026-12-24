@@ -1234,9 +1234,15 @@ impl Runner<'_> {
             v.push(("RUNNER_DEBUG".into(), "1".into()));
         }
         // ImageOS: some setup actions pick their downloads by it (the image sets it).
-        for k in ["USER", "LOGNAME", "ImageOS"] {
-            if self.owns_container() && k != "ImageOS" {
-                v.push((k.into(), "runner".into()));
+        // SHELL: as on GitHub's machines. Without it, a program that opens a shell takes `sh`.
+        for (k, ours) in [
+            ("USER", Some("runner")),
+            ("LOGNAME", Some("runner")),
+            ("SHELL", Some("/bin/bash")),
+            ("ImageOS", None),
+        ] {
+            if let (true, Some(ours)) = (self.owns_container(), ours) {
+                v.push((k.into(), ours.into()));
             } else if let Ok(u) = std::env::var(k) {
                 v.push((k.into(), u));
             }
