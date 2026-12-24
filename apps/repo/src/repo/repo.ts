@@ -443,6 +443,8 @@ interface RepoPorts {
   readonly starts?: RepoStartsPort;
   /** Where the runs of hooks that may call out go (pushhooks-runs.ts); absent: env's ModRunsQueue. */
   readonly modRuns?: RepoModRunsPort;
+  /** Where what's done on an agent's pull request is told (pulls-told.ts); absent: env's WakeQueue, which auth consumes. */
+  readonly told?: { send(message: Inbound.PullMessage): Promise<void> };
 }
 
 /** One send of runs, at most a queue's 100 (githost-mod-runs). */

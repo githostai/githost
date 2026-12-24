@@ -974,6 +974,9 @@ mod tests {
                 "user.email=a@example.invalid",
                 "-c",
                 "init.defaultBranch=main",
+                // As the runner sets it for an agent's own git: Git for Windows would write other line endings.
+                "-c",
+                "core.autocrlf=false",
             ])
             .arg("-C")
             .arg(dir)
