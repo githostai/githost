@@ -1182,6 +1182,19 @@ function recordRun(
       stopped,
       offline,
       ...(trying === null ? {} : { trying }),
+      // Open or closed, githost can't wake it there: its lists say where to go (githost#981).
+      ...(live !== undefined && OnMachineOps.asleepOnMachine(live)
+        ? {
+            window: {
+              computer:
+                MachineSql.selectSessionMachine(
+                  context.sql,
+                  agent.accountId,
+                  live.id,
+                )?.name ?? null,
+            },
+          }
+        : {}),
     },
     now,
   );

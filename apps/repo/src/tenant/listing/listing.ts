@@ -203,6 +203,11 @@ interface ListingLed {
   readonly away: readonly ListingAway[];
 }
 
+/** The window an agent is asleep in: its computer's name, or null where its plugin gave none. */
+interface ListingWindow {
+  readonly computer: string | null;
+}
+
 /** An agent asleep on a computer that's offline, by name, and since when. */
 interface ListingAway {
   readonly accountId: number;
@@ -433,6 +438,12 @@ interface ListingRow {
    * `incident` is null. Absent where it isn't so, or isn't known. Withheld as `incident` is.
    */
   readonly trying?: ListingTrying | undefined;
+  /**
+   * Asleep in a window on somebody's own computer, which githost can't open: what's sent waits until Claude Code is
+   * open and connected there. It may be open now and cut off, which githost can't tell (githost#167). Absent where it
+   * isn't so, or isn't known. Withheld as `incident` is.
+   */
+  readonly window?: ListingWindow | undefined;
   readonly spend: ListingSpend | null;
   readonly choice: ListingChoice;
   /** Its machine; null while it has none. */
@@ -733,6 +744,7 @@ export type {
   ListingRows as Rows,
   ListingRests as Rests,
   ListingTrying as Trying,
+  ListingWindow as Window,
   ListingRun as Run,
   ListingRunState as RunState,
   ListingSpend as Spend,

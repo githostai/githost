@@ -218,6 +218,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly offline: AgentOffline | null;
   /** What githost tries again by itself; absent where it isn't, or in an event from before this was told. */
   readonly trying?: Listing.Trying | undefined;
+  /** The window it's asleep in, on somebody's own computer; absent where it isn't, or in an event from before this was told. */
+  readonly window?: Listing.Window | undefined;
 }
 
 /** A computer that's offline, by name, and since when: the agent asleep on it goes on when it's back. */

@@ -542,6 +542,7 @@ describe("the owner's listing row", () => {
         null,
         null,
         null,
+        null,
         6,
       );
       const status = metered(raw);
@@ -1172,6 +1173,7 @@ describe("the owner's listing row", () => {
             s,
             null,
             null,
+            null,
             5,
           );
         for (let i = 0; i < n; i++) {
@@ -1726,6 +1728,7 @@ describe("the owner's listing row", () => {
           : null,
         null,
         null,
+        null,
         at,
       );
     };
@@ -1848,6 +1851,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,
@@ -2797,6 +2801,85 @@ describe("the owner's listing row", () => {
     expect(await row()).not.toHaveProperty("trying");
   });
 
+  it("keeps the window it's asleep in, while it sleeps, and asks nobody for anything (githost#981)", async () => {
+    const run = (
+      seq: number,
+      state: "asleep" | "running",
+      window: unknown,
+    ): object => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+      window,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: true,
+      goal: null,
+      stopped: null,
+      offline: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/scout",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+    ]);
+    const send = async (event: object): Promise<unknown> => {
+      await ok(
+        "POST",
+        "/replication/deliver",
+        await serviceSeal("replication", null),
+        { stream: { kind: "account", id: AGENT }, events: [event] },
+      );
+      return await within((sql) => ListingSql.select(sql, AGENT));
+    };
+    const laptop = { computer: "Mona's laptop" };
+    expect(await send(run(2, "asleep", laptop))).toMatchObject({
+      window: laptop,
+      incident: null,
+    });
+    // Nobody has to put anything right: resting there with nothing to do is how most of them end a day.
+    expect(
+      await within((sql) =>
+        sql.exec("SELECT needs FROM agent_listing").toArray(),
+      ),
+    ).toEqual([{ needs: null }]);
+    expect(await send(run(3, "running", laptop))).not.toHaveProperty("window");
+    expect(await send(run(4, "asleep", { computer: null }))).toMatchObject({
+      window: { computer: null },
+    });
+    // Said in a shape this doesn't know, or by an account that doesn't say it yet, it isn't known.
+    expect(await send(run(5, "asleep", { computer: "" }))).not.toHaveProperty(
+      "window",
+    );
+    expect(await send(run(6, "asleep", laptop))).toMatchObject({
+      window: laptop,
+    });
+    expect(await send(run(7, "asleep", undefined))).not.toHaveProperty(
+      "window",
+    );
+  });
+
   it("keeps that its last session ended before it began, until the next one (githost#981)", async () => {
     const run = (
       seq: number,
@@ -3543,6 +3626,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,

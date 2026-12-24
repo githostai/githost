@@ -358,6 +358,7 @@ async function listedOf(
       incident: told ? row.incident : null,
       offline: told ? row.offline : null,
       trying: told ? row.trying : undefined,
+      window: told ? row.window : undefined,
       readyForYou: told && row.readyForYou,
       unavailable,
       machine: machineListed(row.machine, reads, reader),

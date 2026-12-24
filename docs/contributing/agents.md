@@ -215,6 +215,8 @@ test run or a web server, and githost can't tell which, so a page says that it r
 
 **An agent githost is about to wake again by itself hasn't stopped either.** Asleep after a wake that failed for something that may pass, its row has `trying`: the cause, since when, and when githost next tries (githost#981). It becomes an incident once githost gives up.
 
+**An agent asleep in a window on somebody's own computer can't be woken by githost.** Its row has `window`, with the computer's name, so a list can say where Claude Code has to be opened (githost#981). It may be open there and cut off, which githost can't tell. Nothing holds the agent, so it isn't an incident: it matters beside a goal that isn't done, or a message that waits. Absent, it isn't so, or its Account hasn't said.
+
 **An agent whose last session went with its codespace before a conversation began there didn't start.** Its row has `run.unbegun` beside `run.last`, so a list says "Didn't start" where it would say that the session ended (githost#983). Absent, one began, or its Account hasn't said.
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So `GET /user/home/stops` says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.

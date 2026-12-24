@@ -257,6 +257,16 @@ function offlineOf(v: unknown): AgentOffline | null | undefined {
     : undefined;
 }
 
+/** The window an agent is asleep in; undefined for none, or in a shape this doesn't know. */
+function windowOf(v: unknown): Listing.Window | undefined {
+  if (!isObject(v)) return undefined;
+  const { computer } = v;
+  return computer === null ||
+    (isStr(computer) && computer !== "" && computer.length <= MAX_COMPUTER)
+    ? { computer }
+    : undefined;
+}
+
 /** A repository's milestone: its number, its title, and whether it's deleted. */
 function milestoneOf(v: unknown): Reviews.Milestone | null {
   return isObject(v) &&
@@ -549,6 +559,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             stopped: offline === null ? stopped : null,
             offline,
             trying: Listing.tryingOf(v.trying),
+            window: windowOf(v.window),
           }
         : null;
     }
@@ -1138,6 +1149,7 @@ function applyEvent(
         e.stopped,
         e.offline,
         e.trying ?? null,
+        e.window ?? null,
         e.at,
       );
       // The timeline's history of its runs: each change once (timeline_run).
