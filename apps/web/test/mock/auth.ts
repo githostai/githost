@@ -2596,7 +2596,15 @@ async function sessionRoutes(
     path === "/session/list" &&
     at.name === `a${String(TERN)}`
   )
-    return json(JSON.stringify({ sessions: [], begun: false, next: null }));
+    return json(
+      JSON.stringify({
+        sessions: [],
+        begun: false,
+        offline: null,
+        lost: null,
+        next: null,
+      }),
+    );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);
@@ -2609,6 +2617,8 @@ async function sessionRoutes(
           (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
         ),
         begun: true,
+        offline: null,
+        lost: null,
         afresh: at.name === `a${String(TIDY)}`,
         // builder-1 has six subagents at work.
         tasks:

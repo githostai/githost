@@ -203,10 +203,32 @@ interface ListingLed {
   readonly away: readonly ListingAway[];
 }
 
-/** An agent asleep on a computer that's offline, by name, and since when. */
+/** The window an agent is asleep in: whose computer it's on, by account id, and that computer's name. */
+interface ListingWindowKept {
+  readonly account: number;
+  readonly computer: string;
+}
+
+/** The same as a reader hears it: the name is null to anyone but whose computer it is (windowHeardBy). */
+interface ListingWindow {
+  readonly account: number;
+  readonly computer: string | null;
+}
+
+/** The computer an agent waits for while that's offline, and since when. */
+interface ListingOffline {
+  /** Whose it is, by account id: a person's, or an organization's. Null where its Account hasn't said. */
+  readonly account: number | null;
+  /** Its name; null to a reader who isn't told it (offlineHeardBy). */
+  readonly computer: string | null;
+  readonly since: number;
+}
+
+/** An agent asleep on a computer that's offline, as its reader hears it, and since when. */
 interface ListingAway {
   readonly accountId: number;
-  readonly computer: string;
+  readonly account: number | null;
+  readonly computer: string | null;
   readonly since: number;
 }
 
@@ -376,6 +398,36 @@ function asksHeardBy(
       };
 }
 
+/**
+ * The window an agent is asleep in, as `reader` hears it, who is already told why it waits (null: a service, which
+ * judges its own readers). Everyone hears whose computer it's on; what they call it is told to them alone, as
+ * asksHeardBy does.
+ */
+const windowHeardBy = (
+  window: ListingWindow | undefined,
+  reader: number | null,
+): ListingWindow | undefined =>
+  window === undefined || reader === null || reader === window.account
+    ? window
+    : { account: window.account, computer: null };
+
+/**
+ * The computer an agent waits for, as `reader` hears it, who is already told why it waits (null: a service, which
+ * judges its own readers). A person's own is named to them alone, as asksHeardBy does; an organization's, to
+ * everyone. Where nobody has said whose it is, it's named to nobody.
+ */
+const offlineHeardBy = (
+  offline: ListingOffline | null,
+  reader: number | null,
+  organization: number | null,
+): ListingOffline | null =>
+  offline === null ||
+  reader === null ||
+  (offline.account !== null &&
+    (offline.account === reader || offline.account === organization))
+    ? offline
+    : { ...offline, computer: null };
+
 /** Whether it waits for `reader` to do or answer something: not for room or a setup, on whoever's machine it is. */
 const asksOf = (asks: ListingAsks | null, reader: number | null): boolean =>
   asks !== null &&
@@ -422,17 +474,20 @@ interface ListingRow {
   readonly incident: ListingIncident | null;
   /**
    * The computer it's asleep on that's offline, by name, and since when, where nothing else holds it: it goes on when
-   * the computer is back, or somewhere else, so nothing stopped it (`incident` is null). Withheld as `incident` is.
+   * the computer is back, or somewhere else, so nothing stopped it (`incident` is null). Withheld as `incident` is, and its name as offlineHeardBy says.
    */
-  readonly offline: {
-    readonly computer: string;
-    readonly since: number;
-  } | null;
+  readonly offline: ListingOffline | null;
   /**
    * Asleep on something that may pass, which githost tries again by itself at `until`: it hasn't stopped, so
    * `incident` is null. Absent where it isn't so, or isn't known. Withheld as `incident` is.
    */
   readonly trying?: ListingTrying | undefined;
+  /**
+   * Asleep in a window on somebody's own computer, which githost can't open: what's sent waits until Claude Code is
+   * open and connected there. It may be open now and cut off, which githost can't tell (githost#167). Absent where it
+   * isn't so, or isn't known. Withheld as `incident` is, and its computer's name from anyone but whose it is.
+   */
+  readonly window?: ListingWindow | undefined;
   readonly spend: ListingSpend | null;
   readonly choice: ListingChoice;
   /** Its machine; null while it has none. */
@@ -699,6 +754,8 @@ function isHeld(
 
 export {
   asksHeardBy,
+  windowHeardBy,
+  offlineHeardBy,
   asksOf,
   isHeld,
   isHeldOn,
@@ -733,6 +790,9 @@ export type {
   ListingRows as Rows,
   ListingRests as Rests,
   ListingTrying as Trying,
+  ListingOffline as Offline,
+  ListingWindow as Window,
+  ListingWindowKept as WindowKept,
   ListingRun as Run,
   ListingRunState as RunState,
   ListingSpend as Spend,

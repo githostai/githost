@@ -193,7 +193,7 @@ void test("asleep, it says what's in its way, and what goes on by itself waits",
     asleep({ asleepWhy: { ...REFUSED, cause: "limit", until: 2_000 } }),
     ["Out of Claude usage", 400],
   );
-  const lost = { computer: "studio", since: 400, movesAt: 2_000 };
+  const lost = { called: "studio", named: true, since: 400, movesAt: 2_000 };
   assert.deepEqual(asleep({}, { lost }), ["Waiting", 400]);
   // Nowhere to move it to, it goes on once its computer is back.
   const stays = { ...lost, movesAt: null };

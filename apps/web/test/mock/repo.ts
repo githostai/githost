@@ -6207,6 +6207,7 @@ const TENANTS: Record<
           away: [
             {
               accountId: BUILDER + 8,
+              account: ADA,
               computer: "studio",
               since: Date.now() - 3 * 86_400_000,
             },

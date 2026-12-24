@@ -76,6 +76,7 @@ const agent = (
   asked_on: null,
   message_id: null,
   other_questions_count: 0,
+  window: null,
   ...over,
 });
 /** One agent with one thing wrong, named. */
@@ -870,4 +871,39 @@ void test("a list of agents stopped by one computer leads to it, whoever's they 
     org: null,
   });
   assert.equal(at(on("r1", 2), on("r2", 3)), null);
+});
+
+void test("an agent in a window githost can't open is said to read its words only once that's open (githost#981)", () => {
+  const idle = { need: "idle" as const };
+  const detail = (...windows: Agent["window"][]) =>
+    troublesOf(
+      needs(
+        [group(null, windows.length, idle)],
+        windows.map((window, i) =>
+          agent(`mara/reef-${String(i)}`, null, { ...idle, window }),
+        ),
+      ),
+      "mara",
+      when,
+    )[0]?.detail;
+  const mine = { yours: true, owner: "mara", computer: "reef-laptop" };
+  const monas = { yours: false, owner: "mona", computer: null };
+  assert.equal(
+    detail(mine),
+    "githost can't hear from Claude Code on reef-laptop. Open it there: what you write to reef-0 waits until then.",
+  );
+  assert.equal(
+    detail(monas),
+    "githost can't hear from Claude Code on mona's computer. What you write to reef-0 waits until it's open there.",
+  );
+  assert.match(
+    detail({ ...monas, owner: null }) ?? "",
+    /on somebody else's computer\./,
+  );
+  assert.match(detail(null) ?? "", /^githost sees nothing in the way\./);
+  assert.match(
+    detail(mine, monas) ?? "",
+    /on their computers\. What you write/,
+  );
+  assert.match(detail(mine, null) ?? "", /One is on a computer where/);
 });

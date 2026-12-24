@@ -12,6 +12,7 @@
 import { timesWords, usualOf } from "../account/usual-day.ts";
 import { isCause } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
+import { windowWords } from "../account/spoke-words.ts";
 import { failingTitle, type Failing } from "./failing.ts";
 
 /** The agents one cause has, as Home says it. */
@@ -365,6 +366,16 @@ function someOf(named: Needs["agents"], n: number): string {
   return `${names.length === 0 ? "" : `${names.join(", ")} and `}${last ?? ""}. `;
 }
 
+/** What moves several whose turns ended: a word to each, which some of them read only once a window is open. */
+function closedOf(named: Needs["agents"], n: number): string {
+  const closed = named.filter((a) => (a.window ?? null) !== null).length;
+  if (closed === 0)
+    return "githost sees nothing in their way. Write to each of them, or change their goals.";
+  return closed === n
+    ? "githost can't hear from Claude Code on their computers. What you write to them waits until it's open there."
+    : `Write to each of them, or change their goals. ${closed === 1 ? "One is" : `${String(closed)} are`} on a computer where githost can't hear from Claude Code: what you write there waits until it's open.`;
+}
+
 /**
  * What it is that an agent isn't getting messages (session.ts unheardAt): it may still be working, and saying so. Its
  * computer isn't why: one that goes offline puts its agents to sleep within minutes, and they wait for it (githost#944).
@@ -492,6 +503,8 @@ export function troublesOf(
     if (g.need === "idle") {
       const agent = one?.agent.login ?? null;
       const who = agent === null ? agents(n) : shortOf(agent);
+      // An answer from the version before doesn't say (githost#931).
+      const window = one?.window ?? null;
       return [
         {
           incident: incidentOf(g, n, agent, viewer),
@@ -499,8 +512,10 @@ export function troublesOf(
           title: `${who} ended ${n === 1 ? "its turn with its goal" : "their turns with their goals"} not done`,
           detail:
             agent === null
-              ? `${someOf(named, n)}githost sees nothing in their way. Write to each of them, or change their goals.`
-              : `githost sees nothing in the way. Write to ${who}, or change the goal.`,
+              ? `${someOf(named, n)}${closedOf(named, n)}`
+              : window === null
+                ? `githost sees nothing in the way. Write to ${who}, or change the goal.`
+                : windowWords(who, window),
           agent,
           act: agent === null ? { kind: "agents" } : { kind: "write", agent },
         },

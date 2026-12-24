@@ -11,6 +11,7 @@ import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as NeedsSql from "./needs-sql.ts";
+import * as Listing from "../listing/listing.ts";
 import * as Needs from "./needs.ts";
 
 /** The person an agent answers to: the head of its chain; before its chain is known, a person's own Tenant's. */
@@ -52,7 +53,11 @@ function personOf(
     : headOf(entity, row);
 }
 
-function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
+function agentOf(
+  row: NeedsSql.Row,
+  need: Needs.Need,
+  person: number,
+): Needs.Agent {
   const asked = need === "asks" && row.runAsks === null;
   const since =
     (need === "idle"
@@ -64,6 +69,13 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
         : row.cause === null
           ? row.runSince
           : row.incidentSince) ?? row.changedAt;
+  const window =
+    need === "idle" && row.runState === "asleep" && row.runWindow !== null
+      ? Listing.windowHeardBy(
+          JSON.parse(row.runWindow) as Listing.WindowKept,
+          person,
+        )
+      : undefined;
   return {
     agentId: row.agentId,
     need,
@@ -90,6 +102,7 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
         : null,
     message: null,
     others: 0,
+    ...(window === undefined ? {} : { window }),
   };
 }
 
@@ -199,7 +212,7 @@ function standing(
   const theirs: Needs.Agent[] = [];
   for (const row of rows.values()) {
     if (!Needs.isNeed(row.needs)) continue;
-    const agent = agentOf(row, row.needs);
+    const agent = agentOf(row, row.needs, person);
     if (agent.lead !== null && acting.has(agent.lead)) continue;
     if (personOf(entity, row) !== person) continue;
     groups.push(alone(entity, row, agent, person));

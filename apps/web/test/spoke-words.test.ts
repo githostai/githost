@@ -715,4 +715,14 @@ void test("a question open in its session waits for whoever may answer it, and a
   assert.match(whenRead(open, "ada"), /reads this after that/);
   // One it fell asleep on is over: a message wakes it.
   assert.match(whenRead({ ...open, asleep: true }, "ada"), /This wakes it/);
+  // In a window githost can't open, nothing wakes it (githost#981).
+  const shut = { ...open, asleep: true, window: { computer: "reef-laptop" } };
+  assert.equal(
+    whenRead(shut, "ada"),
+    "It reads this once Claude Code is open and connected on reef-laptop.",
+  );
+  assert.match(
+    whenRead({ ...shut, window: { computer: null } }, "ada"),
+    /on somebody else's computer\.$/,
+  );
 });

@@ -212,7 +212,11 @@ impl OneClone<'_> {
         }
         for path in &kept.unread {
             let path = path_of(path);
-            files.missing.push(format!("{CHANGED}/{}", slashed(&path)));
+            files.missing.push(if path.starts_with(".git") {
+                format!("{} (git's own)", slashed(&path))
+            } else {
+                format!("{CHANGED}/{}", slashed(&path))
+            });
         }
         let large = bundle.as_ref().map_or(&[][..], |b| b.large);
         let (mut there, mut never) = (false, Vec::new());
@@ -230,6 +234,12 @@ impl OneClone<'_> {
             }
         }
         let mut text = self.first_words(kept);
+        if let Some(lost) = &kept.lost {
+            text += &format!(
+                "\nNot all the commits of {lost} could be read, so the newest aren't here. The files are, as they were \
+                 in the folder.\n"
+            );
+        }
         if !left.changed.is_empty() {
             text += &format!("\n{CHANGED}/\n  Each file that was new or changed.\n");
         }
