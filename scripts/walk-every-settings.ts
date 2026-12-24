@@ -76,13 +76,13 @@ export default async function walk(w: Walk): Promise<void> {
   });
 
   await page.goto(`${base}/orgs/harbor/projects`);
-  const project = await page
-    .locator('main a[href*="/projects/"]')
-    .evaluateAll((all) =>
-      all
-        .map((a) => a.getAttribute("href") ?? "")
-        .find((h) => /\/projects\/\d+$/.test(h)),
-    );
+  const project = String(
+    await page.evaluate(
+      "[...document.querySelectorAll('main a[href]')].map((a) => a.getAttribute('href')).join('\\n')",
+    ),
+  )
+    .split("\n")
+    .find((h) => /\/projects\/\d+$/.test(h));
   const queue = [
     "/settings/profile",
     "/settings/tokens/ending",
@@ -121,11 +121,13 @@ export default async function walk(w: Walk): Promise<void> {
       check(`${kind} fits ${String(width)}`, Number(over) <= 0, over);
     }
     check(`${kind} runs clean`, errors.length === 0, errors.slice(0, 3));
-    for (const href of await page
-      .locator("a[href]")
-      .evaluateAll((all) =>
-        all.map((a) => a.getAttribute("href") ?? "").filter((h) => h !== ""),
-      )) {
+    const links = String(
+      await page.evaluate(
+        "[...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).join('\\n')",
+      ),
+    ).split("\n");
+    for (const href of links) {
+      if (href === "") continue;
       const to = new URL(href, page.url());
       if (to.origin === base && /\/settings(\/|$)/.test(to.pathname))
         queue.push(to.pathname + to.search);
