@@ -4274,7 +4274,7 @@ void describe("asking again about the status", () => {
   });
 
   /** A session at T0, githost answering `answer()`, and what was said. */
-  function world(answer: () => unknown) {
+  function world(answer: () => unknown, open = true) {
     let now = T0;
     const said: string[] = [];
     let asked = 0;
@@ -4288,6 +4288,7 @@ void describe("asking again about the status", () => {
         return Promise.resolve();
       },
       () => now,
+      () => Promise.resolve(open),
     );
     /** `ms` pass, then a turn's end checks. */
     const turn = async (ms: number) => {
@@ -4378,6 +4379,19 @@ void describe("asking again about the status", () => {
     status = { ...SAID, id: 8, text: "The carriers are moved." };
     assert.match((await w.n.still()) ?? "", /"The carriers are moved\."/);
     // Nothing was said by it alone.
+    assert.deepEqual(w.said, []);
+  });
+
+  void test("where the conversation stays on the computer, nothing only it has seen is asked about", async () => {
+    let status: typeof SAID | null = null;
+    const w = world(
+      () => ({ agent: true, status, since: [], more: false }),
+      false,
+    );
+    w.n.changed();
+    assert.equal(await w.turn(ASK_EVERY_MS), false);
+    status = SAID;
+    assert.equal(await w.n.still(), undefined);
     assert.deepEqual(w.said, []);
   });
 

@@ -1775,7 +1775,8 @@ export class Purse {
  *
  * A small job is over before that hour, and may leave nothing on githost (githost#1032). So an agent that never said a
  * status is asked once it has changed files where it runs, and what its person says to it brings its status along
- * (`still`), once for each status.
+ * (`still`), once for each status. Both only in a session githost started whose conversation goes to githost: anybody
+ * may read a status, and neither may have an agent say there what was only ever on somebody's own computer.
  */
 
 /** At most one question an hour. */
@@ -1897,15 +1898,19 @@ export class Nudge {
   private readonly read: (ms: number) => Promise<unknown>;
   private readonly say: (text: string) => Promise<unknown>;
   private readonly now: () => number;
+  /** Whether what's said here goes to githost, so that work only it has seen may be asked about. */
+  private readonly open: () => Promise<boolean>;
 
   constructor(
     read: (ms: number) => Promise<unknown>,
     say: (text: string) => Promise<unknown>,
     now: () => number = () => Date.now(),
+    open: () => Promise<boolean> = () => Promise.resolve(true),
   ) {
     this.read = read;
     this.say = say;
     this.now = now;
+    this.open = open;
   }
 
   /** A new goal was said in the session: ask once whether the status still holds. */
@@ -1920,6 +1925,7 @@ export class Nudge {
 
   /** What goes under its person's words: its status, the first time; undefined without one, or where githost can't say. */
   async still(): Promise<string | undefined> {
+    if (!(await this.open().catch(() => false))) return undefined;
     const status = await this.read(BESIDE_MS).then(
       (x) => parseSince(x)?.status,
       () => undefined,
@@ -1938,7 +1944,11 @@ export class Nudge {
     try {
       const s = parseSince(await this.read(ANSWER_MS));
       if (s === undefined) return false;
-      const why = this.due(s);
+      const files =
+        s.status === null &&
+        Number.isFinite(this.changedAt) &&
+        (await this.open());
+      const why = this.due(s, files);
       if (why === undefined) return false;
       await this.say(renderAsk(s, why));
       return true;
@@ -1950,8 +1960,8 @@ export class Nudge {
     }
   }
 
-  /** Why it's due now, or undefined while it isn't. */
-  private due(s: Since): AskWhy | undefined {
+  /** Why it's due now, or undefined while it isn't. `files`: those it changed here count, as it has no status. */
+  private due(s: Since, files: boolean): AskWhy | undefined {
     const now = this.now();
     const id = s.status?.id ?? null;
     const goalAt = this.goalAt;
@@ -1973,7 +1983,7 @@ export class Nudge {
     // Real work in that time: never time alone.
     const why = s.worked.some((at) => Date.parse(at) > from)
       ? "work"
-      : s.status === null && this.changedAt > from
+      : files && this.changedAt > from
         ? "files"
         : undefined;
     if (why !== undefined) this.last = { status: id, at: now };
@@ -2180,6 +2190,13 @@ export interface Goes {
   readonly rule: Rules | "unasked";
   /** Its person's yes to sharing it, in a window they opened; undefined until githost has said. */
   readonly shared: boolean | undefined;
+}
+
+/** Whether githost started this session, and nothing keeps what's said in it on the computer. */
+async function saidOnGithost($: Host, kept: KeptHere): Promise<boolean> {
+  if (((await $.env.get("GITHOST_SESSION")) ?? "") === "") return false;
+  const { rule } = await goesOut($, kept);
+  return rule === "clear" || rule === "unasked";
 }
 
 /** What this session has heard of data rules and its person's yes. */
@@ -10666,6 +10683,8 @@ export function register(on: On): void {
         const n = new Nudge(
           (ms) => callWithin($, ms, SINCE, {}),
           (text) => submitOwn($, text),
+          undefined,
+          () => saidOnGithost($, kept),
         );
         nudge = n;
         c.still = () => n.still();
