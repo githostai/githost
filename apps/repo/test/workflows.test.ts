@@ -55,7 +55,11 @@ import * as PushHooksStart from "../src/pushhooks/pushhooks-start.ts";
 import * as PushHooksStartable from "../src/pushhooks/pushhooks-startable.ts";
 import type * as TenantListing from "../src/tenant/listing/listing.ts";
 import * as Inbound from "@githost/lib/inbound";
-import type { Landing, Listing } from "../src/pushhooks/pushhooks.ts";
+import {
+  type Landing,
+  type Listing,
+  ONLY_MODS,
+} from "../src/pushhooks/pushhooks.ts";
 import * as PushHooksJudge from "../src/pushhooks/pushhooks-judge.ts";
 import * as PushHooksWrite from "../src/pushhooks/pushhooks-write.ts";
 import startRefused from "../migrations/pushhooks/0014-start-refused.sql";
@@ -3056,6 +3060,12 @@ describe("who reads what a mod's run said", () => {
               { ...run, hook: "triage/fix", outcome: "threw" },
               { ...run, hook: "triage/fix", outcome: "refuse" },
               { ...run, hook: "triage/fix", outcome: "pass", message: null },
+              {
+                ...run,
+                hook: "triage/fix",
+                outcome: "skipped",
+                message: ONLY_MODS,
+              },
             ],
             Date.now(),
           );
@@ -3160,6 +3170,22 @@ describe("who reads what a mod's run said", () => {
         },
       ]);
     }
+  });
+
+  it("tells anyone that a push of mods alone is why a hook was skipped", async () => {
+    const { runs } = await listed(
+      person(STRANGER),
+      undefined,
+      "unseen",
+      [],
+      true,
+    );
+    expect(runs[0]).toMatchObject({
+      ...NOTHING,
+      hook: "triage/fix",
+      outcome: "skipped",
+      message: ONLY_MODS,
+    });
   });
 
   it("lists a refusal that a later run hid, with what it said only for whoever can write here", async () => {
@@ -3285,8 +3311,8 @@ describe("who reads what a mod's run said", () => {
           runs.map((r) => ({ ...run, ...r })),
           Date.now(),
         );
-      const found = (drafts = false) =>
-        PushHooksSql.selectRefused(sql, mods, drafts).map((r) => r.seq);
+      const found = () =>
+        PushHooksSql.selectRefused(sql, mods).map((r) => r.seq);
       const kept = () =>
         sql
           .exec<{ seq: number }>("SELECT seq FROM push_hook_runs ORDER BY seq")
@@ -3301,10 +3327,8 @@ describe("who reads what a mod's run said", () => {
         {},
       );
       expect(found()).toEqual([last]);
-      const [draft] = put({ outcome: "refuse", draft: true });
-      expect(found(true)).toEqual([draft]);
-      expect(found()).toEqual([last]);
-      sql.exec("DELETE FROM push_hook_runs WHERE seq = ?", draft ?? 0);
+      // One of a mod that was taken out, whose words may quote the key it kept out.
+      put({ hook: "gone/noKeys", outcome: "refuse" }, {});
       // Ten thousand runs on, everything else from then is gone.
       sql.exec(
         "UPDATE push_hook_runs SET seq = seq + 20000 WHERE seq = (SELECT max(seq) FROM push_hook_runs)",
@@ -3318,7 +3342,7 @@ describe("who reads what a mod's run said", () => {
       put(...Array.from({ length: 500 }, () => ({})));
       const cursor = sql.exec(
         `SELECT seq FROM push_hook_runs
-         WHERE hook = 'triage/fix' AND outcome = 'refuse' AND draft <= 0 ORDER BY seq DESC LIMIT 1`,
+         WHERE hook = 'triage/fix' AND outcome = 'refuse' ORDER BY seq DESC LIMIT 1`,
       );
       expect(cursor.toArray()).toEqual([{ seq: last }]);
       expect(cursor.rowsRead).toBeLessThanOrEqual(2);

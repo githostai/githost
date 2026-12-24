@@ -237,8 +237,9 @@ function selectLastOutcomes(sql: SqlStorage): ReadonlyMap<string, string> {
 }
 
 /**
- * Record `runs` (at most RUNS_PER_PUSH), and drop what falls past RUNS_MAX, all but each hook's latest refusal: in a
- * busy repository that's how somebody sees, months on, that a mod has been worth having.
+ * Record `runs` (at most RUNS_PER_PUSH), and drop what falls past RUNS_MAX, all but the latest refusal of
+ * each hook that's registered: in a busy repository that's how somebody sees, months on, that a mod has been worth
+ * having. One that was taken out keeps none, since its words may quote the key it kept out.
  */
 function insertRuns(
   sql: SqlStorage,
@@ -273,7 +274,8 @@ function insertRuns(
   sql.exec(
     `DELETE FROM push_hook_runs WHERE seq <= (SELECT max(seq) FROM push_hook_runs) - ?
        AND NOT (outcome = 'refuse' AND seq = (
-         SELECT max(r.seq) FROM push_hook_runs r WHERE r.hook = push_hook_runs.hook AND r.outcome = 'refuse'))`,
+         SELECT max(r.seq) FROM push_hook_runs r WHERE r.hook = push_hook_runs.hook AND r.outcome = 'refuse')
+         AND hook IN (SELECT json_extract(h.value, '$.name') FROM push_hook_mods m, json_each(m.hooks) h))`,
     RUNS_MAX,
   );
   return seqs;
@@ -621,20 +623,15 @@ function selectFailed(
 }
 
 /** Each of the mods' hooks' latest refusal of a push, however old and by whichever version of its file. One indexed look a hook. */
-function selectRefused(
-  sql: SqlStorage,
-  mods: readonly Mod[],
-  drafts: boolean,
-): RunRow[] {
+function selectRefused(sql: SqlStorage, mods: readonly Mod[]): RunRow[] {
   return mods
     .flatMap((m) => m.hooks)
     .flatMap((h) =>
       sql
         .exec<RunDbRow>(
           `SELECT ${RUN_COLUMNS} FROM push_hook_runs
-           WHERE hook = ? AND outcome = 'refuse' AND draft <= ? ORDER BY seq DESC LIMIT 1`,
+           WHERE hook = ? AND outcome = 'refuse' ORDER BY seq DESC LIMIT 1`,
           h.name,
-          drafts ? 1 : 0,
         )
         .toArray()
         .map(runOf),

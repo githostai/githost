@@ -2,7 +2,7 @@
 // author's comment, and one mod never gets another's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Listing } from "@githost/repo/pushhooks";
+import { type Listing, ONLY_MODS } from "@githost/repo/pushhooks";
 import {
   canOf,
   linesNaming,
@@ -249,7 +249,7 @@ void test("each mod has its own file, words, landing and powers, and those that 
     [day?.path, day?.by, day?.pull, day?.says],
     [".githost/mods/day.ts", "acme/lead", 7, "Reminds whoever is late."],
   );
-  assert.match(day?.can ?? "", /isn't allowed to comment/);
+  assert.match(day?.can ?? "", /but not comment/);
   assert.equal(mods[1]?.can, null);
 });
 
@@ -580,7 +580,9 @@ void test("what a mod can do names only what it does, and never more than its pe
   assert.equal(canOf({ issues: "write" }), null);
   assert.match(canOf({ pull_requests: "write" }) ?? "", /not issues/);
   for (const none of [{}, { contents: "write" }, { issues: "read" }])
-    assert.match(canOf(none) ?? "", /isn't allowed to comment/);
+    assert.match(canOf(none) ?? "", /but not comment/);
+  // One that only judges pushes has nobody to comment to, so nothing is said to be missing.
+  assert.equal(canOf({}, false, true), null);
 });
 
 /**
@@ -734,7 +736,7 @@ void test("the last push a hook refused stays on the row when later ones go in",
 void test("a push of mods alone is no run of the hooks that let it by", () => {
   const by = run(3, "a", {
     outcome: "skipped",
-    message: "an admin's push that changes only .githost/",
+    message: ONLY_MODS,
   });
   const last = (runs: Run[]) =>
     hooksOf(listing({ runs }, [hook("a", { event: "pre-receive" })]), true)[0]

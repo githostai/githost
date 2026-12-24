@@ -1077,11 +1077,12 @@ true once it has called for anything but a read, so it may have changed somethin
 latest run that stopped partway, however old, since someone has to look at what it did. `failed` holds each hook's
 latest run that failed or didn't start its agent, in the past week and by its file as it is now, whatever ran
 since. `refused` holds the last push each hook refused, however old, whatever ran since and whichever version of its
-file judged it.
+file judged it. It goes, with what it said, some time after its hook is taken out.
 
 **Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
 out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
 `after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs`, `stopped`, `failed` and `refused` alike.
+One `message` they do get is githost's own, on a run skipped because an admin pushed mods alone.
 `start_refused` is true on a run whose start of a named agent was refused, and it's told to anyone who can read
 the run, with no name. `start_refusal`, why, is told only to someone who could start that agent by hand; it's `null`
 to everyone else, writers included. Checking that asks at most 3 agents' owners for a page; an agent of any other

@@ -46,6 +46,7 @@ import {
   type ModWrite,
   type Registering,
   type Verdict,
+  ONLY_MODS,
 } from "./pushhooks.ts";
 
 // ---- the matchers sent to the engine ----
@@ -582,7 +583,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
             j,
             "skipped",
             recovery
-              ? "an admin's push that changes only .githost/"
+              ? ONLY_MODS
               : `an admin skipped hooks (-o ${SKIP_OPTION}=skip)`,
           ),
         );

@@ -8,7 +8,7 @@
 // The facts are githost's and the sentence is the author's, so the page keeps them apart: a comment can
 // be wrong, and what githost registered can't.
 
-import type { Listing } from "@githost/repo/pushhooks";
+import { type Listing, ONLY_MODS } from "@githost/repo/pushhooks";
 import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
 
 type Listed = Listing["mods"][number];
@@ -333,9 +333,6 @@ const cut = (text: string, most: number): string => {
   return line.length <= most ? line : `${line.slice(0, most).trimEnd()}…`;
 };
 
-/** Why a push that put a mod in place, or changed one, ran none (apps/repo's pushhooks-judge.ts): nothing went wrong. */
-const ONLY_MODS = "an admin's push that changes only .githost/";
-
 const WORDS: Readonly<Record<string, string>> = {
   pass: "ran",
   refuse: "refused a push",
@@ -440,15 +437,18 @@ function failedOf(run: Run, last: LastRun, words: boolean): Failed | null {
 /**
  * What a mod can do in its repository that the page's words for them all don't say: that a mod can notify people and
  * comment on issues and pull requests. Null: that's all. Given its permissions, a ceiling, and whether any of its
- * hooks calls githost's API (`calls`), which lets it do more (docs/using/mods.md, "Call githost's API").
+ * hooks calls githost's API (`calls`), which lets it do more (docs/using/mods.md, "Call githost's API"). A mod that
+ * only judges pushes (`judges`) has nothing to say to anyone but whoever pushed, so not being able to isn't said.
  */
 export function canOf(
   permissions: Readonly<Record<string, string | undefined>>,
   calls = false,
+  judges = false,
 ): string | null {
   const issues = permissions["issues"] === "write";
   const pulls = permissions["pull_requests"] === "write";
-  if (!issues && !pulls) return "It isn't allowed to comment here.";
+  if (!issues && !pulls)
+    return judges ? null : "It can notify people here, but not comment.";
   const base = issues ? null : "It can comment on pull requests, not issues.";
   if (!calls) return base;
   const what =
@@ -623,6 +623,7 @@ export function modsOf(
       can: canOf(
         m.permissions,
         hooks.some((h) => h.calls),
+        hooks.every((h) => h.kind === "push"),
       ),
       hooks,
     };

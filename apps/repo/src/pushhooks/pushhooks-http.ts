@@ -20,7 +20,12 @@ import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
 import * as PushHooksStartable from "./pushhooks-startable.ts";
 import * as PushHooksTry from "./pushhooks-try.ts";
-import type { ListedMod, Listing, RunRow } from "./pushhooks.ts";
+import {
+  type ListedMod,
+  type Listing,
+  ONLY_MODS,
+  type RunRow,
+} from "./pushhooks.ts";
 
 /** A page of runs, when per_page doesn't say. */
 const PER_PAGE = 30;
@@ -74,7 +79,9 @@ const unsaid = (run: RunRow): RunRow => ({
   ref: "",
   old: "",
   new: "",
-  message: null,
+  // Why a push of mods alone ran none is githost's own sentence, and says nothing of the push.
+  message:
+    run.outcome === "skipped" && run.message === ONLY_MODS ? ONLY_MODS : null,
   wrote: run.wrote,
   startRefused: run.startRefused,
   refusal: null,
@@ -249,7 +256,7 @@ async function routePushHooks(
   const runs = PushHooksSql.selectRuns(sql, limit, before, writes);
   const stopped = PushHooksSql.selectStopped(sql, writes);
   const failed = PushHooksSql.selectFailed(sql, mods, writes, Date.now());
-  const refused = PushHooksSql.selectRefused(sql, mods, writes);
+  const refused = PushHooksSql.selectRefused(sql, mods);
   // The directory 1 and each owner's home ≤ MAX_HOMES, as listed asks too: at most 8 calls here.
   const could = hears
     ? await PushHooksStartable.startableBy(
