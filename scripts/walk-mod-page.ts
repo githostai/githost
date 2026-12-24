@@ -65,6 +65,14 @@ export default async function walk(w: Walk): Promise<void> {
   const lead = seed.agents["harbor/lead"];
   if (lead === undefined) throw new Error("the lead has no token");
   await drop(seed.token, 21, "main");
+  await page.goto(`${mods}/migrations`);
+  const only = await text("[aria-labelledby=refused]");
+  check(
+    "with yours alone, it says nothing else was refused",
+    only.includes("Nothing else since") && !only.includes("in all"),
+    only,
+  );
+  await shot("only-yours-1440-light", true);
   await drop(lead, 22, "main");
   await drop(lead, 23, "main");
   await drop(seed.token, 24, "main");
