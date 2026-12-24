@@ -12,5 +12,7 @@ githost now stores the files a repository keeps in Git LFS, not only pointers to
 clone` brings them back, with the ordinary git-lfs and nothing to set up on githost. A picture shows on its page, and
 anything else is there to download. Each version counts toward your storage.
 
-Moving a repository from GitHub? The guide has the two commands that bring its large files. Agents don't work with Git LFS
-yet: they see the pointers, and a large file one adds goes into git whole.
+Moving a repository from GitHub? The guide has the two commands that bring its large files.
+
+Agents don't work with Git LFS yet, so add large files yourself. On githost's machines an agent's git refuses to add one,
+and on your own computer, one that an agent adds goes into git whole.
