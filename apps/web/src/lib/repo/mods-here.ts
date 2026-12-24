@@ -8,7 +8,8 @@ import type { Listing, ModSecretGrant } from "@githost/repo/pushhooks";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import type { Services } from "../services/request";
 import { onRepo } from "./collab";
-import { linesNaming, modsOf, type Mods } from "./mods-words";
+import { refusedByMod } from "../rule-words";
+import { linesNaming, modsOf, opensWith, type Mods } from "./mods-words";
 import { rulesHere, unlessRefused } from "./rules-here";
 
 /** The runs read for each mod's last one: the page's, a whole page of them; the panel says nothing of runs. */
@@ -29,6 +30,28 @@ export async function modsShort(
     code: true,
   });
   return { listing, ...modsOf(listing, lines, false) };
+}
+
+/**
+ * What a page says where a mod refused the change it was asked to make, by the mod's title as its Mods page has it;
+ * undefined for anything else. 1 subrequest, for a mod's refusal alone.
+ */
+export async function modRefused(
+  s: Services,
+  repoId: number,
+  e: unknown,
+): Promise<string | undefined> {
+  const by = e instanceof HttpError ? refusedByMod(e.message) : undefined;
+  if (by?.file === undefined) return undefined;
+  const listing = await onRepo(s, "repo push-hooks", (a) =>
+    PushHooksClient.listPushHooks(a, repoId, { perPage: 1, code: true }),
+  ).catch(() => null);
+  const code = listing?.mods.find(
+    (m) => m.file === `${by.file ?? ""}.ts`,
+  )?.code;
+  return by.words(
+    code === undefined ? undefined : (opensWith(code).title ?? undefined),
+  );
 }
 
 /** Stop the mods in repository `repoId` sending secret `name`; false: they couldn't already. 1 subrequest. */
