@@ -20,7 +20,7 @@ You need write access to the public mirror on GitHub (`gh` signed in), a Cloudfl
    node scripts/selfhost/compare.ts githost.ai
    ```
 
-   Read each migration it lists, whole. For one that drops or rebuilds a table, [somebody else reads it too](storage.md#try-it-on-data-the-live-version-wrote). For each new route, ask whether something that already works now needs it.
+   Read each migration it lists, whole, those written in code among them. For one that drops or rebuilds a table, [somebody else reads it too](storage.md#try-it-on-data-the-live-version-wrote). For each new route, ask whether something that already works now needs it.
 
 2. **Ask what old and new code say to each other.** For three or four minutes after the upload, objects still on the old code answer beside new ones. A field that new code reads has to be allowed to be missing, and a new kind of message needs its receiver one deploy earlier. The upgrade test looks for this, and only on the data it makes, so ask whoever changed an object's answer as well.
 
