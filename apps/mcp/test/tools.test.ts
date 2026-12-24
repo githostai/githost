@@ -1187,6 +1187,7 @@ function repoAnswer(s: Sent): Answer {
         runs: [modRun(41), modRun(40)],
         stopped: [],
         failed: [],
+        refused: [],
       } satisfies PushHooks.Listing,
     };
   if (s.path === "/push-hooks/try")

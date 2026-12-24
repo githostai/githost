@@ -54,6 +54,13 @@ export interface Failed {
   readonly wellSince: boolean;
 }
 
+/** A push its hook refused, before its last run (githost#881). */
+export interface Refusal {
+  readonly at: number;
+  /** Null: this reader isn't told. */
+  readonly told: Told | null;
+}
+
 /** One hook of a mod. */
 export interface ModHook {
   /** Its name in the repository, as its runs have it: `triage/unanswered`. */
@@ -88,6 +95,8 @@ export interface ModHook {
   readonly stopped: Stopped | null;
   /** Its latest failure, once it has run again: a later run that went well may not have been the same work. */
   readonly failed: Failed | null;
+  /** The latest push it refused, once it has run again: what shows that it's worth having. */
+  readonly refused: Refusal | null;
   /** What the agents it started have spent, as this reader may see it; null: it starts none. */
   readonly spent: RuleSpent | null;
 }
@@ -324,6 +333,9 @@ const cut = (text: string, most: number): string => {
   return line.length <= most ? line : `${line.slice(0, most).trimEnd()}…`;
 };
 
+/** Why a push that put a mod in place, or changed one, ran none (apps/repo's pushhooks-judge.ts): nothing went wrong. */
+const ONLY_MODS = "an admin's push that changes only .githost/";
+
 const WORDS: Readonly<Record<string, string>> = {
   pass: "ran",
   refuse: "refused a push",
@@ -436,7 +448,7 @@ export function canOf(
 ): string | null {
   const issues = permissions["issues"] === "write";
   const pulls = permissions["pull_requests"] === "write";
-  if (!issues && !pulls) return "It never comments here.";
+  if (!issues && !pulls) return "It isn't allowed to comment here.";
   const base = issues ? null : "It can comment on pull requests, not issues.";
   if (!calls) return base;
   const what =
@@ -505,6 +517,7 @@ export function modsOf(
   );
   const stopped = new Map(listing.stopped.map((r) => [r.hook, r]));
   const failed = new Map(listing.failed.map((r) => [r.hook, r]));
+  const refused = new Map(listing.refused.map((r) => [r.hook, r]));
   const hookOf = (mod: Listed, h: Hook): ModHook => {
     const name = h.name.slice(h.name.indexOf("/") + 1);
     const said =
@@ -515,10 +528,14 @@ export function modsOf(
     const plan = planned.get(h.name);
     const halted = stopped.get(h.name);
     const broke = failed.get(h.name);
-    // A push that another hook refused first never reached this one, so that's no run of it.
+    // A push that another hook refused first never reached this one, and one of mods alone is let by: neither is a run of it.
     const run = listing.runs.find(
-      (r) => r.hook === h.name && r.outcome !== "not-reached",
+      (r) =>
+        r.hook === h.name &&
+        r.outcome !== "not-reached" &&
+        !(r.outcome === "skipped" && r.message === ONLY_MODS),
     );
+    const kept = refused.get(h.name);
     const own = plan?.last ?? null;
     const ran =
       run !== undefined && (own === null || run.seq >= own.run)
@@ -581,6 +598,14 @@ export function modsOf(
         broke.seq === run?.seq
           ? null
           : failedOf(broke, last, words),
+      refused:
+        kept === undefined || kept.seq === run?.seq
+          ? null
+          : {
+              at: kept.at,
+              told: lastOf(kept.outcome, kept.at, kept.message, words, kept)
+                .told,
+            },
       spent: h.start === undefined ? null : (line?.spent ?? null),
     };
   };

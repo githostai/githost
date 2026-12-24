@@ -3,6 +3,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
+import type { Older } from "@githost/lib/older";
 import type { RegisteredHook, ModsPermissions } from "@githost/hooks/types";
 import type {
   Landed,
@@ -17,7 +18,7 @@ import type {
 /** Its one file, and what its secrets and trials don't name. */
 const OLDER_FILE = "register.ts";
 
-interface OlderListing extends Omit<Listing, "mods"> {
+interface OlderListing extends Older<Omit<Listing, "mods">, "refused"> {
   readonly registration: {
     readonly bundle: string | null;
     readonly hooks: readonly RegisteredHook[];
@@ -27,11 +28,14 @@ interface OlderListing extends Omit<Listing, "mods"> {
 }
 
 /** `got` as this version answers it: the one file is one mod. */
-function listingOf(got: Listing | OlderListing): Listing {
-  if ("mods" in got) return got;
+function listingOf(got: Older<Listing, "refused"> | OlderListing): Listing {
+  // One on deploy 61 doesn't keep them (githost#931).
+  const refused = got.refused ?? [];
+  if ("mods" in got) return { ...got, refused };
   const { registration, permissions, landed, ...rest } = got;
   return {
     ...rest,
+    refused,
     mods:
       registration === null || registration.bundle === null
         ? []
@@ -78,7 +82,7 @@ async function listPushHooks(
     "GET",
     "/push-hooks" + (s === "" ? "" : "?" + s),
   );
-  return listingOf(await res.json<Listing | OlderListing>());
+  return listingOf(await res.json<Older<Listing, "refused"> | OlderListing>());
 }
 
 /** `POST /push-hooks/start-answer`: auth's answer to a hook's `$.start`, recorded on its run (auth `pushhooks/start`). */

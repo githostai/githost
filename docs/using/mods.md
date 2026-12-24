@@ -802,7 +802,8 @@ first. Each says who put its file in place and answers for it, what it can do he
   to the first empty line. So write one for whoever has to answer for the mod. A hook without a comment shows only its name.
 - **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
 - **When a schedule next runs,** in your own time zone.
-- **How its last run went,** among the newest 100. If one failed, or didn't start its agent, those who can write here see why.
+- **How its last run went,** among the newest 100, leaving out an admin's push of mods alone, which none of them judges. If one failed, or didn't start its agent, those who can write here see why.
+- **The last push it refused,** however long ago and whatever it has let in since, with when. Those who can write here see whose push it was and what they were told.
 - **Its latest failure in the past week,** even after later runs went well, with what it was about. A hook runs each time
   its event happens, and often finds nothing to do, so a run that went well doesn't show the fault is gone. A changed
   file clears it. So does a schedule's next good run, since that's the same work again.
@@ -1064,7 +1065,10 @@ more, and `after` from one answer for the next. It's told what this route would 
       "start_refusal": null }
   ],
   "stopped": [],
-  "failed": []
+  "failed": [],
+  "refused": [
+    { "id": 1, "hook": "migrations/dropsSayWhere", "event": "pre-receive", "outcome": "refuse", … }
+  ]
 }
 ```
 
@@ -1072,11 +1076,12 @@ A hook with `fetch` is listed as soon as it's set off, `running`, and keeps that
 true once it has called for anything but a read, so it may have changed something. `stopped` holds each hook's
 latest run that stopped partway, however old, since someone has to look at what it did. `failed` holds each hook's
 latest run that failed or didn't start its agent, in the past week and by its file as it is now, whatever ran
-since.
+since. `refused` holds the last push each hook refused, however old, whatever ran since and whichever version of its
+file judged it.
 
 **Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
 out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
-`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs`, `stopped` and `failed` alike.
+`after`, `cause`, `pusher` and `landed.start_problem` are null, in `runs`, `stopped`, `failed` and `refused` alike.
 `start_refused` is true on a run whose start of a named agent was refused, and it's told to anyone who can read
 the run, with no name. `start_refusal`, why, is told only to someone who could start that agent by hand; it's `null`
 to everyone else, writers included. Checking that asks at most 3 agents' owners for a page; an agent of any other

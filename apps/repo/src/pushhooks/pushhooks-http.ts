@@ -249,6 +249,7 @@ async function routePushHooks(
   const runs = PushHooksSql.selectRuns(sql, limit, before, writes);
   const stopped = PushHooksSql.selectStopped(sql, writes);
   const failed = PushHooksSql.selectFailed(sql, mods, writes, Date.now());
+  const refused = PushHooksSql.selectRefused(sql, mods, writes);
   // The directory 1 and each owner's home ≤ MAX_HOMES, as listed asks too: at most 8 calls here.
   const could = hears
     ? await PushHooksStartable.startableBy(
@@ -271,6 +272,7 @@ async function routePushHooks(
     runs: runs.map(hears ? said(could) : unsaid),
     stopped: stopped.map(hears ? said(could) : unsaid),
     failed: failed.map(hears ? said(could) : unsaid),
+    refused: refused.map(hears ? said(could) : unsaid),
     limit,
   };
   return json(listing, 200);

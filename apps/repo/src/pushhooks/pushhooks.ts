@@ -240,6 +240,8 @@ interface Listing {
   readonly stopped: readonly RunRow[];
   /** Each hook's latest run that failed, in the past week and by its file as it is, whatever ran since. */
   readonly failed: readonly RunRow[];
+  /** Each hook's latest refusal of a push, however old, whatever ran since. */
+  readonly refused: readonly RunRow[];
   readonly limit: number;
 }
 
