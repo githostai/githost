@@ -1,7 +1,7 @@
 ---
 title: "Keep your computer's paths out"
 does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published."
-writes: "Which file and line each is in, and what to write there instead. It reads files as a push leaves them, so a path that one commit adds and a later one in the same push takes out goes in unseen, and stays in the history."
+writes: "Which file and line each is in, and what to write there instead. It reads every commit a push brings, so a path that a later commit takes out again is refused too."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses the push"
 example: "notes/setup.md:12 names a folder on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
@@ -12,7 +12,7 @@ order: 0
 // Keep your computer's paths out
 //
 // Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published.
-// It reads files as a push leaves them: a path that one commit adds and a later one in the same push takes out goes in unseen.
+// It reads every commit the push brings, so a path that a later commit takes out again is refused too.
 
 // Folders that are nobody's: a machine's own accounts, and words that stand for a name. A line that says paths-ok passes too.
 const PASS = new Set(
@@ -35,11 +35,12 @@ export function register(on) {
       [...line.replace(WEB, "/").matchAll(HOME)].some((m) => !PASS.has(m[1].toLowerCase().replace(/[.-]+$/, "")));
     const found: string[] = [];
     for (const c of e.changes) {
-      if (c.new === undefined || c.binary) continue;
+      // Most files name none, and that's quicker to see of a file whole than line by line.
+      if (c.new === undefined || c.binary || c.new.search(HOME) === -1) continue;
       // Only what the push adds: a file that already had one can still be changed.
       const had = new Set((c.old ?? "").split("\n"));
       const at = c.new.split("\n").findIndex((line) => names(line) && !had.has(line));
-      if (at !== -1) found.push(`${c.path}:${at + 1}`);
+      if (at !== -1) found.push(`${c.path}:${at + 1}${c.commit ? ` in ${c.commit.slice(0, 7)}` : ""}`);
     }
     if (found.length === 0) return next(e);
     // The file and the line, never the words: a refusal is kept with the repository's runs.
