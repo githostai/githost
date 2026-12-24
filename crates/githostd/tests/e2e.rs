@@ -4584,19 +4584,8 @@ fn an_agent_with_nothing_more_to_do_sleeps_once_its_history_is_here() {
     assert!(!work.join(".git/shallow").exists());
 }
 
-/// githost#973: a wake on another machine goes on in the clone before its large history is back. A machine that goes then
-/// leaves all of it saved, and a stop waits for it.
-#[test]
-fn a_wake_goes_on_before_a_large_history_is_back_and_loses_none_of_it() {
-    let fake = Fake::start();
-    // Its history is large, and its files aren't.
-    let code = a_deep_repository(
-        &fake,
-        &json!({ "once": true, "idleMs": 500, "sh": [
-            "while test -e .git/githost-history; do sleep 0.1; done",
-            "echo a > mine.txt && git add mine.txt && git commit -qm mine",
-        ] }),
-    );
+/// `work`'s history made large, and its files left as small as they were.
+fn a_large_history(fake: &Fake) {
     let bare = fake.bare("work");
     let seed = support::tmp("large");
     git(&seed, &["clone", "-q", bare.to_str().unwrap(), "."]);
@@ -4618,6 +4607,22 @@ fn a_wake_goes_on_before_a_large_history_is_back_and_loses_none_of_it() {
     }
     git(&seed, &["push", "-q", "origin", "main"]);
     std::fs::remove_dir_all(&seed).unwrap();
+}
+
+/// githost#973: a wake on another machine goes on in the clone before its large history is back. A machine that goes then
+/// leaves all of it saved, and a stop waits for it.
+#[test]
+fn a_wake_goes_on_before_a_large_history_is_back_and_loses_none_of_it() {
+    let fake = Fake::start();
+    // Its history is large, and its files aren't.
+    let code = a_deep_repository(
+        &fake,
+        &json!({ "once": true, "idleMs": 500, "sh": [
+            "while test -e .git/githost-history; do sleep 0.1; done",
+            "echo a > mine.txt && git add mine.txt && git commit -qm mine",
+        ] }),
+    );
+    a_large_history(&fake);
     fake.agent("wren", "x");
     let c = Contained::start(&fake, &home());
     let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
@@ -4670,6 +4675,60 @@ fn a_wake_goes_on_before_a_large_history_is_back_and_loses_none_of_it() {
         !ended_in(&fake, "work").is_empty(),
         "what it committed is on githost: {a}"
     );
+    drop(c);
+}
+
+/// githost#1044: somebody ends a sleeping agent's session and starts the agent again. The machine that comes up still knows
+/// the ended one, and githost gives it nothing to push with, so the new session begins without waiting for the clone's
+/// large history, which still comes.
+#[test]
+fn a_start_after_a_session_ended_on_githost_doesnt_wait_for_a_large_history() {
+    let fake = Fake::start();
+    let code = a_deep_repository(
+        &fake,
+        &json!({ "idleMs": 500, "stayAlive": true, "sh": [
+            "while test -e .git/githost-history; do sleep 0.1; done",
+            "test -e mine.txt || { echo a > mine.txt && git add mine.txt && git commit -qm mine; }",
+        ] }),
+    );
+    a_large_history(&fake);
+    fake.agent("wren", "x");
+    let c = Contained::start(&fake, &home());
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = c.folder("wren").join("work");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
+    });
+    let all = git(&work, &["rev-list", "--count", "HEAD"]);
+    let person = c.sleeps();
+    std::fs::create_dir_all(&person).unwrap();
+
+    fake.hold_disk(Some(work.join(".git/history.githost-restoring")));
+    fake.state.0.lock().unwrap().stops = vec!["s-wren".into()];
+    fake.push_job(
+        json!({ "id": "b2", "kind": "start", "agent": agent, "session": "s-wren-2",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let a = ack_of(&fake, "b2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(work.join(".git/shallow").exists(), "its history is held");
+    assert_eq!(git(&work, &["log", "-1", "--format=%s"]), "mine");
+
+    fake.hold_disk(None);
+    let until = Instant::now() + Duration::from_secs(60);
+    while work.join(".git/shallow").exists() {
+        assert!(Instant::now() < until, "its history never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), all);
+    git(&work, &["fsck", "--full"]);
     drop(c);
 }
 

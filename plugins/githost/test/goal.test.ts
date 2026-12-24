@@ -682,11 +682,13 @@ void test("what's typed in the window goes with its open questions, each once, u
   }
 });
 
+let starts = 0;
+
 /** The hooks registered and the session started, as an agent's or a person's that no runner started. */
 async function started(agent: boolean) {
   // The module holds its session, one to a process: each here has a copy of its own.
   const copy = new URL("../hooks/register.ts", import.meta.url);
-  copy.searchParams.set("agent", String(agent));
+  copy.searchParams.set("start", String(++starts));
   const { register } = (await import(copy.href)) as typeof Plugin;
   const hooks = new Map<string, Hook>();
   register(
@@ -755,7 +757,14 @@ async function started(agent: boolean) {
     for (const t of ticks) await t();
     await new Promise((r) => setImmediate(r));
   };
-  return { at, e, asks, row, tick };
+  /** A command the agent leaves running, answered with its task's id. */
+  const leaves = (id: string) =>
+    hooks.get("tool.run")?.(
+      host,
+      { tool: "Bash", tool_use_id: `call-${id}`, command: "serve" },
+      async () => ({ result: { backgroundTaskId: id } }),
+    );
+  return { at, e, asks, row, tick, leaves };
 }
 
 void test("a person's line is a dim row above their prompt, and gives way to a survey", async () => {
@@ -791,3 +800,26 @@ void test("Claude Code's Stop: ours goes on, another hook's block stands, and a 
   assert.deepEqual(await at({ ...e, stop_hook_active: true }), {});
   assert.equal(asks(), 2);
 });
+
+for (const seen of [true, false])
+  void test(`in a window no runner started, a server${seen ? "" : " whose start wasn't seen"} stops counting after two hours, whatever turns end (githost#984)`, async (t) => {
+    t.mock.timers.enable({
+      apis: ["Date"],
+      now: Date.parse("2026-12-24T09:00:00Z"),
+    });
+    const told = Date.now();
+    const { at, e, asks, leaves } = await started(true);
+    if (seen) await leaves("server");
+    const running = {
+      ...e,
+      background_tasks: [{ id: "server", type: "shell", status: "running" }],
+    };
+    for (const minutes of [0, 60, 115]) {
+      t.mock.timers.setTime(told + minutes * 60_000);
+      assert.deepEqual(await at(running), {}, `it counts at ${minutes}`);
+    }
+    t.mock.timers.setTime(told + 130 * 60_000);
+    const said = (await at(running)) as { block?: string };
+    assert.match(said.block ?? "", /Index the field notes/);
+    assert.equal(asks(), 4);
+  });

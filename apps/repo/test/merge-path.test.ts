@@ -1825,10 +1825,10 @@ describe("MergePath", () => {
         );
         return toldOf(w.access);
       });
-    const enabled = (w: ReturnType<typeof world>, n: number) =>
+    const enabled = (w: ReturnType<typeof world>, n: number, by = OWNER) =>
       MergeOps.enableAutoMerge(
         w.access,
-        acting(OWNER, "admin"),
+        acting(by, "admin"),
         n,
         { method: "merge" },
         T0 + 7,
@@ -1842,21 +1842,23 @@ describe("MergePath", () => {
       );
       await MergeActor.receive({ context }, { type: "merge/auto", number: n });
     });
-    const queue = await told(async (w, n) => {
-      const ask = {
-        number: n,
-        base: "main",
-        head: B,
-        groupBase: A,
-        groupHead: C,
-        method: "merge" as const,
-        enqueuer: { accountId: OWNER, ownerId: null },
-        by: actOf(OWNER),
-        enqueuedAt: T0 + 9,
-      };
-      await MergePath.queuePrepareLand(w.access, ask);
-      expect(MergePath.queueApplyLand(w.access, ask)).toBe("ok");
-    });
+    const queue = (by: number | null) =>
+      told(async (w, n) => {
+        if (by !== null) enabled(w, n, by);
+        const ask = {
+          number: n,
+          base: "main",
+          head: B,
+          groupBase: A,
+          groupHead: C,
+          method: "merge" as const,
+          enqueuer: { accountId: OWNER, ownerId: null },
+          by: actOf(OWNER),
+          enqueuedAt: T0 + 9,
+        };
+        await MergePath.queuePrepareLand(w.access, ask);
+        expect(MergePath.queueApplyLand(w.access, ask)).toBe("ok");
+      });
     const before = Date.now();
     const pressed = await told(async (w, n) => {
       enabled(w, n);
@@ -1869,7 +1871,10 @@ describe("MergePath", () => {
       by: OWNER,
     };
     expect(auto).toMatchObject([{ ...merge, at: T0 + 7 }]);
-    expect(queue).toMatchObject([{ ...merge, at: T0 + 9 }]);
+    expect(await queue(null)).toMatchObject([{ ...merge, at: T0 + 9 }]);
+    // Auto-merge that they turned on themselves entered it; somebody else's says nothing of when they did.
+    expect(await queue(OWNER)).toMatchObject([{ ...merge, at: T0 + 7 }]);
+    expect(await queue(AGENT)).toMatchObject([{ ...merge, at: T0 + 9 }]);
     expect(pressed).toMatchObject([merge]);
     expect(pressed[0]?.at).toBeGreaterThanOrEqual(before);
   });

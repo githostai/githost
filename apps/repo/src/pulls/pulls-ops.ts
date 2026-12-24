@@ -1357,8 +1357,17 @@ function recordMerged(
   merged: PullsSql.MergedHere,
   /** What of the base's rule the merger skipped, said on the timeline's merge; null: nothing. */
   bypass: Issues.Bypass | null,
-  /** When they said to, where that was before: they turned on auto-merge, or entered it in the queue. */
-  saidAt: number = merged.at,
+  /**
+   * What the agent that opened it is told: `landed` where nobody merged this one (pulls-told.ts), and when they said to
+   * merge it, where that was before: they turned on auto-merge, or entered it in the queue.
+   */
+  {
+    what = "merged",
+    at: saidAt = merged.at,
+  }: {
+    readonly what?: "merged" | "landed" | undefined;
+    readonly at?: number | undefined;
+  } = {},
 ): void {
   const row = mustPullRow(access, number);
   if (row.mergedAt !== null)
@@ -1407,7 +1416,7 @@ function recordMerged(
   );
   refreshWaiting(access, number);
   PullsTold.tell(access.context.sql, {
-    what: "merged",
+    what,
     agentId: mustIssueRow(access, number).authorId,
     by: merged.by.accountId,
     number,

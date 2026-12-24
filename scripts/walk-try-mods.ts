@@ -57,9 +57,9 @@ export default async function walk(w: Walk): Promise<void> {
   if ((await box.locator("#made-text").isVisible()) === false)
     await box.locator("summary").click();
   await box.locator("#made-path").fill("site/seeds.html");
-  // 84 KB, past what a mod is shown of one file (mods-offered.ts TEXT_MOST). On one line: Chrome takes over 30 s to fill
+  // 650 KB, past what a mod is shown of one file (mods-offered.ts TEXT_MOST). On one line: Chrome takes over 30 s to fill
   // any box with this many.
-  await box.locator("#made-text").fill("<p>beans</p> ".repeat(6_500));
+  await box.locator("#made-text").fill("<p>beans</p> ".repeat(50_000));
   await box.getByRole("button", { name: "Try it on this file" }).click();
   const answer = page.locator(".made-says");
   await answer.waitFor();

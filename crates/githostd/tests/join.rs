@@ -565,6 +565,26 @@ fn without_claude_code_it_says_so_first_and_stands_by_once_its_there() {
     assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
 }
 
+/// No Git yet: said before the question, with how to install it.
+#[cfg(unix)]
+#[test]
+fn without_git_it_says_so_before_the_question() {
+    if no_terminals_here() {
+        return;
+    }
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("no-git"));
+    let mut join = c.join(&g.url, "7QK2-M4XD-9TWH");
+    // Not this machine's own, which has a Git.
+    join.env("PATH", c.0.join("bin"));
+    let (_, said) = at_a_terminal(join, "n");
+    let at = |what: &str| said.find(what).unwrap_or_else(|| panic!("{what}: {said}"));
+    assert!(
+        at("Git isn't installed on this computer") < at("[y/N]"),
+        "{said}"
+    );
+    assert!(!said.contains("Claude Code isn't installed"), "{said}");
+}
+
 #[cfg(unix)]
 #[test]
 fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
@@ -576,6 +596,7 @@ fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     assert!(ok, "{said}");
     assert!(said.contains("amber otter field"), "{said}");
     assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
+    assert!(!said.contains("Git isn't"), "{said}");
     assert!(said.contains("Standing by for your agents."), "{said}");
     assert!(said.contains("githost-runner stopped."), "{said}");
     assert!(!said.contains(TOKEN), "{said}");

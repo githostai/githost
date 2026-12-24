@@ -207,7 +207,49 @@ function messagesOf(v: Verdict | null): string[] {
   return v === null ? [] : v.lines.flatMap((l) => l.split("\n"));
 }
 
+/** The most mods a refused push names whom to ask about; the rest are on the page it links. */
+const ASKED = 3;
+
+/**
+ * Whom to ask about each mod that refused, after what it said: somebody it stops may never have heard of it, and
+ * somebody else may have set it up. It says whom and never how to turn the mod off, since the reader may be an
+ * agent the mod is there to stop. No call.
+ */
+function askLines(
+  sql: SqlStorage,
+  v: Verdict | null,
+  pusher: string | null,
+  /** The repository's page; null: the caller isn't told its name. */
+  page: string | null,
+): string[] {
+  const files = new Set(
+    (v?.runs ?? []).flatMap((r) =>
+      r.outcome === "refuse" ? (r.hook.split("/")[0] ?? []) : [],
+    ),
+  );
+  const lines = [...files].slice(0, ASKED).flatMap((file) => {
+    const by = PushHooksSql.selectLanding(sql, `${file}.ts`)?.act.login;
+    return by === undefined || by === null
+      ? []
+      : by === pusher
+        ? [`githost: you set up the mod ${file} here.`]
+        : [
+            `githost: ${by} set up the mod ${file} here, so ask ${by} if it's wrong about this.`,
+          ];
+  });
+  const [only = "", ...others] = files;
+  if (only === "" || page === null) return lines;
+  // One mod's page starts with what it told whoever it stopped; of several, the list has them all.
+  return [
+    ...lines,
+    others.length === 0
+      ? `githost: what this mod does: ${page}/mods/${encodeURIComponent(only)}`
+      : `githost: what mods do here: ${page}/mods`,
+  ];
+}
+
 export {
+  askLines,
   judgeCodes,
   judgedByCurrent,
   messagesOf,

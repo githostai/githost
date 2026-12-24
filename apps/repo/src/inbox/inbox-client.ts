@@ -15,6 +15,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
+import type { Older } from "@githost/lib/older";
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import type * as Stream from "./stream/stream.ts";
 import type * as Inbox from "./inbox.ts";
@@ -282,6 +283,25 @@ async function giveInboxLinesAgain(
   ).json<Inbox.AgainAnswer>();
 }
 
+/** 62 doesn't say what the agent says its step is for. */
+type OlderAsk = Omit<Inbox.ReadyAsk, "step"> & {
+  readonly step: Older<Inbox.ReadyStep, "why"> | null;
+};
+
+type OlderReady = Omit<Inbox.ReadyAnswer, "groups" | "news"> & {
+  readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
+    readonly asks: readonly OlderAsk[];
+  })[];
+  readonly news?:
+    | readonly (Omit<Inbox.MentionNews, "ask"> & { readonly ask: OlderAsk })[]
+    | undefined;
+};
+
+const askOf = (ask: OlderAsk): Inbox.ReadyAsk => ({
+  ...ask,
+  step: ask.step === null ? null : { ...ask.step, why: ask.step.why ?? "" },
+});
+
 /** `GET /ready` (the owner): what's ready for them, gone wrong first, at most `limit` (20). */
 async function readyInbox(
   access: Inbox.DomainAccess,
@@ -303,9 +323,14 @@ async function readyInbox(
   if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
   if (q.waiting === true) p.set("waiting", "1");
   const query = p.size === 0 ? "" : "?" + p.toString();
-  return (
+  const ready = await (
     await callInbox(access, ref, "GET", "/ready" + query)
-  ).json<Inbox.ReadyAnswer>();
+  ).json<OlderReady>();
+  return {
+    ...ready,
+    groups: ready.groups.map((g) => ({ ...g, asks: g.asks.map(askOf) })),
+    news: ready.news?.map((n) => ({ ...n, ask: askOf(n.ask) })),
+  };
 }
 
 /**

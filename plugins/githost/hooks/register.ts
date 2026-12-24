@@ -2612,6 +2612,34 @@ const COMMAND_COUNTS_MS = 2 * HOUR;
  */
 const COMMAND_LOOK_MS = COMMAND_COUNTS_MS + 10 * MINUTE;
 
+/**
+ * When each task still running in the background began, in every window, with a runner or without. What was started
+ * out of sight, such as before the plugin was loaded again, began by the first turn's end that lists it: counted from
+ * each turn's end instead, a server would never stop counting (githost#984).
+ */
+export class LeftRunning {
+  readonly #began = new Map<unknown, number>();
+
+  /** A call that began `at` answered: its task's id, where it goes on in the background. */
+  answered(result: unknown, at: number): void {
+    const made = isObj(result) ? result.result : undefined;
+    if (isObj(made) && typeof made.backgroundTaskId === "string")
+      this.#began.set(made.backgroundTaskId, at);
+  }
+
+  /** The session's turn ends with what `e` (Stop) lists still running. */
+  turnEnds(e: unknown, now: number): void {
+    const ids = new Set(tasksOf(e).map((t) => t.id));
+    for (const id of this.#began.keys())
+      if (!ids.has(id)) this.#began.delete(id);
+    for (const id of ids) if (!this.#began.has(id)) this.#began.set(id, now);
+  }
+
+  beganAt(task: unknown): number | undefined {
+    return this.#began.get(task);
+  }
+}
+
 /** Till when what `e` (Stop) lists as running counts, where it's commands alone: from when the last of them began. */
 export function countsUntilOf(
   e: unknown,
@@ -6670,13 +6698,6 @@ export class Now {
     this.#over((task) => !going.has(task));
   }
 
-  /** When a task in the background began, where its call was seen. */
-  beganAt(task: unknown): number | undefined {
-    const id =
-      typeof task === "string" ? this.#background.get(task) : undefined;
-    return id === undefined ? undefined : this.#running.get(id)?.at;
-  }
-
   #over(isOver: (task: string, id: string) => boolean): void {
     let some = false;
     for (const [task, id] of this.#background) {
@@ -10408,6 +10429,7 @@ declare const h: (type: unknown, props: Obj, ...children: string[]) => unknown;
 export function register(on: On): void {
   /** What the agent is doing now, where a runner named a file for it. */
   let now: Now | undefined;
+  const left = new LeftRunning();
   /** What tells a runner on a person's machine which of the conversation it may send. */
   let rulesSaid: RulesSaid | undefined;
   let questions: Questions | undefined;
@@ -10760,9 +10782,10 @@ export function register(on: On): void {
     if (isObj(e) && e.agent_id === undefined) {
       const held = timersSet(e) ? await timers?.held() : undefined;
       wakeAt = held?.[0]?.dueAt;
+      left.turnEnds(e, Date.now());
       stillRuns = {
         background: runsInBackground(e),
-        started: startedOf(e, (task) => now?.beganAt(task)),
+        started: startedOf(e, (task) => left.beganAt(task)),
         wakeAt,
       };
     }
@@ -10783,7 +10806,7 @@ export function register(on: On): void {
       {
         background: runsInBackground(e),
         wakeAt,
-        countsUntil: countsUntilOf(e, (task) => now?.beganAt(task), Date.now()),
+        countsUntil: countsUntilOf(e, (task) => left.beganAt(task), Date.now()),
       },
       e.stop_hook_active === true,
     );
@@ -10917,13 +10940,15 @@ export function register(on: On): void {
     }
   });
 
-  // A command or an edit that's running, for whoever follows the agent live. `tool.run` comes once the
-  // call is allowed. Only these tools: for some others, a hook here changes how Claude Code runs them.
+  // A command or an edit that's running, for whoever follows the agent live, and when one left
+  // running began. `tool.run` comes once the call is allowed. Only these tools: for some others, a hook here changes how Claude Code runs them.
   on("tool.run", { tool: FOLLOWED_TOOLS }, async (_$, e, next) => {
     const ended = now?.began(e);
+    const at = Date.now();
     let result: unknown;
     try {
       result = await next(e);
+      left.answered(result, at);
       return result;
     } finally {
       ended?.(result);

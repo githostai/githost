@@ -240,6 +240,17 @@ interface Listing {
   readonly limit: number;
 }
 
+/** What one mod has refused, for its own page (githost#881). */
+interface Refusals {
+  /** The latest, newest first: at most 20. */
+  readonly latest: readonly RunRow[];
+  /** How many since `since`, or that many and `more`. */
+  readonly count: number;
+  readonly more: boolean;
+  /** When the oldest run still counted was, of any mod: before it, nobody can say. Null: none has run. */
+  readonly since: number | null;
+}
+
 /** A secret some of a repository's mods may send, as it's listed: which, and where it may go, never its value. */
 interface ModSecretGrant {
   readonly name: string;
@@ -354,6 +365,7 @@ export type {
   ListedMod,
   ModsWrite,
   ModWrite,
+  Refusals,
   RunRow,
   Scheduled,
   Start,
