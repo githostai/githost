@@ -1421,8 +1421,13 @@ pub struct Runner {
     live: RwLock<Arc<Vec<String>>>,
     /// When a helper last asked for each session's token (the wake check reads it).
     helper_at: Mutex<HashMap<String, i64>>,
-    /// When each session was last seen not to have asked its model anything since it was launched.
-    not_begun_at: Mutex<HashMap<String, i64>>,
+    /// From when each launched session's time to sign in to githost counts: the launch, and `awake` as it was then,
+    /// or when it was last seen not to have asked its model anything since.
+    time_to_reach: Mutex<HashMap<String, (i64, i64)>>,
+    /// Seconds this has been awake to look at its sessions, and when it last looked. A computer's own sleep isn't
+    /// counted, nor is a look that took long: a session had no more time than this had.
+    awake: AtomicI64,
+    looked_at: AtomicI64,
     tokens: Mutex<HashMap<String, Token>>,
     /// One lock per agent, by login: an agent's jobs, and the reconcile's work on its session,
     /// take turns. Different agents never wait on each other: a slow clone holds only its own.
@@ -3253,6 +3258,10 @@ impl Runner {
         } else {
             (memory, None)
         };
+        // Whether one launched just before this began has signed in went with the last githost-runner. It's taken to
+        // have: one that did would otherwise be stopped in its turn.
+        let launched = state.sessions.values().filter(|s| s.launched_at.is_some());
+        let helper_at = launched.map(|s| (s.session.clone(), now())).collect();
         Arc::new(Runner {
             home,
             cfg,
@@ -3265,8 +3274,10 @@ impl Runner {
             state: Mutex::new(state),
             state_gen: AtomicU64::new(0),
             saved: Mutex::new(0),
-            helper_at: Mutex::default(),
-            not_begun_at: Mutex::default(),
+            helper_at: Mutex::new(helper_at),
+            time_to_reach: Mutex::default(),
+            awake: AtomicI64::new(0),
+            looked_at: AtomicI64::new(now()),
             tokens: Mutex::default(),
             agents: Mutex::default(),
             stopping: AtomicBool::new(false),
@@ -10959,6 +10970,12 @@ impl Runner {
         self.look_at_links();
         let env = self.base_env();
         let listed_at = now();
+        let since_last = listed_at - self.looked_at.swap(listed_at, Ordering::Relaxed);
+        let most = i64::try_from(self.cfg.tick_secs)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(3);
+        self.awake
+            .fetch_add(since_last.clamp(0, most.max(1)), Ordering::Relaxed);
         let listed = if list {
             self.claude.list(&env)
         } else {
@@ -11290,6 +11307,7 @@ impl Runner {
                             // Not githostd's launch: whether its last one signed in to githost says nothing of
                             // this one, which would be stopped in its turn for it.
                             x.launched_at = None;
+                            x.missed = 0;
                         }
                     });
                     let _ = self
@@ -11320,15 +11338,19 @@ impl Runner {
                     // One that has asked its model nothing yet has spent nothing, and may only be slow:
                     // called one without the plugin, it would be stopped and never woken again. Its time
                     // counts from when it begins, and one that never does is tried again above.
-                    let mut not_begun = self.not_begun_at.lock().unwrap();
-                    if self
+                    let awake = self.awake.load(Ordering::Relaxed);
+                    let not_begun = self
                         .unheard(&s)
-                        .is_some_and(|w| self.begun(&s, w) != Begun::Asked)
-                    {
-                        not_begun.insert(s.session.clone(), now());
+                        .is_some_and(|w| self.begun(&s, w) != Begun::Asked);
+                    let mut time_to_reach = self.time_to_reach.lock().unwrap();
+                    let counts = time_to_reach
+                        .entry(s.session.clone())
+                        .or_insert((at, awake));
+                    if counts.0 != at || not_begun {
+                        *counts = (at, awake);
                     }
-                    let since = not_begun.get(&s.session).map_or(at, |t| at.max(*t));
-                    drop(not_begun);
+                    let waited = awake - counts.1;
+                    drop(time_to_reach);
                     if asked.map(|h| h >= at).unwrap_or(false) {
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
@@ -11336,12 +11358,12 @@ impl Runner {
                                 x.missed = 0;
                             }
                         });
-                        self.not_begun_at.lock().unwrap().remove(&s.session);
+                        self.time_to_reach.lock().unwrap().remove(&s.session);
                     // Given longer the second time, as a slow computer may need.
-                    } else if now() - since
+                    } else if waited
                         > (self.cfg.wake_check_secs as i64).saturating_mul(1 + i64::from(s.missed))
                     {
-                        self.not_begun_at.lock().unwrap().remove(&s.session);
+                        self.time_to_reach.lock().unwrap().remove(&s.session);
                         // An earlier launch's request, so any there later is this one's, late.
                         self.helper_at.lock().unwrap().remove(&s.session);
                         let first = s.missed == 0;
@@ -11349,7 +11371,7 @@ impl Runner {
                             "session {} of {} hasn't asked for its sign-in to githost in the {}s since it began, so it has none of githost's tools: {}",
                             s.session,
                             s.agent.login,
-                            now() - since,
+                            waited,
                             if first {
                                 "it's started again"
                             } else {

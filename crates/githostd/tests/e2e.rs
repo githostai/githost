@@ -3309,6 +3309,43 @@ fn a_session_that_cant_sign_in_is_started_again_and_then_sleeps_saying_so() {
     }
 }
 
+/// The time a session has to sign in to githost is time its computer was awake: one that slept as the session began
+/// gives it the rest when it wakes. And a githost-runner that starts again doesn't know whether one launched before it
+/// signed in, so it leaves that one alone (githost#1009).
+#[test]
+fn a_session_isnt_stopped_for_the_time_its_computer_slept_or_githost_runner_was_away() {
+    let fake = Fake::start();
+    fake.agent("olive", "x");
+    let cfg = json!({ "plugin_dir": plugin(), "wake_check_secs": 8 });
+    let mut r = start_runner(&fake, cfg.clone(), json!({ "skipMcp": true }));
+    std::fs::create_dir_all(r.home.join("agents/olive")).unwrap();
+    std::fs::write(
+        r.home.join("agents/olive/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "o1", "kind": "start", "session": "s-olive-1", "idle_timeout_minutes": 0,
+        "agent": { "login": "olive", "name": "Olive", "email": "9+olive@noreply.githost.test" } }),
+    );
+    assert_eq!(ack_of(&fake, "o1", 60)["ok"], true);
+    let secs = |n| std::thread::sleep(std::time::Duration::from_secs(n));
+    let signal = |r: &Runner, s| unsafe { libc::kill(r.child.id() as i32, s) };
+    signal(&r, libc::SIGSTOP);
+    secs(12);
+    signal(&r, libc::SIGCONT);
+    secs(3);
+    let missed = |r: &Runner| all_records(r).contains("hasn't asked for its sign-in");
+    assert!(!missed(&r), "{}", all_records(&r));
+
+    killed(&mut r, &fake);
+    let home = r.home.clone();
+    r.home = PathBuf::from("/nonexistent-kept-for-the-restart");
+    let r = start_runner_in(home, &fake, cfg, json!({ "skipMcp": true }));
+    secs(15);
+    assert!(!missed(&r), "{}", all_records(&r));
+}
+
 /// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes
 /// longer than a moment to be listed: it isn't taken for gone, or its container would end under it, with
 /// the message unread.
