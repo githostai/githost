@@ -852,6 +852,13 @@ fn leaving_again_after_a_refused_save_still_names_the_work() {
     assert!(folder.join("work/new.txt").exists());
 }
 
+/// Copies githost-runner to `to`, by a process of its own: a program another test starts just then would inherit the copy
+/// while it's open to be written, and Linux runs no file that is (ETXTBSY).
+fn copy_program(to: &Path) {
+    let copied = Command::new("cp").arg(program()).arg(to).status();
+    assert!(copied.unwrap().success());
+}
+
 #[test]
 fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     // As Homebrew lays it out: a folder for each version, and a link to the one that's installed.
@@ -860,7 +867,7 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     let version = |v: &str| {
         let at = brew.join("Cellar/githostd").join(v).join("bin/githostd");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::copy(program(), &at).unwrap();
+        copy_program(&at);
         at
     };
     let link = brew.join("githostd");
@@ -893,25 +900,29 @@ fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    let asked = {
+    let (asked, said) = {
         let mut c = Command::new("sh")
             .args(["-c", hook])
             .stdin(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let call = json!({ "tool_name": "Read", "tool_input": { "file_path": r.home.join("agents/ivy/notes.md") }, "cwd": r.home.join("agents/ivy") });
         // It answers without reading this where it has nothing to pass on, and may be gone by now.
         let _ =
             std::io::Write::write_all(&mut c.stdin.take().unwrap(), call.to_string().as_bytes());
-        c.wait().unwrap().code()
+        let out = c.wait_with_output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
     };
     let log = || std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default();
     let at = || std::fs::read_to_string(r.home.join("helper-addr")).unwrap_or_default();
     assert_eq!(
         asked,
         Some(0),
-        "{hook}: it's at {}, and said {}",
+        "{hook}: {said}\nit's at {}, and said {}",
         at(),
         log()
     );
@@ -962,7 +973,7 @@ fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("brew-new-{}", std::process::id()));
     let old = brew.join("Cellar/githostd/1/bin/githostd");
     std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-    std::fs::copy(program(), &old).unwrap();
+    copy_program(&old);
     let link = brew.join("githostd");
     std::os::unix::fs::symlink(&old, &link).unwrap();
 
