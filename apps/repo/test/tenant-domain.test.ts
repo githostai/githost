@@ -14984,17 +14984,39 @@ describe("the feed and reviews, as a reader sees them", () => {
       cause: "limit",
       at: ago(40),
     });
-    // Back at work, then a plain sleep and wake between turns, which the history doesn't keep.
+    // Back at work, then a plain sleep and wake between turns: the history doesn't keep them, and where it
+    // stands says each all the same (githost#910).
     await deliver(home, agentStream, [
       run(n(8), 20, "running", "s-new"),
       run(n(9), 15, "asleep", "s-new"),
-      run(n(10), 12, "running", "s-new"),
     ]);
+    const sleeps = { state: "asleep", cause: null, at: ago(15) };
+    const slept = (await list()).find((x) => x.text === "Landing the fix");
+    expect(slept?.sessionNow).toEqual(sleeps);
+    expect(slept?.agentNow).toEqual({ session: "s-new", ...sleeps });
+    for (const path of [
+      "/feed/agents",
+      "/feed/agents/now?ids=" + String(A.agent),
+    ]) {
+      const answer = (await ok(home, "GET", path, as("person"))) as {
+        agents: { agentId: number; now: unknown }[];
+      };
+      expect(
+        answer.agents.find((a) => a.agentId === A.agent)?.now,
+        path,
+      ).toEqual({ session: "s-new", ...sleeps });
+    }
+    await deliver(home, agentStream, [run(n(10), 12, "running", "s-new")]);
     now1 = byText(await list());
-    expect(now1.get("Landing the fix")).toMatchObject({
+    expect(now1.get("Landing the fix")).toEqual({
       state: "running",
       cause: null,
-      at: ago(20),
+      at: ago(12),
+    });
+    // The old session's end stands, whatever the newer one does.
+    expect(now1.get("Waiting for its deploy")).toMatchObject({
+      state: "none",
+      cause: "machine-lost",
     });
     // A failed turn leaves it asleep for its cause: the owner's list of agents says so.
     await deliver(home, agentStream, [
