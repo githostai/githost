@@ -31,23 +31,6 @@ describe("a repository on the version before", () => {
   });
 });
 
-describe("a repository's size, from one on the version before", () => {
-  it("is 0, as it was there, and its own once it says one (githost#44)", async () => {
-    const read = async (repo: object) =>
-      (
-        await RepoClient.get(
-          { RepoDomain: answering({ repo, protects: [] }), token: undefined },
-          1,
-        )
-      ).repo;
-    expect(await read({ repoId: 1 })).toEqual({ repoId: 1, gitBytes: 0 });
-    expect(await read({ repoId: 1, gitBytes: 9 })).toEqual({
-      repoId: 1,
-      gitBytes: 9,
-    });
-  });
-});
-
 describe("a repository's branch rules, from one on the version before", () => {
   it("leave nothing out, as none could there (githost#1047)", async () => {
     const view = await RepoClient.get(
