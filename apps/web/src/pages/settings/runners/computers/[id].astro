@@ -35,7 +35,7 @@ if (Astro.request.method === "POST") {
     const typed = form.get("name");
     const named = await renameMachine(services, id, typeof typed === "string" ? typed : "");
     if (named === null) return Astro.rewrite("/404");
-    return Astro.redirect(`${here}?${new URLSearchParams("wrong" in named ? { failed: named.wrong } : { done: `This computer is called ${named.name} on githost.` })}`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams("wrong" in named ? { failed: named.wrong } : { done: `This computer is called “${named.name}” on githost.` })}`, 303);
   }
   const answer = form.get("answer");
   if (answer !== "githost" && answer !== "machine") return Astro.redirect(here, 303);
@@ -100,7 +100,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
     <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
-      <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
+      <h2 class="set-row-h" id="tr-known-h">Is {m.callsItself === null ? m.name : `“${m.name}”`} yours?</h2>
       <MachineFacts machine={m} last={used[0]} dated />
       <p>{m.callsItself === null ? "The name is what the computer calls itself, so go by" : `You gave it this name. It calls itself ${m.callsItself}. Go by`} when it was used, and by which agent. githost can't start anything on it.</p>
       {used.length > 0 && live.length === 0

@@ -162,9 +162,10 @@ const CAUSE_TABLE = {
   "no-plugin": { ...waits, next: "renew" },
   /**
    * Its session never got to githost's tools there, though its runner launched it again (githost#1009): it can't work, and
-   * another session there would be the same until somebody puts that machine right. No message wakes it.
+   * another session there would be the same until somebody puts that machine right. A message has it try once more, which
+   * works where the machine was only slow.
    */
-  "no-githost": { ...waits, move: "person" },
+  "no-githost": { ...waits, move: "person", messageWakes: true },
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
   "no-key": { ...waits, move: "person", onceGiven: true },
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
