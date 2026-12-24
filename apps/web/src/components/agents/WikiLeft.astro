@@ -38,7 +38,7 @@ const them = left.total === 1 ? "it" : "them";
 <div class="wiki-left" id="wiki-left">
   {left.published && published.length > 0 ? (
     <Flash variant="success" title="Published." focus>
-      {published.map((path, i) => <>{i === 0 ? "" : i === published.length - 1 ? " and " : ", "}<a href={wikiPath(left.repo, bareName(path))}>{titleOfFile(path)}</a></>)} {published.length === 1 ? "is" : "are"} in the wiki now, for all its readers.
+      {published.map((path, i) => <>{i === 0 ? "" : i === published.length - 1 ? " and " : ", "}<a href={wikiPath(left.repo, bareName(path))}>{titleOfFile(path)}</a></>)}{published.length === 1 ? " is" : " are"} in the wiki now, for all its readers.
     </Flash>
   ) : left.published ? (
     <p class="wl-line">The wiki pages {short} left are published. <a href={wikiRecentPath(left.repo)}>The wiki's latest changes</a></p>
