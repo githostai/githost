@@ -164,7 +164,7 @@ impl Cause {
             Cause::NoGithost => {
                 "It couldn't sign in to githost on its computer, so it can't work there."
             }
-            Cause::GithostAway => "Claude Code on its computer couldn't reach githost.",
+            Cause::GithostAway => "Its harness couldn't reach githost, though its computer could.",
             Cause::Credential => "It has no working sign-in for the model.",
             Cause::HarnessFailed => "Its harness crashed in the middle of its turn.",
             Cause::CommandStopped => {
