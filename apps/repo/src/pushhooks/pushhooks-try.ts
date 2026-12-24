@@ -539,7 +539,7 @@ async function judged(
       ),
     },
   ];
-  const answer = await PushHooksWrite.engineAnswer(b.access, moved, mods);
+  const answer = await PushHooksWrite.engineAnswer(b.access, moved, mods, true);
   if (typeof answer === "string") {
     if (t.past) throw new Error(`githost couldn't read the push (${answer})`);
     return invalid(`on: githost couldn't read this push (${answer})`);
