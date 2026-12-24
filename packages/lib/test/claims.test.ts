@@ -2215,7 +2215,7 @@ void describe("a refused seal leaves one line in the Worker's log", () => {
     const line = lines[0] ?? "";
     assert.match(
       line,
-      /^claims: api refused a seal on GET \/, 401 claims-audience: .* \(kind user, id 5, login ana, purpose -, iss auth, kid k\w+, aud repo\)$/,
+      /^claims: api refused a seal on GET \/, HttpError 401 claims-audience: .* \(kind user, id 5, login ana, purpose -, iss auth, kid k\w+, aud repo\)$/,
     );
     assert.ok(!line.includes(seal), "the seal itself is never logged");
     assert.ok(!line.includes(seal.split(".")[2] ?? "-"), "nor its signature");
@@ -2240,7 +2240,7 @@ void describe("a refused seal leaves one line in the Worker's log", () => {
     );
     assert.match(
       lines[22] ?? "",
-      /^claims: api refused a seal on POST \/reach\/x, 401 /,
+      /^claims: api refused a seal on POST \/reach\/x, HttpError 401 /,
     );
   });
 });
