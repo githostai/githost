@@ -91,8 +91,8 @@ const asked = Astro.url.searchParams;
 const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
 /** The one just taken away, said at the list's place with a way to add it back. */
 const took = asked.get("took");
-/** Each its own row; past MAY_REPOS, its Repositories tab has the rest. */
-const shown = rows.slice(0, MAY_REPOS);
+/** Each its own row; past MAY_REPOS, its Repositories tab has the rest, whose "Take away…" asks here. */
+const shown = rows.filter((r, i) => i < MAY_REPOS || r.name.toLowerCase() === away?.toLowerCase());
 const { every, works, starts } = may;
 /** The agents below that lose a role with it, and where: by repository, since that's what tells whose work stops. */
 const losers = taking?.agents ?? [];

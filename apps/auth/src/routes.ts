@@ -2009,10 +2009,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "questions")],
     // In a window, whether its person still shares what's said there: their membership, and their own object.
     subrequests: 2,
-    // The question written, its session's mark, and its home told once.
-    rows: { read: 90, written: 40 },
+    // The question written, its session's mark, and its home told once. The open ones are read again for whether the
+    // same command is allowed in another folder.
+    rows: { read: 115, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew, or a question of its own stands again under its id, with the answer it was given meanwhile. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?, uses?, points?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew, or a question of its own stands again under its id, with the answer it was given meanwhile. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already. With `points`, the same command allowed in another folder and not run yet is answered with `run`, the line that runs it there, and nobody is asked (githost#1004).",
   },
   {
     aspect: "question",

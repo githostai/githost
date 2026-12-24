@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
   answersLine,
+  elsewhereHint,
   type Goes,
   hidOnlyNames,
   type QuestionDock,
@@ -53,7 +54,11 @@ function githost(
   const answers = new Map<string, Answer>();
   const over: [string, QuestionEnd][] = [];
   /** `offAfter`: its person turns it off once it has been read this often. */
-  const choice = { on, older: false, offAfter: Infinity };
+  const choice = {
+    ...{ on, older: false, offAfter: Infinity },
+    /** The same command is allowed in another folder: what runs it there. */
+    run: undefined as string | undefined,
+  };
   /** The yeses that wait, by their questions, and each step that came for one. */
   const yeses: string[] = [];
   const used: Record<string, unknown>[] = [];
@@ -68,6 +73,8 @@ function githost(
     /** What the next asking of githost hangs on. */
     hang: undefined as Promise<void> | undefined,
   };
+  /** How the steps allowed on githost went. */
+  const went: [string, string, string][] = [];
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
@@ -84,6 +91,8 @@ function githost(
         throw new Refused("isn't at work", 409, "not-running");
       if (args["held"] === false && !choice.older) {
         opened.push(args);
+        if (choice.run !== undefined)
+          return { id: "y1", held: false, allowed: false, run: choice.run };
         return { id: "n1", held: false, allowed: yeses.length > 0 };
       }
       if (args["uses"] === true && yeses[0] !== undefined)
@@ -120,10 +129,14 @@ function githost(
             },
           };
     },
-    over: async (q, how) => {
+    over: async (q, how, result) => {
       if (down.over-- > 0) throw new Error("unreachable");
       if (yeses[0] === q) yeses.shift();
-      return over.push([q, how]);
+      // A githost from before a result was said refuses the word, and has heard how it ended already.
+      if (result !== undefined && choice.older) throw new Refused("no", 400);
+      return result === undefined
+        ? over.push([q, how])
+        : went.push([q, how, result]);
     },
     redact: async (t) => mask(t),
     sleep: async () => undefined,
@@ -150,7 +163,7 @@ function githost(
   };
   return {
     ...{ questions, opened, kept, over, down, choice, step, answer },
-    ...{ yeses, used, use },
+    ...{ yeses, used, use, went },
   };
 }
 
@@ -926,6 +939,7 @@ void test("nobody here to ask: the person is asked on githost, and nothing waits
   assert.deepEqual(g.opened, [
     {
       ...{ step: "t1", tool: "Bash", input, digest: sha(input) },
+      points: true,
       ...{ folder: "/w", held: false, rule: "Bash(make:*)" },
     },
   ]);
@@ -953,7 +967,7 @@ void test("a server's tool under a rule is asked about with what its server says
   g.yeses.push("n1");
   g.questions.unasked("t2", tool, undefined, input);
   assert.equal(await g.questions.unheld("t2", input, tool, inW), "yes");
-  g.questions.finished("t2");
+  g.questions.finished("t2", "finished");
   await settled();
   assert.deepEqual(g.over, [["n1", "allowed"]]);
 });
@@ -1059,13 +1073,13 @@ void test("any other tool a person is asked about: its question is told, and how
     ["WebFetch", JSON.stringify(page)],
   );
   // Allowed in the terminal: heard once it has finished.
-  g.questions.finished("t1");
+  g.questions.finished("t1", "finished");
   assert.equal(await there, undefined);
   const yes = at("t2", "WebFetch", page);
   await settled();
   g.answer("q2", { allow: true });
   assert.deepEqual(await yes, { behavior: "allow" });
-  g.questions.finished("t2");
+  g.questions.finished("t2", "finished");
   const no = at("t3", "mcp__linear__create_issue", { title: "x" });
   await settled();
   g.answer("q3", { allow: false });
@@ -1082,6 +1096,8 @@ void test("any other tool a person is asked about: its question is told, and how
     ["q3", "refused"],
     ["q4", "refused_there"],
   ]);
+  // Only of the one its person allowed on githost: how it went.
+  assert.deepEqual(g.went, [["q2", "allowed", "finished"]]);
   // Nothing of them is left to be taken for the next.
   assert.equal(
     await g.questions.ask("WebFetch", undefined, page, "/w"),
@@ -1101,7 +1117,7 @@ void test("a no that comes as the terminal said yes: another tool ran, and that'
   await settled();
   g.answer("q1", { allow: false });
   await held;
-  g.questions.finished("t1");
+  g.questions.finished("t1", "finished");
   g.questions.batchOver(["t1"]);
   await settled();
   assert.deepEqual(g.over, [["q1", "allowed_there"]]);
@@ -1151,4 +1167,112 @@ void test("a yes to what githost can't have shown whole is no yes, whatever gith
     await settled();
     assert.deepEqual(g.over[n], [`q${String(n + 1)}`, "only_there"]);
   }
+});
+
+void test("how a step allowed on githost went is told once it's over, and nothing of one that only began", async () => {
+  const g = githost();
+  const input = { command: "make tides" };
+  const allowed = async (id: string, q: string) => {
+    const held = g.step(id, input);
+    await settled();
+    g.answer(q, { allow: true });
+    await held;
+    g.questions.ran(id);
+    await settled();
+  };
+  const result = { stdout: "", stderr: "" };
+  await allowed("t1", "q1");
+  assert.deepEqual(g.over, [["q1", "allowed"]]);
+  assert.deepEqual(g.went, []);
+  g.questions.ended("t1", { result });
+  await allowed("t2", "q2");
+  g.questions.ended("t2", { result: "Exit code 2", isError: true });
+  // Left running, stopped with no word, and withheld by another plugin: nobody knows how it went.
+  await allowed("t3", "q3");
+  g.questions.ended("t3", { result: { ...result, backgroundTaskId: "b1" } });
+  await allowed("t4", "q4");
+  g.questions.ended("t4", undefined);
+  await allowed("t5", "q5");
+  g.questions.ended("t5", { deny: "withheld" });
+  // Allowed in the terminal: its person saw it there.
+  const there = g.step("t6", input);
+  await settled();
+  g.questions.ran("t6");
+  g.questions.ended("t6", { result });
+  assert.equal(await there, undefined);
+  await settled();
+  assert.deepEqual(g.went, [
+    ["q1", "allowed", "finished"],
+    ["q2", "allowed", "failed"],
+  ]);
+  // An older githost says no to the word, once.
+  g.choice.older = true;
+  await allowed("t7", "q7");
+  g.questions.ended("t7", { result });
+  await settled();
+  assert.deepEqual(g.over.at(-1), ["q7", "allowed"]);
+  assert.equal(g.went.length, 2);
+});
+
+void test("a yes that was turned down here says nothing of how the step went, though the terminal then allowed it", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "make" });
+  await settled();
+  // Turned off here as the answer came, and the first word of it didn't get through.
+  g.choice.on = false;
+  g.down.over = 1;
+  g.answer("q1", { allow: true });
+  assert.equal(await held, undefined);
+  g.questions.ran("t1");
+  g.questions.ended("t1", { result: { stdout: "" } });
+  await settled();
+  assert.deepEqual(g.went, []);
+  assert.deepEqual(g.over, [["q1", "only_there"]]);
+});
+
+void test("a yes that waits is used though githost hasn't heard yet how the step before it went", async () => {
+  const g = githost();
+  const first = g.step("t1", { command: "make" });
+  await settled();
+  g.answer("q1", { allow: true });
+  await first;
+  g.questions.ran("t1");
+  await settled();
+  g.down.over = Infinity;
+  g.questions.ended("t1", { result: { stdout: "" } });
+  await settled();
+  g.yeses.push("y1");
+  assert.deepEqual(await g.step("t2", { command: "make tides" }), {
+    behavior: "allow",
+  });
+});
+
+void test("a command allowed in another folder is refused with the one that runs it there, and nothing is used", async () => {
+  const g = githost();
+  g.choice.run = "cd /srv/harbor && make";
+  g.questions.began("t1", "Bash", undefined, { command: "make" });
+  const said = await g.questions.unheld(
+    "t1",
+    { command: "make" },
+    "Bash(make:*)",
+    async () => "/srv",
+  );
+  assert.equal(said, "asked");
+  const at = { run: "cd /srv/harbor && make", here: "/srv" };
+  assert.deepEqual(g.questions.runsAs("t1"), at);
+  assert.deepEqual(g.used, []);
+  // Told once: the same again from the same folder is meant for it, and from another it's told again.
+  const from = async (id: string, folder: string) => {
+    const input = { command: "make", description: `Make, for ${id}` };
+    g.questions.began(id, "Bash", undefined, { ...input, tool_use_id: id });
+    await g.questions.unheld(id, input, "Bash(make:*)", async () => folder);
+    return g.opened.at(-1)?.["points"];
+  };
+  assert.equal(g.opened[0]?.["points"], true);
+  assert.equal(await from("t2", "/srv"), undefined);
+  assert.equal(await from("t3", "/opt"), true);
+  assert.match(
+    elsewhereHint(at),
+    /You're in \/srv,.*haven't been asked again.*\ncd \/srv\/harbor && make\nIf you meant \/srv,/s,
+  );
 });

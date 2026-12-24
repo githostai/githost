@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   askedTool,
+  fromElsewhere,
   mayAllow,
   partOf,
   sameStep,
@@ -353,4 +354,32 @@ void test('a server\'s tool names its server, and one named like githost is only
   assert.equal(server("mcp__githost__send"), "the server");
   assert.equal(server("mcp__Git_Host__send"), "the server");
   assert.equal(server("Bash"), null);
+});
+
+void test("a command allowed in one folder is said as one line that goes there, where a line can say it (githost/githost#1004)", () => {
+  const from = (command: string, folder = "/srv/harbor", tool = "Bash") =>
+    fromElsewhere(tool, JSON.stringify({ command, timeout: 5 }), folder);
+  assert.equal(from("npm run tides"), "cd /srv/harbor && npm run tides");
+  assert.equal(from("a && b | c"), "cd /srv/harbor && a && b | c");
+  assert.equal(from("make", "/srv/my harbor"), "cd '/srv/my harbor' && make");
+  assert.equal(from("make", "/srv/ada's"), 'cd "/srv/ada\'s" && make');
+  assert.equal(from("make", "/"), "cd / && make");
+  for (const command of [
+    // Part of it would run elsewhere if the folder were gone, or it reads what the cd left.
+    "make; make install",
+    "make || true",
+    "make\nmake install",
+    "make &",
+    'rm -rf "$OLDPWD"',
+    // Claude Code holds a cd and a git together.
+    "git push origin main",
+    "make && git commit -m x",
+    // The space ahead of it would be lost, and it's another command then.
+    " make",
+  ])
+    assert.equal(from(command), undefined, command);
+  assert.equal(from("make", "/srv/$x"), "cd '/srv/$x' && make");
+  assert.equal(from("make", "/srv/$'x"), undefined);
+  assert.equal(from("make", "harbor"), undefined);
+  assert.equal(from("make", "/srv/harbor", "Write"), undefined);
 });
