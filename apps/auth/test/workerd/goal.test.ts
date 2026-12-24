@@ -1009,6 +1009,45 @@ describe("an agent's goal", () => {
       expect(await goalState()).toBe("says_done");
     });
 
+    it("nor that of somebody who set it and has handed the agent on since", async () => {
+      await set();
+      await claim([PULL]);
+      await inAgent((c) =>
+        c.sql.exec("UPDATE Goal SET setBy = ?", ACCOUNTS.stranger).toArray(),
+      );
+      await merge({ by: ACCOUNTS.stranger });
+      expect(await goalState()).toBe("says_done");
+    });
+
+    it("reads what they were told of the goal, and leaves what the agent wrote on its issue to be read", async () => {
+      await set();
+      await inAgent((c) =>
+        c.sql
+          .exec(
+            "UPDATE Goal SET issue = ?",
+            JSON.stringify({ repository: "mona/done-here", number: 7 }),
+          )
+          .toArray(),
+      );
+      // Auto-merge, turned on before the agent said it was done.
+      const at = Date.now() + 1;
+      await new Promise((r) => setTimeout(r, 5));
+      await claim([PULL]);
+      const said = Date.now();
+      await merge({ at });
+      expect(await goalState()).toBe("done");
+      await runDurableObjectAlarm(stubOf("agent"));
+      const judged = (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      )
+        .filter((s) => s.path.endsWith("/subjects/judged"))
+        .map((s) => s.body as { readonly at: number });
+      expect(judged).toMatchObject([
+        { repoId: null, number: null, from: AGENT, done: false },
+      ]);
+      expect(judged[0]?.at).toBeGreaterThanOrEqual(said);
+    });
+
     it("nor an agent's, whose lead still judges it", async () => {
       await inAgent((c) => {
         c.sql

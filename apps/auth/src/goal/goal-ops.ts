@@ -724,16 +724,16 @@ function callAs(
     });
   const done = verdict === "done";
   // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
-  // answered what it asked.
+  // answered what it asked. Whoever merged may never have opened that issue: only what they were told of the goal is read.
   if (!isAgentId(by))
     QueueSql.enqueue<GoalActor.GoalAnswered>(
       sql,
       {
         type: "goal/answered",
         to: by,
-        issue: before.issue,
+        issue: merged === undefined ? before.issue : null,
         at: now,
-        ...(done ? {} : { notYet: true as const }),
+        ...(done && merged === undefined ? {} : { notYet: true as const }),
       },
       { priority: Queue.PRIORITY_BACKGROUND },
     );
@@ -762,9 +762,12 @@ function settledByMerge(
   // A merge by an agent answers nothing: done is its lead's to judge.
   if (goal?.state !== "says_done" || isAgentId(goal.setBy)) return false;
   const merge = Goal.mergeAnswers(goal, context.env.PUBLIC_ORIGIN);
-  if (merge === undefined || !mayCall(chainOf(context), merge.by, goal))
-    return false;
+  if (merge === undefined) return false;
   const { by, repo, number } = merge;
+  // They set it, and may have handed the agent on since: whoever has it now is asked. Nothing of theirs came with the
+  // merge to say what they may do, so a site administrator who set it is asked too.
+  if (context.entity.ownerId !== by && !chainOf(context).includes(by))
+    return false;
   AuditActs.within(
     context,
     now,

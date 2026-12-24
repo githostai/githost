@@ -221,7 +221,7 @@ interface InboundMergedMessage {
   /** The repository's full name as it was merged, `owner/name`. */
   readonly repo: string;
   readonly number: number;
-  /** When it was merged. */
+  /** When they merged it, or said to: with auto-merge or the merge queue, when they turned that on. */
   readonly at: number;
 }
 
