@@ -9175,7 +9175,7 @@ void describe("server rendering", () => {
       await sentAt(Date.parse("2020-01-01")),
       /Wrote to you<\/a>[\s\S]*?class="sr-act"[^>]*>Answer/,
     );
-    const plain = await boxOf("ada/scribe");
+    const plain = await boxOf("ada/builder-1");
     assert.match(plain, /data-write-box/);
     assert.doesNotMatch(plain, /name="answers"/);
     assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
@@ -9194,6 +9194,12 @@ void describe("server rendering", () => {
       inComment,
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Answer there/,
     );
+    // It asked in a message too: each question has its words above its own button (githost#944).
+    assert.match(
+      inComment,
+      /Wrote to you<\/a>[\s\S]*?<q[^>]*>How many boats tie up there at once\?<\/q>[\s\S]*?>Answer<span[\s\S]*?Asked you on [\s\S]*?<q[^>]*>Which format should the export use\?<\/q>[\s\S]*?>Answer there</,
+    );
+    assert.equal(inComment.split(">Answer there<").length, 2);
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting
