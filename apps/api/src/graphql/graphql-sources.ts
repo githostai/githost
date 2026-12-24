@@ -219,6 +219,16 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     2,
     "the caller's home Tenant GET /views/sources, the directory's accounts by id",
   ),
+  S(
+    "teamList",
+    1,
+    "the organization's Tenant GET /reach/teams, a page by slug",
+  ),
+  S(
+    "askedTeams",
+    1,
+    "for the whole request, an organization's Tenant POST /reach/teams/which: the names of the teams its pull requests ask a review of",
+  ),
   S("issueTypeList", 1, "the owner's Tenant GET /issue-types, at most 25"),
   S("rulesetList", 1, "Repo GET /rules, every protected pattern's rule"),
   S(
@@ -285,6 +295,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "the directory's accounts a new body @mentions, Repo PATCH /pulls/:n (baseRefName, state, maintainerCanModify; GET with nothing to write), PATCH /issues/:n (title, body, labels, assignees, milestone), names",
   ),
   // union: false replaces the requested set: read it, withdraw what goes, request what's new.
+  S(
+    "requestReviews",
+    5,
+    "the org's Tenant for its teams, Repo GET /pulls/:n, DELETE and POST /pulls/:n/requested_reviewers, names",
+  ),
   S(
     "requestReviewsByLogin",
     6,
@@ -656,6 +671,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Repository.rulesets", "rulesetList"],
   ["Repository.issueTypes", "issueTypeList"],
   ["Organization.issueTypes", "issueTypeList"],
+  ["Organization.teams", "teamList"],
   ["Repository.releases", "releaseList"],
   ["Repository.release", "release"],
   ["Repository.latestRelease", "release"],
@@ -708,6 +724,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.convertPullRequestToDraft", "convertPullRequestToDraft"],
   ["Mutation.markPullRequestReadyForReview", "markPullRequestReadyForReview"],
   ["Mutation.updatePullRequest", "updatePullRequest"],
+  ["Mutation.requestReviews", "requestReviews"],
   ["Mutation.requestReviewsByLogin", "requestReviewsByLogin"],
   ["Mutation.createPullRequest", "createPullRequest"],
   ["Mutation.addPullRequestReview", "addPullRequestReview"],

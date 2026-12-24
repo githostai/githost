@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STEP_STALL_MS } from "../../apps/repo/src/merge-queue/queue-stall.ts";
-import type { GhCtx } from "./types.ts";
+import type { GhCtx, GhUser } from "./types.ts";
 
 /** The fields of a pull request these checks read. */
 interface Pull {
@@ -31,7 +31,8 @@ const WORKFLOW =
   "name: CI\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n";
 
 export default async function pr(t: GhCtx) {
-  const { R, tmp, admin, repoAdmin, mkAgent, owner, ghUser, check, eq } = t;
+  const { R, tmp, admin, repoAdmin, mkAgent, mkOwnedAgent, owner } = t;
+  const { ghUser, check, eq } = t;
   const expect: GhCtx["expect"] = t.expect; // an assertion function must be called through an annotated name
   const gina = ghUser(await mkAgent("pgina")); // author
   const will = ghUser(await mkAgent("pwill")); // reviewer
@@ -69,7 +70,7 @@ export default async function pr(t: GhCtx) {
   writeFileSync(join(dir, "a.txt"), "one\n");
   git("add", ".");
   git("commit", "-qm", "base");
-  git("remote", "add", "origin", `http://github.localhost/${full}.git`);
+  git("remote", "add", "origin", `https://githost.test/${full}.git`);
   git("push", "-q", "origin", "main");
   const branch = (b: string, file: string, text: string) => {
     git("checkout", "-q", "-B", b, "origin/main");
@@ -627,7 +628,7 @@ export default async function pr(t: GhCtx) {
       const fdir = join(tmp, `pr-fork-${name}`);
       mkdirSync(fdir, { recursive: true });
       const fgit = (...a: string[]) => fern.git(a, fdir);
-      fgit("clone", "-q", `http://github.localhost/${forkFull}.git`, ".");
+      fgit("clone", "-q", `https://githost.test/${forkFull}.git`, ".");
       fgit("checkout", "-q", "-b", "outside");
       writeFileSync(join(fdir, "outside.txt"), "from a fork\n");
       fgit("add", ".");
@@ -683,7 +684,7 @@ export default async function pr(t: GhCtx) {
     requested_reviewers: { login: string }[];
   }
   await check(
-    "gh pr create --reviewer --label --assignee, edit, ready --undo, close and reopen, comment --edit-last",
+    "gh pr create --label --assignee, edit (also --add-reviewer), ready --undo, close and reopen, comment --edit-last",
     async () => {
       await gina.gh([
         "api",
@@ -709,8 +710,6 @@ export default async function pr(t: GhCtx) {
         "Meta",
         "-b",
         "",
-        "--reviewer",
-        will.agent.login,
         "--label",
         "bug",
         "--assignee",
@@ -741,7 +740,7 @@ export default async function pr(t: GhCtx) {
           draft: false,
           labels: ["bug"],
           assignees: [gina.agent.login],
-          reviewers: [will.agent.login],
+          reviewers: [],
         },
         "created with its metadata",
       );
@@ -755,12 +754,14 @@ export default async function pr(t: GhCtx) {
         "Meta2",
         "--body",
         "b2",
+        "--add-reviewer",
+        will.agent.login,
         "--base",
         "main",
       ]);
       eq(
-        [(await meta()).title, (await meta()).body],
-        ["Meta2", "b2"],
+        [(await meta()).title, (await meta()).body, (await meta()).reviewers],
+        ["Meta2", "b2", [will.agent.login]],
         "edited",
       );
       // Another base, and back; one that isn't there is refused, and the title sent with it isn't kept.
@@ -811,6 +812,99 @@ export default async function pr(t: GhCtx) {
             )
           : [];
       eq(bodies, ["edited"], "comment edited");
+    },
+  );
+  await check(
+    "gh pr create --reviewer asks a person and a team, and gh pr edit --add-reviewer an agent (#1035)",
+    async () => {
+      const as = <T = unknown>(method: string, path: string, body?: unknown) =>
+        repoAdmin<T>(owner, method, `/api/v3${path}`, body);
+      const org = `pr-org-${R}`;
+      await as("POST", "/admin/organizations", { login: org });
+      await as("POST", `/orgs/${org}/teams`, { name: "Core team" });
+      await as("POST", `/orgs/${org}/repos`, { name: "svc", auto_init: true });
+      const mine = `${owner.login}/pr-ask-${R}`;
+      await as("POST", "/user/repos", { name: `pr-ask-${R}`, auto_init: true });
+      const author = ghUser(await mkOwnedAgent("prauthor"));
+      // gh finds a team's id in the organization's list, which only those inside it see: its own agent is.
+      const made = await as<{ login: string; token: string }>(
+        "POST",
+        `/orgs/${org}/agents`,
+        { name: "scribe", repositories: "all", role: "write" },
+      );
+      const inside = ghUser({ ...made, name: `scribe-${R}` });
+      const reader = await mkOwnedAgent("prreader");
+      await as(
+        "PUT",
+        `/repos/${org}/svc/collaborators/${encodeURIComponent(author.agent.login)}`,
+        { permission: "push" },
+      );
+      /** A pull request in `repo`, opened by `by` with gh, asking `who`; its number. */
+      const open = async (
+        by: GhUser,
+        repo: string,
+        ...who: string[]
+      ): Promise<string> => {
+        const { object } = await as<{ object: { sha: string } }>(
+          "GET",
+          `/repos/${repo}/git/ref/heads/main`,
+        );
+        await as("POST", `/repos/${repo}/git/refs`, {
+          ref: "refs/heads/ask",
+          sha: object.sha,
+        });
+        await as("PUT", `/repos/${repo}/contents/ask.txt`, {
+          message: "ask",
+          branch: "ask",
+          content: btoa("ask\n"),
+        });
+        const opened = await by.gh([
+          ...["pr", "create", "-R", repo, "-H", "ask", "-B", "main"],
+          ...["-t", "Ask", "-b", "x"],
+          ...who.flatMap((w) => ["--reviewer", w]),
+        ]);
+        return /\/pull\/(\d+)\s*$/.exec(opened.stdout.trim())?.[1] ?? "";
+      };
+      const asked = async (repo: string, k: string) => {
+        const j = await as<{
+          requested_reviewers: { login: string }[];
+          requested_teams: { slug: string }[];
+        }>("GET", `/repos/${repo}/pulls/${k}`);
+        return [
+          j.requested_reviewers.map((u) => u.login).sort(),
+          j.requested_teams.map((x) => x.slug),
+        ];
+      };
+      const theirs = `${org}/svc`;
+      const inOrg = await open(inside, theirs, owner.login, `${org}/core-team`);
+      eq(await asked(theirs, inOrg), [[owner.login], ["core-team"]], "asked");
+      const own = await open(author, mine, owner.login);
+      eq(await asked(mine, own), [[owner.login], []], "asked its person");
+      // gh sends back whom it read as asked with the one it adds, a team by its slug and an agent by its name.
+      await author.gh([
+        "pr",
+        "edit",
+        own,
+        "-R",
+        mine,
+        "--add-reviewer",
+        reader.login,
+      ]);
+      eq(
+        await asked(mine, own),
+        [[owner.login, reader.login], []],
+        "an agent too",
+      );
+      await inside.gh([
+        "pr",
+        "edit",
+        inOrg,
+        "-R",
+        theirs,
+        "--remove-reviewer",
+        owner.login,
+      ]);
+      eq(await asked(theirs, inOrg), [[], ["core-team"]], "the team still");
     },
   );
   await check(

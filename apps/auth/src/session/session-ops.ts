@@ -11322,6 +11322,7 @@ async function tellAsleep(
     accountId: agent.accountId,
     id: message.session,
   })?.runner;
+  const goal = GoalSql.select(context.sql, agent.accountId);
   let done: boolean;
   try {
     const token = await signService({
@@ -11342,6 +11343,10 @@ async function tellAsleep(
         ...(runner === undefined ? {} : { runner }),
         ...(message.again === true ? { again: true } : {}),
         ...(message.ended === true ? { ended: true } : {}),
+        // A merge of its pull request wakes it then, to finish or to say it's done (githost#1039).
+        ...(goal !== undefined && Goal.isOpen(goal.state)
+          ? { goalOpen: true }
+          : {}),
       },
     );
     done = true;

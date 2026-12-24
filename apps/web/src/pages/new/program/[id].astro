@@ -9,6 +9,7 @@ import FileNames from "../../../components/FileNames.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import WaysToRun from "../../../components/sessions/WaysToRun.astro";
+import LeadSaidLast from "../../../components/program/LeadSaidLast.astro";
 import LeadMade from "../../../components/program/LeadMade.astro";
 import LeadDoing from "../../../components/program/LeadDoing.astro";
 import HelpersAtWork from "../../../components/agents/HelpersAtWork.astro";
@@ -123,7 +124,8 @@ const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   reading: ["Your lead is reading what you said", "Your lead writes here what it understood, and what it's doing first."],
   working: ["Your lead is working", null],
   asleep: ["Your lead is resting", "Your lead goes on when you tell it something."],
-  silent: ["Your lead stopped without writing to you", "Nothing is under way. Tell your lead to go on, and it starts again."],
+  // That it wrote nothing is said only where nothing it said is shown under that. Whether agents it started are at work isn't known here.
+  silent: now !== null && now.last !== null ? ["Your lead has stopped", "Say below what you'd like, and your lead goes on."] : ["Your lead stopped without writing to you", "Tell your lead to go on, and it starts again."],
   waits: ["Your lead is waiting", `${now === null || waitsOn.length === 0 ? "Something your lead started is still going" : `Your lead is waiting for ${waitsOn.join(", and for ")}`}. It goes on by itself after that.`],
   asks: ["Your lead needs your answer", null],
   "works-and-asks": ["Your lead has a question for you", "Your lead goes on meanwhile with what doesn't need your answer."],
@@ -139,6 +141,7 @@ const standing: readonly [string, string | null] | undefined =
 const asking =
   stands === "asks" || stands === "works-and-asks" ? "Your answer"
   : stands === "finished" ? "What's next?"
+  : now !== null && now.last !== null ? "What should your lead do next?"
   : newest === -1 ? "Anything to add?"
   : remarks.some((r) => r.by === "you") ? "Anything else?"
   : "Did your lead get anything wrong?";
@@ -233,13 +236,13 @@ const progress =
       ) : (
         <>
           {(now.is === "failed" || now.is === "ended") && !retired && (
-            <Flash variant="attention" title={newest === -1 ? "Your lead hasn't started on what you asked for." : "Your lead has stopped."}>
+            <Flash variant="attention" title={newest === -1 && now.last === null ? "Your lead hasn't started on what you asked for." : "Your lead has stopped."}>
               {now.ended}. What you asked for is kept. <a href={again}>Start your lead again</a>{now.session !== null && <>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a></>}.
             </Flash>
           )}
           {now.is === "spent" && <Flash variant="attention" title={`Your lead has spent its ${limit}.`}>The work is saved. <a href={agentPath(now.lead)}>Give your lead more</a>, and it goes on from there.</Flash>}
           {now.is === "unread" && <p><a href={agentPath(now.lead)}>Your lead</a> can't be read here now.</p>}
-          {(standing !== undefined || latest.length > 0) && (
+          {(standing !== undefined || latest.length > 0 || now.last !== null) && (
             <section class="set-sheet"><div class="set-body">
               {standing !== undefined && (
                 <div class="fm-stands">
@@ -247,11 +250,14 @@ const progress =
                   {standing[1] !== null && <p>{standing[1]}</p>}
                   {/* Done on this page closes it; Done on the lead's own page, or with work under it still open, doesn't. */}
                   {stands === "finished" && now.issueNow?.open === true && <p><a href={issuePath(full, now.issue)}>Your issue</a> is still open.</p>}
-                  {now.doing !== null && <LeadDoing doing={now.doing} within={full} />}
+                  {now.last !== null && <LeadSaidLast said={now.last} login={now.lead} within={full} />}
+                  {now.doing !== null && <LeadDoing doing={now.doing} within={full} after={now.last !== null} />}
                   {spent !== null && stands !== "needs" && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
+                  {(stands === "silent" || stands === "asleep") && (now.spent?.given ?? 0) > 0 && <p class="fm-by">Agents it started may still be working. <a href={`/agents/tree?${new URLSearchParams({ under: now.lead }).toString()}`}>See its team</a></p>}
                   {now.tasks !== null && <HelpersAtWork tasks={now.tasks} />}
                 </div>
               )}
+              {standing === undefined && now.last !== null && <LeadSaidLast said={now.last} login={now.lead} within={full} />}
               {now.ways !== null && <WaysToRun ways={now.ways} short="Your lead" within="your lead" waits />}
               {now.question !== null && now.session !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open your lead's session</a></p>}
               {stands === "finished" && <LeadMade made={made} pointed={pointed} first />}

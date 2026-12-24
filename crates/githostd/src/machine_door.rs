@@ -1076,9 +1076,10 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         }
         ("GET", "/diff") => {
             let file = h.param("file").unwrap_or("");
-            w.write_all(&match crate::changes::diff(&folder, rel, file) {
+            let loose = h.on("loose");
+            w.write_all(&match crate::changes::diff(&folder, rel, file, loose) {
                 Some((b, cut)) => json_answer(&serde_json::json!({
-                    "diff": String::from_utf8_lossy(&b), "truncated": cut,
+                    "diff": String::from_utf8_lossy(&b), "truncated": cut, "loose": loose,
                 })),
                 None => plain(404, "no such file in a clone here"),
             })

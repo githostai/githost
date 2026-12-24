@@ -1,6 +1,7 @@
 // The form posts that issue and pull request pages share: comment, react, close / reopen, edit
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
+import { saidAt } from "./flash";
 import { reviewSaid } from "./earlier-review";
 import { notAllowed, refusedByMod, refusedByRule } from "./rule-words";
 import { HttpError } from "@githost/lib/http-error";
@@ -1008,7 +1009,9 @@ export function after(
   // The page's notice links its history (PullHeader).
   if (r.restore !== undefined) q.set("restore", r.restore);
   // What the merge box did, or wouldn't, is said in the merge box.
-  if (r.anchor === "merge") q.set("at", "merge");
+  // And a comment's address says which it is before the `#` too: Safari takes two that differ only after it for one page,
+  // and then Back can't pass over the one a comment was sent from (lib/pass-over.ts).
+  if (r.anchor !== undefined && saidAt(r.anchor)) q.set("at", r.anchor);
   const to =
     r.anchor !== undefined && (failed === "" || r.anchor === "merge")
       ? r.anchor

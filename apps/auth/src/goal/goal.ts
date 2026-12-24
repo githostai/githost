@@ -291,6 +291,10 @@ interface GoalHistory {
 const isHeld = (state: GoalState): boolean =>
   state !== "done" && state !== "cleared";
 
+/** Whether the agent still has its goal and hasn't said it's done; one called not yet is open again. */
+const isOpen = (state: GoalState): boolean =>
+  isHeld(state) && state !== "says_done";
+
 /** The goal as a session holds it, and what a session's goal says as the agent's. */
 function toSession(words: GoalWords): Session.Goal {
   const { sentence, issue } = words;
@@ -480,6 +484,7 @@ export {
   briefOf,
   doneWords,
   isHeld,
+  isOpen,
   leadOf,
   notYetWords,
   ofSession,

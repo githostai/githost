@@ -43,7 +43,7 @@ export default async function auth(t: GhCtx) {
         "auth",
         "login",
         "--hostname",
-        "github.localhost",
+        "githost.test",
         "--web",
         "--git-protocol",
         "https",
@@ -150,7 +150,7 @@ export default async function auth(t: GhCtx) {
         "auth",
         "status",
         "--hostname",
-        "github.localhost",
+        "githost.test",
       ]);
       eq(status.code, 0, `gh auth status (${status.out})`);
       expect(

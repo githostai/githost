@@ -34,6 +34,7 @@ export function WriteToIt({
   login,
   short,
   later,
+  asked,
   proposed,
   onSent,
 }: {
@@ -44,6 +45,8 @@ export function WriteToIt({
   short: string;
   /** What keeps it from reading this now, and when it will. */
   later: string | undefined;
+  /** It waits for their answer to a question, wherever it asked: what they write here is one (auth's takeAnswers). */
+  asked: boolean;
   /** Words put in the box from elsewhere on the page, to send or change. A new object each time they're asked for. */
   proposed: { readonly text: string } | undefined;
   /** What went, and what githost said of it: when it's read is the agent's. */
@@ -123,7 +126,7 @@ export function WriteToIt({
         rows={2}
         maxLength={16_384}
         value={text}
-        placeholder={`Write to ${short}…`}
+        placeholder={asked ? `Answer ${short}…` : `Write to ${short}…`}
         aria-describedby={`${id}-who`}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
