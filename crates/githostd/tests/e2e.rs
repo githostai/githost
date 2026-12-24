@@ -6706,6 +6706,41 @@ fn a_file_that_cant_be_read_is_named_as_its_agent_is_retired_and_holds_up_nothin
     drop(c);
 }
 
+/// An agent that ran something as root leaves folders githostd can't delete. Its work is saved all the same, and the
+/// answer says where, or its person reads that nothing was (githost#993).
+#[test]
+fn a_retired_agents_folder_that_wont_go_doesnt_hide_where_its_work_is() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    let person = asleep_with_its_home_saved(&fake, "ivy", once(unpushed()));
+    let c = Contained::start(&fake, &person);
+    let folder = c.folder("ivy");
+    let until = Instant::now() + Duration::from_secs(60);
+    while !folder.join("work/scratch.txt").exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // Nothing in a folder its user may not write can be deleted, as in one that root made.
+    let around = folder.parent().unwrap();
+    let mode = |m| std::fs::set_permissions(around, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    if std::fs::write(around.join("probe"), "").is_ok() {
+        // Root writes there whatever its mode.
+        mode(0o755);
+        return;
+    }
+    fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": { "login": "ivy", "name": "ivy" }, "session": "s-ivy", "by": "owner" }));
+    let a = ack_of(&fake, "j3", 60);
+    mode(0o755);
+    assert!(folder.exists(), "it couldn't be deleted");
+    assert_eq!(
+        (&a["ok"], &a["work"], &a["kept"][0]["result"]),
+        (&json!(true), &json!("saved"), &json!("kept")),
+        "{a}"
+    );
+    assert!(a["kept"][0]["ref"].to_string().contains("ended/"), "{a}");
+    drop(c);
+}
+
 /// githost is away as a retired agent's machine asks for its token. That says nothing of the agent's access, so nothing
 /// is bundled, and the next try pushes.
 #[test]

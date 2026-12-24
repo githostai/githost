@@ -10069,7 +10069,18 @@ impl Runner {
             ));
             return Ok(v);
         }
-        let bytes = disk::remove(&self.root(), &f.workdir)?;
+        // The work is saved, and the answer says where. A folder that won't go, as with what its agent made as root in it,
+        // changes nothing of that: it goes with the machine (githost#993).
+        let bytes = match disk::remove(&self.root(), &f.workdir) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                record(
+                    &self.home,
+                    json!({ "warning": format!("{login}'s folder stays until its machine goes: {e}") }),
+                );
+                return Ok(v);
+            }
+        };
         self.with_state(|st| {
             st.ended.remove(login);
             st.ended_at.remove(login);
