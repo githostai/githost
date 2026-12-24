@@ -14,6 +14,9 @@
 // with nothing asked: its page says that it waits for the computer, and it reads what's written to it once that's back
 // (githost#926).
 //
+// With LATE=1 the agent asks once more at the end, and its computer goes: the question is answered once githost has
+// taken the agent for asleep, and the computer starts again with nothing of Claude Code's running (githost#1004).
+//
 // With LAUNCH_S=20 Claude Code's launch command returns that much later, as on a slow machine: the agent then asks its
 // first question before githost has heard that it's at work (githost#948). PLUGIN=<folder> gives the computer another
 // plugin than this checkout's, such as a release's own.
@@ -41,8 +44,11 @@ import { makeCode } from "../runner/join.ts";
 const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
 /** How much later Claude Code's launch command returns, in seconds. */
 const LAUNCH_S = Number(process.env["LAUNCH_S"] ?? "0");
+/** Whether a question is answered after its computer has gone. */
+const LATE = process.env["LATE"] === "1";
 /** Room to join, wait out two notices and answer both. */
-export const minutes = 15 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20);
+export const minutes =
+  15 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20) + (LATE ? 25 : 0);
 
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -101,6 +107,32 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   } else say(id, {});
 });
 `;
+/** A script somebody has to read whole, on a phone: 40 lines, and one far wider than any screen. */
+const LONG = [
+  "cat > ~/berths.sh <<'END'",
+  ...Array.from({ length: 36 }, (_, i) =>
+    i === 20
+      ? `echo "${Array.from({ length: 60 }, (_x, n) => `berth-${String(n)}`).join(",")}"`
+      : `echo "berth ${String(i)} is free" # line ${String(i)}`,
+  ),
+  "END",
+  "chmod +x ~/berths.sh",
+  "~/berths.sh > ~/berths.txt",
+].join("\n");
+const LATER = {
+  questions: [
+    {
+      question: "Which quay?",
+      header: "Quay",
+      multiSelect: false,
+      options: [
+        { label: "Outer quay", description: "Deeper" },
+        { label: "Inner quay", description: "Calmer" },
+      ],
+    },
+  ],
+};
+const LATE_WORDS = "Tie up on the lee side.";
 const WHILE_ASLEEP = "Written while its computer slept.";
 /** From when a sleep is long enough to see what becomes of an agent that rests there. */
 const RESTS_FROM_S = 25 * 60;
@@ -290,10 +322,13 @@ exit $s`;
     inside(
       `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.strict_mcp=false;c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
     );
-    const running = types("githost-runner");
-    await until("githost-runner runs", 90, () =>
-      running.said().includes("Standing by for your agents."),
-    );
+    const standsBy = async (): Promise<void> => {
+      const running = types("githost-runner");
+      await until("githost-runner runs", 90, () =>
+        running.said().includes("Standing by for your agents."),
+      );
+    };
+    await standsBy();
     const { body } = await api("GET", "/user/runners");
     const mine = arr(obj(body)["runners"]).map((r) => obj(r));
     computer = String(must(mine[0], "the computer")["id"]);
@@ -313,12 +348,13 @@ exit $s`;
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
       message: [
-        "Five things to do.",
+        "Six things to do.",
         `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
         `CALL AskUserQuestion ${JSON.stringify(ASKS)}`,
         `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
         `CALL WebFetch ${JSON.stringify({ url: PAGE, prompt: "What is it?" })}`,
         `CALL mcp__harbor__book_berth ${JSON.stringify({ note: BERTH })}`,
+        `CALL Bash ${JSON.stringify({ command: LONG, description: "Write the list of berths" })}`,
       ].join("\n"),
     });
     check("it's started", started.status === 202, started.status);
@@ -601,6 +637,47 @@ exit $s`;
     await says("the page says so", /Allowed\./);
     await looks("3d-server-allowed");
 
+    step("reads a long script whole, and allows it");
+    await told("chmod +x ~/berths.sh");
+    const script = card.getByRole("region", { name: "The whole command" });
+    const read = (await script.locator(".sw-line").allInnerTexts())
+      .join("\n")
+      .replaceAll(/\s+/g, "");
+    check(
+      "every character of it is there",
+      read === LONG.replaceAll(/\s+/g, ""),
+      `${String(read.length)} of ${String(LONG.replaceAll(/\s+/g, "").length)}`,
+    );
+    const wide = await page.evaluate<number>(
+      "document.documentElement.scrollWidth - innerWidth",
+    );
+    check("nothing runs off the side", wide <= 0, wide);
+    const allow = card.getByRole("button", { name: "Allow once" });
+    const [top, under] = [
+      (await card.boundingBox())?.y ?? 0,
+      (await allow.boundingBox())?.y ?? 0,
+    ];
+    console.log(
+      `  the button is ${((under - top) / (page.viewportSize()?.height ?? 1)).toFixed(1)} screens below the card's top`,
+    );
+    await looks("3e-long");
+    await allow.tap();
+    const pressed = Date.now();
+    const still = async (): Promise<boolean> =>
+      /Waiting for you/.test(await page.locator("main").innerText());
+    await until(
+      "the top stops saying that it waits",
+      60,
+      async () => !(await still()),
+    );
+    console.log(
+      `  "Waiting for you" was gone ${((Date.now() - pressed) / 1000).toFixed(1)} s after the press`,
+    );
+    await says("the page says so", /Allowed\./);
+    await until("the script ran", 60, () =>
+      inside("cat ~/berths.txt 2>/dev/null || true").includes("berth 35"),
+    );
+
     // With nothing left to answer, the page goes on to say so by itself, and githost says the same.
     const waits = async (when: string): Promise<void> => {
       const lines = (await page.locator("main").innerText())
@@ -617,6 +694,61 @@ exit $s`;
     await page.reload();
     await waits("opened again");
     await shot("4-after", true);
+
+    if (LATE) {
+      step("answers once the computer has gone");
+      const sent = await api("POST", `${at}/messages`, {
+        text: `One more.\nCALL AskUserQuestion ${JSON.stringify(LATER)}`,
+      });
+      check("it's asked for one more", sent.status === 201, sent.status);
+      await told("Which quay?");
+      docker("pause", BOX);
+      docker("network", "disconnect", "bridge", BOX);
+      const went = Date.now();
+      const open = async () =>
+        arr(obj((await api("GET", `${at}/questions`)).body)["open"]).map((q) =>
+          obj(q),
+        );
+      await until("githost takes the agent for asleep", 20 * 60, async () => {
+        const [one] = await open();
+        if (one?.["state"] === "late") return true;
+        await sleep(10_000);
+        return false;
+      });
+      console.log(
+        `  late ${((Date.now() - went) / 60_000).toFixed(1)} min after it went`,
+      );
+      await page.goto(`${base}/agents/${login}#question`);
+      await looks("5-late");
+      await card.getByText("Inner quay", { exact: true }).tap();
+      await card.getByRole("textbox").first().fill(LATE_WORDS);
+      await card.getByRole("button", { name: "Answer", exact: true }).tap();
+      await sleep(3000);
+      console.log(
+        `  the card, answered: ${JSON.stringify((await card.innerText()).split("\n").filter((l) => l !== ""))}`,
+      );
+      await looks("5b-late-answered");
+      const turns = model.asked.length;
+      docker("unpause", BOX);
+      docker("restart", "-t", "1", BOX);
+      docker("network", "connect", "bridge", BOX);
+      await standsBy();
+      const back = Date.now();
+      await until("the agent hears the late answer", 600, () =>
+        model.asked
+          .slice(turns)
+          .some((a) => a.includes(LATE_WORDS) && a.includes("Inner quay")),
+      );
+      check(
+        "the agent heard the late answer",
+        true,
+        `${String(Math.round((Date.now() - back) / 1000))} s after its computer was back`,
+      );
+      await sleep(10_000);
+      check("nobody is asked again", (await open()).length === 0);
+      await page.reload();
+      await shot("5c-late-heard", true);
+    }
   } catch (error) {
     // What githost and the computer say is only this walk's, and made up.
     for (const path of [
