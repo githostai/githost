@@ -2654,10 +2654,9 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       async (a) => {
         const response = await TranscriptDomain.getAnswers(
           a,
-          new URL("https://auth/answers?of=" + of + "&last=s1"),
+          new URL("https://auth/answers?of=" + of),
         );
-        const { answers, last } = await response.json<Session.Answers>();
-        expect(last?.session).toBe("s1");
+        const { answers } = await response.json<Session.Answers>();
         expect(answers).toHaveLength(Session.MAX_ANSWERS);
         expect(
           answers.every((x) => x.first !== undefined && x.last !== undefined),
@@ -2666,10 +2665,19 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     );
     expect(calls).toHaveLength(ceiling("GET /answers"));
     const rows = await countRowsAt("agent");
-    expect((await ask(of.split(","), "admin", "session", "s1")).status).toBe(
-      200,
-    );
+    expect((await ask(of.split(","), "admin")).status).toBe(200);
     expectWithinRoute("GET /answers", rows(), Session.MAX_ANSWERS);
+    // The last words count as one of them.
+    const fewer = of.split(",").slice(1);
+    const withLast = await countRowsAt("agent");
+    const { status, body } = await ask(fewer, "admin", "session", "s1");
+    expect(status).toBe(200);
+    expect((body as Session.Answers).answers).toHaveLength(fewer.length);
+    expect((body as Session.Answers).last?.session).toBe("s1");
+    expectWithinRoute("GET /answers", withLast(), Session.MAX_ANSWERS);
+    expect((await ask(of.split(","), "admin", "session", "s1")).status).toBe(
+      422,
+    );
   });
 
   it("has the last thing it said in a session, answered to anybody or not, for the same readers", async () => {

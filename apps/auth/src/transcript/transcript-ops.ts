@@ -1018,13 +1018,14 @@ async function readTranscript(
   };
 }
 
-/** GET /answers's `of`: at most MAX_ANSWERS, each once. */
+/** GET /answers's `of`: at most MAX_ANSWERS with `last` counted, each once. */
 function parseAsks(params: URLSearchParams): readonly Session.AnswerAsk[] {
   const asked = params.get("of") ?? "";
-  if (asked === "" && params.has("last")) return [];
+  const last = params.has("last");
+  if (asked === "" && last) return [];
+  const most = Session.MAX_ANSWERS - (last ? 1 : 0);
   const of = [...new Set(asked.split(","))];
-  if (of.length > Session.MAX_ANSWERS)
-    throw invalid("of: at most " + String(Session.MAX_ANSWERS));
+  if (of.length > most) throw invalid("of: at most " + String(most));
   return of.map((o) => {
     const [, session, delivery] =
       /^([\w-]{1,64})\.([0-9a-f]{8})$/.exec(o) ?? [];

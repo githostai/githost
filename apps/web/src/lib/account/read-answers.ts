@@ -1,6 +1,6 @@
 // What an agent said back to messages (githost#874), from its own Account on the reader's seal: auth answers
 // only for sessions the reader may open, and says nothing of the others.
-import type * as Session from "@githost/auth/session";
+import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
@@ -32,10 +32,13 @@ export async function readSaid(
       SessionClient.getAnswers(
         a,
         { accountId },
-        of.map((key) => {
-          const [session = "", delivery = ""] = key.split(".");
-          return { session, delivery };
-        }),
+        // The last words take one's place, the oldest's.
+        of
+          .slice(0, Session.MAX_ANSWERS - (last === undefined ? 0 : 1))
+          .map((key) => {
+            const [session = "", delivery = ""] = key.split(".");
+            return { session, delivery };
+          }),
         last,
       ),
     );
