@@ -564,6 +564,23 @@ function parseRepoId(v: string): number {
   return n;
 }
 
+/** The most agents one stop names: as many as a computer keeps live (SessionsSql's MAX_LIVE_SESSIONS). */
+const MAX_STOP_AGENTS = 200;
+
+/** `POST /sessions/stop-agents`: the agents, by id. */
+function parseStopAgents(body: Json): ReadonlySet<number> {
+  const { agents } = body;
+  if (!Array.isArray(agents) || agents.length > MAX_STOP_AGENTS)
+    return contract("agents must be a list of agents' ids");
+  const ids = new Set<number>();
+  for (const id of agents) {
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
+      return contract("agents must be a list of agents' ids");
+    ids.add(id);
+  }
+  return ids;
+}
+
 /** `PUT /workflows/repos/:repoId`. */
 function parseWorkflowOffer(body: Json): WorkflowOfferBody {
   if (!isText(body.fullName) || !isRepositoryName(body.fullName))
@@ -941,6 +958,7 @@ export {
   MAX_KEPT,
   isWorkflowEnqueue,
   parseRepoId,
+  parseStopAgents,
   parseWorkflowEnqueue,
   parseWorkflowOffer,
   workflowJobSpec,

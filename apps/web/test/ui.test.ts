@@ -7499,7 +7499,12 @@ void describe("server rendering", () => {
     const asked = await get(
       `/settings/runners/r1?confirm=allowed-${2 ** 40 + 1}`,
     );
-    assert.match(asked, /What they already started here keeps running/);
+    // Nothing of theirs is there, so the question is short, with one answer.
+    assert.match(
+      asked,
+      /builder-1 can(?:'|&#39;)t start anything more on this computer\./,
+    );
+    assert.doesNotMatch(asked, /value="disallow-stop"/);
     assert.match(asked, /value="disallow"/);
     // Someone else's machine: the org's owner takes off, and isn't offered Add.
     const theirs = await get("/orgs/acceptance/settings/runners/r2");
@@ -7570,6 +7575,36 @@ void describe("server rendering", () => {
     assert.match(
       rackPage,
       /<button class="btn btn-outline-danger"[^>]* form="remove-form"[^>]* value="remove"[^>]*>Remove rack<\/button>/,
+    );
+    // Taking builder-1 off the rack names the agent it started there, and offers to stop that one too (githost#1037).
+    const off = await get(
+      `/orgs/acceptance/settings/runners/r2?confirm=allowed-${2 ** 40 + 1}`,
+    );
+    const offWords = off.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    assert.match(
+      offWords,
+      /One agent that builder-1 started is still here: scout\. Left running, it goes on doing what builder-1 asks, and can start others here\./,
+    );
+    assert.match(
+      offWords,
+      /builder-1 comes off the list\. It(?:'|&#39;)s at work here itself/,
+    );
+    assert.match(
+      off,
+      /value="disallow-stop"[^>]*>Remove ada\/builder-1 and stop that agent</,
+    );
+    assert.match(off, /value="disallow"[^>]*>Remove ada\/builder-1 only</);
+    const both = await post("/orgs/acceptance/settings/runners/r2", {
+      action: "disallow-stop",
+      id: "r2",
+      allowed: String(2 ** 40 + 1),
+      login: "ada/builder-1",
+    });
+    assert.equal(
+      new URL(both.headers.get("location") ?? "", base).searchParams.get(
+        "done",
+      ),
+      "ada/builder-1 can't start agents on this computer anymore. The agent they started was asked to stop, and pushes its work first. It leaves Sessions, below, once it has stopped.",
     );
     const rack = rackPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(rack, /have sessions on this computer\./);
