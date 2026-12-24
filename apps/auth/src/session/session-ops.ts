@@ -18,7 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
-import { withBrief } from "@githost/lib/start-words";
+import { withBrief, withEarlierStart } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -2194,12 +2194,12 @@ function writeGuide(
 }
 
 /**
- * The last session that ran, if a start asking to resume goes on from it: stopped. Wherever the start
- * runs, it keeps that one's role, goal and whether it keeps transcripts; the conversation only where the
- * runner the owner picks is the one it ran on (startAs; a runner named by its name is known only
- * then). Starts since that never ran (refused, or given up before their container came) have no
- * conversation of their own, so they don't stand between the agent and the one it had; nor does one
- * on a person's own machine, which no runner can go on from.
+ * The last session that ran, if a start asking to resume goes on from it: stopped, or ended for a restart
+ * that never ran. Wherever the start runs, it keeps that one's role, goal and whether it keeps transcripts;
+ * the conversation only where the runner the owner picks is the one it ran on (startAs; a runner named by
+ * its name is known only then). Starts since that never ran (refused, or given up before their container
+ * came) have no conversation of their own, so they don't stand between the agent and the one it had; nor
+ * does one on a person's own machine, which no runner can go on from.
  */
 function resumable(
   sql: SqlStorage,
@@ -2214,7 +2214,10 @@ function resumable(
     // Or not confirmed: its runner stops what's left of it before it takes a job.
     (last.stopCause === "stopped" ||
       last.stopCause === "stop-unconfirmed" ||
-      last.stopCause === "repo-deleted") &&
+      last.stopCause === "repo-deleted" ||
+      // Or ended for a restart that was to go on with its conversation and never ran (githost#1014).
+      (last.stopCause === "renewed" &&
+        SessionSql.selectNeverWentOn(sql, accountId, last) !== undefined)) &&
     last.nativeId !== null
     ? last
     : undefined;
@@ -2818,9 +2821,10 @@ async function startAs(
   const without = resumes === undefined && !theirs ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
+  // One that goes on with that conversation takes only what such a start was given: it has heard its own.
   const toldLast =
-    body.goal === null && body.message === null && without !== undefined
-      ? [SessionSql.selectNeverWentOn(sql, accountId, without), without].find(
+    body.goal === null && body.message === null && last !== undefined && !theirs
+      ? [SessionSql.selectNeverWentOn(sql, accountId, last), without].find(
           (s) => typeof s?.message === "string",
         )
       : undefined;
@@ -2844,7 +2848,8 @@ async function startAs(
       : agentGoal === undefined ||
           (toldLast.goalVersion === 0 && agentGoal.setAt <= toldLast.startedAt)
         ? toldLast.message
-        : tellsNotYet || !Goal.isHeld(agentGoal.state)
+        : // Going on, it's told the goal's brief below, if it hasn't heard it.
+          tellsNotYet || resumes !== undefined || !Goal.isHeld(agentGoal.state)
           ? null
           : Goal.briefOf(agentGoal.body);
   // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
@@ -2858,6 +2863,13 @@ async function startAs(
       ? null
       : Goal.briefOf(itsGoal.body);
   const tellsBrief = brief !== null && brief !== body.message;
+  // Going on, what a start that never ran was given to say is said with this one, as somebody else's where it is.
+  const carriedOn =
+    resumes === undefined || toldBefore === null
+      ? undefined
+      : toldLast?.startedBy === by.id
+        ? toldBefore
+        : withEarlierStart(toldBefore);
   // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
   // whoever wrote it: this start's, or its goal's, once this start is recorded.
   const briefIsTheirs = itsGoal !== undefined && itsGoal.setBy !== by.id;
@@ -2865,7 +2877,7 @@ async function startAs(
   const message =
     tellsBrief && (saysMore || !briefIsTheirs)
       ? withBrief(body.message, brief, briefIsTheirs)
-      : body.message;
+      : (carriedOn ?? body.message);
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
   const leftWork =

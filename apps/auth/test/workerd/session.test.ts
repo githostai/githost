@@ -1432,6 +1432,59 @@ describe("starting", () => {
     expect(resumed.body).toMatchObject({ resumes: first, runner: "r1" });
   });
 
+  it("goes on with the conversation of a session that ended for a restart that never ran, and not for a fresh one (githost#1014)", async () => {
+    await world();
+    const first = await started({
+      runner: "r1",
+      message: "Begin with the harbor.",
+    });
+    await move(moveOf(first, 1, "running"));
+    const failsToStart = async (resume: boolean, of: string): Promise<void> => {
+      const renew = await start(
+        resume
+          ? { fresh: true, resume: true, goal: null, message: "Try the tides." }
+          : { fresh: true, goal: null },
+      );
+      expect(renew.status).toBe(202);
+      await move(moveOf(of, 2, "ended", { why: "renewed", cause: "renewed" }));
+      await move(
+        moveOf(text(renew.body, "id"), 1, "ended", {
+          why: "failed: Claude Code didn't answer",
+          nativeId: null,
+        }),
+      );
+    };
+    // Its runner ended it, then couldn't start the restart: the conversation is still on the computer.
+    await failsToStart(true, first);
+    const again = await start({ resume: true, goal: null });
+    expect(again.status).toBe(202);
+    expect(again.body).toMatchObject({ resumes: first, runner: "r1" });
+    // What the restart was given to say, that conversation hears now.
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: {
+        kind: "resume",
+        resumes: first,
+        message: matching(/Try the tides\.$/),
+      },
+    });
+    const second = text(again.body, "id");
+    await move(moveOf(second, 1, "running", { why: "resumed" }));
+    // Stopped and started again, it isn't told that twice.
+    await call(AGENT, await seal("person"), "DELETE", "/session", null);
+    await move(moveOf(second, 2, "ended", { why: "stopped" }));
+    const third = await start({ resume: true, goal: null });
+    expect(third.body).toMatchObject({ resumes: second });
+    expect(JSON.stringify((await jobs()).at(-1))).not.toContain("tides");
+    await move(
+      moveOf(text(third.body, "id"), 1, "running", { why: "resumed" }),
+    );
+    // Asked for a fresh session instead, whoever starts it next gets one.
+    await failsToStart(false, text(third.body, "id"));
+    const afresh = await start({ resume: true });
+    expect(afresh.status).toBe(202);
+    expect(field(afresh.body, "resumes")).toBeNull();
+  });
+
   it("puts a renewed session back to work when its runner never answered the renewal, unless it was stopped since", async () => {
     await world();
     const first = await started({ runner: "r1" });
