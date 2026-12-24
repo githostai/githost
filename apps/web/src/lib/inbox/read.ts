@@ -299,8 +299,11 @@ export async function mute(s: Services, id: string): Promise<void> {
   });
 }
 
-/** Mark everything read, or everything in one repository (`owner/name`). */
-export function markAllRead(s: Services, repo: string | null): Promise<void> {
+/** Mark everything read, or everything in one repository (`owner/name`). When, which undoes it (undoMarkAllRead). */
+export function markAllRead(
+  s: Services,
+  repo: string | null,
+): Promise<{ readonly at: number }> {
   return s.withSeal(async (on) => {
     const deps = await s.rest(on);
     if (repo === null) {
@@ -312,6 +315,14 @@ export function markAllRead(s: Services, repo: string | null): Promise<void> {
     s.budget.spend("repo view");
     s.budget.spend("inbox read all");
     return Notifications.markRepoRead(deps, owner, name, {});
+  });
+}
+
+/** Undo the last markAllRead, by when it answered. */
+export function undoMarkAllRead(s: Services, at: number): Promise<void> {
+  return s.withSeal(async (on) => {
+    s.budget.spend("inbox undo read all");
+    return Notifications.undoMarkAllRead(await s.rest(on), at);
   });
 }
 

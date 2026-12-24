@@ -19,6 +19,7 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use gix::objs::Kind;
 use gix_pack::data::entry::Header;
@@ -208,10 +209,27 @@ pub(crate) struct Store<'a> {
     cache: &'a Cache,
     gets: AtomicUsize,
     got: AtomicU64,
+    /// Milliseconds its reads waited past GET_USUAL each (`stalled`).
+    stalled: AtomicU64,
     /// The most gets it makes (`most_gets`): past them a read fails.
     most: usize,
     /// The first read that failed (`failure`).
     failure: OnceLock<String>,
+}
+
+/// The longest a get from storage usually takes (60-120 ms on githost.ai, more for a long run of
+/// blocks). One of 1,764 bytes stood still for over ten seconds there, 2026-12-24.
+const GET_USUAL: Duration = Duration::from_secs(1);
+
+/// A read's wait for storage, since the first: when it ends, what was past GET_USUAL is added to
+/// the second.
+struct Waited<'a>(Instant, &'a AtomicU64);
+
+impl Drop for Waited<'_> {
+    fn drop(&mut self) {
+        let past = self.0.elapsed().saturating_sub(GET_USUAL);
+        self.1.fetch_add(u64::try_from(past.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -220,7 +238,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl<'a> Store<'a> {
     pub(crate) fn new(packs: Vec<Pack>, ranges: &'a dyn Ranges, cache: &'a Cache) -> Self {
-        Store { packs, ranges, cache, gets: AtomicUsize::new(0), got: AtomicU64::new(0), most: usize::MAX, failure: OnceLock::new() }
+        Store { packs, ranges, cache, gets: AtomicUsize::new(0), got: AtomicU64::new(0), stalled: AtomicU64::new(0), most: usize::MAX, failure: OnceLock::new() }
     }
 
     /// At most `n` gets: a read that would make another fails (and `failure` says so).
@@ -232,6 +250,13 @@ impl<'a> Store<'a> {
     /// Ranged gets made so far, and the bytes they read.
     pub(crate) fn cost(&self) -> (usize, u64) {
         (self.gets.load(Ordering::Relaxed), self.got.load(Ordering::Relaxed))
+    }
+
+    /// How long storage kept its reads waiting past GET_USUAL each, one after another: what a cap on
+    /// a walk's time leaves out, so one get that stands still isn't taken for a long history.
+    /// `prefetch`'s gets, many at once, aren't in it.
+    pub(crate) fn stalled(&self) -> Duration {
+        Duration::from_millis(self.stalled.load(Ordering::Relaxed))
     }
 
     /// About the bytes its packs hold: where each one's last entry begins, from their indexes alone.
@@ -280,6 +305,8 @@ impl<'a> Store<'a> {
         if let Some(held) = self.cache.held(&pack.key, start, end) {
             return Ok(held);
         }
+        // From here it waits for storage: for its own get, or for another request's of the same block.
+        let _waited = Waited(Instant::now(), &self.stalled);
         let reading = self.cache.reading((pack.key.clone(), first));
         let _g = lock(&reading);
         if let Some(held) = self.cache.held(&pack.key, start, end) {
@@ -310,7 +337,14 @@ impl<'a> Store<'a> {
             return Err(format!("past {} gets", self.most).into());
         }
         let from = first * BLOCK;
-        let (bytes, len) = self.ranges.read(&pack.key, from, until * BLOCK)?;
+        let asked = Instant::now();
+        let read = self.ranges.read(&pack.key, from, until * BLOCK);
+        let took = asked.elapsed();
+        if took > GET_USUAL {
+            // Beside a slow answer's own line, this says whether storage kept it waiting.
+            eprintln!("{}: a slow get, bytes {from}-{} in {took:?}{}", pack.key, until * BLOCK - 1, if read.is_err() { ", failed" } else { "" });
+        }
+        let (bytes, len) = read?;
         self.got.fetch_add(bytes.len() as u64, Ordering::Relaxed);
         let len = *pack.len.get_or_init(|| len);
         let mut k = lock(&self.cache.blocks);

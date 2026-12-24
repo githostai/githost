@@ -6393,6 +6393,7 @@ const TENANTS: Record<
         at: now - hoursAgo * H,
         agentId: BUILDER,
         kind: "message",
+        question: null,
         direction: fromAda ? "received" : "sent",
         fromId: fromAda ? 101 : BUILDER,
         fromKind: fromAda ? "user" : "agent",
@@ -6431,6 +6432,7 @@ const TENANTS: Record<
             at: Date.now() - 4 * 60_000,
             agentId: 2 ** 40 + 42,
             kind: "message",
+            question: null,
             direction: "received",
             fromId: 101,
             fromKind: "user",
@@ -6476,6 +6478,7 @@ const TENANTS: Record<
         at: Date.now() - ago * 60_000,
         agentId: LEDGER,
         kind: "message",
+        question: null,
         direction: sent ? "sent" : "received",
         fromId: sent ? LEDGER : 101,
         fromKind: sent ? "agent" : "user",
@@ -6528,6 +6531,7 @@ const TENANTS: Record<
         at: at + mins * 60_000,
         agentId: BUILDER,
         kind: "message",
+        question: null,
         direction: received ? "received" : "sent",
         fromId: received ? 101 : BUILDER,
         fromKind: received ? "user" : "agent",
@@ -7238,6 +7242,47 @@ const unlisted = [
   }),
 ];
 const threads = [
+  // builder-1 mentioned ada, and grace wrote there after it: the line is builder-1's words, so it's named (#157).
+  {
+    ...thread(48, {
+      repo: true,
+      subject: {
+        type: "Issue",
+        number: 6,
+        title: "Choose the export columns",
+        url: "/repos/7/issues/6",
+      },
+      reason: "mention",
+      unread: true,
+      ago: 1,
+      actor: 102,
+    }),
+    change: {
+      by: [BUILDER, 102],
+      items: [
+        {
+          kind: "wrote",
+          what: "comment",
+          id: 61,
+          by: BUILDER,
+          words: "The columns are in.",
+          more: true,
+          passages: ["@ada should the first column be the date?"],
+          at: now - 2 * H,
+        },
+        {
+          kind: "wrote",
+          what: "comment",
+          id: 62,
+          by: 102,
+          words: "I'd like that too.",
+          more: false,
+          passages: [],
+          at: now - H,
+        },
+      ],
+    },
+  },
   thread(41, {
     repo: true,
     subject: {
@@ -7622,7 +7667,19 @@ export class InboxDomain {
       request.method === "POST" &&
       (path === "/threads/read" || /^\/threads\/\d+\/(read|done)$/.test(path))
     )
-      return json({});
+      return json({ at: now });
+    // Only the last one can be undone: any other `at` came before it.
+    if (request.method === "POST" && path === "/threads/unread")
+      return ((await request.json()) as { at: number }).at === now
+        ? new Response(null, { status: 204 })
+        : json(
+            {
+              type: "conflict",
+              message:
+                "That can't be undone any more: something was marked read after it, or it's undone already.",
+            },
+            409,
+          );
     return json({ type: "not-found", message: "Not Found" }, 404);
   }
 }
