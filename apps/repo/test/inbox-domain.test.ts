@@ -10658,6 +10658,59 @@ describe("what's ready (GET /ready)", () => {
     expect(two.groups[0]?.more).toBe(true);
   });
 
+  it("tells a list of what waits what's unread on something assigned to them, though it names nobody (githost#157)", async () => {
+    const name = await fresh("person");
+    const said = (id: number, words: string): string =>
+      JSON.stringify({
+        by: A.agent,
+        at: id * 1000,
+        words,
+        more: false,
+        passages: [],
+      });
+    const write = (n: number, v: number, now: Record<string, string>) =>
+      deliver(name, {
+        ...on(REPOS.personRepo, n, v, "comment", now, { comments: "0" }),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    const assigned = { assigned: "1", state: "open", comments: "1" };
+    await write(1, 11, {
+      ...assigned,
+      "wrote:comment:11": said(11, "Which of the two dates is right?"),
+    });
+    // Nobody is assigned the second, and the third is closed.
+    await write(2, 12, {
+      comments: "1",
+      "wrote:comment:12": said(12, "Moving on."),
+    });
+    await write(3, 13, {
+      ...assigned,
+      state: "closed",
+      "wrote:comment:13": said(13, "Done."),
+    });
+    await settle(name);
+    const kindsOfHome = "?waiting=1&kinds=review,mention";
+    const waiting = await ready(name, kindsOfHome);
+    expect(waiting.groups).toEqual([]);
+    expect(waiting.mentioned).toEqual([REPOS.personRepo]);
+    expect(waiting.news?.map((n) => n.said)).toEqual([
+      {
+        by: A.agent,
+        words: "Which of the two dates is right?",
+        wrote: { what: "comment", id: 11 },
+      },
+    ]);
+    const { threads } = await threadsOf(name, "person");
+    for (const t of threads)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(t.threadId) + "/read",
+        as("person"),
+      );
+    expect((await ready(name, kindsOfHome)).mentioned).toEqual([]);
+  });
+
   it("gives the messages asked for by id, read or not, in their words, and none it doesn't hold (githost#716)", async () => {
     const name = await fresh("person");
     const text = "May I spend another $20? " + "x".repeat(2_000);
@@ -11918,6 +11971,10 @@ describe("what's ready (GET /ready)", () => {
       if (done) await putAway();
       await deliver(name, turn(12, "1"));
       expect(kinds(await ready(name))).toEqual(["review:1"]);
+      // It says why it's back, and not that somebody asks for a first one (githost#157).
+      const replied = async () =>
+        (await ready(name)).groups[0]?.asks[0]?.replied;
+      expect(await replied()).toBe(true);
       // It's only what's ready that changes: nothing rings.
       await settle(name);
       expect((await threadsOf(name, "person")).threads).toEqual([]);
@@ -11930,6 +11987,7 @@ describe("what's ready (GET /ready)", () => {
       await deliver(name, ask(20));
       await settle(name);
       expect(kinds(await ready(name))).toEqual(["review:1"]);
+      expect(await replied()).toBeUndefined();
       expect(
         (await threadsOf(name, "person")).threads.map((t) => t.reason),
       ).toEqual(["review_requested"]);

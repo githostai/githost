@@ -4949,7 +4949,9 @@ jobs:
       );
       expect(
         home.includes("give your name and a token") &&
-          home.includes("/settings/tokens?new=1#new"),
+          /href="\/settings\/tokens\?[^"]*acceptance(%2F|\/)blank[^"]*#new"/.test(
+            home,
+          ),
         "no word of a token",
       );
       expect(

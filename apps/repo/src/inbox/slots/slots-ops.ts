@@ -447,9 +447,6 @@ const heldBy = (
     ? [value, v, tag, actor.accountId]
     : [value, v, tag];
 
-/** In `now`, the tag of a review nobody asked for by name: the author's answer to theirs asks it (answered). */
-const BY_ANSWER = "answer";
-
 /**
  * Whether `value` asks again for what the principal put away with Done (at `done`). Withdrawn and asked
  * again before it settled, it would compare the same and say nothing, while what's ready shows it
@@ -468,7 +465,7 @@ const askedAnew = (
   value === "1" &&
   seen?.[0] === "1" &&
   v > done &&
-  (seen[1] <= done || now?.[2] === BY_ANSWER);
+  (seen[1] <= done || now?.[2] === Asks.BY_ANSWER);
 
 /**
  * The author's answer asks for the review again: whoever was asked for one gave it, and the pull
@@ -479,7 +476,7 @@ const askedAnew = (
 function answered(seen: Held, now: Held): void {
   const { review, turn } = now;
   if (review?.[0] !== "0" || turn?.[0] !== "1" || turn[1] <= review[1]) return;
-  now.review = ["1", turn[1], BY_ANSWER];
+  now.review = ["1", turn[1], Asks.BY_ANSWER];
   seen.review = ["1", turn[1], "r"];
 }
 

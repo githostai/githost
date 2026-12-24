@@ -194,6 +194,9 @@ if (Astro.request.method === "POST") {
   if (written !== null) {
     const back = new URLSearchParams("done" in written ? { done: written.done } : { failed: written.failed });
     if (String(form.get("action")) !== "message") back.set("write", "comment");
+    // Refused, the box still answers what it did.
+    const answers = form.get("answers");
+    if ("failed" in written && typeof answers === "string") back.set("answer", answers);
     // Back to the words themselves, in place above the box (OnCard's #sent), so that what says they went is where the
     // person looks; one with no line there, such as an issue opened, lands on the page's note at the top. A refusal is in the box.
     return Astro.redirect(`${here}?${back}#${"done" in written ? "sent" : "write"}`, 303);
@@ -541,12 +544,14 @@ if (Astro.request.method === "POST") {
   }
 }
 const tabParam = Astro.url.searchParams.get("tab");
+// The question a link here asks to have answered, as Home's Answer does (githost#955): the box quotes it, and answers it alone.
+const answerParam = /^[\w-]{1,64}$/.exec(Astro.url.searchParams.get("answer") ?? "")?.[0] ?? null;
 const tab: ProfileTab = tabParam === "repositories" || tabParam === "activity" || (tabParam === "sessions" && isAgent) ? tabParam : "overview";
 // The Activity tab pages back by cursor, and the Repositories tab by key: one read either way.
 const atParam = Astro.url.searchParams.get(tab === "repositories" ? "after" : "cursor");
 const at = tab === "overview" || tab === "sessions" || atParam === null || atParam === "" ? null : atParam;
 const read = await load(Astro, async () => {
-  if (isAgent) return { agent: await agentProfile(s, name, tab, at, Astro.locals.me !== null), person: null };
+  if (isAgent) return { agent: await agentProfile(s, name, tab, at, Astro.locals.me !== null, answerParam), person: null };
   const person = await personRead(s, name);
   if (person === null) throw new HttpError({ status: 404, type: "not-found", message: "Not Found" });
   // Their repositories' first page counts them on every tab, so the tab's count is the same wherever you are.
@@ -1214,14 +1219,14 @@ const haltRunner = live === undefined ? null : (() => {
         <OnCard status={on.latest} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew || headAnswers} inCard saidHere />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
           that failed, never an agent with nothing to say (githost#135); refused to anyone else, they
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
-      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} saidHere />}
+      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} saidHere answering={a?.answering ?? null} />}
       <div class="live-bit" data-live-part="below">
       {(a.needsYou.length > 0 || a.belowMore) && (
         <section aria-labelledby="below-h" class="pf-sec">

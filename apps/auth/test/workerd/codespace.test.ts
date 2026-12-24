@@ -387,6 +387,8 @@ describe("an agent's codespace (program#394)", () => {
       name: string,
       run: () => Promise<Response | { status: number }>,
     ) => {
+      // What the call before left to deliver goes first: its alarm could otherwise run inside this count.
+      await toldHome();
       rows();
       const res = await run();
       measured[name] = {
