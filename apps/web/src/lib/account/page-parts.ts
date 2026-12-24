@@ -1,5 +1,6 @@
 // Parts of auth's one read of an agent (GET /page, @githost/auth/page) as its pages take them: the agent's
 // own page (profile.ts) and one of its sessions (sessions.ts), whose header is the same.
+import * as Ending from "@githost/auth/ending";
 import type * as Page from "@githost/auth/page";
 import type * as Session from "@githost/auth/session";
 import { HttpError } from "@githost/lib/http-error";
@@ -39,6 +40,38 @@ export function restartFailedOf(d: Session.Detail): RestartFailed | null {
     ended.at < d.unheardAt
     ? null
     : { at: ended.at, why: ended.why, place: d.place, runner: d.runner };
+}
+
+/**
+ * The restart that ended its old session and then couldn't start the new one, which leaves the agent with none: `newest`
+ * is its newest session.
+ */
+export function restartEndedOf(newest: Session.Detail): RestartFailed | null {
+  if (
+    newest.state !== "ended" ||
+    newest.endedAt === null ||
+    newest.renews === null
+  )
+    return null;
+  const e = Ending.endingOf({
+    state: "ended",
+    endedWhy: newest.endedWhy,
+    wakeRefused: null,
+    waitsUntil: null,
+    wakeAgainAt: null,
+    exhausted: false,
+    by: null,
+    place: newest.place,
+    cause: newest.stopCause,
+  });
+  return e?.cause !== "start-failed"
+    ? null
+    : {
+        at: newest.endedAt,
+        why: e.detail ?? "",
+        place: newest.place,
+        runner: newest.runner,
+      };
 }
 
 /** Its current session as a list says it: its state, since when, and which. */
