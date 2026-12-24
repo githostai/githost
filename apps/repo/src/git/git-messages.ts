@@ -3,6 +3,7 @@ import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type {
   LfsTold,
+  ListedTwice,
   PathsOutside,
   ProtectCheck,
   TipInfo,
@@ -343,6 +344,7 @@ function outcome(v: unknown): ReceiveOutcome {
     sessionsTruncated: bool(v.sessionsTruncated, "outcome.sessionsTruncated"),
     sessionsIgnored: size(v.sessionsIgnored, "outcome.sessionsIgnored"),
     lfs: lfsOf(v.lfs),
+    twice: twiceOf(v.twice),
     githost: nullableStr(v.githost, "outcome.githost"),
     tokens: tokensOf(v.tokens),
     tokensMore:
@@ -367,6 +369,17 @@ function lfsOf(v: unknown): LfsTold | null {
     named: Array.isArray(v.named)
       ? v.named.map(lfsNamed)
       : contract("outcome.lfs.named must be a list"),
+  };
+}
+
+/** `outcome.twice`: the push's folders that list one name twice; absent is none. */
+function twiceOf(v: unknown): ListedTwice | null {
+  if (v === undefined || v === null) return null;
+  if (!isRecord(v)) return contract("outcome.twice must be an object or null");
+  return {
+    folders: size(v.folders, "outcome.twice.folders"),
+    folder: str(v.folder, "outcome.twice.folder"),
+    name: str(v.name, "outcome.twice.name"),
   };
 }
 

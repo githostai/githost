@@ -209,7 +209,8 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       <div class="set-foot">
         <p class="set-foot-note" role="status" data-jc-back hidden><strong>Go back to the tab you came from</strong> to start what you were writing. It's still there.</p>
         {agents !== null && <p class="set-foot-note" data-jc-else>Or <a href={agents}>start one you already have</a>.</p>}
-        {view?.runnerId !== null && view?.runnerId !== undefined && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {name}</Button>}
+        {/* Its page is there once the computer has collected its credential, a few seconds after the yes. */}
+        {st === "added" && view?.runnerId !== null && view?.runnerId !== undefined && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {name}</Button>}
         <Button href={view?.runnerId !== null && view?.runnerId !== undefined ? `${newAgent}&${new URLSearchParams({ on: view.runnerId })}` : newAgent} variant="primary" data-jc-start>Start an agent on {name}</Button>
       </div>
     )}
