@@ -958,6 +958,24 @@ export function register(on) {
       refused[0] ?? "",
       /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Take it out of the commit that adds it/,
     );
+    // On a branch that adds one and takes it out again: a trial says what the push would have met (githost#988).
+    const goes = await push(adas, "topic-5", {
+      "gone.bin": "\0".repeat(11_000_000),
+    });
+    ok(goes.ok, goes.said);
+    await git(adas, "rm", "-q", "gone.bin");
+    await git(adas, "commit", "-qm", "take it out");
+    const gone = await git(adas, "push", "origin", "HEAD:refs/heads/topic-5");
+    ok(gone.ok, gone.said);
+    const tried = await call(ada.token, "POST", `${V3}/mods/try`, {
+      code: files,
+      on: { head: "topic-5" },
+    });
+    match(
+      String(field(list(field(tried, "hooks"))[0], "message")),
+      /^gone\.bin in [0-9a-f]{7} is 11\.0 MB/,
+      JSON.stringify(tried),
+    );
     const kept = await push(adas, "main", {
       ".githost/mods/no-large-files.ts": files,
     });
@@ -972,6 +990,23 @@ export function register(on) {
       again.said,
       /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Take them out of the commits that add them/,
     );
+    // Deleting them in a commit on top leaves them in the history, so it's refused as well, naming the commit
+    // that adds them (githost#988). One commit that never had them goes in.
+    const adds = (await git(adas, "rev-parse", "--short=7", "HEAD")).said;
+    await git(adas, "rm", "-q", "a.bin", "b.bin");
+    await git(adas, "commit", "-qm", "take them out");
+    const onTop = await git(adas, "push", "origin", "HEAD:refs/heads/topic-2");
+    ok(!onTop.ok, onTop.said);
+    ok(onTop.said.includes(`a.bin in ${adds.trim()} is 10.0 MB`), onTop.said);
+    await git(adas, "reset", "-q", "--soft", "origin/main");
+    await git(adas, "commit", "-qm", "small alone");
+    const squashed = await git(
+      adas,
+      "push",
+      "origin",
+      "HEAD:refs/heads/topic-2",
+    );
+    ok(squashed.ok, squashed.said);
     await git(adas, "checkout", "-q", "-B", "main", "origin/main");
     await git(adas, "mv", "big.bin", "moved.bin");
     await git(adas, "commit", "-qm", "move it");
@@ -997,6 +1032,23 @@ export function register(on) {
       /run\.sh:2 names a folder on somebody's computer\. In the commit that adds it, write ~\/ or a path/,
     );
     ok(!named.said.includes("zoe"), named.said);
+    const put = (await git(adas, "rev-parse", "--short=7", "HEAD")).said.trim();
+    writeFileSync(join(adas, "run.sh"), "cd ~/web\n");
+    await git(adas, "commit", "-qam", "take it out");
+    const later = await git(adas, "push", "origin", "HEAD:refs/heads/topic-3");
+    ok(!later.ok, later.said);
+    ok(later.said.includes(`run.sh:2 in ${put} names a folder`), later.said);
+    // One still there at the end, in a file changed again since, is named once, by the commit that adds it.
+    await git(adas, "reset", "-q", "--hard", "HEAD~1");
+    writeFileSync(join(adas, "run.sh"), "cd ~/web\ncd /Users/zoe\nls\n"); // paths-ok
+    await git(adas, "commit", "-qam", "more");
+    const still = await git(adas, "push", "origin", "HEAD:refs/heads/topic-3");
+    ok(!still.ok, still.said);
+    // "names", not "each name": it's the only place the refusal gives.
+    ok(
+      still.said.includes(`remote:   run.sh:2 in ${put} names a folder`),
+      still.said,
+    );
     const passes = await push(adas, "topic-4", {
       "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
       "run.sh":

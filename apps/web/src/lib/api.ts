@@ -248,6 +248,8 @@ export interface Readme {
   size: number;
   markup: "markdown" | "text";
   html: string;
+  /** What the rendering leaves out, as it was written (lib/shown-html.ts). */
+  leftOut: readonly string[];
   truncated: boolean;
 }
 export interface Blame {

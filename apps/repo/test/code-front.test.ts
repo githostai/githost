@@ -10,6 +10,7 @@ import type {
 import type { CodeAction, CodeGranted } from "@githost/engine/contract";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
+import { LEFT_OUT } from "@githost/lib/left-out";
 import { describe, expect, it } from "vitest";
 import * as CodeActor from "../src/code/code-actor.ts";
 import { codeClient } from "../src/code/code-client.ts";
@@ -23,6 +24,8 @@ import { addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
+/** How the engine ends a rendered file that leaves nothing out: without it, an answer isn't kept. */
+const NOTHING_LEFT_OUT = `${LEFT_OUT}[]-->`;
 const FIRST = "2".repeat(40);
 const SECOND = "3".repeat(40);
 
@@ -75,7 +78,7 @@ function answered(
           oid: "7".repeat(40),
           size: 5,
           markup: "markdown",
-          html: `<p>${String(commit)} <a href="${at(links.blob, "docs/a%20b.md")}#user-content-x">a</a> <a href="${at(links.tree, "")}">all</a> <img src="${at(links.raw, "i.png")}"></p>`,
+          html: `<p>${String(commit)} <a href="${at(links.blob, "docs/a%20b.md")}#user-content-x">a</a> <a href="${at(links.tree, "")}">all</a> <img src="${at(links.raw, "i.png")}"></p>${NOTHING_LEFT_OUT}`,
           truncated: false,
         },
       };
@@ -287,7 +290,7 @@ describe("the front page's kept answers", () => {
       ok: true,
       value: {
         commit: FIRST,
-        html: `<p>${FIRST} <a href="/acme/front/blob?path=docs/a%20b.md#user-content-x">a</a> <a href="/acme/front/tree?path=">all</a> <img src="/acme/front/raw?path=i.png"></p>`,
+        html: `<p>${FIRST} <a href="/acme/front/blob?path=docs/a%20b.md#user-content-x">a</a> <a href="/acme/front/tree?path=">all</a> <img src="/acme/front/raw?path=i.png"></p>${NOTHING_LEFT_OUT}`,
       },
     });
     // Renamed, or named with a ref: an `&` is written as HTML writes it, as the engine does.

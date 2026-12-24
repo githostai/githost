@@ -35,6 +35,7 @@ import * as Search from "@githost/rest/search";
 import { ApiError } from "../api-error.ts";
 import type { CodeSearch, SearchCommit, SearchPage } from "../api.ts";
 import { fileQuery, repoPath } from "../format.ts";
+import { shownHtml } from "../shown-html.ts";
 import type { Person } from "../directory/people.ts";
 import type { TreeCommits } from "../api.ts";
 import { unpublishedOf, type SavedWork } from "../repo/saved.ts";
@@ -441,7 +442,7 @@ export function codeReads(d: CodeReadDeps) {
       },
     ) => {
       try {
-        return await json(
+        const read = await json(
           d,
           r,
           "readme",
@@ -453,6 +454,7 @@ export function codeReads(d: CodeReadDeps) {
             links: q.links ?? readmeLinks(r, q.ref ?? "HEAD"),
           }),
         );
+        return { ...read, ...shownHtml(read.html) };
       } catch (e) {
         if (
           e instanceof ApiError &&

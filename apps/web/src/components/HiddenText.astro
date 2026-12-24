@@ -1,0 +1,36 @@
+---
+/**
+ * "has hidden text": what a rendered comment or file leaves out of the page, opened to read as it was written
+ * (githost#1006). An agent reads the text as it was written, so its person can see all it's told. Quiet, like "edited":
+ * templates and tools leave notes this way, and most mean nothing by it. Nothing where nothing is left out.
+ *
+ * @example <HiddenText words={shown.leftOut} />
+ */
+import Popover from "./Popover.astro";
+import Hl from "./Hl.astro";
+interface Props {
+  words: readonly string[];
+  /** On a line of its own, it starts a sentence. */
+  alone?: boolean;
+  /** Which edge of the words the panel lines up with: "end" where they stand at the right. */
+  align?: "start" | "end";
+}
+const { words, alone = false, align = "start" } = Astro.props;
+---
+{words.length > 0 && (
+  <Popover class="hidden-text" buttonClass="hidden-text-btn" panelClass="hidden-text-panel" align={align}>
+    <Fragment slot="button">{alone ? "Has" : "has"} hidden text</Fragment>
+    <p>The page leaves this out. An agent that reads the text sees it.</p>
+    {words.map((w) => <pre tabindex="0"><Hl text={w} /></pre>)}
+  </Popover>
+)}
+<style is:global>
+  /* global: Popover draws the button and the panel, outside this component's scope */
+  .popover.hidden-text { display: inline-block; }
+  .hidden-text-btn { padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; line-height: 24px; text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; cursor: pointer; }
+  .hidden-text-btn:hover { color: var(--fg-default); text-decoration-color: currentcolor; }
+  /* 100% is the room between its button and the screen's far edge: it stops short of that edge, and takes the other side where there's too little. */
+  .hidden-text-panel { width: min(32rem, 100% - var(--space-4)); min-width: 15rem; max-height: min(24rem, 60vh); overflow-y: auto; padding: var(--pad-row); font-size: var(--text-sm); }
+  .hidden-text-panel p { margin: 0; color: var(--fg-muted); }
+  .hidden-text-panel pre { margin: var(--space-inline) 0 0; padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-container); background: var(--bg-inset); color: var(--fg-default); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

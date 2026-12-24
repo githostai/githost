@@ -82,7 +82,7 @@ const MISSED: Readonly<
   "pull-request-comments": [
     "comment on a pull request",
     "comments on pull requests",
-    "Each is on a pull request that didn't come.",
+    "Each is on a pull request that's only on GitHub, or that GitHub no longer lists.",
   ],
   "no-issue": [
     "comment without its issue",

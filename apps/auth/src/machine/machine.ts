@@ -23,6 +23,8 @@ interface MachineUse {
 type MachineVal = {
   readonly machineId: string;
   readonly name: string;
+  /** What it calls itself, where its person gave it another name; null where that's its name. */
+  readonly callsItself: string | null;
   readonly answer: MachineAnswer;
   /**
    * With `githost`: what was said before the yes goes too, including while the answer was no. Off,
@@ -50,6 +52,8 @@ type MachineSession = {
   readonly session: string;
   readonly machineId: string;
   readonly name: string;
+  /** What that person calls it, which is told to them alone; null where they gave it no name (githost/githost#928). */
+  readonly called: string | null;
   readonly transcripts: MachineAnswer;
   /** Whose machine it is, so who answers for it (askedOf). */
   readonly askedId: number;
@@ -146,6 +150,8 @@ interface MachineAsked {
   readonly yes: string | undefined;
   /** When the machine was first kept, or kept anew after its person removed it; undefined where it isn't kept. */
   readonly askedAt?: number | undefined;
+  /** What they call it, null for no name of their own. Undefined: it isn't kept, or their object didn't say. */
+  readonly called?: string | null | undefined;
   /** The yes `chosenAt` names was about a machine they've removed since. */
   readonly over?: true | undefined;
 }

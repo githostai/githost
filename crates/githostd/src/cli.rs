@@ -14,7 +14,6 @@ pub const INTERNAL: &[&str] = &[
     "container",
     "credential",
     "lfs-clean",
-    "lfs-system",
     "token",
     "alive",
     "before-command",

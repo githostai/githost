@@ -103,7 +103,12 @@ function pullView(
     draft: p.draft,
     author: nameOf(named, p.issue.author),
     ...viaField(p.issue.author),
-    head: { ref: p.head.ref, sha: p.head.oid, repo_id: p.head.repoId },
+    // No repository's, for a pull request copied from GitHub that came from a fork there.
+    head: {
+      ref: p.head.ref,
+      sha: p.head.oid,
+      repo_id: p.head.repoId === Pulls.NEVER_HERE ? null : p.head.repoId,
+    },
     // A fork's head this repository has no copy of, and why: the pull request needs its fork.
     ...(Pulls.headMissing(p) === null
       ? {}

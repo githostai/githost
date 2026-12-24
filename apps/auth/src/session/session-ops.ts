@@ -1195,7 +1195,13 @@ function recordRun(
       // Open or closed, githost can't wake it there: its lists say where to go (githost#981).
       ...(window === undefined
         ? {}
-        : { window: { account: window.askedId, computer: window.name } }),
+        : {
+            window: {
+              account: window.askedId,
+              // The lists tell it to that person alone, so by the name they gave it.
+              computer: window.called ?? window.name,
+            },
+          }),
     },
     now,
   );
