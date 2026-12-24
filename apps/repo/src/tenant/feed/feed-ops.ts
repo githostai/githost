@@ -2,7 +2,7 @@
 // head, its agents' activity, and the fed-views pull (org-views-design.md): one page of
 // repositories, reviews or events for the merge, with the reader's role signature. Each is a bounded
 // read: a page scans at most MAX_SCAN rows of the feed's own index, and ranks the reader by the one
-// rule on at most MAX_RANKED of their repositories, each once, so an event shows only where its
+// rule on at most MAX_RANKED of their repositories, each once (MAX_ACTED where it goes by repository), so an event shows only where its
 // repository does.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
@@ -227,6 +227,9 @@ function actedBy(
     q.repoId !== null
       ? [q.repoId]
       : FeedSql.actorRepos(sql, actorId, MAX_ACTED + 1);
+  // Everybody's are read some other way where they're in too many, so nobody's rank is asked for.
+  if (actorId === null && acted.length > MAX_ACTED)
+    return { incomplete: true, more: () => false, next: () => [] };
   for (const [id, held] of FeedSql.repoRanks(
     sql,
     acted.slice(0, MAX_ACTED),
