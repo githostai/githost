@@ -1355,6 +1355,7 @@ const haltRunner = live === undefined ? null : (() => {
               {stops === null ? <p>Every agent they made is revoked too, and every agent those made, including agents made for an organization. Their sessions stop.</p>
                 : stopCount === 0 ? <p>No agents stop with them: they have none working.</p>
                 : <p>{agentsWord(stopCount)} {stopCount === 1 ? "is" : "are"} revoked with them, and {stopCount === 1 ? "its" : "their"} sessions stop: every agent they made, and every agent those made.{orgStops.length > 0 && ` Among them ${orgStops.length === 1 && orgStops[0]!.n === 1 ? "is" : "are"} ${orgStopNames}, so what ${orgStops.length === 1 ? `${orgStops[0]!.owner} uses` : "those organizations use"} them for stops too.`}</p>}
+              {stopCount !== 0 || stops === null ? <p>What those agents hadn't pushed is kept where each one ran. On githost's machines, that's until the agent is retired.</p> : null}
               {alone === null && <p>githost couldn't check whether this leaves an organization with no owner who can act. The page after lists any it left.</p>}
               {alone !== null && alone.organizations.length > 0 && <p>It leaves {aloneNames} with no owner who can act. You can name {alone.organizations.length === 1 && !alone.more ? "one" : "an owner for each"} straight after.</p>}
               {alone !== null && !alone.complete && <p>Some organizations may be missing from this: not all of them have said who their owners are yet. The page after lists any it left.</p>}

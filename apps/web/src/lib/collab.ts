@@ -1032,7 +1032,7 @@ export const sentence = (s: string): string => {
 };
 
 /** "builder" / "builder and critic" / "builder, critic and ada". */
-export function names(xs: string[]): string {
+export function names(xs: readonly string[]): string {
   if (xs.length <= 1) return xs[0] ?? "";
   return `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 }
