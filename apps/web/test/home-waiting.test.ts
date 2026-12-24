@@ -460,6 +460,44 @@ void test("a question its session fell asleep on is quoted, and answered where i
   assert.equal(row.since, T0);
 });
 
+void test("a step its session fell asleep on shows its command, and one it went on without leaves the session's own line (githost#1004)", () => {
+  const session = needs(
+    asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),
+  );
+  const of = (waits: boolean) =>
+    waitingOf(
+      from({
+        needs: session,
+        ready: [
+          line("permission", {
+            who: "mara/scout",
+            since: T0 + HOUR,
+            repo: null,
+            repoId: null,
+            href: "/agents/mara/scout#question",
+            act: "Answer",
+            step: {
+              wants: "run a command",
+              what: "git rm -r charts/2024",
+              waits,
+              held: false,
+            },
+          }),
+        ],
+      }),
+    );
+  const [late, ...more] = of(true);
+  assert.deepEqual(more, []);
+  assert.equal(late?.step, "git rm -r charts/2024");
+  assert.equal(
+    late.words,
+    "Asks to run a command, and went to sleep before you answered. Your answer wakes it.",
+  );
+  assert.equal(late.act?.href, "/agents/mara/scout#question");
+  assert.equal(late.since, T0);
+  assert.equal(of(false)[0]?.step, undefined);
+});
+
 void test("a question Claude Code stands still for is said in its own words, in place of the line that one is open (githost#841)", () => {
   const held = (wants: string, what: string) =>
     line("permission", {
