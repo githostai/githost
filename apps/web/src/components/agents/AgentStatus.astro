@@ -228,7 +228,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           ? <a class="sr-act" href={`${sessionsPath(a.login, { confirm: "renew" })}#renew`}>Renew…<span class="sr-only"> {shown}</span></a>
           : act === "renew"
           ? <a class="sr-act" href={agentPath(a.login)}>{failed === null ? <>Restart…<span class="sr-only"> {shown}</span></> : `Restart ${shown}…`}</a>
-          : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
+          : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Start it again…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
     {idle !== null && (idleMine ? (

@@ -565,6 +565,11 @@ interface EnqueueAnswer {
   readonly standing?: StandingBy | undefined;
 }
 
+/** `POST /sessions/stop-agents`: whose sessions on it to stop, at most as many as it keeps live. */
+interface StopAgentsBody {
+  readonly agents: readonly number[];
+}
+
 /** `POST /sessions/stop`: how many sessions it stopped, each now stopping (githost#245). */
 interface StopSessionsAnswer {
   readonly stopped: number;
@@ -1002,6 +1007,7 @@ export type {
   EnqueueBody,
   EnqueueRefusal,
   EnqueueAnswer,
+  StopAgentsBody,
   StopSessionsAnswer,
   TakeAnswer,
   JobResult,

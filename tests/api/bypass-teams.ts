@@ -12,6 +12,18 @@ interface Protection {
   };
 }
 
+interface TeamPage {
+  data: {
+    organization: {
+      teams: {
+        totalCount: number;
+        nodes: { slug: string }[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    };
+  };
+}
+
 export async function bypassTeams(t: Helpers) {
   const { check, ok, call, git, eq, bearer, remote, sh, tmp, R } = t;
   const expect: Helpers["expect"] = t.expect;
@@ -50,6 +62,37 @@ export async function bypassTeams(t: Helpers) {
     "PUT",
     `/api/v3/orgs/${org}/teams/release/memberships/${encodeURIComponent(mo.name)}`,
     { auth: bearer(uma) },
+  );
+  // gh finds a team's id here before it asks for its review: each page goes on from the last one's slug.
+  await check(
+    "teams: GraphQL pages an organization's teams by slug, one at a time",
+    async () => {
+      // Made last, first by slug: an order by id would tell.
+      for (const name of ["Night watch", "Boats"])
+        await ok("POST", `/api/v3/orgs/${org}/teams`, {
+          auth: bearer(uma),
+          body: { name },
+        });
+      const seen: string[] = [];
+      let after: string | null = null;
+      // One read past the last, for the page that says there's no more.
+      for (let page = 0; page < 4; page++) {
+        const r: TeamPage = await ok<TeamPage>("POST", "/api/graphql", {
+          auth: bearer(uma),
+          body: {
+            query:
+              "query($org:String!,$after:String){ organization(login:$org){ teams(first:1, after:$after){ totalCount nodes{ slug } pageInfo{ hasNextPage endCursor } } } }",
+            variables: { org, after },
+          },
+        });
+        const { teams } = r.data.organization;
+        eq(teams.totalCount, 3, "how many teams there are");
+        seen.push(...teams.nodes.map((n) => n.slug));
+        if (!teams.pageInfo.hasNextPage) break;
+        after = teams.pageInfo.endCursor;
+      }
+      eq(seen, ["boats", "night-watch", "release"], "each team once, by slug");
+    },
   );
   await ok("POST", `/api/v3/orgs/${org}/repos`, {
     auth: bearer(uma),

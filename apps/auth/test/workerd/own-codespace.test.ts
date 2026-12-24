@@ -191,6 +191,8 @@ describe("who is at work in a codespace", () => {
           agentId,
           runnerId: idOf(name),
           since: 1,
+          startedBy: null,
+          letIn: null,
         });
       };
       const now = (): readonly (number | undefined)[] => [
@@ -252,6 +254,8 @@ describe("how many agents work in a codespace", () => {
           agentId,
           runnerId: id,
           since,
+          startedBy: null,
+          letIn: null,
         });
       };
       const says = (taken: number, at: number): void => {
