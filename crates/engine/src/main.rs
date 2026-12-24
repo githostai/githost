@@ -5148,10 +5148,10 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
 }
 
 /// The stored bytes a commit is worth filling the cache for: a fetch of at least that many commits for the
-/// repository's size is built from the filled cache (`write_cold`). By range, a commit's comparison takes about 4 ms,
-/// and a fill brings 100 KB or so in that time (the trial instance, December 23, 2026: 7,432 commits in 27 s, and that
-/// repository's packs in 3 to 5 s).
-const FILLED_FOR: u64 = 100_000;
+/// repository's size is built from the filled cache (`write_cold`). On the trial instance (December 23, 2026), 7,432
+/// commits were counted in 27 s by range and 9 s from the cache, so each saves about 2.4 ms, in which a fill brings
+/// some 285 KB (425 MB of packs in 2.9 to 4.9 s).
+const FILLED_FOR: u64 = 250_000;
 
 /// A fetch's pack while the cache lacks some of its packs: built by range, or from the cache filled first, where that's
 /// sooner (many commits, `FILLED_FOR`) or by range can't (past FETCH_BYTES_BY_RANGE, past its store's gets, a get that
