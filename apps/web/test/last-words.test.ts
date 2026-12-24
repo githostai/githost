@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Under } from "../src/lib/account/answers.ts";
 import {
+  saidUnder,
   settledBy,
   stoppedSince,
   wordsToShow,
@@ -32,7 +33,6 @@ const said = (over: Partial<LastWords> = {}): LastWords => ({
   from: 40,
   ...over,
 });
-const none = new Map<string, Under>();
 
 void test("an agent has stopped once its turn is over, asleep or up, and not while it's at work or asking", () => {
   assert.equal(stoppedSince(undefined), null);
@@ -54,31 +54,31 @@ void test("an agent has stopped once its turn is over, asleep or up, and not whi
   );
 });
 
-void test("its last words show where they're newer than its status, and nowhere twice", () => {
-  assert.deepEqual(wordsToShow(said(), 200, { at: 50 }, none), said());
+void test("its last words show where they're newer than its status, and it has stopped", () => {
+  assert.deepEqual(wordsToShow(said(), 200, { at: 50 }), said());
   // It never said a status: they're all there is.
-  assert.deepEqual(wordsToShow(said(), 200, null, none), said());
-  assert.equal(wordsToShow(said(), 200, { at: 195 }, none), null);
+  assert.deepEqual(wordsToShow(said(), 200, null), said());
+  assert.equal(wordsToShow(said(), 200, { at: 195 }), null);
   // githost then asked for its status: that one is part of the same ending, and one from before isn't (githost#1032).
   const asked = said({ remindedAt: 193 });
-  assert.deepEqual(wordsToShow(asked, 200, { at: 195 }, none), asked);
-  assert.equal(wordsToShow(asked, 200, { at: 192 }, none), null);
-  assert.equal(wordsToShow(said(), null, { at: 50 }, none), null);
-  assert.equal(wordsToShow(undefined, 200, { at: 50 }, none), null);
-  const under = (from: number) =>
-    new Map<string, Under>([
-      [
-        "m1",
-        {
-          kind: "said",
-          session: "s1",
-          words: [{ text: "x", cut: false, at: 190, from }],
-          more: false,
-        },
-      ],
-    ]);
-  assert.equal(wordsToShow(said(), 200, { at: 50 }, under(40)), null);
-  assert.deepEqual(wordsToShow(said(), 200, { at: 50 }, under(8)), said());
+  assert.deepEqual(wordsToShow(asked, 200, { at: 195 }), asked);
+  assert.equal(wordsToShow(asked, 200, { at: 192 }), null);
+  assert.equal(wordsToShow(said(), null, { at: 50 }), null);
+  assert.equal(wordsToShow(undefined, 200, { at: 50 }), null);
+});
+
+void test("its last words are under a message where that's what the message's answer has", () => {
+  const under = (from: number, session = "s1"): Under => ({
+    kind: "said",
+    session,
+    words: [{ text: "x", cut: false, at: 190, from }],
+    more: false,
+  });
+  assert.equal(saidUnder(said(), under(40)), true);
+  assert.equal(saidUnder(said(), under(8)), false);
+  assert.equal(saidUnder(said(), under(40, "s2")), false);
+  assert.equal(saidUnder(said(), { kind: "silent", session: "s1" }), false);
+  assert.equal(saidUnder(said(), undefined), false);
 });
 
 void test("a page drawn just as it stopped reads itself again once its last lines have had time to come", () => {

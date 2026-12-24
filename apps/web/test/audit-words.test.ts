@@ -948,6 +948,74 @@ void test("a key's entries say what was done with it", () => {
   );
 });
 
+void test("what moved in a key's entries is in words, never as it's kept", () => {
+  const key = { on: { kind: "key", id: "a104.4" } } as const;
+  const where = {
+    hosts: ["api.example.com"],
+    headers: [{ header: "authorization", how: "bearer" }],
+    calls: null,
+  };
+  const state = { version: 1, savedBy: 101, savedAt: 1_000, where };
+  const changes = (e: Partial<Audit.Entry>) =>
+    rowOf("geo", listed({ ...key, ...e }, { key: "NPM_TOKEN" })).changes;
+  deepStrictEqual(
+    changes({
+      what: "key",
+      after: {
+        ...state,
+        saverHome: 104,
+        restoredFrom: "r9.2",
+        sentDespite: "Stripe",
+      },
+    }),
+    [
+      { name: "Saved by", before: "—", after: "mona" },
+      { name: "Saved", before: "—", after: { at: 1_000 } },
+      { name: "Sent to", before: "—", after: "api.example.com" },
+      {
+        name: "Saved though it looked like a key for",
+        before: "—",
+        after: "Stripe",
+      },
+      { name: "Sent as", before: "—", after: "a bearer token" },
+      { name: "Requests", before: "—", after: "any" },
+    ],
+  );
+  // Only the part that changed.
+  deepStrictEqual(
+    changes({
+      what: "key",
+      before: state,
+      after: {
+        ...state,
+        version: 2,
+        where: {
+          ...where,
+          calls: [{ name: "read", method: "GET", path: "/v1/**" }],
+        },
+      },
+    }),
+    [{ name: "Requests", before: "any", after: "GET /v1/**" }],
+  );
+  const use = { givenBy: 101, givenAt: 1_000, until: null, mayPassOn: true };
+  const who = { kind: "account", id: AGENT } as const;
+  deepStrictEqual(
+    changes({ what: "key-use", who, after: { from: AGENT, ...use } }),
+    [
+      { name: "Passed on by", before: "—", after: "geo/atlas" },
+      { name: "Given by", before: "—", after: "mona" },
+      { name: "Given", before: "—", after: { at: 1_000 } },
+      { name: "May pass it on", before: "—", after: "yes" },
+    ],
+  );
+  deepStrictEqual(
+    changes({ what: "key-use", who, after: { from: null, ...use } }).map(
+      (c) => c.name,
+    ),
+    ["Given by", "Given", "May pass it on"],
+  );
+});
+
 void test("a skipped branch rule says which branch, what was skipped and the commits, in words", () => {
   const changes = (after: Record<string, unknown>, before = {}) =>
     rowOf(

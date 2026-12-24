@@ -1,6 +1,7 @@
 // What an agent's history says as one session ends for another (githost/githost#981): somebody who restarted their agent
 // wants to know whether it still knows what it was doing, so the new session says whether its conversation went on.
 import type { AgentSession } from "../sessions";
+import { freshWords } from "./agent-state.ts";
 
 type Following = Pick<
   AgentSession,
@@ -26,7 +27,7 @@ function beganOf(s: Following): Pick<WentOn, "began" | "why"> {
     ? { began: "Started again, with the same conversation" }
     : {
         began: "Began a new conversation",
-        why: `It couldn't go on with the last one${s.freshWhy === null ? "" : `: ${s.freshWhy}`}`,
+        why: `It couldn't go on with the last one${s.freshWhy === null ? "" : `: ${freshWords(s.freshWhy)}`}`,
       };
 }
 

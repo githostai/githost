@@ -261,9 +261,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
     subrequests: 2,
-    // At most 1,000 entries looked at (a row each), and the names of the 100 it answers: about 11 rows for a key's use,
-    // which names a giver, an agent, a key and its repository (1,207 for a page of 100, tenant-domain.test.ts).
-    rows: { read: 2_200, written: 0 },
+    // At most 1,000 entries looked at (a row each), and the names of the 100 it answers: about 14 rows for a key's use
+    // an agent passed on, which names a giver, both agents, a key and its repository (1,507 for a page of 100,
+    // tenant-domain.test.ts).
+    rows: { read: 2_550, written: 0 },
     summary:
       "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&by=&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. `by` is the id of whoever did it, or began what it followed from, and is read by an index. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },

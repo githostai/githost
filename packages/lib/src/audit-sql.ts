@@ -511,12 +511,14 @@ function auditAccountIds(entry: Audit.Entry): number[] {
       ? Number(entry.on.id)
       : undefined,
     // Who gave or saved what stood (a key's `givenBy`, `savedBy`): an account's id. A page of agents
-    // below (`accounts`, role-below). And whose budget money moved between (`from`, funds).
+    // below (`accounts`, role-below). And whose budget money moved between, or who passed a key on (`from`).
     ...[entry.before, entry.after].flatMap((state) =>
       state === null
         ? []
         : Object.entries(state).flatMap(([k, v]) =>
-            (k.endsWith("By") || (entry.what === "funds" && k === "from")) &&
+            (k.endsWith("By") ||
+              (k === "from" &&
+                (entry.what === "funds" || entry.what === "key-use"))) &&
             typeof v === "number"
               ? [v]
               : k === "accounts" && Array.isArray(v)

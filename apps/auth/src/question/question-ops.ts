@@ -121,6 +121,7 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     held: b.held !== false,
     rule: off ? null : wordsIn(b.rule, "rule", Permission.MAX_RULE),
     uses: b.uses === true,
+    points: b.points === true,
   };
 }
 
@@ -143,7 +144,11 @@ function parseOverBody(body: unknown): Question.OverBody {
   const said: unknown = isRecord(body) ? body.how : undefined;
   const how = Question.SAID.find((s) => s === said);
   if (how === undefined) throw invalid("how: " + Question.SAID.join(", "));
-  return { ...from, how };
+  const gave: unknown = isRecord(body) ? (body.result ?? null) : null;
+  const result = Question.RESULTS.find((r) => r === gave) ?? null;
+  if (gave !== null && (result === null || how !== "allowed"))
+    throw invalid("result, with how: allowed: " + Question.RESULTS.join(", "));
+  return { ...from, how, result };
 }
 
 /** A reply's own part: whether it answers what was asked is judged beside that (QuestionReplyOps.requireFits). */
@@ -536,7 +541,7 @@ function over(
   const { context } = access;
   context.storage.transactionSync(() => {
     if (PermissionSql.select(context.sql, id) !== undefined) {
-      PermissionOps.over(access, id, body.how, now);
+      PermissionOps.over(access, id, body, now);
       return;
     }
     const q = itsOwn(access, id, body);
@@ -546,14 +551,18 @@ function over(
       wrote(context, now, true);
       return;
     }
-    if (q.endedAt !== null) {
-      QuestionSql.setEnded(context.sql, id, body.how);
-      return;
+    if (q.endedAt !== null) QuestionSql.setEnded(context.sql, id, body.how);
+    else {
+      // Before its words go.
+      QuestionReplyOps.keep(context, q, body.how, now);
+      QuestionSql.end(context.sql, id, body.how, now);
+      wrote(context, now);
     }
-    // Before its words go.
-    QuestionReplyOps.keep(context, q, body.how, now);
-    QuestionSql.end(context.sql, id, body.how, now);
-    wrote(context, now);
+    if (
+      body.result !== null &&
+      QuestionSql.setResult(context.sql, id, body.result)
+    )
+      wrote(context, now, true);
   });
 }
 
