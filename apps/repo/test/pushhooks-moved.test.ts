@@ -266,6 +266,17 @@ describe("a repository's one register.ts, carried over", () => {
       ).toContain(
         `still here beside .githost/mods/${name}: delete the old one`,
       );
+    // A folder that lists a name twice: nothing of it is taken, though one of the two is a mod already here.
+    const twice = ".githost/mods lists greet.ts twice";
+    expect(
+      await push({
+        error: twice,
+        mods: [
+          { name: "register.ts", oid: BLOB, source: "x" },
+          { name: "register.ts", oid: "d".repeat(40), source: "y" },
+        ],
+      }),
+    ).toBe(twice);
     // Deleted, it ends; moved as it was, it's the same mod.
     expect(await push({})).toMatchObject({ write: { mods: [] } });
     expect(

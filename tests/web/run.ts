@@ -5446,6 +5446,85 @@ jobs:
   );
 
   await check(
+    "a repository's Activity at a time: a day and an hour lead there, its views keep the hour, and it leads to all that happened there then (githost/githost#998)",
+    async () => {
+      const HOUR = 3_600_000;
+      const now = Date.now();
+      const page = "/acceptance/atlas/activity";
+      const stamp = (ms: number): string => new Date(ms).toISOString();
+      const words = (html: string): string =>
+        html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+      const asked = await b.get(page + "?day=last-night&hour=2");
+      const to = (asked.location ?? "").replace(BASE, "");
+      expect(
+        asked.status === 303 &&
+          /^\/acceptance\/atlas\/activity\?from=[\dT:-]+Z&to=[\dT:-]+Z$/.test(
+            to,
+          ),
+        `last night at two: ${asked.status} ${to}`,
+      );
+      const then = `from=${stamp(now - HOUR)}&to=${stamp(now + 1000)}`;
+      const r = await b.get(`${page}?${then}`);
+      expect(r.status === 200, `status ${r.status}`);
+      expect(
+        /\d+ updates?(, latest first| of it)/.test(words(r.html)),
+        "the hour just gone lists no updates",
+      );
+      const links = [...r.html.matchAll(/href="([^"]+)"/g)].map((m) =>
+        (m[1] ?? "").replaceAll("&amp;", "&").replaceAll("&#38;", "&"),
+      );
+      expect(
+        links.some(
+          (l) =>
+            l.startsWith(page + "?ref=refs%2Fheads%2Fmain&from=") &&
+            l.includes("&to="),
+        ),
+        "Only main doesn't keep the hour",
+      );
+      const all = links.find((l) =>
+        l.startsWith("/activity?repo=acceptance%2Fatlas&from="),
+      );
+      if (all === undefined)
+        throw new Error(
+          `no way to all that happened then: ${links.filter((l) => l.includes("activity")).join(" ")}`,
+        );
+      const there = await b.get(all);
+      expect(there.status === 200, `${all}: status ${there.status}`);
+      expect(
+        /\d+ events?(, latest first| of it)/.test(words(there.html)),
+        `${all} lists no events`,
+      );
+      const repos = new Set(
+        [
+          ...there.html.matchAll(/&quot;repo&quot;:\[0,&quot;([^&]+)&quot;/g),
+        ].map((m) => m[1]),
+      );
+      expect(
+        repos.size === 1 && /^(acceptance\/)?atlas$/.test([...repos][0] ?? ""),
+        `it isn't one repository's: ${[...repos].join(", ")}`,
+      );
+      const quiet = await b.get(
+        `${page}?from=${stamp(now - 40 * 24 * HOUR)}&to=${stamp(now - 39 * 24 * HOUR)}`,
+      );
+      expect(
+        words(quiet.html).includes("No updates then, or before it."),
+        "a quiet day isn't said",
+      );
+      const none = await b.get(
+        "/activity?repo=acceptance%2Fno-such-repository",
+      );
+      expect(none.status === 404, `no such repository: ${none.status}`);
+      for (const [path, html] of [
+        [page, r.html],
+        [all, there.html],
+      ] as const) {
+        const v = await audit(path, html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+    },
+  );
+
+  await check(
     'a profile with no activity shows a blank slate, never "latest 0 events"',
     async () => {
       await api("POST", "/acceptance/agents", { body: { name: "idle" } });

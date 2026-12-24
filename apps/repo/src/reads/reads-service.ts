@@ -552,6 +552,8 @@ async function repoPage<T, R>(
     readonly repoId: number;
     readonly actorId: number | null;
     readonly kinds?: readonly string[] | undefined;
+    /** Events only, on a first page: the newest before this moment. */
+    readonly until?: number | undefined;
     readonly narrow: Reviews.Narrow | null;
   },
   kind: Kind<T, R>,
@@ -565,9 +567,12 @@ async function repoPage<T, R>(
   /** Whether its list stopped at its cap (Reviews.ReviewsAnswer's `incomplete`). */
   readonly incomplete: boolean;
 } | null> {
-  const before = Merge.decodeCursor(q.cursor);
   const tenantId = await repoTenantOf(directory, q.repoId);
   if (tenantId === null) return null;
+  const before =
+    q.until === undefined
+      ? Merge.decodeCursor(q.cursor)
+      : Merge.eventsUntil([tenantId], q.until);
   const at = before.get(tenantId) ?? null;
   if (at === Merge.END) return null;
   const page = await TenantClient.pull(
@@ -607,7 +612,7 @@ async function repoPage<T, R>(
     cursor: Merge.encodeCursor(merged.positions),
     total: totalOf([{ tenantId, page, ranked: null }]),
     tail:
-      q.cursor === null && page.head !== undefined
+      q.cursor === null && q.until === undefined && page.head !== undefined
         ? Merge.encodeCursor(new Map([[tenantId, String(page.head)]]))
         : null,
     withheld: withheldOf([page]),
@@ -653,6 +658,7 @@ async function repoEventsPage(
     readonly repoId: number;
     readonly actorId: number | null;
     readonly kinds?: readonly string[] | undefined;
+    readonly until?: number | undefined;
   },
 ): Promise<Reads.EventsAnswer> {
   const page = await repoPage(
@@ -2175,11 +2181,8 @@ async function routeReadsService(
       const after = await position("after");
       const cursor = after === null ? await position("cursor") : null;
       const until = untilOf(url);
-      if (
-        until !== undefined &&
-        (after !== null || cursor !== null || inRepo !== null)
-      )
-        return contract("until is a first page's, of every repository");
+      if (until !== undefined && (after !== null || cursor !== null))
+        return contract("until is a first page's");
       const actorId = optionalId(url, "actorId");
       const answer = await eventsAnswer(env, directory, ports, reader, {
         after,

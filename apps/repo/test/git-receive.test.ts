@@ -4326,7 +4326,7 @@ describe("RepoService POST /git/receive", () => {
         }),
       }),
     );
-    const tags = Array.from({ length: 12 }, (_, i) => ({
+    const tags = Array.from({ length: 13 }, (_, i) => ({
       ref: "refs/tags/v" + String(i),
       old: ZERO_OID,
       new: A,
@@ -4371,6 +4371,9 @@ describe("RepoService POST /git/receive", () => {
     expect(said).toMatch(
       /githost: 4 tags were refused for one reason: githost can't tell whether [^"]* or push fewer branches and tags at a time\)"/,
     );
+    // Whoever's push was refused reads that first, before what became of the tags that came.
+    const about = said.indexOf("4 tags in this push got no events");
+    expect(about).toBeGreaterThan(said.lastIndexOf("refused for one reason"));
   });
 
   it("holds a token without workflows: write off each path that runs with secrets, and lets one with it through", async () => {

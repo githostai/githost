@@ -1015,7 +1015,21 @@ describe("the merged reads", () => {
     ]);
     expect((await from("&until=100")).events).toEqual([]);
     expect((await from("&until=501")).events[0]?.at).toBe(500);
-    for (const bad of ["&until=noon", "&until=400&repoId=601"])
+    // One repository's, from its own owner's feed.
+    const inOrg = await from("&until=400&repoId=" + String(REPOS.orgRepo));
+    expect(inOrg.events.map((e) => [e.tenantId, e.at])).toEqual([
+      [A.org, 200],
+      [A.org, 300],
+    ]);
+    expect(inOrg.tail).toBeNull();
+    const onward = await from(
+      "&repoId=" + String(REPOS.orgRepo) + "&cursor=" + (inOrg.cursor ?? ""),
+    );
+    expect(onward.events.map((e) => e.at)).toEqual([100]);
+    for (const bad of [
+      "&until=noon",
+      "&until=400&cursor=" + (then.cursor ?? ""),
+    ])
       expect(
         (
           await service(
