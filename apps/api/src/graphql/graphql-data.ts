@@ -12,6 +12,7 @@ import {
   reposNamesIdsAndLogins,
   type DirectoryRepo,
 } from "@githost/directory/read";
+import type { Team } from "@githost/github-shapes/orgs";
 import type { Account } from "@githost/github-shapes/users";
 import { isUnanswered } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
@@ -52,15 +53,20 @@ import * as RestPulls from "@githost/rest/pulls";
 import * as RestRepos from "@githost/rest/repos";
 import { narrowOf } from "@githost/rest/search";
 import { LINKED_LIMIT, linkedIssues } from "@githost/rest/search-linked";
+import { teamsSeen } from "@githost/rest/teams";
 import { readOrder, type IssueQuery } from "@githost/rest/search-query";
 import type * as Releases from "@githost/repo/releases";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import {
   issueTypes as listIssueTypes,
   listRepos as listTenantRepos,
+  teamsBySlug,
   type Directory,
   type IssueTypes,
 } from "@githost/repo/tenant";
+
+/** A page of an organization's teams. */
+type GraphqlTeams = Awaited<ReturnType<typeof teamsBySlug>>;
 
 /** A repository the request reads: one it opened, or one its issues link to. */
 type GraphqlRepo = GraphqlOpened | GraphqlOtherRepo;
@@ -317,6 +323,14 @@ class GraphqlData {
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
   private readonly ruleReads = new Memo<readonly Protection.Val[]>();
   private readonly typeReads = new Memo<readonly IssueTypes.Val[]>();
+  private readonly teamPages = new Memo<GraphqlTeams>();
+  private askedTeams:
+    | {
+        readonly of: GraphqlRepo["dir"];
+        readonly ids: Set<number>;
+        readonly names: Promise<ReadonlyMap<number, Team>>;
+      }
+    | undefined;
   private readonly totals = new Memo<number>();
   private readonly filePages = new Memo<
     Awaited<ReturnType<typeof RestCommits.listPullFiles>>
@@ -730,6 +744,59 @@ class GraphqlData {
       "types " + String(ownerId),
       async () => await listIssueTypes(this.deps.tenant, { tenantId: ownerId }),
     );
+  }
+
+  /**
+   * `teamList` source: a page of an organization's teams by slug, after `after` (1). Its Tenant shows
+   * them to those inside it; anyone else sees none, as on GitHub.
+   */
+  teams(ownerId: number, after: string, limit: number): Promise<GraphqlTeams> {
+    return this.teamPages.once(
+      "teams " + String(ownerId) + " " + JSON.stringify([after, limit]),
+      async () => {
+        try {
+          return await teamsBySlug(
+            this.deps.tenant,
+            { tenantId: ownerId },
+            { after, limit },
+          );
+        } catch (error) {
+          if (
+            error instanceof HttpError &&
+            [401, 403, 404].includes(error.status)
+          )
+            return { teams: [], next: null, total: 0 };
+          throw error;
+        }
+      },
+    );
+  }
+
+  /**
+   * `askedTeams` source: the teams a pull request asks a review of, by id, as their organization names
+   * them to the caller. Those asked for together, such as every pull request's on a page, are named in
+   * one read (1), of the first organization asked: a team of another one, as a search across
+   * repositories can show, isn't named.
+   */
+  async teamsAsked(
+    r: GraphqlRepo,
+    ids: readonly number[],
+  ): Promise<ReadonlyMap<number, Team>> {
+    if (ids.length === 0) return new Map();
+    if (this.askedTeams === undefined) {
+      const all = new Set<number>();
+      this.askedTeams = {
+        of: r.dir,
+        ids: all,
+        names: new Promise((resolve) => setTimeout(resolve, 0)).then(() =>
+          teamsSeen(this.deps, r.dir, [...all]),
+        ),
+      };
+    }
+    const asked = this.askedTeams;
+    if (asked.of.ownerId !== r.dir.ownerId) return new Map();
+    for (const id of ids) asked.ids.add(id);
+    return await asked.names;
   }
 
   /** `milestoneList` source, its page: milestones in `state`, from `page.cursor` (1). */
@@ -1977,7 +2044,8 @@ class GraphqlData {
   }
 
   /**
-   * `requestReviewsByLogin`: the teams its slugs name, by the org's Tenant (when there are any); then
+   * `requestReviewsByLogin` and `requestReviews`: the teams its slugs or ids name, by the org's Tenant
+   * (when there are any), which leaves out one that can't open the repository; then
    * with `union`, the reviewers and teams added (Repo POST /pulls/:n/requested_reviewers); without
    * it, the requested set replaced: the pull read (GET /pulls/:n), then what goes withdrawn (DELETE)
    * and what's new requested (POST). Then names. At most 5 (the logins' directory batch is the
@@ -1987,22 +2055,37 @@ class GraphqlData {
     r: GraphqlRepo,
     number: number,
     reviewers: readonly number[],
-    teamSlugs: readonly string[],
+    asked:
+      | { readonly slugs: readonly string[] }
+      | { readonly ids: readonly number[] },
     union: boolean,
   ): Promise<Named<Pulls.Stored>> {
     const c = this.deps.collab;
     const teams = await failing(
-      RestPulls.teamIdsOf(
-        this.deps,
-        r.dir,
-        teamSlugs,
-        (slug) =>
-          new GqlFail(
-            "NOT_FOUND",
-            "Could not resolve to a Team with the slug of '" + slug + "'.",
+      "slugs" in asked
+        ? RestPulls.teamIdsOf(
+            this.deps,
+            r.dir,
+            asked.slugs,
+            (slug) =>
+              new GqlFail(
+                "NOT_FOUND",
+                "Could not resolve to a Team with the slug of '" + slug + "'.",
+              ),
+            r.dir.id,
+          )
+        : RestPulls.teamsThatOpen(
+            this.deps,
+            r.dir,
+            asked.ids,
+            (id) =>
+              new GqlFail(
+                "NOT_FOUND",
+                "Could not resolve to a Team with the number " +
+                  String(id) +
+                  " that can open the repository.",
+              ),
           ),
-        r.dir.id,
-      ),
     );
     const now =
       union && reviewers.length + teams.length > 0

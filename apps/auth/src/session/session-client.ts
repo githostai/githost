@@ -647,13 +647,18 @@ async function getAnswers(
   access: Client.AccountAccess,
   ref: Account.Ref,
   asks: readonly Session.AnswerAsk[],
+  /** The session whose last words are wanted too. */
+  last?: string,
 ): Promise<Session.Answers> {
   const response = await Client.callAccount(
     access,
     ref,
     "GET",
     "/answers" +
-      query({ of: asks.map((a) => a.session + "." + a.delivery).join(",") }),
+      query({
+        of: asks.map((a) => a.session + "." + a.delivery).join(","),
+        ...(last === undefined ? {} : { last }),
+      }),
     null,
   );
   return response.json<Session.Answers>();

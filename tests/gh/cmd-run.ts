@@ -35,7 +35,7 @@ export default async function run(t: GhCtx) {
   );
   gina.git(["add", "."], dir);
   gina.git(["commit", "-qm", "ci"], dir);
-  gina.git(["push", "-q", `http://github.localhost/${full}.git`, "main"], dir);
+  gina.git(["push", "-q", `https://githost.test/${full}.git`, "main"], dir);
   /** Polls `f` until it answers something other than undefined, and returns that. */
   const until = async <T>(
     f: () => Promise<T | undefined>,
@@ -162,7 +162,7 @@ export default async function run(t: GhCtx) {
   );
   gina.git(["add", "."], dir);
   gina.git(["commit", "-qm", "workflows"], dir);
-  gina.git(["push", "-q", `http://github.localhost/${full}.git`, "main"], dir);
+  gina.git(["push", "-q", `https://githost.test/${full}.git`, "main"], dir);
   const at = ["-R", full];
   const newest = async (file: string): Promise<WorkflowRun | undefined> =>
     (
