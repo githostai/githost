@@ -58,7 +58,7 @@ export async function readWikiLeft(
   }
 }
 
-/** Whether `branch`, by its short name, is what an agent left. */
+/** Whether `branch`, by its short name, is work githost saved: an agent's, or a person's codespace's. */
 export const isLeft = (branch: string): boolean => branch.startsWith("ended/");
 
 /** What came of a press: words for the page's `done` or `failed`, or the files both changed. */
@@ -115,7 +115,7 @@ export async function pressWikiLeft(
   return discardLeft(s, found.id, branch);
 }
 
-/** Discards what an agent left on `branch` of the wiki `wikiId`: the session's page and the wiki's compare page. */
+/** Discards the work saved on `branch` of the wiki `wikiId`: the session's page and the wiki's compare page. */
 export async function discardLeft(
   s: Services,
   wikiId: number,
@@ -123,7 +123,10 @@ export async function discardLeft(
 ): Promise<{ readonly done: string } | { readonly failed: string }> {
   // Any other branch is deleted from the wiki's Branches page.
   if (!isLeft(branch))
-    return { failed: "That isn't a wiki page an agent left." };
+    return {
+      failed:
+        "githost didn't save this branch. Delete it on the wiki's Branches page.",
+    };
   try {
     await deleteBranch(s, wikiId, branch);
     return {

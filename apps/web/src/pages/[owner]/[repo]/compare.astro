@@ -78,7 +78,7 @@ let posted: { title: string; body: string } | null = null;
 let refused: string | null = null;
 // A wiki's branch is published here instead: merged into the default one, which its readers see.
 let unpublished: string | null = null;
-// Or what an agent left there is discarded, by an administrator.
+// Or the work githost saved there is discarded, by an administrator.
 let undiscarded: string | null = null;
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
 if (form !== null && isWikiRepo(name) && form.get("action") === "discard-wiki") {
@@ -169,7 +169,7 @@ const headName = from.elsewhere ?? name;
 // A wiki's own repository takes no pull requests (repo refuses them).
 const wiki = isWikiRepo(name);
 const mayPropose = from.elsewhere === null ? viewerCan(repo, "contents:write") : s.viewerId !== null && viewerCan(repo, "pulls:write");
-/** What an agent left in a wiki, which an administrator may discard (repo's can.ts keeps saved work to them). */
+/** Work githost saved in a wiki, which an administrator may discard (repo's can.ts keeps saved work to them). */
 const mayDiscard = wiki && from.elsewhere === null && between && isLeft(refName(from.ref)) && viewerCan(repo, "administration:write");
 const discarding = q.get("confirm") === "discard-wiki";
 let cmp: Compare | null = null;

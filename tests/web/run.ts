@@ -2157,7 +2157,9 @@ jobs:
       const told = await b.get(home);
       expect(
         links(told.html) &&
-          plain(told.html).includes("left changes to this wiki unpublished"),
+          plain(told.html).includes(
+            "Changes from acceptance-agents/builder aren't published",
+          ),
         "Home doesn't say what builder left",
       );
       const list = await b.get(recent);

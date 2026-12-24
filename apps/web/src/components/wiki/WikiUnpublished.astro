@@ -1,17 +1,17 @@
 ---
 /**
- * The wiki pages agents left unpublished (githost/githost#986), for whoever can write the wiki: each time's, whose and
- * when, with a link to what publishing would change, where it's published or discarded (the comparison's page). With
- * `brief`, as Home has it, one line that leads there, or to the list on Recent edits when there are several.
+ * What githost saved of this wiki and nobody has published (githost/githost#986), for whoever can write the wiki: whose
+ * and when, with a link to what publishing would change, where it's published or discarded (the comparison's page).
+ * The name is plain: an agent's and a person's codespace's (`ada/scout`) look the same on a saved branch. With `brief`,
+ * as Home has it, one line that leads there, or to the list on Recent edits when there are several.
  *
  * @example <WikiUnpublished repo={name} into="main" left={unpublished} brief />
  */
-import { comparePath, counted } from "../../lib/format";
+import { comparePath } from "../../lib/format";
 import type { SavedWork } from "../../lib/repo/saved";
 import { wikiRecentPath, wikiRepo } from "../../lib/wiki";
 import Flash from "../Flash.astro";
 import Time from "../Time.astro";
-import Who from "../Who.astro";
 
 interface Props {
   /** The repository the wiki is of. */
@@ -25,16 +25,14 @@ interface Props {
 const { repo, into, left, brief = false } = Astro.props;
 const SHOWN = 20;
 const changes = (w: SavedWork) => comparePath(wikiRepo(repo), into, w.branch);
-/** The agents' names, each once, when they're few enough to say. */
-const names = [...new Set(left.map((w) => w.whose))];
 const [only] = left;
 ---
 {only !== undefined && (brief ? (
   <Flash>
     {left.length === 1 ? (
-      <><Who name={only.whose} kind="agent" /> left changes to this wiki unpublished{only.at !== undefined && <>{" "}<Time at={only.at} /></>}. <a href={changes(only)}>See what {only.whose.split("/").at(-1)} left</a></>
+      <>Changes from {only.whose} aren't published{only.at !== undefined && <>, saved <Time at={only.at} /></>}. <a href={changes(only)}>See what changed</a></>
     ) : (
-      <>{names.length === 1 ? <Who name={only.whose} kind="agent" /> : counted(names.length, "agent")} left changes to this wiki unpublished, {String(left.length)} times. <a href={`${wikiRecentPath(repo)}#unpublished`}>See what they are</a></>
+      <>Changes to this wiki were saved {String(left.length)} times and aren't published. <a href={`${wikiRecentPath(repo)}#unpublished`}>See what they are</a></>
     )}
   </Flash>
 ) : (
@@ -44,13 +42,13 @@ const [only] = left;
       {left.slice(0, SHOWN).map((w) => (
         <li class="wk-edit">
           <div class="grow">
-            <a class="wk-msg" href={changes(w)}>Changes {w.whose.split("/").at(-1)} left</a>
-            <p class="wk-meta"><Who name={w.whose} kind="agent" />{w.at !== undefined && <>{" "}<Time at={w.at} /></>}</p>
+            <a class="wk-msg" href={changes(w)}>Changes from {w.whose}</a>
+            {w.at !== undefined && <p class="wk-meta">Saved <Time at={w.at} /></p>}
           </div>
         </li>
       ))}
     </ul>
-    <p class="wk-before">{left.length > SHOWN && `And ${String(left.length - SHOWN)} more. `}Agents left these when their sessions ended. Only people who can write this wiki see them.</p>
+    <p class="wk-before">{left.length > SHOWN && `And ${String(left.length - SHOWN)} more. `}githost saved these when an agent's session or somebody's access ended. Only people who can write this wiki see them.</p>
   </section>
 ))}
 <style>

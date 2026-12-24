@@ -3,7 +3,7 @@ import { savedOn } from "@githost/auth/codespace";
 /** What somebody hadn't pushed, on the branch githost saved it to (`ended/<whose>/<time>`). */
 export interface SavedWork {
   branch: string;
-  /** Whose it is: a person's login, or an agent's (`ada/scout`). */
+  /** Whose it is, as the branch says: an agent (`ada/scout`), or a person's codespace (`ada/fuzzy-harbor`), which look the same. */
   whose: string;
   /** When it was saved, where the branch's name says so. */
   at: number | undefined;
