@@ -17,6 +17,10 @@
 // With LATE=1 the agent asks once more at the end, and its computer goes: the question is answered once githost has
 // taken the agent for asleep, and the computer starts again with nothing of Claude Code's running (githost#1004).
 //
+// With UNTOLD=1 it ends with questions githost isn't shown the words of, each answered at the computer (githost#1005):
+// where a data rule applies, where Claude Code doesn't say whether one does, and in a window its person opened by hand
+// and hasn't shared.
+//
 // With LAUNCH_S=20 Claude Code's launch command returns that much later, as on a slow machine: the agent then asks its
 // first question before githost has heard that it's at work (githost#948). PLUGIN=<folder> gives the computer another
 // plugin than this checkout's, such as a release's own.
@@ -28,7 +32,7 @@
 // runner is given this checkout's plugin with that one answer made up (withoutRules), and not the copy it carries.
 // The person has to be a test account: the walk makes an agent and a computer there, and removes both at the end.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,11 +48,16 @@ import { makeCode } from "../runner/join.ts";
 const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
 /** How much later Claude Code's launch command returns, in seconds. */
 const LAUNCH_S = Number(process.env["LAUNCH_S"] ?? "0");
+/** Whether questions are asked that githost isn't shown the words of. */
+const UNTOLD = process.env["UNTOLD"] === "1";
 /** Whether a question is answered after its computer has gone. */
 const LATE = process.env["LATE"] === "1";
 /** Room to join, wait out two notices and answer both. */
 export const minutes =
-  15 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20) + (LATE ? 25 : 0);
+  15 +
+  (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20) +
+  (LATE ? 25 : 0) +
+  (UNTOLD ? 15 : 0);
 
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -211,6 +220,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   let computer: string | undefined;
   let login: string | undefined;
   let resting: string | undefined;
+  const others: string[] = [];
   let passed: Server[] = [];
   try {
     step("makes an agent");
@@ -695,6 +705,149 @@ exit $s`;
     await waits("opened again");
     await shot("4-after", true);
 
+    if (UNTOLD) {
+      /** Another agent of theirs, told to run `command`. */
+      const another = async (which: string): Promise<string> => {
+        const { status } = await api("POST", "/user/agents", {
+          name: `${name}-${which}`,
+        });
+        check(`an agent for "${which}" is made`, status === 201, status);
+        others.push(`${me}/${name}-${which}`);
+        return `${me}/${name}-${which}`;
+      };
+      const asks = (command: string): string =>
+        `One thing.\nCALL Bash ${JSON.stringify({ command, description: "Make a file" })}`;
+      /** What its page and its person's notices say of it, and that no word of `secret` is in either. */
+      const reads = async (
+        agent: string,
+        secret: string,
+        why: RegExp,
+        picture: string,
+      ): Promise<void> => {
+        const from = Date.now();
+        await until(`the page of ${agent} says that it asks`, 240, async () => {
+          await page.goto(`${base}/agents/${agent}#question`);
+          if (await card.isVisible()) return true;
+          await sleep(3000);
+          return false;
+        });
+        const said = await card.innerText();
+        check(
+          "the page says why it's answered there",
+          why.test(said),
+          said.split("\n").filter((l) => l.includes("Answer it on"))[0],
+        );
+        console.log(
+          `  on its page ${String(Math.round((Date.now() - from) / 1000))} s after it was looked for`,
+        );
+        await looks(picture);
+        await until("its person has a notice", 180, async () =>
+          JSON.stringify((await api("GET", "/user/notices")).body).includes(
+            encodeURIComponent(agent.split("/")[1] ?? ""),
+          ),
+        );
+        const everywhere =
+          JSON.stringify((await api("GET", "/user/notices")).body) +
+          JSON.stringify(
+            (await api("GET", `/users/${encodeURIComponent(agent)}/questions`))
+              .body,
+          ) +
+          (await page.content());
+        check("none of the words are there", !everywhere.includes(secret));
+      };
+      const hook = join(plugin, "hooks", "register.ts");
+      const none = readFileSync(hook, "utf8");
+      const said = "([] as string[])";
+      for (const { which, rules, why } of [
+        {
+          which: "rule",
+          rules: '(["zdr"] as string[])',
+          why: /has a data rule/,
+        },
+        {
+          which: "unsaid",
+          rules: "(await $.session.info()).dataRules",
+          why: /didn't say whether/,
+        },
+      ]) {
+        step(`asks where githost isn't shown it: ${which}`);
+        writeFileSync(hook, none.replace(said, rules));
+        const agent = await another(which);
+        await stays(agent);
+        const command = `touch secret-${which}`;
+        const { status } = await api(
+          "POST",
+          `/users/${encodeURIComponent(agent)}/sessions`,
+          { runner: computer, message: asks(command) },
+        );
+        check("it's started", status === 202, status);
+        await reads(agent, `secret-${which}`, why, `6-${which}`);
+      }
+      writeFileSync(hook, none);
+
+      step("asks in a window opened by hand, whose words aren't shared");
+      const agent = await another("window");
+      const token = await api(
+        "POST",
+        `/users/${encodeURIComponent(agent)}/tokens`,
+        {
+          name: "a window",
+          permissions: { metadata: "read" },
+          repositories: "all",
+        },
+      );
+      check("it has a token of its own", token.status === 201, token.status);
+      const servers = {
+        mcpServers: {
+          githost: {
+            type: "http",
+            url: `${base}/mcp`,
+            headers: {
+              Authorization: `Bearer ${str(obj(token.body)["token"], "a token")}`,
+            },
+          },
+        },
+      };
+      const put = (file: string, text: string): string =>
+        `echo ${Buffer.from(text).toString("base64")} | base64 -d > ${file}`;
+      inside(
+        [
+          "mkdir -p ~/win",
+          put("~/win/servers.json", JSON.stringify(servers)),
+          "chmod 600 ~/win/servers.json",
+          put("~/win/first.txt", asks("touch ~/secret-window")),
+          `node -e 'const f=require("fs"),p=process.env.HOME+"/.claude.json",c=JSON.parse(f.readFileSync(p));(c.projects??={})[process.env.HOME+"/win"]={hasTrustDialogAccepted:true};f.writeFileSync(p,JSON.stringify(c))'`,
+          put(
+            "~/win/open.sh",
+            'cd ~/win && exec claude --plugin-dir /opt/githost-plugin --strict-mcp-config --mcp-config servers.json "$(cat first.txt)"',
+          ),
+        ].join(" && "),
+      );
+      const window = types("bash ~/win/open.sh");
+      try {
+        await reads(
+          agent,
+          "secret-window",
+          /transcripts from there stay there/,
+          "6-window",
+        );
+      } catch (error) {
+        console.log(window.said().slice(-1500));
+        throw error;
+      }
+      window.of.stdin?.write("\r");
+      await until("allowed there, it ran", 60, () =>
+        inside("ls ~/secret-window 2>/dev/null || true").includes("secret"),
+      );
+      await until("the page says that it's answered", 60, async () => {
+        await page.reload();
+        return !/Answer it on/.test(await page.locator("main").innerText());
+      });
+      check("answered there, the page no longer asks", true);
+      await shot("6-window-answered", true);
+      window.of.stdin?.write("\u0003\u0003");
+    }
+
     if (LATE) {
       step("answers once the computer has gone");
       const sent = await api("POST", `${at}/messages`, {
@@ -777,7 +930,7 @@ exit $s`;
       const gone = await api("DELETE", `/user/runners/${computer}`);
       check("the computer is removed", gone.status === 204, gone.status);
     }
-    for (const one of [login, resting]) {
+    for (const one of [login, resting, ...others]) {
       if (one === undefined) continue;
       const gone = await api(
         "DELETE",
