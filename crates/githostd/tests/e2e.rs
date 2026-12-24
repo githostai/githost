@@ -1699,8 +1699,8 @@ fn with_claude_codes_service_hung_a_session_ends_and_a_start_says_what_to_do() {
     assert_eq!(a["ok"], false, "{a}");
     let said = a["error"].as_str().unwrap();
     assert!(
-        said.contains("has stopped answering on this computer")
-            && said.contains("Restart the computer"),
+        said.contains("has stopped answering on the agent's computer")
+            && said.contains("Restart that computer"),
         "{a}"
     );
 }
