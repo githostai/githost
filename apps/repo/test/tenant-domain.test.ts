@@ -6970,6 +6970,26 @@ describe("roles for an Inbox's settle", () => {
     expect(await asked([A.member])).toEqual(["read"]);
     expect(await asked([A.stranger])).toEqual([]);
     expect(await asked([])).toEqual([]);
+    // One as deep as an agent may be: its Inbox names all eight above it, and the organization whose it is. Refused, none
+    // of its lines about a repository would ever reach it.
+    const deepest = [
+      ...Array.from(
+        { length: Reach.MAX_CHAIN - 1 },
+        (_, i) => 2 ** 40 + 50 + i,
+      ),
+      A.person,
+      A.org,
+    ];
+    expect(await asked(deepest, false)).toEqual(["admin"]);
+    expect(
+      (
+        await call(o, "POST", "/reach/roles", repoSvc("authorize"), {
+          repos: [REPOS.orgRepo],
+          accounts: [A.orgAgent],
+          chains: [{ accountId: A.orgAgent, chain: [...deepest, A.member] }],
+        })
+      ).status,
+    ).toBe(400);
   });
 
   it("puts an organization's agent on a repository's Agents page while everyone up its chain has a role there", async () => {
