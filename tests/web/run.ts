@@ -1374,13 +1374,7 @@ jobs:
   await git(ww, "push", "-q", "origin", "draft");
   // Saved as an agent's session does it: by the agent, under its own name in ended/.
   const wikiSaved = "ended/acceptance-agents/builder/20261223T200000Z";
-  await api("POST", "/api/v3/repos/acceptance/atlas.wiki/git/refs", {
-    auth: `Bearer ${builder.token}`,
-    body: {
-      ref: `refs/heads/${wikiSaved}`,
-      sha: await git(ww, "rev-parse", "HEAD"),
-    },
-  });
+  await git(ww, "push", "-q", "origin", `HEAD:refs/heads/${wikiSaved}`);
   // And one to publish.
   await git(ww, "checkout", "-qb", "ready", "main");
   writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
