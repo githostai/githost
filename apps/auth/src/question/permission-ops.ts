@@ -100,17 +100,19 @@ const NAMED_BY: Readonly<Record<string, string>> = {
  * The step as a message names it, on one line: "make deploy", or the file it writes. Any other tool by its name and
  * what it was given, so an agent with two such steps can tell which was answered.
  */
-function nameOf(q: Pick<Permission.Val, "tool" | "input">): string {
+function nameOf(q: Pick<Permission.Val, "tool" | "input">): {
+  readonly name: string;
+  readonly cut: boolean;
+} {
   const input: unknown = JSON.parse(q.input ?? "{}");
   const by = Object.hasOwn(NAMED_BY, q.tool) ? NAMED_BY[q.tool] : undefined;
   const named: unknown =
     by !== undefined && typeof input === "object" && input !== null
       ? Reflect.get(input, by)
       : undefined;
-  return codeOf(
-    typeof named === "string" ? named : `${q.tool} ${q.input ?? ""}`,
-    NAMED_MOST,
-  );
+  const text = typeof named === "string" ? named : `${q.tool} ${q.input ?? ""}`;
+  const name = codeOf(text, NAMED_MOST);
+  return { name, cut: name !== codeOf(text, text.length) };
 }
 
 /** How long ago the agent asked, as a message says it: a time of day would be somebody else's. */
@@ -140,18 +142,28 @@ function say(
   words: string | null,
   now: number,
   // A message's id is hex, and each of the three is said once.
-  id = q.id + { yes: "a", no: "b", back: "c" }[what],
+  id = q.id + Question.SAID_AS[what],
 ): void {
+  // More people read an agent's messages than could read what it asked for, and for longer (githost#1004): the message
+  // has only the step's beginning, and of one on somebody's own computer nothing at all. The agent is handed the rest
+  // beside it (take_delivery), or finds it in its own call.
   const theirs = q.whose !== null;
-  const name = theirs
-    ? `the step you asked about ${agoOf(now - q.askedAt)}, on the computer you were on then`
+  const { name, cut } = theirs
+    ? {
+        name: `the step you asked about ${agoOf(now - q.askedAt)}, on the computer you were on then`,
+        cut: false,
+      }
     : nameOf(q);
+  const whole = theirs
+    ? " The whole of it is in the call you made."
+    : cut
+      ? " That's only how it begins: the whole of it is in the call you made."
+      : "";
   // By the time it reads this it may be in another folder, where the same step is another one.
   const where =
     theirs || q.folder === null
       ? ""
       : ", in " + codeOf(q.folder, Question.MAX_REASON);
-  const whole = theirs ? " The whole of it is in the call you made." : "";
   const text = {
     yes: `Allowed, once, until tomorrow: ${name}.${whole} If you still need it, do exactly the same again${where}.`,
     no: `No to ${name}.` + (words === null ? "" : "\n\n" + words),
@@ -517,6 +529,45 @@ function answer(
 }
 
 /**
+/**
+ * GET /questions/allowed: the yeses that wait for the agent where it runs now, with each step whole, for its own live
+ * session alone. It may be on its way up still. No call: `use` asks the rest once the step comes. Nothing's written.
+ */
+function allowed(
+  access: Account.ContextAccess,
+  now: number,
+): Question.AllowedList {
+  const { session } = AccountOps.requireSelf(access);
+  const { context } = access;
+  const live = SessionSql.selectOpen(context.sql, context.entity.accountId);
+  if (
+    session === null ||
+    live === undefined ||
+    live.id !== session ||
+    isStopped(context)
+  )
+    return { allowed: [] };
+  return {
+    allowed: PermissionSql.selectOpen(context.sql).flatMap((q) =>
+      q.answer === "yes" &&
+      q.usedAt === null &&
+      q.input !== null &&
+      runsOn(q, live) &&
+      overBy(context, q, () => false, now) === undefined
+        ? [
+            {
+              id: q.id,
+              tool: q.tool,
+              input: q.input,
+              folder: q.whose === null ? null : q.folder,
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
+/**
  * The agent's live session where a yes may be used: at work, on a runner's own token, as who asks. One that asks before
  * githost has heard it's at work is told so, as `open` tells it: "no yes waits" would be believed.
  */
@@ -725,6 +776,7 @@ function viewOf(
 export type { SaidMessage };
 export {
   agoOf,
+  allowed,
   answer,
   askedAnew,
   askedWhereOff,

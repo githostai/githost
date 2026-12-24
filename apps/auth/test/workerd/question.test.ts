@@ -1432,9 +1432,20 @@ describe("a question of the agent's own (githost/githost#948)", () => {
           }),
         ]);
         expect(await kept(id)).toBeUndefined();
+        // The agent alone is handed the rest, folder and all, and only on that computer.
+        const whole = async () =>
+          (await send(await plugin(), "GET", "/questions/allowed")).body;
+        const yes = { id, tool: "Bash", input: INPUT, folder: "/srv/harbor" };
+        expect(await whole()).toEqual({ allowed: [yes] });
+        await runsOn("githost");
+        expect(await whole()).toEqual({ allowed: [] });
+        await runsOn("computer", ACCOUNTS.stranger);
+        expect(await whole()).toEqual({ allowed: [] });
+        await runsOn("computer");
         await moveTo("running");
         expect(await again()).toMatchObject({ id, allowed: true });
         expect(await use()).toEqual({ id });
+        expect(await whole()).toEqual({ allowed: [] });
         expect(await use({ step: "toolu_10" })).toBeNull();
         expect(await over(id, "allowed")).toBe(204);
         expect(await yesOf(id)).toMatchObject({

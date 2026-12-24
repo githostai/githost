@@ -10019,9 +10019,20 @@ export const ASK_ON_GITHOST_HINT =
 export const askRuleHint = (rule: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, and nobody can be asked here. Don't look for another way to do it. Tell your person what you'd run and why, in a \`comment\` on the issue you're working on that @names them, or with \`send\` if there's no issue, and add \`asks: true\` if you can't go on without it. They can run it themselves, or change the rule. Meanwhile do what doesn't depend on it.`;
 
-/** Said in its place where the person has been asked on githost (githost#918). */
-export const askedHint = (rule: string): string =>
-  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. Don't look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.`;
+/** Whether a command is several, one after another, going by its text alone: a pipe is one, and a quoted `;` counts. */
+const joinsSteps = (command: string): boolean => /&&|\|\||;|\n/.test(command);
+
+/**
+ * Said in its place where the person has been asked on githost (githost#918). A yes is for exactly what was asked, and an
+ * agent seldom writes a long line the same way twice, so it's told to ask for the one step by itself (githost#1004). The
+ * person is asked about the line all the same: an agent that took the advice for a no would leave them knowing nothing.
+ */
+export const askedHint = (rule: string, command?: string): string =>
+  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. ` +
+  (command !== undefined && joinsSteps(command)
+    ? `They've been asked about the whole line, and a yes is good for exactly that line. If its steps can run one at a time, run the others first and then the one this rule names by itself: your person is asked about that one, and can judge it sooner. Otherwise don't`
+    : "Don't") +
+  " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
@@ -10875,7 +10886,7 @@ export function register(on: On): void {
       return rule === undefined || refused === undefined
         ? done
         : {
-            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule) : askRuleHint(rule)}`,
+            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule, str(e, "command")) : askRuleHint(rule)}`,
           };
     } finally {
       questions?.ended(id, done);

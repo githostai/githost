@@ -175,6 +175,9 @@ const BACK_MS = 15_000;
 /** One that has only just asked may not be listening for half a second: the page looks again at once. */
 const JUST_ASKED_MS = 5_000;
 
+/** How long its computer's own word that a question is over may take to come. */
+const WORD_COMES_MS = 30_000;
+
 /**
  * When the page looks again by itself. With an answer on its way: soon, and less often the longer nothing comes of it.
  * With nobody there to take one: until somebody is. Otherwise null, since the agent's own stamp says when to.
@@ -188,6 +191,27 @@ const looksAgainAt = (
     : away !== null && (stands.kind === "open" || stands.kind === "unreached")
       ? now + (now - since < JUST_ASKED_MS ? 1_000 : BACK_MS)
       : null;
+
+/**
+ * Its session's word that a question waits comes from its computer too, some seconds after the answer. Until when the
+ * page goes by the answer, with nothing else open: past that, whatever still waits there is something else. Null for
+ * a question nobody just answered.
+ */
+const answeredFor = (
+  { ask: { stands }, more }: Pick<Asked, "ask" | "more">,
+  now: number,
+): number | null => {
+  const at =
+    (stands.kind === "sending" && stands.got) ||
+    stands.kind === "allowed" ||
+    stands.kind === "refused" ||
+    stands.kind === "elsewhere"
+      ? stands.at
+      : null;
+  return at !== null && more === 0 && now < at + WORD_COMES_MS
+    ? at + WORD_COMES_MS
+    : null;
+};
 
 /** The address's word for the oldest that waits, in place of a question's id. */
 const NEXT = "next";
@@ -462,6 +486,7 @@ function readBefore(
 export {
   NEXT,
   goesWith,
+  answeredFor,
   looksAgainAt,
   readBefore,
   shownOf,

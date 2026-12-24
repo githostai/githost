@@ -57,33 +57,17 @@ function setQueued(sql: SqlStorage, queued: boolean): void {
 }
 
 /**
- * How many repositories the agent `accountId` was added to, as this home knows it: its own rows here, and the grants
- * other Tenants told of (received_grants) of `through`, itself or, for one an agent made, the agent above it that a
- * person made. A role on every repository here isn't among them.
+ * How many repositories the agent `accountId` was added to, as this home knows it: its own rows here, and its grants
+ * that other Tenants told of (received_grants). A role on every repository here isn't among them.
  */
-function countReach(
-  sql: SqlStorage,
-  accountId: number,
-  through: number,
-): number {
+function countReach(sql: SqlStorage, accountId: number): number {
   return sql
     .exec<{ readonly n: number }>(
-      "SELECT (SELECT COUNT(*) FROM access WHERE account_id = ?) + " +
-        "(SELECT COUNT(*) FROM received_grants WHERE account_id = ?) AS n",
+      "SELECT (SELECT COUNT(*) FROM access WHERE account_id = ?1) + " +
+        "(SELECT COUNT(*) FROM received_grants WHERE account_id = ?1) AS n",
       accountId,
-      through,
     )
     .one().n;
-}
-
-/** Mark the agents below `ids` that agents made: what those reach, they do. */
-function markBelow(sql: SqlStorage, ids: readonly number[]): void {
-  if (ids.length === 0) return;
-  sql.exec(
-    "INSERT OR IGNORE INTO agent_reach_marks (account_id) SELECT account_id FROM made_agents " +
-      "WHERE anchor_id IN (SELECT value FROM json_each(?))",
-    JSON.stringify(ids),
-  );
 }
 
 export {
@@ -91,7 +75,6 @@ export {
   clearMarks,
   countReach,
   markAgain as mark,
-  markBelow,
   selectMarks,
   selectQueued,
   setQueued,

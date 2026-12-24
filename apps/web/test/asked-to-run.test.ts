@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type * as Question from "@githost/auth/question";
 import {
   NEXT,
+  answeredFor,
   goesWith,
   looksAgainAt,
   readBefore,
@@ -290,6 +291,30 @@ void test("what became of a yes that waited: it ran, ran out, was taken back, or
       "unknown",
     ],
   );
+});
+
+void test("just answered, it isn't waiting for that: its computer's own word comes seconds later", () => {
+  const until = (
+    ended: Question.View,
+    waiting: readonly Question.View[] = [],
+    now = NOW,
+  ) => {
+    const asked = shownOf(list(waiting, [ended]), "a", me, false, now);
+    assert.ok(asked !== null);
+    return answeredFor(asked, now);
+  };
+  const no = over("a", "refused", { answer: "no", takenAt: NOW - 2_000 });
+  assert.equal(until(no), NOW + 29_000);
+  assert.equal(until(over("a", "allowed", { answer: "yes" })), NOW + 29_000);
+  assert.equal(until(over("a", "refused_there")), NOW + 29_000);
+  // Past that, whatever still waits there is another question. So is one that's open here.
+  assert.equal(until(no, [], NOW + 30_000), null);
+  assert.equal(until(no, [open("b")]), null);
+  // Its session ended or slept, and nobody answered.
+  assert.equal(until(over("a", "left")), null);
+  const shown = shownOf(list([open("a")]), "a", me, false, NOW);
+  assert.ok(shown !== null);
+  assert.equal(answeredFor(shown, NOW), null);
 });
 
 void test("a yes used hours after it was given is on its way from when it was used", () => {

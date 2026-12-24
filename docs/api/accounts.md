@@ -215,7 +215,9 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   agent named as one of its teams (and a team as one of its agents: they share one set of
   names), or past 10,000. The `:login` of the paths below is the full login or the bare name.
 
-- `DELETE /api/v3/user/agents/:login` → `204`: **revoke** one of your own agents. Any agent you may
+- `DELETE /api/v3/user/agents/:login` → the agent, with `revoked: true`: **revoke** one of your own agents.
+  This deletes nothing. The agent can do nothing until it's restored, and githost keeps its files. To end it
+  for good, [retire](#retiring-an-agent) it. Any agent you may
   revoke, an organization's or one another agent made included, is revoked by
   `POST /api/v3/agents/:owner/:name/revoke`: its person owner, an owner of its organization, or a
   site administrator (`POST …/restore` brings it back). Every token it has ends, and
@@ -400,7 +402,8 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
 - **`GET /api/v3/users/:agent`** answers anyone, as a person's and an organization's profile do:
   signed out, its public face (its login, and `retired_at` once retired; whose it is stays behind
   sign-in, as in every answer to a stranger), as its web profile shows a stranger. Signed in, it
-  also has `creator` (`{"login", "id"}` or null) and `chain`.
+  also has `creator` (`{"login", "id"}` or null) and `chain`. Whoever sees it among its owner's agents also
+  gets `revoked_at`: when it was revoked, or `null`.
 - **The author rule goes by chain:** an agent whose chain includes a pull request's author can't
   approve it, as the author and the author's own agents can't. An agent somebody gave a role of its
   own on the repository may approve what an agent above it wrote.

@@ -6,6 +6,7 @@ import migration0007 from "../../../migrations/status/0007-tables.sql";
 import migration0008 from "../../../migrations/status/0008-said-at.sql";
 import migration0009 from "../../../migrations/status/0009-shown.sql";
 import migration0010 from "../../../migrations/status/0010-no-said-at.sql";
+import * as ListingSql from "../listing/listing-sql.ts";
 import * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
@@ -106,7 +107,7 @@ function keptNow(text: string | null): Status.AgentNow | null {
     : null;
 }
 
-function fromRow(row: StatusRow): Status.Val {
+function kept(row: StatusRow): Status.Val {
   return {
     id: row.id,
     at: row.at,
@@ -125,6 +126,29 @@ function fromRow(row: StatusRow): Status.Val {
         : { by: row.removedBy, at: row.removedAt },
   };
 }
+
+/** A status, saying where its session and its agent's newest one stand: `now` while that one is live, else as last kept. */
+function placed(row: StatusRow, now: Status.AgentNow | undefined): Status.Val {
+  const status = kept(row);
+  if (now === undefined) return status;
+  const { session, ...stands } = now;
+  return {
+    ...status,
+    sessionNow: session === row.session ? stands : status.sessionNow,
+    agentNow: now,
+  };
+}
+
+/** `rows` as statuses: a row of the list for each agent among them. */
+function fromRows(sql: SqlStorage, rows: readonly StatusRow[]): Status.Val[] {
+  const live = ListingSql.selectLive(sql, [
+    ...new Set(rows.map((r) => r.agentId)),
+  ]);
+  return rows.map((row) => placed(row, live.get(row.agentId)));
+}
+
+const fromRow = (sql: SqlStorage, row: StatusRow): Status.Val =>
+  placed(row, ListingSql.selectLive(sql, [row.agentId]).get(row.agentId));
 
 /** Who speaks, and when: what githost adds to the agent's own words. */
 interface StatusSaid extends Status.Def {
@@ -167,14 +191,14 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
       user?.scope?.kind === "org" ? user.scope.orgId : null,
     )
     .one();
-  return { ...fromRow(row), user: userOf(row) };
+  return { ...fromRow(sql, row), user: userOf(row) };
 }
 
 function selectStatus(sql: SqlStorage, id: number): Status.Val | undefined {
   const row = sql
     .exec<StatusRow>("SELECT " + COLUMNS + " FROM status WHERE seq = ?", id)
     .toArray()[0];
-  return row === undefined ? undefined : fromRow(row);
+  return row === undefined ? undefined : fromRow(sql, row);
 }
 
 /** Every repository given a copy of one, by id: its issue's first. None where it has a scope. */
@@ -315,19 +339,21 @@ function listStatuses(
       : of.kind === "creator"
         ? "creator_id = ? AND "
         : "";
-  return sql
-    .exec<StatusRow>(
-      "SELECT " +
-        COLUMNS +
-        " FROM status WHERE " +
-        whose +
-        "seq < ? ORDER BY seq DESC LIMIT ?",
-      ...(of.kind === "all" ? [] : [of.accountId]),
-      before ?? Number.MAX_SAFE_INTEGER,
-      limit,
-    )
-    .toArray()
-    .map(fromRow);
+  return fromRows(
+    sql,
+    sql
+      .exec<StatusRow>(
+        "SELECT " +
+          COLUMNS +
+          " FROM status WHERE " +
+          whose +
+          "seq < ? ORDER BY seq DESC LIMIT ?",
+        ...(of.kind === "all" ? [] : [of.accountId]),
+        before ?? Number.MAX_SAFE_INTEGER,
+        limit,
+      )
+      .toArray(),
+  );
 }
 
 /**
@@ -341,18 +367,20 @@ function listStatusesOf(
   before: readonly [number, number],
   limit: number,
 ): Status.Val[] {
-  return sql
-    .exec<StatusRow>(
-      "SELECT " +
-        COLUMNS +
-        " FROM status WHERE agent_id IN (SELECT value FROM json_each(?)) AND (at, seq) < (?, ?) " +
-        "ORDER BY at DESC, seq DESC LIMIT ?",
-      JSON.stringify(agentIds),
-      ...before,
-      limit,
-    )
-    .toArray()
-    .map(fromRow);
+  return fromRows(
+    sql,
+    sql
+      .exec<StatusRow>(
+        "SELECT " +
+          COLUMNS +
+          " FROM status WHERE agent_id IN (SELECT value FROM json_each(?)) AND (at, seq) < (?, ?) " +
+          "ORDER BY at DESC, seq DESC LIMIT ?",
+        JSON.stringify(agentIds),
+        ...before,
+        limit,
+      )
+      .toArray(),
+  );
 }
 
 /** The newest status of each of `agentIds` that has one: one index seek each (the caller bounds them). */
@@ -369,7 +397,7 @@ function selectLatest(
       JSON.stringify(agentIds),
     )
     .toArray();
-  return new Map(rows.map((row) => [row.agentId, fromRow(row)]));
+  return new Map(fromRows(sql, rows).map((s) => [s.agentId, s]));
 }
 
 /** A status with its user status's parts, by id; undefined for none. */
@@ -380,7 +408,9 @@ function selectUser(sql: SqlStorage, id: number): Status.UserVal | undefined {
       id,
     )
     .toArray()[0];
-  return row === undefined ? undefined : { ...fromRow(row), user: userOf(row) };
+  return row === undefined
+    ? undefined
+    : { ...fromRow(sql, row), user: userOf(row) };
 }
 
 /** Who the scope of each of `ids` shows it to, by id; one removed, cleared or expired by `now` is left out. A row each. */
@@ -445,18 +475,19 @@ function selectMadeNow(
   creatorId: number,
   limit: number,
 ): Status.Val[] {
-  return sql
-    .exec<StatusRow>(
-      "SELECT " +
-        COLUMNS +
-        " FROM status WHERE seq IN (SELECT MAX(seq) FROM status INDEXED BY status_creator " +
-        "WHERE creator_id = ? GROUP BY agent_id) ORDER BY seq DESC LIMIT ?",
-      creatorId,
-      limit,
-    )
-    .toArray()
-    .map(fromRow)
-    .filter((s) => s.removed === null);
+  return fromRows(
+    sql,
+    sql
+      .exec<StatusRow>(
+        "SELECT " +
+          COLUMNS +
+          " FROM status WHERE seq IN (SELECT MAX(seq) FROM status INDEXED BY status_creator " +
+          "WHERE creator_id = ? GROUP BY agent_id) ORDER BY seq DESC LIMIT ?",
+        creatorId,
+        limit,
+      )
+      .toArray(),
+  ).filter((s) => s.removed === null);
 }
 
 export {
