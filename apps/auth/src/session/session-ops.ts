@@ -5832,7 +5832,7 @@ async function queueStop(
     // The runner has no live session to stop (it ended there, or the runner is gone): it's over.
     const now = Date.now();
     context.storage.transactionSync(() => {
-      SessionSql.move(context.sql, open, "ended", now, {
+      const ended = SessionSql.move(context.sql, open, "ended", now, {
         ...stoppedEnd(context, open, {
           why:
             "stopped; the runner had nothing to stop (" +
@@ -5843,6 +5843,10 @@ async function queueStop(
       });
       recompact(context);
       TranscriptOps.sessionEnded(context, open.id, now);
+      // Retired while its runner was asked for a stop, which asks nothing of its folder.
+      const since =
+        agent.retiredAt === null && refreshAgent(context).retiredAt !== null;
+      if (ended !== undefined && since) askEnded(context, ended, now);
       endSeals(context, now);
     });
   }
@@ -6276,6 +6280,27 @@ function askLeft(
 ): void {
   const session = SessionSql.select(context.sql, ref);
   if (session?.state === "ended" && session.leftAt !== null)
+    askFolder(context, session, undefined, now);
+}
+
+/**
+ * In the transaction that ended `session`: an agent retired while it ended, by an earlier stop or by itself, has had
+ * nobody asked for its folder. The retire counted on this session's stop to ask (reclaimFolders), and a stop asks
+ * nothing of one that has ended (tellStop). Not one that ended as a retire's answer, nor one whose renewal is still open:
+ * that one's stop is the retire.
+ */
+function askEnded(
+  context: Account.Context,
+  session: Session.Val,
+  now: number,
+): void {
+  const { entity, sql } = context;
+  if (
+    entity.type === "Bot" &&
+    entity.retiredAt !== null &&
+    session.stopCause !== "retired" &&
+    SessionSql.selectOpen(sql, session.accountId) === undefined
+  )
     askFolder(context, session, undefined, now);
 }
 
@@ -9508,6 +9533,7 @@ async function sessionMoved(
     if (after?.state === "ended") {
       TranscriptOps.sessionEnded(context, ref.id, after.endedAt ?? now);
       if (session.leftAt !== null) askLeft(context, ref, now);
+      else askEnded(context, after, now);
       endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.

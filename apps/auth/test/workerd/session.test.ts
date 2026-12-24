@@ -3667,6 +3667,79 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await told("account/revoked")).toMatchObject([{ accountId: AGENT }]);
   });
 
+  it.each([
+    { was: "stopping, by a stop its runner has answered", stopping: true },
+    { was: "running, and ends by itself", stopping: false },
+  ])(
+    "retired while its session is $was, its runner is still told to reclaim its folder",
+    async ({ stopping }) => {
+      const { id } = await running();
+      if (stopping) await move(moveOf(id, 2, "stopping"));
+      const before = (await jobs()).length;
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/retire",
+        {},
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+      // Its end arrives before the agent's queue has told the runner anything.
+      await move(moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }));
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await jobs()).slice(before)).toEqual([
+        having({ spec: having({ kind: "retire", session: id }) }),
+      ]);
+      // The retire's own answer asks for nothing more.
+      await move(
+        moveOf(id, 4, "ended", {
+          why: "retired",
+          cause: "retired",
+          work: "saved",
+        }),
+      );
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await jobs()).slice(before)).toHaveLength(1);
+    },
+  );
+
+  it.each(["ended", "running", "stopping", "unsaved"] as const)(
+    "a retire costs what its route declares, its session %s",
+    async (state) => {
+      const { id } = await running();
+      if (state === "unsaved") {
+        // Stopped as it slept on githost's own machine: its work is asked for, with an hour to save it.
+        await inAccount(AGENT, (c) => {
+          c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+        });
+        await move(moveOf(id, 2, "asleep"));
+        await move(
+          moveOf(id, 3, "ended", { why: "stopped", cause: "stopped" }),
+        );
+      } else if (state !== "running") await move(moveOf(id, 2, state));
+      const count = await countRowsAt("agent");
+      const answer = await call(
+        AGENT,
+        await seal("person"),
+        "POST",
+        "/retire",
+        {},
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+      expectWithinRoute("POST /retire", count());
+    },
+  );
+
+  it("retired, a runner that ends its session and answers that as the retire isn't asked again", async () => {
+    const { id } = await running();
+    await call(AGENT, await seal("person"), "POST", "/retire", {});
+    await runDurableObjectAlarm(stubOf("agent"));
+    const before = (await jobs()).length;
+    await move(moveOf(id, 2, "ended", { why: "retired", cause: "retired" }));
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(before)).toEqual([]);
+  });
+
   it("retired after its session ended, its runner is told to reclaim its folder, and again after a failure", async () => {
     const { id } = await running();
     await move(moveOf(id, 2, "ended", { why: "stopped" }));
@@ -4687,6 +4760,27 @@ describe("an agent revoked or retired while its session runs", () => {
     // The retire's own session/stop comes first, then the delivery.
     for (let i = 0; i < 2; i++) await runDurableObjectAlarm(stubOf("agent"));
     expect(await standingTold()).toMatchObject({ state: "ended" });
+  });
+
+  it("retired while its runner refuses a stop, as it has nothing to stop, still has its folder asked for", async () => {
+    const { id } = await running();
+    await move(moveOf(id, 2, "stopping"));
+    const before = (await jobs()).length;
+    await inAccount(AGENT, async (c) => {
+      const refusing = answering(c.env.RunnerQueueDomain, 409, "ended");
+      const RunnerQueueDomain = afterAnswer(refusing, () => {
+        AccountSql.update(c.sql, { accountId: AGENT, retiredAt: Date.now() });
+      });
+      await SessionOps.tellStop(
+        { ...c, env: { ...c.env, RunnerQueueDomain } },
+        { session: id },
+      );
+    });
+    expect(await newest()).toMatchObject({ id, state: "ended" });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect((await jobs()).slice(before)).toEqual([
+      having({ spec: having({ kind: "retire", session: id }) }),
+    ]);
   });
 
   it("is stopped when the agent that made it is revoked, by a runner that answers late", async () => {
