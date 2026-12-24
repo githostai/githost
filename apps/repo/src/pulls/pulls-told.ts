@@ -20,7 +20,10 @@ interface PullsToldMessage {
 }
 
 /** Say it, in this transaction, where an agent opened the pull request and somebody else acted: not githost's own. */
-function tell(sql: Repo.Context["sql"], did: Omit<PullsToldMessage, "type">): void {
+function tell(
+  sql: Repo.Context["sql"],
+  did: Omit<PullsToldMessage, "type">,
+): void {
   if (!isAgentId(did.agentId) || did.by === did.agentId || did.by <= 0) return;
   QueueSql.enqueue<PullsToldMessage>(
     sql,
