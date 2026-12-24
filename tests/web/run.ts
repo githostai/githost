@@ -8111,6 +8111,13 @@ export function register(on) {
         shown.html.includes('aria-label="Delete this file"'),
         "the file's page doesn't offer it",
       );
+      const inEditor = await b.get(
+        `${R}/edit?ref=deleting&path=${encodeURIComponent(CI)}`,
+      );
+      expect(
+        inEditor.html.includes("Delete file"),
+        "its editor doesn't offer it",
+      );
       let page = await b.get(at(CI));
       expect(
         page.status === 200 &&

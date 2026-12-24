@@ -6,7 +6,7 @@
  * offers only the new branch. The button says what happens: "Commit changes", or "Propose changes"
  * when the commit starts a branch for a pull request. An empty repository's first commit has nowhere
  * else to go, so it only says where (`first`). Deleting a file (`deletes`), the box and its button say so.
- * It lives inside the page's form.
+ * It lives inside the page's form. The `acts` slot adds a way to do something else to the file, after Cancel.
  *
  * @example <CommitBox branch="main" direct fields={fields} fallback="Update README.md" cancel={blobPath(name, "main", "README.md")} />
  */
@@ -60,6 +60,7 @@ const toBranch = !first && (!direct || fields.target === "branch");
   <div class="btn-group commit-acts">
     <button class:list={["btn", deletes ? "btn-danger" : "btn-primary"]} type="submit" data-commit-go data-direct={says.direct} data-branch={says.branch}>{toBranch ? says.branch : says.direct}</button>
     <a class="btn" href={cancel}>{says.cancel}</a>
+    <slot name="acts" />
   </div>
 </section>
 <script>
