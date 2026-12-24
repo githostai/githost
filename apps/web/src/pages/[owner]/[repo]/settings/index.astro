@@ -246,7 +246,7 @@ const [left, reached] = to === undefined ? [] : await Promise.all([staysBehind(s
 const BASE_DOES = { read: "read it", triage: "read it and manage its issues", write: "read it and push to it", maintain: "push to it and manage its settings", admin: "administer it" } as const;
 /** "a, b and c". */
 const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
-const losing = left === undefined ? [] : [left.people > 0 || left.more ? `${left.more ? "more than " : ""}${plural(left.people, "collaborator")}` : "", left.teams > 0 ? plural(left.teams, "team") : "", left.agents > 0 ? plural(left.agents, "agent") : ""].filter((x) => x !== "");
+const losing = left === undefined ? [] : [...(left.more ? [`more than ${String(left.people + left.agents)} people and agents`] : [left.people > 0 ? plural(left.people, "collaborator") : "", left.agents > 0 ? plural(left.agents, "agent") : ""]), left.teams > 0 ? plural(left.teams, "team") : ""].filter((x) => x !== "");
 const deleted = left === undefined ? [] : [left.hooks > 0 ? plural(left.hooks, "webhook") : "", left.secrets > 0 ? plural(left.secrets, "Actions secret") : "", left.variables > 0 ? plural(left.variables, "Actions variable") : "", left.codespacesSecrets > 0 ? plural(left.codespacesSecrets, "Codespaces secret") : "", left.keys > 0 ? plural(left.keys, "saved key") : ""].filter((x) => x !== "");
 const note = flash(Astro.url);
 /** A name typed to confirm that wasn't this repository's. */
