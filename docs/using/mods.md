@@ -217,6 +217,9 @@ alone, it's the one your repository runs now. A trial of `code` can leave `file`
 - **A push** is what a `pre-receive` hook is tried on, as well as a `push` one. `{"event": "push", "ref": "main"}` is the newest push to `main`.
   `{"event": "push", "ref": "main", "head": "my-branch"}` is one that hasn't happened: `my-branch` pushed to `main`, with the changes made since the two
   parted. Without `ref` that's a push to the default branch.
+- **Files you make up,** to see what a `pre-receive` hook says of them with nothing committed: `{"files": [{"path": "notes.md", "text": "TODO: say how"}]}`
+  is a push of yours that adds that file to the default branch, or to `ref`. A file can have a size in bytes in place of its text, `{"path": "video.mov", "size": 50000000}`: for a hook that takes `content`, only one over 64 KiB.
+  Up to 20 files, each read as new, whatever your repository has at its path. Hooks on other events don't run.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now, so you needn't wait a week to see what a weekly one does.
 
 **To see how often it would have spoken,** try it on the past: `{"past": {"days": 30}}`, up to 90. Each answer
@@ -817,12 +820,15 @@ first. Each says who put its file in place and answers for it, what it can do he
 - **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
 
-If you can write in the repository, there are two ways to add one from the page:
+If you can write in the repository, here is what you can do from the page:
 
 - **Ready to add** lists mods that work as they are. Open one to read what it writes, when to leave it out and its
   code, and to see what it would do in this repository: if it ran now, or if it had been there these past 30 days. One that starts an
   agent asks you which. **Add this mod** commits its file to
   `.githost/mods/` on the default branch. If that branch is protected, the file goes on a new branch for you to open a pull request from.
+- **Try one that refuses pushes on a file you make up,** from its page or, once it's here, with **Try it** in its row. A mod
+  that reads what's in a file is given the text you type, and any other only how big you say it is. It says whether the mod
+  would refuse the file, would let it in, or didn't look at it. Nothing is committed.
 - **Ask an agent for one:** say what should happen and when, and githost fills in a new issue for that agent, which
   you read before you open it.
 

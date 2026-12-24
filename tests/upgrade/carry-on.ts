@@ -15,13 +15,10 @@ export async function carryOn({
   base,
   manifest,
   work,
-  partway,
 }: {
   readonly base: string;
   readonly manifest: Manifest;
   readonly work: string;
-  /** Some objects are the older version's: a push there may be held until the deploy is over. */
-  readonly partway: boolean;
 }): Promise<string[]> {
   const problems: string[] = [];
   const token = (name: string): string => {
@@ -191,17 +188,10 @@ export async function carryOn({
       const { status, stderr } = git("push", "origin", folder);
       if (status === 0) return "in";
       if (stderr.includes("kept/ stays as it is")) return "refused";
-      if (partway && stderr.includes("push again in a few minutes"))
-        return "held";
       return stderr.slice(0, 600);
     };
     const [kept, free] = [pushed("kept"), pushed("free")];
-    // Held or asked: both the same, since one object answers for both.
-    same(
-      "the two pushes",
-      `${kept}, ${free}`,
-      kept === "held" ? "held, held" : "refused, in",
-    );
+    same("the two pushes", `${kept}, ${free}`, "refused, in");
     // A write that isn't a push is judged by the object itself.
     const at = `/api/v3/repos/${MODDED}/contents`;
     const file = {

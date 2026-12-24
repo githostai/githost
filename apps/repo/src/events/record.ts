@@ -123,6 +123,21 @@ function recordEvent(
       event.mentions.filter(isAgentId),
       seq,
     );
+  // The agents a review wakes or mentions, alike (githost#1028): the pull request's author where it `answers`
+  // them, who hears of no other review by itself.
+  if (event.type === "pulls.review_submitted") {
+    const answers: readonly unknown[] = Array.isArray(event.payload.answers)
+      ? event.payload.answers
+      : [];
+    IssuesSql.insertMentioned(
+      context.sql,
+      { kind: "review-given", id: event.subject.id },
+      [...answers, ...(event.mentions ?? [])].filter(
+        (id): id is number => typeof id === "number" && isAgentId(id),
+      ),
+      seq,
+    );
+  }
   // An agent handed an issue, a pull request or a review of one hasn't read that yet either (githost#756),
   // unless it took it itself.
   const review = event.type === "pulls.review_requested";

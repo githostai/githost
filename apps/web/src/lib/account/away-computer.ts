@@ -40,6 +40,21 @@ export const awayOf = (
   who: (id: number) => string,
 ): AwayComputer | null => (offline === null ? null : calledOf(offline, who));
 
+/** The Claude Code window it's asleep in, as `windowWords` says it: by its computer's name, or whose that is. */
+export interface ClosedWindow {
+  readonly computer: string | null;
+  readonly owner: string;
+}
+
+/** auth's `window`, the same way. */
+export const windowOf = (
+  window: Session.Window | null,
+  who: (id: number) => string,
+): ClosedWindow | null =>
+  window === null
+    ? null
+    : { computer: window.computer, owner: who(window.account) };
+
 /** auth's `lost`, the same way. */
 export const lostOf = (
   lost: Session.Lost | null,

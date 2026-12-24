@@ -78,7 +78,7 @@ interface Props {
   images?: { here: string; deleting: string | null; deletable: ReadonlySet<string> } | undefined;
   /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". A plain send has no mark. */
   reach?: ReachMark[] | undefined;
-  /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
+  /** The agents it mentions, or a review told, that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
 }
 const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, session, note, edited = null, editedBy, actions, pinned = false, pinning, block, editing, deleting, images, reach = [], heard = [] } = Astro.props;
