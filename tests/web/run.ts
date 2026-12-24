@@ -1372,6 +1372,9 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "A draft");
   await git(ww, "push", "-q", "origin", "draft");
+  // Saved as an agent's session does it: by the agent, under its own name in ended/.
+  const wikiSaved = "ended/acceptance-agents/builder/20261223T200000Z";
+  await git(ww, "push", "-q", "origin", `HEAD:refs/heads/${wikiSaved}`);
   // And one to publish.
   await git(ww, "checkout", "-qb", "ready", "main");
   writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
@@ -2132,6 +2135,78 @@ jobs:
         after.status === 200 && !after.html.includes('name="tip"'),
         "nothing is left to publish",
       );
+    },
+  );
+  await check(
+    "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there",
+    async () => {
+      const home = "/acceptance/atlas/wiki";
+      const recent = `${home}/_history`;
+      const changes = `/acceptance/atlas.wiki/compare?${new URLSearchParams({ base: "main", head: wikiSaved }).toString()}`;
+      const linked = changes.replaceAll("&", "&#38;");
+      const links = (html: string): boolean =>
+        html.includes(changes) ||
+        html.includes(linked) ||
+        html.includes(changes.replaceAll("&", "&amp;"));
+      const told = await b.get(home);
+      expect(
+        links(told.html) &&
+          told.html.includes("Changes from acceptance-agents/builder"),
+        "Home doesn't say what builder left",
+      );
+      const list = await b.get(recent);
+      expect(
+        links(list.html) && list.html.includes('id="unpublished"'),
+        "Recent edits doesn't list what builder left",
+      );
+      // critic reads atlas and can't write there.
+      const reader = browser();
+      await reader.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const page of [home, recent]) {
+        const read = await reader.get(page);
+        expect(
+          read.status === 200 &&
+            !links(read.html) &&
+            !read.html.includes("Changes from"),
+          `${page}, to somebody who only reads: ${read.status}, or it says what an agent left`,
+        );
+      }
+      const at = await b.get(changes);
+      expect(
+        at.html.includes('name="tip"') && at.html.includes("Discard…"),
+        "its comparison offers Publish and Discard",
+      );
+      expect(
+        at.html.includes("Changes from acceptance-agents/builder") &&
+          at.html.includes("1 page: Draft."),
+        "its comparison says whose the changes are and which pages",
+      );
+      const asks = await b.get(`${changes}&confirm=discard-wiki`);
+      const v = [
+        ...(await audit(home, told.html)),
+        ...(await audit(recent, list.html)),
+        ...(await audit(`${changes}, asking`, asks.html)),
+      ];
+      expect(
+        v.length === 0 && asks.html.includes("Discard these changes?"),
+        `asking first: ${v.join("\n    ")}`,
+      );
+      const gone = await b.post(changes, {
+        action: "discard-wiki",
+        branch: wikiSaved,
+      });
+      expect(
+        gone.status === 303 && gone.location === recent,
+        `discarding: ${gone.status} ${gone.location ?? ""}`,
+      );
+      for (const page of [home, recent])
+        expect(
+          !(await b.get(page)).html.includes("Changes from"),
+          `${page} still says it`,
+        );
     },
   );
   await check(
@@ -12122,6 +12197,9 @@ export function register(on) {
         ask.html.includes("Transfer ada/moving to guild?") &&
           ask.html.includes("Transfer ada/moving</button>") &&
           /<strong[^>]*>Goes with it:<\/strong>/.test(ask.html) &&
+          /Can reach it there at once:<\/strong>\s*guild(?:'|&#39;)s owners/.test(
+            ask.html,
+          ) &&
           // A new repository has nobody to lose and nothing to delete: those lines are left out.
           !ask.html.includes("Loses access:") &&
           !ask.html.includes("Deleted:"),
@@ -12310,7 +12388,33 @@ export function register(on) {
       expect(c.html.includes("Make ada/e2e-new public?"), "no confirmation");
       const v = await audit(`${page}?confirm=visibility`, c.html);
       expect(v.length === 0, v.join("\n    "));
-      const r = await b.post(page, { action: "visibility" });
+      const wrong = await b.post(page, {
+        action: "visibility",
+        public: "true",
+        verify: "e2e-new",
+      });
+      expect(
+        wrong.status === 303 &&
+          wrong.location?.includes("confirm=visibility&typed=e2e-new#") ===
+            true,
+        `made public by a wrong name: ${wrong.status} ${wrong.location}`,
+      );
+      const r = await b.post(page, {
+        action: "visibility",
+        public: "true",
+        verify: "ada/e2e-new",
+      });
+      // Pressed again on a page left open: it stays as it was meant to be.
+      const again = await b.post(page, {
+        action: "visibility",
+        public: "true",
+        verify: "ada/e2e-new",
+      });
+      expect(
+        again.status === 303 &&
+          again.location?.includes("was+already+public") === true,
+        `made public twice: ${again.status} ${again.location}`,
+      );
       expect(
         r.status === 303 && r.location!.includes("done="),
         `visibility: ${r.status} ${r.location}`,
@@ -12514,17 +12618,15 @@ export function register(on) {
   );
 
   await check(
-    "Computers says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
+    "Computers says agents run on githost with a plan or key saved in Keys, a link away, and takes no key itself; axe-clean",
     async () => {
       const page = "/settings/runners";
       const me = browser(adaClaimed.session);
       const r = await me.get(page);
       expect(
         r.status === 200 &&
-          r.html.includes(
-            "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY",
-          ),
-        `${page}: no link to the secret's form (${r.status})`,
+          /API key you save in <a href="\/settings\/keys"/.test(r.html),
+        `${page}: its words don't lead to Keys (${r.status})`,
       );
       expect(!r.html.includes('id="claude-key"'), "it still asks for a key");
       const v = await audit(page, r.html);
@@ -13068,7 +13170,11 @@ export function register(on) {
       // public; run without that check, it's made public here.
       const general = "/ada/e2e-new/settings";
       if (!(await b.get(general)).html.includes("This repository is public."))
-        await b.post(general, { action: "visibility" });
+        await b.post(general, {
+          action: "visibility",
+          public: "true",
+          verify: "ada/e2e-new",
+        });
       const out = browser();
       await out.post("/signin", {
         name: AGENT_LOGIN("builder"),
@@ -15195,6 +15301,12 @@ export function register(on) {
           plain(r.html).includes("Where githost keeps it"),
         `${page}: the wiki page it left isn't offered: ${v.join("\n    ")}`,
       );
+      // Its other address, asked for again now that wiki pages were left: reading them is 4 calls, however many
+      // there are, and more than MORE_TO_SHOW.
+      expect(
+        (await b.get(`/agents/ada%2Fada-runs/sessions/${sid}`)).status === 200,
+        `${page}, by its other address, asked again`,
+      );
       const asks = await b.get(`${page}?confirm=discard-wiki`);
       v = await audit(`${page}?confirm=discard-wiki`, asks.html);
       expect(
@@ -15422,7 +15534,11 @@ export function register(on) {
       const open = "ada/valley-birds is public, so anyone can read it there.";
       const birds = "/ada/valley-birds/settings";
       for (const now of ["public", "private"]) {
-        const turned = await b.post(birds, { action: "visibility" });
+        const turned = await b.post(birds, {
+          action: "visibility",
+          public: String(now === "public"),
+          verify: "ada/valley-birds",
+        });
         const says = (await b.get(minute)).html;
         expect(
           turned.status === 303 &&
@@ -17252,6 +17368,20 @@ export function register(on) {
       expect(v.length === 0, v.join("\n    "));
       await post({ action: "state", closed: "false" });
       to = await post({ action: "visibility", public: "true" });
+      landed = await b.get(to);
+      expect(
+        shows(landed.html, "Make Tools 2027 public?") &&
+          shows(landed.html, "Nothing was changed."),
+        "made public without its name typed",
+      );
+      v = await audit(to, landed.html);
+      expect(v.length === 0, v.join("\n    "));
+      to = await post({
+        action: "visibility",
+        public: "true",
+        expect: "Tools 2027",
+        verify: "Tools 2027",
+      });
       landed = await b.get(to);
       expect(
         shows(landed.html, "Tools 2027 is now public."),

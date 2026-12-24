@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "../src/lib/api-error.ts";
 import { orNone } from "../src/lib/repo/front.ts";
-import { onlySaved } from "../src/lib/repo/saved.ts";
+import { onlySaved, unpublishedOf } from "../src/lib/repo/saved.ts";
 
 const refs = (...names: string[]): { name: string }[] =>
   names.map((name) => ({ name }));
@@ -43,5 +43,34 @@ void test("a stranger's front page goes on without a README only where no branch
   await assert.rejects(
     orNone(Promise.reject(broken), async () => false),
     broken,
+  );
+});
+
+void test("saved work is unpublished while the default branch doesn't have it, latest first", () => {
+  const saved = (time: string, ahead: number | null) => ({
+    name: `refs/heads/ended/ada/scout/${time}`,
+    ahead,
+  });
+  assert.deepEqual(
+    unpublishedOf([
+      { name: "refs/heads/main", ahead: 0 },
+      { name: "refs/heads/not-ended/x", ahead: 3 },
+      saved("20261221T090000Z", 1),
+      saved("20261222T090000Z", 0),
+      saved("20261223T090000Z", 2),
+      saved("20261224T090000Z", null),
+    ]),
+    [
+      {
+        branch: "ended/ada/scout/20261223T090000Z",
+        whose: "ada/scout",
+        at: Date.UTC(2026, 11, 23, 9),
+      },
+      {
+        branch: "ended/ada/scout/20261221T090000Z",
+        whose: "ada/scout",
+        at: Date.UTC(2026, 11, 21, 9),
+      },
+    ],
   );
 });

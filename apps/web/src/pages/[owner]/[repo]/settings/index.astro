@@ -26,7 +26,7 @@ import { flash } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { unheard } from "../../../../lib/repo/unheard";
 import { owners as ownersOf } from "../../../../lib/account/new-repo";
-import { deleteRepository, editAbout, isTopic, MAX_TOPICS, nameRefused, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setTemplate, setVisibility, setWiki, settingsBranches, staysBehind, topicsOf, transferRepository } from "../../../../lib/repo/settings";
+import { deleteRepository, editAbout, isTopic, MAX_TOPICS, nameRefused, reachedAt, renameRepository, setArchived, setMergeSettings, setPublicStatuses, setTemplate, setVisibility, setWiki, settingsBranches, staysBehind, topicsOf, transferRepository } from "../../../../lib/repo/settings";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -168,9 +168,16 @@ if (Astro.request.method === "POST" && canDelete) {
     }
   }
   if (form.get("action") === "visibility" && deletable) {
+    // Which way it was meant, since somebody else may have changed it while the page was open.
+    const meant = form.get("public") === "true" ? "public" : form.get("public") === "false" ? "private" : undefined;
+    if (meant === undefined) return Astro.redirect(`${here}?confirm=visibility#danger`, 303);
+    if (meant === visibility) return Astro.redirect(`${here}?${new URLSearchParams({ done: `${fullName} was already ${meant}. Nothing was changed.` })}#danger`, 303);
+    // Going public can't be taken back, so its name is typed first.
+    const typed = String(form.get("verify") ?? "").trim();
+    if (meant === "public" && typed !== fullName) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "visibility", typed: typed.slice(0, 200) })}#danger`, 303);
     try {
-      await setVisibility(services, found.repoId, other);
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${fullName} is now ${other}.` })}#danger`, 303);
+      await setVisibility(services, found.repoId, meant);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `${fullName} is now ${meant}.` })}#danger`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}#danger`, 303);
@@ -241,10 +248,12 @@ const moveTo = canDelete && deletable && confirm === "transfer" && me ? (await o
 const askedTo = Astro.url.searchParams.get("to") ?? "";
 const to = moveTo.find((o) => o.toLowerCase() === askedTo.toLowerCase());
 // What the move leaves behind, counted on its confirmation only.
-const left = to === undefined ? undefined : await staysBehind(services, { repoId: found.repoId, tenantId: found.view.repo.tenantId });
+const [left, reached] = to === undefined ? [] : await Promise.all([staysBehind(services, { repoId: found.repoId, tenantId: found.view.repo.tenantId }), reachedAt(services, to)]);
+/** What a member may do there by the organization's base permission. */
+const BASE_DOES = { read: "read it", triage: "read it and manage its issues", write: "read it and push to it", maintain: "push to it and manage its settings", admin: "administer it" } as const;
 /** "a, b and c". */
 const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
-const losing = left === undefined ? [] : [left.people > 0 || left.more ? `${left.more ? "more than " : ""}${plural(left.people, "collaborator")}` : "", left.teams > 0 ? plural(left.teams, "team") : "", left.agents > 0 ? plural(left.agents, "agent") : ""].filter((x) => x !== "");
+const losing = left === undefined ? [] : [...(left.more ? [`more than ${String(left.people + left.agents)} people and agents`] : [left.people > 0 ? plural(left.people, "collaborator") : "", left.agents > 0 ? plural(left.agents, "agent") : ""]), left.teams > 0 ? plural(left.teams, "team") : ""].filter((x) => x !== "");
 const deleted = left === undefined ? [] : [left.hooks > 0 ? plural(left.hooks, "webhook") : "", left.secrets > 0 ? plural(left.secrets, "Actions secret") : "", left.variables > 0 ? plural(left.variables, "Actions variable") : "", left.codespacesSecrets > 0 ? plural(left.codespacesSecrets, "Codespaces secret") : "", left.keys > 0 ? plural(left.keys, "saved key") : ""].filter((x) => x !== "");
 const note = flash(Astro.url);
 /** A name typed to confirm that wasn't this repository's. */
@@ -426,9 +435,25 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                   </div>
                   {confirm !== "visibility" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=visibility#danger`}>Change visibility…</Button></div>}
                 </div>
-                {confirm === "visibility" && (
-                  <Confirm id="visibility" title={`Make ${fullName} ${other}?`} action={here} value="visibility" confirm={`Make ${fullName} ${other}`} cancel={`${here}#danger`}>
-                    {other === "public" ? "Anyone will be able to read it and clone it, its history and the commits in its pull requests included, signed in or not. Only those with access can push." : "Only the users, agents and teams with access will see it. Anyone else loses it at once."}
+                {confirm === "visibility" && other === "private" && (
+                  <Confirm id="visibility" title={`Make ${fullName} private?`} action={here} value="visibility" confirm={`Make ${fullName} private`} cancel={`${here}#danger`}>
+                    Only the users, agents and teams with access will see it. Anyone else loses it at once.
+                    <input slot="fields" type="hidden" name="public" value="false" />
+                  </Confirm>
+                )}
+                {confirm === "visibility" && other === "public" && (
+                  <Confirm id="visibility" title={`Make ${fullName} public?`} action={here} value="visibility" confirm={`Make ${fullName} public`} cancel={`${here}#danger`} focus={typed === null}>
+                    Anyone will be able to read and clone it, signed in or not.
+                    <Fragment slot="facts">
+                      <li><strong>Anyone can read:</strong> its code with its whole history, the commits in its pull requests, its issues and every comment, its wiki, and its workflow runs with their logs.</li>
+                      <li><strong>From while it was private too:</strong> all of that, not only what comes next.</li>
+                      <li><strong>Can't be taken back:</strong> making it private again doesn't reach what somebody copied.</li>
+                      <li><strong>Stays as it is:</strong> only those with access can push{merging.publicStatuses ? "" : ", or read what agents say about it"}.</li>
+                    </Fragment>
+                    <Fragment slot="fields">
+                      <input type="hidden" name="public" value="true" />
+                      <TypeName id="verify-public" name={fullName} typed={typed} nothing="Nothing was changed." mono />
+                    </Fragment>
                   </Confirm>
                 )}
               </li>
@@ -466,9 +491,14 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                 )}
                 {confirm === "transfer" && to !== undefined && (
                   <Confirm id="transfer" title={`Transfer ${fullName} to ${to}?`} action={here} value="transfer" confirm={`Transfer ${fullName}`} cancel={`${here}#danger`} focus={typed === null}>
-                    It becomes {to}/{shortName}, and its old address leads there. At {to}, it's reached by whoever {to} lets in.
+                    It becomes {to}/{shortName}, and its old address leads there. {reached === undefined && <>At {to}, it's reached by whoever {to} lets in.</>}
                     <Fragment slot="facts">
                       <li><strong>Goes with it:</strong> its code, issues, pull requests, releases, wiki and workflow history.</li>
+                      {reached !== undefined && (
+                        <li>
+                          <strong>Can reach it there at once:</strong> {reached.org ? `${to}'s owners, who can administer it` : "you"}{reached.base !== null && <>; <strong>every member of {to},</strong> who can {BASE_DOES[reached.base]}</>}{reached.agents === undefined ? `; and any agent with a role on all of ${to}'s repositories` : reached.agents > 0 ? `; and ${plural(reached.agents, "agent")} with a role on all of ${to}'s repositories` : ""}.{reached.org && reached.base === null && ` ${to}'s other members can't, unless somebody gives them a role.`}{visibility === "public" && " Anyone can still read it, since it's public."}
+                        </li>
+                      )}
                       {losing.length > 0 && <li><strong>Loses access:</strong> {andList(losing)}.</li>}
                       {deleted.length > 0 && <li><strong>Deleted:</strong> {andList(deleted)}.</li>}
                       {left !== undefined && left.bypassRules > 0 && <li><strong>No longer skipped:</strong> {left.bypassRules === 1 ? "its branch rule that let someone skip it by name doesn't anymore." : `its ${String(left.bypassRules)} branch rules that let someone skip them by name don't anymore.`}</li>}

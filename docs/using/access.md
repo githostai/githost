@@ -362,7 +362,8 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
    organization you own, owners first, and under **Settings › Collaborators** in each repository you
    administer.
 7. **Repositories.** Read what was pushed, in each repository's **Activity** and its workflow files.
-   List the webhooks (`GET /api/v3/repos/<owner>/<repo>/hooks`) and the repository's mod
+   Webhooks added or changed are in the **Security log**, and in an organization's **Audit log**: delete any you don't
+   recognize under the repository's or the organization's **Settings › Webhooks**. Look at the repository's mod too
    ([Mods](mods.md)). Replace Actions secrets a changed workflow could have read.
 8. **If you administer the instance,** look for administrators you don't recognize on the
    **Agents** page, where each is labeled, and check who may join, and who was invited, under
@@ -384,8 +385,12 @@ token or agent somebody made with it.
 **Don't retire it instead,** though that sounds more final. Retiring ends that agent alone, and the agents it made go on working,
 as yours. If you've already retired it, look for those under **Agents** and revoke each one you don't recognize.
 
-**What was already done stays.** Whoever had the token could do what the agent's role allowed, wherever it worked. So check each
-repository where it could write or more, now or when the token leaked:
+**githost doesn't show what was read.** Take every private repository the agent could open as seen by whoever had the
+token, and replace any password or key that's written in one.
+
+**What was already done isn't undone,** and some of it goes on: a workflow runs and a webhook sends until you remove it.
+Whoever had the token could do what the agent's role allowed, wherever it worked. So check each repository where it
+could write or more, now or when the token leaked:
 
 1. **What it pushed,** under the repository's **Activity**, on every branch. Look first at what runs later: workflow files, a
    [mod](mods.md), and `devcontainer.json`. Then look at `AGENTS.md`, which your other agents read and follow.
@@ -395,10 +400,10 @@ If it was an administrator there, check these too:
 
 3. **People, agents and invitations** under **Settings › Collaborators**. Anybody let in comes in on an account of their own, so
    revoking the agent doesn't end their access.
-4. **Webhooks** (`GET /api/v3/repos/<owner>/<repo>/hooks`), which go on sending what happens there to whoever set them up.
+4. **Webhooks** under **Settings › Webhooks**, which go on sending what happens there to whoever set them up.
 5. **Branch rules,** under **Settings › Branches**, and whether the repository was made public.
 
-An organization's **Audit log**, in its settings, says who changed people, roles, rules and keys, and when. Only its owners see it.
+An organization's **Audit log**, in its settings, says who changed people, roles, rules, keys and webhooks, and when. Only its owners see it.
 For your own repositories it's **Settings › Security log**, which only you see. In either, type the agent's name, as
 `owner/name`, under **What one person or agent changed**, and the log shows only that agent's changes.
 

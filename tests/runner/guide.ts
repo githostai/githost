@@ -954,6 +954,11 @@ async function walk(
   r = await types("leave, in the project", "githost-runner leave", harbor);
   check("the project leaves", r.code === 0, r.said);
   check(
+    "with another computer joined, it doesn't say how to delete the program",
+    !r.said.includes("still installed"),
+    r.said,
+  );
+  check(
     "their own githost-runner went on all the while",
     !running.said().includes("githost-runner stopped."),
     running.said(),
@@ -981,6 +986,13 @@ async function walk(
     `for f in $(ls -t ${mac ? "~/Library/Caches" : "~/.cache"}/claude-cli-nodejs/*/mcp-logs-githost/* 2>/dev/null | head -2); do echo "== $f"; tail -c 4000 "$f"; echo; done`,
   );
   check("leave", r.code === 0, r.said);
+  check(
+    "leave: it says how to delete the program, as it was installed",
+    r.said
+      .replace(/\s+/g, " ")
+      .includes("To delete it, run: brew uninstall githost-runner"),
+    r.said,
+  );
   const listed = await ask<{ runners: unknown[] }>(
     "GET",
     "/api/v3/orgs/quarry/runners",

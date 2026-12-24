@@ -24,7 +24,7 @@ import {
   repoByName,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -68,9 +68,12 @@ function note(
   saved: boolean,
 ): boolean {
   const { sql } = context;
-  const unsaved = (kept ?? []).filter(
-    (k) => k.result === "failed" || k.result === "skipped",
-  );
+  // What's said of the whole folder has the name of a clone at its top: one row, of the one that names a repository.
+  const byFolder = new Map<string, Inbound.KeptWork>();
+  for (const k of (kept ?? []).filter(Inbound.isUnsaved))
+    if ((byFolder.get(k.repo)?.repository ?? null) === null)
+      byFolder.set(k.repo, k);
+  const unsaved = [...byFolder.values()];
   const rows =
     unsaved.length > 0
       ? unsaved.map((k) => ({
