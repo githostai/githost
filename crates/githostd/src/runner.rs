@@ -14249,9 +14249,8 @@ mod tests {
         ]);
         let n = unsaved_note(root, &all);
         assert!(
-            n.contains(
-                "machine you had then:\n- /agent/plan (an older copy of it came back)\n\n"
-            ) && n.contains("when this machine sleeps:\n- /agent/harbor/key.pem\nIf you need"),
+            n.contains("machine you had then:\n- /agent/plan (an older copy of it came back)\n\n")
+                && n.contains("when this machine sleeps:\n- /agent/harbor/key.pem\nIf you need"),
             "{n}"
         );
         all.clear();
