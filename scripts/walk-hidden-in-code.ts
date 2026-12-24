@@ -152,12 +152,13 @@ export default async function walk(w: Walk): Promise<void> {
       `${name}: the turned line reads in order`,
       await inOrder("admin gets"),
     );
+    // Under a pixel: blame draws a line between two commits' lines, and half of it is in each row.
     const tall = await page.evaluate<number[]>(
       `["import {", "admin opens"].map((t) => [...document.querySelectorAll("table.code tr")].findLast((r) => r.textContent.includes(t))?.getBoundingClientRect().height ?? 0)`,
     );
     check(
       `${name}: a line with a mark is as tall as the others`,
-      tall[0] === tall[1] && tall[0] !== 0,
+      (tall[0] ?? 0) > 0 && Math.abs((tall[0] ?? 0) - (tall[1] ?? 0)) < 1,
       tall,
     );
     const got = await copied("admin gets");
