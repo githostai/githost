@@ -1,8 +1,9 @@
 ---
 /**
- * One hook of a mod on a repository's Mods page (githost#574): its author's words for what it does, then what
+ * One hook of a mod in its row (ModFile) on a repository's Mods page (githost#574): its author's words for what it does, then what
  * githost knows of it: what sets it off, whom it starts and what that spent, and how its last run went. A hook on
- * a schedule has when it next runs at the side, in the reader's own zone.
+ * a schedule has when it next runs at the side, in the reader's own zone. A mod's only hook is said as the mod itself
+ * (`only`): the slot has the mod's name and words, in place of the hook's.
  *
  * @example <ModHookRow hook={h} repo="acme/web" allRuns={true} file="/acme/web/blob?ref=main&path=…" />
  */
@@ -15,6 +16,8 @@ import { dollars } from "../../lib/spend/spent";
 
 interface Props {
   hook: ModHook;
+  /** Its mod has no other. */
+  only?: boolean;
   /** owner/name. */
   repo: string;
   /** Every run the repository keeps was read: one without a run hasn't run yet. */
@@ -22,8 +25,9 @@ interface Props {
   /** Its mod's file, on the default branch. */
   file: string;
 }
-const { hook: m, repo, allRuns, file } = Astro.props;
+const { only = false, hook: m, repo, allRuns, file } = Astro.props;
 const now = Date.now();
+const Tag = only ? "div" : "li";
 const whom = m.starts !== null && "agent" in m.starts ? m.starts.agent : "an agent";
 type On = NonNullable<ModHook["failed"]>["on"];
 /** What a run was about, where that has a page. */
@@ -37,10 +41,14 @@ const about = aboutOf(m.failed?.on ?? null);
 const left = aboutOf(m.stopped?.on ?? null);
 const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 ---
-<li class="mod-hook" id={m.id}>
+<Tag class="mod-hook" id={m.id}>
   <div class="mod-main">
-    <h3 class="mod-name"><a class="item-title" href={m.line === null ? file : `${file}#L${m.line}`}>{m.name}</a></h3>
-    {m.says !== null && <p class="mod-says">{m.says}</p>}
+    {only ? <slot /> : (
+      <>
+        <h3 class="mod-name"><a class="item-title" href={m.line === null ? file : `${file}#L${m.line}`}>{m.name}</a></h3>
+        {m.says !== null && <p class="mod-says">{m.says}</p>}
+      </>
+    )}
     <div class="mod-facts facts-line ink-links">
       <span>{first(m.when)}</span>
       {m.kind === "push" && <span>can refuse it</span>}
@@ -66,10 +74,9 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
       ) : <span class="mod-at">any moment now</span>}
     </div>
   )}
-</li>
+</Tag>
 <style>
-  .mod-hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-inline) var(--gap-columns); padding: var(--gap-rows) var(--pad-inline); scroll-margin-top: var(--space-5); }
-  .mod-hook + :global(.mod-hook) { border-top: 1px solid var(--border-muted); } /* global: the next row is another instance of this component */
+  .mod-hook { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-inline) var(--gap-columns); scroll-margin-top: var(--space-5); }
   .mod-hook:target { background: var(--bg-subtle); }
   .mod-main { display: flex; flex-direction: column; gap: var(--space-line); min-width: 0; }
   .mod-name { margin: 0; font-size: inherit; line-height: inherit; }

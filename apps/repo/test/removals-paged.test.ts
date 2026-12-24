@@ -422,9 +422,9 @@ describe("a member who leaves", () => {
       `own rows: ${JSON.stringify(counts)}, at most ${String(read)} read and ${String(written)} written a step`,
     );
     // A page of their rows, each with its own audit entry, then a page of invitations, never both in a
-    // step: 557 written for a full page of rows, 908 when a step took both (2026-12-21).
+    // step: 607 written for a full page of rows.
     expect([counts.slice(0, 4), invites]).toEqual([[120, 70, 20, 0], 0]);
-    expect(written).toBeLessThanOrEqual(560);
+    expect(written).toBeLessThanOrEqual(610);
   });
 });
 

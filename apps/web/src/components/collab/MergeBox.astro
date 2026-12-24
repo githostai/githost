@@ -233,7 +233,14 @@ const title = `Merge pull request #${pull.number}${branch !== undefined ? ` from
 // the box says where it stands in line and how its merge group's checks are doing.
 const qa = queueAbilities(pull);
 const entry = qa ? (pull.merge_queue_entry ?? null) : null;
-const waiting = !!qa && !entry && !!pull.auto_merge;
+/** Merging is on (auto-merge): who turned it on, and what happens by itself once nothing holds the pull request (githost#972). */
+const on = entry === null ? (pull.auto_merge ?? null) : null;
+const waiting = qa !== null && on !== null;
+const then = qa === null ? "merges by itself" : `joins ${REF}'s merge queue`;
+/** What holds it besides being a draft: githost's own look at whether it merges is over in seconds, and is nobody's to do. */
+const besidesDraft = blockers.filter((b) => b.rule !== "draft" && b.rule !== "unknown");
+/** The one thing it waits for, where there's only one and somebody's press is it. */
+const last = on === null || conflict ? null : pull.draft ? (besidesDraft.length === 0 ? "it's marked ready for review" : null) : needMore !== undefined && besidesDraft.length === 1 ? "it has the approval it needs" : null;
 const base = pull.base.ref;
 const group = entry?.merge_group ?? null;
 // The group head's required checks (with the entry): each to its job, else its own link.
@@ -259,16 +266,14 @@ const q = entry
       : entry.state === "AWAITING_CHECKS"
         ? { tone: groupBad ? "bad" : "wait", headline: groupBad ? "Checks failing on its queued merge" : groupUnreported ? "Waiting for checks on its queued merge" : "Checks running on its queued merge", sub: `${ordinal(entry.position)} in line for ${REF}.${groupBad ? " It leaves the queue; those behind it are rebuilt without it." : ""}` }
         : { tone: "wait", headline: `Queued: ${ordinal(entry.position)} in line for ${REF}`, sub: entry.position === 1 ? `Nothing is ahead of it. Its checks run on its merge with ${REF}, then it lands.` : "It's merged with the pull requests ahead of it when its turn comes." }
-  : waiting
-    ? { tone: "wait", headline: "Merge when ready", sub: `Joins ${REF}'s merge queue once it's ready.` }
-    : qa && ready && putOut !== undefined
+  : qa && ready && putOut !== undefined
       ? { tone: "wait", headline: "Taken out of the merge queue", sub: putOut.how === "missing" ? "Nothing reported its required checks on its queued merge in time. Added again as it is, it would wait for them again." : `${sentence(putOut.why)} It can be added again as it is. If this change is the cause, it needs a fix first.` }
     : qa && ready
       ? { tone: "ok", headline: "Ready for the merge queue", sub: `${REF} requires a merge queue: each pull request is tested on top of those ahead of it, then merged in order.` }
       : null;
 // Merging directly: the plain form when the rule is met, the bypass when the viewer may skip it.
 const direct = can.ok && !conflict && (met ? qa === null : entry === null && !waiting);
-const hd = q ?? { tone, headline, sub };
+const hd = q ?? { tone, headline, sub: last === null ? sub : `It ${then} once ${last}.` };
 // "Your approval would count" only where reviews are what stands in the way: under a draft, a
 // conflict or failing checks it's beside the point.
 const reviewHead = q === null && !met && !pull.draft && !conflict && !failing && (changesHold || needMore !== undefined || reviewBlock.length > 0);
@@ -348,11 +353,25 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         </>
       )}
       {(entry || lost !== undefined) && <li class="mb-subh"><span class="mb-subh-t">This pull request</span><span class="ink-links"><Oid oid={pull.head.sha} href={pullCommitPath(repo, pull, pull.head.sha)} /></span></li>}
+      {/* That somebody's press here merges it, before they press: it isn't pressed again (githost#972). */}
+      {on !== null && (
+        <li class:list={["wait", { "has-act": pull.viewer?.can_dequeue === true }]} data-merging="on">
+          <span class="disc" aria-hidden="true"><Icon name="git-merge" /></span>
+          <div class="mb-row"><span class="mb-row-t">Merging is on</span><span class="mb-row-d ink-links"><Who name={on.enabled_by.login} kind={kindOf(on.enabled_by)} you /> turned it on. It {parts(then).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{base}</span></span>}{p}</>)} {last !== null && pull.draft ? "as soon as it's marked ready for review" : "once nothing holds it"}.{qa !== null && <> <a href={queuePath(repo, base)}>View the queue</a></>}</span></div>
+          {pull.viewer?.can_dequeue === true && (
+            <form method="post" class="row-act" data-live-key="cancel">
+              <input type="hidden" name="action" value="dequeue" />
+              <input type="hidden" name="queued" value="0" />
+              <button type="submit" class="btn btn-sm">Turn off</button>
+            </form>
+          )}
+        </li>
+      )}
       {/* A draft first: what the headline says, and the act that ends it, under it. */}
       {pull.draft && (
         <li class:list={["wait", { "has-act": canDraft }]}>
           <span class="disc" aria-hidden="true"><Icon name="git-pull-request-draft" /></span>
-          <div class="mb-row"><span class="mb-row-t">Draft</span><span class="mb-row-d">{canDraft ? "Marking it ready asks its reviewers, and lets it merge once they approve." : `${pull.user.login} marks it ready for review when it's done.`}</span></div>
+          <div class="mb-row"><span class="mb-row-t">Draft</span><span class="mb-row-d">{canDraft ? (on === null ? "Marking it ready asks its reviewers, and lets it merge once they approve." : last !== null ? "Marking it ready merges it: nothing else holds it, and merging is on." : "Marking it ready asks its reviewers. It then merges by itself once nothing else holds it.") : `${pull.user.login} marks it ready for review when it's done.`}</span></div>
           {canDraft && (
             <form method="post" class="row-act" data-live-key="ready">
               <input type="hidden" name="action" value="ready" />
@@ -456,13 +475,13 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
     </ul>
     {/* Merge takes what's there now, which isn't what they approved. */}
     {earlier !== undefined && (direct || qa?.enqueue.ok === true) && <p class="mb-why ink-links"><Icon name="info" /> <span>You approved an earlier commit, <span class="mono">{short(earlier.at)}</span>: {earlier.since}. Merging takes those too. <a href={earlier.href}>See what's new</a></span></p>}
-    {qa && (entry || waiting) ? (
+    {qa && entry ? (
         <div class="mb-form mb-queue ink-links">
           {qa.dequeue.ok ? (
-            <form method="post" data-live-key={entry ? "leave-queue" : "cancel"}>
+            <form method="post" data-live-key="leave-queue">
               <input type="hidden" name="action" value="dequeue" />
-              <input type="hidden" name="queued" value={entry ? "1" : "0"} />
-              <button type="submit" class="btn">{entry ? "Remove from queue" : "Cancel"}</button>
+              <input type="hidden" name="queued" value="1" />
+              <button type="submit" class="btn">Remove from queue</button>
             </form>
           ) : Astro.locals.me !== null && <p class="mb-why-inline"><Icon name="info" /> <span>{named(qa.dequeue.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
           <a href={queuePath(repo, base)}>View <span class="ref"><span class="ref-t">{base}</span></span>'s queue</a>
@@ -489,7 +508,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         </form>
       ))
     ) : qa ? (
-      Astro.locals.me !== null && (pull.viewer?.reasons?.can_enqueue?.reason === "auto-merge off"
+      Astro.locals.me !== null && !waiting && (pull.viewer?.reasons?.can_enqueue?.reason === "auto-merge off"
         ? <p class="mb-why ink-links"><Icon name="info" /> <span>Merge when ready needs auto-merge, which is off for this repository. Its admins turn it on in <a href={`${repoSettingsPath(repo)}#pulls-h`}>Settings › General</a>, under Pull requests.</span></p>
         : <p class="mb-why"><Icon name="info" /> <span>{named(qa.enqueue.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>)
     ) : !can.ok && !repeats && !(free && caveat === null && q === null) && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}

@@ -631,9 +631,11 @@ function count(
       spentOn,
     } = LedgerSql.selectCounting(context.sql, self);
     if (mark !== undefined && isMarked(marks, mark)) return;
-    const fresh = entries
-      .filter((e) => ids?.includes(e.id) !== true)
-      .map((e) => ({ ...e, at: countsAt(e.at, now) }));
+    const more = entries.filter((e) => ids?.includes(e.id) !== true);
+    const fresh = more.map((e) => ({
+      ...e,
+      at: countsAt(e.at, now),
+    }));
     if (fresh.length === 0) {
       // Counted by its id: the mark moves all the same, so whatever is at or before it is counted.
       if (mark !== undefined)
@@ -646,6 +648,8 @@ function count(
     const change = {
       own: -sumOf(fresh),
       spentOn: Ledger.addSpentOn(spentOn, fresh),
+      // When it was used, however late it's told: `at` is when it counts.
+      usedAt: Math.min(now, Math.max(...more.map((e) => e.at))),
       counted: [...(ids ?? []).slice(-KEPT_COUNTED), ...fresh.map((e) => e.id)],
       ...(mark === undefined
         ? {}
