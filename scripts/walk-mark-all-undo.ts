@@ -9,6 +9,10 @@ export default async function walk(w: Walk): Promise<void> {
   const lines = async () => ({
     ready: await page.locator(".nt-ready > ul > li").count(),
     unread: await page.locator(".nt-row.unread").count(),
+    // When each was asked, so nothing comes back as "just now".
+    now: await page
+      .locator(".nt-ready .n-meta", { hasText: "just now" })
+      .count(),
   });
   const before = await lines();
   check("something is unread to begin with", before.unread > 0);
@@ -27,6 +31,7 @@ export default async function walk(w: Walk): Promise<void> {
     "all of it is back as it was",
     after.ready === before.ready && after.unread === before.unread,
   );
+  check("and says when it was asked", after.now <= before.now);
   check(
     "there's nothing more to undo",
     (await page.getByRole("button", { name: "Undo", exact: true }).count()) ===
