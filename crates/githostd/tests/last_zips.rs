@@ -437,6 +437,45 @@ fn pointer_to(text: &str) -> (String, String) {
     )
 }
 
+/// A codespace has git-lfs, which puts a file where git holds a pointer to it (githost#1010).
+#[test]
+fn a_file_git_lfs_put_in_place_is_a_change_only_once_somebody_changes_it() {
+    let d = dir("lfs-in-place");
+    let at = d.0.join("atlas");
+    clone(&at, "atlas");
+    commit(
+        &at,
+        ".gitattributes",
+        "*.png filter=lfs diff=lfs merge=lfs -text\n",
+    );
+    let kept = at.join(".git/lfs");
+    let names = ["map.png", "chart.png"];
+    for name in names {
+        let (pointer, copy) = pointer_to(name);
+        // As git-lfs commits it, on a machine that may not have git-lfs.
+        put(at.join(name), &pointer);
+        git(&at, &["-c", "filter.lfs.clean=cat", "add", name]);
+        git(&at, &["commit", "-qm", name]);
+        put(kept.join(copy), name);
+        put(at.join(name), name);
+    }
+    git(&at, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let out = Stored::default();
+    assert_eq!(send(&[home(&d.0)], &[], &out), (vec![], vec![]));
+
+    // As long as it was, and not what it was.
+    put(at.join("map.png"), "mop.png");
+    let (sent, failed) = send(&[home(&d.0)], &[], &out);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!((sent[0].commits, sent[0].files), (0, 1));
+    let zip = out.read(&sent[0].name);
+    assert!(
+        zip.iter()
+            .any(|(at, holds)| at.ends_with("map.png") && holds == b"mop.png")
+    );
+    assert!(!zip.keys().any(|at| at.ends_with("chart.png")));
+}
+
 #[test]
 fn files_kept_in_git_lfs_come_with_the_commits_that_only_point_to_them() {
     let d = dir("lfs");

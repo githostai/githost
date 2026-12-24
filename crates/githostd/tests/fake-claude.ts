@@ -88,6 +88,8 @@ type Knobs = {
   window?: { sessionId: string; pid: number };
   failStart?: boolean;
   skipMcp?: boolean;
+  /** How long a launch's command goes on after its session began, as on a busy machine. */
+  returnsAfterMs?: number;
   /** A resumed session writes nothing to its conversation: it has yet to begin a turn. */
   resumeQuiet?: boolean;
   /** How long after a resume its process is listed, as on a machine slow to bring it up. */
@@ -373,6 +375,7 @@ function launch(row: Row): number {
   );
   child.unref();
   recordGroup(child.pid);
+  sleepMs(knobs.returnsAfterMs ?? 0);
   return child.pid ?? 0;
 }
 
