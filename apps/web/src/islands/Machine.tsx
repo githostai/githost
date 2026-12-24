@@ -701,14 +701,14 @@ export default function Machine(props: Props): ReactNode {
           <h1 id="mc-refused-h">
             {own
               ? `${short} isn't running`
-              : `${short} is asleep, and its machine with it`}
+              : `${short} is resting, and its machine is off`}
           </h1>
           <p>
             {own
               ? crashed
                 ? "It stopped unexpectedly. Once it's running, it says what time its files are from."
                 : "Its files are as you left them."
-              : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
+              : `Waking its machine takes about a minute. You get its folder and a shell, and ${short} itself goes on resting: it doesn't start working.`}
           </p>
           <div className="mc-acts">
             <button

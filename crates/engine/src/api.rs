@@ -1398,7 +1398,7 @@ fn hooks_answer(g: &gix::Repository, o: &Value, commands: &[(String, String, Str
         let here = w.iter().flat_map(|w| [Some(w.new), w.old]).flatten().all(|id| g.has_object(id));
         let brings = if between && here && n > 0 { Some(brings(g, &w).map_err(|e| (422, e.to_string()))?) } else { None };
         let is_new = |id: &ObjectId| brings.as_ref().is_some_and(|(_, objects)| objects.contains(id));
-        let brought = brings.as_ref().map(|(commits, _)| ph::Brought { commits, is_new: &is_new });
+        let brought = brings.as_ref().map(|(commits, _)| ph::Brought { commits, is_new: &is_new, not_text: &|_| None });
         // As in receive: a fault refuses nothing by itself; the gateway fails closed on a cut.
         a.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ph::changes(db, &spec, w, brought)))
             .unwrap_or_else(|_| names.into_iter().map(|name| ph::RefChanges { name, changes: Vec::new(), cut: (0..n).collect(), gone: false }).collect());

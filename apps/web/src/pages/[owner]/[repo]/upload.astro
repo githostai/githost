@@ -105,7 +105,7 @@ if (posted) {
         const done = await uploadFiles(s, found.repoId, target, messageOf(fields, "Add files via upload"), edits, folder);
         const pull = await pullCommittedTo(s, { repoId: found.repoId, defaultBranch: found.view.repo.defaultBranch }, target);
         const to = target.kind === "branch" ? comparePath(name, branch, target.branch) : treePath(name, branch, dir);
-        return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: `Committed ${done.commit.slice(0, 7)} to ${target.branch}: ${what}.`, ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
+        return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: `Committed ${what} to ${target.branch}, as ${done.commit.slice(0, 7)}.`, ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
       }
     } catch (e) {
       try {

@@ -98,7 +98,9 @@ directory read); `reopenPullRequest`, `convertPullRequestToDraft`, `markPullRequ
 `updatePullRequest` (a new `baseRefName` changes the base, with
 [what that does to approvals](pulls.md)); and `requestReviewsByLogin` (`union: false` replaces the requested set; a
 `teamSlugs` entry that is an agent's `owner/name` requests that agent, as gh sends one; any other is a
-team of the repository's organization, as `slug` or `org/slug`, and `NOT_FOUND` when it has none by that name). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
+team of the repository's organization, as `slug` or `org/slug`, and `NOT_FOUND` when it has none by that name),
+and `requestReviews`, which takes ids: `userIds` and `botIds` as `Repository.assignableUsers` gives them, and `teamIds` as
+`Organization.teams` does (by name, and none for somebody outside the organization). `Labelable` and `Assignable` are unions here (GitHub's are interfaces): select their
 fields with `... on Issue` or `... on PullRequest`.
 
 **What someone's on** is GitHub's user status, and githost's [status](statuses.md): an account's newest
