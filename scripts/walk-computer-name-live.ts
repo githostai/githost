@@ -60,7 +60,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   };
 
   let runner: string | undefined;
-  let runnerName = FIRST;
+  let runnerName = `“${FIRST}”`;
   let used: string | undefined;
   let usedName = USED;
   let agent: string | undefined;
@@ -144,7 +144,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.fill("#rv-name", SECOND);
     await main.getByRole("button", { name: "Save name" }).click();
     await page.waitForURL(/done=/);
-    runnerName = SECOND;
+    runnerName = `“${SECOND}”`;
     await says("it goes by the new name", new RegExp(quoted(SECOND)));
     await four("renamed");
     await page.goto(base + list);
@@ -190,7 +190,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.fill("#tr-name", "Not mine, I think");
     await main.getByRole("button", { name: "Save name" }).click();
     await page.waitForURL(/done=/);
-    usedName = "Not mine, I think";
+    usedName = "“Not mine, I think”";
     await says(
       "it goes by the name they gave, in quotation marks",
       /called “Not mine, I think” on githost.*calls itself walk-61-window/,
