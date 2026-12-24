@@ -2036,6 +2036,26 @@ describe("a budget running low", () => {
     expect(await titles(ACCOUNTS.person)).toEqual([]);
   });
 
+  it("tells the person, and no agent, when the one that made it is stopped: nothing given to that one gets further", async () => {
+    await world();
+    await funded(1000e6);
+    await child(LOW, ACCOUNTS.agent);
+    await child(LOWER, LOW, [ACCOUNTS.agent]);
+    await given(LOW, 200);
+    await given(LOWER, 10);
+    const stop = await call(LOW, await seal("person"), "PUT", "/stop", null);
+    expect(stop.status).toBeLessThan(300);
+    await spends(LOWER, 8);
+    await tells(LOWER);
+    expect(await titles(ACCOUNTS.agent)).toEqual([]);
+    // A day ahead, as a person always is.
+    expect(await titles(ACCOUNTS.person)).toEqual([
+      "mona/child" +
+        String(LOWER) +
+        " has $2.00 left, and spent $8.00 in the last day, so it may stop before tomorrow. No agent above it can cover it. Add to its budget to keep it going",
+    ]);
+  });
+
   it("spent, is told up its chain the same way: past a maker that's spent itself", async () => {
     await world();
     await funded(1000e6);

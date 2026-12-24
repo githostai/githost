@@ -150,11 +150,14 @@ export async function startStub(
     computer?: boolean;
     /** As a githost from before githost#918: every question is one that something waits on. */
     older?: boolean;
+    /** The first so many questions are refused: githost hasn't heard yet that the session is at work (githost#948). */
+    early?: number;
     /** Refuse whoever comes without a token, as githost does. */
     signedIn?: boolean;
   } = {},
 ): Promise<Stub> {
   const leaseMs = opts.leaseMs ?? 120_000;
+  let early = opts.early ?? 0;
   const slots = new Map<string, Slot>();
   const acks: string[] = [];
   let acknowledged: readonly { line: string; at: string }[] = [];
@@ -546,6 +549,18 @@ export async function startStub(
             // As githost has it: a window names its generation, and only a runner's own token does without.
             if (a.live === undefined && !runnersToken)
               return text({ moved: true });
+            if (early-- > 0) {
+              const no = {
+                status: 409,
+                error: "The session isn't at work",
+                type: "not-running",
+              };
+              return {
+                isError: true,
+                structuredContent: no,
+                content: [{ type: "text", text: JSON.stringify(no) }],
+              };
+            }
             // On a person's computer, only where Claude Code has said that no data rule applies, or with nothing of it.
             if (
               opts.computer === true &&

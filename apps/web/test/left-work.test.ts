@@ -256,6 +256,30 @@ void test("a retired agent's folder on githost's own machine isn't said to be th
   );
 });
 
+// Beside its downloads, which don't have them (githost/githost#985): files too large do.
+void test("files that couldn't be read are counted apart from the rest that couldn't be saved", () => {
+  const { unread, leftOut } = leftWorkOf({
+    id: "s1",
+    state: "ended",
+    runner: "r1",
+    place: "githost",
+    retiredWork: "left",
+    kept: [
+      {
+        ...kept("failed"),
+        leftOut: 3,
+        notes: [
+          "c9r/scout can't push anything any more",
+          "2 file(s) left out, or folder(s), as they couldn't be read, and go with the machine: a, b",
+          "1 file(s) left out, over 90 MB each: recording.bin",
+        ],
+      },
+    ],
+    deletedWith: null,
+  });
+  assert.deepEqual([unread, leftOut], [2, 3]);
+});
+
 void test("what a revoked agent left where it last ran: said whatever a save was to do, and not once it was saved", () => {
   const ran = (
     retiredWork: "saved" | "later" | "left" | "gone" | null,
