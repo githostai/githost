@@ -2159,11 +2159,19 @@ jobs:
         links(list.html) && list.html.includes('id="unpublished"'),
         "Recent edits doesn't list what builder left",
       );
-      for (const at of [home, recent]) {
-        const stranger = await browser().get(at);
+      // critic reads atlas and can't write there.
+      const reader = browser();
+      await reader.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      for (const page of [home, recent]) {
+        const read = await reader.get(page);
         expect(
-          stranger.status === 200 && !stranger.html.includes("unpublished"),
-          `${at}, signed out: ${stranger.status}, or it says what an agent left`,
+          read.status === 200 &&
+            !links(read.html) &&
+            !read.html.includes("Changes from"),
+          `${page}, to somebody who only reads: ${read.status}, or it says what an agent left`,
         );
       }
       const at = await b.get(changes);
@@ -2191,7 +2199,7 @@ jobs:
       );
       for (const page of [home, recent])
         expect(
-          !(await b.get(page)).html.includes("unpublished"),
+          !(await b.get(page)).html.includes("Changes from"),
           `${page} still says it`,
         );
     },
