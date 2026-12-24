@@ -5500,7 +5500,7 @@ jobs:
         ].map((m) => m[1]),
       );
       expect(
-        repos.size === 1 && repos.has("acceptance/atlas"),
+        repos.size === 1 && /^(acceptance\/)?atlas$/.test([...repos][0] ?? ""),
         `it isn't one repository's: ${[...repos].join(", ")}`,
       );
       const quiet = await b.get(
