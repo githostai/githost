@@ -106,7 +106,7 @@ const line = (e: Session): Line => {
         return { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
       // Nothing it did failed: it goes on when its computer is back, or somewhere else (githost#237).
       case "machine-lost":
-        return { icon: "stop", words: `Asleep: ${movedOff.get(e.session) ?? `its ${placeOf(e) ?? "computer"}`} was offline`, tone: "attention" };
+        return { icon: "stop", words: `Waiting: ${movedOff.get(e.session) ?? `its ${placeOf(e) ?? "computer"}`} was offline`, tone: "attention" };
       default:
         return { icon: "alert", words: "Went to sleep", tone: "attention", why: whyOf(e) };
     }

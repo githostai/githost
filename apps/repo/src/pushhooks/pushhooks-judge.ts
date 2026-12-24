@@ -631,7 +631,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
             j,
             why:
               om.omitted === "size"
-                ? `${om.path}${om.commit === undefined ? "" : ` in ${om.commit.slice(0, 7)}`} is over 64 KiB`
+                ? `${om.path}${om.commit === undefined ? "" : ` in ${om.commit.slice(0, 7)}`} is over 512 KiB`
                 : om.omitted === "total"
                   ? om.commit === undefined
                     ? "the push's text is over 1 MiB in all"

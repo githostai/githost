@@ -240,12 +240,12 @@ export function statePieces(
           ...limitPieces("", r.limited_until),
           { text: " It reads this then." },
         ];
-      p.push({ text: " is asleep." });
+      p.push({ text: " is resting." });
       break;
     case "away":
       // On a person's own machine, which githost can't start.
       p.push({
-        text: " is asleep. It reads this when Claude Code is next opened on its machine.",
+        text: " is resting. It reads this when Claude Code is next opened on its machine.",
       });
       break;
     case "stopped":
@@ -400,7 +400,7 @@ export function assignedPieces(
   if (r.starting || (!isWorking(r.state) && since < COMING_MS))
     return [{ text: " is waking. It reads this as it starts." }];
   if (r.state === "asleep")
-    return [{ text: " is asleep. It reads this when it next wakes." }];
+    return [{ text: " is resting. It reads this when it next wakes." }];
   if (r.state === "stopped")
     return [
       { text: " isn't running. It reads this when it next starts." },

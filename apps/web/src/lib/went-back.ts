@@ -2,6 +2,8 @@
 // has them, which reads as a removal that failed (githost#902). So a page older than the tab's last change is read again
 // as it's shown. One with something begun in it stays as it was left: nobody's work goes for a fresher list.
 
+import { passOver } from "./pass-over.ts";
+
 const CHANGED = "githost:changed";
 
 /** Whether a page shown at `since` came before the tab's last change, `changed` as the tab keeps it. */
@@ -74,12 +76,12 @@ export function freshWhenBack(answered: boolean): void {
     // Once the page's own handlers have run: a box empties itself of words that were sent (box-keep.ts).
     setTimeout(() => {
       const changed = stored((tab) => tab.getItem(CHANGED));
-      if (answered || !isStale(was, changed)) return;
       const begun =
         [...document.querySelectorAll("input, textarea, select")].some(
           isChanged,
         ) || wouldAsk();
-      if (!begun) location.reload();
+      if (begun || passOver() || answered) return;
+      if (isStale(was, changed)) location.reload();
     });
   });
 }

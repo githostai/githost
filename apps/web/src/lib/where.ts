@@ -562,7 +562,7 @@ export function stillThere(
         ? `in ${there}`
         : `on ${there}`;
   return session.asleep
-    ? `It's asleep ${at}, and still wakes there. To move it, stop it, then start it again.`
+    ? `It's resting ${at}, and goes on there. To move it, stop it, then start it again.`
     : `The session it has now is ${at}, and stays there. To move it, stop it, then start it again.`;
 }
 

@@ -1,5 +1,6 @@
 // Back, after a comment or a message to an agent is sent, doesn't offer the same words again (githost#388): the browser
-// opens the page again and fills in what was typed. Words that weren't sent are still there.
+// opens the page again and fills in what was typed. Words that weren't sent are still there. And Back from an issue leaves
+// it, however many comments were posted there, as Forward comes to the newest (githost#1045).
 //
 //   node scripts/look.ts --walk scripts/walk-back-after-comment.ts
 //
@@ -71,6 +72,7 @@ async function steps(w: Walk): Promise<void> {
   for (const { name, at, form, text, send } of boxes) {
     const box = page.locator(text);
     const id = page.locator(`${form} input[name="sent_id"]`);
+    await page.goto(`${base}/repositories`);
     await page.goto(at);
     await box.fill(SENT);
     const first = await id.inputValue();
@@ -82,11 +84,25 @@ async function steps(w: Walk): Promise<void> {
     await back();
     check(`${name}: back once, too`, (await box.inputValue()) === "");
     await back();
-    check(
-      `${name}: and back at the page it was typed on`,
-      page.url() === at && (await box.inputValue()) === "",
-      { box: await box.inputValue(), at: page.url() },
-    );
+    if (name === "comment") {
+      check(
+        "comment: back again leaves the issue",
+        page.url() === `${base}/repositories`,
+        page.url(),
+      );
+      await page.evaluate("void setTimeout(() => history.forward(), 0)");
+      await page.waitForTimeout(2000);
+      check(
+        "comment: and forward comes to it as it is now",
+        page.url().includes("done="),
+        page.url(),
+      );
+    } else
+      check(
+        `${name}: and back at the page it was typed on`,
+        page.url() === at && (await box.inputValue()) === "",
+        { box: await box.inputValue(), at: page.url() },
+      );
     check(
       `${name}: what's written next is another`,
       (await id.inputValue()) !== first,
@@ -94,6 +110,7 @@ async function steps(w: Walk): Promise<void> {
     await box.scrollIntoViewIfNeeded();
     await shot(`back-${name}`);
     // The same by links alone, so that the page they come back to is the one they left.
+    if (name === "comment") await page.goto(`${base}/repositories`);
     await page.goto(at);
     await box.fill(SENT);
     const second = await id.inputValue();
@@ -117,12 +134,29 @@ async function steps(w: Walk): Promise<void> {
       (await box.inputValue()) === "" && (await id.inputValue()) !== second,
       await box.inputValue(),
     );
-    await back();
-    check(
-      `${name}: and so is the one it was typed on`,
-      page.url() === at && (await box.inputValue()) === "",
-      { box: await box.inputValue(), at: page.url() },
-    );
+    if (name === "comment") {
+      // Two more, one after the other.
+      for (const more of ["And a second.", "And a third."]) {
+        const was = page.url();
+        await box.fill(more);
+        await page.locator(`${form} ${send}`).first().click();
+        await page.waitForURL((u) => u.href !== was);
+      }
+      await back();
+      check(
+        "comment: after three, back leaves the issue",
+        page.url() === `${base}/repositories`,
+        page.url(),
+      );
+      await page.goto(at);
+    } else {
+      await back();
+      check(
+        `${name}: and so is the one it was typed on`,
+        page.url() === at && (await box.inputValue()) === "",
+        { box: await box.inputValue(), at: page.url() },
+      );
+    }
     await box.fill(UNSENT);
     await follow();
     await back();
