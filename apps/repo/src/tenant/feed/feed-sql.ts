@@ -320,6 +320,28 @@ function selectHead(sql: SqlStorage): { seq: number; at: number } {
   );
 }
 
+/**
+ * The seq the feed had reached by the moment `at`: that of its first event from then on, or the one after its
+ * newest. A search by halves over the seqs, a row each time (at most 54): the feed is in the order events came,
+ * which their times follow to within how late one came.
+ */
+function seqFrom(sql: SqlStorage, at: number): number {
+  let low = selectLowSeq(sql);
+  let high = selectHead(sql).seq + 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const row = sql
+      .exec<{ readonly at: number }>(
+        "SELECT at FROM feed_events WHERE seq >= ? ORDER BY seq LIMIT 1",
+        middle,
+      )
+      .toArray()[0];
+    if (row === undefined || row.at >= at) high = middle;
+    else low = middle + 1;
+  }
+  return high;
+}
+
 /** The oldest seq retention kept (0: nothing pruned yet). */
 function selectLowSeq(sql: SqlStorage): number {
   return (
@@ -423,4 +445,5 @@ export {
   repoRanks,
   selectHead,
   selectLowSeq,
+  seqFrom,
 };

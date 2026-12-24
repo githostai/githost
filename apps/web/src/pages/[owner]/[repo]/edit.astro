@@ -15,6 +15,7 @@
  * Calls: the repository (2), then the branch's tip and the file (2; 1 for a new one, none for a repository's first). A post makes
  * the save instead (1), the pull request it went to (1), and who else saved when the edits overlap (1); a preview renders (at most 3).
  */
+import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
 import CommitBox from "../../../components/repo/CommitBox.astro";
 import FileEditor from "../../../components/repo/FileEditor.astro";
@@ -23,7 +24,7 @@ import { viewerCan } from "../../../lib/can";
 import OverlapNotice from "../../../components/repo/OverlapNotice.astro";
 import type * as Commits from "@githost/repo/commits";
 import { failure } from "../../../lib/collab-forms";
-import { blobPath, comparePath, refName, repoParam, repoPath, shortRef, treePath } from "../../../lib/format";
+import { blobPath, comparePath, deletePath, refName, repoParam, repoPath, shortRef, treePath } from "../../../lib/format";
 import { ApiError } from "../../../lib/api-error";
 import { load } from "../../../lib/page";
 import { bodies } from "../../../lib/repo/collab";
@@ -200,7 +201,9 @@ const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.n
         <input type="hidden" name="base" value={base} />
         <input type="hidden" name="eol" value={eol} />
         <FileEditor repo={name} branch={branch} dir={dir} name={fileName} content={content} preview={preview} markdown={isMarkdown(fileName === "" ? was : fileName)} />
-        <CommitBox branch={branch} direct={offer.direct} fields={fields} fallback={offeredMessage(creating ? "" : asked, dir, fileName)} cancel={cancel} first={first} />
+        <CommitBox branch={branch} direct={offer.direct} fields={fields} fallback={offeredMessage(creating ? "" : asked, dir, fileName)} cancel={cancel} first={first}>
+          {!creating && !gone && <Button slot="acts" variant="invisible" icon="trash" href={deletePath(name, branch, asked)}>Delete file</Button>}
+        </CommitBox>
       </form>
     )}
   </div>

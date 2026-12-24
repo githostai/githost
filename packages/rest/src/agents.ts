@@ -802,6 +802,16 @@ export function listedShape(
       a.offline === null
         ? null
         : { computer: a.offline.computer, since: iso(a.offline.since) },
+    // What kept githost from waking it, which may pass, and when githost tries again by itself: nothing stopped it, so
+    // `stopped_by` is null. Told to whoever is told why it waits.
+    trying:
+      a.trying === undefined
+        ? null
+        : {
+            cause: a.trying.cause,
+            since: iso(a.trying.since),
+            until: iso(a.trying.until),
+          },
     // The Claude Code window it's asleep in, which githost can't open: what's sent waits until it's open there. Whose
     // computer that is, by id, and its name where that's the reader.
     window:

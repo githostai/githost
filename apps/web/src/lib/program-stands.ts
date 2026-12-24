@@ -176,3 +176,41 @@ export const restsWithPerson = (is: LeadIs, stands: Stands): boolean =>
     stands === "failed" ||
     stands === "ended" ||
     stands === "unread");
+
+/** What an agent said it's on: its status, and the repository a `#12` alone in it is in, where that's known. */
+export interface Doing {
+  readonly text: string;
+  readonly at: number;
+  readonly home: string | null;
+}
+
+/** Where the lead goes on, or rests, with nothing asked of its person: there its own word on it says why (githost#996). */
+const SAYS: ReadonlySet<Stands> = new Set<Stands>([
+  "reading",
+  "working",
+  "works-and-asks",
+  "waits",
+  "asleep",
+  "silent",
+]);
+
+/**
+ * The lead's status, while it says more than its last comment does: that comment is written to its person, so one as new
+ * as the status, or changed since, is what they read.
+ */
+export function doingNow(
+  status: Doing | null,
+  stands: Stands,
+  remarks: readonly {
+    readonly by: "lead" | "you";
+    readonly at: number;
+    readonly editedAt: number | null;
+  }[],
+): Doing | null {
+  if (status === null || !SAYS.has(stands)) return null;
+  return remarks.some(
+    (r) => r.by === "lead" && Math.max(r.at, r.editedAt ?? 0) >= status.at,
+  )
+    ? null
+    : status;
+}

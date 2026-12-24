@@ -540,7 +540,7 @@ void describe("a connected chat on serve:system", () => {
       "lead",
       "12.50",
     ]);
-    match(html, /Start, up to \$12\.50/);
+    match(html, /Start, with a \$12\.50 limit/);
     const pressed = {
       id: value("id"),
       version: value("version"),

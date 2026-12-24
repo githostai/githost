@@ -3962,6 +3962,7 @@ function fakeCi(s: Sent): Answer | undefined {
     onEvents: true,
     called: false,
     unsupportedEvents: [],
+    turned: null,
     createdAt: 1000,
     updatedAt: 2000,
   };

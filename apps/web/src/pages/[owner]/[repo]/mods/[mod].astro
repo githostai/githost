@@ -34,7 +34,8 @@ const here = `${mods}/${mod.id}`;
 // Nothing pushed yet: its first commit makes the default branch.
 const branch = refName(found.view.empty ? found.view.repo.defaultBranch : (found.detail.defaultBranch ?? ""));
 const target = whereTo(found.view.empty ? [] : found.detail.protected, branch, me.name);
-const anyAgent = mod.starts && (await assignableAgents(s, name, "").then((a) => a.more || a.agents.length > 0));
+// Unread, it's taken as yes, as on the list of mods.
+const anyAgent = mod.starts && (await assignableAgents(s, found.detail.full_name ?? name, "").then((a) => a.more || a.agents.length > 0, () => true));
 const accessHref = viewerCan(found.detail, "members:admin") ? repoSettingsPath(name, "access") : undefined;
 const code = codeFor(mod, me.name);
 let error: string | null = null;
@@ -42,7 +43,7 @@ let error: string | null = null;
 let refused: string | undefined;
 if (Astro.request.method === "POST") {
   const typed = mod.starts ? formText(await Astro.request.formData(), "agent").trim() : "";
-  const agent = typed === "" ? undefined : await agentWhoCan(s, name, typed);
+  const agent = typed === "" ? undefined : await agentWhoCan(s, found.detail.full_name ?? name, typed);
   if (mod.starts && agent === undefined) {
     refused = typed;
     Astro.response.status = 422;

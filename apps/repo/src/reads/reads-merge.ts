@@ -9,7 +9,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryNarrow from "../tenant/directory/directory-narrow.ts";
 import type * as Directory from "../tenant/directory/directory.ts";
-import type * as Feed from "../tenant/feed/feed.ts";
+import * as Feed from "../tenant/feed/feed.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
 import type * as Reads from "./reads.ts";
 
@@ -282,6 +282,15 @@ function eventsCursor(position: Position): string | null {
   return i === -1 ? gone() : position.slice(0, i);
 }
 
+/** Every source's place at a moment, which its own feed finds (Feed.untilCursor); nothing's floor yet. */
+const eventsUntil = (ids: readonly number[], until: number): Positions =>
+  new Map(
+    ids.map((id) => [
+      id,
+      Feed.untilCursor(until) + ":" + String(Number.MAX_SAFE_INTEGER),
+    ]),
+  );
+
 function floorOf(position: Position | undefined): number {
   if (position === undefined || position === null)
     return Number.POSITIVE_INFINITY;
@@ -419,6 +428,7 @@ export {
   decodeCursor,
   encodeCursor,
   eventsCursor,
+  eventsUntil,
   itemsOf,
   mergeEvents,
   mergePages,
