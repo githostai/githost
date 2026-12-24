@@ -669,6 +669,18 @@ try {
       },
       ["Sent to your lead", /Your lead is (working|resting|waiting)/],
     );
+    // Between two of its comments, what it says it's on is there too, until it writes to them again (githost#996).
+    await tool("status", {
+      text: "Putting ten old street names on a page that opens on a phone (#1). Seven are there. The other three take about an hour, because the archive answers one question a minute.",
+    });
+    const doing = await page(started);
+    say(`GET with its status: ${String(doing.spent)} subrequests`);
+    ok(
+      doing.html.includes("the archive answers one question a minute"),
+      "its status, whole",
+    );
+    ok(doing.html.includes("Your lead said this"), "and when it said so");
+    await shoot("5-doing", started);
     const made = `${BASE}/${PERSON}/lisbon-streets/blob/main/AGENTS.md`;
     await comment(
       "Ten old names are on a page you can open. Type one and it shows the street today.",
@@ -682,6 +694,10 @@ try {
     ok(claimed.status < 300, JSON.stringify(claimed));
     await stands(/says it's done/);
     const asks = await page(started);
+    ok(
+      !asks.html.includes("one question a minute"),
+      "what it wrote to them since is newer than its status",
+    );
     ok(
       asks.html.includes("Open what your lead made"),
       "what it made opens first",

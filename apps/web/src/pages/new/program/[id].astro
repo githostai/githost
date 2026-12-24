@@ -10,6 +10,7 @@ import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import WaysToRun from "../../../components/sessions/WaysToRun.astro";
 import LeadMade from "../../../components/program/LeadMade.astro";
+import LeadDoing from "../../../components/program/LeadDoing.astro";
 import HelpersAtWork from "../../../components/agents/HelpersAtWork.astro";
 import GoalForms from "../../../components/agents/GoalForms.astro";
 import Said from "../../../components/program/Said.astro";
@@ -238,6 +239,7 @@ const progress =
                 <div class="fm-stands">
                   <h2>{standing[0]}</h2>
                   {standing[1] !== null && <p>{standing[1]}</p>}
+                  {now.doing !== null && <LeadDoing doing={now.doing} within={full} />}
                   {spent !== null && stands !== "needs" && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
                   {now.tasks !== null && <HelpersAtWork tasks={now.tasks} />}
                 </div>

@@ -10713,6 +10713,11 @@ void describe("server rendering", () => {
       /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
     );
     assert.match(going, />and 1 more</);
+    // What it said it's on since it last wrote here, in its own words (githost#996).
+    assert.match(
+      going,
+      /Large files stream now\.[^]*href="\/acceptance\/atlas\/issues\/3"[^>]*>#3<[^]*Your lead said this/,
+    );
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {
