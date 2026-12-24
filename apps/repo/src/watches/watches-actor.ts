@@ -1,6 +1,7 @@
 // The watches aspect's actor messages (queue.ts's conventions): watches/ring, a page of ringing
 // armed by a ref update through the aspect's mark, and watches/sweep, the retention sweep of kept
 // versions. Each step is bounded (watches-ops.ts) and queues its own next step.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -73,10 +74,7 @@ async function receiveWatchesMessage(
     }
   } catch (error) {
     if (error instanceof Queue.UnknownQueueMessage) throw error;
-    console.error(
-      message.type + " failed; retrying:",
-      error instanceof Error ? error.message : String(error),
-    );
+    console.error(failureLine(message.type + " failed; retrying", error));
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + retry,

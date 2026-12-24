@@ -2,9 +2,9 @@
 // holds only how the command begins: everybody above the agent may read its messages, and they stay, where the question
 // was read by few and is over within a day. So the rest is asked of the agent's account as the message is handed over,
 // and goes nowhere but into the agent's own conversation, which has the command already.
+import { failureLine } from "@githost/lib/failure-line";
 import * as QuestionClient from "@githost/auth/question-client";
 import { yesIn, type Allowed } from "@githost/auth/question";
-import { errorText } from "@githost/lib/http-error";
 import type { Taken } from "@githost/repo/inbox";
 import type { ToolContext } from "./tool.ts";
 
@@ -89,7 +89,7 @@ export async function withWholeSteps(
     };
   } catch (error) {
     // The message says where else the command is.
-    console.error("allowed: its account couldn't say: " + errorText(error));
+    console.error(failureLine("allowed: its account couldn't say", error));
     return taken;
   }
 }

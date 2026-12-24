@@ -4,6 +4,7 @@
 // one. One that names none, as from `gh pr review`, is refused once for each change of base, saying so: sent
 // again, it's from somebody who knows. A base githost gave it counts like one a person did.
 // The refusal says what merging it does now that it didn't, when the engine answers in time (explained).
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
@@ -168,7 +169,9 @@ async function difference(
     return await Promise.race([ask(), late]);
   } catch (error) {
     // The refusal stands without it.
-    console.error(`pulls/base: #${String(number)} not compared:`, error);
+    console.error(
+      failureLine(`pulls/base: #${String(number)} not compared`, error),
+    );
     return undefined;
   } finally {
     if (timer !== undefined) clearTimeout(timer);

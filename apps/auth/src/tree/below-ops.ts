@@ -3,6 +3,7 @@
 // says so to the one taken over (tree/below, then POST /tree/below there), whose notice waits a little and tells the
 // first person of them all in one line (githost#847). One that answers later goes in a line of its own, with any
 // others by then. Never a call for each from one request.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -95,7 +96,7 @@ async function say(
       { to, login, stopped, remote, at },
     );
   } catch (error) {
-    console.error("tree/below: telling", root, error);
+    console.error(failureLine(`tree/below: telling ${String(root)}`, error));
     // A refusal too: an object still on the code from before a deploy doesn't know the route.
     if (attempt + 1 >= TRIES) return;
     const message: BelowMessage = {

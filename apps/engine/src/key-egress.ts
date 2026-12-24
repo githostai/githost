@@ -14,6 +14,7 @@
 // nothing.
 //
 // Subrequests: 1 with no stand-in; otherwise one question for each key, at most MAX_KEYS, and the call.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Door from "./door.ts";
 import { openBox } from "@githost/lib/sealed-box";
 import * as KeyPlace from "@githost/lib/key-place";
@@ -188,7 +189,7 @@ async function keyEgress(
       ),
     );
   } catch (error) {
-    console.error("key-egress: may it use", egress.who, error);
+    console.error(failureLine(`key-egress: may it use ${egress.who}`, error));
     return await refuse(503, "couldn't check this key. Try again shortly");
   }
   const values = new Map<string, string>();

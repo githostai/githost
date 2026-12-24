@@ -22,6 +22,7 @@
 //
 // A refusal stops the start, with why, for its person to put right and press again. Anything else is tried
 // again, further apart each time, and stops it too once it has failed for a few minutes.
+import { failureLine } from "@githost/lib/failure-line";
 import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
@@ -220,8 +221,10 @@ async function step(
       return;
     }
     console.error(
-      `proposal/step a${String(accountId)} ${id} (attempt ${String(attempt + 1)}):`,
-      error,
+      failureLine(
+        `proposal/step a${String(accountId)} ${id} (attempt ${String(attempt + 1)})`,
+        error,
+      ),
     );
     if (attempt + 1 >= ATTEMPTS) {
       ProposalSql.stop(

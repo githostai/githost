@@ -8,6 +8,7 @@
 //   pull request (pulls-files.ts).
 // - pulls/told, a merge or a request for changes on an agent's pull request, for its Account (pulls-told.ts).
 // - pulls/commits, a merge's follow-up: the commits it brought in (pulls-commits.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesClosing from "../issues/issues-closing.ts";
@@ -46,8 +47,7 @@ function receivePullsSweep(
     PullsOps.sweep({ context, claims: undefined, iss: undefined }, now);
   } catch (error) {
     console.error(
-      "pulls/sweep failed; retrying in an hour:",
-      error instanceof Error ? error.message : String(error),
+      failureLine("pulls/sweep failed; retrying in an hour", error),
     );
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

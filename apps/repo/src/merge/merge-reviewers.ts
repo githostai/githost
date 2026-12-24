@@ -3,6 +3,7 @@
 // rules ask for no reviews, or nobody gave a verdict).
 // The gate counts a verdict only if its giver could write when they gave it (PullsSql.COUNTS) and
 // still can: someone taken off a repository approves nothing there, and holds nothing back.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { rank } from "../repo/actions.ts";
@@ -59,7 +60,10 @@ async function reviewersToMerge(
     return await reviewersNow(access, [number]);
   } catch (error) {
     console.warn(
-      `merge: pull ${String(number)} waits: its reviewers' access can't be read: ${String(error)}`,
+      failureLine(
+        `merge: pull ${String(number)} waits: its reviewers' access can't be read`,
+        error,
+      ),
     );
     throw new HttpError({
       status: 503,
@@ -79,7 +83,10 @@ async function reviewersToShow(
     return await reviewersNow(access, numbers);
   } catch (error) {
     console.warn(
-      `merge box: pulls ${numbers.join(", ")}: their reviewers' access can't be read: ${String(error)}`,
+      failureLine(
+        `merge box: pulls ${numbers.join(", ")}: their reviewers' access can't be read`,
+        error,
+      ),
     );
     return null;
   }

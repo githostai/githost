@@ -11,6 +11,7 @@
 // for the oldest kept one's expiry, no sooner than a day on; a step that found a full batch arms
 // the next at once, any other the next expiry, again no sooner than a day on; a shortened setting
 // arms it at once. So a step makes 0 or 1 subrequests whatever the backlog.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import { storageKey } from "../git/git-fetch.ts";
@@ -131,10 +132,7 @@ async function prune(context: Repo.Context, now: number): Promise<void> {
     });
     await context.ports.engine.deleteLogs({ grant, scope }, batch.keys);
   } catch (error) {
-    console.error(
-      "ci/prune failed; retrying in an hour:",
-      error instanceof Error ? error.message : String(error),
-    );
+    console.error(failureLine("ci/prune failed; retrying in an hour", error));
     context.storage.transactionSync(() =>
       CiLogsOps.armPruneAt(sql, now + PRUNE_RETRY_MS, true),
     );

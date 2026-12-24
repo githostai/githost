@@ -8,6 +8,7 @@
 //
 // Nothing here throws: a message that throws is held, and holds up everything queued behind it. A
 // call that fails is made again later, and a run whose steps can't be made for hours ends failed.
+import { failureLine } from "@githost/lib/failure-line";
 import { capPerms } from "@githost/lib/claims";
 import type * as Plan from "@githost/engine/plan";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -144,7 +145,7 @@ async function step(
     applyAnswer(access, plan, answer, Math.max(now, Date.now()));
   } catch (error) {
     const why = messageOf(error);
-    console.error(`ci: run ${String(runId)}'s step: ${why}`);
+    console.error(failureLine(`ci: run ${String(runId)}'s step`, error));
     storage.transactionSync(() => {
       const tries = CiPlansSql.countTry(sql, runId);
       if (tries <= MAX_TRIES)

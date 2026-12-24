@@ -14,6 +14,7 @@
 // In storage, two rows written a report: itself, and the one before it deleted. The newest stays after
 // it's answered, since its number is what the next counts from; an object that starts again sends it
 // once more, which changes nothing.
+import { failureLine } from "@githost/lib/failure-line";
 import type { SyncKvStorage } from "@cloudflare/workers-types";
 import type * as AgentGithost from "./agent-githost.ts";
 import { REPORTS_AT_ONCE as PAGE } from "./routes.ts";
@@ -133,7 +134,12 @@ class SpendOutbox {
       this.#failing = false;
     } catch (error) {
       this.#failing = true;
-      console.error("spend outbox: closing", stream.of.agentId, error);
+      console.error(
+        failureLine(
+          `spend outbox: closing ${String(stream.of.agentId)}`,
+          error,
+        ),
+      );
       return false;
     }
     // Kept while that was asked: still to send, and the stream with it.
@@ -167,10 +173,10 @@ class SpendOutbox {
           );
       } catch (error) {
         console.error(
-          "spend outbox: not told yet",
-          stream.of.agentId,
-          next.seq,
-          error,
+          failureLine(
+            `spend outbox: not told yet ${String(stream.of.agentId)} ${String(next.seq)}`,
+            error,
+          ),
         );
         this.#failing = true;
         await wakeAt(now() + this.#wait);

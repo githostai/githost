@@ -2,6 +2,7 @@
 // (lib queue-ops.ts, githost/githost#854). A message has no object, so it's known by its own words: their hash,
 // which leaves out the `again` that githost-dead adds as it puts one back on its queue, so it's one message
 // however often it's put back. A telling that fails is logged and let go: the next try says it again.
+import { failureLine } from "@githost/lib/failure-line";
 import { tellStuck } from "@githost/directory/stuck";
 import type { Env } from "../cloudflare.ts";
 
@@ -63,6 +64,8 @@ export async function tellStuckMessage(
       now,
     );
   } catch (error) {
-    console.error(message.queue + ": what's stuck wasn't told", error);
+    console.error(
+      failureLine(message.queue + ": what's stuck wasn't told", error),
+    );
   }
 }

@@ -6,6 +6,7 @@
 // deploy the engine goes up before repo, and what it reports that's new waits for the repo that knows it. A report too large
 // for a message (engine.ts REPORT_INLINE_MAX) comes as where it's stored: read back first, and
 // deleted once delivered, so a message is at most three subrequests.
+import { failureLine } from "@githost/lib/failure-line";
 import { UNREAD_AGAIN_S } from "@githost/lib/queue-name";
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import { reportKey } from "@githost/engine/contract";
@@ -139,7 +140,7 @@ async function processBatch(
     try {
       await deliver(env, message);
     } catch (error) {
-      console.error("githost-pack-jobs:", error);
+      console.error(failureLine("githost-pack-jobs", error));
       message.retry();
     }
   }

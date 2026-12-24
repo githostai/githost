@@ -7,6 +7,7 @@
 //   then their grants in one Tenant call (≤1). An unknown name is refused before anything is made.
 // - log: the repository by name (1), then repo's whole acceptance log, streamed through (1): repo
 //   names each update's agent, so the log's length costs no calls here.
+import { failureLine } from "@githost/lib/failure-line";
 import { createAcceptanceAgent } from "@githost/auth/service-client";
 import {
   ACCEPTANCE_AGENTS,
@@ -212,11 +213,13 @@ async function postRepos(call: AcceptanceCall): Promise<Response> {
     try {
       await grant();
     } catch (first) {
-      console.error("acceptance: granting failed; trying once more", first);
+      console.error(
+        failureLine("acceptance: granting failed; trying once more", first),
+      );
       try {
         await grant();
       } catch (second) {
-        console.error("acceptance: granting failed again", second);
+        console.error(failureLine("acceptance: granting failed again", second));
         return Acceptance.refuse(
           502,
           "repository " +

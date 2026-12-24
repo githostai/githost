@@ -1,6 +1,7 @@
 // The ports Worker: an app running in a machine (an agent's, or a person's own codespace), at an address of
 // its own, for a person who may open that machine (program#474; docs/contributing/ports.md). It serves the apps domain and nothing of
 // githost's, holds no storage, and its one secret signs its calls to auth.
+import { failureLine } from "@githost/lib/failure-line";
 import type {
   ExportedHandler,
   WebSocket as WorkersWebSocket,
@@ -85,7 +86,9 @@ export default {
       return await serve(req, depsOf(env, req, rid), grants, Date.now());
     } catch (e) {
       // The address alone: what an app's paths and queries say is its person's.
-      console.error("ports: 500 for", new URL(req.url).host, rid, e);
+      console.error(
+        failureLine(`ports: 500 for ${new URL(req.url).host} ${rid}`, e),
+      );
       return new Response("Something went wrong\n", {
         status: 500,
         headers: { "content-type": "text/plain; charset=utf-8" },

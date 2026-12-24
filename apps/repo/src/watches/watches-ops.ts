@@ -11,6 +11,7 @@
 //   Inbox decides whether a delivery rings (slots): a new or read thread turns unread; an unread one
 //   only widens. An update whose paths are unknown asks the engine once (cost 1); one whose paths
 //   are truncated rings every watch on the ref (wide), so an unlisted change is never missed.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Acts from "../acts/acts.ts";
 import * as ActorRef from "../inbox/actor-ref.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -643,8 +644,7 @@ async function ringStep(
             : { list: [], truncated: true };
       } catch (error) {
         console.error(
-          "watches/ring: the engine's paths failed:",
-          error instanceof Error ? error.message : String(error),
+          failureLine("watches/ring: the engine's paths failed", error),
         );
       }
     const retry = context.storage.transactionSync(() => {

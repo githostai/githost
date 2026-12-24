@@ -10,6 +10,7 @@
 // Bounds: the upload, 3 subrequests (the object's reserve, R2's put, the object's complete, or its
 // abort in the complete's place); the download, 2 (the object's check, R2's get). A refusal makes
 // fewer. Memory: the upload holds its first chunks until SNIFF_BYTES, then streams.
+import { failureLine } from "@githost/lib/failure-line";
 import type { R2Object, R2ObjectBody } from "@cloudflare/workers-types";
 import {
   getAuthClaims,
@@ -194,7 +195,9 @@ async function uploadImage(
       repoId,
       reserved.image.imageId,
     ).catch((error: unknown) => {
-      console.error("abort after a failed image upload failed", error);
+      console.error(
+        failureLine("abort after a failed image upload failed", error),
+      );
     });
   };
   let stored: R2Object;

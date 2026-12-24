@@ -1,6 +1,7 @@
 // What a caller may be told of a repository that doesn't answer (githost#787). A private one reads as missing to
 // whoever can't read it, so "it isn't answering" would tell a stranger it's there. The repository can't say
 // who reads it now, so its owner's Tenant is asked, which holds the same roles.
+import { failureLine } from "@githost/lib/failure-line";
 import { UNANSWERED } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
@@ -36,8 +37,10 @@ async function silentTo(
     (s): Silent => (s.readable.includes(repo.id) ? "reader" : "hidden"),
     (error: unknown): Silent => {
       console.error(
-        "silent: its owner's Tenant didn't say who reads it:",
-        error,
+        failureLine(
+          "silent: its owner's Tenant didn't say who reads it",
+          error,
+        ),
       );
       return "unsure";
     },

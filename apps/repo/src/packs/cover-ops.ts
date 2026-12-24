@@ -31,6 +31,7 @@
 //    it in a tail.
 // 4. covered: a full clone streams [base, rest, ...since], or it's dropped, its key garbage, and the
 //    next clone asks for another.
+import { wordsShown } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import {
   concatBytes,
@@ -1336,7 +1337,7 @@ function fail(
   why: string,
   now: number,
 ): void {
-  console.warn(`packs: cover ${cover.jobId} failed: ${why}`);
+  console.warn(`packs: cover ${cover.jobId} failed: ${wordsShown(why)}`);
   garbage(sql, cover, "a cover that failed", now);
   CoverSql.endCover(sql, cover.id, "failed", why);
 }

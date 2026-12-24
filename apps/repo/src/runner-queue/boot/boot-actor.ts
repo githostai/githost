@@ -20,6 +20,7 @@
 //   waits then, which is what it would have started.
 // - await ports.boot: requests run meanwhile; the container may take the job, or another may be
 //   queued. After it, what waits is read afresh.
+import { wordsShown } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import type { Cause } from "@githost/lib/causes";
 import type { HttpError } from "@githost/lib/http-error";
@@ -116,7 +117,7 @@ async function giveUp(
     JSON.stringify({
       event: "runner-queue/boot-failed",
       runner: context.entity.runnerId,
-      why,
+      why: wordsShown(why),
     }),
   );
   context.storage.transactionSync(() => {
@@ -153,7 +154,7 @@ async function hold(
     JSON.stringify({
       event: "runner-queue/boot-limited",
       runner: context.entity.runnerId,
-      why,
+      why: wordsShown(why),
     }),
   );
   context.storage.transactionSync(() => {

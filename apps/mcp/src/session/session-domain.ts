@@ -13,6 +13,7 @@
 //   so the input gate opens and another request may run. initContext reads the row after it.
 // - await storage.getAlarm / setAlarm / deleteAlarm / deleteAll: storage, so the input gate holds.
 // - Every write is one SQL statement, so nothing interleaves inside a write.
+import { failureLine } from "@githost/lib/failure-line";
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import {
@@ -271,7 +272,7 @@ export class SessionDomain extends DurableObject<Env> {
         response = await routeSessionDomain(this, routing, Date.now());
       } catch (error) {
         if (!(error instanceof HttpError) || error.status === 500)
-          console.error(error);
+          console.error(failureLine("unexpected error", error));
         response = toHttpErrorResponse(error);
       } finally {
         // An unread body holds resources whether the route answered or threw.

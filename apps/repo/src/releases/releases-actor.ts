@@ -6,6 +6,7 @@
 // releases/expire-upload, scheduled STALE_UPLOAD_MS after a reserve: an upload that never completed
 // (its client gone, its Worker ended) is removed then, its bytes uncounted and its R2 key deleted,
 // so a dead upload holds none of the owner's storage for longer than that. No call of its own.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -105,7 +106,7 @@ async function receiveReleasesMessage(
   try {
     await context.env.packs.delete([...message.keys]);
   } catch (error) {
-    console.error(message.type + " failed; queued again", error);
+    console.error(failureLine(message.type + " failed; queued again", error));
     const failures = message.failures + 1;
     QueueSql.enqueue(
       context.sql,

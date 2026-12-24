@@ -1,0 +1,28 @@
+---
+/**
+ * On the card of a pull request its reader merged, where that was their Done for its agent's goal (githost#1038): it
+ * says so, since they never pressed Done, with Not yet for what they find later. Not yet posts to the agent's own page,
+ * which says what came of it.
+ *
+ * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" />
+ */
+import type { GoalOnPull } from "../../lib/goal-on-pull";
+import { agentPath } from "../../lib/format";
+import GoalForms from "../agents/GoalForms.astro";
+
+interface Props {
+  told: Extract<GoalOnPull, { kind: "told" }>;
+  agent: { readonly id: number; readonly login: string; readonly shown: string };
+  viewer: string;
+}
+const { told, agent, viewer } = Astro.props;
+const at = agentPath(agent.login);
+---
+<div class="mb-told" data-live-key="goal-told">
+  <p class="mb-told-t">You merged this, so <a href={at}>{agent.shown}</a>'s goal is done: “{told.sentence.trim()}”</p>
+  {told.mayCall && <GoalForms goal={{ state: "done", sentence: told.sentence, setBy: viewer, version: told.version, mayCall: true }} takeBack login={agent.login} agentId={agent.id} shown={agent.shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={at} acted={null} />}
+</div>
+<style>
+  .mb-told { display: flex; flex-direction: column; gap: var(--space-pair); }
+  .mb-told-t { margin: 0; overflow-wrap: anywhere; }
+</style>

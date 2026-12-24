@@ -6,6 +6,7 @@
 // most ARTIFACT_PART, and completes it here at the size R2 stored. The API lists ready and expired
 // artifacts (actions:read), and deletes them (actions:write); the bytes go through the releases
 // aspect's delete queue, and the owner's storage is settled through its settle queue.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import { MAX_SKIP } from "@githost/lib/page-skip";
@@ -109,10 +110,7 @@ async function receiveAbandon(
     .resumeMultipartUpload(open.key, open.uploadId)
     .abort()
     .catch((error: unknown) => {
-      console.error(
-        "ci/abandon-artifact: abort failed:",
-        error instanceof Error ? error.message : String(error),
-      );
+      console.error(failureLine("ci/abandon-artifact: abort failed", error));
     });
 }
 

@@ -10,6 +10,7 @@
 //   drain that dies is retried by the runtime (which retries only an alarm nobody has moved since).
 // - await getAlarm / setAlarm / deleteAlarm (scheduleNextAlarm): storage calls, which keep the input
 //   gate shut; nothing runs between them.
+import { failureLine } from "./failure-line.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { alarmAt } from "./alarm-at.ts";
 import { isNamed } from "./domain-fetch.ts";
@@ -187,18 +188,22 @@ function failQueueMessage(
       at: now,
     });
     console.error(
-      `kept ${describeQueueFailure(failure)} (must not be lost: tried again in ${String(wait / 60_000)} minutes)`,
-      failure.error,
+      failureLine(
+        `kept ${describeQueueFailure(failure)} (must not be lost: tried again in ${String(wait / 60_000)} minutes)`,
+        failure.error,
+      ),
     );
     return false;
   }
   if (failure.attempts >= retry.attempts) {
     const gone = QueueSql.drop(sql, claimed, now);
     console.error(
-      "DROPPED " +
-        describeQueueFailure(failure) +
-        (gone ? "" : " (asked for again since: it runs once more for that)"),
-      failure.error,
+      failureLine(
+        "DROPPED " +
+          describeQueueFailure(failure) +
+          (gone ? "" : " (asked for again since: it runs once more for that)"),
+        failure.error,
+      ),
     );
     return true;
   }
@@ -279,7 +284,9 @@ async function sayStuck<C extends Queue.Context, M extends Queue.Message>(
       until: Math.min(...stuck.map((s) => s.until)),
     };
   } catch (error) {
-    console.error(`${params.entity}: what's stuck wasn't told`, error);
+    console.error(
+      failureLine(`${params.entity}: what's stuck wasn't told`, error),
+    );
   }
 }
 

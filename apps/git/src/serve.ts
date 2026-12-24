@@ -1,6 +1,7 @@
 // git's smart HTTP: who's asking, what they asked,
 // and repo's answer in git's words. Everything it calls comes in as GitDeps, so the tests drive it
 // with repo's fixtures and a fake auth; index.ts builds the real ones from the Worker's env.
+import { failureLine } from "@githost/lib/failure-line";
 import type {
   FetchHead,
   FetchLine,
@@ -495,7 +496,8 @@ export async function serveGit(
     // A push refused at the charge (an agent stopped, say): told in its report, as below.
     const failed = failedResponse(e);
     if (route.rest !== "git-receive-pack" || failed.status === 401) throw e;
-    if (failed.status >= 500) console.error(`git: a push failed (${rid}):`, e);
+    if (failed.status >= 500)
+      console.error(failureLine(`git: a push failed (${rid})`, e));
     return await refusedPushBefore(req, deps.slices, route.repo, failed);
   }
   if (caller instanceof Response) {
@@ -623,7 +625,7 @@ export async function serveGit(
     if (counted.over()) return await pushTooLarge(counted, push);
     const failed = failedResponse(e);
     if (failed.status === 401) throw e;
-    console.error(`git: a push failed (${rid}):`, e);
+    console.error(failureLine(`git: a push failed (${rid})`, e));
     return await toldInReport(failed, counted, push);
   }
   // An answer that came before the pack was read (over the plan's storage, a refused session) waits

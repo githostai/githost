@@ -9,6 +9,7 @@
 // A computer on the person's own account is in this object, and is held to its token at every use
 // (RunnerOps.requireLiveRunner). An organization's is in another object, so its end arrives from here:
 // soon, but not at its next use. Its expiry holds at use either way.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -137,9 +138,10 @@ async function runnersEndStep(
       // An owner that's gone has no computer to end.
       if (!(error instanceof HttpError && error.status === 404)) {
         console.error(
-          "runners-end: an owner didn't answer",
-          row.ownerId,
-          error,
+          failureLine(
+            `runners-end: an owner didn't answer ${String(row.ownerId)}`,
+            error,
+          ),
         );
         missed = true;
         continue;

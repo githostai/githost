@@ -18,6 +18,7 @@
  * (1), `_Footer.md` rendered where there is one (1) and the page's last edit (1). On Home and Recent edits, for
  * whoever can write the wiki, the work saved there and not published (1; githost/githost#986).
  */
+import { failureLine } from "@githost/lib/failure-line";
 import HiddenText from "../../../../components/HiddenText.astro";
 import Layout from "../../../../layouts/Layout.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -81,7 +82,7 @@ const UNSAVED = "githost couldn't save this just now. Your text is still below: 
 let unread = false;
 const failed = (e: unknown): undefined => {
   if (!posted) throw e;
-  console.error("wiki unread for a posted form", e);
+  console.error(failureLine("wiki unread for a posted form", e));
   unread = true;
 };
 
@@ -170,7 +171,7 @@ if (writing) {
       if (path === undefined || wikiRead === undefined) return Astro.redirect(unread ? wikiView(name, route.name, "_edit") : wikiPath(name, route.name), 303);
       const why = refused !== undefined ? "refused" : await movePage(s, { wikiId: wikiRead.repoId, file: path, base: form.base, message: `Delete ${pageTitle(route.name)}` }).then(() => undefined, (e: unknown) => {
         const status = e instanceof HttpError || e instanceof ApiError ? e.status : 500;
-        if (status !== 409 && status !== 403) console.error("wiki delete failed", e);
+        if (status !== 409 && status !== 403) console.error(failureLine("wiki delete failed", e));
         return status === 409 ? "changed" : status === 403 ? "refused" : "failed";
       });
       if (why === undefined) return Astro.redirect(own ? `${wikiPath(name)}?deleted=${route.name}` : withFile(`${wikiView(name, route.name, "_history")}?deleted=1`, path), 303);
@@ -230,7 +231,7 @@ if (writing) {
             await movePage(s, { wikiId: wikiRead.repoId, file: saved.path, base: saved.blob, with: also, to: { file: renamedFile(saved.path, to), content }, message: `Rename ${titleOf(pageName)} to ${titleOf(to)}` });
             return Astro.redirect(`${wikiPath(name, to)}?renamed=1`, 303);
           } catch (e) {
-            console.error("wiki rename failed", e);
+            console.error(failureLine("wiki rename failed", e));
             return Astro.redirect(`${wikiView(name, pageName, "_edit")}?kept=name`, 303);
           }
         }
@@ -252,7 +253,7 @@ if (writing) {
           : undo !== undefined ? "githost couldn't undo this edit just now. Below is the page as it was before the edit: saving it takes out that edit and keeps the later ones."
           : UNSAVED;
         if (status !== 422 && status !== 403) {
-          console.error("wiki save failed", e);
+          console.error(failureLine("wiki save failed", e));
           Astro.response.status = status >= 500 ? status : 500;
         }
       }
@@ -360,7 +361,7 @@ const [rendered, side, foot, last, edits, recent, change, before, gone, unpublis
   // No such page now: whether there was one, to bring back.
   made && route.view === "read" && file === undefined ? wentFrom(page) : null,
   // Worth less than the page: without an answer, it reads all the same.
-  tellsLeft ? code.unpublished(wiki).catch((e: unknown) => { console.error("wiki: unpublished work", e); return []; }) : [],
+  tellsLeft ? code.unpublished(wiki).catch((e: unknown) => { console.error(failureLine("wiki: unpublished work", e)); return []; }) : [],
 ]);
 const wikiInto = refName(wikiRead?.detail.defaultBranch ?? "");
 // An address that names a commit which didn't change this page goes to the edit the page was at.

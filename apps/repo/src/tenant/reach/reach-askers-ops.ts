@@ -13,6 +13,7 @@
 // repository that asked the previous wake; that repository holds the old answer to its end, at most
 // ROLE_HELD_MS, which is the design's own bound for a read ("a read may keep the answer a minute",
 // docs/contributing/access.md). A write always asks the Tenant afresh, so it never rests on a held answer.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -102,7 +103,9 @@ async function tell(
         return repoId;
       } catch (error) {
         if (error instanceof HttpError && error.status === 404) return repoId;
-        console.error("reach: r" + String(repoId) + " wasn't told", error);
+        console.error(
+          failureLine("reach: r" + String(repoId) + " wasn't told", error),
+        );
         return null;
       }
     }),

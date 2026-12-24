@@ -11,6 +11,7 @@
 //
 // The words that were asked and said go as soon as the question is over (settle). What a person replied to a question of
 // the agent's own is kept as their message to it (question-reply-ops.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import { accountsByIds } from "@githost/directory/read";
 import { MAX_ASKS } from "@githost/lib/asked-tool";
 import { viaOf } from "@githost/lib/claims";
@@ -760,7 +761,9 @@ async function list(
     first === undefined
       ? null
       : await tellPlugin(access, first, null).catch((error: unknown) => {
-          console.error("questions: asking whether its plugin is there", error);
+          console.error(
+            failureLine("questions: asking whether its plugin is there", error),
+          );
           return null;
         });
   const { sql } = context;
@@ -908,7 +911,9 @@ async function answer(
     kept,
     now + Question.TAKE_WITHIN_MS,
   ).catch((error: unknown) => {
-    console.error("questions: telling its plugin of an answer", error);
+    console.error(
+      failureLine("questions: telling its plugin of an answer", error),
+    );
     return null;
   });
   if (there === false)

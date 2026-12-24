@@ -25,6 +25,7 @@
 //    means something kept it after all, and the removal fails saying so.
 // Each start is 2 calls, as reclaim's and the check's. A pack job under way when one comes: its end
 // sends it again (afterJob).
+import { wordsShown } from "@githost/lib/failure-line";
 import type { HoldsResult, Job } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -441,7 +442,7 @@ function fail(
 ): void {
   const now = Date.now();
   console.warn(
-    `packs: removal ${String(id)} of r${String(context.entity.repoId)} failed: ${reason}`,
+    `packs: removal ${String(id)} of r${String(context.entity.repoId)} failed: ${wordsShown(reason)}`,
   );
   PacksSql.endJob(context.sql, jobId, "refused", reason);
   // A confirmed removal's commit is no root any more: what holds it stays, and it with them.

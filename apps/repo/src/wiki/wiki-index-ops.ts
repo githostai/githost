@@ -12,6 +12,7 @@
 // - A change to the branch queues a step INDEX_DELAY_MS on, so a burst takes one, and most searches
 //   find nothing to do.
 // - What a change took out of a page leaves the index before anything new is read for it.
+import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { WIKI_PAGE_TEXT } from "@githost/directory/wiki-pages";
 import type {
@@ -170,7 +171,7 @@ async function advance(context: Repo.Context): Promise<void> {
       noteShare(context.sql, Date.now());
   } catch (error) {
     console.warn(
-      `wiki index of r${String(context.entity.repoId)}: ${error instanceof Error ? error.message : String(error)}`,
+      failureLine(`wiki index of r${String(context.entity.repoId)}`, error),
     );
   }
 }
@@ -206,9 +207,7 @@ async function share(context: Repo.Context): Promise<void> {
       })),
     });
   } catch (error) {
-    console.warn(
-      `wiki share of r${String(entity.repoId)}: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.warn(failureLine(`wiki share of r${String(entity.repoId)}`, error));
     noteShare(sql, Date.now() + SHARE_RETRY_MS, true);
     return;
   }

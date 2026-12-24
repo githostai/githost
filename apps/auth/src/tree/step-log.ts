@@ -1,6 +1,6 @@
-// What a tree/step's failed call leaves in the log: one line with the status and the reason, since
-// Workers Logs keeps only the stack of an Error logged beside a string (errorText).
-import { HttpError, errorText } from "@githost/lib/http-error";
+// What a tree/step's failed call leaves in the log: one line with the status and the reason.
+import { errorText, failureLine } from "@githost/lib/failure-line";
+import { HttpError } from "@githost/lib/http-error";
 
 /**
  * A child that's gone, or that has another creator by now: a move or a retirement of its own came
@@ -20,10 +20,10 @@ function logRefused(
   error: unknown,
   ordinary: readonly number[] = [],
 ): void {
-  const line = `tree/step: ${what}: ${errorText(error)}`;
+  const line = `tree/step: ${what}`;
   if (error instanceof HttpError && ordinary.includes(error.status))
-    console.log(line);
-  else console.error(line, error);
+    console.log(`${line}: ${errorText(error)}`);
+  else console.error(failureLine(line, error));
 }
 
 export { CHILD_MOVED_ON, REPO_GONE, logRefused };

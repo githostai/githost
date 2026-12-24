@@ -6,6 +6,7 @@
 // An agent passes on a key it was given at its own home (pass): the home knows which key it has by that name.
 //
 // Subrequests: the keys object (1, and 1 more for a key said by its name); to show who has a key, the homes of agents homed elsewhere (at most MAX_HOMES).
+import { failureLine } from "@githost/lib/failure-line";
 import * as Audit from "@githost/lib/audit";
 import { isOwnAgentToken } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -100,7 +101,9 @@ async function namesOf(
         );
       } catch (error) {
         // The page says less of those agents, and still says who has the key.
-        console.error("account keys: t" + String(tenantId) + "'s names", error);
+        console.error(
+          failureLine("account keys: t" + String(tenantId) + "'s names", error),
+        );
         return [];
       }
     }),

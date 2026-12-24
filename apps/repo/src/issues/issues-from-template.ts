@@ -8,6 +8,7 @@
 //
 // Subrequests: the file (1), its assignees' ids (1), whether they may be assigned (1), and the
 // organization's types where they're not held (1).
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import { codeGrant } from "../code/code-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
@@ -146,7 +147,10 @@ async function setsOf(
 
 const failed = (access: Repo.ContextAccess, error: unknown): void => {
   console.warn(
-    `issue template of r${String(access.context.entity.repoId)}: ${error instanceof Error ? error.message : String(error)}`,
+    failureLine(
+      `issue template of r${String(access.context.entity.repoId)}`,
+      error,
+    ),
   );
 };
 

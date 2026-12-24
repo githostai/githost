@@ -9,6 +9,7 @@
 // and they're merged by score. With one repository that's exactly its page; with several, each is asked for the
 // merged page's end, so a page past the first MAX_PER_PAGE results across several repositories is refused (422)
 // rather than guessed.
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { codeClient } from "@githost/repo/code-client";
@@ -890,7 +891,7 @@ async function keptOf(
   try {
     raw = await deps.searchPages?.get("search/" + token);
   } catch (error) {
-    console.warn("search: a kept page couldn't be read:", error);
+    console.warn(failureLine("search: a kept page couldn't be read", error));
     throw new HttpError({
       status: 503,
       type: "unavailable",
@@ -940,7 +941,7 @@ async function keep(
       { expirationTtl: KEPT_SECONDS },
     );
   } catch (error) {
-    console.warn("search: the next page couldn't be kept:", error);
+    console.warn(failureLine("search: the next page couldn't be kept", error));
     return undefined;
   }
   return token;

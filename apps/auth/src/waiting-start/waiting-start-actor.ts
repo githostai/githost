@@ -3,6 +3,7 @@
 // - waiting-start/look: at the owner, a way to run its agents arrived, so each start that waited is tried again.
 // - waiting-start/end: at the agent, a wait of its is over without a start, and its owner forgets it.
 // - waiting-start/say, waiting-start/tell: at an organization, what waits changed, and its owners' one line with it.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -72,7 +73,12 @@ async function receive(
       try {
         await WaitingStartOps.tellOwner(access.context, message);
       } catch (error) {
-        console.error("waiting-start/end: attempt", message.attempt, error);
+        console.error(
+          failureLine(
+            `waiting-start/end: attempt ${String(message.attempt)}`,
+            error,
+          ),
+        );
         QueueSql.enqueue<WaitingStartQueue.End>(
           sql,
           { ...message, attempt: message.attempt + 1 },

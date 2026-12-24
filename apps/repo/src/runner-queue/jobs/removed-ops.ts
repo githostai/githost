@@ -6,6 +6,7 @@
 //
 // Bounded: a queue keeps at most SessionsSql.MAX_LIVE_SESSIONS sessions and JobsSql.MAX_OPEN_JOBS jobs.
 // No subrequest: each agent's Account hears from the outbox, as of any other move.
+import { failureLine } from "@githost/lib/failure-line";
 import { type DeletedWhy, foundThere } from "@githost/lib/codespace-deleted";
 import {
   type MachineUnpushed,
@@ -69,7 +70,9 @@ async function lookNow(
       ? undefined
       : found;
   } catch (error) {
-    console.error("runner " + runnerId + ": a look as it's deleted", error);
+    console.error(
+      failureLine("runner " + runnerId + ": a look as it's deleted", error),
+    );
     return undefined;
   } finally {
     if (timer !== undefined) clearTimeout(timer);

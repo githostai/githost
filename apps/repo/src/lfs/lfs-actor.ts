@@ -6,6 +6,7 @@
 //   which of them no other repository's row names (network-sql.ts), and only those are deleted.
 // - lfs/copy: a template's files, for a repository started from it (lfs-copy.ts).
 // - lfs/fetch, lfs/follow and lfs/merged: a fork network's files (lfs-borrow.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import type { R2Object } from "@cloudflare/workers-types";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as Queue from "@githost/lib/queue";
@@ -226,7 +227,7 @@ async function receiveLfsMessage(
         Queue.unknownMessage(message);
     }
   } catch (error) {
-    console.error(message.type + " failed; queued again", error);
+    console.error(failureLine(message.type + " failed; queued again", error));
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + RETRY_MS,

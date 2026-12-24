@@ -19,6 +19,7 @@
 //
 // Must not be lost: an owner's list would go on showing a computer that's gone as online. A send that
 // fails is tried again with backoff.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -124,11 +125,13 @@ async function receiveToldMessage(
     });
   } catch (error) {
     console.error(
-      "runner " +
-        context.entity.runnerId +
-        ": telling its owner it's " +
-        (online ? "online" : "offline"),
-      error,
+      failureLine(
+        "runner " +
+          context.entity.runnerId +
+          ": telling its owner it's " +
+          (online ? "online" : "offline"),
+        error,
+      ),
     );
     QueueSql.ensure<ToldMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

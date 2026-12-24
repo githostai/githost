@@ -5,6 +5,7 @@
 //
 // The state is kept per request, keyed by the Request itself, so the caller is charged where it is
 // authenticated and the headers are stamped once, in handleApiRequest, on success and error alike.
+import { failureLine } from "@githost/lib/failure-line";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import { ANON_PERIOD_S } from "@githost/lib/shed";
 import { json } from "./rest-http.ts";
@@ -263,7 +264,9 @@ function settleRate(
     recordRate(request, charge.who, plusOne(charge.rate));
     after(
       late().catch((error: unknown) => {
-        console.error("A conditional request's late charge failed", error);
+        console.error(
+          failureLine("A conditional request's late charge failed", error),
+        );
       }),
     );
   }

@@ -1,0 +1,113 @@
+// Merging the pull request an agent gave to show its goal is done is its person's Done (githost#1038). The page says so
+// by the button before the merge, and on the merged card after it, with Not yet for what they find later.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-merge-is-done.ts
+import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
+
+export const minutes = 15;
+const AGENT = "tide-tables";
+const LOGIN = `harbor/${AGENT}`;
+const GOAL = "High water is said in the harbor's own time";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  page.setDefaultTimeout(60_000);
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  const set = await fetch(`${base}/api/v3/users/${LOGIN}/goal`, {
+    method: "PUT",
+    headers: {
+      authorization: `Bearer ${seed.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ sentence: GOAL }),
+  });
+  check("mara sets its goal", set.ok, set.status);
+  const token = await sessionToken(team, AGENT);
+  const opened = await tool(team, token, "open_pull_request", {
+    repo: "harbor/host",
+    head: "agents/tide-tables",
+    base: "main",
+    title: "The tide table reads in the harbor's own zone",
+    body: "High water is said in the harbor's time, wherever it's read.",
+    reviewers: ["mara"],
+  });
+  const n = String(opened["number"]);
+  const at = `${base}/harbor/host/pull/${n}`;
+  const four = async (name: string, on: string): Promise<void> => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.waitForTimeout(400);
+        const over = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, over <= 0, over);
+        await page.locator(on).first().scrollIntoViewIfNeeded();
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+  };
+  const flat = (text: string): string => text.replace(/\s+/g, " ");
+  const go = page.locator("#merge .mb-go + .hint");
+
+  await page.goto(at);
+  await page.locator("#merge .btn-merge").waitFor();
+  const before = flat(await go.innerText());
+  check(
+    "it hasn't said it's done: merging tells it nothing of its goal",
+    before.endsWith("in your name."),
+    before,
+  );
+
+  await tool(team, token, "goal_done", {
+    evidence: [{ kind: "pull_request", ref: `harbor/host#${n}` }],
+  });
+  await page.goto(at);
+  await page.locator("#merge .btn-merge").waitFor();
+  const says = flat(await go.innerText());
+  check(
+    "once it has, the button's line says that merging tells it so",
+    says.endsWith(`in your name, and tells ${AGENT} it's done.`),
+    says,
+  );
+  await four("tells", "#merge .mb-go");
+
+  await page.locator("#merge .btn-merge").click();
+  await page.locator(".merge-box.merged").waitFor();
+  const told = page.locator(".mb-told");
+  // The repository tells the agent's account a moment later.
+  for (let i = 0; i < 20 && (await told.count()) === 0; i++) {
+    await page.waitForTimeout(1_000);
+    await page.goto(at);
+  }
+  const card = flat(await told.innerText());
+  check(
+    "the merged card says that its goal is done, by this merge",
+    card.includes(`You merged this, so ${AGENT}'s goal is done: “${GOAL}”`),
+    card,
+  );
+  await four("told", ".mb-told");
+
+  const notYet = told.locator("summary", { hasText: "Not yet…" });
+  await notYet.click();
+  await told.locator("textarea").fill("The table for the north pier is empty.");
+  await four("not-yet", ".mb-told");
+  await told.getByRole("button", { name: "Send it back" }).click();
+  await page.waitForURL(new RegExp(`/agents/${LOGIN}`));
+  const back = flat(await page.locator("main").innerText());
+  check(
+    "Not yet sends it back, and its page says why",
+    back.includes("The table for the north pier is empty."),
+    page.url(),
+  );
+  await shot("sent-back", true);
+
+  await page.goto(at);
+  await page.locator(".merge-box.merged").waitFor();
+  check("and the card no longer says it's done", (await told.count()) === 0);
+}

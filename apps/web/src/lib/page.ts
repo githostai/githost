@@ -1,3 +1,4 @@
+import { failureLine } from "@githost/lib/failure-line";
 import type { AstroGlobal } from "astro";
 import { HttpError } from "@githost/lib/http-error";
 import { alreadyFound } from "./already-found";
@@ -24,9 +25,7 @@ export async function load<T>(
   } catch (e) {
     const status = failedStatus(e);
     if (what !== undefined && (status === 404 || status === 401))
-      console.warn(
-        `not found: ${what}: ${String(status)} ${e instanceof Error ? e.message : ""}`,
-      );
+      console.warn(failureLine(`not found: ${what}: ${String(status)}`, e));
     if (status === 404) return Astro.rewrite("/404");
     if (status === 401)
       return Astro.locals.me === null

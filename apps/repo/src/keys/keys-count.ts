@@ -4,6 +4,7 @@
 //
 // Triggers mark a change, and what's sent is the count as it's sent, so it can be said twice and catches up by itself.
 // Sent from the object's one alarm (keys-alarm.ts), one call an alarm.
+import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import type { Env } from "../cloudflare.ts";
@@ -60,9 +61,11 @@ async function sendCount(
       error.status === 404 &&
       failed >= GIVE_UP_ATTEMPTS;
     console.error(
-      `keys count r${String(repoId)}: t${String(out.tenantId)} ` +
-        (gone ? "is gone; it isn't told:" : "didn't hear:"),
-      error,
+      failureLine(
+        `keys count r${String(repoId)}: t${String(out.tenantId)} ` +
+          (gone ? "is gone; it isn't told" : "didn't hear"),
+        error,
+      ),
     );
     if (!gone) {
       kv.put(FAILED, failed + 1);

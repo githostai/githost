@@ -7,6 +7,7 @@
 // - await can() (view, edit, remove, transfer): one Tenant call; requests and the alarm may run
 //   meanwhile. After: the transaction re-reads the row and refuses a deleting repository.
 // - await tenant.reserve (transfer): the same; the transaction re-checks owner and generation.
+import { failureLine } from "@githost/lib/failure-line";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -225,7 +226,9 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
       ? await Promise.all([
           usageOf(access, entity.tenantId),
           ForksOps.seesEveryFork(access).catch((error: unknown) => {
-            console.warn("repo view: whether its owner reads it", error);
+            console.warn(
+              failureLine("repo view: whether its owner reads it", error),
+            );
             return false;
           }),
         ])
@@ -281,7 +284,7 @@ async function usageOf(
   try {
     return await access.context.ports.tenant.usage(tenantId);
   } catch (error) {
-    console.warn("repo view: the payer's usage", error);
+    console.warn(failureLine("repo view: the payer's usage", error));
     return null;
   }
 }
@@ -787,7 +790,10 @@ async function relistNow(context: Repo.Context): Promise<void> {
     RepoSql.markRestorePart(context.sql, "relisted");
   } catch (error) {
     console.warn(
-      `restore r${String(context.entity.repoId)}: relisting is left to repo/restore: ${error instanceof Error ? error.message : String(error)}`,
+      failureLine(
+        `restore r${String(context.entity.repoId)}: relisting is left to repo/restore`,
+        error,
+      ),
     );
   }
 }

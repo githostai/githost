@@ -9,6 +9,7 @@
 // transaction. Who may read a private repository is the Inbox's settle to decide, as for every
 // reason. The org expands them only for a writer who is its member: anyone else,
 // an outside collaborator or a commenter on a public repository, notifies no team.
+import { failureLine } from "@githost/lib/failure-line";
 import * as IssuesRefs from "../issues/issues-refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Notify from "./notify.ts";
@@ -35,7 +36,12 @@ async function expandTeamMentions(
       rest: page.next === null ? null : { slugs, after: page.next },
     };
   } catch (error) {
-    console.error("notify: team mentions left to the queue", repoId, error);
+    console.error(
+      failureLine(
+        `notify: team mentions left to the queue ${String(repoId)}`,
+        error,
+      ),
+    );
     return { members: [], rest: { slugs, after: 0 } };
   }
 }

@@ -7,6 +7,7 @@
 // they pass through here, at `objects/<oid>`.
 //
 // Every answer is JSON, a refusal's too: git-lfs prints its `message`, and nothing of any other body.
+import { failureLine } from "@githost/lib/failure-line";
 import { formatBytes } from "@githost/lib/plan-config";
 import type * as LfsClient from "@githost/repo/lfs-client";
 import type * as Lfs from "@githost/repo/lfs";
@@ -136,7 +137,8 @@ async function serveLfs(
     return await answer(req, deps, lfs, rid);
   } catch (e) {
     const failed = failedResponse(e);
-    if (failed.status >= 500) console.error(`git-lfs failed (${rid}):`, e);
+    if (failed.status >= 500)
+      console.error(failureLine(`git-lfs failed (${rid})`, e));
     return await asLfs(failed);
   } finally {
     if (!req.bodyUsed) await req.body?.cancel();

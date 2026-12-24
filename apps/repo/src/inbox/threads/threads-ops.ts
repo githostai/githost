@@ -4,6 +4,7 @@
 // repository: a session's goal, a message) goes into its subject's slot, and nothing reaches the
 // threads until slots/settle fires it; an account notice is its own thread at once. Every write is
 // one transaction; nothing here awaits.
+import { failureLine } from "@githost/lib/failure-line";
 import * as MentionsOps from "../mentions/mentions-ops.ts";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_BACKGROUND, PRIORITY_FOREGROUND } from "@githost/lib/queue";
@@ -230,11 +231,10 @@ async function askStart(
     });
   } catch (error) {
     console.error(
-      "threads/start: asking for a start of agent",
-      entity.accountId,
-      "failed, try",
-      m.attempt,
-      error,
+      failureLine(
+        `threads/start: asking for a start of agent ${String(entity.accountId)} failed, try ${String(m.attempt)}`,
+        error,
+      ),
     );
     QueueSql.enqueue<StartMessage>(
       sql,

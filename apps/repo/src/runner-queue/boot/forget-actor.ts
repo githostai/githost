@@ -8,6 +8,7 @@
 //
 // Interleaving: the await changes nothing here. An agent is retired for good, so no job can make the
 // folder wanted again.
+import { failureLine } from "@githost/lib/failure-line";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -63,7 +64,9 @@ async function settled(
       Minutes.minutesCharge(runnerId, machine, ran, true),
     );
   } catch (error) {
-    console.error("runner-queue forget: its minutes", runnerId, error);
+    console.error(
+      failureLine(`runner-queue forget: its minutes ${runnerId}`, error),
+    );
     return false;
   }
   await BootActor.givePlaceBack(context);

@@ -18,6 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import { withBrief, withEarlierStart } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
@@ -2080,7 +2081,9 @@ async function wakeIfAsleep(
       asked: by.id !== access.context.entity.accountId,
     });
   } catch (error) {
-    console.error("session: waking it to hear a change", session.id, error);
+    console.error(
+      failureLine(`session: waking it to hear a change ${session.id}`, error),
+    );
   }
 }
 
@@ -2159,7 +2162,9 @@ function guideRefusal(
   repoId: number,
 ): HttpError {
   if (!(error instanceof HttpError) || error.status >= 500) {
-    console.error("session/role: reading the guide", repoId, error);
+    console.error(
+      failureLine(`session/role: reading the guide ${String(repoId)}`, error),
+    );
     return new HttpError({
       status: 503,
       type: "unavailable",
@@ -3399,7 +3404,9 @@ async function tellPrepare(
     const attempt = message.attempt ?? 0;
     const now = Date.now();
     if (!final && now + prepareRetryMs(attempt) < p.giveUpAt) {
-      console.error("session/prepare: will try again", ref.id, error);
+      console.error(
+        failureLine(`session/prepare: will try again ${ref.id}`, error),
+      );
       context.storage.transactionSync(() =>
         enqueuePrepare(
           context,
@@ -3410,7 +3417,7 @@ async function tellPrepare(
       );
       return;
     }
-    console.error("session/prepare: failed", ref.id, error);
+    console.error(failureLine(`session/prepare: failed ${ref.id}`, error));
   }
   await failPrepare(access, ref, why, Date.now());
 }
@@ -3788,11 +3795,10 @@ async function withDevcontainer(
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) {
       console.error(
-        "session/prepare: no devcontainer read",
-        repo.id,
-        error.status,
-        error.type,
-        error.message,
+        failureLine(
+          `session/prepare: no devcontainer read ${String(repo.id)} ${String(error.status)} ${String(error.type)}`,
+          error,
+        ),
       );
       return job;
     }
@@ -3894,7 +3900,7 @@ async function wikiBeside(
   } catch (error) {
     // Turned off, or not this agent's to read: nothing to say of it.
     if (!(error instanceof HttpError && error.status < 500))
-      console.error("session/prepare: no wiki read", of, error);
+      console.error(failureLine(`session/prepare: no wiki read ${of}`, error));
     return undefined;
   } finally {
     clearTimeout(timer);
@@ -4663,7 +4669,12 @@ async function reactSeen(
       refreshAgent(context).ownerId,
     );
   } catch (error) {
-    console.error("session/assign: the 👀 on", m.repo.name, m.issue, error);
+    console.error(
+      failureLine(
+        `session/assign: the 👀 on ${m.repo.name} ${String(m.issue)}`,
+        error,
+      ),
+    );
   }
 }
 
@@ -5539,7 +5550,9 @@ async function computerGone(
     return online ? null : gone;
   } catch (error) {
     // Whoever asks goes on without it: a page is read, and a session nothing takes for is marked.
-    console.error("session: whether its computer is online:", error);
+    console.error(
+      failureLine("session: whether its computer is online", error),
+    );
     return null;
   }
 }
@@ -5988,7 +6001,9 @@ async function tellStopNow(
   try {
     await queueStop(access, open, by);
   } catch (error) {
-    console.error("session: telling its runner to stop", open.id, error);
+    console.error(
+      failureLine(`session: telling its runner to stop ${open.id}`, error),
+    );
   }
 }
 
@@ -6091,7 +6106,12 @@ async function takesPerson(
     );
     return { runner, takes, name };
   } catch (error) {
-    console.error("session: whether a computer takes a person", runner, error);
+    console.error(
+      failureLine(
+        `session: whether a computer takes a person ${runner}`,
+        error,
+      ),
+    );
     return { runner, takes: false, name: undefined };
   }
 }
@@ -6299,7 +6319,7 @@ async function tellStop(
       );
     if (!overdue) return;
   } catch (error) {
-    console.error("session/stop: failed", error);
+    console.error(failureLine("session/stop: failed", error));
   }
   if (overdue) {
     const now = Date.now();
@@ -7745,7 +7765,7 @@ async function portsAnswered(
     whose,
     res.status,
     typeof said.type === "string" ? said.type : typeof body,
-    typeof said.message === "string" ? said.message.slice(0, 200) : "",
+    typeof said.message === "string" ? wordsShown(said.message) : "",
   );
   throw new HttpError({
     status: 502,
@@ -8064,7 +8084,9 @@ async function ownersTold(access: Account.ContextAccess): Promise<boolean> {
     );
     return told;
   } catch (error) {
-    console.error("session/list: whether the owners were told:", error);
+    console.error(
+      failureLine("session/list: whether the owners were told", error),
+    );
     return false;
   }
 }
@@ -9388,7 +9410,9 @@ async function wakeFromQueue(
     );
     return "woken";
   } catch (error) {
-    console.error(what + ": waking", agent.accountId, error);
+    console.error(
+      failureLine(`${what}: waking ${String(agent.accountId)}`, error),
+    );
     return error instanceof HttpError && error.status < 500
       ? "refused"
       : "later";
@@ -10693,8 +10717,10 @@ async function wakeCanceled(
   } catch (error) {
     if (!isFinalRefusal(error)) {
       console.error(
-        "session/wake-check: going on with a canceled session failed",
-        error,
+        failureLine(
+          "session/wake-check: going on with a canceled session failed",
+          error,
+        ),
       );
       throw error;
     }
@@ -11194,8 +11220,10 @@ async function tellUnheard(
   } catch (error) {
     const refused = isFinalRefusal(error);
     console.error(
-      "session/unheard: " + (refused ? "refused" : "failed"),
-      error,
+      failureLine(
+        "session/unheard: " + (refused ? "refused" : "failed"),
+        error,
+      ),
     );
     if (refused) return;
     const attempt = (message.attempt ?? 0) + 1;
@@ -11398,7 +11426,9 @@ async function tellLink(
     );
   } catch (error) {
     const refused = isFinalRefusal(error);
-    console.error("session/link: " + (refused ? "refused" : "failed"), error);
+    console.error(
+      failureLine("session/link: " + (refused ? "refused" : "failed"), error),
+    );
     if (refused) {
       // Nothing more to say of a line that can't be sent: not asked again at each move.
       if (over !== undefined) SessionSql.setLinkTold(sql, accountId, null);
@@ -11489,7 +11519,7 @@ async function tellListed(
         error.status,
         error.type,
       );
-    else console.error("session/listed: failed", error);
+    else console.error(failureLine("session/listed: failed", error));
   }
   context.storage.transactionSync(() => {
     if (told && SessionSql.clearListed(sql, agent.accountId, body.generation))
@@ -11552,8 +11582,10 @@ async function tellAsleep(
   } catch (error) {
     done = isFinalRefusal(error);
     console.error(
-      done ? "session/asleep: refused" : "session/asleep: failed",
-      error,
+      failureLine(
+        done ? "session/asleep: refused" : "session/asleep: failed",
+        error,
+      ),
     );
   }
   if (done) return;
@@ -11621,8 +11653,10 @@ async function tellLeft(
   } catch (error) {
     done = isFinalRefusal(error);
     console.error(
-      done ? "session/left: refused" : "session/left: failed",
-      error,
+      failureLine(
+        done ? "session/left: refused" : "session/left: failed",
+        error,
+      ),
     );
   }
   if (done) return;
@@ -11659,7 +11693,7 @@ async function markStopped(
     );
     return;
   } catch (error) {
-    console.error("session/stop-mark: failed", error);
+    console.error(failureLine("session/stop-mark: failed", error));
   }
   const attempt = message.attempt ?? 0;
   const now = Date.now();
@@ -11739,8 +11773,10 @@ async function tellWaits(
   } catch (error) {
     done = isFinalRefusal(error);
     console.error(
-      done ? "session/waits: refused" : "session/waits: failed",
-      error,
+      failureLine(
+        done ? "session/waits: refused" : "session/waits: failed",
+        error,
+      ),
     );
   }
   if (done) return;

@@ -7,6 +7,7 @@
 // tell an open port from a closed one. 5xx, timeouts and network errors retry with BACKOFF, at most
 // that many times; then the delivery gives up, and the log keeps every attempt. At most
 // DELIVERY_BATCH messages run per invocation; a larger batch's rest comes back.
+import { failureLine } from "@githost/lib/failure-line";
 import { UNREAD_AGAIN_S } from "@githost/lib/queue-name";
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import type { Env } from "../cloudflare.ts";
@@ -303,7 +304,7 @@ async function one(
   try {
     r = await deliver(env, ports, body, message.attempts);
   } catch (error) {
-    console.error("githost-hook-deliveries:", error);
+    console.error(failureLine("githost-hook-deliveries", error));
     r = "retry";
   }
   // attempts counts from 1, so it indexes this retry's delay.

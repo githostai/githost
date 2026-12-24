@@ -9,6 +9,7 @@
 // needs no purge, and the one change that must reach every cache tier, public to not public, is
 // purged by RepoDomain alone (repo-actor.ts `repo/beacon-purge`). The max-age is the backstop: a
 // purge refused by the rate limit leaves a stale "public" for under a minute, never longer.
+import { failureLine } from "@githost/lib/failure-line";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
 import { repoByName, type Reads } from "@githost/directory/read";
@@ -148,7 +149,9 @@ class Beacon extends WorkerEntrypoint<Env> {
         console.warn(`beacon: purge of ${beaconTag(repoId)} refused`);
       return r.success;
     } catch (error) {
-      console.warn(`beacon: purge of ${beaconTag(repoId)} failed`, error);
+      console.warn(
+        failureLine(`beacon: purge of ${beaconTag(repoId)} failed`, error),
+      );
       return false;
     }
   }

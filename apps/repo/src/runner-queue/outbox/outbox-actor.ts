@@ -12,6 +12,7 @@
 // Interleaving
 // - await sendMoves: requests run meanwhile and may add moves and queue the next send. After it,
 //   only the rows read before the await are deleted (through their last seq).
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -155,8 +156,14 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
       error instanceof Error ? error.message : String(error),
     );
     console.error(
-      "runner " + runner + ": sending moves failed (" + String(failures) + ")",
-      error,
+      failureLine(
+        "runner " +
+          runner +
+          ": sending moves failed (" +
+          String(failures) +
+          ")",
+        error,
+      ),
     );
     queueSend(
       context,

@@ -3,6 +3,7 @@
 // org's Tenant starts every member at read, so another base role is the Tenant's PUT /reach/base on
 // the same seal, as its owner now (1). Bounds: 2 subrequests at most.
 
+import { failureLine } from "@githost/lib/failure-line";
 import { registerAccount } from "@githost/auth/service-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
@@ -70,7 +71,9 @@ export async function createOrganization(
       );
     });
   } catch (error) {
-    console.error("organization made, its base role not set", error);
+    console.error(
+      failureLine("organization made, its base role not set", error),
+    );
     return { login: made.login, baseLeftRead: true };
   }
   return { login: made.login, baseLeftRead: false };
