@@ -9630,7 +9630,7 @@ const inRepositories = (
 ): Session.MovedBody["kept"] =>
   kept
     ?.filter((k) => k.repo !== Inbound.NO_REPOSITORY)
-    .map(({ download: _, ...k }) => k) ?? null;
+    .map((k) => ({ ...k, download: undefined })) ?? null;
 
 /** How long after a try that couldn't save all of a retired agent's work the next is asked for. */
 const SAVE_AGAIN_MS = 24 * 3600_000;

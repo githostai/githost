@@ -98,7 +98,7 @@ void describe("githost-credential-leaked", () => {
   });
 });
 
-it("a download says what it lacks, and one that says it wrongly is still a download (githost#1023)", () => {
+void it("a download says what it lacks, and one that says it wrongly is still a download (githost#1023)", () => {
   const download = { name: "left-1.zip", bytes: 9, files: 2 };
   const missing = { files: 7, names: ["a.bin", "b.bin"], folders: true };
   const read = (lacks: unknown) =>
@@ -109,9 +109,12 @@ it("a download says what it lacks, and one that says it wrongly is still a downl
   for (const odd of [null, "2", {}, { files: -1, names: ["a"] }])
     assert.deepEqual(read(odd), { files: 0, names: [], folders: false });
   // The count stands whatever the names are.
-  assert.deepEqual(read({ files: 9, names: [1, "", ..."abcdefg"] }), {
-    files: 9,
-    names: ["a", "b", "c", "d", "e"],
-    folders: false,
-  });
+  assert.deepEqual(
+    read({ files: 9, names: [1, "", "a", "b", "c", "d", "e", "f"] }),
+    {
+      files: 9,
+      names: ["a", "b", "c", "d", "e"],
+      folders: false,
+    },
+  );
 });

@@ -6279,7 +6279,7 @@ describe("moves", () => {
               name: "left-1.zip",
               bytes: 9,
               files: 2,
-              missing: { files: 1, names: ["divorce.pdf"], folders: false },
+              missing: { files: 1, names: ["key.pem"], folders: false },
             },
           },
         ],
@@ -6291,7 +6291,7 @@ describe("moves", () => {
         .one(),
     );
     expect(kept.kept).toContain("the push was refused");
-    expect(kept.kept).not.toContain("divorce.pdf");
+    expect(kept.kept).not.toContain("key.pem");
   });
 });
 
