@@ -159,7 +159,7 @@ function pathRefusal(
       : {
           error: r.reason,
           code: r.code ?? "path_limit",
-          cause: { missing: r.missing ?? [], checked: false },
+          cause: { missing: r.missing ?? [], checked: false, shared: r.reason },
         };
   }
   const outside = check.outside ?? [];
@@ -194,9 +194,11 @@ function pathRefusal(
         ? `${error}. This branch and the default branch have each been merged into the other, so githost can't tell which of these you changed: merge the default branch's latest commit into it and push again`
         : error,
     code: r.code ?? "path_limit",
-    ...(r.missing === undefined || check.crissCross === true
+    ...(r.missing === undefined ||
+    r.shared === undefined ||
+    check.crissCross === true
       ? {}
-      : { cause: { missing: r.missing, checked: true } }),
+      : { cause: { missing: r.missing, checked: true, shared: r.shared } }),
   };
 }
 
@@ -227,7 +229,7 @@ function toldOnce(refusals: readonly RefRefusal[]): {
   const groups = new Map<string, RefRefusal[]>();
   for (const r of refusals)
     if (r.cause !== undefined) {
-      const key = JSON.stringify(r.cause);
+      const key = JSON.stringify([r.cause.missing, r.cause.checked]);
       const group = groups.get(key);
       if (group === undefined) groups.set(key, [r]);
       else group.push(r);
@@ -241,7 +243,7 @@ function toldOnce(refusals: readonly RefRefusal[]): {
     const what = !checked ? "not checked" : "needs " + missing.join(" and ");
     for (const r of group) short.set(r.ref, what + ": see above");
     lines.push(
-      `githost: ${countRefs(group.map((r) => r.ref))} refused for one reason: ${first.error}`,
+      `githost: ${countRefs(group.map((r) => r.ref))} refused for one reason: ${first.cause.shared}`,
     );
   }
   return {
@@ -288,6 +290,8 @@ interface UpdateRefusal {
     readonly missing: readonly string[];
     /** False: githost couldn't tell what the ref changes. */
     readonly checked: boolean;
+    /** Why, in words true of every ref refused for it. */
+    readonly shared: string;
   };
 }
 

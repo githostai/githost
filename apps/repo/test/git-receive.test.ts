@@ -4363,7 +4363,7 @@ describe("RepoService POST /git/receive", () => {
           ),
         ],
         messages: expect.arrayContaining([
-          "githost: 1 branch and 5 tags were refused for one reason: this token lacks administration: write and workflows: write, which changing .githost/config and .github/workflows/ci.yml takes (create a token with administration: write and workflows: write)",
+          "githost: 1 branch and 5 tags were refused for one reason: this token lacks administration: write and workflows: write, which changing files such as .githost/config and .github/workflows/ci.yml takes (create a token with administration: write and workflows: write)",
           expect.stringMatching(
             /^githost: 4 tags were refused for one reason: githost can't tell whether .* or push fewer branches and tags at a time\)$/,
           ),

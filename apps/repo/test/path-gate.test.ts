@@ -93,6 +93,7 @@ describe("pathGate: a credential without workflows: write", () => {
         code: "token_limit",
         accepted: "workflows=write",
         missing: ["workflows: write"],
+        shared: `this token lacks workflows: write, which changing files such as ${path} takes (create a token with workflows: write)`,
       });
   });
 
@@ -127,6 +128,8 @@ describe("pathGate: a credential without administration: write", () => {
       code: "token_limit",
       accepted: "administration=write",
       missing: ["administration: write"],
+      shared:
+        "this token lacks administration: write, which changing files such as .githost/config takes (create a token with administration: write)",
     });
   });
 

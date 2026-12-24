@@ -121,6 +121,8 @@ interface PathRefusal {
   readonly accepted?: string;
   /** Every permission it takes, in words (`workflows: write`): together they'd lift the refusal. */
   readonly missing?: readonly string[];
+  /** The reason as it's true of other changes that lack the same: its paths are only examples there. */
+  readonly shared?: string;
 }
 
 type PathAnswer = { readonly ok: true } | PathRefusal;
@@ -170,10 +172,14 @@ function pathsAllowed(
   if (lacking !== undefined) {
     const [{ source }, path] = lacking;
     const lifted = [...missing.keys()];
+    const lacks = `${source} lacks ${permissionsOf(lifted).join(" and ")}, which changing`;
+    const paths = [...new Set(missing.values())].join(" and ");
+    const takes = `takes (${hintOf(lifted)})`;
     return {
       ok: false,
       status: 403,
-      reason: `${source} lacks ${permissionsOf(lifted).join(" and ")}, which changing ${[...new Set(missing.values())].join(" and ")} takes (${hintOf(lifted)})`,
+      reason: `${lacks} ${paths} ${takes}`,
+      shared: `${lacks} files such as ${paths} ${takes}`,
       path,
       source,
       ...needsOf(lifted),
