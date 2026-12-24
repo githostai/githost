@@ -5,6 +5,7 @@ import {
   ANSWERS_ASKED,
   answersStamp,
   answersUnder,
+  BEGINS_ARRIVING_MS,
   SETTLES_MS,
   toAsk,
   unsettled,
@@ -63,7 +64,7 @@ void test("what it said first, then the turn's last words", () => {
   const last = words("Low tide is at six.", 900);
   assert.deepEqual(
     placed([note("1")], [answer("1", { first, last })]).get("1"),
-    { kind: "said", session: "s1", words: [first, last] },
+    { kind: "said", session: "s1", words: [first, last], more: false },
   );
 });
 
@@ -89,6 +90,7 @@ void test("words of its own stay under an earlier message, and the shared ones g
     kind: "said",
     session: "s1",
     words: [first],
+    more: false,
   });
 });
 
@@ -149,9 +151,11 @@ void test("before its words are here: working on it in the turn that read it, th
     const asked = unsettled([note("1")], a, rested, 200);
     assert.deepEqual(asked.of, ["s1.d1"]);
     // With no entry, nothing asked would say that the wait is over: the page reads itself again then.
-    assert.equal(asked.until, a === going ? null : 100 + SETTLES_MS);
+    assert.equal(asked.until, a === going ? null : 100 + BEGINS_ARRIVING_MS);
   }
-  assert.equal(at([], rested, 100 + SETTLES_MS), undefined);
+  // A computer that keeps it back takes over a minute to say so.
+  assert.equal(at([], rested, 100 + BEGINS_ARRIVING_MS - 1), "arriving");
+  assert.equal(at([], rested, 100 + BEGINS_ARRIVING_MS), undefined);
   // auth says when all of the turn is here: until then nobody's told that it said nothing.
   assert.equal(at(going, rested, 1e9), "arriving");
   assert.equal(at(going, null, 200), "yet");
@@ -186,4 +190,59 @@ void test("what the page compares moves when words come and when the turn ends",
     unsettled([note("1")], [going], IN_TURN, 100).stamp,
     answersStamp([going]),
   );
+});
+
+void test("where the conversation stays on its computer, that, for what was read meanwhile", () => {
+  const RESTS: Doing = { session: "s1", working: false, since: 100 };
+  const held = (from: number, to: number | null, over = false) =>
+    answer("1", { over, keptBackIn: { from, to } });
+  const one = (a: Answer, doing: Doing | null, now = 1e9) =>
+    placed([note("1")], [a], doing, now).get("1");
+  const stays = (done: boolean) => ({ kind: "stays", session: "s1", done });
+  // Read at 90, in a turn that goes on; then it's over, and later the agent is in another.
+  assert.equal(one(held(0, null), IN_TURN)?.kind, "working");
+  assert.deepEqual(one(held(0, null), RESTS), stays(true));
+  assert.deepEqual(one(held(0, null), { ...IN_TURN, since: 1e8 }), stays(true));
+  // A page that doesn't know what it's doing says only what auth does.
+  assert.deepEqual(one(held(0, null), null), stays(false));
+  assert.deepEqual(one(held(0, null, true), null), stays(true));
+  // Read before any of it stayed, or since it comes again: nothing's known of it.
+  assert.equal(one(held(91, null), RESTS), undefined);
+  assert.equal(one(held(0, 89), RESTS), undefined);
+  assert.deepEqual(one(held(80, 95), RESTS), stays(true));
+});
+
+void test("where the answer to one that came stays there, that, under what did come", () => {
+  const first = words("I'll look.", 10);
+  const more = placed(
+    [note("1")],
+    [answer("1", { first, keptBack: true })],
+  ).get("1");
+  assert.deepEqual(more, {
+    kind: "said",
+    session: "s1",
+    words: [first],
+    more: true,
+  });
+  // Two read one after the other each say it: neither has the other's answer.
+  const under = placed(
+    [note("2"), note("1")],
+    [answer("2", { keptBack: true }), answer("1", { keptBack: true })],
+    null,
+  );
+  assert.deepEqual(
+    [...under.values()].map((u) => u.kind),
+    ["stays", "stays"],
+  );
+});
+
+void test("an open page hears once that what's said stays there, and asks no more once the turn is over", () => {
+  const asked = [note("1")];
+  const kept = (over: boolean) =>
+    answer("1", { over, keptBackIn: { from: 0, to: null } });
+  const before = unsettled(asked, [], IN_TURN, 200);
+  assert.deepEqual(before.of, ["s1.d1"]);
+  assert.notEqual(answersStamp([kept(false)]), before.stamp);
+  assert.deepEqual(unsettled(asked, [kept(false)], IN_TURN, 200).of, ["s1.d1"]);
+  assert.deepEqual(unsettled(asked, [kept(true)], null, 200).of, []);
 });

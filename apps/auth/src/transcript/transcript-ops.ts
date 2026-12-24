@@ -442,6 +442,16 @@ async function appendTranscript(
       scheduleGone(context);
       return again;
     }
+    const keptBack =
+      scanned === null
+        ? undefined
+        : TranscriptAnswers.keptBackBy(
+            context.sql,
+            ref,
+            start,
+            scanned.stored,
+            now,
+          );
     const dropped = TranscriptSql.appendPart(
       context.sql,
       ref,
@@ -452,6 +462,8 @@ async function appendTranscript(
       saidAt === undefined ? undefined : Math.min(saidAt, now),
     );
     if (dropped > 0) scheduleGone(context);
+    if (keptBack !== undefined)
+      TranscriptSql.setKeptBack(context.sql, ref, keptBack);
     if (scanned !== null) {
       TranscriptAnswers.note(context.sql, ref, start, scanned.stored);
       TranscriptTasks.note(context.sql, ref, scanned.stored, now);
@@ -1021,7 +1033,7 @@ function parseAsks(params: URLSearchParams): readonly Session.AnswerAsk[] {
  * GET /answers?of=: what the agent answered to messages people sent it (transcript-answers.ts), read from the
  * transcripts of the sessions that took them in, by whoever may read each: requireReader for each session, whose
  * one call is the same for all of them. One that can't be read, or isn't kept, is left out, so nothing says it's
- * there. Two R2 reads for each message at most.
+ * there. One in a conversation that has stayed on its computer says from when to when. Two R2 reads for each message at most.
  */
 async function readAnswers(
   access: Account.ContextAccess,
@@ -1046,10 +1058,17 @@ async function readAnswers(
       const ref = { accountId, session: ask.session };
       const t = transcriptOf(context, ask.session);
       const noted = AnswersSql.select(sql, ref, ask.delivery);
-      if (t.deletedAt !== null || noted === undefined) return [];
-      const turn = noted.open
-        ? SessionOps.turnStage(context, { accountId, id: ask.session }, now)
-        : "over";
+      if (t.deletedAt !== null) return [];
+      const stage = () =>
+        SessionOps.turnStage(context, { accountId, id: ask.session }, now);
+      if (noted === undefined) {
+        // It may have been read where the conversation stays on its computer: whoever asks knows when it was.
+        const { keptBack } = TranscriptSql.selectKeptBack(sql, ref);
+        return keptBack === undefined
+          ? []
+          : [{ ...ask, over: stage() === "over", keptBackIn: keptBack }];
+      }
+      const turn = noted.open ? stage() : "over";
       const wordsAt = async (place: AnswersSql.Place | null) =>
         place === null
           ? null
@@ -1069,6 +1088,7 @@ async function readAnswers(
           ...(firstWords === null ? {} : { first: firstWords }),
           ...(lastWords === null ? {} : { last: lastWords }),
           over: turn === "over",
+          ...(noted.keptBack ? { keptBack: true } : {}),
         },
       ];
     }),

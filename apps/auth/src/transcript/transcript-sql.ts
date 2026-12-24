@@ -14,6 +14,7 @@ import migration0011 from "../../migrations/transcript/0011-pictures.sql";
 import migration0012 from "../../migrations/transcript/0012-subagents.sql";
 import migration0013 from "../../migrations/transcript/0013-answers.sql";
 import migration0014 from "../../migrations/transcript/0014-tasks.sql";
+import migration0015 from "../../migrations/transcript/0015-kept-back.sql";
 import goes0001 from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Transcript from "./transcript.ts";
 import * as AnswersSql from "./transcript-answers-sql.ts";
@@ -39,6 +40,7 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 12, name: "subagents", sql: migration0012 },
   { aspect: "transcript", version: 13, name: "answers", sql: migration0013 },
   { aspect: "transcript", version: 14, name: "tasks", sql: migration0014 },
+  { aspect: "transcript", version: 15, name: "kept-back", sql: migration0015 },
   // When one is let go, if ever (githost#765): a column of Transcript, an aspect of its own.
   { aspect: "transcript-goes", version: 1, name: "goes-at", sql: goes0001 },
 ];
@@ -105,6 +107,51 @@ function selectLastSaid(
       )
       .toArray()[0]?.at ?? undefined
   );
+}
+
+/** What stayed on the session's computer: from when, and until; `to` null while it stays still. */
+interface KeptBack {
+  readonly from: number;
+  readonly to: number | null;
+}
+
+/** What of it stayed on its computer, undefined for none that it said; and when its newest line here was written. */
+function selectKeptBack(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+): {
+  readonly keptBack: KeptBack | undefined;
+  readonly lastSaidAt: number | undefined;
+} {
+  const row = sql
+    .exec<{ at: number | null; since: number | null; until: number | null }>(
+      "SELECT lastSaidAt AS at, keptBackFrom AS since, keptBackTo AS until FROM Transcript " +
+        "WHERE accountId = ? AND session = ? AND deletedAt IS NULL",
+      ref.accountId,
+      ref.session,
+    )
+    .toArray()[0];
+  const from = row?.since ?? undefined;
+  return {
+    keptBack: from === undefined ? undefined : { from, to: row?.until ?? null },
+    lastSaidAt: row?.at ?? undefined,
+  };
+}
+
+function setKeptBack(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+  { from, to }: KeptBack,
+): void {
+  sql
+    .exec(
+      "UPDATE Transcript SET keptBackFrom = ?, keptBackTo = ? WHERE accountId = ? AND session = ? RETURNING session",
+      from,
+      to,
+      ref.accountId,
+      ref.session,
+    )
+    .toArray();
 }
 
 /**
@@ -953,8 +1000,11 @@ function deleteRetention(sql: SqlStorage, accountId: number): void {
     .toArray();
 }
 
+export type { KeptBack };
 export {
   makeDue,
+  selectKeptBack,
+  setKeptBack,
   selectTail,
   clearWholeMark,
   markDeleted,

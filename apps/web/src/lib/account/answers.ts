@@ -28,6 +28,8 @@ export type Under =
       readonly kind: "said";
       readonly session: string;
       readonly words: readonly Words[];
+      /** More of it stayed on the computer the session runs on. */
+      readonly more: boolean;
     }
   /** Its answer is under a newer message of theirs, `by`, that it took in with this one or right after. */
   | { readonly kind: "with"; readonly by: string }
@@ -38,13 +40,25 @@ export type Under =
   /** Nothing said that githost has, and what the session is doing isn't known here. */
   | { readonly kind: "yet"; readonly session: string }
   /** That turn is over with all of it here, and it said nothing in it. */
-  | { readonly kind: "silent"; readonly session: string };
+  | { readonly kind: "silent"; readonly session: string }
+  /** What it says stays on the computer its session runs on (githost#987). `done`: that turn is over. */
+  | {
+      readonly kind: "stays";
+      readonly session: string;
+      readonly done: boolean;
+    };
 
 /** Most messages asked about at once, the newest (auth's own limit). */
 export const ANSWERS_ASKED = Session.MAX_ANSWERS;
 
 /** How long after a turn its last lines may still be on their way: its answer is asked for once more within it. */
 export const SETTLES_MS = 30_000;
+
+/**
+ * The same for a message with nothing of its conversation here at all. githost-runner gives Claude Code about a minute
+ * to say whether a data rule keeps the conversation on its computer, and says so to githost after it.
+ */
+export const BEGINS_ARRIVING_MS = 120_000;
 
 /** How long after a message is read the first of its conversation may take to come here: a page may be read before any has. */
 export const ARRIVES_MS = 300_000;
@@ -111,12 +125,46 @@ function beforeAny(
     ? at >= doing.since - BEGINS_MS
     : at <= doing.since &&
       doing.since - at < ARRIVES_MS &&
-      now - doing.since < SETTLES_MS;
+      now - doing.since < BEGINS_ARRIVING_MS;
   return its ? { session, delivery, over: false } : undefined;
 }
 
-/** With nothing said, how that stands. */
-const unsaid = (a: Answer, doing: Doing | null): Under => ({
+/**
+ * What auth said of a message, as it stands for this one: where its conversation stayed on its computer and it was
+ * read meanwhile, that. The turn that read it may still go on.
+ */
+function answerTo(
+  m: Asked,
+  byKey: ReadonlyMap<string, Answer>,
+  doing: Doing | null,
+  now: number,
+): Answer | undefined {
+  const key = askedKey(m);
+  const a = key === null ? undefined : byKey.get(key);
+  if (a !== undefined && a.keptBackIn === undefined) return a;
+  const going = beforeAny(m, doing, now);
+  if (a?.keptBackIn === undefined || m.heard === null) return going;
+  const { from, to } = a.keptBackIn;
+  if (m.heard.at < from || (to !== null && m.heard.at > to)) return going;
+  const { session, delivery } = a;
+  if (!a.over && going !== undefined && doing?.working === true) return going;
+  const over = a.over || doing?.session === session;
+  return { session, delivery, over, keptBack: true };
+}
+
+/** With nothing said here, how that stands. */
+function unsaid(a: Answer, doing: Doing | null): Under {
+  const here = doing?.session === a.session ? doing : null;
+  if (a.keptBack === true && (a.over || here?.working !== true))
+    return {
+      kind: "stays",
+      session: a.session,
+      done: a.over || here !== null,
+    };
+  return unsaidYet(a, doing);
+}
+
+const unsaidYet = (a: Answer, doing: Doing | null): Under => ({
   kind: a.over
     ? "silent"
     : doing?.session !== a.session
@@ -144,9 +192,7 @@ export function answersUnder(
   /** The message after this one, by whose it is and the session they were read in, and when that was. */
   const newer = new Map<string, { readonly id: string; readonly at: number }>();
   for (const m of messages) {
-    const key = askedKey(m);
-    const a =
-      (key === null ? undefined : byKey.get(key)) ?? beforeAny(m, doing, now);
+    const a = answerTo(m, byKey, doing, now);
     if (a === undefined) continue;
     const { session } = a;
     const at = m.heard?.at ?? 0;
@@ -160,9 +206,16 @@ export function answersUnder(
     const words = said.filter((w) => once(String(w.from)));
     const theirs = `${String(m.fromId)} ${session}`;
     const after = newer.get(theirs);
-    if (words.length > 0) under.set(m.id, { kind: "said", session, words });
+    if (words.length > 0)
+      under.set(m.id, {
+        kind: "said",
+        session,
+        words,
+        more: a.keptBack === true,
+      });
     else if (
       after === undefined ||
+      (said.length === 0 && a.keptBack === true) ||
       (said.length === 0 && a.over && after.at - at > TOGETHER_MS)
     )
       under.set(m.id, unsaid(a, doing));
@@ -196,14 +249,17 @@ export function unsettled(
   const byAsked = new Map(messages.map((m) => [askedKey(m), m] as const));
   let until: number | null = null;
   const of = toAsk(messages).filter((key) => {
-    const a = byKey.get(key);
     const m = byAsked.get(key);
+    const a = m === undefined ? undefined : answerTo(m, byKey, null, now);
     if (a === undefined) {
       if (m === undefined) return false;
       const going = beforeAny(m, doing, now) !== undefined;
-      if (going && doing?.working === false) until = doing.since + SETTLES_MS;
+      if (going && doing?.working === false)
+        until = doing.since + BEGINS_ARRIVING_MS;
       return going || now - (m.heard?.at ?? 0) < ARRIVES_MS;
     }
+    // No more of it comes: once its turn is over, that's all there is to say.
+    if (a.keptBack === true && a.over) return false;
     const last = a.last ?? a.first;
     // Nothing said, and nothing to say when: until the page is next read whole.
     return (
@@ -220,11 +276,19 @@ export function unsettled(
   };
 }
 
-/** What of these answers an open page compares: it changes when words come, and when a turn ends. */
+/** What of it stayed on its computer, as the stamp has it. */
+const kept = (a: Answer): string =>
+  a.keptBackIn !== undefined
+    ? `${String(a.keptBackIn.from)}-${String(a.keptBackIn.to ?? "")}`
+    : a.keptBack === true
+      ? "1"
+      : "";
+
+/** What of these answers an open page compares: it changes when words come, when a turn ends, and when they stay away. */
 export const answersStamp = (answers: readonly Answer[]): string =>
   answers
     .map((a) =>
-      [a.delivery, a.first?.from, a.last?.from, a.over ? 1 : 0]
+      [a.delivery, a.first?.from, a.last?.from, a.over ? 1 : 0, kept(a)]
         .map((x) => x ?? "")
         .join("."),
     )

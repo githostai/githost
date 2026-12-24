@@ -17,6 +17,8 @@ interface Answer {
   readonly last: Place | null;
   readonly worked: boolean;
   readonly open: boolean;
+  /** Some of what the agent said in its turn stayed on its computer. */
+  readonly keptBack: boolean;
 }
 
 type AnswerRow = {
@@ -30,10 +32,11 @@ type AnswerRow = {
   readonly lastLength: number | null;
   readonly worked: number;
   readonly open: number;
+  readonly keptBack: number;
 };
 
 const COLUMNS =
-  "delivery, givenAt, firstAt, firstStart, firstLength, lastAt, lastStart, lastLength, worked, open";
+  "delivery, givenAt, firstAt, firstStart, firstLength, lastAt, lastStart, lastLength, worked, open, keptBack";
 
 const placeOf = (
   at: number | null,
@@ -49,6 +52,7 @@ const answerOf = (r: AnswerRow): Answer => ({
   last: placeOf(r.lastAt, r.lastStart, r.lastLength),
   worked: r.worked === 1,
   open: r.open === 1,
+  keptBack: r.keptBack === 1,
 });
 
 /** What the turn that's last in the conversation was given: the few an append may add to. */
@@ -90,11 +94,11 @@ function putAnswer(sql: SqlStorage, ref: Transcript.Ref, a: Answer): void {
     .exec(
       "INSERT INTO TranscriptAnswer (accountId, session, " +
         COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (accountId, session, delivery) DO UPDATE SET givenAt = excluded.givenAt, " +
         "firstAt = excluded.firstAt, firstStart = excluded.firstStart, firstLength = excluded.firstLength, " +
         "lastAt = excluded.lastAt, lastStart = excluded.lastStart, lastLength = excluded.lastLength, " +
-        "worked = excluded.worked, open = excluded.open RETURNING delivery",
+        "worked = excluded.worked, open = excluded.open, keptBack = excluded.keptBack RETURNING delivery",
       ref.accountId,
       ref.session,
       a.delivery,
@@ -107,6 +111,7 @@ function putAnswer(sql: SqlStorage, ref: Transcript.Ref, a: Answer): void {
       a.last?.length ?? null,
       a.worked ? 1 : 0,
       a.open ? 1 : 0,
+      a.keptBack ? 1 : 0,
     )
     .toArray();
 }
