@@ -50,11 +50,10 @@ export default {
 export class Engine extends DurableObject {
   async fetch(request) {
     sayWhenLeft(request, "engine " + new URL(request.url).pathname);
-    // As its follow: the Container's answer, written on by the object itself. Handed on as it is, the
-    // object isn't told that anybody left.
+    // As the engine's object: the Container's own answer, piped once (engine-size.ts untilRead).
     const { readable, writable } = new IdentityTransformStream();
     const answer = await this.env.BOX.fetch(request.url);
-    answer.body.pipeTo(writable, { signal: request.signal }).catch(() => undefined);
+    answer.body.pipeTo(writable).catch(() => undefined);
     return new Response(readable);
   }
 }`;

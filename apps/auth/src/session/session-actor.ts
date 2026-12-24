@@ -312,8 +312,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // (session.test, "what a move writes"). An end also tells the budget above it (budget/told, and
     // the ledger's due) and, after a stop, the stop's roots: 9 written, measured by the system suite
     // (deploy 46's run). That work was the move request's before the pass took it.
-    // One more read looks for a step the agent asked about and went on without (githost#918).
-    rows: { read: 25, written: 9 },
+    // One more read looks for a step the agent asked about and went on without (githost#918), and one for a
+    // question of its own that can still be answered late (githost#1004).
+    rows: { read: 26, written: 9 },
   },
   "session/line": {
     kind: "must-not-be-lost",

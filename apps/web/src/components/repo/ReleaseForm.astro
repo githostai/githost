@@ -41,7 +41,7 @@ interface Props {
   /** Where a chosen file is sent (pages/[owner]/[repo]/releases/assets). */
   send: string;
 }
-const { fields, opened, error = null, gone = false, theirs, preview, written, wrote = "Adds the pull requests merged since the last release.", branches, tags, cancel, posted, files = [], removing = [], send } = Astro.props;
+const { fields, opened, error = null, gone = false, theirs, preview, written, wrote = "Adds the pull requests merged since the last release, and the issues its commits name.", branches, tags, cancel, posted, files = [], removing = [], send } = Astro.props;
 const was = opened?.was;
 const live = opened !== undefined && !opened.draft;
 const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], ["Title", theirs.name, fields.name], ["Notes", theirs.body, fields.body]] as const).filter(([, a, b]) => a !== b);

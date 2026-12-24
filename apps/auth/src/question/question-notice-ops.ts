@@ -1,11 +1,9 @@
-// What the person who may answer hears when a question of their agent's has stood for a while (githost/githost#841):
-// one notice an agent, to their phone too, until none of its questions is open. Once the one it was about is over while
-// another waits, its line is about the oldest of those, and nothing rings again. It says what kind of step the agent
-// wants to take and never the command, since a locked screen shows it, and nothing in it is the agent's words. A question
-// of the agent's own is the exception (githost/githost#948): somebody decides from its words whether to open it now.
+// Who hears of a question of their agent's (githost/githost#841), when, and in which words. The line itself is in their
+// Inbox (permission-line-ops.ts). It says what kind of step the agent wants to take and never the command, since a locked
+// screen shows it, and nothing in it is the agent's words. A question of the agent's own is the exception
+// (githost/githost#948): somebody decides from its words whether to open it now.
 //
-// Whom to tell is kept in the same step as what it's about, and the queue holds only the person: `tell` reads what's
-// kept as it runs, so a send tried again can't bring old news (owed-ops.ts does the same, for what went wrong).
+// Before the line there was a notice, one an agent. `tell` ends what's left of those, and can go once no agent has one.
 import { askedTool, type AskedQuestion } from "@githost/lib/asked-tool";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -17,6 +15,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as Session from "../session/session.ts";
 import * as TellingOps from "../session/telling-ops.ts";
 import * as Question from "./question.ts";
+import * as QuestionOps from "./question-ops.ts";
 import * as QuestionSql from "./question-sql.ts";
 
 /** The person it answers to, where they may be let into its machine as things stand here. */
@@ -52,12 +51,12 @@ function hearerOf(
 /** The most of an agent's question a notice shows, in characters. */
 const TITLE_MOST = 140;
 
-/** A question of its own, for a locked screen: "It asks: Which database? (and 2 more)". */
+/** A question of its own, for a locked screen: "asks: Which database? (and 2 more)". */
 function askTitle(asks: readonly AskedQuestion[]): string | undefined {
   const line = asks[0]?.question.replace(/\s+/g, " ").trim();
   if (line === undefined) return undefined;
   return (
-    "It asks: " +
+    "asks: " +
     (line.length > TITLE_MOST
       ? line.slice(0, TITLE_MOST).toWellFormed().trimEnd() + "…"
       : line) +
@@ -73,207 +72,101 @@ function kindOfStep(tool: string): string {
   return named ? "use a tool" : wants;
 }
 
-/** What it wants, for a locked screen: "It wants to run a command on studio". */
+/** What the agent asks, after its name, for a locked screen: "asks to run a command on studio". */
 function titleOf(
   context: Account.Context,
   live: Session.Val | undefined,
   q: Pick<Question.Val, "tool" | "input">,
 ): string {
-  const asks = askTitle(askedTool(q.tool, q.input).asks);
-  if (asks !== undefined) return asks;
+  const { asks, kind } = askedTool(q.tool, q.input);
+  const its = askTitle(asks);
+  if (its !== undefined) return its;
   const at =
     live !== undefined && Machine.onMachine(live.runner)
       ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
       : undefined;
   // Told only to the person whose computer it is (hearerOf), so by the name they gave it.
   const on = at === undefined ? "" : " on " + (at.called ?? at.name);
-  // Not even whether it's for a tool came (Question.untold).
-  return q.tool === ""
-    ? "It's asking something" + on
-    : "It wants to " + kindOfStep(q.tool) + on;
+  // Not even whether it's for a tool came (Question.untold), or its own question can't be read here.
+  return q.tool === "" || kind === "question" || q.tool === "AskUserQuestion"
+    ? "is asking something" + on
+    : "asks to " + kindOfStep(q.tool) + on;
 }
 
 /** When a question nobody has answered is to be told of, if it still stands. */
 const tellAt = (q: Pick<Question.Val, "askedAt">): number =>
   q.askedAt + Question.TELL_AFTER_MS;
 
-/** Whom to tell. */
+/** Whose notice is over. */
 interface Tell {
   readonly person: number;
-  /** The notice's `at` where it says anew what a line already sent says, so their phone doesn't ring for it. */
-  readonly again?: number | undefined;
   /** Failures before this try. */
   readonly attempt?: number | undefined;
 }
 
-function queueTell(context: Account.Context, told: Tell): void {
-  QueueSql.ensure(
-    context.sql,
-    { type: "question/tell", ...told },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
-  );
-}
-
-/** Its line has other words from `now`; their phone has rung, and doesn't again. */
-function sayAnew(
-  context: Account.Context,
-  notice: Question.Notice,
-  now: number,
-): void {
-  QuestionSql.setNotice(context.sql, { ...notice, at: now, sent: true });
-  queueTell(context, { person: notice.person, again: now });
-}
-
 /**
- * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, and `late`
- * those its session fell asleep on that can still be answered, each the oldest first. In the caller's transaction
- * (QuestionOps.settle).
+ * End the notices left from before the line, in the caller's transaction (QuestionOps.settle). Whose phone had rung for
+ * one, so that the line doesn't ring for the same.
  */
-function look(
-  context: Account.Context,
-  live: Session.Val | undefined,
-  {
-    waiting,
-    late,
-  }: {
-    readonly waiting: readonly Question.Val[];
-    readonly late: readonly Question.Val[];
-  },
-  now: number,
-): void {
+function endOld(context: Account.Context): readonly number[] {
   const { sql } = context;
-  const here =
-    live === undefined || waiting.length === 0
-      ? undefined
-      : hearerOf(context, live);
-  const its = here ?? itsPerson(context);
-  // Told of only to whoever may answer it: the person whose computer it was, or its organization's.
-  const past = late.filter(
-    (q) =>
-      its !== undefined &&
-      (q.whose === its || q.whose === context.entity.ownerId),
-  );
-  const person = here ?? (past.length === 0 ? undefined : its);
-  const held = here === undefined ? [] : waiting;
-  // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
-  const theirs = held.filter((q) => Question.stateOf(q, now) !== "sending");
-  const due = theirs.find((q) => now >= tellAt(q));
-  const said = (qs: readonly Question.Val[], title: string): boolean =>
-    qs.some((q) => titleOf(context, live, q) === title);
-  let told = false;
-  for (const n of QuestionSql.selectNotices(sql).filter((n) => !n.over)) {
-    if (n.person === person) {
-      // They've heard of one the agent sleeps on, and now it stands still for another: that's news.
-      if (due !== undefined && said(past, n.title) && !said(held, n.title))
-        continue;
-      told = true;
-      const oldest = theirs[0] ?? past[0];
-      if (oldest === undefined || said([...held, ...past], n.title)) continue;
-      const title = titleOf(context, live, oldest);
-      // Before their phone has rung, the ring says the new words, or `tell` sends them after it.
-      if (n.sent) sayAnew(context, { ...n, title }, now);
-      else QuestionSql.setNotice(sql, { ...n, title });
-      continue;
-    }
+  const old = QuestionSql.selectNotices(sql).filter((n) => !n.over);
+  for (const n of old) {
     QuestionSql.setNotice(sql, { ...n, over: true });
-    queueTell(context, { person: n.person });
+    QueueSql.ensure(
+      sql,
+      { type: "question/tell", person: n.person },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
+    );
   }
-  if (told || person === undefined) return;
-  const first = due ?? past.find((q) => now >= tellAt(q));
-  if (first === undefined) return;
-  QuestionSql.setNotice(sql, {
-    person,
-    at: now,
-    title: titleOf(context, live, first),
-    sent: false,
-    over: false,
-  });
-  queueTell(context, { person });
+  return old.filter((n) => n.sent).map((n) => n.person);
 }
 
 /**
- * The question/tell message: tell `person` how it stands now (1). Never throws: a send that may pass later queues its
- * own successor with backoff, and one refused for good is let go.
+ * The question/tell message: `person`'s notice is over (1). Never throws: a send that may pass later queues its own
+ * successor with backoff, and one refused for good is let go.
  */
 async function tell(
   context: Account.Context,
-  { person, again, attempt = 0 }: Tell,
+  { person, attempt = 0 }: Tell,
 ): Promise<void> {
   const { entity: agent, sql } = context;
   const notice = QuestionSql.selectNotices(sql).find(
     (n) => n.person === person,
   );
   if (agent.type !== "Bot" || notice === undefined) return;
-  // Saying it anew is of one that has been sent; a later word, or its end, has a message of its own.
-  if (again === undefined ? notice.sent && !notice.over : again !== notice.at)
+  // Kept by the release before, and not sent yet: the line says it now.
+  if (!notice.over) {
+    QuestionOps.lookNow(context, Date.now());
     return;
-  if (again !== undefined && notice.over) return;
-  const deliver = (
-    title: string,
-    kind: string,
-    at: number,
-    how: TellingOps.How,
-  ): Promise<void> =>
-    TellingOps.deliverAbout(
+  }
+  try {
+    // Settled whether or not its send was heard to arrive: where there's no notice, this makes none.
+    await TellingOps.deliverAbout(
       { context, rid: crypto.randomUUID() },
       agent,
       person,
-      // The question itself while there is one: on a phone the page's header fills most of the first screen.
       {
-        title,
-        url: agentPage(agent.login) + (notice.over ? "" : "#question"),
+        title: agent.login + " isn't waiting for you any more",
+        url: agentPage(agent.login),
       },
-      kind,
-      at,
+      "question-over",
+      Date.now(),
       { incident: "question:" + String(agent.accountId) },
       notice.at,
-      how,
+      { settled: true },
     );
-  // A newer one kept meanwhile stands, and has a message of its own.
-  const done = (): void => {
-    const kept = QuestionSql.selectNotices(sql).find(
-      (n) =>
-        n.person === person && n.at === notice.at && n.over === notice.over,
-    );
-    if (kept === undefined) return;
-    if (notice.over) QuestionSql.deleteNotice(sql, person);
-    else if (kept.title === notice.title)
-      QuestionSql.setNotice(sql, { ...kept, sent: true });
-    else sayAnew(context, kept, Date.now());
-  };
-  try {
-    // Settled whether or not its send was heard to arrive: where there's no line, this makes none.
-    await (notice.over
-      ? deliver(
-          agent.login + " isn't waiting for you any more",
-          "question-over",
-          Date.now(),
-          { settled: true },
-        )
-      : deliver(
-          notice.title,
-          "question",
-          notice.at,
-          again !== undefined
-            ? {}
-            : { push: agent.login + " is waiting for you" },
-        ));
-    done();
+    QuestionSql.deleteNotice(sql, person);
   } catch (error) {
     const refused = SessionOps.isFinalRefusal(error);
     console.error("question/tell: " + (refused ? "refused" : "failed"), error);
     if (refused) {
-      done();
+      QuestionSql.deleteNotice(sql, person);
       return;
     }
     QueueSql.enqueue(
       sql,
-      {
-        type: "question/tell",
-        person,
-        ...(again === undefined ? {} : { again }),
-        attempt: attempt + 1,
-      },
+      { type: "question/tell", person, attempt: attempt + 1 },
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
@@ -284,4 +177,4 @@ async function tell(
 }
 
 export type { Tell };
-export { itsPerson, kindOfStep, look, tell, tellAt };
+export { endOld, hearerOf, itsPerson, tell, tellAt, titleOf };
