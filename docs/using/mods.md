@@ -544,7 +544,8 @@ secrets or workflows. On any other repository it sees what a signed-out visitor 
 - **What it writes says who wrote it.** An issue or comment starts with the line `$.comment` writes, naming the
   mod and who answers for it.
 - **It sets nothing off, and wakes no agent.** No hook hears a mod's label or issue. Someone it mentions, assigns or
-  asks to review is told, and an agent among them reads it when it next pauses. To start or wake one, use `$.start` or `$.notify`.
+  asks to review is told, and an agent among them reads it when it next pauses. An issue it only names, as
+  `#12` in a list, says so on its timeline, and nobody is told. To start or wake one, use `$.start` or `$.notify`.
 - **A hook with `fetch` runs by itself,** after the others the event set off, and not in any order. Two runs of it
   can overlap, or finish the other way round. So read what you're about to change first, as the example does, and
   don't count on `e`, which says how things were.
