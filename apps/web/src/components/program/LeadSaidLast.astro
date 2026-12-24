@@ -29,8 +29,9 @@ const { said, login, within } = Astro.props;
 <style>
   .lsl { display: grid; gap: var(--space-pair); min-width: 0; overflow-wrap: anywhere; }
   .lsl p { margin: 0; }
-  /* Under how the lead stands: apart from that. */
+  /* Apart from how the lead stands, above it, and from what follows, such as what it spent. */
   .lsl:not(:first-child) { margin-top: var(--space-inline); }
+  .lsl:not(:first-child, :last-child) { margin-bottom: var(--space-inline); }
   .lsl-words { display: grid; gap: var(--space-pair); padding-inline-start: var(--space-inline); border-inline-start: 3px solid var(--border-default); }
   .lsl-at { font-size: var(--text-sm); }
 </style>
