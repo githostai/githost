@@ -66,7 +66,7 @@ fn servers(kit: &Kit, container: bool) -> Map<String, Value> {
 }
 
 /// The rules that allow every tool of the servers a repository names in its `.mcp.json`, none where there isn't one to
-/// read. Claude Code writes `_` for what a tool's name can't have.
+/// read. Claude Code writes `_` for what a tool's name can't have, as JavaScript counts characters.
 pub fn tools_of(file: &Path) -> Vec<Value> {
     let named = std::fs::read(file)
         .ok()
@@ -76,11 +76,12 @@ pub fn tools_of(file: &Path) -> Vec<Value> {
         .and_then(|v| v["mcpServers"].as_object())
         .into_iter()
         .flat_map(Map::keys)
+        .filter(|name| !name.is_empty())
         .map(|name| {
             let name: String = name
-                .chars()
-                .map(|c| match c {
-                    'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' => c,
+                .encode_utf16()
+                .map(|unit| match u8::try_from(unit).map(char::from) {
+                    Ok(c) if c.is_ascii_alphanumeric() || c == '_' || c == '-' => c,
                     _ => '_',
                 })
                 .collect();
@@ -299,5 +300,22 @@ mod tests {
         assert_eq!(settings(githost(), &Kit::default(), true), githost());
         let m = mcp(json!({ "url": "u" }), &Kit::default(), true);
         assert_eq!(m, json!({ "mcpServers": { "githost": { "url": "u" } } }));
+    }
+
+    #[test]
+    fn a_repositorys_servers_are_allowed_by_the_names_claude_code_gives_them() {
+        let d = crate::util::TestDir::new("kit-tools");
+        let file = d.join(".mcp.json");
+        assert!(tools_of(&file).is_empty());
+        std::fs::write(&file, "not json").unwrap();
+        assert!(tools_of(&file).is_empty());
+        let named = json!({ "mcpServers": { "": {}, "*": {}, "team notes": {}, "a-b_1": {}, "\u{1f980}": {} } });
+        std::fs::write(&file, named.to_string()).unwrap();
+        let mut allowed = tools_of(&file);
+        allowed.sort_by_key(Value::to_string);
+        assert_eq!(
+            allowed,
+            ["mcp___", "mcp____", "mcp__a-b_1", "mcp__team_notes"].map(Value::from)
+        );
     }
 }
