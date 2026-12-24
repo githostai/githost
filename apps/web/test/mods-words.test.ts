@@ -248,7 +248,7 @@ void test("each mod has its own file, words, landing and powers, and those that 
     [day?.path, day?.by, day?.pull, day?.says],
     [".githost/mods/day.ts", "acme/lead", 7, "Reminds whoever is late."],
   );
-  assert.match(day?.can ?? "", /can't comment/);
+  assert.match(day?.can ?? "", /never comments/);
   assert.equal(mods[1]?.can, null);
 });
 
@@ -366,6 +366,34 @@ void test("a run that passed but started nobody says so, and a push's hook never
     running: false,
     wrote: false,
   });
+});
+
+void test("a push it let through is said so, and an issue its last run was about can be opened", () => {
+  const cause = {
+    event: "issues.opened",
+    deliveryId: "",
+    subject: { type: "issue", id: "4" },
+    by: { accountId: 1, login: "ines" },
+  };
+  const [judges, asks] = hooksOf(
+    listing(
+      {
+        runs: [
+          run(2, "judges", { outcome: "pass" }),
+          run(1, "asks", { outcome: "pass", cause }),
+        ],
+      },
+      [
+        hook("judges", { event: "pre-receive" }),
+        hook("asks", { event: "issues.opened" }),
+      ],
+    ),
+    false,
+  );
+  assert.equal(judges?.last?.word, "let a push through");
+  assert.equal(judges.lastOn, null);
+  assert.equal(asks?.last?.word, "ran");
+  assert.deepEqual(asks.lastOn, { type: "issue", id: "4" });
 });
 
 void test("a run that failed says what went wrong, not what it logged first, and nothing when it's withheld", () => {
@@ -528,7 +556,7 @@ void test("what a mod can do names only what it does, and never more than its pe
   assert.equal(canOf({ issues: "write" }), null);
   assert.match(canOf({ pull_requests: "write" }) ?? "", /not issues/);
   for (const none of [{}, { contents: "write" }, { issues: "read" }])
-    assert.match(canOf(none) ?? "", /can't comment/);
+    assert.match(canOf(none) ?? "", /never comments/);
 });
 
 /**

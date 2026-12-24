@@ -70,6 +70,8 @@ export interface ModHook {
   readonly next: number | null;
   /** Null: no run of it is known. */
   readonly last: LastRun | null;
+  /** What its last run was about; null: nothing with a page, or this reader isn't told. */
+  readonly lastOn: Failed["on"];
   /** It may call this repository's API as it runs (its matcher's `fetch`). */
   readonly calls: boolean;
   /** It may call addresses outside githost as it runs. */
@@ -409,7 +411,7 @@ export function canOf(
 ): string | null {
   const issues = permissions["issues"] === "write";
   const pulls = permissions["pull_requests"] === "write";
-  if (!issues && !pulls) return "It can't comment here.";
+  if (!issues && !pulls) return "It never comments here.";
   const base = issues ? null : "It can comment on pull requests, not issues.";
   if (!calls) return base;
   const what =
@@ -510,7 +512,12 @@ export function modsOf(
       ran.at === run?.at &&
       run.startRefused &&
       (run.outcome === "pass" || run.outcome === "refuse");
-    const last = lastToo ? { ...ran, why: null } : ran;
+    const came = lastToo ? { ...ran, why: null } : ran;
+    // "Ran" doesn't say what a mod that judges pushes decided, and one that let through what it should have refused looks well.
+    const last =
+      came !== null && came.word === WORDS["pass"] && h.event === "pre-receive"
+        ? { ...came, word: "let a push through" }
+        : came;
     return {
       id: h.name,
       name,
@@ -529,6 +536,10 @@ export function modsOf(
           : { why: ofAgent(problem, starts.get(h.name)?.agent), lastToo },
       next: plan?.next ?? null,
       last,
+      lastOn:
+        last !== null && last.at === run?.at
+          ? (run.cause?.subject ?? null)
+          : null,
       calls: h.fetch?.includes("githost") === true,
       outside: h.fetch?.includes("https") === true,
       stopped:

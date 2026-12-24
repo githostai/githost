@@ -38,6 +38,8 @@ const aboutOf = (on: On) =>
   : on.type === "release" && on.id !== "" ? { text: on.id, href: releasePath(repo, on.id) }
   : null;
 const about = aboutOf(m.failed?.on ?? null);
+/** The issue or whatever its last run was about: what it did, or didn't, is there to see. */
+const lately = aboutOf(m.lastOn);
 const left = aboutOf(m.stopped?.on ?? null);
 const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 ---
@@ -56,7 +58,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
       {m.outside && <span>calls addresses outside githost</span>}
       {m.starts !== null && <span>starts <ModStarts starts={m.starts} /></span>}
       {m.spent !== null && m.spent.agents > 0 && <span>{dollars(m.spent.weekMicroUsd)} this week{m.spent.withheld && ", of what you can see"}</span>}
-      {m.last === null ? allRuns && <span>hasn't run yet</span> : m.last.running ? <span>waiting or running, set off <Time at={m.last.at} /></span> : <span>last {m.last.word} <Time at={m.last.at} /></span>}
+      {m.last === null ? allRuns && <span>hasn't run yet</span> : m.last.running ? <span>waiting or running, set off <Time at={m.last.at} /></span> : <span>last {m.last.word}{lately !== null && <> on <a href={lately.href}>{lately.text}</a></>} <Time at={m.last.at} /></span>}
     </div>
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
     {m.failed !== null && <p class="mod-why"><Icon name="alert" /> <span>Failed <Time at={m.failed.at} />{about !== null && <> on <a href={about.href}>{about.text}</a></>}{m.failed.why !== null && `: ${m.failed.why.replace(/\.$/, "")}`}.{m.failed.wellSince && " Its runs since went well, or had nothing to do."}</span></p>}
