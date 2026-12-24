@@ -1689,9 +1689,20 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const context = access.context;
   const { sql, storage } = context;
   const start = context.ports.now();
-  const due = SlotsSql.due(sql, start, SETTLE_TURN);
   const self = context.entity.accountId;
   const chain = ChainSql.select(sql);
+  const due = SlotsSql.due(sql, start, SETTLE_TURN);
+  // A line that wakes an agent takes along what still settles: each turn costs its person, and a merge that answers a
+  // watch, or closes an issue, is one thing to hear and not two a minute apart (githost#1019).
+  if (chain !== undefined && due.some((r) => wakes(r.reason)))
+    due.push(
+      ...SlotsSql.settling(
+        sql,
+        start,
+        start + SETTLE_CEILING_MS,
+        SETTLE_TURN - due.length,
+      ),
+    );
   // Whether the account must read the repository for the line to reach it. An invitation is to a
   // repository they don't read yet, and only the inviting Tenant sends one (/deliver is repo's and
   // auth's): it's what lets them in, so it never waits for access. Only the invitation itself, so

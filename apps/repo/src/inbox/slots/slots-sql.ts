@@ -392,6 +392,27 @@ function dueSlots(sql: SqlStorage, t: number, limit: number): DueRow[] {
     .toArray();
 }
 
+/**
+ * Slots still settling after `t`, the soonest due first: none past `until`, and none put off because its repository
+ * couldn't be checked or its reader can't read it yet.
+ */
+function settlingSlots(
+  sql: SqlStorage,
+  t: number,
+  until: number,
+  limit: number,
+): DueRow[] {
+  return sql
+    .exec<DueRow>(
+      "SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt, seen_facets AS seen, now_facets AS now FROM slots " +
+        "WHERE due IS NOT NULL AND due > ? AND due <= ? AND attempts = 0 AND held = 0 ORDER BY due, key LIMIT ?",
+      t,
+      until,
+      limit,
+    )
+    .toArray();
+}
+
 type UnheardRow = Pick<
   SlotRow,
   | "key"
@@ -1081,6 +1102,7 @@ export {
   dropRepoSlots as dropRepo,
   dropSlot as drop,
   dueSlots as due,
+  settlingSlots as settling,
   holdSlot as hold,
   holdAgain,
   hearSlot as hear,

@@ -7384,6 +7384,65 @@ describe("taking without the channel, and a narrowed token", () => {
     ]);
   });
 
+  it("gives an agent one act in one delivery: what it's woken for takes along what still settles (githost#1019)", async () => {
+    // A merge: the answer to a watch of its own, and the same pull request's state, which settles for longer.
+    const merged = async (
+      name: string,
+      who: "agent" | "person",
+    ): Promise<string[]> => {
+      const done = { what: "merged", how: "", askedAt: 0, why: "" };
+      await deliver(
+        name,
+        delivery(1, {
+          event: "m1",
+          reason: "watch_done",
+          state: {
+            v: 5,
+            now: { done: JSON.stringify(done) },
+            was: { done: "" },
+          },
+        }),
+      );
+      await deliver(
+        name,
+        delivery(1, {
+          event: "m2",
+          reason: "state_change",
+          state: { v: 6, now: { state: "merged" }, was: { state: "open" } },
+        }),
+      );
+      await settle(name, 3_000);
+      return (await threadsOf(name, who)).threads.map((t) => t.reason);
+    };
+    const agent = await fresh("agent");
+    const take = async (): Promise<number> => {
+      const res = await call(agent, "POST", "/deliveries/take", as("agent"));
+      const got = await res.json<{ delivery: { threads: unknown[] } | null }>();
+      return got.delivery?.threads.length ?? 0;
+    };
+    expect(await take()).toBe(0);
+    expect((await merged(agent, "agent")).toSorted()).toEqual([
+      "state_change",
+      "watch_done",
+    ]);
+    expect(await take()).toBe(2);
+    // Alone, a change of state wakes nobody, and waits for more as before.
+    await deliver(
+      agent,
+      delivery(2, {
+        event: "m3",
+        reason: "state_change",
+        state: { v: 7, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
+    await settle(agent, 3_000);
+    expect(await take()).toBe(0);
+    // A person's list costs nobody a turn: each line keeps its own time.
+    expect(await merged(await fresh("person"), "person")).toEqual([
+      "watch_done",
+    ]);
+  });
+
   it("keeps a waiting answer when its repository is muted, and lets nothing else named like one through", async () => {
     const name = await fresh("agent");
     const done = { what: "closed", how: "", askedAt: 0, why: "then merge #3" };
