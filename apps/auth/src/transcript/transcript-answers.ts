@@ -291,8 +291,87 @@ const REFUSED =
 const STAMPED = /"timestamp":"(\d{4}-\d\d-\d\dT[^"]{1,20})"/;
 
 /**
- * The newest thing the agent said in `stored`, appended at `start`; undefined where it said nothing. By when it was
- * written, not by where it is: what was said before somebody's yes is sent after what came since.
+ * How a turn begins that githost's plugin began to ask the agent for its status (its register.ts), as Claude Code
+ * writes it in the conversation.
+ */
+const REMINDER =
+  /^The [\w-]+ plugin sent a message[^\n]*:\s+githost: (?:there's work under your name on githost|Still on this\?|your goal changed)/;
+/** What such a turn is for: the status, and finding the tool to say it with. Any other tool, and it's at work. */
+const FOR_STATUS =
+  /^(?:ToolSearch|mcp__(?:plugin_)?githost(?:_githost)?__status)$/;
+
+/** What the agent said last about its work, as an append leaves it. */
+interface LastSaid {
+  readonly words: (AnswersSql.Place & { readonly at: number }) | undefined;
+  /** When githost first asked it for its status since those words; undefined where it hasn't. */
+  readonly remindedAt: number | undefined;
+  /** In a turn that began so, with nothing done in it but that. */
+  readonly inReminder: boolean;
+}
+
+/**
+ * What the agent said last once `stored` is appended at `start`, `before` being what it was. By when it was written,
+ * not by where it is: what was said before somebody's yes is sent after what came since. In a turn githost began to
+ * ask for its status, what it says is about that ("I've set my status"), and what it said before still stands, unless
+ * it went on working there (githost#1032).
+ */
+function lastSaidIn(
+  before: LastSaid,
+  start: number,
+  stored: Uint8Array,
+  now: number,
+): LastSaid {
+  let { words, remindedAt, inReminder } = before;
+  const text = new TextDecoder().decode(stored);
+  // Nearly every append has no such turn in it: only the lines that may be the newest words are read whole.
+  if (!inReminder && !text.includes(" plugin sent a message")) {
+    const newest = lastWordsIn(start, stored, now);
+    return newest === undefined || newest.at < (words?.at ?? 0)
+      ? before
+      : { words: newest, remindedAt: undefined, inReminder };
+  }
+  let from = 0;
+  for (;;) {
+    const end = stored.indexOf(NEWLINE, from);
+    if (end === -1) break;
+    const line = parsed(new TextDecoder().decode(stored.subarray(from, end)));
+    const place = { start: start + from, length: end - from };
+    from = end + 1;
+    if (line === undefined) continue;
+    const at = Math.min(writtenAt(line) ?? 0, now);
+    if (line["type"] === "assistant") {
+      const works = partsOf(line["message"]).some(
+        (p) =>
+          p["type"] === "tool_use" &&
+          (typeof p["name"] !== "string" || !FOR_STATUS.test(p["name"])),
+      );
+      if (works) inReminder = false;
+      const said = wordsIn(line);
+      if (
+        inReminder ||
+        said === "" ||
+        REFUSED.test(said) ||
+        at === 0 ||
+        at < (words?.at ?? 0)
+      )
+        continue;
+      words = { ...place, at };
+      remindedAt = undefined;
+      continue;
+    }
+    // Claude Code's own lines in a turn begin none.
+    if (line["type"] !== "user" || line["isMeta"] === true) continue;
+    if (!stepsOf(line, 0, 0).some((s) => s.kind === "given" && s.turn))
+      continue;
+    inReminder = REMINDER.test(textIn(partsOf(line["message"])));
+    // One sent late is from before those words.
+    if (inReminder && at >= (words?.at ?? 0)) remindedAt ??= at;
+  }
+  return { words, remindedAt, inReminder };
+}
+
+/**
+ * The newest thing the agent said in `stored`, appended at `start`; undefined where it said nothing.
  */
 function lastWordsIn(
   start: number,
@@ -442,8 +521,9 @@ export {
   endsOf,
   saidAt,
   keptBackBy,
-  lastWordsIn,
+  lastSaidIn,
   MAX_WORDS,
   note,
   wordsAt,
 };
+export type { LastSaid };

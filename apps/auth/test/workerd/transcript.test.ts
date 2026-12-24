@@ -2027,7 +2027,15 @@ describe("the tail on the transcript's row (#373)", () => {
             Date.now(),
             new TextEncoder().encode(LINE2),
             undefined,
-            { at: Date.now(), start: LINE1.length, length: LINE2.length },
+            {
+              words: {
+                at: Date.now(),
+                start: LINE1.length,
+                length: LINE2.length,
+              },
+              remindedAt: undefined,
+              inReminder: false,
+            },
           ),
         );
       });
@@ -2636,7 +2644,12 @@ describe("what an agent answered to a person's message (githost#874)", () => {
           AT,
           undefined,
           AT + 9_000,
-          TranscriptAnswers.lastWordsIn(0, text, Date.now()),
+          TranscriptAnswers.lastSaidIn(
+            TranscriptSql.selectLastWords(c.sql, ref),
+            0,
+            text,
+            Date.now(),
+          ),
         );
         const spent = await spentBy(c, ({ sql }) => {
           TranscriptAnswers.note(sql, ref, 0, text);
@@ -2678,6 +2691,70 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     expect((await ask(of.split(","), "admin", "session", "s1")).status).toBe(
       422,
     );
+  });
+
+  it("keeps an agent's answer as its last words past the turn in which githost asked for its status, unless it worked on there (githost#1032)", async () => {
+    await world();
+    await doing("idle", AT + 1000);
+    const last = async () => {
+      const { body } = await ask([], "person", "session", "s1");
+      return (body as Session.Answers).last;
+    };
+    const calls = (at: number, name: string): string =>
+      line("assistant", at, {
+        message: { content: [{ type: "tool_use", id: "t1", name, input: {} }] },
+      });
+    const reminder = (at: number): string =>
+      woke(
+        at,
+        "githost: there's work under your name on githost, and no status says what you're on. Say it with the `status` tool, in a sentence.",
+      );
+    const write = writer();
+    // With nothing said before it, what it says of its status is no last word.
+    await write(
+      reminder(0) + calls(1, "ToolSearch") + says(2, "I've said it."),
+    );
+    expect(await last()).toBeUndefined();
+    await write(woke(3, "Write the guide.") + uses(4) + says(5, "It's in #3."));
+    expect(await last()).toMatchObject({ text: "It's in #3." });
+    expect(await last()).not.toHaveProperty("remindedAt");
+    // The turn is told in several parts.
+    await write(reminder(7));
+    await write(
+      calls(8, "ToolSearch") +
+        toolSaid(9, "status") +
+        calls(10, "mcp__githost__status"),
+    );
+    await write(toolSaid(11, "ok") + says(12, "I've set my githost status."));
+    expect(await last()).toMatchObject({
+      text: "It's in #3.",
+      at: AT + 5_000,
+      remindedAt: AT + 7_000,
+    });
+    // Asked again, it's still since the first time.
+    await write(
+      woke(20, 'githost: Still on this? "The guide."') + says(21, "Yes."),
+    );
+    expect(await last()).toMatchObject({
+      text: "It's in #3.",
+      remindedAt: AT + 7_000,
+    });
+    // It found something to do in such a turn: what it says then is about its work.
+    await write(
+      woke(30, 'githost: Still on this? "The guide."') +
+        says(31, "Not quite.") +
+        uses(32) +
+        toolSaid(33, "ok") +
+        says(34, "I mended a link in #3."),
+    );
+    expect(await last()).toMatchObject({ text: "I mended a link in #3." });
+    expect(await last()).not.toHaveProperty("remindedAt");
+    // A person who writes the same words isn't githost.
+    await write(
+      line("user", 40, { message: { content: "githost: Still on this?" } }) +
+        says(41, "I am."),
+    );
+    expect(await last()).toMatchObject({ text: "I am." });
   });
 
   it("has the last thing it said in a session, answered to anybody or not, for the same readers", async () => {

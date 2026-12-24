@@ -452,6 +452,7 @@ async function appendTranscript(
             scanned.stored,
             now,
           );
+    const said = TranscriptSql.selectLastWords(context.sql, ref);
     const dropped = TranscriptSql.appendPart(
       context.sql,
       ref,
@@ -461,8 +462,8 @@ async function appendTranscript(
       scanned?.tail,
       saidAt === undefined ? undefined : Math.min(saidAt, now),
       scanned === null
-        ? undefined
-        : TranscriptAnswers.lastWordsIn(start, scanned.stored, now),
+        ? said
+        : TranscriptAnswers.lastSaidIn(said, start, scanned.stored, now),
     );
     if (dropped > 0) scheduleGone(context);
     if (keptBack !== undefined)
@@ -1047,7 +1048,7 @@ function parseLast(params: URLSearchParams): string | undefined {
 const TURN_CLOCKS_MS = 2 * 60_000;
 
 /**
- * The last thing the agent said in a session: undefined for nothing here, or where it may since have said more that
+ * The last thing the agent said in a session about its work: undefined for nothing here, or where it may since have said more that
  * isn't: that stayed on its computer, in a window whose person stopped sharing, or on one that went offline before it
  * sent the end of a turn. So the conversation here has to reach to when its last turn began or ended. One R2 read.
  */
@@ -1057,12 +1058,12 @@ async function lastWords(
 ): Promise<Session.LastWords | undefined> {
   const { sql, env, entity } = context;
   const ref = { accountId: entity.accountId, session };
-  const place = TranscriptSql.selectLastWords(sql, ref);
+  const { words: place, remindedAt } = TranscriptSql.selectLastWords(sql, ref);
   if (place === undefined) return undefined;
   const { keptBack, lastSaidAt } = TranscriptSql.selectKeptBack(sql, ref);
   if (
     keptBack !== undefined &&
-    (keptBack.to === null || place.at === null || place.at < keptBack.to)
+    (keptBack.to === null || place.at < keptBack.to)
   )
     return undefined;
   const doing = SessionSql.select(sql, {
@@ -1089,6 +1090,7 @@ async function lastWords(
         ...TranscriptAnswers.endsOf(said),
         at: place.at,
         from: place.start,
+        ...(remindedAt === undefined ? {} : { remindedAt }),
       };
 }
 

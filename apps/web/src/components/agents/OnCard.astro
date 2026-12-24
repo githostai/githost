@@ -152,7 +152,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       <p class="on-meta"><a href={words.at === null ? sessionPath(login, words.session) : sessionAtPath(login, words.session, words.at, "answer")}>{words.cut ? "Read all of it in its session" : "In its session"}</a>{words.at !== null && <>, <Time at={words.at} /></>}</p>
     </div>
   )}
-  {!gone && words !== null && status !== null && <p class="on-stopped">Before that, its status was:</p>}
+  {!gone && words !== null && status !== null && <p class="on-stopped">{words.at !== null && status.at > words.at ? "After that, it gave its status:" : "Before that, its status was:"}</p>}
   {status !== null ? (
     <>
       <WithLinks said={status} links={links}><div class:list={["on-text", { "on-old": !gone && words !== null }]}><StatusText text={status.text} home={status.issue?.repo} links={links} /></div></WithLinks>

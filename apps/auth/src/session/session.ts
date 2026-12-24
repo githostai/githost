@@ -1455,6 +1455,8 @@ interface LastWords extends AnswerWords {
   readonly session: string;
   /** How they end, where they're `cut`: what's between the two is in the session. */
   readonly end?: string | undefined;
+  /** When githost asked it to say its status, after these words: one it has said since is part of the same ending. */
+  readonly remindedAt?: number | undefined;
 }
 
 /**

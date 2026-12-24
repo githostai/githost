@@ -13,6 +13,8 @@ export interface LastWords {
   readonly at: number | null;
   /** Where its line starts in the conversation. */
   readonly from: number;
+  /** When githost asked it to say its status, after these words; absent where it hasn't since. */
+  readonly remindedAt?: number | undefined;
 }
 
 /** Since when it has done nothing in this session; null while it's at work there, or on its way up or down. */
@@ -33,7 +35,8 @@ export function stoppedSince(
 
 /**
  * Its last words, where they tell its reader something: it has stopped, they're newer than its status, and they aren't
- * under a message on the page already. Null also for a reader who may not read its conversation, and nothing says so.
+ * under a message on the page already. A status it said only when githost then asked for one doesn't hide them: the
+ * two are one ending, told twice, and the words are the ones written for a person (githost#1032). Null also for a reader who may not read its conversation, and nothing says so.
  */
 export function wordsToShow(
   words: LastWords | undefined,
@@ -42,7 +45,12 @@ export function wordsToShow(
   under: ReadonlyMap<string, Under>,
 ): LastWords | null {
   if (words === undefined || words.at === null || stopped === null) return null;
-  if (status !== null && status.at >= words.at) return null;
+  if (
+    status !== null &&
+    status.at >= words.at &&
+    (words.remindedAt === undefined || status.at < words.remindedAt)
+  )
+    return null;
   for (const u of under.values())
     if (
       u.kind === "said" &&
