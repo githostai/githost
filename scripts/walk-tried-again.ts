@@ -30,6 +30,18 @@ const PAGES: readonly (readonly [name: string, path: string])[] = [
   ["goals", `/agents/${LOGIN}/goals`],
 ];
 
+/** How often githost tries before it gives up (the Inbox's WAKE_TRIES). */
+const TRIES = 6;
+
+/** What says so once it has, and Home, which says what only its person can put right. */
+const GIVEN_UP: readonly (readonly [name: string, path: string])[] = [
+  ["home", "/"],
+  ["agents", "/agents"],
+  ["stopped", "/agents/stopped"],
+  ["restarted", `/agents/restarted?agent=${LOGIN}&since=0`],
+  ["page", `/agents/${LOGIN}`],
+];
+
 /** Where its row, or its page, has room for why it waits. */
 const TOLD: ReadonlySet<string> = new Set([
   "agents",
@@ -140,6 +152,45 @@ export default async function walk(w: Walk): Promise<void> {
           "after a restart it isn't said to be running again",
           says.join(" ").includes("Not back"),
         );
+    }
+
+    // A newer message has the next try come a minute after the last, so the sixth, which is the last, is minutes off.
+    for (let left = 10; left > 0 && refused < TRIES; left--) {
+      const had = refused;
+      await post(`/v3/users/${LOGIN}/messages`, seed.token, {
+        text: `Still there? (${String(had)})`,
+      });
+      for (let s = 90; s > 0 && refused === had; s--)
+        await page.waitForTimeout(1000);
+    }
+    check("its computer refused its last try", refused >= TRIES, refused);
+    await page.waitForTimeout(15_000);
+    for (const [name, path] of GIVEN_UP) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.goto(base + path);
+      const says = await page.evaluate<string[]>(SAYS);
+      console.log(`${name} says, given up: ${JSON.stringify(says)}`);
+      const all = await page.evaluate<string>(
+        "(document.querySelector('main') ?? document.body).innerText",
+      );
+      // Home leaves it to the agent that made it, platform-head, which is told and can start it again.
+      check(
+        name === "home"
+          ? "home leaves it to the agent that made it"
+          : `${name} names it once githost has given up`,
+        all.includes(SHORT) === (name !== "home"),
+      );
+      check(
+        `${name} doesn't say githost tries again`,
+        !says.join(" ").includes("githost tries again"),
+      );
+      await shot(`given-up-${name}-1440-light`);
+      await page.setViewportSize({ width: 390, height: 900 });
+      await page.emulateMedia({ colorScheme: "dark" });
+      const row = page.getByRole("link", { name: SHORT }).first();
+      if ((await row.count()) > 0) await row.scrollIntoViewIfNeeded();
+      await shot(`given-up-${name}-390-dark`);
     }
   } finally {
     over.abort();
