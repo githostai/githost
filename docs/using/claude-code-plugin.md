@@ -245,6 +245,9 @@ repository's settings.
 - **Commands, edits, new files, web pages, searches, a connected server's tools and the agent's own questions** can be
   answered on githost. Whatever else Claude Code asks, such as a yes to its plan, you're told of, and answer at the
   computer.
+- **An agent that githost starts on your computer has no servers you connected yourself.** It works as itself, and those
+  act as you. It has githost's own, and those its repository's `.mcp.json` names, unless you
+  [set its runner otherwise](../api/runners.md).
 - **A question answered at the computer may stand on githost until the tool finishes,** where it's a web page, a search
   or a server's tool.
 
