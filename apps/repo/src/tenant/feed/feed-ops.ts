@@ -499,14 +499,14 @@ function agents(
         (made === undefined ? elsewhere < REPOS_COUNTED : elsewhere === 0);
       const told = reads(a.accountId);
       const acted = ViewsSql.latestActed(context.sql, a.accountId);
+      const listed = told
+        ? ListingSql.selectActed(context.sql, a.accountId)
+        : undefined;
       return {
         agentId: a.accountId,
         ...acted,
         lastAt: told
-          ? latestOf(
-              acted.lastAt,
-              ListingSql.selectActed(context.sql, a.accountId)?.actedAt ?? null,
-            )
+          ? latestOf(acted.lastAt, listed?.actedAt ?? null)
           : acted.lastAt,
         repos: Math.min(REPOS_COUNTED, here.n + elsewhere),
         ...(manages
@@ -519,7 +519,13 @@ function agents(
               },
             }
           : {}),
-        now: told ? TimelineSql.selectAgentNow(context.sql, a.accountId) : null,
+        now: told
+          ? TimelineSql.selectAgentNow(
+              context.sql,
+              a.accountId,
+              listed?.row.run,
+            )
+          : null,
       };
     }),
   };
@@ -552,7 +558,7 @@ function agentNow(
   const held = row?.held ?? null;
   return {
     agentId,
-    now: TimelineSql.selectAgentNow(sql, agentId),
+    now: TimelineSql.selectAgentNow(sql, agentId, row?.run),
     waitsForPlace:
       row !== undefined &&
       waitsForPlace(row.run.state, row.machine?.state ?? null),
