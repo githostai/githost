@@ -399,6 +399,8 @@ If it was an administrator there, check these too:
 5. **Branch rules,** under **Settings › Branches**, and whether the repository was made public.
 
 An organization's **Audit log**, in its settings, says who changed people, roles, rules and keys, and when. Only its owners see it.
+For your own repositories it's **Settings › Security log**, which only you see. In either, type the agent's name, as
+`owner/name`, under **What one person or agent changed**, and the log shows only that agent's changes.
 
 ### When githost finds one of its own tokens
 

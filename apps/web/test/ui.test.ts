@@ -1649,6 +1649,16 @@ void describe("server rendering", () => {
       retiring,
       /Its session ends, after saving what it hadn&#39;t pushed from its repositories\./,
     );
+    // Its folder stays with whoever has the computer, so it says where that is (githost/githost#908).
+    assert.match(
+      retiring,
+      /Its folder stays on laptop until you delete it: <code[^>]*>[^<]*agents\/ada\/builder-1<\/code>\./,
+    );
+    // A codespace deletes it on its settings page.
+    assert.match(
+      await (await get("/agents/ada/ledger-bot?confirm=retire")).text(),
+      /Its folder stays on <a href="\/codespaces\/harbor-2222222222222222\/settings"[^>]*>harbor<\/a> until you delete it: <code[^>]*>[^<]*agents\/ada\/ledger-bot<\/code>\./,
+    );
     const retired = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "retire", why: "Its work is done" }),
@@ -1869,7 +1879,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       asks,
-      /this one too[\s\S]*?Your 10 codespaces stop, and the 4 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
+      /this one too[\s\S]*?Your 10 codespaces stop, and the 5 agents there can(?:'|&#39;)t work until you start them again\. Their files stay\.[\s\S]*?Your agents elsewhere keep working/,
     );
     // Their one linked account can't be unlinked, so nothing asks them to.
     assert.doesNotMatch(asks, /Unlink any account/);
@@ -2237,6 +2247,42 @@ void describe("server rendering", () => {
     assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
+  void test("a start whose codespace was deleted before it began says so, keeps what was asked, and starts again on it (githost#983)", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const read = async (at: string): Promise<string> =>
+      (await (await fetch(`${base}${at}`, { headers })).text()).replaceAll(
+        "&#39;",
+        "'",
+      );
+    const page = await read("/agents/ada/plover");
+    assert.match(
+      page,
+      /The codespace plover was going to start in was deleted before plover began there\./,
+    );
+    // Nothing was there to lose, and no conversation came before the next.
+    assert.doesNotMatch(page, /hadn't pushed|a new conversation begins/);
+    const card = page.slice(page.indexOf('id="on-h"'));
+    assert.match(
+      card,
+      /You asked<\/strong>[\s\S]{0,200}Read the tide tables, and say when it's lowest\.[\s\S]{0,80}plover never began on this\./,
+    );
+    const form = await read("/agents/ada/plover?tab=sessions&start=1");
+    assert.match(
+      form,
+      /<textarea id="start-message"[^>]*>Read the tide tables, and say when it's lowest\.<\/textarea>/,
+    );
+    assert.match(form, /What plover was asked last time, and never began on\./);
+    // Asked before that codespace is deleted, too: nobody has signed in to Claude there.
+    const asks = await read(
+      `/codespaces?ask=delete&name=harbor-2-${"1".repeat(16)}`,
+    );
+    assert.match(
+      asks,
+      /Not begun yet:<\/strong> 1 agent, waiting for you to sign in to Claude there\. What it was asked stays on its page/,
+    );
+    assert.doesNotMatch(asks, /Any at work will stop/);
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });
@@ -2433,6 +2479,15 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Once they've all retired there's no row left, and what they spent is still said (program#191).
+    const retired = await (
+      await fetch(`${base}/agents/tree?under=ada%2Fold-scribe`, { headers })
+    ).text();
+    assert.match(retired, /old-scribe has no agents now/);
+    assert.match(
+      retired,
+      /Those that worked here have retired\. They spent \$0\.33 in the last 30 days\./,
     );
     // Its own page says the same number of the same days, and leads here.
     const lead = await (
@@ -3450,6 +3505,31 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=ci.yml")
     ).text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
+    // What it cost its account this month, to one of its administrators, and the way to the rest of the month.
+    assert.match(
+      byFile.replace(/\s+/g, " "),
+      /\$1\.14 on <a href="\/orgs\/acceptance\/settings\/billing#machines"[^>]*>cloud machines<\/a> this month: 31 jobs, 9 hours</,
+    );
+    // Where the account doesn't answer, the runs are shown all the same.
+    await failRead("t1", "GET", "/usage/machines/workflow", 503);
+    try {
+      const without = await get("/acceptance/atlas/actions?workflow=ci.yml");
+      assert.equal(without.status, 200);
+      const text = await without.text();
+      assert.match(text, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
+      assert.doesNotMatch(text, /billing#machines/);
+    } finally {
+      await failRead("t1", "GET", "/usage/machines/workflow", null);
+    }
+    // Nobody else is shown it, nor asks for it: ada's agent only reads the repository.
+    const reader = await fetch(
+      `${base}/acceptance/atlas/actions?workflow=ci.yml`,
+      { headers: { cookie: `githost_session=${AGENT_SESSION}` } },
+    );
+    assert.equal(reader.status, 200);
+    assert.doesNotMatch(await reader.text(), /billing#machines/);
+    // Not over every run, nor of one that used none.
+    assert.doesNotMatch(runs, /billing#machines/);
     // One nothing starts leaves no run, so the list of every run says so, and its own page says why.
     assert.match(
       runs,
@@ -3460,6 +3540,7 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/actions?workflow=2")
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
+    assert.doesNotMatch(idle, /billing#machines/);
     assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
@@ -6169,6 +6250,26 @@ void describe("server rendering", () => {
       /Merging is on .{0,40}builder-1.{0,20} turned it on\. It merges by itself once nothing holds it\. Turn off/,
     );
     assert.doesNotMatch(await box(2), /Merging is on/);
+    // Whoever's approval is the last thing missing reads that it merges, beside Approve, on both pages that have it.
+    const approve = async (path: string) => {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/pull/${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      const from = page.indexOf('value="APPROVE"');
+      assert.notEqual(from, -1, path);
+      return page
+        .slice(from, page.indexOf("</label>", from))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+    };
+    const merges = /Merging is on: once you approve, this merges by itself\./;
+    assert.match(await approve("7"), merges);
+    assert.match(await approve("7/files"), merges);
+    // Otherwise it's the reviewer's own view, never githost's word that nothing holds it.
+    assert.match(await approve("2"), /You think it('|&#39;)s ready as it is\./);
+    assert.doesNotMatch(await approve("2/files"), /Merging is on/);
   });
 
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {

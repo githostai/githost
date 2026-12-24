@@ -12,7 +12,7 @@ const at = (id: string, what: "answer" | "take" | "over"): string =>
 /** One from a release that kept none that nothing holds says nothing of it. */
 type OlderView = Older<
   Question.View,
-  "session" | "held" | "rule" | "goodUntil" | "saidNo"
+  "session" | "held" | "rule" | "goodUntil" | "saidNo" | "firstAskedAt"
 >;
 const viewIn = (q: OlderView): Question.View => ({
   ...q,
@@ -21,6 +21,7 @@ const viewIn = (q: OlderView): Question.View => ({
   rule: q.rule ?? null,
   goodUntil: q.goodUntil ?? null,
   saidNo: q.saidNo ?? null,
+  firstAskedAt: q.firstAskedAt ?? null,
 });
 
 /** `GET /questions`: for whoever may answer them. */

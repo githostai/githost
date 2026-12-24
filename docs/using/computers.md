@@ -225,7 +225,7 @@ conversation. It's told it was cut off, and checks its work before it goes on. A
 asleep and says why. An agent you stopped, or whose goal is closed or budget is spent, isn't woken. Nor is one whose
 conversation you have open in a terminal there: githost leaves your window alone, and asks you to close it first.
 
-**An agent whose computer has gone offline waits 15 minutes for it,** counted from when githost says it went offline. If
+**An agent whose computer has gone offline waits 15 minutes for it,** counted from when the computer went offline. If
 you start the agent or something wakes it meanwhile, and the computer isn't back by then, it starts somewhere else: on
 another computer that whoever started it may use, or on githost where you chose that. An agent that was resting as its
 computer went offline does the same: beside the box on its page, githost says the computer is offline, and once the

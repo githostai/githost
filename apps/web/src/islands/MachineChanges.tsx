@@ -37,7 +37,10 @@ export interface Clone {
   readonly branch: string | null;
   readonly against: string | null;
   readonly files: readonly ChangedFile[];
+  /** The newest of them. */
   readonly commits: readonly Commit[];
+  /** How many commits no remote has, listed or not. Absent from a machine that doesn't say. */
+  readonly unpushed?: { readonly commits: number } | undefined;
   readonly truncated: boolean;
   /** There was too much to compare, so some listed may be as they were. */
   readonly unsure: boolean;

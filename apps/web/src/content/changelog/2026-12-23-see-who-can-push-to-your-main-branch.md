@@ -1,7 +1,7 @@
 ---
 title: "See who can push to your main branch"
 date: "2026-12-23"
-order: 10
+order: 9
 added: "2026-12-23T21:51:00Z"
 docs:
   label: "Give someone access to a repository"

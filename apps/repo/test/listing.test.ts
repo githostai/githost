@@ -541,6 +541,7 @@ describe("the owner's listing row", () => {
         null,
         null,
         null,
+        null,
         6,
       );
       const status = metered(raw);
@@ -1170,6 +1171,7 @@ describe("the owner's listing row", () => {
             null,
             s,
             null,
+            null,
             5,
           );
         for (let i = 0; i < n; i++) {
@@ -1723,6 +1725,7 @@ describe("the owner's listing row", () => {
             }
           : null,
         null,
+        null,
         at,
       );
     };
@@ -1845,6 +1848,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,
@@ -2686,6 +2690,7 @@ describe("the owner's listing row", () => {
       on: ["review"],
       until: 90,
       started: { count: 2, kind: "command", since: null },
+      who: A.person,
     } as const;
     const nothing = { on: [], until: null, started: null };
     // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
@@ -2718,6 +2723,7 @@ describe("the owner's listing row", () => {
       seq: number,
       state: "running" | "asleep",
       offline: Ingest.AgentOffline | null,
+      trying?: Listing.Trying,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -2742,6 +2748,7 @@ describe("the owner's listing row", () => {
       goal: null,
       stopped: null,
       offline,
+      trying,
     });
     const laptop = { computer: "laptop", since: 15 };
     await deliver(AGENT, [
@@ -2779,6 +2786,15 @@ describe("the owner's listing row", () => {
       },
     );
     expect((await row())?.offline).toBeNull();
+    // What githost tries again by itself, likewise, and nothing has stopped it (githost#981).
+    const again = { cause: "secrets-unread", since: 50, until: 90 } as const;
+    expect(await row()).not.toHaveProperty("trying");
+    await deliver(AGENT, [run(6, "asleep", null, again)]);
+    expect(await row()).toMatchObject({ trying: again, incident: null });
+    await deliver(AGENT, [run(7, "running", null, again)]);
+    expect(await row()).not.toHaveProperty("trying");
+    await deliver(AGENT, [run(8, "asleep", null)]);
+    expect(await row()).not.toHaveProperty("trying");
   });
 
   it("keeps whom it asks and since when, in the middle of a turn as well (githost#653, #157)", async () => {
@@ -3469,6 +3485,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,

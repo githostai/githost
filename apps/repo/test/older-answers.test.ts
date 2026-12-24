@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
+import * as MergeClient from "../src/merge/merge-client.ts";
 import * as TenantClient from "../src/tenant/tenant-client.ts";
 
 /** An object that answers every call with `answer`. */
@@ -14,6 +15,25 @@ const answering = (answer: unknown) => ({
 const tenant = (answer: unknown) => ({
   TenantDomain: answering(answer),
   token: undefined,
+});
+
+describe("a repository on the version before", () => {
+  it("hasn't said whether an approval merges, or what its base changed since it was read", async () => {
+    const read = (answer: unknown) =>
+      MergeClient.readMergeBox(
+        { RepoDomain: answering(answer), token: undefined },
+        1,
+        2,
+      );
+    const box = { canMerge: false };
+    expect(await read(box)).toEqual({
+      ...box,
+      approvalMerges: false,
+      baseSince: null,
+    });
+    const said = { ...box, approvalMerges: true, baseSince: null };
+    expect(await read(said)).toEqual(said);
+  });
 });
 
 describe("a Tenant on the version before", () => {

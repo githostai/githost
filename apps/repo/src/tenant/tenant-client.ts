@@ -2135,6 +2135,25 @@ async function getTenantMachinesMost(
   ).json<MachineTime.Most>();
 }
 
+/** `GET /usage/machines/workflow` (a principal): what one workflow used of it; null when it used none. */
+async function getTenantMachinesWorkflow(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  workflow: { readonly repoId: number; readonly path: string },
+): Promise<MachineTime.WorkflowUse | null> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/usage/machines/workflow?repoId=" +
+        String(workflow.repoId) +
+        "&path=" +
+        encodeURIComponent(workflow.path),
+    )
+  ).json<MachineTime.WorkflowUse | null>();
+}
+
 /** `PUT /usage/machines/own` (a principal): the most the account lets them cost a month itself. */
 async function setTenantOwnMachineLimit(
   access: Tenant.DomainAccess,
@@ -3187,6 +3206,7 @@ export {
   getTenantAgentTime as agentTime,
   getTenantMachines as machines,
   getTenantMachinesMost as machinesMost,
+  getTenantMachinesWorkflow as machinesWorkflow,
   getTenantPlaces as places,
   setTenantMachineLimit as setMachineLimit,
   setTenantOwnMachineLimit as setOwnMachineLimit,

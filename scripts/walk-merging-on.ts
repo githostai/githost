@@ -60,7 +60,7 @@ export default async function walk(w: Walk): Promise<void> {
     `/v3/repos/${REPO}/git/ref/heads/main`,
   );
   /** A pull request of one file, a draft first where asked for. */
-  const open = async (branch: string, title: string) => {
+  const open = async (branch: string, title: string, token = seed.token) => {
     await send("POST", `/v3/repos/${REPO}/git/refs`, {
       ref: `refs/heads/${branch}`,
       sha: main.object.sha,
@@ -73,7 +73,8 @@ export default async function walk(w: Walk): Promise<void> {
     return send<{ number: number; node_id: string }>(
       "POST",
       `/v3/repos/${REPO}/pulls`,
-      { title, head: branch, base: "main", draft: true },
+      { title, head: branch, base: "main", draft: token === seed.token },
+      token,
     );
   };
   // Merging is turned on for a draft as gh does it.
@@ -137,4 +138,58 @@ export default async function walk(w: Walk): Promise<void> {
     ),
     unapproved.slice(0, 400),
   );
+
+  // Somebody else's, whose approval is the last thing it waits for: said beside Approve, on both pages that have it.
+  const words = "Merging is on: once you approve, this merges by itself.";
+  const approve = page.locator('label:has(input[value="APPROVE"])').first();
+  const theirs = async (name: string, path: string) => {
+    await page.goto(base + path);
+    // Just pushed, githost is still looking for conflicts: the page asks again, and says it once it knows.
+    await approve
+      .filter({ hasText: words })
+      .waitFor({ timeout: 20_000 })
+      .catch(() => undefined);
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await approve.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+    const text = (await approve.innerText()).replace(/\s+/g, " ");
+    check(`${name} says that approving merges it`, text.includes(words), text);
+  };
+  await send(
+    "PUT",
+    `/v3/repos/${REPO}/collaborators/${encodeURIComponent("harbor/lead")}`,
+    { permission: "push" },
+  );
+  const rope = await open(
+    "rope",
+    "New rope for the south slip",
+    seed.agents["harbor/lead"],
+  );
+  await turnOn(rope.node_id);
+  const its = `/${REPO}/pull/${String(rope.number)}`;
+  await theirs("approve", its);
+  await theirs("approve-files", `${its}/files`);
+
+  // And it does what it says.
+  await approve.click();
+  await page.locator("#review .rf-send").click();
+  await page.waitForLoadState();
+  let merged = false;
+  for (let i = 0; i < 20 && !merged; i++) {
+    merged = (
+      await send<{ merged: boolean }>(
+        "GET",
+        `/v3/repos/${REPO}/pulls/${String(rope.number)}`,
+      )
+    ).merged;
+    if (!merged) await page.waitForTimeout(500);
+  }
+  check("approved there, it merges by itself", merged, merged);
+  await page.goto(base + its);
+  await shot("approved-merged");
 }

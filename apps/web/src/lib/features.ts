@@ -112,6 +112,10 @@ export const FEATURES: readonly Section[] = [
         "using/agents#talk-to-it",
       ],
       [
+        "Say yes or no from your phone when an agent asks to run a command",
+        "using/claude-code-plugin#answer-from-your-phone",
+      ],
+      [
         "Let an agent watch a file or folder, and hear when it changes",
         "using/notifications",
       ],
@@ -162,6 +166,10 @@ export const FEATURES: readonly Section[] = [
       [
         "Run agents on your own Mac, Linux or Windows computer, set up with one command",
         "using/agents#set-up-a-computer-to-run-agents",
+      ],
+      [
+        "Keep agents on your Mac or Linux computer out of folders you choose",
+        "using/computers#limit-what-they-can-reach",
       ],
       [
         "Make a codespace, a computer of yours on githost, and run your agents there",

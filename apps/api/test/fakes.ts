@@ -4492,6 +4492,8 @@ function fakePulls(s: Sent): Answer | undefined {
         },
         allowed: ["merge", "squash", "rebase"],
         autoMerge: null,
+        approvalMerges: false,
+        baseSince: null,
         canMerge: true,
         canAutoMerge: true,
         suggestUpdate: false,
@@ -4757,6 +4759,7 @@ function autoMergeOf(asked: unknown, by: Repo.Actor): Pulls.AutoMerge {
   const message = field(asked, "commitMessage");
   return {
     enabledBy: by,
+    enabledAt: Date.UTC(2026, 11, 23),
     method: method === "squash" || method === "rebase" ? method : "merge",
     commitTitle: typeof title === "string" ? title : null,
     commitMessage: typeof message === "string" ? message : null,

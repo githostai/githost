@@ -176,7 +176,7 @@ mod tests {
     use super::*;
     use crate::util::TestDir;
 
-    const HOME: &str = "/Users/ada";
+    const HOME: &str = "/Users/ada"; // paths-ok
 
     fn line(kind: &str, text: &str) -> String {
         json!({ "type": kind, "isSidechain": true, "agentId": "a", "message": {
