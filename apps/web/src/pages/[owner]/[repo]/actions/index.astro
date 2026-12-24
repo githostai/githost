@@ -156,7 +156,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
         <ul class="nav-list">
           <li><a href={at({ workflow: "" })} aria-current={!filter.workflow ? "page" : undefined}><Icon name="play" />All workflows</a></li>
           {workflows.map((w) => (
-            <li><a href={at({ workflow: String(w.id) })} aria-current={wf?.id === w.id ? "page" : undefined} title={w.path}><span class="wf-name">{w.name}</span>{w.off !== null && <span class="wf-off">Off</span>}{w.off === null && !w.can_start && <span class="wf-idle" role="img" aria-label="Nothing starts this workflow" title="Nothing starts this workflow"><Icon name="alert" /></span>}<span class="wf-file mono">{w.path.split("/").pop()}</span></a></li>
+            <li><a href={at({ workflow: String(w.id) })} aria-current={wf?.id === w.id ? "page" : undefined} title={w.path}><span class="wf-name">{w.name}</span>{w.off === null && !w.can_start && <span class="wf-idle" role="img" aria-label="Nothing starts this workflow" title="Nothing starts this workflow"><Icon name="alert" /></span>}{w.off === null ? <span class="wf-file mono">{w.path.split("/").pop()}</span> : <span class="wf-off">Off</span>}</a></li>
           ))}
         </ul>
       </Pagination>
@@ -171,7 +171,6 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
         </div>}
         {wf && <Fragment slot="description"><span class="mono">{wf.path}</span></Fragment>}
       </PageHeader>
-      {used !== null && used.micros > 0 && <p class="wf-used ink-links">{usdRow(used.micros / 1e6)} on <a href={`${repo.ownerIsOrg ? `/orgs/${encodeURIComponent(repo.owner ?? "")}` : ""}/settings/billing#machines`}>cloud machines</a> this month: {jobsTook(used)}</p>}
       {wf && wf.off !== null && (
         <Flash variant="attention" title={wf.called ? "This workflow is off: only a workflow that calls it still runs it." : "This workflow is off: nothing starts it."}>
           {wf.off === "quiet" ? <>It runs on a schedule, and nobody had worked in this repository for 60 days, so githost turned it off{turned !== null && <>{" "}<Time at={turned.at} /></>}.</>
@@ -180,6 +179,7 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
             : <>Turned off by {turned.by === null ? "a workflow's token" : <Who name={turned.by.login} kind={turned.by.type === "Bot" ? "Bot" : "User"} forWhom={turned.by.agent_owner?.login} />} <Time at={turned.at} />.</>}
         </Flash>
       )}
+      {used !== null && used.micros > 0 && <p class="wf-used ink-links">{usdRow(used.micros / 1e6)} on <a href={`${repo.ownerIsOrg ? `/orgs/${encodeURIComponent(repo.owner ?? "")}` : ""}/settings/billing#machines`}>cloud machines</a> this month: {jobsTook(used)}</p>}
       {wf && wf.off === null && wf.unsupported_events.length > 0 && (
         <Flash variant={wf.can_start ? "default" : "attention"} title={wf.can_start ? "Some of its events start nothing." : "Nothing starts this workflow."}>
           {wf.can_start ? "It runs on the others in its file, but githost doesn't start workflows for " : "Its file asks only for events githost doesn't start workflows for: "}
@@ -253,11 +253,11 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
   .wf-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A workflow's name and its file (mono, smaller) on one baseline, the line centered in the row by
      padding: centered boxes of two fonts met only by chance, 0.67px apart in Safari. */
-  .wf-nav .nav-list a:has(.wf-file) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); } /* spacing: centers on its line, whatever the type's size */
+  .wf-nav .nav-list a:has(.wf-file, .wf-off) { align-items: baseline; padding-block: calc((2.25rem - 1lh) / 2); } /* spacing: centers on its line, whatever the type's size */
   /* The notice's own amber, over the list's muted icons (shell.css .nav-list a .octicon). */
   .wf-idle { align-self: center; display: inline-flex; }
   .wf-nav .nav-list a .wf-idle :global(.octicon) { color: var(--fg-attention); } /* global: an icon this page draws (Icon's svg carries no scope) */
-  .wf-off { flex: none; font-size: var(--text-xs); color: var(--fg-muted); }
+  .wf-off { flex: none; margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
   .wf-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .wf-file { margin-left: auto; font-size: var(--text-xs); color: var(--fg-muted); }
   .wf-used { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
