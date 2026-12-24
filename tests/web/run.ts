@@ -4214,6 +4214,77 @@ jobs:
     },
   );
 
+  await check(
+    "Actions: a workflow deleted from its file's page starts no more, and its past runs still open",
+    async () => {
+      const auth = { auth: `Bearer ${ada.token}` };
+      const { full_name } = await api<{ full_name: string }>(
+        "POST",
+        "/api/v3/user/repos",
+        { ...auth, body: { name: "ran-once", auto_init: true } },
+      );
+      const R = `/api/v3/repos/${full_name}`;
+      const FILE = ".github/workflows/once.yml";
+      await api("PUT", `${R}/contents/${FILE}`, {
+        ...auth,
+        body: {
+          message: "Add a workflow",
+          content: Buffer.from(
+            "name: Once\non: push\njobs:\n  ran-once:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n",
+          ).toString("base64"),
+        },
+      });
+      const job = await jobHere("ran-once", 0);
+      const at = Date.now();
+      await says(job, "", {
+        status: "completed",
+        conclusion: "success",
+        startedAt: at - 2000,
+        completedAt: at,
+        steps: [],
+      });
+      const total = async () =>
+        (await api<{ total_count: number }>("GET", `${R}/actions/runs`, auth))
+          .total_count;
+      expect((await total()) === 1, `runs before: ${await total()}`);
+
+      const here = `/${full_name}/delete?ref=main&path=${encodeURIComponent(FILE)}`;
+      const page = await b.get(here);
+      const r = await b.post(here, {
+        base: /name="base" value="([^"]*)"/.exec(page.html)?.[1] ?? "",
+        summary: "",
+        description: "",
+        target: "direct",
+        new_branch: "",
+      });
+      expect(
+        said(r, "done").startsWith(`Deleted ${FILE} from main in `),
+        `deleted: ${r.status} ${r.location}`,
+      );
+      // A push after it, which would have started it.
+      await api("PUT", `${R}/contents/after.md`, {
+        ...auth,
+        body: {
+          message: "Push again",
+          content: Buffer.from("After.\n").toString("base64"),
+        },
+      });
+      await new Promise((done) => setTimeout(done, 3000));
+      expect((await total()) === 1, `runs after: ${await total()}`);
+      const run = `/${full_name}/actions/runs/${job.github.run_id}`;
+      const past = await b.get(run);
+      expect(
+        past.status === 200 && past.html.includes("ran-once"),
+        `its past run: ${past.status}`,
+      );
+      const list = await b.get(`/${full_name}/actions`);
+      expect(
+        list.status === 200 && list.html.includes(run),
+        `Actions doesn't list its past run: ${list.status}`,
+      );
+    },
+  );
+
   // atlas and critic's fork both indexed, and ada invited to read the fork: what the code search
   // checks search. Made by the first of them that runs.
   const searchable = once(async () => {

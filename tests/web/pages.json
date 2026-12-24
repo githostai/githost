@@ -101,6 +101,7 @@
     "projects lists: an org's and a person's Projects, open and closed, sorted, searched, paged, New project; private ones to members only; each axe-clean and in budget"
   ],
   "[owner]/[repo]/actions/index.astro": [
+    "Actions: a workflow deleted from its file's page starts no more, and its past runs still open",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "page /acceptance/atlas/actions renders CI and is axe-clean",
     "page /acceptance/atlas/actions?status=failure renders CI and is axe-clean",
@@ -128,6 +129,7 @@
     "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
     "Actions: a queued job says what it waits for, and is axe-clean",
     "Actions: a reader sees runs but no re-run or cancel",
+    "Actions: a workflow deleted from its file's page starts no more, and its past runs still open",
     "Actions: re-run failed jobs and cancel through the run page's forms",
     "Actions: runs played a job at a time",
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
@@ -234,6 +236,7 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/delete.astro": [
+    "Actions: a workflow deleted from its file's page starts no more, and its past runs still open",
     "Delete a file: from its page, straight away or for a pull request; one somebody changed meanwhile stays until its new version was seen"
   ],
   "[owner]/[repo]/deployments/activity_log.astro": [
