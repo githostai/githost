@@ -24,8 +24,6 @@ const PAGES: readonly (readonly [name: string, path: string])[] = [
   ["stopped", "/agents/stopped"],
   ["spend", "/agents/spend"],
   ["restarted", `/agents/restarted?agent=${LOGIN}&since=0`],
-  // One of mara's own, in a Claude Code window on her laptop, which githost can't open.
-  ["restarted-window", "/agents/restarted?agent=mara/first-try&since=0"],
   ["page", `/agents/${LOGIN}`],
   ["sessions", `/agents/${LOGIN}?tab=sessions`],
   ["messages", `/agents/${LOGIN}/messages`],
