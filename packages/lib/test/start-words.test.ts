@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { briefAfter, saidWithStart, withBrief } from "../src/start-words.ts";
+import { afterBrief, newestWords, withBrief } from "../src/start-words.ts";
 
-void test("a start's own words come after the goal's brief, and a page can show them alone (githost#913)", () => {
-  const both = withBrief("Carry on.", "Do only step 1 now.");
-  assert.ok(both !== null);
-  assert.ok(both.indexOf("Do only step 1 now.") < both.indexOf("Carry on."));
-  assert.equal(saidWithStart(both), "Carry on.");
+void test("the goal's brief comes first and the newest words last, which a page can show alone (githost#913)", () => {
+  for (const both of [
+    withBrief("Carry on.", "Do only step 1 now."),
+    withBrief("Carry on.", "Do only step 1 now.", true),
+    afterBrief("Carry on.", "Do only step 1 now."),
+  ]) {
+    assert.ok(both !== null);
+    assert.ok(both.indexOf("Do only step 1 now.") < both.indexOf("Carry on."));
+    assert.equal(newestWords(both), "Carry on.");
+  }
+});
+
+void test("a brief somebody else wrote says so", () => {
+  assert.match(withBrief("Go.", "Cut it.", true) ?? "", /whoever set it/);
+  assert.doesNotMatch(withBrief("Go.", "Cut it.") ?? "", /whoever set it/);
 });
 
 void test("with one of the two, that's all there is", () => {
@@ -14,12 +24,6 @@ void test("with one of the two, that's all there is", () => {
   assert.equal(withBrief(null, "Cut the rows."), "Cut the rows.");
   assert.equal(withBrief(" \n", "Cut the rows."), "Cut the rows.");
   assert.equal(withBrief(null, null), null);
-  assert.equal(saidWithStart("Carry on."), "Carry on.");
-});
-
-void test("a Not yet comes before the brief it's about, and shows whole", () => {
-  const words = briefAfter("Not yet: the tests fail.", "Cut the rows.");
-  assert.ok(words.startsWith("Not yet: the tests fail."));
-  assert.equal(saidWithStart(words), words);
-  assert.equal(briefAfter("Not yet: no.", null), "Not yet: no.");
+  assert.equal(afterBrief("Not yet: no.", null), "Not yet: no.");
+  assert.equal(newestWords("Carry on."), "Carry on.");
 });

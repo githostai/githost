@@ -2813,10 +2813,13 @@ async function startAs(
       ? null
       : Goal.briefOf(itsGoal.body);
   const tellsBrief = brief !== null && brief !== body.message;
-  // As the words of whoever starts it, where they wrote it; else as its goal's, once this start is recorded.
+  // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
+  // whoever wrote it: this start's, or its goal's, once this start is recorded.
+  const briefIsTheirs = itsGoal !== undefined && itsGoal.setBy !== by.id;
+  const saysMore = body.message !== null && body.message.trim() !== "";
   const message =
-    tellsBrief && itsGoal?.setBy === by.id
-      ? withBrief(body.message, brief)
+    tellsBrief && (saysMore || !briefIsTheirs)
+      ? withBrief(body.message, brief, briefIsTheirs)
       : body.message;
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
@@ -2984,7 +2987,7 @@ async function startAs(
         by: notYet.by,
         now,
       });
-    if (tellsBrief && itsGoal !== undefined && itsGoal.setBy !== by.id)
+    if (tellsBrief && itsGoal !== undefined && briefIsTheirs && !saysMore)
       SessionSql.setGoal(sql, ref, {
         goal,
         message: brief,

@@ -8579,7 +8579,7 @@ impl Runner {
             );
         }
         let fresh = |why: String| -> Res<serde_json::Value> {
-            let mut v = self.start(job)?;
+            let mut v = self.start(&begun_anew(job))?;
             v["resumed"] = json!(false);
             v["why"] = json!(why);
             Ok(v)
@@ -13147,6 +13147,16 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
     )
 }
 
+/// A `resume` whose conversation can't go on here, as the start it becomes: told as one, and not that its conversation
+/// goes on. With no `native_id`, that conversation never began, so there's nothing from it to tell of.
+fn begun_anew(job: &Job) -> Job {
+    Job {
+        kind: "start".into(),
+        worked_before: job.native_id.as_ref().is_some_and(|n| !n.is_empty()),
+        ..job.clone()
+    }
+}
+
 /// What an agent that begins without the conversation it had is told: what stands on githost under its name is its
 /// own. Without it, a renewed agent did its goal a second time, and took its own true status for unproven or wrong
 /// (githost#913, tried with Claude Haiku 5.5). `said`: a line after it says that this is a new conversation, and why.
@@ -13734,6 +13744,19 @@ mod tests {
         };
         assert!(!job(json!({})));
         assert!(job(json!({ "worked_before": true })));
+        // Asked to go on with a conversation that isn't here any more, it begins anew too.
+        let resume = |native: &str| {
+            begun_anew(
+                &serde_json::from_value(
+                    json!({ "id": "1", "kind": "resume", "native_id": native, "agent":
+                    { "login": "ada/wren", "name": "wren", "email": "w@x" } }),
+                )
+                .unwrap(),
+            )
+        };
+        assert_eq!(resume("n1").kind, "start");
+        assert!(resume("n1").worked_before);
+        assert!(!resume("").worked_before);
     }
 
     #[test]
