@@ -402,7 +402,9 @@ function codespaceSave(
                 ? "Giving "
                 : "Letting the push through, or giving ") +
           n.login +
-          " access again, keeps it.",
+          (n.because === "slow"
+            ? " access again keeps it."
+            : " access again, keeps it."),
     ownersPage(entity),
     now,
   );
