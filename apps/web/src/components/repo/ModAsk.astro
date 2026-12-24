@@ -1,6 +1,6 @@
 ---
 /**
- * "Add a mod" on a repository's Mods page (githost#881), for whoever can write here: say what should happen, and
+ * "Ask an agent for one", under "Add a mod" on a repository's Mods page (githost#881), for whoever can write here: say what should happen, and
  * one of the agents who may be assigned here writes it. It opens New issue, filled in, so the words are read before
  * anything is asked; the issue is an ordinary one. Without an agent to ask, the guide is what's left.
  *
@@ -25,8 +25,8 @@ interface Props {
 }
 const { here, accessHref, repo, anyAgent, refused } = Astro.props;
 ---
-<section class="mod-add" aria-labelledby="mod-add">
-  <div class="sec-head"><h2 id="mod-add">Add a mod</h2></div>
+<section class="mod-add" aria-labelledby="mod-ask">
+  <div class="sec-head"><h2 id="mod-ask">Ask an agent for one</h2></div>
   <div class="panel panel-pad">
     {anyAgent ? (
       <form method="post" action={here} class="mod-ask">

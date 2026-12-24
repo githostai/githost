@@ -187,6 +187,10 @@ const pickWhat = here?.group ?? short;
   .settings-main {
     min-width: 0;
   }
+  /* What a page's own act came to, above its title. global: Flash's root, in the page's slot. */
+  .settings-main > :global(.flash) {
+    margin-bottom: var(--gap-rows);
+  }
   /* Phones: one row naming where you are; it opens to the same list, groups and all. */
   .settings-pick {
     display: none;

@@ -21,14 +21,16 @@ import {
 } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/audit-read/0001-by-when.sql";
+import migration0002 from "../../migrations/audit-read/0002-by-whom.sql";
 import * as ReachSql from "./reach/reach-sql.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import type * as Tenant from "./tenant.ts";
 import { contract, intParam, requiredIntParam } from "./tenant-parse.ts";
 
-/** The log's index on when, which its pages are read by. */
+/** The log's indexes on when, and on who and when, which its pages are read by. */
 const readMigrations: readonly Migration[] = [
   { aspect: "audit-read", version: 1, name: "by-when", sql: migration0001 },
+  { aspect: "audit-read", version: 2, name: "by-whom", sql: migration0002 },
 ];
 
 /** A filter's word: a `what` or a `why`, which are short fixed words. */
@@ -46,7 +48,7 @@ function wordParam(url: URL, name: string): string | undefined {
   return WORD.test(v) ? v : contract(name + " is a short word, as role");
 }
 
-/** `?before=&limit=&what=&why=`: an owner's read, or a site administrator's. */
+/** `?before=&limit=&by=&what=&why=`: an owner's read, or a site administrator's. */
 async function list(
   access: Tenant.ContextAccess,
   url: URL,
@@ -61,6 +63,7 @@ async function list(
   const page = AuditSql.selectPage(access.context.sql, {
     before,
     limit,
+    by: url.searchParams.has("by") ? requiredIntParam(url, "by") : undefined,
     what: wordParam(url, "what"),
     why: wordParam(url, "why"),
   });
