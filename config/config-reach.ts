@@ -34,6 +34,8 @@ export const CONFIG_SAFE: readonly string[] = [
   "apps/engine/src/uploads.ts",
   // How many people one ask for a key tells, which bounds the keys object's alarm. It imports types alone.
   "apps/repo/src/keys/keys.ts",
+  // How many checks a branch's rules may require, which repo's routes state their rows by. It imports types alone.
+  "apps/repo/src/protection/protection.ts",
 ];
 
 /**
