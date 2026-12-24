@@ -3,7 +3,7 @@ import { savedOn } from "@githost/auth/codespace";
 /** What somebody hadn't pushed, on the branch githost saved it to (`ended/<whose>/<time>`). */
 export interface SavedWork {
   branch: string;
-  /** Whose it is: a person's login, or an agent's (`ada/scout`). */
+  /** Whose it is, as the branch says: an agent (`ada/scout`), or a person's codespace (`ada/fuzzy-harbor`), which look the same. */
   whose: string;
   /** When it was saved, where the branch's name says so. */
   at: number | undefined;
@@ -24,7 +24,29 @@ export function onlySaved(
     !heads.every((r) => r.name.startsWith("refs/heads/ended/"))
   )
     return [];
-  return heads
+  return latestFirst(heads);
+}
+
+/**
+ * The saved work among `branches` that the default branch doesn't have, latest first. Work that was published, or that
+ * its agent pushed itself later, has nothing ahead of it, though its branch is still there.
+ */
+export const unpublishedOf = (
+  branches: readonly { readonly name: string; readonly ahead: number | null }[],
+): readonly SavedWork[] =>
+  latestFirst(
+    branches.filter(
+      (b) =>
+        b.name.startsWith("refs/heads/ended/") &&
+        b.ahead !== null &&
+        b.ahead > 0,
+    ),
+  );
+
+const latestFirst = (
+  refs: readonly { readonly name: string }[],
+): readonly SavedWork[] =>
+  refs
     .map((r) => {
       const branch = r.name.slice("refs/heads/".length);
       return {
@@ -34,4 +56,3 @@ export function onlySaved(
       };
     })
     .toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0));
-}

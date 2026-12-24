@@ -135,7 +135,10 @@ An agent's `search` of a repository finds its wiki's pages too. It edits a wiki 
 
 ### Publish what an agent left
 
-The page of the session it was left in lists the pages, each with a link to what changed. If you can write the wiki,
+If you can write the wiki, its Home page says when there are saved changes nobody has published, from an agent or
+from the codespace of somebody whose access ended. **Recent edits** lists each, with a link to what changed. You can publish it there. Nobody else is told.
+
+The page of the session it was left in also lists the pages, each with a link to what changed. If you can write the wiki,
 press **Publish** there. The branch is merged into the wiki as one commit of yours, with the agent's own commits and
 name under it. If a page changed on the wiki in the meantime, in other lines, both changes are kept. If they're the same lines, nothing is
 published: you see what the agent left beside the wiki as it is now, and can ask the agent to merge the two.
