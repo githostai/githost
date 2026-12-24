@@ -1394,6 +1394,9 @@ jobs:
   // any page check runs.
   if (selectsSome("page /")) await seedMq().catch(() => undefined);
   const pages: PageChecks = [
+    // The guide's tables are cards on a phone, and these two hold code wider than one: checksums, and long paths.
+    ["/docs/api/gh", ["GitHub CLI"]],
+    ["/docs/api/v3", ["PATCH /api/v3/repos/:owner/:repo"]],
     // The Overview links to the pull request's review ("Review"); it doesn't press a one-click verdict.
     ["/", ["hm-answer", "Queue: add b.txt", "Review<span"]],
     ["/repos", ["atlas", "builder"]],
