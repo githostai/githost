@@ -105,7 +105,7 @@ fn opened(root: &Path, dir: &Path) -> Res<Clone> {
 }
 
 /// A file's bytes on disk now; none when it isn't one, or isn't there. Never through a link: a link's own are where
-/// it points. `Err` for one bigger than `most`.
+/// it points. `Err` for one bigger than `most`, or that can't be read.
 fn read(path: &Path, most: u64) -> Option<Result<Vec<u8>, ()>> {
     use std::io::Read;
     let md = std::fs::symlink_metadata(path).ok()?;
@@ -127,8 +127,13 @@ fn read(path: &Path, most: u64) -> Option<Result<Vec<u8>, ()>> {
         o.custom_flags(libc::O_NOFOLLOW);
     }
     let mut b = Vec::new();
-    o.open(path).ok()?.take(most).read_to_end(&mut b).ok()?;
-    Some(Ok(b))
+    match o.open(path).and_then(|f| f.take(most).read_to_end(&mut b)) {
+        Ok(_) => Some(Ok(b)),
+        // Gone meanwhile: the agent is working.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        // There all the same, and changed: not deleted, as it would be said to be (githost#985).
+        Err(_) => Some(Err(())),
+    }
 }
 
 /// Tells what files on disk hold, one at a time, until the look has read all it may.
@@ -1067,6 +1072,36 @@ mod tests {
             .collect();
         assert!(paths.contains(&("a.txt", true)), "{paths:?}");
         assert!(!paths.iter().any(|p| p.0.starts_with("out")), "{paths:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cant_be_read_is_still_there_and_not_pushed() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = made("closed");
+        let app = t.join("acme/app");
+        for f in ["a.txt", "key.pem"] {
+            std::fs::write(app.join(f), "closed").unwrap();
+            std::fs::set_permissions(app.join(f), std::fs::Permissions::from_mode(0o0)).unwrap();
+        }
+        if std::fs::File::open(app.join("key.pem")).is_ok() {
+            // Root reads it whatever its mode.
+            return;
+        }
+        let c = &changes(&t)["clones"][0];
+        for (f, new) in [("a.txt", false), ("key.pem", true)] {
+            let at = c["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["path"] == f);
+            let at = at.unwrap_or_else(|| panic!("{f}: {c}"));
+            assert_eq!(
+                (&at["gone"], &at["new"], &at["pushed"]),
+                (&false.into(), &new.into(), &false.into()),
+                "{c}"
+            );
+        }
     }
 
     #[test]

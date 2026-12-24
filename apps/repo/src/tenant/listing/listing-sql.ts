@@ -52,6 +52,7 @@ import * as SpendSql from "./spend-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import { isObject } from "../tenant-parse.ts";
+import * as Status from "../status/status.ts";
 import * as Listing from "./listing.ts";
 import * as ListingGoal from "./listing-goal.ts";
 
@@ -1350,6 +1351,37 @@ function setRun(
   return changed;
 }
 
+/** Where the runs of `ids` that work or sleep stand (Status.liveOf), by agent: a row each. */
+function selectLive(
+  sql: SqlStorage,
+  ids: readonly number[],
+): ReadonlyMap<number, Status.AgentNow> {
+  return new Map(
+    sql
+      .exec<{
+        id: number;
+        state: string;
+        since: number | null;
+        session: string | null;
+        cause: string | null;
+      }>(
+        "SELECT account_id AS id, run_state AS state, run_since AS since, run_session AS session, " +
+          "run_cause AS cause FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids),
+      )
+      .toArray()
+      .flatMap(({ id, state, since, session, cause }) => {
+        const live = Status.liveOf({
+          state: Listing.isRunState(state) ? state : "none",
+          since,
+          session,
+          cause: isCause(cause) ? cause : null,
+        });
+        return live === null ? [] : [[id, live] as const];
+      }),
+  );
+}
+
 /** Its stop, as account/standing carries it (null: none stands). */
 function setStop(
   sql: SqlStorage,
@@ -1989,6 +2021,7 @@ export {
   setMachine,
   setNames,
   setRevoked,
+  selectLive,
   setRun,
   setSpend,
   setStatus,
