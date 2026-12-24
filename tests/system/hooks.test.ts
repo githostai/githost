@@ -1044,8 +1044,11 @@ export function register(on) {
     await git(adas, "commit", "-qam", "more");
     const still = await git(adas, "push", "origin", "HEAD:refs/heads/topic-3");
     ok(!still.ok, still.said);
-    strictEqual(still.said.split("run.sh").length, 2, still.said);
-    ok(still.said.includes(`run.sh:2 in ${put} names a folder`), still.said);
+    // "names", not "each name": it's the only place the refusal gives.
+    ok(
+      still.said.includes(`remote:   run.sh:2 in ${put} names a folder`),
+      still.said,
+    );
     const passes = await push(adas, "topic-4", {
       "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
       "run.sh":
