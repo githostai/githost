@@ -224,19 +224,25 @@ export class Quiesce {
 /**
  * `body` passed through unchanged, natively (its length kept when `length` is known), with `done`
  * called once when it has been read to the end, failed or been cancelled. A cancel is noticed at
- * the source's next chunk, so a source that stalls never calls it: the Engine DO's stop has a
- * deadline for that.
+ * the source's next chunk, or at once by `left`, the caller's own signal; without one, a source that
+ * stalls never calls it: the Engine DO's stop has a deadline for that.
+ *
+ * An answer goes through one of these only once: workerd refuses to pipe one IdentityTransformStream into
+ * another, and leaves both locked, so whoever reads the second waits for good.
  */
 export function untilRead(
   body: ReadableStream,
   length: number | undefined,
   done: () => void,
+  left?: AbortSignal | undefined,
 ): ReadableStream<Uint8Array> {
   const { readable, writable } =
     length !== undefined
       ? new FixedLengthStream(length)
       : new IdentityTransformStream();
-  void body.pipeTo(writable).then(done, done);
+  void body
+    .pipeTo(writable, left === undefined ? {} : { signal: left })
+    .then(done, done);
   return readable;
 }
 
