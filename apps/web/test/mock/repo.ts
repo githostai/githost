@@ -5332,7 +5332,7 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false, quiet: 0, away: [] },
+        led: { agents: [], more: false, quiet: 0, away: [], opened: [] },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -6303,6 +6303,17 @@ const TENANTS: Record<
               account: ADA,
               computer: "studio",
               since: Date.now() - 3 * 86_400_000,
+            },
+          ],
+          // builder-1 has said nothing, and opened a pull request (githost/program#474).
+          opened: [
+            {
+              accountId: BUILDER,
+              repoId: 7,
+              number: 9,
+              kind: "pull",
+              title: "Stream large files without holding them whole",
+              at,
             },
           ],
         },

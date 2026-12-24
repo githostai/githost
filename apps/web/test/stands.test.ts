@@ -29,6 +29,7 @@ const session = (over: Partial<AgentSession> = {}): AgentSession =>
     asleepWhy: null,
     refused: null,
     wokeUnread: null,
+    restartFailed: null,
     queued: false,
     asking: null,
     usage: null,
