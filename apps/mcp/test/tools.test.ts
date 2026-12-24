@@ -5362,6 +5362,25 @@ describe("the pull request tools", () => {
     expect(bodies()).toHaveLength(2);
   });
 
+  it("update_pull_request has githost keep the lists for whoever merges, and leaves them be where it changes no words", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const update = (more: Record<string, unknown>) =>
+      callTool(w, w.accounts.agent.token, "update_pull_request", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...more,
+      });
+    await update({ body: "Closes #7." });
+    await update({ before_merge: [], after_merge: ["Tell the volunteers"] });
+    await update({ title: "Fix it" });
+    expect(
+      w
+        .repoCalls()
+        .filter((c) => c.method === "PATCH")
+        .map((c) => at(c.body, "mergeLists")),
+    ).toEqual([{}, { before: [], after: ["Tell the volunteers"] }, undefined]);
+  });
+
   it("open_pull_request asks whom it names to look, and says it's open though they were refused", async () => {
     const open = async (
       w: ReturnType<typeof fakeWorld>,

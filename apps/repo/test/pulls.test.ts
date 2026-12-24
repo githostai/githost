@@ -230,6 +230,31 @@ describe("pulls: opening", () => {
     expect(out.before).toEqual({ kind: "author", accounts: [AGENT] });
     expect(out.after.kind).toBe("reviewers");
   });
+
+  it("keeps what whoever merges ticked when the agent rewrites its description (githost#1057)", async () => {
+    const LIST = "### Before you merge\n\n- [ ] Set the key\n- [ ] Tell Maja";
+    const TICKED = LIST.replace("[ ] Set", "[x] Set");
+    const out = await withCollab((access) => {
+      const { number } = open(access);
+      let at = T0;
+      const edit = (who: typeof agent, patch: Pulls.Patch) =>
+        PullsOps.editPull(access, who, { number, patch, mentions: [] }, ++at)
+          .issue.body;
+      edit(agent, { body: `Closes #1.\n\n${LIST}` });
+      edit(owner, { body: `Closes #1.\n\n${TICKED}` });
+      return [
+        edit(agent, { body: `Closes #2.\n\n${LIST}`, mergeLists: {} }),
+        edit(agent, { body: "Closes #3.", mergeLists: {} }),
+        // GitHub's own edit replaces what's there.
+        edit(agent, { body: "Closes #4." }),
+      ];
+    });
+    expect(out).toEqual([
+      `Closes #2.\n\n${TICKED}`,
+      `Closes #3.\n\n${TICKED}`,
+      "Closes #4.",
+    ]);
+  });
 });
 
 describe("pulls: a reviewer's subscription", () => {

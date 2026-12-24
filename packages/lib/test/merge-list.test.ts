@@ -1,34 +1,77 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withMergeLists } from "../src/merge-list.ts";
+import { mergeListsOf, withMergeLists } from "../src/merge-list.ts";
+
+const LISTED =
+  "Closes #1.\n\n### Before you merge\n\n- [ ] Set the key\n- [ ] Tell Maja\n\n### After you merge\n\n- [ ] Look at it";
 
 void test("what whoever merges has to do goes at the description's end, each list under its heading", () => {
+  const lines = { before: ["Set the key", "Tell Maja"], after: ["Look at it"] };
+  assert.equal(withMergeLists("", "Closes #1.\n", lines), LISTED);
   assert.equal(
-    withMergeLists(
-      "Closes #1.\n",
-      ["Set the key", "Tell Maja"],
-      ["Look at it"],
-    ),
-    "Closes #1.\n\n### Before you merge\n\n- [ ] Set the key\n- [ ] Tell Maja\n\n### After you merge\n\n- [ ] Look at it",
-  );
-  assert.equal(
-    withMergeLists(undefined, [], ["Look at it"]),
+    withMergeLists("", undefined, { after: ["Look at it"] }),
     "### After you merge\n\n- [ ] Look at it",
   );
-});
-
-void test("nothing to do leaves the description as it was", () => {
-  assert.equal(withMergeLists("Closes #1.\n", [], []), "Closes #1.\n");
-  assert.equal(withMergeLists(undefined, [" "], []), undefined);
+  // Nothing to do leaves the description as it was.
+  assert.equal(withMergeLists("", "Closes #1.\n", {}), "Closes #1.\n");
+  assert.equal(withMergeLists("", "Hi", { before: [" "], after: [] }), "Hi");
 });
 
 void test("each is one box, however it was written", () => {
   assert.equal(
-    withMergeLists(
-      "",
-      ["- [ ] Set the key\n  on the server", "[x] Tell Maja"],
-      [],
-    ),
+    withMergeLists("", "", {
+      before: ["- [ ] Set the key\n  on the server", "[x] Tell Maja"],
+    }),
     "### Before you merge\n\n- [ ] Set the key on the server\n- [ ] Tell Maja",
+  );
+});
+
+void test("the lists are read back, by their headings, and nothing else is", () => {
+  assert.deepEqual(mergeListsOf(LISTED.replace("[ ] Tell", "[x] Tell")), {
+    before: [
+      { text: "Set the key", done: false, line: 4 },
+      { text: "Tell Maja", done: true, line: 5 },
+    ],
+    after: [{ text: "Look at it", done: false, line: 9 }],
+  });
+  const none = { before: [], after: [] };
+  for (const body of [
+    "**Before you merge:** set the key.\n- [ ] Mine",
+    "## Checks\n- [ ] Before you merge",
+    "```md\n### Before you merge\n- [ ] Set the key\n```",
+    "<!--\n### Before you merge\n- [ ] Set the key\n-->\nCloses #1.",
+    "### Before you merge\n\nNothing.\n\n### Tests\n- [ ] Mine",
+  ])
+    assert.deepEqual(mergeListsOf(body), none, body);
+  assert.deepEqual(
+    mergeListsOf("# before you merge #\r\n* [X] Set the key\r\n").before,
+    [{ text: "Set the key", done: true, line: 1 }],
+  );
+  assert.deepEqual(
+    mergeListsOf("<!-- a note -->\n## After you merge\n1. [ ] Look at it")
+      .after,
+    [{ text: "Look at it", done: false, line: 2 }],
+  );
+});
+
+void test("a rewritten description keeps the lists it doesn't speak of, and what was ticked", () => {
+  const was = LISTED.replace("[ ] Tell", "[x] Tell");
+  assert.equal(
+    withMergeLists(was, "Closes #1, and #2.", {}),
+    was.replace("Closes #1.", "Closes #1, and #2."),
+  );
+  // Written from what the agent read before somebody ticked it.
+  assert.equal(withMergeLists(was, LISTED, {}), was);
+  // One list changes, and the other stays.
+  assert.equal(
+    withMergeLists(was, undefined, { before: ["Tell Maja", "Ring Bo"] }),
+    was.replace(
+      "- [ ] Set the key\n- [x] Tell Maja",
+      "- [x] Tell Maja\n- [ ] Ring Bo",
+    ),
+  );
+  assert.equal(
+    withMergeLists(was, undefined, { before: [], after: [] }).trimEnd(),
+    "Closes #1.",
   );
 });
