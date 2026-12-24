@@ -177,6 +177,46 @@ const waitsElsewhere = async (
   }
 };
 
+/**
+ * What it waits on at its home, with what its account heard it ask people in comments in the last minute: the home hears of a
+ * comment from the repository, which can be after the turn it was written in has ended (githost/githost#1026).
+ */
+function withAsked(
+  home: Waits,
+  asked: Awaited<ReturnType<typeof GoalClient.endTurn>>["asked"],
+): Waits {
+  const late = asked.filter(
+    ({ account, repoId, thing }) =>
+      !home.questions.some(
+        (q) =>
+          q.account === account && q.repoId === repoId && q.thing === thing,
+      ),
+  );
+  if (late.length === 0) return home;
+  return {
+    ...home,
+    waiting: TenantClient.Waiting.oneOfEach([
+      ...home.waiting,
+      ...late.map(({ account, repoId, thing, at }) => ({
+        on: "mention" as const,
+        person: true,
+        until: null,
+        what: { account, repoId, thing, at },
+        asks: true as const,
+      })),
+    ]),
+    questions: [
+      ...late.map(({ account, repoId, thing, at }) => ({
+        account,
+        repoId,
+        thing,
+        at,
+      })),
+      ...home.questions,
+    ],
+  };
+}
+
 /** Whether it waits on this for certain: its last word to someone may only have been a report. */
 const counts = (w: Waits["waiting"][number]): boolean =>
   (w.on !== "message" && w.on !== "mention") || w.asks === true;
@@ -191,9 +231,10 @@ const counts = (w: Waits["waiting"][number]): boolean =>
 async function restWithNoGoal(
   ctx: ToolContext,
   tenantId: number,
+  asked: Parameters<typeof withAsked>[1],
 ): Promise<Waits["questions"]> {
   try {
-    const home = await waitsAt(ctx, tenantId);
+    const home = withAsked(await waitsAt(ctx, tenantId), asked);
     const here = home.waiting.filter(counts);
     const others =
       here.length > 0
@@ -331,7 +372,7 @@ const turnEnd: Tool = {
       ctx.principal.kind === "agent" ? ctx.principal.owner : null;
     if (tenantId === null) return badArguments("turn_end is for an agent");
     if (goal === null) {
-      const open = await restWithNoGoal(ctx, tenantId);
+      const open = await restWithNoGoal(ctx, tenantId, turn.asked);
       return toolResult(false, {
         goal: null,
         waiting: [],
@@ -340,7 +381,7 @@ const turnEnd: Tool = {
       });
     }
     // Failed here, the call fails: an empty list would read as nothing pending, and nudge it.
-    const [home, watch, owed] = await Promise.all([
+    const [told, watch, owed] = await Promise.all([
       waitsAt(ctx, tenantId),
       ctx.call(
         "repo",
@@ -353,6 +394,7 @@ const turnEnd: Tool = {
       ),
       owedBy(ctx),
     ]);
+    const home = withAsked(told, turn.asked);
     // One thing pending lets it rest, so other owners are asked only when there's none.
     const others =
       home.waiting.length > 0 || watch.waiting !== null

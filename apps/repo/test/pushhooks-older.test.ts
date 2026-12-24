@@ -12,7 +12,14 @@ const of = (answer: unknown): Parameters<typeof PushHooksClient.tryMod>[0] => ({
 
 const HOOK = { name: "greet", event: "issues.opened" };
 const LANDED = { by: "cy", pull: 3, startProblem: null, starts: [] };
-const REST = { runs: [], stopped: [], failed: [], schedules: [], limit: 30 };
+const REST = {
+  runs: [],
+  stopped: [],
+  failed: [],
+  refused: [],
+  schedules: [],
+  limit: 30,
+};
 
 describe("a repository on the version before", () => {
   it("lists its one file as one mod, and none as none", async () => {
@@ -81,6 +88,14 @@ describe("a repository on the version before", () => {
     expect(asked).toEqual(["GET"]);
     expect(await granting({ secrets: [], eachMod: true })).toBe(true);
     expect(asked).toEqual(["GET", "GET", "PUT"]);
+  });
+
+  it("has kept no hook's last refusal, on deploy 61", async () => {
+    const { refused: _, ...older } = { ...REST, mods: [] };
+    expect(await PushHooksClient.listPushHooks(of(older), 1, {})).toEqual({
+      ...older,
+      refused: [],
+    });
   });
 
   it("keeps what this version sends", async () => {
