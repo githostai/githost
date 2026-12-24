@@ -63,17 +63,24 @@ export function plain(shown: string): string {
 }
 
 /**
- * The plugin, but told that no data rule applies: with a made-up sign-in Claude Code can't say, and lets no other
+ * The plugin, but told that no data rule applies, or that `rules` do: with a made-up sign-in Claude Code can't say, and lets no other
  * plugin say it. So what a check with it doesn't show is Claude Code's own answer, which the unit tests give the plugin.
  */
-export function withoutRules(plugin: string, base: string): string {
+export function withoutRules(
+  plugin: string,
+  base: string,
+  rules: readonly string[] = [],
+): string {
   const copy = join(base, "plugin");
   cpSync(plugin, copy, { recursive: true });
   const file = join(copy, "hooks", "register.ts");
   const source = readFileSync(file, "utf8");
   const asks = "(await $.session.info()).dataRules";
   assert.equal(source.split(asks).length, 2, "asked in one place");
-  writeFileSync(file, source.replace(asks, "[] as string[]"));
+  writeFileSync(
+    file,
+    source.replace(asks, `(${JSON.stringify(rules)} as string[])`),
+  );
   return copy;
 }
 
