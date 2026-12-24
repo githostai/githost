@@ -95,6 +95,12 @@ function requireFits(
     );
 }
 
+/** Said now, while they can still shorten it: a message that's too long is never taken. */
+function requireShort(words: string | null): void {
+  if (bytesOf(words ?? "") > MAX_OWN)
+    throw invalid("words: at most " + String(MAX_OWN) + " bytes");
+}
+
 /** The message: each question quoted, the choices picked by name, and then the person's own words, as they wrote them. */
 function textOf(
   asks: readonly AskedQuestion[],
@@ -137,6 +143,8 @@ function keep(
 ): void {
   if (
     how !== "allowed" ||
+    // The agent has it as a message already (late-ops.ts).
+    q.lateAt !== null ||
     q.answer !== "reply" ||
     q.takenAt === null ||
     q.answeredAt === null ||
@@ -201,4 +209,16 @@ async function send(
 }
 
 export type { KeepMessage };
-export { keep, keepPolicy, MAX_OWN, MAX_TEXT, repliesOf, requireFits, send };
+export {
+  cut,
+  keep,
+  keepPolicy,
+  MAX_OWN,
+  MAX_TEXT,
+  quoted,
+  repliesOf,
+  requireFits,
+  requireShort,
+  send,
+  textOf,
+};

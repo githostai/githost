@@ -145,14 +145,22 @@ function sayAnew(
 }
 
 /**
- * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, and `unheld`
- * those nothing holds that nobody has answered, each the oldest first. In the caller's transaction (QuestionOps.settle).
+ * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, `late` those
+ * its session fell asleep on that can still be answered, and `unheld` those nothing holds that nobody has answered,
+ * each the oldest first. In the caller's transaction (QuestionOps.settle).
  */
 function look(
   context: Account.Context,
   live: Session.Val | undefined,
-  waiting: readonly Question.Val[],
-  unheld: readonly Permission.Val[],
+  {
+    waiting,
+    late,
+    unheld,
+  }: {
+    readonly waiting: readonly Question.Val[];
+    readonly late: readonly Question.Val[];
+    readonly unheld: readonly Permission.Val[];
+  },
   now: number,
 ): void {
   const { sql } = context;
@@ -165,7 +173,14 @@ function look(
   const resting = unheld.length > 0 && atRest(context, live);
   const before = QuestionSql.selectNotices(sql).filter((n) => !n.over);
   const stands = resting || before.some((n) => goneOn(n.title)) ? unheld : [];
-  const person = here ?? (stands.length === 0 ? undefined : itsPerson(context));
+  const its = here ?? itsPerson(context);
+  // Told of only to whoever may answer it: the person whose computer it was, or its organization's.
+  const past = late.filter(
+    (q) =>
+      its !== undefined &&
+      (q.whose === its || q.whose === context.entity.ownerId),
+  );
+  const person = here ?? (stands.length + past.length === 0 ? undefined : its);
   // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
   const standing: readonly (Waiting & { readonly sending: boolean })[] = [
     ...(here === undefined ? [] : waiting).map((q) => ({
@@ -173,7 +188,7 @@ function look(
       held: true,
       sending: Question.stateOf(q, now) === "sending",
     })),
-    ...stands.map((q) => ({ ...q, held: false, sending: false })),
+    ...[...past, ...stands].map((q) => ({ ...q, held: false, sending: false })),
   ].toSorted((a, b) => a.askedAt - b.askedAt);
   const theirs = standing.filter((q) => !q.sending);
   const due = (q: (typeof theirs)[number]): boolean => now >= tellAt(q);
