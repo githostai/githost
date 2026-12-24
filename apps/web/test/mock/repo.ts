@@ -6059,6 +6059,17 @@ const TENANTS: Record<
           "standard-4": 401_040,
         },
       });
+    // The agents with a session in her codespace, by id (/codespaces/<name>): builder-1, at work, which says its goal is met.
+    if (
+      method === "GET" &&
+      url.pathname === "/agents/listing/rows" &&
+      url.searchParams.get("with_me") === "1"
+    ) {
+      const ids = new Set((url.searchParams.get("ids") ?? "").split(","));
+      return json({
+        agents: SPOKEN.filter((a) => ids.has(String(a.accountId))),
+      } satisfies Listing.Rows);
+    }
     // Her agents as they started one another (/agents/tree), or those below one.
     if (
       method === "GET" &&
