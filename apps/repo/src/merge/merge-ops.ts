@@ -410,6 +410,13 @@ function mergedByPush(
         by.accountId === context.entity.ownerId ? "owner" : "collaborator",
       act: ActsSql.select(sql, move.act),
     });
+    // A push to the base brought them, whether or not it skipped a rule (`bypass`), and whichever
+    // came last when one push moved both the head and the base (the same time). Anything else that
+    // did (another pull's merge, a head moved to what the base already had) reads as a merge does.
+    const pushed =
+      baseMove !== undefined &&
+      baseMove.at === move.at &&
+      (baseMove.reason === "push" || baseMove.reason === "bypass");
     PullsOps.recordMerged(
       access,
       acting,
@@ -420,17 +427,12 @@ function mergedByPush(
         // The commit that brought the head (a merge made elsewhere, or the head itself), not whatever
         // the base moved on to in the same push (#536); the tip when the engine didn't say.
         oid: landing ?? check.tip,
-        // A push to the base brought them, whether or not it skipped a rule (`bypass`), and whichever
-        // came last when one push moved both the head and the base (the same time). Anything else that
-        // did (another pull's merge, a head moved to what the base already had) reads as a merge does.
-        method:
-          baseMove !== undefined &&
-          baseMove.at === move.at &&
-          (baseMove.reason === "push" || baseMove.reason === "bypass")
-            ? "push"
-            : "merge",
+        method: pushed ? "push" : "merge",
       },
       null,
+      // Another pull's merge brought them: nobody said anything of this one.
+      // Judged by the base's last move: a push made after that merge, before this check, still reads as a push of them.
+      { what: pushed ? "merged" : "landed" },
     );
     merged(access, number);
     return true;

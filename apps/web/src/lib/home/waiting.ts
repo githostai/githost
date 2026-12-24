@@ -88,6 +88,8 @@ export interface WaitingRow {
   readonly then?: string | undefined;
   /** The one review the same agent asks for too: one job, so not a row of its own (githost#1038). */
   readonly also?: Asked | undefined;
+  /** It has also said that it's done, though what it asks takes the row. */
+  readonly done?: true | undefined;
   /** It asks about a computer, first used `since`, or about several, the newest `since`; undefined for anything else (githost#916). */
   readonly computer?: "one" | "several" | undefined;
   /** `owner/name`, where the reader's Inbox says whose thing it is. */
@@ -273,6 +275,7 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
     stands: "until-you" as const,
     repo: null,
     others: 0,
+    ...(a.saysDone === null ? {} : { done: true as const }),
   };
   const itsPage = (why: string | null): WaitingRow => ({
     ...row,
@@ -366,14 +369,15 @@ const pullOf = (href: string): string =>
   (href.split(/[?#]/)[0] ?? href).replace(/\/files$/, "");
 
 /**
- * A review one of the reader's own agents asks for, as what there is to do. "Review" and "approve" name neither, and a
+ * A review that an agent of the reader's own asks for, or an organization's, as what there is to do. "Review" and "approve" name neither, and a
  * newcomer didn't know which button the agent waited for (githost#1038). What's in the reader's own repository is theirs
- * to merge; whether they may in an organization's isn't known here.
+ * to merge; whether they may in an organization's isn't known here. Another person's agent may want an opinion.
  */
 function lookAt(l: ReadyLine, reader: string): Asked | null {
   const mine = `${reader}/`.toLowerCase();
-  if (l.kind !== "review" || l.who?.toLowerCase().startsWith(mine) !== true)
-    return null;
+  const theirs =
+    l.who?.toLowerCase().startsWith(mine) === true || l.organizations === true;
+  if (l.kind !== "review" || !theirs) return null;
   return {
     title: l.title,
     href: pullOf(l.href),
@@ -575,6 +579,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
               }
             : {}),
           startedBy: said.startedBy,
+          done: said.done,
           since: said.since,
           others: said.others,
         });

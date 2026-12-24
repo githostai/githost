@@ -1,7 +1,8 @@
 // What somebody did on a pull request an agent opened, told to the agent's Account: merged it, or asked for changes
 // there. Where that pull request is what shows the agent's goal done, it's its person's Done or Not yet (githost#1038),
 // and a merge ends the agent's wait for a review. The Account judges all that: here it's only said, once, from the
-// transaction that recorded it.
+// transaction that recorded it. Its commits brought by something else, such as another pull's merge, it's `landed`:
+// nobody acted on this one, so that answers nothing.
 import { isAgentId } from "@githost/directory/read";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";

@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout } from "node:timers/promises";
 import { after, before, describe, it } from "node:test";
 import { Octokit } from "@octokit/rest";
 import { servePort } from "../port.ts";
@@ -242,6 +243,9 @@ void describe("rulesets on serve:system", () => {
         ["RepositoryRole"],
       ],
     );
+    const made = got.data.created_at;
+    ok(made !== undefined && made === got.data.updated_at, "made just now");
+    await setTimeout(1_100);
     const moved = await admin.rest.repos.updateRepoRuleset({
       ...REPO,
       ruleset_id: rel.data.id,
@@ -255,6 +259,9 @@ void describe("rulesets on serve:system", () => {
       ],
       [["refs/heads/rel/*"], ["deletion"]],
     );
+    // Changed, and even moved to another pattern, it was still made when it was made.
+    strictEqual(moved.data.created_at, made);
+    ok(String(moved.data.updated_at) > made, "and changed since");
     const names = async (): Promise<string[]> =>
       (await admin.rest.repos.getRepoRulesets(REPO)).data
         .map((r) => r.name)

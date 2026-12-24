@@ -7,7 +7,7 @@
 // Bounds, in subrequests: listRunners 1 (the Account's list); withAdders 1 (the directory's names);
 // loadRunner 5 (the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
 // with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
-// Account's list; disallow: the list alone; a code: the Account's make, 1; a name: the Account's rename, 1; the others: the Account's remove, then the same on the runner's
+// Account's list; disallow: the list alone, or with those they started stopped, that and the RunnerQueue's stop; a code: the Account's make, 1; a name: the Account's rename, 1; the others: the Account's remove, then the same on the runner's
 // RunnerQueue: constructed or revoked, so the queue takes no more than
 // the owner allows and a removed runner takes nothing); workflowsPost (githost#463) 5 at most: an offer
 // reads what the queue says of the computer, who added it, and the repository's id by name, then writes the
@@ -35,6 +35,7 @@ import type { InCodespaces } from "@githost/lib/held-words";
 import type { WhereCodespace } from "../where";
 import type { Services } from "../services/request";
 import { makeJoin, type JoinMade } from "./join";
+import * as TakingOff from "./taking-off";
 
 /** Whose runners: the account's id (the viewer's, or an org's) and its login. */
 export interface RunnersOwner {
@@ -56,6 +57,8 @@ export interface RunnerAllowed {
 /** A runner's page: the runner, and who may start agents on it besides whoever registered it. */
 export interface RunnerPage extends Runner {
   readonly allowed: readonly RunnerAllowed[];
+  /** The agents on it, and on whose right each is there (githost#1037). */
+  readonly on: readonly TakingOff.On[];
   /** Only whoever registered it adds someone, or offers it for workflows, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
   /** Where its key was last found leaked; it still works. Null: never, or the viewer isn't an owner, who can end it. */
@@ -364,6 +367,7 @@ export async function loadRunner(
       agent: isAgentId(a.allowedId),
       addedAt: a.addedAt,
     })),
+    on: list.on,
     mayAllow: list.createdBy === s.viewerId,
     keyFound: row.keyFound,
     workflows: {
@@ -391,6 +395,7 @@ export async function loadRunner(
     claudeCodeVersion: view.runner.claudeCodeVersion,
     sessions: view.sessions.map((x) => ({
       id: x.id,
+      agentId: x.agentId,
       agent: name(x.agentId),
       state: x.state,
       since: x.since,
@@ -425,7 +430,8 @@ const field = (form: FormData, name: string): string => {
 
 /**
  * Who may start agents on a computer, changed: `allow` adds a login (a person's or an agent's),
- * `disallow` takes an id off, so someone renamed or retired since still comes off. The flash's words.
+ * `disallow` takes an id off, so someone renamed or retired since still comes off; with `stop`, the agents they started
+ * there are stopped too, read after they're off, so that one started meanwhile is among them. The flash's words.
  */
 async function changeAllowed(
   s: Services,
@@ -433,6 +439,7 @@ async function changeAllowed(
   id: string,
   form: FormData,
   change: "added" | "removed",
+  stop: boolean,
 ): Promise<{ done: string } | { failed: string }> {
   const login = field(form, "login").trim().replace(/^@/, "");
   let allowedId = Number(field(form, "allowed"));
@@ -455,7 +462,7 @@ async function changeAllowed(
     shown = found.login;
   } else if (!Number.isSafeInteger(allowedId) || allowedId <= 0)
     return { failed: "That isn't someone on the list." };
-  await s.withSeal(async (on) => {
+  const list = await s.withSeal(async (on) => {
     s.budget.spend("auth runner allowed");
     return RunnerClient.changeAllowed(
       await accountAccess(s, on),
@@ -466,11 +473,34 @@ async function changeAllowed(
     );
   });
   const who = shown !== "" ? shown : "That account";
+  // An agent there itself goes on when it's taken off.
+  const itself = list.on.some((o) => o.agentId === allowedId);
+  if (stop) {
+    const agents = TakingOff.idsOf(list.on, allowedId);
+    if (agents.length === 0)
+      return { done: TakingOff.stoppedWords(who, itself, 0) };
+    try {
+      const { stopped } = await s.withSeal(async (on) => {
+        s.budget.spend("runner queue stop agents");
+        return RunnerQueueClient.stopAgents(
+          await queueAccess(s, on),
+          { runnerId: id },
+          { agents },
+        );
+      });
+      return { done: TakingOff.stoppedWords(who, itself, stopped) };
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      return {
+        failed: `${TakingOff.offWords(who, itself)} But the agents ${itself ? "it" : "they"} started weren't stopped, and still run. Stop each from its own page: they're under Sessions, below.`,
+      };
+    }
+  }
   return {
     done:
       change === "added"
         ? `${who} can start agents on this computer.`
-        : `${who} can't start agents on this computer anymore.`,
+        : TakingOff.offWords(who, itself),
   };
 }
 
@@ -617,13 +647,18 @@ export async function runnersPost(
       return { made: await makeJoin(s, owner.id) };
     }
     const id = field(form, "id");
-    if (action === "allow" || action === "disallow") {
+    if (
+      action === "allow" ||
+      action === "disallow" ||
+      action === "disallow-stop"
+    ) {
       const r = await changeAllowed(
         s,
         owner,
         id,
         form,
         action === "allow" ? "added" : "removed",
+        action === "disallow-stop",
       );
       return back(`${list}/${encodeURIComponent(id)}`, r);
     }
@@ -697,6 +732,7 @@ export async function runnersPost(
     const at =
       action === "allow" ||
       action === "disallow" ||
+      action === "disallow-stop" ||
       action === "stop-sessions" ||
       action.startsWith("workflows-")
         ? `${list}/${encodeURIComponent(field(form, "id"))}`

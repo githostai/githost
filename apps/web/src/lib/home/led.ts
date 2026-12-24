@@ -71,6 +71,19 @@ export interface LedGoal {
   readonly shows: readonly Listing.Evidence[];
   /** The sentence is an issue's title, which may name the trouble and not the wish. */
   readonly titled?: true | undefined;
+  /** The viewer never pressed Done: they merged this, which said so for them (githost#1038). */
+  readonly merged?: Merged | undefined;
+}
+
+/** What the viewer merged that made an agent's goal done. */
+export interface Merged {
+  readonly repo: string;
+  readonly number: number;
+  /** Null where they can't read it now, or nothing could say. */
+  readonly title: string | null;
+  readonly at: number;
+  /** They may still say Not yet. */
+  readonly mayTakeBack: boolean;
 }
 
 /** That it's done, before "and waits for…": an issue called "Search is slow" is what it's done with, never its goal. */
@@ -312,13 +325,28 @@ export function waitOf(
 }
 
 /** What its session is on isn't one: its words name that issue already. */
-function goalOf({ held: h }: Listing.Listed): LedGoal | null {
+function goalOf(
+  { held: h, mayCall }: Listing.Listed,
+  viewerId: number | null,
+): LedGoal | null {
+  const call = h?.state === "done" ? h.lastCall : null;
+  const pull = call?.verdict === "done" ? call.pull : undefined;
   return h === null || h.state === "cleared"
     ? null
     : {
         sentence: h.sentence,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
+        ...(call === null || pull === undefined || call.by !== viewerId
+          ? {}
+          : {
+              merged: {
+                ...pull,
+                title: null,
+                at: call.at,
+                mayTakeBack: mayCall,
+              },
+            }),
       };
 }
 
@@ -327,7 +355,13 @@ export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
   agents.flatMap(({ goal }) =>
     goal === null
       ? []
-      : [onlyRef(goal.sentence) ?? [], shownRefs(goal.shows)].flat(),
+      : [
+          onlyRef(goal.sentence) ?? [],
+          shownRefs(goal.shows),
+          goal.merged === undefined
+            ? []
+            : { repo: goal.merged.repo, number: goal.merged.number },
+        ].flat(),
   );
 
 /** The issues and pull requests that their words name, whoever spoke last first: what has become of them since. */
@@ -378,13 +412,26 @@ export const doneSince = (
         .toSorted((a, b) => b.at - a.at)
         .slice(0, MOST_SINCE);
 
-/** With its goal in words, by the titles that lookup found. */
+/** With its goal in words, and what was merged for it, by the titles that lookup found. */
 export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
   if (a.goal === null) return a;
-  const sentence = goalWords(a.goal.sentence, links);
-  return sentence === a.goal.sentence
-    ? a
-    : { ...a, goal: { ...a.goal, sentence, titled: true } };
+  const { merged } = a.goal;
+  const goal =
+    merged === undefined
+      ? a.goal
+      : {
+          ...a.goal,
+          merged: {
+            ...merged,
+            title: links.get(refKey(merged))?.title ?? null,
+          },
+        };
+  const sentence = goalWords(goal.sentence, links);
+  return {
+    ...a,
+    goal:
+      sentence === goal.sentence ? goal : { ...goal, sentence, titled: true },
+  };
 }
 
 function stoppedOf(
@@ -544,7 +591,7 @@ export function ledOf(
             ? null
             : { text: st.text, at: st.at, issue: st.issue },
         saidAt: a.saidAt,
-        goal: goalOf(a),
+        goal: goalOf(a, viewerId),
         asksYou:
           viewerId !== null &&
           a.asks?.account === viewerId &&

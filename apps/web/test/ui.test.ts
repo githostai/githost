@@ -1547,7 +1547,8 @@ void describe("server rendering", () => {
     // What it hasn't heard is on the card, beside each note: the stream doesn't count it again.
     assert.doesNotMatch(stream, /not read yet/);
     // It agrees with its card: s2 runs, after s1 was renewed into it.
-    assert.match(stream, /Renewed: a fresh session took over/);
+    assert.match(stream, /Ended for a fresh session/);
+    assert.match(stream, /Began a new conversation/);
     assert.doesNotMatch(stream, /Stopped/);
     assert.doesNotMatch(stream, /Leave the reload retries/);
     assert.match(
@@ -1559,7 +1560,6 @@ void describe("server rendering", () => {
     assert.doesNotMatch(stream, /Assuming/);
     assert.match(stream, /Waiting for its Claude usage limit to reset/);
     assert.doesNotMatch(stream, /Making the index load faster/);
-    assert.match(stream, /Started a session/);
     // The header (j3-agent): its name, its state in one line; it's ada's own, so no "for ada".
     assert.match(page, /<h1 class="ah-name"[^>]*>Builder/);
     // In the person's terms (githost#145): Working on its goal, never the machine's Running.
@@ -7508,7 +7508,12 @@ void describe("server rendering", () => {
     const asked = await get(
       `/settings/runners/r1?confirm=allowed-${2 ** 40 + 1}`,
     );
-    assert.match(asked, /What they already started here keeps running/);
+    // Nothing of theirs is there, so the question is short, with one answer.
+    assert.match(
+      asked,
+      /builder-1 can(?:'|&#39;)t start anything more on this computer\./,
+    );
+    assert.doesNotMatch(asked, /value="disallow-stop"/);
     assert.match(asked, /value="disallow"/);
     // Someone else's machine: the org's owner takes off, and isn't offered Add.
     const theirs = await get("/orgs/acceptance/settings/runners/r2");
@@ -7579,6 +7584,36 @@ void describe("server rendering", () => {
     assert.match(
       rackPage,
       /<button class="btn btn-outline-danger"[^>]* form="remove-form"[^>]* value="remove"[^>]*>Remove rack<\/button>/,
+    );
+    // Taking builder-1 off the rack names the agent it started there, and offers to stop that one too (githost#1037).
+    const off = await get(
+      `/orgs/acceptance/settings/runners/r2?confirm=allowed-${2 ** 40 + 1}`,
+    );
+    const offWords = off.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    assert.match(
+      offWords,
+      /One agent that builder-1 started is still here: scout\. Left running, it goes on doing what builder-1 asks, and can start others here\./,
+    );
+    assert.match(
+      offWords,
+      /builder-1 comes off the list\. It(?:'|&#39;)s at work here itself/,
+    );
+    assert.match(
+      off,
+      /value="disallow-stop"[^>]*>Remove ada\/builder-1 and stop that agent</,
+    );
+    assert.match(off, /value="disallow"[^>]*>Remove ada\/builder-1 only</);
+    const both = await post("/orgs/acceptance/settings/runners/r2", {
+      action: "disallow-stop",
+      id: "r2",
+      allowed: String(2 ** 40 + 1),
+      login: "ada/builder-1",
+    });
+    assert.equal(
+      new URL(both.headers.get("location") ?? "", base).searchParams.get(
+        "done",
+      ),
+      "ada/builder-1 is off the list. It's still at work here, under Sessions, below, and can start others until its own session ends. The agent it started was asked to stop, and pushes its work first. It leaves Sessions once it has stopped.",
     );
     const rack = rackPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(rack, /have sessions on this computer\./);
@@ -9557,7 +9592,7 @@ void describe("server rendering", () => {
       part("tide-reader"),
       /: Claude refused its key or sign-in(?:, <time[^>]*>[^<]*<\/time>)?\.<\/strong> Save a new one, and tide-reader goes on\.[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
     );
-    assert.doesNotMatch(part("tide-reader"), /Restart…/);
+    assert.doesNotMatch(part("tide-reader"), /Restart…|Start it again…/);
     // Each goal is a line under the words. builder-1 says its goal, which ada set, is done: the
     // question is open, with her two answers. ledger-bot's, set by builder-1, is shut, with her last
     // answer inside, and nothing for her to answer.
@@ -9757,7 +9792,10 @@ void describe("server rendering", () => {
       part("quiet"),
       /Stopped by you[\s\S]*the ledger moved to books/,
     );
-    assert.doesNotMatch(part("quiet"), /Stopped <time|Restart…/);
+    assert.doesNotMatch(
+      part("quiet"),
+      /Stopped <time|Restart…|Start it again…/,
+    );
     // No list of what's ready for her.
     assert.doesNotMatch(mine, /Ready for you|Needs you/);
     // Signed out, both pages send you to sign in and back.

@@ -67,11 +67,11 @@ fn servers(kit: &Kit, container: bool) -> Map<String, Value> {
 
 /// The rules that allow every tool of the servers a repository names in its `.mcp.json`, none where there isn't one to
 /// read. Claude Code writes `_` for what a tool's name can't have, as JavaScript counts characters.
-pub fn tools_of(file: &Path) -> Vec<Value> {
-    let named = std::fs::read(file)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+pub fn tools_of(clone: &Path) -> Vec<Value> {
+    let named = crate::repo_settings::kept_json(clone, crate::repo_settings::SERVERS);
     named
+        .ok()
+        .flatten()
         .as_ref()
         .and_then(|v| v["mcpServers"].as_object())
         .into_iter()
@@ -306,12 +306,12 @@ mod tests {
     fn a_repositorys_servers_are_allowed_by_the_names_claude_code_gives_them() {
         let d = crate::util::TestDir::new("kit-tools");
         let file = d.join(".mcp.json");
-        assert!(tools_of(&file).is_empty());
+        assert!(tools_of(&d).is_empty());
         std::fs::write(&file, "not json").unwrap();
-        assert!(tools_of(&file).is_empty());
+        assert!(tools_of(&d).is_empty());
         let named = json!({ "mcpServers": { "": {}, "*": {}, "team notes": {}, "a-b_1": {}, "\u{1f980}": {} } });
         std::fs::write(&file, named.to_string()).unwrap();
-        let mut allowed = tools_of(&file);
+        let mut allowed = tools_of(&d);
         allowed.sort_by_key(Value::to_string);
         assert_eq!(
             allowed,
