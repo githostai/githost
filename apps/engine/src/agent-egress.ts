@@ -103,8 +103,8 @@ const CLAUDE_HEADERS = [
 const DISK_NAME = /^\/disk\/([A-Za-z0-9][A-Za-z0-9._-]{0,199})$/;
 
 /**
- * A download of what a retired agent's machine couldn't save (crates/githostd/src/kept_zip.rs), on its way in pieces
- * that become one object: the object, then nothing, an upload, or an upload's piece or its end.
+ * A download of what a retired agent's machine couldn't save (crates/githostd/src/kept_zip.rs), or of what only a
+ * codespace soon deleted has (last_zips.rs), on its way in pieces that become one object: the object, then nothing, an upload, or an upload's piece or its end.
  */
 const DISK_UPLOAD =
   /^\/disk\/(left-[a-z0-9]{1,20}\.zip)\/uploads(?:\/([^/]{1,1024})(?:\/([1-9][0-9]{0,3}|complete))?)?$/;
@@ -795,7 +795,7 @@ async function disk(
 async function diskUpload(
   request: Request,
   [, name, upload, step]: RegExpExecArray,
-  egress: AgentEgress,
+  egress: AgentEgress | CodespaceEgress,
 ): Promise<Response> {
   const key = prefixOf(egress.of.runnerId) + String(name);
   if (upload === undefined) {
@@ -902,7 +902,7 @@ async function agentEgress(
 
 /**
  * A person's codespace's call to gateway.internal: the runner protocol, the answer to a keep of its work, and a save of
- * its disk or of its agents' conversations. Claude there is
+ * its disk, of its agents' conversations, or of its person's downloads. Claude there is
  * signed in by its person and called by Claude Code itself, and no key of anyone's is given to it.
  */
 async function codespaceEgress(
@@ -913,6 +913,8 @@ async function codespaceEgress(
   try {
     if (url.hostname !== GATEWAY_HOST) throw notServed();
     if (url.pathname === SAVED_DISK) return await saveDisk(request, egress);
+    const upload = DISK_UPLOAD.exec(url.pathname);
+    if (upload !== null) return await diskUpload(request, upload, egress);
     if (url.pathname.startsWith("/disk/"))
       return await disk(request, url, egress);
     const tools = MachineTools.TOOLS_PATH.exec(url.pathname)?.[1];

@@ -132,10 +132,10 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     //   931 read and 266 written for a full page. Their triggers' reads stay: they keep logins, reach marks
     //   and codespaces due right for every write, worth more than the reads (≤ 6 written and ≤ 20 read an
     //   agent, held in removals-paged.test.ts);
-    // - a person's own rows as they leave, each audited as itself: 994 read and 557 written for a full
-    //   page (908 when a step took their invitations too; now a page of those is a step of its own);
-    // - a page of their places on teams: 469 read and 406 written.
-    rows: { read: 1200, written: 600 },
+    // - a person's own rows as they leave, each audited as itself: 994 read and 607 written for a full
+    //   page (a page of their invitations is a step of its own);
+    // - a page of their places on teams: 469 read and about 456 written.
+    rows: { read: 1200, written: 650 },
   },
   "reach/team-gone": {
     kind: "must-not-be-lost",
@@ -144,9 +144,9 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     cost: 0,
     // TEAM_GONE_PAGE (50) rows a page, each with its indexes, its audit entry and reach/0033's triggers,
     // which note each person's and repository's ranks to be worked out again (about 3 more reads a row):
-    // measured 465 read and 407 written for a full page of a team's 120 members and 120 grants, 101 and 88
+    // measured 465 read and 457 written for a full page of a team's 120 members and 120 grants, 101 and 98
     // for the whole of one with 5 of each (reach-rows.test.ts), the message's own dispatch included.
-    rows: { read: 600, written: 450 },
+    rows: { read: 600, written: 500 },
   },
   "reach/brought-ended": {
     kind: "must-not-be-lost",
@@ -184,9 +184,9 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     ifStuck: "access",
     why: "Queued with an agent's new branch or path limits, one page of the rows below it a message: lost, an agent it made would be free of them once it retires. The rows and the next page are one transaction, so a step that throws runs again. Before the first page it learns missing paths, as reach/withdrawn does.",
     cost: AccessSetOps.PATHS_PAGE,
-    // CASCADE_PAGE (50) rows a page: 8 written a row, or 14 where "all of" takes a row of its own there.
+    // CASCADE_PAGE (50) rows a page: 9 written a row, or 15 where "all of" takes a row of its own there.
     // Read: about 24 a row (measured 1214 for a page of "all of" rows that each take a row of their own).
-    rows: { read: 1400, written: 750 },
+    rows: { read: 1400, written: 800 },
   },
   "reach/made-copy": {
     kind: "must-not-be-lost",
@@ -210,8 +210,8 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     why: "Queued as an agent's retirement arrives, one page of its rows a message: they give it nothing, since it stays retired, but a repository would go on listing it as a collaborator. The rows and the next page are one transaction, so a step that throws runs again.",
     cost: 0,
     // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry, whose trigger first looks whether
-    // a withdrawal's page stands it aside (access-set 0004): measured 628 read for a full page (access-rows).
-    rows: { read: 680, written: 450 },
+    // a withdrawal's page stands it aside (access-set 0004): measured 628 read and 456 written for a full page (access-rows).
+    rows: { read: 680, written: 500 },
   },
   "reach/owners": {
     kind: "must-not-be-lost",

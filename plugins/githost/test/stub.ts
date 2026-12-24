@@ -544,8 +544,13 @@ export async function startStub(
             // As githost has it: a window names its generation, and only a runner's own token does without.
             if (a.live === undefined && !runnersToken)
               return text({ moved: true });
-            // On a person's computer, only where Claude Code has said that no data rule applies.
-            if (opts.computer === true && a.no_data_rule !== true) {
+            // On a person's computer, only where Claude Code has said that no data rule applies, or with nothing of it.
+            if (
+              opts.computer === true &&
+              a.no_data_rule !== true &&
+              o.hidden !== "rule" &&
+              o.hidden !== "unsaid"
+            ) {
               const no = {
                 status: 409,
                 error: "What's said there stays there",
