@@ -2404,7 +2404,8 @@ fn a_sleeping_session_resumed_in_a_turn_runs() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/sessions/s-iris-1/state" && c.2["state"] == "running"
     });
-    assert!(!ends(&mut back, 3), "a session in a turn was stopped");
+    // Past `wake_check_secs`: githostd's own launch, before it slept, never signed in to githost.
+    assert!(!ends(&mut back, 9), "a session in a turn was stopped");
     let _ = back.kill();
     let _ = back.wait();
 }

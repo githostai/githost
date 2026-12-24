@@ -11313,6 +11313,9 @@ impl Runner {
                     self.with_state(|st| {
                         if let Some(x) = st.sessions.get_mut(&s.session) {
                             x.state = "running".into();
+                            // Not githostd's launch: whether its last one signed in to githost says nothing of
+                            // this one, which would be stopped in its turn for it.
+                            x.launched_at = None;
                         }
                     });
                     let _ = self
