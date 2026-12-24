@@ -1278,6 +1278,11 @@ function asleepWords(live: Session.List["sessions"][number]): string {
       return (
         "is asleep, and writing to it won't wake it until it's funded: " + why
       );
+    if (row?.next === "renew")
+      return (
+        "is asleep, and writing to it won't wake it. renew_agent starts it fresh, on the same goal: " +
+        why
+      );
     if (
       isCause(live.stopCause) &&
       Ending.triesAgainAt(

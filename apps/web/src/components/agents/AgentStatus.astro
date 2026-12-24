@@ -213,6 +213,8 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           ? <a class="sr-act" href={`${sessionsPath(a.login, { fund: "1" })}#fund`}>Add to its budget…<span class="sr-only"> {shown}</span></a>
           : act === "wake"
           ? <a class="sr-act" href={agentPath(a.login)}>Wake…<span class="sr-only"> {shown}</span></a>
+          : act === "start-fresh"
+          ? <a class="sr-act" href={`${sessionsPath(a.login, { confirm: "renew" })}#renew`}>Renew…<span class="sr-only"> {shown}</span></a>
           : act === "renew"
           ? <a class="sr-act" href={agentPath(a.login)}>Restart…<span class="sr-only"> {shown}</span></a>
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}

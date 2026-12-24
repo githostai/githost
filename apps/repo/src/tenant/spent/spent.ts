@@ -48,6 +48,12 @@ interface SpentAgent extends Sum {
 interface SpendingNow {
   readonly agents: number;
   readonly more: boolean;
+  /** Them, the first NAMED: those that spent most in the days asked, then those heard of last. */
+  readonly who: readonly {
+    readonly accountId: number;
+    /** As an agent's own. */
+    readonly login: string | null;
+  }[];
 }
 
 /** GET /agents/spent's answer, in micro-dollars. With `of`, `agents` and `goals` are of that day alone. */

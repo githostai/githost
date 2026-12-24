@@ -29,8 +29,10 @@ function weight(agent: number, back: number): number {
 const QUARTER_MS = 900_000;
 /** When each agent that isn't at work last was, as its own row says; those at work are left out. */
 const ended = new Map<number, number>();
-/** Since when each agent's open session has been between turns, as its account says: its row hears it most of a minute later. */
-const idle = new Map<number, number>();
+/** The agents in a turn, as their accounts say. An agent's row hears most of a minute later that it's between turns. */
+const inTurn = new Set<number>();
+/** Since when each of the others with a session open has been between turns; null where it never said. */
+const idle = new Map<number, number | null>();
 /** How long ago an agent stopped spending, in quarter hours. */
 const stopped = (agent: number): number =>
   Math.max(
@@ -98,7 +100,8 @@ function spreadIn(db: DatabaseSync): number {
       Math.min(at ?? Number.POSITIVE_INFINITY, Date.now() - 60_000),
     );
   for (const [id, at] of idle)
-    if (!ended.has(id)) ended.set(id, Math.min(at, Date.now() - 60_000));
+    if (!ended.has(id))
+      ended.set(id, Math.min(at ?? Date.now(), Date.now() - 60_000));
   /** The agents above each, one retired since included: its creator first, a person last, who has none. */
   const above = new Map(
     (
@@ -167,7 +170,8 @@ function spreadIn(db: DatabaseSync): number {
       JSON.stringify(under),
       id === 0 || !own.has(id)
         ? null
-        : (ended.get(id) ?? Date.now() + LOOKED_AT_MS),
+        : (ended.get(id) ??
+            Date.now() + (inTurn.has(id) ? LOOKED_AT_MS : -60_000)),
     );
   }
   const putOn = db.prepare(
@@ -238,12 +242,13 @@ for (const f of files) {
       )
       .get() !== undefined
   )
-    for (const { id, at } of db
+    for (const { id, at, working } of db
       .prepare(
-        "SELECT accountId AS id, activitySince AS at FROM Session WHERE endedAt IS NULL AND activity = 'idle'",
+        "SELECT accountId AS id, activitySince AS at, activity = 'working' AS working FROM Session WHERE endedAt IS NULL",
       )
-      .all() as { id: number; at: number }[])
-      idle.set(id, at);
+      .all() as { id: number; at: number | null; working: number | null }[])
+      if (working === 1) inTurn.add(id);
+      else idle.set(id, at);
   db.close();
 }
 for (const f of files) {

@@ -76,6 +76,11 @@ interface ListingRun {
   readonly cause: Cause | null;
   /** With no live session (`none`): its newest ended session, the run that ended. Null otherwise. */
   readonly last: string | null;
+  /**
+   * That one went with its codespace before a conversation began in it, so the agent didn't start. Absent where one
+   * began, and where its Account hasn't said since it could.
+   */
+  readonly unbegun?: true | undefined;
 }
 
 /** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */

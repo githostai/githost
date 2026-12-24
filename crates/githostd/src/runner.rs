@@ -4863,11 +4863,14 @@ impl Runner {
     /// written where Claude Code reads it (claude_login.rs).
     fn ready_for_remote_control(&self, s: &Session) -> Res<()> {
         if !s.has_plugin() {
-            return Err(format!(
-                "{} is under Remote Control, whose spend doesn't pass githost's door, and its session \
+            return Err(crate::cause::tag(
+                Cause::NoPlugin,
+                format!(
+                    "{} is under Remote Control, whose spend doesn't pass githost's door, and its session \
                  doesn't run githost's plugin, which is then the only thing holding it to its budget. \
                  Renew it: a new session starts with the plugin",
-                s.agent.login
+                    s.agent.login
+                ),
             ));
         }
         let Some(c) = self.cfg.agents_machine() else {
@@ -8886,15 +8889,18 @@ impl Runner {
         s.agent.fallback_model = job.agent.fallback_model.clone();
         let plugin = self.resumes_with_plugin(s.has_plugin());
         if job.agent.budget && !plugin {
-            return Err(format!(
-                "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
+            return Err(crate::cause::tag(
+                Cause::NoPlugin,
+                format!(
+                    "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
                  Renew it: a new session starts with the plugin",
-                job.agent.login,
-                if s.plugin {
-                    "came up twice without githost's plugin"
-                } else {
-                    "wasn't started with githost's plugin"
-                }
+                    job.agent.login,
+                    if s.plugin {
+                        "came up twice without githost's plugin"
+                    } else {
+                        "wasn't started with githost's plugin"
+                    }
+                ),
             ));
         }
         self.at_capacity_besides(&session)?;

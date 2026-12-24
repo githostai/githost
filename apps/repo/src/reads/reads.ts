@@ -94,6 +94,11 @@ interface ReviewsAnswer {
    * the order covers what was read. Absent otherwise.
    */
   readonly incomplete?: true;
+  /**
+   * The reader reads more of a source's repositories than its list takes entries from: this many, those
+   * pushed to most recently (Reviews.ReviewsAnswer's). Absent where every one is in it.
+   */
+  readonly heldTo?: number;
 }
 
 /**

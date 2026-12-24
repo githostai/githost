@@ -46,11 +46,12 @@ const SEARCH_ROWS = 8 * 1_000 + 1_000 + 100;
 /** Most items one receive carries. */
 const MAX_RECEIVE_ITEMS = 100;
 /**
- * A page of reviews, however it's asked (GET /reviews, GET /feed/pull): its measured worst, 7,019 R
- * (tenant-domain.test.ts, somebody on more than FEW entries, none among the newest, across
- * repositories: theirs counted, then the order walked), and a fifth (#489, #359).
+ * A page of reviews, however it's asked (GET /reviews, GET /feed/pull): its measured worst, 39,359 R, and a
+ * fifth. That's `involves:` for somebody in 1,000 repositories who doesn't read everything here
+ * (reviews-ops.ts MAX_PERSONS, #839): about 39 R a repository they're in, and 24 for any other list about one
+ * person, so 1,453 in 50 of them. Any other list, 7,019 R (tenant-domain.test.ts, #489, #359).
  */
-const REVIEWS_PAGE_READ = 8_400;
+const REVIEWS_PAGE_READ = 47_300;
 /**
  * A page of one actor's events (GET /feed/events, GET /feed/pull): its measured worst, 12,510 R
  * (feed-actor.test.ts: the reader ranked on MAX_ACTED (500) repositories, a deepest agent given each,
@@ -2041,10 +2042,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "One page ranked for the reader (?kind=&cursor=&limit=; events also ?kinds=, comma-separated, at most 20), scanning ≤2,000 rows, with the reader's (sig, epoch).",
-    // Its costliest kind is one actor's events, read as GET /feed/events does. Reviews (and waiting) are
+    // One actor's events are read as GET /feed/events does. Reviews (and waiting) are
     // the same ReviewsOps.list as GET /reviews, at most REVIEWS_PAGE_READ, and repositories read as the
     // directory's own routes do.
-    rows: { read: ACTOR_EVENTS_READ, written: 0 },
+    rows: { read: Math.max(ACTOR_EVENTS_READ, REVIEWS_PAGE_READ), written: 0 },
   },
   {
     aspect: "feed",
@@ -2162,9 +2163,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     // SpentOps.READ_ROWS, where 25 agents each spent on more goals than are looked at (spent.test.ts).
-    rows: { read: 1145, written: 0 },
+    rows: { read: 1195, written: 0 },
     summary:
-      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days, the 3 things it spent most on, what those below it spent, when it last did and whether it is now, how many agents are spending now, and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. &of=<which of those days, the first 0>: the agents and the things are of that day alone. The Tenant's owners.",
+      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days, the 3 things it spent most on, what those below it spent, when it last did and whether it is now, how many agents are spending now and who (≤50), and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. &of=<which of those days, the first 0>: the agents and the things are of that day alone. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2227,7 +2228,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Pull requests and issues (?filter=&state=&repoId=&cursor=&limit=), newest update first; a search's qualifiers narrow them (?authorId=&involvedId=&noAssignee=true&requestedId=&mentionedId=&commenterId=&involvesId=&ownerId=&labels=<JSON groups of names>&notLabels=<the same>&noLabel=true&parent=&type=&hasParent=&typed=&subIssues=&merged=&draft=&base=&review=&status=&comments=a..b&updated=a..b&created=a..b&closed=a..b&mergedAt=a..b), and ?count=1 counts a first page's matches (at most 1,000).",
-    // Most 7,019 R measured (REVIEWS_PAGE_READ), and a fifth. A page walks at most MAX_SCAN entries of its
+    // REVIEWS_PAGE_READ has what's measured. A page walks at most MAX_SCAN entries of its
     // order, a search whose own index names at most FEW entries reads only those, and the count stops at
     // MAX_COUNT: none of it grows (#489).
     rows: { read: REVIEWS_PAGE_READ, written: 0 },

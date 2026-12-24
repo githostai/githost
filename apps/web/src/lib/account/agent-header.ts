@@ -200,7 +200,11 @@ export function restoreGives(
 }
 
 /** The causes a start is refused for at once, each time, until a person changes what refuses it. */
-const REFUSED: ReadonlySet<string> = new Set(["not-theirs", "no-key"]);
+const REFUSED: ReadonlySet<string> = new Set([
+  "not-theirs",
+  "no-key",
+  "no-plugin",
+]);
 
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
 const WAKING_MS = 2 * 60_000;
@@ -665,6 +669,8 @@ export function waitsFor(
     return h.state.next === "wait"
       ? `${h.short} reads it once its Claude usage is back.`
       : `${h.short} reads it once it's funded.`;
+  if (h.state.next === "renew")
+    return `${h.short} reads this once it's renewed.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
   if (h.state.question !== undefined && !h.state.question.asleep)
