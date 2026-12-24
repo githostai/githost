@@ -69,7 +69,7 @@ pub struct FailedTurn {
 pub struct LeftUp {
     pub port: u16,
     pub program: Option<String>,
-    /// When the turn ended that left it there: it's kept up for `WAITING_SECS` from then, once.
+    /// When the turn ended that first left it there.
     pub since: i64,
 }
 
@@ -119,8 +119,8 @@ pub struct CommandStopped {
     pub stopped: i64,
 }
 
-/// The apps listening now, the turn that left them having ended at `ended`: one that was there before keeps its
-/// time, so a later turn never starts it again. `now`: each one's port, and its program.
+/// The apps listening now, the latest turn having ended at `ended`: one that was there before keeps the time it was
+/// first left. `now`: each one's port, and its program.
 fn left_up(before: &[LeftUp], now: Vec<(u16, Option<String>)>, ended: i64) -> Vec<LeftUp> {
     now.into_iter()
         .map(|(port, program)| {
@@ -3953,17 +3953,16 @@ impl Runner {
         })
     }
 
-    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see.
+    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see, and what it last
+    /// said is still there.
     fn door_following(&self, session: Option<&str>) -> Res<crate::machine_door::Following> {
         let s = match session {
             None => self.door_session(),
             Some(id) => self.sessions().into_iter().find(|s| s.session == id),
         }
         .ok_or("no agent has a session here")?;
-        if s.state != "running" {
-            return Err("the agent is asleep".into());
-        }
         Ok(crate::machine_door::Following {
+            away: (s.state != "running").then(|| "the agent is asleep".into()),
             record: self.transcript_path(&s),
             now: self.files_dir(&s).join(crate::follow::NOW),
             asking: s.asking.as_ref().map(|a| json!(a)),
@@ -6688,8 +6687,8 @@ impl Runner {
              your goal, or a mention), then end your turn: their answer wakes you."
         };
         p += &format!(
-            "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after the turn that \
-             started it ends. Say so to anybody you tell about it, and stop one that nobody needs. A build or a \
+            "\nAn app you leave running, detached or not, stops when you go to sleep, about {} minutes after your latest \
+             turn ends. Say so to anybody you tell about it, and stop one that nobody needs. A build or a \
              test run left in the background keeps you up for {} hours at most.",
             crate::harness::WAITING_SECS / 60,
             crate::harness::COMMAND_SECS / 3600
@@ -7072,7 +7071,9 @@ impl Runner {
     }
 
     /// Whether the session, quiet for `quiet` seconds, stays up for an app its agent left listening, so that
-    /// somebody told of it can look: `WAITING_SECS` from the end of the turn that left it, once for each app.
+    /// somebody told of it can look: `WAITING_SECS` from the end of its latest turn, whichever turn started the app.
+    /// Its agent says that time each time it's asked to leave one up. Counted once for each app, an app a second turn
+    /// was asked to leave running stopped two minutes after that turn (program#489).
     /// Asked only when it would sleep otherwise, and looked at once a minute, as a look asks every process.
     fn stays_up(&self, s: &Session, quiet: i64) -> bool {
         let up = self.app_left_up(s, quiet);
@@ -7213,17 +7214,15 @@ impl Runner {
     }
 
     fn app_left_up(&self, s: &Session, quiet: i64) -> bool {
-        let up = |apps: &[LeftUp]| {
-            apps.iter()
-                .any(|a| now() - a.since < crate::harness::WAITING_SECS)
-        };
+        let up = |apps: &[LeftUp]| !apps.is_empty() && quiet < crate::harness::WAITING_SECS;
         let last = self
             .apps_looked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(s.session.clone(), now());
+        // A look from before the latest turn ended doesn't know what that turn left.
         if let Some(at) = last
-            && now() - at < 60
+            && now() - at < 60.min(quiet)
         {
             self.apps_looked
                 .lock()
@@ -17113,8 +17112,11 @@ mod tests {
         h.r.note_stayed_up(&h.session());
         let kept = h.r.stayed_up.lock().unwrap().get("s1").cloned().unwrap();
         assert_eq!((kept.port, kept.seconds / 60), (5199, 20));
-        // Its time over, it holds nothing up.
-        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps[0].since -= 1800);
+        // First left hours ago, it has its half hour again after each turn (program#489).
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().apps[0].since -= 7200);
+        looked(&h);
+        assert!(h.r.stays_up(&h.session(), 1500));
+        // That over, it holds nothing up.
         looked(&h);
         assert!(!h.r.stays_up(&h.session(), 3600));
         assert!(!h.r.waits_for_a_command(&h.session(), 3600));
@@ -17163,11 +17165,11 @@ mod tests {
     }
 
     #[test]
-    fn an_app_left_listening_has_its_wait_once() {
+    fn an_app_left_listening_keeps_the_time_it_was_first_left() {
         let listening = |port: u16, program: &str| (port, Some(program.to_string()));
         let first = left_up(&[], vec![listening(5199, "python")], 100);
         assert_eq!(first[0].since, 100);
-        // After a later turn it keeps its time, and one that turn left has its own.
+        // After a later turn it keeps that time, and one that turn left has its own.
         let there = vec![listening(5199, "python"), listening(3000, "node")];
         let later = left_up(&first, there, 900);
         assert_eq!(

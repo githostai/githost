@@ -75,10 +75,11 @@ function open(
   access: Repo.ContextAccess,
   head = "feature",
   draft = false,
+  by = agent,
 ): Pulls.Stored {
   return PullsOps.openPull(
     access,
-    agent,
+    by,
     {
       create: {
         title: "Wrap the header",
@@ -475,6 +476,74 @@ describe("pulls: reviews", () => {
       { before: B, after: C, revision: 2 },
       { event: "head_ref_force_pushed", before: C, after: D, revision: 3 },
     ]);
+  });
+
+  it("says whether the agent that opened a pull request has read each review that wakes it, and whoever else a review names (githost#1028)", async () => {
+    const MAKER = AGENT_IDS + 7;
+    const maker = acting(MAKER, "write", OWNER);
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = PullsOps.openPull(
+        access,
+        maker,
+        {
+          create: {
+            title: "Wrap the header",
+            head: { ref: "feature", oid: B, repoId: 1001 },
+            base: { ref: "main", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      ).number;
+      const first = PullsOps.submitReview(
+        access,
+        owner,
+        n,
+        { event: "REQUEST_CHANGES", body: "Splice it." },
+        T0 + 1,
+      ).reviewId;
+      const second = PullsOps.submitReview(
+        access,
+        owner,
+        n,
+        {
+          event: "COMMENT",
+          body: "@someone, look",
+          mentions: [AGENT_IDS + 9, OWNER],
+        },
+        T0 + 2,
+      ).reviewId;
+      // The agent's own words tell it nothing.
+      const own = PullsOps.submitReview(
+        access,
+        maker,
+        n,
+        { event: "COMMENT", body: "Spliced." },
+        T0 + 3,
+      ).reviewId;
+      const seq = sql
+        .exec<{ readonly seq: number }>(
+          "SELECT seq FROM repo_events WHERE type = 'pulls.review_submitted' AND subject_id = ?",
+          String(first),
+        )
+        .one().seq;
+      IssuesSql.insertMentionsHeard(sql, [
+        { seq, accountId: MAKER, at: T0 + 9, session: "s-1" },
+      ]);
+      const page = PullsOps.readPullPage(access, owner, n, {});
+      const heard = (id: number) =>
+        page.reviews.find((r) => r.reviewId === id)?.mentioned;
+      return { first: heard(first), second: heard(second), own: heard(own) };
+    });
+    expect(out.first).toEqual([
+      { accountId: MAKER, heard: { at: T0 + 9, session: "s-1" } },
+    ]);
+    expect(out.second).toEqual([
+      { accountId: MAKER, heard: null },
+      { accountId: AGENT_IDS + 9, heard: null },
+    ]);
+    expect(out.own).toBeUndefined();
   });
 
   it("takes a verdict on the maker's pull request from its agents, each as theirs, keeping whom each counts as, and refuses only the maker's own", async () => {
@@ -994,6 +1063,74 @@ describe("pulls: reviews", () => {
       again: author,
       answered: both,
       team: { kind: "reviewers", accounts: [OTHER] },
+    });
+  });
+
+  it("a finished review asks the agent that opened it to look now, from a writer or whomever was asked (githost#1028)", async () => {
+    // An owned agent, by its id: a person who opened it is told as before.
+    const bot = acting(AGENT_IDS + 7, "write", OWNER);
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = open(access, "feature", false, bot).number;
+      let at = T0;
+      /** Whom the review asks to look now, and what its event carries for notify. */
+      const reviews = (
+        by: Issues.Acting,
+        event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
+        body = "",
+      ) => {
+        PullsOps.submitReview(access, by, n, { event, body }, (at += 1));
+        const e = sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM repo_events WHERE type = 'pulls.review_submitted' ORDER BY seq DESC LIMIT 1",
+          )
+          .one();
+        return (JSON.parse(e.payload) as { answers?: unknown }).answers;
+      };
+      const reader = acting(OTHER, "read");
+      const changes = reviews(owner, "REQUEST_CHANGES", "Add a test.");
+      const comments = reviews(owner, "COMMENT", "Is that meant?");
+      const approved = reviews(owner, "APPROVE");
+      const stranger = reviews(reader, "COMMENT", "Nice.");
+      PullsOps.requestReviewers(
+        access,
+        owner,
+        { number: n, accounts: [OTHER], teams: [], mode: "add" },
+        (at += 1),
+      );
+      // Asked, they answer it once; what they say after that is a reader's again.
+      const asked = reviews(reader, "COMMENT", "Fine by me.");
+      const after = reviews(reader, "COMMENT", "One more thing.");
+      // Its own remarks on its own pull request answer nobody.
+      const own = reviews(bot, "COMMENT", "Rebased.");
+      sql.exec(
+        "INSERT INTO auto_merge (number, method, enabled_by_id, act, enabled_at) SELECT ?, 'merge', ?, MAX(id), 1 FROM acts",
+        n,
+        OWNER,
+      );
+      return {
+        changes,
+        comments,
+        approved,
+        stranger,
+        asked,
+        after,
+        own,
+        // It merges by itself: a bare approval leaves the agent nothing to do, and one with words is still read.
+        merges: reviews(owner, "APPROVE"),
+        withWords: reviews(owner, "APPROVE", "Tell the team once it's in."),
+      };
+    });
+    expect(out).toEqual({
+      changes: [AGENT_IDS + 7],
+      comments: [AGENT_IDS + 7],
+      approved: [AGENT_IDS + 7],
+      stranger: undefined,
+      asked: [AGENT_IDS + 7],
+      after: undefined,
+      own: undefined,
+      merges: undefined,
+      withWords: [AGENT_IDS + 7],
     });
   });
 

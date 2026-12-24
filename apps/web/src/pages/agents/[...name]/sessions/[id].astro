@@ -285,7 +285,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           {asleep && !s.queued && !(inHeader && head.state.lost !== undefined) && (offThere
             ? <span>{offWords(off ?? "", offWas(s, read.runners.some((r) => r.id === s.runner && r.owner === me?.name))).goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
-            ? <span>{CLOSED_THERE}.</span>
+            ? <span>{(inHeader ? head.state.why : null) ?? CLOSED_THERE}.</span>
             : s.asleepWhy === null
             // Beside what the header says it waits for, never "nothing to do".
             ? <span>{inHeader && head.resting !== null ? "" : "Nothing for it to do now. "}A comment, a message or an assignment wakes it.</span>

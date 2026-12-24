@@ -22,6 +22,7 @@ import {
   askedBy,
   askedWords,
   NOTHING_ASKED,
+  onceAnswered,
 } from "./asked-there.ts";
 import { onTenant } from "./on-tenant.ts";
 import { standsLabel } from "./stands.ts";
@@ -133,7 +134,7 @@ async function ownStanding(
       r.accountId,
       standsLabel(
         Tenant.Standing.ofRow(
-          answeredOf(r, owner, inbox) ? { ...r, asks: null } : r,
+          answeredOf(r, owner, inbox) ? onceAnswered(r) : r,
           now,
         ),
         owner,

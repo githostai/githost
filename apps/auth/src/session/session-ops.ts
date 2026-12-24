@@ -1226,7 +1226,11 @@ function recordRun(
 /** Told by what else its rest says: what it started, and when it wakes. */
 const TOLD_APART: ReadonlySet<string> = new Set(["background", "wake"]);
 
-/** While it's told as between turns: what it waits on. Nothing where its plugin hasn't said. */
+/**
+ * What it waits on, while it's told as between turns and while it sleeps: what it said as its last turn ended still
+ * stands then, but for what it had started, which went with its machine (githost#981). Nothing where its plugin
+ * hasn't said.
+ */
 function restsOf(
   compact: Session.Run,
   resting: number | null,
@@ -1234,10 +1238,10 @@ function restsOf(
   rest: Session.Rest | null,
 ): { readonly rests?: NonNullable<Ingest.AccountRunEvent["rests"]> } {
   const doing = live?.doing ?? null;
+  const asleep = compact.state === "asleep";
   if (
-    compact.state !== "running" ||
-    resting === null ||
-    doing?.activity !== "idle"
+    doing?.activity !== "idle" ||
+    (asleep ? rest === null : compact.state !== "running" || resting === null)
   )
     return {};
   const { started, wakeAt } = doing;
@@ -1261,7 +1265,8 @@ function restsOf(
       until: wakeAt,
       // A plugin that said only that something still runs didn't count it: one at least.
       started:
-        started !== null || (doing.waits === "started" && wakeAt === null)
+        !asleep &&
+        (started !== null || (doing.waits === "started" && wakeAt === null))
           ? {
               count: started?.count ?? 1,
               kind: started?.kind ?? null,
@@ -1395,7 +1400,8 @@ function answeredOf(
  * What waits for the agent holds words of someone it said it can't go on without, written since it asked:
  * it waits for them no more, whether or not it can go on now (githost#666). Anything they wrote where it
  * asked, or a message, counts: whether that's the answer is the agent's to say, by asking again.
- * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either.
+ * Never for a key it asked for: only giving it, or a no, answers that, and the agent is told of either. A review it
+ * waits for is answered by what the reviewer writes on that pull request, which their review is (githost#1028).
  */
 function takeAnswers(
   context: Account.Context,
@@ -1406,16 +1412,18 @@ function takeAnswers(
     const live = SessionSql.selectLive(context.sql, context.entity.accountId);
     const rest =
       live === undefined ? null : GoalSql.selectRest(context.sql, live);
-    if (live === undefined || rest === null || asksOf(rest) === null) return;
+    if (live === undefined || rest === null || rest.as !== "waiting") return;
     const answer = (w: Session.RestOn): number | undefined =>
-      w.asks === true && w.answeredAt === undefined && w.on !== "key"
+      (w.on === "review" || (w.asks === true && w.on !== "key")) &&
+      w.answeredAt === undefined
         ? wrote.find(
             (x) =>
               x.by === w.account &&
               answersIt(x, w, w.at ?? rest.at) &&
-              (x.on === null ||
-                (x.on.repoId === w.repoId &&
-                  String(x.on.number) === w.thing?.split("/")[1])),
+              (x.on === null
+                ? w.on !== "review"
+                : x.on.repoId === w.repoId &&
+                  String(x.on.number) === w.thing?.split("/")[1]),
           )?.at
         : undefined;
     const what = rest.what.map((w) => {
@@ -7964,12 +7972,36 @@ async function listSessions(
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(access, open, offline),
     offline,
+    window: windowOf(access, open),
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access),
     ownersTold: waits !== undefined && (await ownersTold(access)),
     next,
+  };
+}
+
+/**
+ * The window `open` is asleep in, by the name its person gave the computer, to that person alone (1 R for one that is).
+ * It goes by who the machine asks, not by mayName: a window's session counts its runner as the agent's owner's, so for an
+ * organization's agent mayName would tell every reader the name of a member's own laptop.
+ */
+function windowOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Session.Window | null {
+  if (open === undefined || !OnMachineOps.asleepOnMachine(open)) return null;
+  const machine = MachineSql.selectSessionMachine(
+    access.context.sql,
+    open.accountId,
+    open.id,
+  );
+  if (machine === undefined) return null;
+  const its = personAsking(access) === machine.askedId;
+  return {
+    account: machine.askedId,
+    computer: its ? (machine.called ?? machine.name) : null,
   };
 }
 

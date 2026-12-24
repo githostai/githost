@@ -112,6 +112,8 @@ function holdOf({
 function factsOf(r: RowFacts): StandingFacts<number> {
   const { run, asks, held } = r;
   const { resting, rests } = run;
+  // Asleep, it still waits for what it said as its last turn ended.
+  const rested = run.state === "asleep" ? run.since : resting;
   return {
     retired: r.retiredAt === null ? null : { at: r.retiredAt },
     revoked: r.revokedAt === null ? null : { at: r.revokedAt },
@@ -162,14 +164,14 @@ function factsOf(r: RowFacts): StandingFacts<number> {
     unheardSince: run.state === "unheard" ? (run.since ?? 0) : null,
     writtenSince: held?.state === "idle" ? held.idleSince === null : undefined,
     waits:
-      resting === null || rests === undefined
+      rested === null || rests === undefined
         ? undefined
         : rests.on.length === 0 &&
             rests.until === null &&
             rests.started === null
           ? null
           : {
-              since: rests.started?.since ?? resting,
+              since: rests.started?.since ?? rested,
               started: rests.started,
               on: rests.on,
               until: rests.until,

@@ -14,6 +14,7 @@ import * as Tenant from "@githost/repo/tenant";
 import { reposWith } from "@githost/rest/names";
 import { onTenant } from "./account/on-tenant";
 import { asLeft, askedIn } from "./account/asked-in";
+import { onceAnswered } from "./account/asked-there";
 import { spokeOfListed } from "./account/spoke";
 import { isHeldStart } from "./account/spoke-words";
 import { critter } from "./critters";
@@ -168,7 +169,7 @@ export async function agentsThere(
         Tenant.Standing.ofRow(
           left.asks === null && row.asks !== null
             ? // They've answered, and its row says it waits for them until it reads that.
-              { ...row, asks: null, run: { ...row.run, rests: undefined } }
+              onceAnswered(row)
             : left.asks !== null && isHeldStart(left.asks)
               ? // What a held start waits for is known here, and said, more closely (`needs`).
                 { ...row, asks: null }

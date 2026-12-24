@@ -27,6 +27,7 @@ import migration0018 from "../../migrations/pushhooks/0018-failed.sql";
 import migration0019 from "../../migrations/pushhooks/0019-start-words.sql";
 import migration0020 from "../../migrations/pushhooks/0020-trials.sql";
 import migration0021 from "../../migrations/pushhooks/0021-mods.sql";
+import migration0022 from "../../migrations/pushhooks/0022-refused.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -68,6 +69,7 @@ const pushhooksMigrations: readonly Migration[] = [
   { aspect: "pushhooks", version: 19, name: "start-words", sql: migration0019 },
   { aspect: "pushhooks", version: 20, name: "trials", sql: migration0020 },
   { aspect: "pushhooks", version: 21, name: "mods", sql: migration0021 },
+  { aspect: "pushhooks", version: 22, name: "refused", sql: migration0022 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -234,7 +236,11 @@ function selectLastOutcomes(sql: SqlStorage): ReadonlyMap<string, string> {
   return last;
 }
 
-/** Record `runs` (at most RUNS_PER_PUSH), and drop what falls past RUNS_MAX. */
+/**
+ * Record `runs` (at most RUNS_PER_PUSH), and drop what falls past RUNS_MAX, all but the latest refusal of
+ * each hook that's registered: in a busy repository that's how somebody sees, months on, that a mod has been worth
+ * having. One that was taken out keeps none, since its words may quote the key it kept out.
+ */
 function insertRuns(
   sql: SqlStorage,
   agent: string,
@@ -266,7 +272,10 @@ function insertRuns(
         .one().seq,
     );
   sql.exec(
-    "DELETE FROM push_hook_runs WHERE seq <= (SELECT max(seq) FROM push_hook_runs) - ?",
+    `DELETE FROM push_hook_runs WHERE seq <= (SELECT max(seq) FROM push_hook_runs) - ?
+       AND NOT (outcome = 'refuse' AND seq = (
+         SELECT max(r.seq) FROM push_hook_runs r WHERE r.hook = push_hook_runs.hook AND r.outcome = 'refuse')
+         AND hook IN (SELECT json_extract(h.value, '$.name') FROM push_hook_mods m, json_each(m.hooks) h))`,
     RUNS_MAX,
   );
   return seqs;
@@ -613,6 +622,22 @@ function selectFailed(
     });
 }
 
+/** Each of the mods' hooks' latest refusal of a push, however old and by whichever version of its file. One indexed look a hook. */
+function selectRefused(sql: SqlStorage, mods: readonly Mod[]): RunRow[] {
+  return mods
+    .flatMap((m) => m.hooks)
+    .flatMap((h) =>
+      sql
+        .exec<RunDbRow>(
+          `SELECT ${RUN_COLUMNS} FROM push_hook_runs
+           WHERE hook = ? AND outcome = 'refuse' ORDER BY seq DESC LIMIT 1`,
+          h.name,
+        )
+        .toArray()
+        .map(runOf),
+    );
+}
+
 /**
  * The newest runs, newest first: at most `limit` + 1 (the one more says there are more), older
  * than run `before` when given.
@@ -798,6 +823,7 @@ export {
   selectOutcome,
   selectStopped,
   selectFailed,
+  selectRefused,
   setRunBundle,
   selectSchedules,
   insertSchedule,

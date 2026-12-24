@@ -2846,12 +2846,15 @@ describe("the owner's listing row", () => {
     await deliver(AGENT, [run(6, "running", null, tests)]);
     expect((await row())?.run.resting).toBeNull();
     expect((await row())?.run).not.toHaveProperty("rests");
-    // Said of any other state, it's none.
+    // Asleep, it isn't between turns, and what it waits on still stands.
     await deliver(AGENT, [run(7, "asleep", 45, tests)]);
     expect((await row())?.run).toMatchObject({
       state: "asleep",
       resting: null,
+      rests: tests,
     });
+    // Not known where its Account doesn't say, as one on the release before doesn't.
+    await deliver(AGENT, [run(8, "asleep", null)]);
     expect((await row())?.run).not.toHaveProperty("rests");
   });
 
