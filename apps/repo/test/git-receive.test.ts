@@ -5885,6 +5885,91 @@ describe("a stopped agent's push", () => {
     expect(await to(SAVED, A, B)).toMatchObject(saved);
   });
 
+  /** Rules that each turn away some write to a branch they cover, by what they ask. */
+  const REFUSING = [
+    ["new branches refused", { blockCreations: true }],
+    ["a locked branch", { lock: true }],
+    ["changes by pull request", { reviews: Protection.MIGRATED.reviews }],
+    ["no merge commits", { linearHistory: true }],
+  ] as const;
+  /** Takes a save and what's added to it, each a merge commit's, and says how each push went. */
+  const savedUnder = async (
+    pattern: string,
+    asks: Partial<Protection.Rule>,
+    admin = false,
+  ): Promise<{ made: unknown; added: unknown; forced: unknown }> => {
+    const r = await repository("private", [["refs/heads/main", C]]);
+    await sql(r.repoId, (q) =>
+      Rules.put(
+        q,
+        pattern,
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          blockCreations: false,
+          enforceAdmins: true,
+          ...asks,
+        },
+        null,
+        1,
+      ),
+    );
+    if (admin) r.tenant.role = "admin";
+    const send = async (old: string, next: string, forced = false) => {
+      const { engine } = fakeEngine((h) =>
+        stored(h, {
+          protected: h.commands
+            .filter((c) => c.old !== ZERO_OID)
+            .map((c) => ({ ref: c.ref, forced, merges: true })),
+        }),
+      );
+      return await push(
+        await pushClaim(helper),
+        r.name,
+        [{ ref: SAVED, old, new: next }],
+        engine,
+      );
+    };
+    return {
+      made: await send(ZERO_OID, A),
+      added: await send(A, B),
+      forced: await send(B, C, true),
+    };
+  };
+  const TAKEN = { report: { refs: [{ ref: SAVED, ok: true }] } };
+
+  it.each(REFUSING)(
+    "saves its work, and adds to it, under a rule on every branch: %s (githost#1051)",
+    async (_, asks) => {
+      for (const admin of [false, true]) {
+        const got = await savedUnder("**", asks, admin);
+        expect(got.made, String(admin)).toMatchObject(TAKEN);
+        expect(got.added, String(admin)).toMatchObject(TAKEN);
+        // More than adding to it isn't saving: the rule holds an administrator's agent there as anywhere.
+        expect(got.forced, String(admin)).not.toMatchObject(TAKEN);
+      }
+    },
+  );
+
+  it.each(REFUSING.slice(1, 3))(
+    "never lets an administrator's agent rewrite its save past a rule that allows force pushes: %s (githost#1051)",
+    async (_, asks) => {
+      const got = await savedUnder("**", { ...asks, forcePushes: true }, true);
+      expect(got.added).toMatchObject(TAKEN);
+      expect(got.forced).not.toMatchObject(TAKEN);
+    },
+  );
+
+  it("is held by a rule written for saved work by name (githost#1051)", async () => {
+    const none = await savedUnder("ended/**", { blockCreations: true });
+    expect(none.made).not.toMatchObject(TAKEN);
+    const once = await savedUnder("ended/**", {
+      reviews: Protection.MIGRATED.reviews,
+    });
+    expect(once.made).toMatchObject(TAKEN);
+    expect(once.added).not.toMatchObject(TAKEN);
+  });
+
   it("saves its work to its own ended/ branch, kept in the log, and that sets off no workflow, push hook or webhook", async () => {
     const r = await registered();
     const { engine } = fakeEngine((h) => stored(h));

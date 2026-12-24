@@ -70,6 +70,7 @@ import {
 } from "./path-gate.ts";
 import {
   covering,
+  holdingSaves,
   matchesAny,
   normalizePattern,
   rulesNamed,
@@ -933,16 +934,35 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
  * `file_name` leaves nothing of a folder named only in another script: `<time>-`). An agent may only create
  * its own there, or add to it in a git push while it's being saved (CanParams.grows), never force or
  * delete one, and only where it may write at all; there its
- * grants' ref limits here don't apply (a fine-grained token's own refs, branch protection and
- * path grants do).
+ * grants' ref limits here don't apply (a fine-grained token's own refs and
+ * path grants do). Of the branch rules, only one written for ended/ by name holds it (holdingSaves).
  */
 const ENDED_NAME = /^\d{8}T\d{4}(?:\d{2})?Z(?:-[A-Za-z0-9_-]*)?$/;
 
-function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
+/** Whether `ref` is named as ended work of `s`'s own. */
+function namesOwn(s: CanSubject, ref: string): boolean {
   const rest = ref.slice(ENDED.length);
   const cut = rest.lastIndexOf("/");
-  const login = rest.slice(0, cut);
-  const name = rest.slice(cut + 1);
+  return (
+    s.login !== null &&
+    cut > 0 &&
+    rest.slice(0, cut).toLowerCase() === s.login.toLowerCase() &&
+    ENDED_NAME.test(rest.slice(cut + 1))
+  );
+}
+
+/** Whether a write only makes a save or adds to one: git's push then holds what's added to growRefusal. */
+const saves = (params: CanParams): boolean =>
+  (params.create === true || params.grows === true) && params.delete !== true;
+
+/**
+ * Whether a write under ended/ saves `s`'s own work. An administrator's agent isn't put to checkEnded, so this
+ * asks it here too.
+ */
+const isOwnSave = (s: CanSubject, ref: string, params: CanParams): boolean =>
+  namesOwn(s, ref) && saves(params);
+
+function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
   if (s.login === null)
     refuse(
       403,
@@ -953,11 +973,7 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
     );
   const me = s.login;
   const hint = `push to ${ENDED}${me}/<yyyymmddThhmmssZ>, a new ref`;
-  if (
-    cut <= 0 ||
-    login.toLowerCase() !== me.toLowerCase() ||
-    !ENDED_NAME.test(name)
-  )
+  if (!namesOwn(s, ref))
     refuse(
       403,
       "forbidden",
@@ -965,10 +981,7 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
       hint,
       "ref_reserved",
     );
-  if (
-    (params.create !== true && params.grows !== true) ||
-    params.delete === true
-  )
+  if (!saves(params))
     refuse(
       403,
       "forbidden",
@@ -1253,8 +1266,10 @@ function skippedAt(
     (params.create !== true || params.delete === true)
   )
     return ["ended_work"];
+  // What's left under ended/ is a save being made.
+  const holding = ref.startsWith(ENDED) ? holdingSaves(rules) : rules;
   return [
-    ...new Set(covering(ref, rules).flatMap((p) => againstRule(p, params))),
+    ...new Set(covering(ref, holding).flatMap((p) => againstRule(p, params))),
   ];
 }
 
@@ -1378,8 +1393,10 @@ function checkRef(
       "ref_reserved",
     );
   // Branch protection, last: it never widens a token's or an agent's ref scope (above). Every rule that covers
-  // the ref holds it by itself, so whoever one lets past, the next may still refuse.
-  const over = covering(ref, rules);
+  // the ref holds it by itself, so whoever one lets past, the next may still refuse. An agent's own save is
+  // held only by a rule written for saves.
+  const saving = kept || (ended && isOwnSave(f.subject, ref, params));
+  const over = covering(ref, saving ? holdingSaves(rules) : rules);
   if (over.length === 0) return endedByAdmin ? ENDED + "*" : null;
   const asked = over.map((p) =>
     checkRule(f, role, p, ref, params, over.length > 1),
