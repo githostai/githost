@@ -1,8 +1,8 @@
 ---
 title: "Turn a branch rule off for a while"
-date: "2026-12-25"
+date: "2026-12-24"
 order: 2
-added: "2026-12-25T18:00:00Z"
+added: "2026-12-24T22:00:00Z"
 docs:
   label: "Protect a branch"
   href: "/docs/using/access#protect-a-branch"

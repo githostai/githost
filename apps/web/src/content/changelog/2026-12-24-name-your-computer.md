@@ -1,7 +1,7 @@
 ---
 title: "Give a computer a name of your own"
 date: "2026-12-24"
-order: 15
+order: 20
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "Computers"

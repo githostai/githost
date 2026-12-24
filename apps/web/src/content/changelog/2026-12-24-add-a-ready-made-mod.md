@@ -1,7 +1,7 @@
 ---
 title: "Add a ready-made mod"
 date: "2026-12-24"
-order: 20
+order: 25
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "See a repository's mods"
