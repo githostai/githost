@@ -362,9 +362,9 @@ interface PullFailingCheck {
 /** A commit's check runs and statuses in one word: failing over running over passing. */
 type PullChecksState = "success" | "failure" | "pending";
 
-/** Whether an approved pull is ready in truth: a check at its head may still run, or have failed, that no rule requires. */
+/** Whether a pull that waits to be merged or reviewed is ready in truth: a check at its head may still run, or have failed, that no rule requires. */
 interface PullApprovedChecks {
-  /** Null: it isn't approved, nothing reported there, or the caller may not read checks. */
+  /** Null: it waits for neither, nothing reported there, or the caller may not read checks. */
   readonly approvedChecks: PullChecksState | null;
 }
 
