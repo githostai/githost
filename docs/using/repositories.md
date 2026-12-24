@@ -164,7 +164,7 @@ phone it's under **⋯**.
 - **It can't act as you:** it can't read your githost, or do anything there.
 - **It runs as one file.** Styles, scripts and pictures have to be inside it: nothing is loaded from beside it or from
   another site, and githost says so when a page asks.
-- **Its own print button prints it,** as it stands, with what you've typed on it. If the page asks to print before you've
+- **Its own print button prints it,** with what you've typed on it. If the page asks to print before you've
   pressed anything, githost offers **Print** instead.
 - **A link to another file beside it opens that file on githost,** and a web page runs there too. Links that start with `/`
   don't: write `es.html`, not `/es.html`.

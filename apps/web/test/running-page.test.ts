@@ -12,6 +12,7 @@ import {
   lineShift,
   linkIn,
   linkWords,
+  NOT_PRINTED,
   printIn,
 } from "../src/lib/running-page.ts";
 
@@ -349,4 +350,10 @@ void test("printIn: text, and no more than is copied", () => {
   assert.equal(printIn({ print: "<html></html>" }), "<html></html>");
   for (const not of [null, { print: 1 }, { print: "x".repeat(COPY_MAX + 1) }])
     assert.equal(printIn(not), undefined);
+});
+
+void test("NOT_PRINTED: what a policy doesn't stop, and what shows only where scripts don't run", () => {
+  // <link rel="preconnect"> and dns-prefetch reach another site whatever the policy says.
+  for (const el of ["link", "noscript", "script", "template", "meta"])
+    assert.ok(NOT_PRINTED.split(", ").includes(el), el);
 });

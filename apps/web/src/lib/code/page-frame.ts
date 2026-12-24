@@ -76,12 +76,14 @@ const STAND_IN = `(() => {
     if (a === null || e.defaultPrevented || !/^https?:$/.test(a.protocol)) return;
     if (a.getAttribute("href").startsWith("#")) return;
     e.preventDefault();
-    say({ link: a.href, as: a.getAttribute("href") });
+    const apart = e.metaKey || e.ctrlKey || e.shiftKey || a.target === "_blank";
+    say({ link: a.href, as: a.getAttribute("href"), apart });
   });
   own("print", () => {
     dispatchEvent(new Event("beforeprint"));
     const copy = document.documentElement.cloneNode(true);
-    const theirs = "input, textarea, option, canvas";
+    const theirs = "input, textarea, option, canvas, img, style";
+    const rules = (sheet) => { try { return [...sheet.cssRules].map((r) => r.cssText).join("\\n"); } catch { return ""; } };
     const live = document.querySelectorAll(theirs);
     copy.querySelectorAll(theirs).forEach((el, i) => {
       const from = live[i];
@@ -90,6 +92,15 @@ const STAND_IN = `(() => {
         for (const { name, value } of from.attributes) img.setAttribute(name, value);
         try { img.src = from.toDataURL(); } catch {}
         el.replaceWith(img);
+      } else if (from instanceof HTMLImageElement) {
+        // A picture just chosen on the page is in the page's own memory, where its copy can't reach.
+        if (!from.currentSrc.startsWith("blob:") || from.naturalWidth === 0) return;
+        const drawn = document.createElement("canvas");
+        drawn.width = from.naturalWidth; drawn.height = from.naturalHeight;
+        try { drawn.getContext("2d").drawImage(from, 0, 0); el.src = drawn.toDataURL(); el.removeAttribute("srcset"); } catch {}
+      } else if (from instanceof HTMLStyleElement) {
+        // Styles a script put in aren't in its text.
+        if (from.textContent.trim() === "" && from.sheet !== null) el.textContent = rules(from.sheet);
       } else if (from instanceof HTMLTextAreaElement) el.textContent = from.value;
       else if (from instanceof HTMLOptionElement) el.toggleAttribute("selected", from.selected);
       else {
@@ -97,6 +108,11 @@ const STAND_IN = `(() => {
         el.toggleAttribute("checked", from.checked);
       }
     });
+    for (const sheet of document.adoptedStyleSheets) {
+      const style = document.createElement("style");
+      style.textContent = rules(sheet);
+      copy.append(style);
+    }
     say({ print: copy.outerHTML });
     dispatchEvent(new Event("afterprint"));
   });

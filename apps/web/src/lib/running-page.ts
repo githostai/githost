@@ -86,7 +86,7 @@ export function besideIn(said: unknown, src: string): string | undefined {
   const as = fieldOf(said, "as");
   if (
     typeof as !== "string" ||
-    /^(?:[a-z][a-z0-9+.-]*:|[/\\?])/i.test(as.trim())
+    /^(?:[a-z][a-z0-9+.-]*:|[/\\])/i.test(as.trim())
   )
     return undefined;
   const frame = new URL(src, "https://page.invalid");
@@ -97,13 +97,16 @@ export function besideIn(said: unknown, src: string): string | undefined {
   } catch {
     return undefined;
   }
+  // Nothing before a ? or #: the page itself.
+  if (to === "")
+    from.push((frame.searchParams.get("path") ?? "").split("/").at(-1) ?? "");
   for (const part of to.split("/")) {
     if (part === "" || part === ".") continue;
     if (part !== "..") from.push(part);
     else if (from.pop() === undefined) return undefined;
   }
   // A folder of a site is its index.
-  if (to === "" || /(?:^|\/)\.{0,2}$/.test(to)) from.push("index.html");
+  if (to !== "" && /(?:^|\/)\.{0,2}$/.test(to)) from.push("index.html");
   const path = from.join("/");
   frame.searchParams.set("path", path);
   return `${frame.pathname.replace(/\/frame$/, isWebPage(path) ? "/open" : "/blob")}${frame.search}`;
@@ -117,16 +120,32 @@ export function printIn(said: unknown): string | undefined {
     : undefined;
 }
 
-/** Nothing of a page's copy that could load, run or go anywhere: its policy refuses all of it too. */
-const NOT_PRINTED =
-  "script, iframe, frame, object, embed, link, base, meta, template";
+/**
+ * Nothing of a page's copy that could load, run or go anywhere: its policy refuses all of it too, but for what a <link>
+ * asks a browser to look up or connect to ahead, which no policy covers. And no <noscript>, which shows only where
+ * scripts don't run, as in the copy.
+ */
+export const NOT_PRINTED =
+  "script, noscript, iframe, frame, object, embed, link, base, meta, template";
 /** How long a copy stays for a printer that never says it's done. */
 const COPY_STAYS_MS = 10 * 60_000;
+/** How long the printer waits for a copy's pictures, which are in the page and seldom take any time. */
+const PICTURES_MS = 3_000;
+/** How soon after the printer has closed a page may open it again by itself: a press counts for about this long. */
+const PRINTS_APART_MS = 5_000;
+
+/** The copy at the printer, or the last one there. */
+let printed: HTMLIFrameElement | undefined;
+/** Whether the printer may open: "busy" from when a copy starts until its printer has closed, "soon" just after. */
+let printer: "free" | "busy" | "soon" = "free";
 
 /** Prints the page as it stood when it asked: a copy in a frame where nothing runs, out of sight. */
 async function printCopy(html: string, src: string): Promise<void> {
-  const page = new DOMParser().parseFromString(html, "text/html");
-  for (const el of page.querySelectorAll(NOT_PRINTED)) el.remove();
+  const root = new DOMParser().parseFromString(
+    html,
+    "text/html",
+  ).documentElement;
+  for (const el of root.querySelectorAll(NOT_PRINTED)) el.remove();
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.setAttribute("aria-hidden", "true");
@@ -137,24 +156,38 @@ async function printCopy(html: string, src: string): Promise<void> {
   const loaded = new Promise((done) => {
     frame.addEventListener("load", done, { once: true });
   });
+  printed?.remove();
+  printed = frame;
   document.body.append(frame);
-  await loaded;
-  const [copy, view] = [frame.contentDocument, frame.contentWindow];
-  if (copy === null || view === null) throw new Error("no copy to print");
-  copy.replaceChild(copy.adoptNode(page.documentElement), copy.documentElement);
-  await Promise.all(
-    [...copy.images].map((i) => i.decode().catch(() => undefined)),
-  );
-  view.addEventListener("afterprint", () => {
-    // Once the browser is through with it: gone inside its own event, some print nothing.
+  try {
+    await loaded;
+    const [copy, view] = [frame.contentDocument, frame.contentWindow];
+    if (copy === null || view === null) throw new Error("no copy to print");
+    copy.replaceChild(copy.adoptNode(root), copy.documentElement);
+    await Promise.race([
+      Promise.all(
+        [...root.querySelectorAll("img")].map((i) =>
+          i.decode().catch(() => undefined),
+        ),
+      ),
+      new Promise((late) => {
+        setTimeout(late, PICTURES_MS);
+      }),
+    ]);
+    view.addEventListener("afterprint", () => {
+      // Once the browser is through with it: gone inside its own event, some print nothing.
+      setTimeout(() => {
+        frame.remove();
+      });
+    });
     setTimeout(() => {
       frame.remove();
-    });
-  });
-  setTimeout(() => {
+    }, COPY_STAYS_MS);
+    view.print();
+  } catch (e) {
     frame.remove();
-  }, COPY_STAYS_MS);
-  view.print();
+    throw e;
+  }
 }
 
 /** What's said of a link pressed in the page, and on the one that opens it. */
@@ -305,13 +338,25 @@ function run(section: HTMLElement): void {
       }
       const print = printIn(e.data);
       if (print !== undefined) {
+        // One at a time: a page may ask fifty times on one press.
+        if (printer === "busy") return;
         const go = (): void => {
-          printCopy(print, src).catch(() => {
-            say("This page couldn't be printed from here.");
-          });
+          if (printer === "busy") return;
+          printer = "busy";
+          printCopy(print, src)
+            .catch(() => {
+              say("This page couldn't be printed from here.");
+            })
+            .finally(() => {
+              printer = "soon";
+              setTimeout(() => {
+                if (printer === "soon") printer = "free";
+              }, PRINTS_APART_MS);
+            });
         };
-        // Only as somebody presses something: a page that asks by itself is offered, and never opens the printer.
-        if (navigator.userActivation.isActive) {
+        // Only as somebody presses something: a page that asks by itself is offered, and never opens the printer,
+        // nor one that asks again on the same press.
+        if (printer === "free" && navigator.userActivation.isActive) {
           go();
           return;
         }
@@ -330,7 +375,9 @@ function run(section: HTMLElement): void {
       if (to === undefined) return;
       const beside = besideIn(e.data, src);
       if (beside !== undefined && navigator.userActivation.isActive) {
-        location.assign(beside);
+        if (fieldOf(e.data, "apart") === true)
+          window.open(beside, "_blank", "noopener");
+        else location.assign(beside);
         return;
       }
       const a = document.createElement("a");
