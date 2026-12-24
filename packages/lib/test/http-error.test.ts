@@ -1,10 +1,10 @@
 // HttpError's round trip between a Domain and its client: what a route threw is what its caller
 // catches, a plan's refusal with its numbers included, and nothing a body merely resembles.
+import { errorText } from "../src/failure-line.ts";
 import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   acceptedPermissions,
-  errorText,
   fromHttpErrorResponse,
   HttpError,
   type PlanLimit,

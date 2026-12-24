@@ -16,6 +16,7 @@
  * Calls: the repository (2), then the branch's tip and the file (2; 1 for a new one, none for a repository's first). A post makes
  * the save instead (1), the pull request it went to (1), and who else saved when the edits overlap (1); a preview renders (at most 3).
  */
+import { failureLine } from "@githost/lib/failure-line";
 import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
 import CommitBox from "../../../components/repo/CommitBox.astro";
@@ -143,7 +144,7 @@ if (posted) {
         try {
           error = (await modRefused(s, found.repoId, e)) ?? failure(e);
         } catch (fault) {
-          console.error("edit: the commit failed", fault);
+          console.error(failureLine("edit: the commit failed", fault));
           error = "Something went wrong on our side, and nothing was lost: your text is below. Try again in a moment.";
         }
       }

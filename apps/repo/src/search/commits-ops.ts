@@ -16,6 +16,7 @@
 //   whose log can't page at any tip, and a busy repository's pushes would start one each. A transient
 //   failure heals within the hour; a hard one costs a fill a day. Nothing here
 //   holds a call inside a transaction.
+import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { CodeActions, CodeEngineCommit } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
@@ -178,7 +179,10 @@ async function walk(context: Repo.Context): Promise<void> {
       return next;
     });
     console.warn(
-      `search: commit walk of r${String(context.entity.repoId)} failed (${String(w.failures)} in a row): ${error instanceof Error ? error.message : String(error)}; tried again in ${String(Math.round((w.retryAt - failed) / 3_600_000))} h`,
+      failureLine(
+        `search: commit walk of r${String(context.entity.repoId)} failed (${String(w.failures)} in a row), tried again in ${String(Math.round((w.retryAt - failed) / 3_600_000))} h`,
+        error,
+      ),
     );
     return;
   }

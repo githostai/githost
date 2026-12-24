@@ -5,6 +5,7 @@
 // fork). Refs past the snapshot's first page come by `forks/copy-refs`, one page a step; a step
 // that meets a pack the fork doesn't list yet borrows it first, so every ref it writes has its
 // objects. No R2 object is copied.
+import { failureLine } from "@githost/lib/failure-line";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import { isAgentId } from "@githost/directory/read";
@@ -1402,8 +1403,10 @@ async function tellForksStep(
           : answer;
       } catch (error) {
         console.warn(
-          `forks/tell-forks r${String(repoId)}: r${String(f.repoId)} hears that it was ${stands} later:`,
-          error,
+          failureLine(
+            `forks/tell-forks r${String(repoId)}: r${String(f.repoId)} hears that it was ${stands} later`,
+            error,
+          ),
         );
         return "again";
       }

@@ -1,5 +1,6 @@
 // audit/deliver: copies of the account's audit entries, to the Tenant each was written for
 // (AuditSql.selectOut), one page for one Tenant a step: repo's audit/deliver, from an Account.
+import { failureLine } from "@githost/lib/failure-line";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -80,16 +81,17 @@ async function receiveAuditMessage(
   } catch (error) {
     const gone = isRefusal(error) && message.attempt >= GIVE_UP_ATTEMPTS;
     console.error(
-      `audit/deliver a${String(entity.accountId)}: t${String(home)} ` +
-        (gone
-          ? "still refuses them; its copies are dropped"
-          : "didn't take its copies") +
-        ` (attempt ${String(message.attempt + 1)}` +
-        (error instanceof HttpError
-          ? `, ${String(error.status)} ${error.message})`
-          : ")") +
-        ":",
-      error,
+      failureLine(
+        `audit/deliver a${String(entity.accountId)}: t${String(home)} ` +
+          (gone
+            ? "still refuses them; its copies are dropped"
+            : "didn't take its copies") +
+          ` (attempt ${String(message.attempt + 1)}` +
+          (error instanceof HttpError
+            ? `, ${String(error.status)} ${error.message})`
+            : ")"),
+        error,
+      ),
     );
     if (!gone) {
       const wait = Math.min(

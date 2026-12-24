@@ -34,6 +34,7 @@
 // looked for first, the engine's reach ≤ 2: ≤ 15.
 //
 // Not here yet, plainly: a tree mirror (each try reads its directories from the engine).
+import { failureLine } from "@githost/lib/failure-line";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -656,7 +657,10 @@ async function commitFiles(
       } catch (error) {
         if (error instanceof HttpError && error.status < 500) throw error;
         console.warn(
-          `commits: ${key} not stored${unstored ? " either" : ""}: ${error instanceof Error ? error.message : String(error)}`,
+          failureLine(
+            `commits: ${key} not stored${unstored ? " either" : ""}`,
+            error,
+          ),
         );
         calls += TRY_PLAIN;
         // Once more, under a key of its own: what's at this one, a pack without its index say, isn't known.

@@ -1,6 +1,7 @@
 // What the collab tools share (issue-tools.ts, pull-tools.ts): their arguments, the one directory
 // batch that resolves a repository and the logins a call names, mentions as rest's bodies link
 // them, and the page URLs people read issues and pull requests on.
+import { failureLine } from "@githost/lib/failure-line";
 import {
   repoAndLogins,
   type DirectoryRepo,
@@ -114,7 +115,7 @@ async function sendOnce<T>(
     return await waited(send(sentId));
   } catch (error) {
     if (!unanswered(error)) throw error;
-    console.error("mcp: a send had no answer:", error);
+    console.error(failureLine("mcp: a send had no answer", error));
     throw new HttpError({
       status: 503,
       type: MAYBE_POSTED,

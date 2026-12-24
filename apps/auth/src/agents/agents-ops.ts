@@ -2,6 +2,7 @@
 // version, whether it may start agents and on what. Which repositories it works in, and as what, its roles say
 // at each one's owner's (githost#734). Whatever takes something from it bumps the version, delivered to its home
 // Tenant before the request answers, so a seal minted before is refused at repo (401 grant-stale).
+import { failureLine } from "@githost/lib/failure-line";
 import {
   checkGrantVersion,
   type Principal,
@@ -1379,7 +1380,9 @@ async function replaceTokens(
     await deliverStanding(access, "The token is replaced").catch(
       (error: unknown) => {
         // The new token is shown either way: a 503 would lose it, and the old ones are over.
-        console.error("token replaced; its change is queued", rid, error);
+        console.error(
+          failureLine(`token replaced; its change is queued ${rid}`, error),
+        );
       },
     );
   return { agent: selfKey(agent), token: created };

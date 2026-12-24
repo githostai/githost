@@ -1,4 +1,5 @@
 // The project-items aspect's routes (project-items-routes.ts): a Project joining and leaving.
+import { failureLine } from "@githost/lib/failure-line";
 import type { OpenedClaims } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
@@ -486,8 +487,10 @@ async function routeProjectItems(
           await settle(access, may, projectId, t, now).catch(
             (e: unknown): Projects.StatusTold => {
               console.error(
-                "project-items: an issue wasn't closed or reopened:",
-                e instanceof Error ? e.message : String(e),
+                failureLine(
+                  "project-items: an issue wasn't closed or reopened",
+                  e,
+                ),
               );
               return {
                 autoClose: t.close ? "failed" : null,

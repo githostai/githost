@@ -19,6 +19,7 @@
 // busy repository lists its packs and segments once per two ages at most. A segment is named by the
 // manifest or a garbage row; a build still running can't own one past the age, since the age is
 // well past a job's deadline and its swap follows its report at once.
+import { failureLine } from "@githost/lib/failure-line";
 import type { ListPage } from "@githost/engine/contract";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as Queue from "@githost/lib/queue";
@@ -134,8 +135,7 @@ async function sweep(context: Repo.Context): Promise<void> {
       ? await context.ports.engine.listPacks(repo, step.from, "search")
       : await context.ports.engine.listPacks(repo, step.from);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.warn(`packs: ${repo} orphan sweep failed: ${message}`);
+    console.warn(failureLine(`packs: ${repo} orphan sweep failed`, error));
     context.storage.transactionSync(() => {
       armAt(sql, Date.now() + ORPHAN_RETRY_MS, true);
     });

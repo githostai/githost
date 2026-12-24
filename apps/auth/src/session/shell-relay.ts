@@ -16,6 +16,7 @@
 // ASKED_MOST sign-ins and tokens in an alarm, whose budget holds them. A relay's own timer and messages call nothing.
 //
 // Access ends: at once for what this Account's own rows say, and within about a minute for the rest, as above.
+import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -128,7 +129,7 @@ function askHere(one: ShellOpen): void {
     if (answer !== null) one.close(answer);
   } catch (error) {
     // Asked again after the next request or queued message.
-    console.error("machine shell: asking its own rows", error);
+    console.error(failureLine("machine shell: asking its own rows", error));
   }
 }
 
@@ -167,7 +168,9 @@ async function askAbout(
       if (answer !== null) one.close(answer);
     }
   } catch (error) {
-    console.error("machine shell: asking whether it may go on", error);
+    console.error(
+      failureLine("machine shell: asking whether it may go on", error),
+    );
     for (const one of opened) {
       one.unansweredSince ??= now;
       if (now - one.unansweredSince >= UNANSWERED_MS) one.close(UNANSWERED);
@@ -232,7 +235,7 @@ function relayShell(door: WebSocket, how: ShellRelay): Response {
     try {
       how.ended();
     } catch (error) {
-      console.error("machine shell: recording its close", error);
+      console.error(failureLine("machine shell: recording its close", error));
     }
     const shown = code === 1005 || code === 1006 ? 1000 : code;
     for (const ws of [door, server])

@@ -12,7 +12,8 @@
 // An event the home can't apply holds up what's behind it, and one that says an agent has ended or stopped
 // mustn't wait for that. So every delivery has the newest account/standing: in its place, or besides (`ahead`) where a
 // backlog keeps it out. The home applies only what it takes away until its turn comes.
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { failureLine } from "@githost/lib/failure-line";
+import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as TenantClient from "@githost/repo/tenant";
@@ -111,18 +112,14 @@ async function tryDelivery(
       (error.type === "stream-superseded" || error.type === "grant-held")
     )
       askStartOver(context, before.epoch, 0, Date.now());
-    // Its status, type and message in the line itself (errorText): a log that keeps an Error beside
-    // a string keeps only its stack, which says where but never what (githost/lead's stalled stream).
     const what =
       " to tenant t" +
       String(homeOf(entity)) +
       " at seq " +
-      String(before.acked + 1) +
-      ": " +
-      errorText(error);
+      String(before.acked + 1);
     if (!(error instanceof HttpError) || error.status >= 500)
-      console.error("stream: delivery failed" + what);
-    else console.error("stream: delivery refused" + what);
+      console.error(failureLine("stream: delivery failed" + what, error));
+    else console.error(failureLine("stream: delivery refused" + what, error));
     return {
       result: "failed",
       carriesStanding,

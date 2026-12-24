@@ -5,6 +5,7 @@
 //
 // Pure: no secret's value comes in, and it reaches nothing. Each call gets a wasm instance of its own,
 // dropped after it, so one repository's file leaves nothing in memory for the next one's.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { bytesWithin, type JsonBody } from "@githost/lib/body-within";
 
@@ -55,7 +56,7 @@ function plan(
   } catch (e) {
     if (!(e instanceof WebAssembly.RuntimeError) && !(e instanceof RangeError))
       throw e;
-    console.warn("plan: the module trapped", e.message);
+    console.warn(failureLine("plan: the module trapped", e));
     return JSON.stringify({
       error:
         "These workflow files take more memory to read than githost allows. Make them smaller, or split them.",

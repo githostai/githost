@@ -9,6 +9,7 @@
 //   answers not-found on the tombstone, so nothing writes. After: the job row is re-read before the
 //   next step.
 // - The wipe (deleteAll) is last, after every external resource is gone (backend-domain).
+import { failureLine } from "@githost/lib/failure-line";
 import * as ImagesActor from "../images/images-actor.ts";
 import * as LfsActor from "../lfs/lfs-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -154,7 +155,9 @@ async function tellWaiting(
   try {
     who = await context.ports.directory.siteAdmins(context.entity.ownerId);
   } catch (error) {
-    console.error("repo/delete: site administrators unread:", error);
+    console.error(
+      failureLine("repo/delete: site administrators unread", error),
+    );
     return;
   }
   const days = Math.floor((now - since) / DAY_MS);
@@ -321,7 +324,10 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
   } catch (error) {
     const failures = RepoSql.failDeletion(context.sql, describe(error));
     console.warn(
-      `repo/delete r${String(job.repoId)}: ${describe(error)} (failure ${String(failures)})`,
+      failureLine(
+        `repo/delete r${String(job.repoId)} (failure ${String(failures)})`,
+        error,
+      ),
     );
     again(sagaBackoff(failures), true);
     await tellWaiting(context, job, ON_FAILURE, Date.now());
@@ -383,7 +389,10 @@ async function receiveRepoRestore(context: Repo.Context): Promise<void> {
   } catch (error) {
     const failures = RepoSql.failRestore(context.sql, describe(error));
     console.warn(
-      `repo/restore r${String(repo.repoId)}: ${describe(error)} (failure ${String(failures)})`,
+      failureLine(
+        `repo/restore r${String(repo.repoId)} (failure ${String(failures)})`,
+        error,
+      ),
     );
     QueueSql.enqueue(
       context.sql,
@@ -508,7 +517,7 @@ async function receiveBeaconPurge(
   try {
     ok = await context.ports.beacon.purge(repoId);
   } catch (error) {
-    console.warn(`repo/beacon-purge r${String(repoId)}: ${describe(error)}`);
+    console.warn(failureLine(`repo/beacon-purge r${String(repoId)}`, error));
     ok = false;
   }
   if (ok) return;

@@ -7,6 +7,7 @@
 // A run takes at most CHANGES_BATCH changes, in at most CHANGES_BATCH + 2 subrequests, whatever is
 // waiting. An Account that doesn't answer has its changes put off, longer each time, so they never
 // hold up the rest; none is ever dropped.
+import { failureLine } from "@githost/lib/failure-line";
 import type { Reads } from "@githost/directory/d1";
 import { query } from "@githost/directory/d1";
 import * as AuditClient from "../audit/audit-client.ts";
@@ -82,8 +83,10 @@ async function deliverChangesOf(
     await deliver(env, signin, await query(signin, due), now);
   } catch (error) {
     console.error(
-      `sign-in changes: a${String(accountId)}'s wait for the sweep:`,
-      error,
+      failureLine(
+        `sign-in changes: a${String(accountId)}'s wait for the sweep`,
+        error,
+      ),
     );
   }
 }
@@ -123,8 +126,10 @@ async function deliver(
         delivered.push(...seqs);
       } catch (error) {
         console.error(
-          `sign-in changes: a${String(accountId)} didn't take ${String(own.length)}:`,
-          error,
+          failureLine(
+            `sign-in changes: a${String(accountId)} didn't take ${String(own.length)}`,
+            error,
+          ),
         );
         failed.push(...seqs);
       }

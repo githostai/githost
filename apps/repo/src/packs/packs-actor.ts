@@ -13,6 +13,7 @@
 // - packs/mirror: the mirror's push (mirror-ops.ts).
 // - packs/collect: garbage packs deleted from R2 past their grace, a page at a time (collect-ops.ts).
 // - packs/orphans: packs a job stored and never listed, found a page at a time (orphans-ops.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import * as ForksSql from "../forks/forks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Queue from "@githost/lib/queue";
@@ -155,7 +156,10 @@ async function receiveExpire(
       .abort();
   } catch (error) {
     console.log(
-      `packs/receive-expire ${receive.packKey}: upload ${uploadId} not aborted (${error instanceof Error ? error.message : String(error)})`,
+      failureLine(
+        `packs/receive-expire ${receive.packKey}: upload ${uploadId} not aborted`,
+        error,
+      ),
     );
   }
 }
@@ -175,7 +179,10 @@ async function receiveSettle(
   } catch (error) {
     const failures = message.failures + 1;
     console.warn(
-      `packs/settle r${String(repo.repoId)} ${message.reservationId ?? ""}: ${error instanceof Error ? error.message : String(error)} (failure ${String(failures)})`,
+      failureLine(
+        `packs/settle r${String(repo.repoId)} ${message.reservationId ?? ""} (failure ${String(failures)})`,
+        error,
+      ),
     );
     QueueSql.enqueue<PacksSettleMessage>(
       context.sql,

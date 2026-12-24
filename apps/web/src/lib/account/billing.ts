@@ -9,6 +9,7 @@
 // usage), or 2 for an agent (then the directory's name for its owner); machineTimeOf 2; workflowUseOf 1; setMachineLimit 1; billingOf 1;
 // billingRedirect 1.
 
+import { failureLine } from "@githost/lib/failure-line";
 import * as PlanClient from "@githost/auth/plan-client";
 import type * as Plan from "@githost/auth/plan";
 import { accountsByIds, namedByIds } from "@githost/directory/read";
@@ -146,7 +147,9 @@ export async function workflowUseOf(
   } catch (e) {
     if (e instanceof HttpError && e.status === 401) throw e;
     if (!(e instanceof HttpError && (e.status === 403 || e.status === 404)))
-      console.error("a workflow's use of the month", accountId, e);
+      console.error(
+        failureLine(`a workflow's use of the month ${String(accountId)}`, e),
+      );
     return null;
   }
 }

@@ -2547,6 +2547,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/limit-passed",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // The budget it spends from (≤ 7), and the wake (1).
+    subrequests: 8,
+    rows: { read: 30, written: 4 },
+    summary:
+      "An agent's Claude limit may have lifted early (githost-session-moved's limit/passed, githost#1049): asleep on that limit since before Claude's answer that says so, it's woken to try, if its budget has something left. Not one whose wait is over within minutes anyway. 204 either way; 503 where the wake may pass when it's tried again.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/key-given",
     accepts: [service(["auth"], "runner-queue/moved")],
     // Its machine's queue (1), or the agent told (1), or both.

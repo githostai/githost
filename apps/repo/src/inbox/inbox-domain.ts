@@ -28,6 +28,7 @@
 //
 // Access ends: with the take that opened the channel, within its wait (WAIT_MAX_S, under a minute). The next take is
 // a request of its own, and is refused.
+import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type {
@@ -374,10 +375,10 @@ async function sessionBarred(
     state = await context.ports.runner.sessionState(why.runner, session);
   } catch (error) {
     console.warn(
-      "inbox: a session held asleep couldn't be checked on its runner",
-      context.entity.accountId,
-      session,
-      error,
+      failureLine(
+        `inbox: a session held asleep couldn't be checked on its runner ${String(context.entity.accountId)} ${session}`,
+        error,
+      ),
     );
     throw new HttpError({
       status: 503,
@@ -634,7 +635,7 @@ class InboxDomain extends DurableObject<Env> {
         response = await this.route(request, reads(this.env.directory));
       } catch (error) {
         if (!(error instanceof HttpError) || error.status === 500)
-          console.error(error);
+          console.error(failureLine("unexpected error", error));
         response = toHttpErrorResponse(error);
       } finally {
         if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

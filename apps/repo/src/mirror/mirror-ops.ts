@@ -12,6 +12,7 @@
 //
 // A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
 // (the key not given, the repository not public).
+import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { MirrorResult } from "@githost/engine/contract";
@@ -335,7 +336,9 @@ async function start(context: Repo.Context): Promise<void> {
     const reason =
       "not started: " +
       (error instanceof Error ? error.message : String(error));
-    console.warn(`mirror: r${String(entity.repoId)} ${reason}`);
+    console.warn(
+      failureLine(`mirror: r${String(entity.repoId)} not started`, error),
+    );
     context.storage.transactionSync(() => {
       const t = Date.now();
       PacksSql.endJob(sql, job.jobId, "refused", reason);

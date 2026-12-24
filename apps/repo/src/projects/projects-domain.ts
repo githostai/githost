@@ -5,6 +5,7 @@
 // alarm sends the audit log's copies and runs auto-archive. Each call is one transaction over its own
 // rows, and what it reaches beyond them (the owner's Tenant, an item's Repo, the directory) it reaches in the request, a fixed number
 // of times (projects-routes.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import { alarmAt } from "@githost/lib/alarm-at";
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
@@ -308,8 +309,10 @@ async function standingOf(
         },
         (e: unknown) => {
           console.error(
-            "an item owner's standing failed; its items are hidden:",
-            e instanceof Error ? e.message : String(e),
+            failureLine(
+              "an item owner's standing failed; its items are hidden",
+              e,
+            ),
           );
           return undefined;
         },
@@ -561,7 +564,7 @@ class ProjectDomain extends DurableObject<Env> {
       return await this.route(request, reads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
-        console.error(error);
+        console.error(failureLine("unexpected error", error));
       return toHttpErrorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

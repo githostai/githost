@@ -3,6 +3,7 @@
 // they own. Each owner's Tenant keeps its totals as things change, so a read is one call per owner, at
 // most MAX_OWNERS of them. An owner that fails, or is past the last, is named in `left_out`, and the
 // totals say they're without it. If none answers, the read fails: it never answers zero.
+import { failureLine } from "@githost/lib/failure-line";
 import { accountsByIds, isAgentId, namedByIds } from "@githost/directory/read";
 import * as Ending from "@githost/auth/ending";
 import { iso } from "@githost/github-shapes/time";
@@ -117,7 +118,7 @@ function answered<T>(
     if (owner === undefined) return;
     if (r.status === "fulfilled") read.push({ owner, a: r.value });
     else {
-      console.error(what + ": owner", owner, r.reason);
+      console.error(failureLine(`${what}: owner ${String(owner)}`, r.reason));
       unread.push(owner);
     }
   });

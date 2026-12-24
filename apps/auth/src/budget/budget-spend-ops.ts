@@ -15,6 +15,7 @@
 // larger. So a total that didn't get there goes with the next, or within five minutes with budget/told,
 // and one sent twice changes nothing. A budget that says who to ask instead says what it has of each total
 // too, and only the rest goes on to the other.
+import { failureLine } from "@githost/lib/failure-line";
 import { choiceBeyond } from "@githost/lib/start-limits";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -894,7 +895,9 @@ function receiveSpend(
     count(context, entries, to, letGo, Date.now(), undefined, undefined);
     context.storage.transactionSync(() => BudgetToldOps.soon(context));
   } catch (error) {
-    console.error("budget/spend:", context.entity.accountId, error);
+    console.error(
+      failureLine(`budget/spend: ${String(context.entity.accountId)}`, error),
+    );
     const tries = (message.tries ?? 0) + 1;
     if (tries < SPEND_TRIES) queueSpend(context, { ...message, tries });
   }
@@ -1208,7 +1211,7 @@ async function tellRaised(
       return t?.status === "rejected" && !BudgetOps.isRefused(t.reason);
     });
   } catch (error) {
-    console.error("budget/raised:", books.self, error);
+    console.error(failureLine(`budget/raised: ${String(books.self)}`, error));
   }
   const last = page.at(-1);
   if (

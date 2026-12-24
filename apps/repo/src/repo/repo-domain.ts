@@ -13,6 +13,7 @@
 //   and the alarm may run. After: initContext re-reads the row.
 // - await the route: each route's own account (see its ops).
 // - await the alarm's drain: one message at a time; requests interleave at each of its awaits.
+import { failureLine } from "@githost/lib/failure-line";
 import { routeSecretScanning } from "../secret-scanning/secret-scanning-http.ts";
 import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
 import { DurableObject } from "cloudflare:workers";
@@ -117,7 +118,7 @@ import {
   stoppedRefusal,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { errorText, HttpError } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
 import type * as Queue from "@githost/lib/queue";
@@ -383,7 +384,7 @@ class RepoDomain extends DurableObject<Env> {
         response = await this.route(routing, directory);
       } catch (error) {
         if (!(error instanceof HttpError) || error.status === 500)
-          console.error(`${routing.path}: ${errorText(error)}`, error);
+          console.error(failureLine(routing.path, error));
         response = toHttpErrorResponse(error);
       } finally {
         if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

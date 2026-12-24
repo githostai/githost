@@ -2,6 +2,7 @@
 // token beside it), the secondary limit on content-creating writes, and the caps an owner or a site
 // administrator sets. Verify charges in its own synchronous stretch, so a request's authentication
 // and its charge are one call to its Account. A request over a limit is refused and not counted.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Rate from "@githost/lib/ratelimit";
 import type * as Account from "../account/account.ts";
@@ -559,7 +560,12 @@ async function renewLease(
   } catch (error) {
     // The agent's own bucket still bounds it: an owner's Account that can't answer doesn't stop
     // every one of its agents.
-    console.error("rate: an owner's lease couldn't be asked", ownerId, error);
+    console.error(
+      failureLine(
+        `rate: an owner's lease couldn't be asked ${String(ownerId)}`,
+        error,
+      ),
+    );
     return false;
   }
 }

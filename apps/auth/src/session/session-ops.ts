@@ -18,6 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import { withBrief, withEarlierStart } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
@@ -2012,6 +2013,13 @@ async function enqueueWake(
     } satisfies Inbound.WakeQueueMessage);
     return;
   }
+  // Its person asks now, so a try that githost had begun by itself is theirs: they hear how it goes.
+  if (
+    session.state === "asleep" &&
+    session.earlyTry !== null &&
+    (asked || by.id === personOf(context, agent))
+  )
+    SessionSql.setEarlyTry(context.sql, session, null);
   // What its runner had last said of it before this wake is asked.
   const heard = SessionSql.select(context.sql, session)?.lastMoveSeq;
   const queue = await runnerQueueAccess(access, "session");
@@ -2073,7 +2081,9 @@ async function wakeIfAsleep(
       asked: by.id !== access.context.entity.accountId,
     });
   } catch (error) {
-    console.error("session: waking it to hear a change", session.id, error);
+    console.error(
+      failureLine(`session: waking it to hear a change ${session.id}`, error),
+    );
   }
 }
 
@@ -2152,7 +2162,9 @@ function guideRefusal(
   repoId: number,
 ): HttpError {
   if (!(error instanceof HttpError) || error.status >= 500) {
-    console.error("session/role: reading the guide", repoId, error);
+    console.error(
+      failureLine(`session/role: reading the guide ${String(repoId)}`, error),
+    );
     return new HttpError({
       status: 503,
       type: "unavailable",
@@ -3392,7 +3404,9 @@ async function tellPrepare(
     const attempt = message.attempt ?? 0;
     const now = Date.now();
     if (!final && now + prepareRetryMs(attempt) < p.giveUpAt) {
-      console.error("session/prepare: will try again", ref.id, error);
+      console.error(
+        failureLine(`session/prepare: will try again ${ref.id}`, error),
+      );
       context.storage.transactionSync(() =>
         enqueuePrepare(
           context,
@@ -3403,7 +3417,7 @@ async function tellPrepare(
       );
       return;
     }
-    console.error("session/prepare: failed", ref.id, error);
+    console.error(failureLine(`session/prepare: failed ${ref.id}`, error));
   }
   await failPrepare(access, ref, why, Date.now());
 }
@@ -3781,11 +3795,10 @@ async function withDevcontainer(
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) {
       console.error(
-        "session/prepare: no devcontainer read",
-        repo.id,
-        error.status,
-        error.type,
-        error.message,
+        failureLine(
+          `session/prepare: no devcontainer read ${String(repo.id)} ${String(error.status)} ${String(error.type)}`,
+          error,
+        ),
       );
       return job;
     }
@@ -3887,7 +3900,7 @@ async function wikiBeside(
   } catch (error) {
     // Turned off, or not this agent's to read: nothing to say of it.
     if (!(error instanceof HttpError && error.status < 500))
-      console.error("session/prepare: no wiki read", of, error);
+      console.error(failureLine(`session/prepare: no wiki read ${of}`, error));
     return undefined;
   } finally {
     clearTimeout(timer);
@@ -4656,7 +4669,12 @@ async function reactSeen(
       refreshAgent(context).ownerId,
     );
   } catch (error) {
-    console.error("session/assign: the 👀 on", m.repo.name, m.issue, error);
+    console.error(
+      failureLine(
+        `session/assign: the 👀 on ${m.repo.name} ${String(m.issue)}`,
+        error,
+      ),
+    );
   }
 }
 
@@ -5532,7 +5550,9 @@ async function computerGone(
     return online ? null : gone;
   } catch (error) {
     // Whoever asks goes on without it: a page is read, and a session nothing takes for is marked.
-    console.error("session: whether its computer is online:", error);
+    console.error(
+      failureLine("session: whether its computer is online", error),
+    );
     return null;
   }
 }
@@ -5981,7 +6001,9 @@ async function tellStopNow(
   try {
     await queueStop(access, open, by);
   } catch (error) {
-    console.error("session: telling its runner to stop", open.id, error);
+    console.error(
+      failureLine(`session: telling its runner to stop ${open.id}`, error),
+    );
   }
 }
 
@@ -6084,7 +6106,12 @@ async function takesPerson(
     );
     return { runner, takes, name };
   } catch (error) {
-    console.error("session: whether a computer takes a person", runner, error);
+    console.error(
+      failureLine(
+        `session: whether a computer takes a person ${runner}`,
+        error,
+      ),
+    );
     return { runner, takes: false, name: undefined };
   }
 }
@@ -6292,7 +6319,7 @@ async function tellStop(
       );
     if (!overdue) return;
   } catch (error) {
-    console.error("session/stop: failed", error);
+    console.error(failureLine("session/stop: failed", error));
   }
   if (overdue) {
     const now = Date.now();
@@ -7738,7 +7765,7 @@ async function portsAnswered(
     whose,
     res.status,
     typeof said.type === "string" ? said.type : typeof body,
-    typeof said.message === "string" ? said.message.slice(0, 200) : "",
+    typeof said.message === "string" ? wordsShown(said.message) : "",
   );
   throw new HttpError({
     status: 502,
@@ -8057,7 +8084,9 @@ async function ownersTold(access: Account.ContextAccess): Promise<boolean> {
     );
     return told;
   } catch (error) {
-    console.error("session/list: whether the owners were told:", error);
+    console.error(
+      failureLine("session/list: whether the owners were told", error),
+    );
     return false;
   }
 }
@@ -8594,6 +8623,53 @@ async function claudeSaved(
     await enqueueWake(access, live, body.by, { asked: false });
 }
 
+/** A wait that ends within this is left to end: a try would hardly come sooner. */
+const SOON_OVER_MS = 5 * 60_000;
+
+/**
+ * POST /session/limit-passed: the Claude limit it sleeps on may have lifted early, as another agent on the same sign-in
+ * got an answer (githost#1049). It tries once, woken by githost as at the reset. Only on the limit the word is about,
+ * and asleep since before that answer: one refused after it knows better. Nobody asked for the try, so it's told only
+ * if it gets through (isBack), and one that comes to nothing leaves its wait as it was (triedInVain).
+ */
+async function limitPassed(
+  access: Account.ContextAccess,
+  body: Inbound.LimitPassedMessage,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  requireActingFor(access, context.entity.accountId);
+  if (body.agentId !== context.entity.accountId)
+    throw invalid("agentId: this agent's");
+  if (context.entity.type !== "Bot") return;
+  const live = SessionSql.selectLive(context.sql, body.agentId);
+  if (
+    live === undefined ||
+    live.state !== "asleep" ||
+    live.waitsUntil !== body.until ||
+    live.waitsUntil <= now + SOON_OVER_MS ||
+    live.since >= body.at ||
+    // Asked awake already, by this word said twice or by somebody.
+    (live.wokenAt !== null && live.wokenAt >= live.since) ||
+    Machine.onMachine(live.runner) ||
+    lostAsleep(live) !== undefined ||
+    StopOps.markOf(context) !== undefined
+  )
+    return;
+  // Before the wake: its session can be up before the queue has answered.
+  SessionSql.setEarlyTry(context.sql, live, live.waitsUntil);
+  const woken = await wakeFromQueue(context, live, "session/limit-passed");
+  if (woken === "woken") return;
+  SessionSql.setEarlyTry(context.sql, live, null);
+  if (woken === "later")
+    throw new HttpError({
+      status: 503,
+      type: "wake-unasked",
+      message: "its computer's queue didn't take the wake",
+      retryAfter: 10,
+    });
+}
+
 /**
  * POST /session/key-given: the agent was given a saved key (repo's key-given-actor.ts, githost#757). In a machine
  * that's running, a job sets it (1), and runnerKey tells how that went. One that isn't sets it as it next starts:
@@ -9066,12 +9142,10 @@ function personOf(context: Account.Context, agent: Account.BotDef): number {
  */
 function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   const session = SessionSql.select(context.sql, ref);
-  if (
-    session === undefined ||
-    session.wakeRefused === null ||
-    at < awakeSince(session)
-  )
-    return;
+  if (session === undefined || at < awakeSince(session)) return;
+  // Tried before its limit's reset, it got through: that reset holds it no more.
+  if (triesEarly(session, at)) SessionSql.setEarlyTry(context.sql, ref, 0);
+  if (session.wakeRefused === null) return;
   SessionSql.setWakeRefused(context.sql, ref, null, null);
   // Whoever has a line that it failed reads there that it's back.
   OwedOps.lookNow(context);
@@ -9092,19 +9166,64 @@ function awakeSince({
 /**
  * Whether a move is the agent back at work, for whoever heard it wasn't: running after a wait on the
  * limit, or a plain sleep after a refused wake, since a turn got through. Running alone doesn't say so
- * after a refused wake: a wake its runner refuses runs first too.
+ * after a refused wake: a wake its runner refuses runs first too. Nor while githost tries it before its limit resets:
+ * nobody asked for that, so only one that got through is told, as it next sleeps.
  */
 function isBack(
   before: Session.Val,
   body: Session.MovedBody,
   until: number | null,
+  now: number,
 ): boolean {
   return body.state === "running"
-    ? before.state !== "starting" && before.waitsUntil !== null
+    ? before.state !== "starting" &&
+        before.waitsUntil !== null &&
+        !triesEarly(before, now)
     : body.state === "asleep" &&
         until === null &&
         body.why === null &&
-        before.wakeRefused !== null;
+        (before.wakeRefused !== null ||
+          // Its machine stopped under the try (cut): only Claude's answer says that it got through.
+          (body.cut === undefined
+            ? before.earlyTry !== null
+            : before.earlyTry === 0));
+}
+
+/** Whether githost is trying it before its Claude limit resets, and Claude hasn't answered it (limitPassed). */
+const triesEarly = ({ earlyTry }: Session.Val, now: number): boolean =>
+  earlyTry !== null && earlyTry > now;
+
+/**
+ * Why a machine couldn't bring an agent up, where the wake at its limit's reset may well do better and nobody has
+ * anything to do before then. Any other cause is told as ever: its computer left or was stopped, or its sign-in is bad.
+ */
+const NOT_BROUGHT_UP: ReadonlySet<Cause> = new Set([
+  "wake-refused",
+  "no-machine",
+  "role-unread",
+  "secrets-unread",
+  "memory-failed",
+]);
+
+/**
+ * Whether its machine couldn't bring it up for a try nobody asked for (limitPassed): it waits for its limit's reset as
+ * before, and nothing failed for anybody to hear of. It's said of one that ran first, and of one still asleep.
+ */
+function triedInVain(
+  body: Session.MovedBody,
+  session: Session.Val,
+  now: number,
+): boolean {
+  if (
+    body.state !== "asleep" ||
+    body.why === null ||
+    body.why === Inbound.NOT_RENEWED ||
+    (session.state !== "running" && session.state !== "asleep") ||
+    !triesEarly(session, now)
+  )
+    return false;
+  const cause = causeOfMove(body, session);
+  return cause !== null && NOT_BROUGHT_UP.has(cause);
 }
 
 /**
@@ -9291,7 +9410,9 @@ async function wakeFromQueue(
     );
     return "woken";
   } catch (error) {
-    console.error(what + ": waking", agent.accountId, error);
+    console.error(
+      failureLine(`${what}: waking ${String(agent.accountId)}`, error),
+    );
     return error instanceof HttpError && error.status < 500
       ? "refused"
       : "later";
@@ -9431,17 +9552,21 @@ async function sessionMoved(
 ): Promise<void> {
   const { context } = access;
   // A failed turn's own text is the transcript's: kept, told and shown as its cause alone.
-  const body = {
+  const heard = {
     ...said,
     why: said.why === null ? null : failedWhy(said.why),
   };
   requireActingFor(access, context.entity.accountId);
-  if (body.agentId !== context.entity.accountId)
+  if (heard.agentId !== context.entity.accountId)
     throw invalid("agentId: this agent's");
   if (context.entity.type !== "Bot") return;
-  const ref = { accountId: context.entity.accountId, id: body.session };
+  const ref = { accountId: context.entity.accountId, id: heard.session };
   const session = SessionSql.select(context.sql, ref);
-  if (session === undefined || session.runner !== body.runner) return;
+  if (session === undefined || session.runner !== heard.runner) return;
+  const inVain = triedInVain(heard, session, now);
+  const body = inVain
+    ? { ...heard, why: null, until: session.earlyTry }
+    : heard;
   const notRenewed = body.why === Inbound.NOT_RENEWED;
   // A renewal of it still starting here: its end, which the queue sends first, hasn't been applied yet
   // (a retry put it behind), or it was itself renewed and that one's refusal is on its way. Taken now,
@@ -9580,6 +9705,16 @@ async function sessionMoved(
       }
       caught.refused = true;
     }
+    // Refused where it slept, the try before its limit's reset is over too, whatever refused it.
+    if (
+      session.state === "asleep" &&
+      session.earlyTry !== null &&
+      body.state === "asleep" &&
+      heard.why !== null
+    ) {
+      SessionSql.setEarlyTry(context.sql, ref, null);
+      if (inVain) SessionSql.clearWoken(context.sql, ref, false);
+    }
     // When its computer left, where that's why it sleeps: it may have slept long before.
     const leftAt = TellingOps.lostAt(body.incident);
     if (
@@ -9680,7 +9815,7 @@ async function sessionMoved(
   if (
     (caught.notRenewed
       ? body.state === "running"
-      : moved !== undefined && isBack(session, body, until)) &&
+      : moved !== undefined && isBack(session, body, until, now)) &&
     !TellingOps.makerHasLine(context)
   )
     await TellingOps.tellMaker(
@@ -9794,7 +9929,12 @@ async function sessionMoved(
       );
   }
   // Each time a wait begins: once a reset, and once more for each try its person asked for before it.
-  else if (until !== null && session.waitsUntil === null && !backAsleep)
+  else if (
+    until !== null &&
+    session.waitsUntil === null &&
+    !backAsleep &&
+    !triesEarly(session, now)
+  )
     await TellingOps.tellWaiting(access, context.entity, until, now);
 }
 
@@ -10335,7 +10475,12 @@ async function wakeCheck(
   // The consumer queues this wake: the session says who it was for ("Woken by …").
   const by = wokenByOf(body, agent.accountId);
   const from = body.from?.by === by ? body.from : undefined;
+  const theirs =
+    live.earlyTry !== null &&
+    personAskedSince(context, agent, body, live.since);
   context.storage.transactionSync(() => {
+    // Its person wrote, so a try that githost had begun by itself is theirs: they hear how it goes.
+    if (theirs) SessionSql.setEarlyTry(context.sql, live, null);
     SessionSql.markWoken(
       context.sql,
       live,
@@ -10572,8 +10717,10 @@ async function wakeCanceled(
   } catch (error) {
     if (!isFinalRefusal(error)) {
       console.error(
-        "session/wake-check: going on with a canceled session failed",
-        error,
+        failureLine(
+          "session/wake-check: going on with a canceled session failed",
+          error,
+        ),
       );
       throw error;
     }
@@ -11073,8 +11220,10 @@ async function tellUnheard(
   } catch (error) {
     const refused = isFinalRefusal(error);
     console.error(
-      "session/unheard: " + (refused ? "refused" : "failed"),
-      error,
+      failureLine(
+        "session/unheard: " + (refused ? "refused" : "failed"),
+        error,
+      ),
     );
     if (refused) return;
     const attempt = (message.attempt ?? 0) + 1;
@@ -11277,7 +11426,9 @@ async function tellLink(
     );
   } catch (error) {
     const refused = isFinalRefusal(error);
-    console.error("session/link: " + (refused ? "refused" : "failed"), error);
+    console.error(
+      failureLine("session/link: " + (refused ? "refused" : "failed"), error),
+    );
     if (refused) {
       // Nothing more to say of a line that can't be sent: not asked again at each move.
       if (over !== undefined) SessionSql.setLinkTold(sql, accountId, null);
@@ -11368,7 +11519,7 @@ async function tellListed(
         error.status,
         error.type,
       );
-    else console.error("session/listed: failed", error);
+    else console.error(failureLine("session/listed: failed", error));
   }
   context.storage.transactionSync(() => {
     if (told && SessionSql.clearListed(sql, agent.accountId, body.generation))
@@ -11431,8 +11582,10 @@ async function tellAsleep(
   } catch (error) {
     done = isFinalRefusal(error);
     console.error(
-      done ? "session/asleep: refused" : "session/asleep: failed",
-      error,
+      failureLine(
+        done ? "session/asleep: refused" : "session/asleep: failed",
+        error,
+      ),
     );
   }
   if (done) return;
@@ -11500,8 +11653,10 @@ async function tellLeft(
   } catch (error) {
     done = isFinalRefusal(error);
     console.error(
-      done ? "session/left: refused" : "session/left: failed",
-      error,
+      failureLine(
+        done ? "session/left: refused" : "session/left: failed",
+        error,
+      ),
     );
   }
   if (done) return;
@@ -11538,7 +11693,7 @@ async function markStopped(
     );
     return;
   } catch (error) {
-    console.error("session/stop-mark: failed", error);
+    console.error(failureLine("session/stop-mark: failed", error));
   }
   const attempt = message.attempt ?? 0;
   const now = Date.now();
@@ -11618,8 +11773,10 @@ async function tellWaits(
   } catch (error) {
     done = isFinalRefusal(error);
     console.error(
-      done ? "session/waits: refused" : "session/waits: failed",
-      error,
+      failureLine(
+        done ? "session/waits: refused" : "session/waits: failed",
+        error,
+      ),
     );
   }
   if (done) return;
@@ -11746,6 +11903,7 @@ export {
   runnerMachine,
   runnerRemoved,
   claudeSaved,
+  limitPassed,
   keyDeclined,
   keyGiven,
   runnerKey,

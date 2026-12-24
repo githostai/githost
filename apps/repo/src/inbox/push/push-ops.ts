@@ -11,6 +11,7 @@
 // caught by the next drain's guards).
 // Cut off, the drain runs again and sends what's left. Only the push that was on its way may go twice,
 // and the second replaces the first on the device without alerting again: they share a Topic and a tag.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { HttpError } from "@githost/lib/http-error";
@@ -222,7 +223,7 @@ async function sendOne(
   try {
     return await context.ports.push.send(address, push, now);
   } catch (error) {
-    console.warn("inbox push: a send failed", error);
+    console.warn(failureLine("inbox push: a send failed", error));
     return { kind: "retry", after: now + 60_000 };
   }
 }

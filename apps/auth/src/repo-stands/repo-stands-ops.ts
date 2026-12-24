@@ -1,6 +1,7 @@
 // The repo-stands aspect: a repository an agent has a role on is deleted, and its session there ends, since nothing it
 // does can be saved; it's restored, and the session goes on (githost#628). The agent itself isn't stopped: it can be
 // started on something else meanwhile, and then the old session stays ended.
+import { failureLine } from "@githost/lib/failure-line";
 import { restorableRepoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
@@ -276,7 +277,9 @@ async function resume(
     else if (went !== undefined) await over(went.refused);
     else await over(neverBegan(context, session));
   } catch (error) {
-    console.error("repo-stands/resume:", entity.accountId, error);
+    console.error(
+      failureLine(`repo-stands/resume: ${String(entity.accountId)}`, error),
+    );
     if (attempt < TRIES) again(retryMs(attempt), attempt + 1);
     else await over("githost couldn't start it");
   }

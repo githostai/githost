@@ -9,6 +9,7 @@
  *
  * @example <LateModTrial server:defer repoId={found.repoId} name={name} id={mod.id} page={here} example={true}><p slot="fallback">…</p></LateModTrial>
  */
+import { failureLine } from "@githost/lib/failure-line";
 import CouldntRead from "../CouldntRead.astro";
 import { failure } from "../../lib/collab-forms";
 import { bodies } from "../../lib/repo/collab";
@@ -37,7 +38,7 @@ const got: Answer = me === null || mod === undefined ? null : await tryOffered(s
   try {
     return { refused: failure(e) };
   } catch (fault) {
-    console.error(`LateModTrial: ${id}:`, fault);
+    console.error(failureLine(`LateModTrial: ${id}`, fault));
     return null;
   }
 });

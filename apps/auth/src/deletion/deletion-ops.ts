@@ -5,6 +5,7 @@
 // set. Nothing is removed here: what stops at once, and the purge when the window ends, follow from
 // the mark. Its agents are stopped and revoked at once, and given back by a restore, by the walk each
 // act starts (step), a page of them a run of the queue.
+import { failureLine } from "@githost/lib/failure-line";
 import { clearOrgDeleted, markOrgDeleted } from "@githost/directory/accounts";
 import { orgMaker } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -376,7 +377,12 @@ async function step(context: Account.Context): Promise<void> {
         }
         return true;
       } catch (error) {
-        console.error("deletion: an agent didn't answer", accountId, error);
+        console.error(
+          failureLine(
+            `deletion: an agent didn't answer ${String(accountId)}`,
+            error,
+          ),
+        );
         return false;
       }
     }),
@@ -463,7 +469,7 @@ async function tell(access: Account.ContextAccess): Promise<void> {
   try {
     await writeDirectory(context);
   } catch (error) {
-    console.error("deletion: the directory's copy, queued", error);
+    console.error(failureLine("deletion: the directory's copy, queued", error));
   }
   await StreamOps.deliverNow(context, rid);
 }

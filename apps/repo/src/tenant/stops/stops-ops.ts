@@ -1,4 +1,5 @@
 // The stops aspect's one read (stops.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as AgentWork from "../../agent-work/agent-work.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
@@ -83,7 +84,9 @@ async function askAll(
             repoId,
             work: { merging: 0, pulls: [], running: 0, runs: [] },
           };
-        console.error("stops: r" + String(repoId) + " didn't answer", error);
+        console.error(
+          failureLine("stops: r" + String(repoId) + " didn't answer", error),
+        );
         return { repoId, work: undefined };
       }
     }),

@@ -1,5 +1,6 @@
 // The credential aspect's routes (routes.ts): verify, web sessions and personal tokens. The edge has
 // checked each caller against its row; these check the rest against the Account's own rows.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import * as Credential from "./credential.ts";
@@ -814,7 +815,7 @@ async function postTokensMadeWith(
 
 /** A rotation's grant change that its home didn't take: queued already; logged, not answered. */
 function logUndelivered(error: unknown): void {
-  console.error("token rotated; its change is queued", error);
+  console.error(failureLine("token rotated; its change is queued", error));
 }
 
 /** Whether the credential asking is the token `tokenId` of this account itself. */

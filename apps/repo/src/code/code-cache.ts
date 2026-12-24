@@ -19,6 +19,7 @@
 //
 // Subrequests: one get; on a miss, the engine's call and one put. A blob's bytes (≤ MAX_VALUE) are
 // kept the same way by RepoService, under `blob/`, after the Repo DO's plan has decided the read.
+import { failureLine } from "@githost/lib/failure-line";
 import { LEFT_OUT } from "@githost/lib/left-out";
 import type * as Engine from "../repo/engine-port.ts";
 
@@ -132,7 +133,9 @@ async function cachedRead<T>(
   try {
     stored = await kv.get(key, "json");
   } catch (error) {
-    console.error("code cache: get failed, asking the engine", error);
+    console.error(
+      failureLine("code cache: get failed, asking the engine", error),
+    );
   }
   const held = storedValue(stored);
   // The engine's JSON as it answered it, kept whole: typed as the caller types the engine's
@@ -151,7 +154,7 @@ async function keep(kv: CodeCacheKv, key: string, body: string): Promise<void> {
   try {
     await kv.put(key, body, { expirationTtl: TTL_S });
   } catch (error) {
-    console.error("code cache: put failed", error);
+    console.error(failureLine("code cache: put failed", error));
   }
 }
 
@@ -220,7 +223,9 @@ async function getBlob(
       ? null
       : { bytes: value, facts };
   } catch (error) {
-    console.error("blob cache: get failed, asking the engine", error);
+    console.error(
+      failureLine("blob cache: get failed, asking the engine", error),
+    );
     return null;
   }
 }
@@ -236,7 +241,7 @@ async function putBlob(
   try {
     await kv.put(key, bytes, { expirationTtl: TTL_S, metadata: facts });
   } catch (error) {
-    console.error("blob cache: put failed", error);
+    console.error(failureLine("blob cache: put failed", error));
   }
 }
 

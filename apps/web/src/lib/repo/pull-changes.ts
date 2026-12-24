@@ -1,6 +1,7 @@
 // What a pull request's Files changed and Commits tabs read from git, once the pull request itself
 // is read. What can't be read is said under the tab (components/collab/ChangesUnread.astro), with
 // the pull request's header and tabs still there: never "Not found", since the pull request is.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "../api-error.ts";
 import { isChangeover } from "../changeover.ts";
@@ -70,7 +71,10 @@ export async function pullChanges<T>(
       throw e;
     const message = e instanceof Error ? e.message : "";
     console.error(
-      `pull request ${String(pull.number)}'s changes couldn't be read: ${String(status)} ${message}`,
+      failureLine(
+        `pull request ${String(pull.number)}'s changes couldn't be read`,
+        e,
+      ),
     );
     return {
       read: null,

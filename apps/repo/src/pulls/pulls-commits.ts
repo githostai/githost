@@ -11,6 +11,7 @@
 //
 // No pull holds up the rest: one whose commits the engine says it can't read (400, 404: let go of, or
 // collected) is marked and passed over, and so is one that fails any other way COMMITS_TRIES times.
+import { wordsShown } from "@githost/lib/failure-line";
 import type { CodeEngineCommit } from "@githost/engine/contract";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as Queue from "@githost/lib/queue";
@@ -155,7 +156,10 @@ async function commitsStep(
       return;
     }
     console.error(
-      "pulls/commits: can't read pull " + String(number) + "'s commits: " + why,
+      "pulls/commits: can't read pull " +
+        String(number) +
+        "'s commits: " +
+        wordsShown(why),
     );
     context.storage.transactionSync(() => done(sql, number));
     return;

@@ -807,7 +807,9 @@ function apply(
     };
     // Merged past what the rule would hold it for: on the timeline's merge, and in the audit log
     // with it.
-    PullsOps.recordMerged(access, as.acting, number, merged, gate.bypass);
+    PullsOps.recordMerged(access, as.acting, number, merged, gate.bypass, {
+      at: as.auto === true ? MergeSql.selectEnabledAt(sql, number) : undefined,
+    });
     AuditBypass.recordSkips(
       access,
       gate.bypass === null
@@ -1200,6 +1202,7 @@ function queueApplyLand(
     },
     // The queue merges what it judged held by the rule: it skips nothing.
     null,
+    { at: saidToMergeAt(sql, ask) },
   );
   if (pull !== undefined && pull.headRepoId === access.context.entity.repoId)
     RefsOps.deleteMergedHead(
@@ -1210,6 +1213,17 @@ function queueApplyLand(
     );
   else ForksCopy.askCopy(access.context, ask.number, now);
   return "ok";
+}
+
+/** When whoever entered it in the queue said to merge it: as they turned on auto-merge, where that came first. */
+function saidToMergeAt(
+  sql: Repo.Context["sql"],
+  { number, enqueuer, enqueuedAt }: QueuePath.LandAsk,
+): Repo.Millis {
+  const auto = MergeSql.selectAutoMerge(sql, number);
+  return auto?.enabledBy.accountId === enqueuer.accountId
+    ? Math.min(MergeSql.selectEnabledAt(sql, number) ?? enqueuedAt, enqueuedAt)
+    : enqueuedAt;
 }
 
 /** The queue's own refs (gh-readonly-queue/…), written as the enqueuer: no hooks, never kept. */

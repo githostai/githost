@@ -4,6 +4,7 @@
 // goal, as the agent's message, so it wakes them and passes to their heir if they've retired.
 //
 // Whether a goal is met is its supervisor's to say, never worked out from what landed.
+import { failureLine } from "@githost/lib/failure-line";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { isAgentId, repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -1417,7 +1418,9 @@ function tryAgain(
   retry = false,
 ): void {
   const refused = !retry && SessionOps.isFinalRefusal(error);
-  console.error(message.type + ": " + (refused ? "refused" : "failed"), error);
+  console.error(
+    failureLine(message.type + ": " + (refused ? "refused" : "failed"), error),
+  );
   if (refused) return;
   const attempt = message.attempt ?? 0;
   context.storage.transactionSync(() => {

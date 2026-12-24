@@ -5,6 +5,7 @@
 //
 // Bounds: the root makes 2 calls (the home's sources, the child). The child reads at most
 // MAX_CHILD_SOURCES sources itself, one call each, or splits into at most that many grandchildren.
+import { failureLine } from "@githost/lib/failure-line";
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -1042,7 +1043,9 @@ async function readableParts(
           )
         ).repos;
       } catch (error) {
-        console.error("reads: t" + String(g.tenantId) + " failed", error);
+        console.error(
+          failureLine("reads: t" + String(g.tenantId) + " failed", error),
+        );
         return null;
       }
     }),
@@ -1223,7 +1226,9 @@ async function named(
           error.status < 500
         )
           return { found: [], unread: [] };
-        console.error("reads: r" + String(repoId) + " failed", error);
+        console.error(
+          failureLine("reads: r" + String(repoId) + " failed", error),
+        );
         return { found: [], unread };
       }
     }),
@@ -1428,7 +1433,9 @@ async function childPages(
       } catch (error) {
         // A position outside a source's window is the reader's to restart from, not a failure.
         if (error instanceof HttpError && error.status === 410) throw error;
-        console.error("reads: t" + String(s.tenantId) + " failed", error);
+        console.error(
+          failureLine("reads: t" + String(s.tenantId) + " failed", error),
+        );
         return { tenantId: s.tenantId, page: null, ranked: null };
       }
     }),
@@ -1838,7 +1845,8 @@ async function searchWikis(
     reader === null ? null : ownWikis(env, ports, reader, q, narrow),
   ]);
   for (const s of stores)
-    if (s.status === "rejected") console.error("reads: wikis", s.reason);
+    if (s.status === "rejected")
+      console.error(failureLine("reads: wikis", s.reason));
   const answers = stores.flatMap((s) =>
     s.status === "fulfilled" ? [s.value] : [],
   );

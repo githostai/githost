@@ -10,6 +10,7 @@
 //
 // Bounds, in subrequests: a preview renders (3); notes written from what's merged read 5; a save is 1, and one refused because someone changed
 // the release reads it again (1).
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Releases from "@githost/repo/releases";
 import { notesFor } from "@githost/rest/release-notes";
@@ -122,7 +123,7 @@ export async function filesNow(
     );
   } catch (e) {
     // What was typed matters more than the list: the form comes back without it.
-    console.error("release: its files weren't read", e);
+    console.error(failureLine("release: its files weren't read", e));
     return [];
   }
 }
@@ -442,7 +443,7 @@ async function answered(
         };
     }
   } catch (fault) {
-    console.error("release: the save failed", fault);
+    console.error(failureLine("release: the save failed", fault));
     return {
       fields,
       opened,

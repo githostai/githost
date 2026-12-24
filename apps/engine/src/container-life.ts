@@ -26,6 +26,7 @@
 // record's `start` numbers each container, and an end tells githost only while the record is still its
 // own; boot tells an end it finds untold before it starts the next, so a late telling never puts the
 // next one's session to sleep.
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import type { Cause } from "@githost/lib/causes";
 import * as AgentGithost from "./agent-githost.ts";
@@ -414,12 +415,14 @@ class ContainerLife {
         : { kind: "retry", message: "githost refused its container" };
     }
     if (asked.status === "rejected" || view === undefined) {
-      console.error(
-        "container boot: may it run",
-        AgentGithost.accountOf(of),
-        asked.status === "rejected" ? asked.reason : undefined,
-        seen.status === "rejected" ? seen.reason : undefined,
-      );
+      for (const one of [asked, seen])
+        if (one.status === "rejected")
+          console.error(
+            failureLine(
+              `container boot: may it run ${String(AgentGithost.accountOf(of))}`,
+              one.reason,
+            ),
+          );
       return {
         kind: "retry",
         message:
@@ -519,7 +522,7 @@ class ContainerLife {
     const ended = (failed: string | null): void => {
       void this.#ended(start, failed).catch((error: unknown) => {
         // The alarm tells it: the record still says it's up.
-        console.error("container end", start, error);
+        console.error(failureLine(`container end ${String(start)}`, error));
       });
     };
     this.#ports.container.monitor().then(
@@ -581,7 +584,7 @@ class ContainerLife {
         event: "container-ended",
         ...AgentGithost.saidOf(record.of),
         asked: record.stopping !== null,
-        why: failed ?? STOPPED,
+        why: wordsShown(failed ?? STOPPED),
         ran: last.endedAt - record.at,
       }),
     );
@@ -693,9 +696,10 @@ class ContainerLife {
         );
     } catch (error) {
       console.error(
-        "container end: telling githost",
-        AgentGithost.accountOf(record.of),
-        error,
+        failureLine(
+          `container end: telling githost ${String(AgentGithost.accountOf(record.of))}`,
+          error,
+        ),
       );
     }
     const now = ports.read();
@@ -733,9 +737,10 @@ class ContainerLife {
       if (!response.ok) return;
     } catch (error) {
       console.error(
-        "container minutes",
-        AgentGithost.accountOf(record.of),
-        error,
+        failureLine(
+          `container minutes ${String(AgentGithost.accountOf(record.of))}`,
+          error,
+        ),
       );
       return;
     }
@@ -763,9 +768,10 @@ class ContainerLife {
       if (!response.ok) return;
     } catch (error) {
       console.error(
-        "container limit",
-        AgentGithost.accountOf(record.of),
-        error,
+        failureLine(
+          `container limit ${String(AgentGithost.accountOf(record.of))}`,
+          error,
+        ),
       );
       return;
     }
@@ -805,9 +811,10 @@ class ContainerLife {
     }
     const view = await this.#view(before.of).catch((error: unknown) => {
       console.error(
-        "container stop: githost's view",
-        AgentGithost.accountOf(before.of),
-        error,
+        failureLine(
+          `container stop: githost's view ${String(AgentGithost.accountOf(before.of))}`,
+          error,
+        ),
       );
       return undefined;
     });
@@ -844,7 +851,9 @@ class ContainerLife {
       note(false);
       return true;
     } catch (error) {
-      console.error("codespace disk: not saved", of.runnerId, error);
+      console.error(
+        failureLine(`codespace disk: not saved ${of.runnerId}`, error),
+      );
       note(true);
       return false;
     }
@@ -907,7 +916,9 @@ class ContainerLife {
       await response.body?.cancel();
       if (!response.ok) return;
     } catch (error) {
-      console.error("codespace unsaved: telling", record.of.runnerId, error);
+      console.error(
+        failureLine(`codespace unsaved: telling ${record.of.runnerId}`, error),
+      );
       return;
     }
     const after = ports.read();
@@ -931,7 +942,9 @@ class ContainerLife {
       .then(() => this.#tellUnsaved())
       .catch((error: unknown) => {
         // The next check tries again: the record still says it's going to sleep.
-        console.error("codespace sleep", record.of.runnerId, error);
+        console.error(
+          failureLine(`codespace sleep ${record.of.runnerId}`, error),
+        );
       })
       .finally(() => {
         this.#sleep = null;
@@ -1045,9 +1058,10 @@ class ContainerLife {
       ports.write({ ...record, unstarted: undefined });
     const seen = await this.#view(record.of).catch((error: unknown) => {
       console.error(
-        "container check",
-        AgentGithost.accountOf(record.of),
-        error,
+        failureLine(
+          `container check ${String(AgentGithost.accountOf(record.of))}`,
+          error,
+        ),
       );
       return undefined;
     });
@@ -1097,9 +1111,10 @@ class ContainerLife {
       ports.write(last);
       await ports.container.destroy().catch((error: unknown) => {
         console.error(
-          "container silent: ending it",
-          AgentGithost.accountOf(now.of),
-          error,
+          failureLine(
+            `container silent: ending it ${String(AgentGithost.accountOf(now.of))}`,
+            error,
+          ),
         );
       });
       await this.#tellEnd(last, SILENT);

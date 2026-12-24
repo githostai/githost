@@ -6,6 +6,7 @@
 // guessing names, and nothing outside repo can reach this class (no other Worker binds it) and
 // every route takes repo's own `network` seal. The first borrow makes the tables. No queue and no
 // alarm: each call is one transaction, and the caller does the deleting.
+import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -68,7 +69,7 @@ class NetworkDomain extends DurableObject<Env> {
       return await this.route(request);
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
-        console.error(error);
+        console.error(failureLine("unexpected error", error));
       return toHttpErrorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

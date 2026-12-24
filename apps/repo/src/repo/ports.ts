@@ -3,6 +3,7 @@
 //
 // What one repository asks another (forks, templates, workflows) is written here and in no client file: only the aspect
 // whose port it is asks it, and that port's interface is the typed call, which a test gives an answer of its own.
+import { failureLine } from "@githost/lib/failure-line";
 import * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import type * as Lfs from "../lfs/lfs.ts";
@@ -816,7 +817,10 @@ function jobsPort(env: Env): JobsPort.Port {
         await res.body?.cancel();
       } catch (error) {
         console.error(
-          `ci: cancelling ${String(repoId)}-${String(jobId)}: ${String(error)}`,
+          failureLine(
+            `ci: cancelling ${String(repoId)}-${String(jobId)}`,
+            error,
+          ),
         );
       }
     },

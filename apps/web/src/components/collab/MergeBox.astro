@@ -69,6 +69,8 @@ interface Props {
   toDefault?: boolean;
   /** "Request changes" beside the button, to the review form below it: the viewer's other answer (lib/theirs-to-merge.ts). */
   orChanges?: boolean;
+  /** Merging it is the viewer's Done for this agent's goal, by its name: said beside the button (lib/goal-on-pull.ts). */
+  tells?: string | undefined;
   /** The repository is archived: nobody can merge. */
   archived?: boolean;
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
@@ -76,7 +78,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, checks = [], statuses = [], counts = false, overlaps = [], overlapsMore = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 // The base branch inside a sentence built as a string (headlines, sublines, a row's tail): REF marks
 // where it goes, and the template sets it there as code (parts), so a branch called `next` reads as a name.
@@ -311,6 +313,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
     ) : (
     <p class="mb-merged" {...(landed ? { "data-landed": "", tabindex: "-1", "data-focus-on-load": "" } : {})}><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind /> merged this into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>}{bypass && <Bypassed bypass={bypass} />}.</p>
     )}
+    <slot name="told" />
     {pull.done_with && (
       <form method="post" class="mb-done" data-live-key="delete-branch">
         <input type="hidden" name="action" value="delete-branch" />
@@ -556,7 +559,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         <div class="mb-go">{skips.length > 0
           ? <button type="submit" class="btn btn-danger"><Icon name="git-merge" />Bypass the rule and merge</button>
           : <button type="submit" class:list={["btn", { "btn-merge": caveat === null }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}{orChanges && <a class="btn" href="#review" data-request-changes>Request changes</a>}</div>
-        <p class="hint">This adds the change to <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{toDefault && ", the version everybody works from"}, in your name.</p>
+        <p class="hint">This adds the change to <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{toDefault && ", the version everybody works from"}, in your name{tells !== undefined && `, and tells ${tells} it's done`}.</p>
       </form>
     )}
   </section>

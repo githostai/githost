@@ -1,6 +1,7 @@
 // Starting an agent again, from its page, the page of its saved keys, or the list of those that have
 // stopped (githost#675): one press takes off a stop that stands on it, then brings it back. auth decides
 // who may do each.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { agentAct, type Acted } from "./profile";
@@ -140,7 +141,9 @@ export async function onGithostNow(
         started: false,
         why: `${short} isn't waiting for its computer anymore, but it didn't start on githost: ${e.message}. Start it again from here`,
       };
-    console.error("a waiting start taken back, and githost's not answered", e);
+    console.error(
+      failureLine("a waiting start taken back, and githost's not answered", e),
+    );
     return {
       started: false,
       why: `${short} isn't waiting for its computer anymore, and githost didn't say whether it started here. If it isn't running in a minute, start it again from here`,

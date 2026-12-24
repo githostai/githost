@@ -8,6 +8,7 @@
  *
  * @example <LateModHere server:defer repoId={repoId} name={name} file="triage.ts" plan={plan} page={here}><p slot="fallback">…</p></LateModHere>
  */
+import { failureLine } from "@githost/lib/failure-line";
 import CouldntRead from "../CouldntRead.astro";
 import { failure } from "../../lib/collab-forms";
 import { bodies } from "../../lib/repo/collab";
@@ -34,7 +35,7 @@ const got: Answer = me === null ? null : await tryHere(services, repoId, file, p
   try {
     return { refused: failure(e) };
   } catch (fault) {
-    console.error(`LateModHere: ${file}:`, fault);
+    console.error(failureLine(`LateModHere: ${file}`, fault));
     return null;
   }
 });

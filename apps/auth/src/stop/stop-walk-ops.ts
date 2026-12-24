@@ -16,6 +16,7 @@
 // Interleaving: a step awaits its calls, and a press can land meanwhile. It raises the walk's `rev` and
 // asks everyone again, so the step writes nothing under an older one. An agent writes only in one
 // transaction after its last await.
+import { failureLine } from "@githost/lib/failure-line";
 import { isAgentId } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
@@ -392,7 +393,9 @@ async function step(context: Account.Context): Promise<void> {
         } else if (isFinal(ask.reason))
           WalkSql.drop(sql, accountId, m.memberId);
         else {
-          console.error("stop/step:", m.memberId, ask.reason);
+          console.error(
+            failureLine(`stop/step: ${String(m.memberId)}`, ask.reason),
+          );
           failed = true;
           WalkSql.failed(
             sql,
@@ -725,7 +728,9 @@ async function tell(context: Account.Context, message: Told): Promise<void> {
     );
   } catch (error) {
     if (isFinal(error)) return;
-    console.error("stop/told:", context.entity.accountId, error);
+    console.error(
+      failureLine(`stop/told: ${String(context.entity.accountId)}`, error),
+    );
     context.storage.transactionSync(() => {
       QueueSql.enqueue(
         context.sql,
@@ -811,7 +816,9 @@ async function resume(
     if (went === "ending") again(ENDING_MS, attempt);
     else if (went !== undefined) await refuse(went.refused);
   } catch (error) {
-    console.error("stop/resume:", context.entity.accountId, error);
+    console.error(
+      failureLine(`stop/resume: ${String(context.entity.accountId)}`, error),
+    );
     if (attempt < RESUME_TRIES) again(retryMs(attempt), attempt + 1);
     else if (session !== null) await refuse("githost couldn't start it");
   }

@@ -14,6 +14,7 @@
  * request it went to (1) and whether the folder is still there (1); refused, it reads the tip and the file again
  * (2), and who changed it (1).
  */
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { lfsPointer } from "@githost/lib/lfs";
 import Diff from "../../../components/Diff.astro";
@@ -90,7 +91,7 @@ if (posted) {
         try {
           error = (await modRefused(s, found.repoId, e)) ?? failure(e);
         } catch (fault) {
-          console.error("delete: the commit failed", fault);
+          console.error(failureLine("delete: the commit failed", fault));
           error = "Something went wrong on our side, and nothing was deleted. Try again in a moment.";
         }
       }

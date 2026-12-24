@@ -10,8 +10,9 @@
 //   one. The call itself always fails, as the session it ran in is gone.
 // Both run before the Domain reads its own state, so an object whose state is what went wrong can
 // still be recovered.
+import { failureLine } from "./failure-line.ts";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
-import { HttpError, errorText } from "./http-error.ts";
+import { HttpError } from "./http-error.ts";
 
 /** Where to recover to: a time (ms since the epoch) or a bookmark. */
 type PitrTarget = { readonly at: number } | { readonly bookmark: string };
@@ -84,8 +85,10 @@ function isSending(ctx: DurableObjectState, waiting: WaitingSince): boolean {
     return since !== undefined && Date.now() - since < COPIES_WAIT_MS;
   } catch (error) {
     console.error(
-      "pitr: can't say what its audit log still has to send: " +
-        errorText(error),
+      failureLine(
+        "pitr: can't say what its audit log still has to send",
+        error,
+      ),
     );
     return false;
   }
