@@ -154,6 +154,12 @@ When the agent has said its [goal](agents.md) is done, you set that goal, and th
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once
 it's merged the panel says that the goal is done, with **Not yet…** for something you find later.
 
+What the description lists under a **Before you merge** heading stands over the merge button, as boxes to tick. Once it's
+merged, the panel shows what's still yours to do: whatever wasn't ticked, then what's listed under **After you merge**.
+Ticking one edits the description, so everybody sees it's done, and it sends nothing back to review. An open box doesn't hold
+up the merge. The lists are shown to those who can write to the repository. On a public one, that's only when the pull
+request is from its owner, a member or a collaborator, so a stranger's list stays in their description.
+
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
 commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can

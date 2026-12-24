@@ -1,0 +1,77 @@
+// In the browser: ticking a box beside the merge button (components/collab/MergeAsks.astro) without a load, so whoever is
+// working through the list stays where they are. Without this each tick is a form and a load, and does the same.
+import { become } from "./live-page";
+
+/** The parts of the page a tick changes: the list, the merge box's line, and the description it edits. */
+const LIST = "#merge .asks";
+const PARTS = [LIST, "#merge .mb-sub", "#issue-body .body-text"];
+
+async function send(form: HTMLFormElement, box: HTMLElement): Promise<void> {
+  const fields = new FormData(form);
+  fields.append("tick", box.getAttribute("value") ?? "");
+  const res = await fetch(form.action, {
+    method: "POST",
+    body: fields,
+    credentials: "same-origin",
+    headers: { accept: "text/html" },
+  });
+  // Refused, the page it answers with says why.
+  if (!res.ok || new URL(res.url).searchParams.has("failed")) {
+    location.assign(res.url);
+    return;
+  }
+  const read = new DOMParser().parseFromString(await res.text(), "text/html");
+  for (const part of PARTS) {
+    const now = document.querySelector(part);
+    const next = read.querySelector(part);
+    if (now !== null && next !== null) become(now, next);
+    else if (now !== null && part === LIST) {
+      // The last one left on a merged card, done: its list goes, and the reader's place with it.
+      const card = now.closest<HTMLElement>("#merge");
+      now.remove();
+      card?.setAttribute("tabindex", "-1");
+      card?.focus({ preventScroll: true });
+    }
+  }
+}
+
+export function tickInPlace(): void {
+  // One at a time: each is an edit of the text the one before it left.
+  let last: Promise<void> = Promise.resolve();
+  document.addEventListener("submit", (e) => {
+    const box = e.submitter;
+    if (
+      !(e.target instanceof HTMLFormElement) ||
+      e.target.id !== "tick" ||
+      !(box instanceof HTMLElement)
+    )
+      return;
+    e.preventDefault();
+    const form = e.target;
+    if (box.getAttribute("aria-busy") === "true") return;
+    box.setAttribute("aria-busy", "true");
+    box.setAttribute(
+      "aria-checked",
+      box.getAttribute("aria-checked") === "true" ? "false" : "true",
+    );
+    last = last
+      .then(() => send(form, box))
+      .catch(() => {
+        // Nothing heard: the page as it stands says whether it was ticked.
+        location.reload();
+      })
+      .finally(() => {
+        box.removeAttribute("aria-busy");
+      });
+  });
+  // Its words tick it too, as a label's do, but for a link among them.
+  document.addEventListener("click", (e) => {
+    if (!(e.target instanceof Element) || e.target.closest("a") !== null)
+      return;
+    const words = e.target.closest(".asks-t");
+    if (words === null || getSelection()?.isCollapsed === false) return;
+    words.parentElement
+      ?.querySelector<HTMLButtonElement>("button.asks-b")
+      ?.click();
+  });
+}

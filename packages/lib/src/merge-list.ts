@@ -152,3 +152,24 @@ export function withMergeLists(
     .filter((part) => part !== "")
     .join("\n\n");
 }
+
+/**
+ * The description with the box that says `text` ticked, or not (githost#1057): the one on `line` where it still says so,
+ * else the first that does, since an edit above moves it. Undefined where no box of either list says that any more.
+ */
+export function withTick(
+  body: string,
+  box: { readonly line: number; readonly text: string },
+  done: boolean,
+): string | undefined {
+  const { before, after } = mergeListsOf(body);
+  const same = [...before, ...after].filter((i) => i.text === box.text);
+  const found = same.find((i) => i.line === box.line) ?? same[0];
+  if (found === undefined) return undefined;
+  const lines = body.split("\n");
+  lines[found.line] = (lines[found.line] ?? "").replace(
+    /\[[ xX]\]/,
+    done ? "[x]" : "[ ]",
+  );
+  return lines.join("\n");
+}
