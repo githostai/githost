@@ -225,9 +225,10 @@ const restoreLines = (log: string): string[] =>
         l,
       ),
     );
-/** Everything is back: the clones after the rest, or (before that) all of it at once. */
+/** Everything is back: the clones after the rest, and a large history after them, or (before that) all of it at once. */
 const allBack = (log: string): boolean =>
-  /clones_back=|memory is back/.test(log);
+  /memory is back/.test(log) ||
+  (HISTORY ? /history_back=/ : /clones_back=/).test(log);
 /** Those lines, each led by its seconds after `t0`. */
 const since = (t0: number, log: string): string =>
   restoreLines(log)
