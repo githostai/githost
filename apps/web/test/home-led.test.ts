@@ -780,6 +780,24 @@ void test("one that isn't at work says so, and since when: its status is from be
   });
   // Never started by githost, it may be at work with a token of its own.
   assert.equal(at({ state: "none", since: null, last: null }), null);
+  // Started, and waiting for its turn among those running at once.
+  const machine = {
+    size: "standard-1",
+    state: "Queued",
+    since: 60_000,
+    idleMinutes: null,
+    repoId: null,
+    mayOpen: true,
+  } as const;
+  assert.deepEqual(at({ state: "starting" }, { machine }), {
+    words: "Waiting for a place to run",
+    since: 60_000,
+    happened: false,
+  });
+  assert.equal(
+    at({ state: "starting" }, { machine: { ...machine, state: "Starting" } }),
+    null,
+  );
 });
 
 void test("how many work is counted of those that don't wait for the viewer, and not where one can't be told (githost#157)", () => {
