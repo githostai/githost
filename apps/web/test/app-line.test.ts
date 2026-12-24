@@ -23,7 +23,7 @@ void test("an app it has running is told by its port", () => {
 
 void test("one that stopped as it went to sleep says so, where it can be started again", () => {
   assert.deepEqual(appLine(held(false, vite), "s2", opens), {
-    line: "Its app stopped when it went to sleep.",
+    line: "Its app stopped after it had rested for a while.",
     act: "Start it again",
     ask: "Please start your app on port 5173 (node vite) again. It stopped when you went to sleep.",
   });

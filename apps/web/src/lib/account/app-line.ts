@@ -50,7 +50,7 @@ export function appLine(
         ask: null,
       }
     : {
-        line: `Its ${one ? "app" : "apps"} stopped when it went to sleep.`,
+        line: `Its ${one ? "app" : "apps"} stopped after it had rested for a while.`,
         act: one ? "Start it again" : "Start them again",
         ask: `Please start your ${one ? "app on port" : "apps on ports"} ${and(held.apps.map((a) => (a.program === null ? String(a.port) : `${String(a.port)} (${a.program})`)))} again. ${one ? "It" : "They"} stopped when you went to sleep.`,
       };

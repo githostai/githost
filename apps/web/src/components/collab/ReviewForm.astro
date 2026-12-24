@@ -186,7 +186,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
           </fieldset>
         )}
         <div class="rf-note">
-          <label for={`${id}-body`} class="rf-note-l">Comment <span class="hint">{feedback ? "optional; required to request changes" : "optional"}</span></label>
+          <label for={`${id}-body`} class="rf-note-l">Comment <span class="hint">{feedback ? <><span class="rf-opt">optional</span><span class="rf-must">required, to say what to change</span></> : "optional"}</span></label>
           <MarkdownBox><textarea id={`${id}-body`} name="body" data-keep="review" rows="3" placeholder={full ? "Say what to change, or why it's ready" : "What should they look at?"}></textarea></MarkdownBox>
         </div>
         {/* Begun on an older commit, then opened again (See what's new and Back, or Reload): it's of this one now. The
@@ -302,6 +302,9 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .rf-send { margin-left: auto; }
   /* The act names the answer once one is chosen. */
   .rf-l { display: none; }
+  /* Whether the note may be left empty follows the answer too. */
+  .rf-must, .review-form:has(input[value="REQUEST_CHANGES"]:checked) .rf-opt { display: none; }
+  .review-form:has(input[value="REQUEST_CHANGES"]:checked) .rf-must { display: inline; }
   .review-form:has(input[value="APPROVE"]:checked) .rf-l-APPROVE,
   .review-form:has(input[value="REQUEST_CHANGES"]:checked) .rf-l-REQUEST_CHANGES,
   .review-form:has(input[value="ASK"]:checked) .rf-l-ASK,

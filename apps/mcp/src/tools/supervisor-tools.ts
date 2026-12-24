@@ -1178,7 +1178,7 @@ function heldWords(
       (held.machine === null
         ? "where it runs"
         : (held.on === "codespace" ? "in " : "on ") + where) +
-      ". It starts by itself when another agent there finishes or goes to sleep."
+      ". It starts by itself when another agent there finishes or has rested for a while."
     );
   if (held.reason === "setup")
     return (

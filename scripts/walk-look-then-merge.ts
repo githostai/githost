@@ -100,6 +100,13 @@ export default async function walk(w: Walk): Promise<void> {
       "document.activeElement?.matches('#review textarea[name=body]') === true",
     ),
   );
+  const beside = page.locator("#review .rf-note-l").first();
+  check(
+    "the box says its words are needed",
+    /required, to say what to change/.test(await beside.innerText()) &&
+      !/optional/.test(await beside.innerText()),
+    await beside.innerText(),
+  );
   await everywhere("changes", "#review textarea[name=body]");
 
   await page.goto(`${at}/files`);

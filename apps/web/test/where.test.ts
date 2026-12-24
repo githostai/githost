@@ -438,11 +438,11 @@ void describe("heldWords", () => {
         running: 4,
         capacity: 4,
       }).line,
-      "Waiting for room on studio: 4 of 4 are running. It starts by itself when another agent there finishes or goes to sleep.",
+      "Waiting for room on studio: 4 of 4 are running. It starts by itself when another agent there finishes or has rested for a while.",
     );
     assert.equal(
       heldWords({ on: "computer", name: "studio", waits: "full" }).line,
-      "Waiting for room on studio. It starts by itself when another agent there finishes or goes to sleep.",
+      "Waiting for room on studio. It starts by itself when another agent there finishes or has rested for a while.",
     );
     assert.equal(
       heldWords({ ...cs, waking: true, standingBy: false }).head,
