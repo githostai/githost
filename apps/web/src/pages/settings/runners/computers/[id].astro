@@ -10,6 +10,7 @@ import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import MachineAgents from "../../../../components/runners/MachineAgents.astro";
 import MachineFacts from "../../../../components/runners/MachineFacts.astro";
+import RenameLink from "../../../../components/runners/RenameLink.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { answerMachine, readMachine, removeMachine, renameMachine } from "../../../../lib/account/machines";
 import { myOrgs } from "../../../../lib/account/orgs";
@@ -93,6 +94,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
 <SettingsLayout title={m.name} current="runners">
   <div class="stack-lg tr">
     <PageHeader title={m.name}>
+      <RenameLink slot="actions" />
       <Fragment slot="description">A computer your agents have worked on in Claude Code.{m.answer === "unasked" && !settled && <> You haven't said yet <a href="#transcripts">whether its transcripts come to githost</a>.</>}</Fragment>
       <Button slot="actions" href="/settings/runners">All computers</Button>
     </PageHeader>

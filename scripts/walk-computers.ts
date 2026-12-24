@@ -51,6 +51,7 @@ export default async function walk(w: Walk): Promise<void> {
     /Is DESKTOP-7F2KQ1L yours\?.*the tokens of the 2 agents used on it.*harbor\/release-notes-old.*Revoke….*harbor\/reviewer.*Revoke…/,
   );
   await four("computer");
+  await page.getByRole("link", { name: "Rename" }).click();
   await page.getByLabel("What to call it on githost").fill("Not mine, I think");
   await page.getByRole("button", { name: /^Save name$/ }).click();
   await page.waitForURL(/done=/);
