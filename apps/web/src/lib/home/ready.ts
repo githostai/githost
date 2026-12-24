@@ -174,7 +174,8 @@ export async function readQuestions(
 
 /** The computer's name in its question, as auth titles it (auth's machine-actor.ts), or did before it asked whose the computer is. */
 const NAMED = [
-  /^Another computer says it's (.*)\. Is it yours\?$/s,
+  // By a name it says, "as" one they've named themselves does (githost/githost#928).
+  /^Another computer says it's (.*?)(?:, as .* does)?\. Is it yours\?$/s,
   /^Is (.*) yours\?$/s,
   /^Transcripts from (.*)$/s,
 ];

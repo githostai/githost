@@ -1575,6 +1575,7 @@ describe("an agent's goal", () => {
           session,
           machineId: "m-1",
           name: "laptop",
+          called: null,
           transcripts: "machine",
           askedId: ACCOUNTS.person,
         },

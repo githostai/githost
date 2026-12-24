@@ -9,6 +9,7 @@
     "./start-words": "./src/start-words.ts",
     "./unheard": "./src/unheard.ts",
     "./standing": "./src/standing.ts",
+    "./left-out": "./src/left-out.ts",
     "./lfs": "./src/lfs.ts",
     "./reason": "./src/reason.ts",
     "./cannot-start": "./src/cannot-start.ts",
