@@ -15,6 +15,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { MAX_CHECKS } from "../protection/protection-routes.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -445,7 +446,12 @@ const REPO_ROUTES: readonly Route[] = [
     subrequests: 13,
     summary:
       "Put a kept tip back at its ref (replacing what's there), or at a new `ref` (contents:write, checked as a push): can (1), a path-limited writer's only to a new ref and only a commit that has been a branch's or tag's tip here (403), then the push hooks as a push of that tip (pushhooks-write.ts judgeWrite: ≤ 1 engine call and ≤ 2 hooks calls, none when no hook covers the ref and it isn't the default branch). `name` is the kept tip's whole name; another for its seq is 404. 422 with the hooks' refusal.",
-    rows: { read: 38, written: 22 },
+    rows: {
+      read: 38,
+      written: 22,
+      // A check the branch's rule requires, looked up at the tip put back.
+      each: { read: 4, written: 0, most: MAX_CHECKS },
+    },
   },
 ];
 

@@ -36,6 +36,7 @@ import { isEnded, isStarts, isRefName, keptName, ZERO_OID } from "./refs.ts";
 import * as RefsActor from "./refs-actor.ts";
 import * as RefsSql from "./refs-sql.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
+import { requirePassed } from "../protection/protection-checks.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import type * as PushHooks from "../pushhooks/pushhooks.ts";
 import * as PushHooksWrite from "../pushhooks/pushhooks-write.ts";
@@ -529,6 +530,11 @@ async function restoreKept(
             : "your writes are limited to some paths, so restore this tip to a new ref",
       });
   }
+  // Held by the branch's required checks as that push would be; a branch that's gone comes back as a new one does.
+  const pastChecks =
+    current === undefined
+      ? []
+      : requirePassed(context.sql, target, kept.oid, answer.bypasser);
   // Judged by the push hooks as a push of the kept tip would be (main's restore).
   const hooks = await judged(access, {
     ref: target,
@@ -555,7 +561,8 @@ async function restoreKept(
         type: "conflict",
         message: `${target} moved while restoring: it's at ${now2} now`,
       });
-    const reason = answer.bypass !== null ? "bypass" : "restore";
+    const reason =
+      answer.bypass !== null || pastChecks.length > 0 ? "bypass" : "restore";
     const write: Refs.Write = {
       act: answer.act,
       reason,
@@ -570,7 +577,7 @@ async function restoreKept(
           new: kept.oid,
           peeled: kept.peeled,
           forced: true,
-          skipped: answer.skipped,
+          skipped: [...answer.skipped, ...pastChecks],
         },
       ],
       write,
