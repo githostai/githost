@@ -1223,3 +1223,70 @@ fn a_file_kept_in_git_lfs_is_work_only_once_somebody_changes_it() {
     );
     let _ = std::fs::remove_dir_all(&wd);
 }
+
+/// The commit is saved with its pointer alone, so the file on disk may be the only one there is (githost#975).
+#[test]
+fn a_file_kept_in_git_lfs_is_saved_whole_while_githost_hasnt_its_commit() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("lfs-new");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let pointer = "version https://git-lfs.github.com/spec/v1\n\
+                   oid sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\nsize 5\n";
+    std::fs::write(repo.join("a.png"), pointer).unwrap();
+    git(&repo, &["add", "a.png"]);
+    git(&repo, &["commit", "-qm", "a picture"]);
+    std::fs::write(repo.join("a.png"), "hello").unwrap();
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(
+        git(&fake.bare("lfs-new"), &["show", &format!("{branch}:a.png")]),
+        "hello"
+    );
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// As on githost's own machines: git refuses to add the file, so it's never committed, and a save takes it whole
+/// (githost#975).
+#[test]
+fn a_file_git_refuses_to_add_without_git_lfs_is_saved_whole() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("lfs-refused");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let runner = format!("'{}'", env!("CARGO_BIN_EXE_githost-runner"));
+    for (name, value) in githostd::lfs::settings(false, &runner) {
+        // This machine may have git-lfs, so it's looked for by a name nothing has.
+        let value = value.replace("command -v git-lfs", "command -v no-git-lfs");
+        git(&repo, &["config", &format!("filter.lfs.{name}"), &value]);
+    }
+    std::fs::write(repo.join(".gitattributes"), "*.png filter=lfs -text\n").unwrap();
+    git(&repo, &["add", ".gitattributes"]);
+    git(&repo, &["commit", "-qm", "pictures are kept in Git LFS"]);
+    let picture = "a picture ".repeat(300_000);
+    std::fs::write(repo.join("a.png"), &picture).unwrap();
+    let add = std::process::Command::new("git")
+        .args(["add", "a.png"])
+        .current_dir(&repo)
+        // As a session's: a computer's own settings may call its git-lfs.
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&add.stderr);
+    assert!(!add.status.success(), "{said}");
+    assert!(said.contains("a.png belongs in Git LFS"), "{said}");
+
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    let saved = git(
+        &fake.bare("lfs-refused"),
+        &["show", &format!("{branch}:a.png")],
+    );
+    assert!(saved == picture.trim_end(), "{} bytes", saved.len());
+    let _ = std::fs::remove_dir_all(&wd);
+}

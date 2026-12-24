@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   leftWords,
+  sinceOf,
   sinceWords,
   type Since,
 } from "../src/lib/account/restart-words.ts";
@@ -96,4 +97,37 @@ void test("one still starting long after the press isn't said as if it had just 
     said(["scout", "back"], ["box", "back"]),
     "Both agents are running again|They go on with the same conversation, and read what was sent to them meanwhile.",
   );
+});
+
+void test("one is back only once its session is up: not while its start is held, nor when it isn't running", () => {
+  type Row = Parameters<typeof sinceOf>[0];
+  const none: Row = {
+    starting: false,
+    waiting: false,
+    working: false,
+    asleep: false,
+    asks: null,
+    trouble: null,
+  };
+  const asks = (on: string, thing: string | null): Row["asks"] => ({
+    id: 7,
+    since: 0,
+    on,
+    repoId: null,
+    thing,
+    machine: null,
+  });
+  const as = (row: Partial<Row>, unread = false): Since =>
+    sinceOf({ ...none, ...row }, unread);
+  assert.equal(as({ working: true, starting: true }), "starting");
+  assert.equal(as({ waiting: true }), "starting");
+  assert.equal(as({ working: true }), "back");
+  assert.equal(as({ asleep: true }), "back");
+  assert.equal(as({ asleep: true, asks: asks("message", null) }), "back");
+  assert.equal(as({ asks: asks("session", null) }), "back");
+  // Its computer is off: nothing is wrong with the agent, and it isn't running.
+  assert.equal(as({ asks: asks("computer", "offline") }), "not");
+  assert.equal(as({ asleep: true, asks: asks("codespace", "full") }), "not");
+  assert.equal(as({}), "not");
+  assert.equal(as({ working: true }, true), "starting");
 });
