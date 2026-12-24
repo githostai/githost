@@ -29,6 +29,11 @@ declare namespace App {
       readonly person: boolean;
       readonly repo: import("./components/RepoHeader.astro").Props;
     };
+    /** A job whose run was deleted, for pages/-/run-deleted.astro. */
+    runDeleted?: {
+      readonly job: import("./lib/api").CiJob;
+      readonly repo: import("./components/RepoHeader.astro").Props;
+    };
     /** An edit refused because its text changed since, for pages/-/edit-conflict.astro. */
     editConflict?: import("./lib/edit-conflict").EditConflict & {
       /** The page the form posts to. */
