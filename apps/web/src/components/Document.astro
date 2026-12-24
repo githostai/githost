@@ -26,7 +26,7 @@ const { title, rest } = splitTitle(html);
 const url = (v: string) => /^https?:\/\/\S+$/.test(v);
 ---
 <div class="doc">
-  {hidden.length > 0 && <div class="doc-hidden small"><HiddenText words={hidden} alone /></div>}
+  {hidden.length > 0 && <div class="doc-hidden small"><HiddenText words={hidden} alone align="end" /></div>}
   <article class="doc-body">
     <div class="markdown doc-text">
       {title && <Fragment set:html={headingLinks(title)} />}

@@ -12,11 +12,13 @@ interface Props {
   words: readonly string[];
   /** On a line of its own, it starts a sentence. */
   alone?: boolean;
+  /** Which edge of the words the panel lines up with: "end" where they stand at the right. */
+  align?: "start" | "end";
 }
-const { words, alone = false } = Astro.props;
+const { words, alone = false, align = "start" } = Astro.props;
 ---
 {words.length > 0 && (
-  <Popover class="hidden-text" buttonClass="hidden-text-btn" panelClass="hidden-text-panel" align={alone ? "end" : "start"}>
+  <Popover class="hidden-text" buttonClass="hidden-text-btn" panelClass="hidden-text-panel" align={align}>
     <Fragment slot="button">{alone ? "Has" : "has"} hidden text</Fragment>
     <p>The page leaves this out. An agent that reads the text sees it.</p>
     {words.map((w) => <pre tabindex="0"><Hl text={w} /></pre>)}
