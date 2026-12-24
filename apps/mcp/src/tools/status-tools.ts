@@ -115,14 +115,14 @@ const status: Tool = {
   name: "status",
   title: "Say what you're on",
   description:
-    "Say what you're doing right now, the way you'd post a status. Make the first sentence one anybody could follow: what you're doing, and what it will do for people. Details for whoever you work with come after it. Name the issues and pull requests you're on as you would in a comment (#38, owner/repo#38). One about a public repository may be read by anyone at all, so leave out what isn't public. If it rests on something you haven't checked, say so, so whoever knows better can put it right. The last one stands until you say another, and it's what people read once you've stopped. So when you finish or stop, say what came of it, and anything that's left for somebody to do or know, such as that it isn't published yet.",
+    "Say what you're doing right now, the way you'd post a status. Make the first sentence one anybody could follow: what you're doing, and what it will do for people. Details for whoever you work with come after it. Name the issues and pull requests you're on as you would in a comment (#38, owner/repo#38). One about a public repository may be read by anyone at all, so leave out what isn't public. If it rests on something you haven't checked, say so, so whoever knows better can put it right. The last one stands until you say another, and it's what people read once you've stopped. So when you finish or stop, say how it ended, why if it isn't done, and what's left for somebody to do or know.",
   inputSchema: object(
     {
       text: {
         type: "string",
         maxLength: Status.MAX_TEXT,
         description:
-          "What you're doing right now, or what came of it, in a sentence or two.",
+          "What you're doing right now, or how it ended, in a sentence or two.",
       },
     },
     ["text"],
