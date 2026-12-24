@@ -3,10 +3,18 @@
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
 import type * as Inbound from "@githost/lib/inbound";
+import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Runner from "./runner.ts";
+
+/** A computer as an Account answers it that still runs release 60: it knows no name but the computer's own. */
+type OlderView = Older<Runner.View, "callsItself">;
+const viewIn = (v: OlderView): Runner.View => ({
+  ...v,
+  callsItself: v.callsItself ?? null,
+});
 
 /** `GET /runners`: the account's runners. */
 async function listRunners(
@@ -20,7 +28,17 @@ async function listRunners(
     "/runners",
     null,
   );
-  return response.json<Runner.List>();
+  const list = await response.json<
+    Omit<Runner.List, "runners" | "removed"> & {
+      readonly runners: readonly OlderView[];
+      readonly removed: readonly OlderView[];
+    }
+  >();
+  return {
+    ...list,
+    runners: list.runners.map(viewIn),
+    removed: list.removed.map(viewIn),
+  };
 }
 
 /** `GET /runners/:id`: one runner. */
@@ -36,7 +54,9 @@ async function getRunner(
     "/runners/" + segment(id),
     null,
   );
-  return response.json<Runner.Detail>();
+  const { keyFound, ...view } =
+    await response.json<Older<Runner.Detail, "callsItself">>();
+  return { ...viewIn(view), keyFound };
 }
 
 /**
@@ -65,6 +85,23 @@ async function adderGone(
   await Client.callAccount(access, ref, "POST", "/runners/adder-gone", {
     json: body,
   });
+}
+
+/** `PATCH /runners/:id`: give a computer a name of its owner's own. 422 for one that's taken, or no name. */
+async function renameRunner(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  id: string,
+  name: string,
+): Promise<Runner.View> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "PATCH",
+    "/runners/" + segment(id),
+    { json: { name } },
+  );
+  return response.json<Runner.View>();
 }
 
 /** `DELETE /runners/:id`: remove a runner. */
@@ -229,6 +266,7 @@ export {
   listRunners,
   getRunner,
   removeRunner,
+  renameRunner,
   linkRunner,
   runnerSaid,
   verifyRunner,

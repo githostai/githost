@@ -184,6 +184,7 @@ const PORTED = new Set([
   "GET /runners/:id/takes/:accountId",
   "PUT /runners/:id/allowed/:accountId",
   "DELETE /runners/:id/allowed/:accountId",
+  "PATCH /runners/:id",
   "DELETE /runners/:id",
   "POST /runner/verify",
   "POST /runner/leave",
@@ -304,7 +305,7 @@ const agentsSession = async (): Promise<void> => {
 const SETUP: Readonly<Record<string, () => Promise<void>>> = {
   "a person lists their runners": personsRunner,
   "a person reads one of their runners": personsRunner,
-  "a person sizes their runner": personsRunner,
+  "a person gives their computer a name": personsRunner,
   "a capacity past 64 is refused": personsRunner,
   "a person removes their runner": personsRunner,
   "a person lets their agent start agents on their computer": personsRunner,

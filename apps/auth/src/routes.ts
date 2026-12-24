@@ -1019,7 +1019,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 120, written: 2 },
     summary:
-      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). On a token, the yes records the token's id (`addedThrough`), and a wrong word ends the code. Again, it's as it was. 404 for anything else.",
+      "{words, others, name?}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). `name` is what to call it here, in place of what it calls itself: 422 for one another computer has. On a token, the yes records the token's id (`addedThrough`), and a wrong word ends the code. Again, it's as it was. 404 for anything else.",
   },
   {
     aspect: "join",
@@ -1097,6 +1097,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary: "One runner.",
     // One runner by its key: 2 R beside one or 100 (runner-rows.test.ts).
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "runner",
+    method: "PATCH",
+    path: "/runners/:id",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{name}: call a computer something else on githost (whoever may remove it; whichMembers, 1). What it calls itself is kept beside it (`callsItself`). In its owner's audit log; its RunnerQueue is told by the queued runner/renamed. The computer. 422 for a name another of the owner's computers has, one a start already means (githost, codespaces), or none.",
+    rows: { read: 230, written: 25 },
   },
   {
     aspect: "runner",

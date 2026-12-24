@@ -122,6 +122,7 @@ const ROUTES: readonly (readonly [string, string, unknown, number])[] = [
   ["GET /machines", "/machines", null, 200],
   ["PUT /machines/:id", "/machines/m0", { answer: "githost" }, 200],
   ["DELETE /machines/:id", "/machines/m0", null, 204],
+  ["PATCH /runners/:id", "/runners/r0", { name: "Studio" }, 200],
   ["DELETE /runners/:id", "/runners/r0", null, 204],
 ];
 

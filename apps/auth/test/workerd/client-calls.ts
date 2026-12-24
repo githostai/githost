@@ -725,6 +725,16 @@ const CALLS = {
       Number(arg(f, 1)),
       "removed",
     ),
+  "PATCH /runners/:id": (
+    f: Fixture<{ readonly name: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    RunnerClient.renameRunner(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      f.body.name,
+    ),
   "DELETE /runners/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

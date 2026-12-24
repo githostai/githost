@@ -650,6 +650,12 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.getRunners(access);
       case "GET /runners/:id":
         return await RunnerDomain.getRunner(access, params["id"] ?? "");
+      case "PATCH /runners/:id":
+        return await RunnerDomain.patchRunner(
+          access,
+          params["id"] ?? "",
+          request,
+        );
       case "DELETE /runners/:id":
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":
