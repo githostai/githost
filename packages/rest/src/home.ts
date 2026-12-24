@@ -365,6 +365,9 @@ export async function homeNeeds(
       ...agents.flatMap((a) => [a.agentId, a.lead, a.startedBy]),
       ...groups.flatMap((g) => [g.lead, g.about]),
     ].flatMap((id) => (id !== null && isAgentId(id) ? [id] : [])),
+    ...agents.flatMap((a) =>
+      a.window === undefined ? [] : [a.window.account],
+    ),
   ]);
   const bot = (id: number) => {
     const login = named.get(id)?.login ?? null;
@@ -432,6 +435,16 @@ export async function homeNeeds(
       message_id: a.message,
       // How many more questions of its own wait for the reader, in messages and comments.
       other_questions_count: a.others ?? 0,
+      // For one stopped with its goal not done, asleep in a Claude Code window that githost can't open: whose computer
+      // it's on (`owner` null: that person isn't found), and its name where it's the reader's own.
+      window:
+        a.window === undefined
+          ? null
+          : {
+              yours: a.window.account === viewer,
+              owner: accounts.get(a.window.account)?.login ?? null,
+              computer: a.window.computer,
+            },
     })),
   };
 }

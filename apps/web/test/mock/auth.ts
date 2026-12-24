@@ -167,7 +167,25 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
       description: "Fix the typo and push to main",
     }),
   },
-  search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
+  search: { tool: "WebSearch", input: '{"query":"tide tables lisbon"}' },
+  web: {
+    tool: "WebFetch",
+    input: JSON.stringify({
+      url: "https://tides.example/lisbon/2027",
+      prompt: "List the high tides in January",
+    }),
+  },
+  server: {
+    tool: "mcp__linear__create_issue",
+    input: JSON.stringify({
+      team: "Harbor",
+      title: "The index reloads twice",
+      description: "Seen on every page with more than 100 notes.",
+    }),
+    reason:
+      "Creates an issue in a Linear team.\n\nThe issue is visible to everybody in the workspace, and its team is notified.",
+  },
+  unsaidserver: { tool: "mcp__linear__list_teams", input: "{}" },
 };
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
@@ -2596,7 +2614,15 @@ async function sessionRoutes(
     path === "/session/list" &&
     at.name === `a${String(TERN)}`
   )
-    return json(JSON.stringify({ sessions: [], begun: false, next: null }));
+    return json(
+      JSON.stringify({
+        sessions: [],
+        begun: false,
+        offline: null,
+        lost: null,
+        next: null,
+      }),
+    );
   const fixture = record(record(JSON.parse(at.env.SESSIONS))[at.name]);
   if (Object.keys(fixture).length === 0) return undefined;
   const byId = record(fixture.byId);
@@ -2609,6 +2635,8 @@ async function sessionRoutes(
           (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
         ),
         begun: true,
+        offline: null,
+        lost: null,
         afresh: at.name === `a${String(TIDY)}`,
         // builder-1 has six subagents at work.
         tasks:

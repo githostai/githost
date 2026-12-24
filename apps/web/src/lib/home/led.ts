@@ -245,7 +245,10 @@ function stoppedOf(
 
 /** A computer that's been offline a day or more, with agents asleep on it that have something of the reader's to do. */
 export interface AwayComputer {
-  readonly name: string;
+  /** Null where the reader isn't told it: the computer is somebody else's (githost#994). */
+  readonly name: string | null;
+  /** Whose it is, by account id, where that's known. */
+  readonly of: number | null;
   readonly since: number;
   /** By id, the first of them. */
   readonly agents: readonly number[];
@@ -259,12 +262,17 @@ export function awayOf(
   away: readonly Listing.Away[],
   held: ReadonlySet<number>,
 ): AwayComputer[] {
-  const by = new Map<string, Listing.Away[]>();
-  for (const a of away.filter((x) => !held.has(x.accountId)))
-    by.set(a.computer, [...(by.get(a.computer) ?? []), a]);
-  return [...by]
-    .map(([name, on]) => ({
-      name,
+  // Two people's computers without their names are still two. One person's are said as one, which is all that's told.
+  const by = new Map<string, readonly [Listing.Away, ...Listing.Away[]]>();
+  for (const a of away.filter((x) => !held.has(x.accountId))) {
+    const key = JSON.stringify([a.account, a.computer]);
+    const on = by.get(key);
+    by.set(key, on === undefined ? [a] : [...on, a]);
+  }
+  return [...by.values()]
+    .map((on) => ({
+      name: on[0].computer,
+      of: on[0].account,
       since: Math.min(...on.map((a) => a.since)),
       agents: on.map((a) => a.accountId),
     }))

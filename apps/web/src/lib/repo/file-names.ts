@@ -9,6 +9,10 @@ export const isMarkdown = (name: string): boolean =>
 export const isWebPage = (name: string): boolean =>
   /\.html?$/i.test(name.trim());
 
+/** A workflow, by its path: what repo takes as one (apps/repo/src/ci/ci-control-ops.ts). */
+export const isWorkflow = (path: string): boolean =>
+  /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path);
+
 /** How many of a web page's newest changes say who made it (components/RunningPage.astro): one read either way. */
 export const CHANGES_READ = 10;
 

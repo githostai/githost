@@ -10,7 +10,7 @@
 //! again tomorrow, it still couldn't be.
 
 use crate::ended::{self, Beside, Bundle, Kept, LargeFile, Reach};
-use crate::kept_zip::{CHANGED, MISSING, NOTE, Out, PIECE, Upload, Zip, slashed};
+use crate::kept_zip::{CHANGED, NOT_LOOKED_IN, NOTE, Out, PIECE, Upload, Zip, slashed};
 use crate::memory::path_of;
 use serde::Serialize;
 use std::cell::RefCell;
@@ -212,7 +212,11 @@ impl OneClone<'_> {
         }
         for path in &kept.unread {
             let path = path_of(path);
-            files.missing.push(format!("{CHANGED}/{}", slashed(&path)));
+            files.missing.push(if path.starts_with(".git") {
+                format!("{} (git's own)", slashed(&path))
+            } else {
+                format!("{CHANGED}/{}", slashed(&path))
+            });
         }
         let large = bundle.as_ref().map_or(&[][..], |b| b.large);
         let (mut there, mut never) = (false, Vec::new());
@@ -230,6 +234,12 @@ impl OneClone<'_> {
             }
         }
         let mut text = self.first_words(kept);
+        if let Some(lost) = &kept.lost {
+            text += &format!(
+                "\nNot all the commits of {lost} could be read, so the newest aren't here. The files are, as they were \
+                 in the folder.\n"
+            );
+        }
         if !left.changed.is_empty() {
             text += &format!("\n{CHANGED}/\n  Each file that was new or changed.\n");
         }
@@ -422,9 +432,7 @@ fn loose(from: &From, folder: &Folder, name: &str, out: &dyn Out) -> Res<Option<
         |at| files.add("", folder.path, at),
     );
     if !whole {
-        files
-            .missing
-            .push("What's in folders that couldn't be looked in".into());
+        files.missing.push(NOT_LOOKED_IN.into());
     }
     // What an end here couldn't push, where its clone may be gone.
     for (bundle, _) in ended::bundles(folder.path) {
@@ -524,21 +532,6 @@ impl Files {
 
     /// All of them into `zip`, then the names of those that couldn't be read: how many are in.
     fn write(&mut self, zip: &mut Zip) -> Res<usize> {
-        let mut written = 0;
-        for (name, path) in &self.found {
-            if zip.file_if_read(name, path)? {
-                written += 1;
-            } else {
-                self.missing.push(name.clone());
-            }
-        }
-        if !self.missing.is_empty() {
-            let names = self.missing.join("\n");
-            zip.text(
-                MISSING,
-                &format!("These couldn't be read, or not to the end:\n\n{names}\n"),
-            )?;
-        }
-        Ok(written)
+        zip.files(&self.found, &mut self.missing)
     }
 }

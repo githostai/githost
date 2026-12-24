@@ -25,7 +25,7 @@ import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Feed from "../src/tenant/feed/feed.ts";
-import type * as Listing from "../src/tenant/listing/listing.ts";
+import * as Listing from "../src/tenant/listing/listing.ts";
 import * as DirectorySql from "../src/tenant/directory/directory-sql.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as IncidentSql from "../src/tenant/listing/incident-sql.ts";
@@ -538,6 +538,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,
@@ -1172,6 +1173,7 @@ describe("the owner's listing row", () => {
             s,
             null,
             null,
+            null,
             5,
           );
         for (let i = 0; i < n; i++) {
@@ -1726,6 +1728,7 @@ describe("the owner's listing row", () => {
           : null,
         null,
         null,
+        null,
         at,
       );
     };
@@ -1848,6 +1851,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,
@@ -1984,10 +1988,11 @@ describe("the owner's listing row", () => {
     expect(answered.away).toEqual([]);
     // Asleep on a computer that's been offline a day, it's said where something of the person's waits there: a goal
     // still open, or a message unread (githost#944).
-    const offline = (since: number) =>
+    const offline = (since: number, whose: number = A.person) =>
       within((sql) => {
         sql.exec(
-          "UPDATE agent_listing SET run_state = 'asleep', run_offline = 'laptop', run_offline_since = ? WHERE account_id = ?",
+          "UPDATE agent_listing SET run_state = 'asleep', run_offline = 'laptop', run_offline_of = ?, run_offline_since = ? WHERE account_id = ?",
+          whose,
           since,
           id(6),
         );
@@ -2011,7 +2016,12 @@ describe("the owner's listing row", () => {
         steering: true,
       });
     });
-    const gone = { accountId: id(6), computer: "laptop", since: 5 };
+    const gone = {
+      accountId: id(6),
+      account: A.person,
+      computer: "laptop",
+      since: 5,
+    };
     expect(await away()).toEqual([gone]);
     await within((sql) => {
       TimelineSql.hear(sql, {
@@ -2024,6 +2034,11 @@ describe("the owner's listing row", () => {
     expect(await away()).toEqual([]);
     await goal(5, "working");
     expect(await away()).toEqual([gone]);
+    // Somebody else's own: whose it is, and not its name (githost#994).
+    await offline(5, A.stranger);
+    expect(await away()).toEqual([
+      { ...gone, account: A.stranger, computer: null },
+    ]);
     // Closed this morning, nobody needs to hear.
     await offline(Date.now() - 3_600_000);
     expect(await away()).toEqual([]);
@@ -2750,7 +2765,7 @@ describe("the owner's listing row", () => {
       offline,
       trying,
     });
-    const laptop = { computer: "laptop", since: 15 };
+    const laptop = { account: A.person, computer: "laptop", since: 15 };
     await deliver(AGENT, [
       {
         type: "account/created",
@@ -2765,6 +2780,13 @@ describe("the owner's listing row", () => {
       run(2, "asleep", laptop),
     ]);
     const row = () => within((sql) => ListingSql.select(sql, AGENT));
+    // As the person who owns the agent reads it.
+    const heard = async (): Promise<unknown> =>
+      await ok(
+        "GET",
+        "/agents/listing/rows?ids=" + String(AGENT),
+        await personSeal(),
+      );
     expect(await row()).toMatchObject({ offline: laptop, incident: null });
     // Nothing somebody has to put right, so nobody is told it's stuck.
     expect(
@@ -2776,6 +2798,7 @@ describe("the owner's listing row", () => {
     expect((await row())?.offline).toBeNull();
     await deliver(AGENT, [run(4, "asleep", laptop)]);
     expect((await row())?.offline).toEqual(laptop);
+    expect(await heard()).toMatchObject({ agents: [{ offline: laptop }] });
     await ok(
       "POST",
       "/replication/deliver",
@@ -2795,6 +2818,117 @@ describe("the owner's listing row", () => {
     expect(await row()).not.toHaveProperty("trying");
     await deliver(AGENT, [run(8, "asleep", null)]);
     expect(await row()).not.toHaveProperty("trying");
+  });
+
+  it("names an offline computer to whose own it is, and an organization's to everyone (githost#994)", () => {
+    const mine = { account: 7, computer: "Mona's laptop", since: 15 };
+    const unnamed = { ...mine, computer: null };
+    expect(Listing.offlineHeardBy(mine, 7, null)).toEqual(mine);
+    expect(Listing.offlineHeardBy(mine, 8, null)).toEqual(unnamed);
+    expect(Listing.offlineHeardBy(mine, 8, 9)).toEqual(unnamed);
+    const shared = { ...mine, account: 9, computer: "build-1" };
+    expect(Listing.offlineHeardBy(shared, 8, 9)).toEqual(shared);
+    // One from an Account that hasn't said whose it is: named to nobody, since it may be a person's.
+    const unsaid = { account: null, computer: "laptop", since: 15 };
+    expect(Listing.offlineHeardBy(unsaid, 8, null)).toEqual({
+      ...unsaid,
+      computer: null,
+    });
+    // A service judges its own readers.
+    expect(Listing.offlineHeardBy(mine, null, 9)).toEqual(mine);
+    expect(Listing.offlineHeardBy(null, 8, 9)).toBeNull();
+  });
+
+  it("keeps the window it's asleep in, while it sleeps, and asks nobody for anything (githost#981)", async () => {
+    const run = (
+      seq: number,
+      state: "asleep" | "running",
+      window: unknown,
+    ): object => ({
+      type: "account/run",
+      seq,
+      at: seq * 10,
+      accountId: AGENT,
+      state,
+      since: 20,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+      window,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: true,
+      goal: null,
+      stopped: null,
+      offline: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/scout",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+    ]);
+    const send = async (event: object): Promise<unknown> => {
+      await ok(
+        "POST",
+        "/replication/deliver",
+        await serviceSeal("replication", null),
+        { stream: { kind: "account", id: AGENT }, events: [event] },
+      );
+      return await within((sql) => ListingSql.select(sql, AGENT));
+    };
+    const laptop = { account: A.person, computer: "Mona's laptop" };
+    expect(await send(run(2, "asleep", laptop))).toMatchObject({
+      window: laptop,
+      incident: null,
+    });
+    // Nobody has to put anything right: resting there with nothing to do is how most of them end a day.
+    expect(
+      await within((sql) =>
+        sql.exec("SELECT needs FROM agent_listing").toArray(),
+      ),
+    ).toEqual([{ needs: null }]);
+    expect(await send(run(3, "running", laptop))).not.toHaveProperty("window");
+    // The name is told to whose computer it is, and to anyone else that it's theirs: it often says who they are.
+    const heard = async (): Promise<unknown> =>
+      await ok(
+        "GET",
+        "/agents/listing/rows?ids=" + String(AGENT),
+        await personSeal(),
+      );
+    await send(run(4, "asleep", laptop));
+    expect(await heard()).toMatchObject({ agents: [{ window: laptop }] });
+    const theirs = { account: A.person + 1000, computer: "Hubert's laptop" };
+    expect(await send(run(5, "asleep", theirs))).toMatchObject({
+      window: theirs,
+    });
+    expect(await heard()).toMatchObject({
+      agents: [{ window: { account: theirs.account, computer: null } }],
+    });
+    // Said in a shape this doesn't know, or by an account that doesn't say it yet, it isn't known.
+    expect(
+      await send(run(6, "asleep", { ...laptop, computer: "" })),
+    ).not.toHaveProperty("window");
+    expect(await send(run(7, "asleep", laptop))).toMatchObject({
+      window: laptop,
+    });
+    expect(await send(run(8, "asleep", undefined))).not.toHaveProperty(
+      "window",
+    );
   });
 
   it("keeps that its last session ended before it began, until the next one (githost#981)", async () => {
@@ -3224,7 +3358,7 @@ describe("the owner's listing row", () => {
     expect(await after(run(150, "asleep", 150))).toBe(150);
     // Its computer goes offline in a turn, and githost ends the turn later: it did nothing after that.
     expect(await after(run(152, "running", 152))).toBe(152);
-    const gone = { computer: "MacBook", since: 154 };
+    const gone = { account: A.person, computer: "MacBook", since: 154 };
     expect(await after(run(158, "asleep", 158, null, gone))).toBe(154);
     // Its words, cut to what a row of a list shows, and when they were said.
     const words = "Reading the logs. ".repeat(40);
@@ -3543,6 +3677,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
         },
+        null,
         null,
         null,
         null,
@@ -4149,11 +4284,14 @@ describe("the owner's listing row", () => {
       creatorLeft: true,
     });
     const waiting = await held(
-      "head_id = NULL, run_state = 'asleep', run_offline = 'laptop', run_offline_since = 9",
+      "head_id = NULL, run_state = 'asleep', run_offline = 'laptop', run_offline_since = 9, run_offline_of = " +
+        String(A.person) +
+        ', run_window = \'{"account":1,"computer":"laptop"}\'',
     );
     expect(await row(A.person)).toMatchObject({
       unavailable: false,
-      offline: { computer: "laptop", since: 9 },
+      offline: { account: A.person, computer: "laptop", since: 9 },
+      window: { account: 1, computer: null },
     });
     expect({ ...waiting, headId: spent.headId }).toEqual(spent);
     // Whole answers, so a field added later can't tell one from another. Whose agent it is, whoever

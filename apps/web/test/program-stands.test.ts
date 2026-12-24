@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as Goal from "@githost/auth/goal";
 import {
+  doingNow,
   restsWithPerson,
   standsOf,
   toldSince,
@@ -256,4 +257,35 @@ void test("a question is said while the lead works on, until its person answers"
   assert.equal(during(resting("mention", 7)), "working");
   // It goes on, so an open page goes on asking how it is.
   assert.equal(restsWithPerson("working", "works-and-asks"), false);
+});
+
+void test("the lead's status is shown while it says more than its last comment, and nothing is asked (githost#996)", () => {
+  const status = { text: "Waiting for the write limit.", at: 50, home: null };
+  const lead = (at: number, editedAt: number | null = null) =>
+    ({ by: "lead", at, editedAt }) as const;
+  assert.equal(doingNow(status, "working", [lead(40)]), status);
+  // Before its first comment, and when it stopped without one.
+  assert.equal(doingNow(status, "reading", []), status);
+  assert.equal(doingNow(status, "silent", []), status);
+  // What its person said since doesn't make it older than its own comment.
+  assert.equal(
+    doingNow(status, "waits", [
+      lead(40),
+      { by: "you", at: 60, editedAt: null },
+    ]),
+    status,
+  );
+  // A comment as new, or brought up to date since, says it better.
+  assert.equal(doingNow(status, "working", [lead(50)]), null);
+  assert.equal(doingNow(status, "working", [lead(40, 55)]), null);
+  // Something is asked of its person, or it's over: that's what they read.
+  for (const stands of [
+    "asks",
+    "says-done",
+    "finished",
+    "told",
+    "spent",
+  ] as const)
+    assert.equal(doingNow(status, stands, [lead(40)]), null, stands);
+  assert.equal(doingNow(null, "working", []), null);
 });

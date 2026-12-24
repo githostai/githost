@@ -5,6 +5,7 @@ import {
   causeAndRemedy,
   causeOfMany,
   causeWords,
+  tryingWords,
 } from "@githost/auth/cause-words";
 import {
   actOf,
@@ -715,4 +716,33 @@ void test("a question open in its session waits for whoever may answer it, and a
   assert.match(whenRead(open, "ada"), /reads this after that/);
   // One it fell asleep on is over: a message wakes it.
   assert.match(whenRead({ ...open, asleep: true }, "ada"), /This wakes it/);
+  // In a window githost can't open, nothing wakes it (githost#981).
+  const shut = { ...open, asleep: true, window: { computer: "reef-laptop" } };
+  assert.equal(
+    whenRead(shut, "ada"),
+    "It reads this once Claude Code is open and connected on reef-laptop.",
+  );
+  assert.match(
+    whenRead({ ...shut, window: { computer: null } }, "ada"),
+    /on somebody else's computer\.$/,
+  );
+  // Nor does a message to one githost couldn't wake, and is about to try again.
+  assert.equal(
+    whenRead(
+      {
+        ...of,
+        asleep: true,
+        trying: { cause: "secrets-unread", until: 9 },
+      },
+      "ada",
+    ),
+    "It reads this once githost has started it.",
+  );
+});
+
+void test("what githost tries again is said as the agent's own page says it (githost#981)", () => {
+  assert.equal(
+    tryingWords("secrets-unread"),
+    "Waiting for its secrets, which githost couldn't read",
+  );
 });

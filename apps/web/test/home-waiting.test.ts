@@ -35,6 +35,7 @@ const asks = (login: string, over: Partial<Agent> = {}): Agent => ({
   asked_on: { repository_id: 5, type: "Issue", number: 1 },
   message_id: null,
   other_questions_count: 0,
+  window: null,
   ...over,
 });
 const needs = (...agents: Agent[]): Needs => ({
@@ -366,7 +367,7 @@ void test("a step an agent asks to be allowed is under what stops others while i
       repoId: null,
       href: "/agents/mara/scout#question",
       act: "Answer",
-      step: { wants: "run a command", what, waits },
+      step: { wants: "run a command", what, waits, held: false },
     });
   const question = line("mention", { who: "mara/ebb" });
   const [first, going] = waitingOf(from({ ready: [step(false), question] }));
@@ -402,4 +403,59 @@ void test("a step an agent asks to be allowed is under what stops others while i
     waitingOf(from({ ready: [step(false, "x".repeat(500))] }))[0]?.step ?? "",
     /^x{160}…$/,
   );
+});
+
+void test("a computer's question is the computer's, though it says which agent was used there (githost#916)", () => {
+  const [row] = waitingOf(
+    from({ ready: [line("transcripts", { who: "mara/scout", since: 5 })] }),
+  );
+  // scout is named in the words, and has no row of its own for it: it isn't what waits.
+  assert.equal(row?.who, null);
+  assert.equal(row.computer, true);
+  assert.equal(row.since, 5);
+});
+
+void test("a question Claude Code stands still for is said in its own words, in place of the line that one is open (githost#841)", () => {
+  const held = (wants: string, what: string) =>
+    line("permission", {
+      who: "mara/scout",
+      since: T0 + HOUR,
+      repo: null,
+      repoId: null,
+      href: "/agents/mara/scout#question",
+      act: "Answer",
+      step: { wants, what, waits: true, held: true },
+    });
+  const session = needs(
+    asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),
+  );
+  const rows = waitingOf(
+    from({ needs: session, ready: [held("run a command", "make deploy")] }),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.step, "make deploy");
+  assert.equal(
+    rows[0].words,
+    "Asks to run a command, and does nothing else until you answer.",
+  );
+  assert.equal(rows[0].since, T0);
+  assert.equal(rows[0].act?.href, "/agents/mara/scout#question");
+  // One with choices is a question, quoted, and no command.
+  const [choice] = waitingOf(
+    from({ ready: [held("ask you something", "Feet or meters?")] }),
+  );
+  assert.equal(choice?.quote, "Feet or meters?");
+  assert.equal(choice.step, undefined);
+  assert.equal(
+    choice.words,
+    "Asks you a question, and does nothing else until you answer.",
+  );
+  // What it asked in a comment is another question, and stays.
+  const [comment] = waitingOf(
+    from({
+      needs: needs(asks("mara/scout")),
+      ready: [held("run a command", "make deploy")],
+    }),
+  );
+  assert.equal(comment?.step, undefined);
 });

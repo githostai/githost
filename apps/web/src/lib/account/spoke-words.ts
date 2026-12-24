@@ -69,6 +69,18 @@ export interface Spoke {
     readonly answered?: boolean | undefined;
   } | null;
   readonly retired: boolean;
+  /**
+   * The Claude Code window it's asleep in, which githost can't open (githost#981): its computer's name, where that's the
+   * viewer's own. Undefined where it isn't in one, or that isn't known.
+   */
+  readonly window?: { readonly computer: string | null } | undefined;
+  /**
+   * What kept githost from waking it, and when githost tries again by itself (githost#981): it's asleep, and isn't
+   * resting. Undefined where that isn't so, or isn't known.
+   */
+  readonly trying?:
+    | { readonly cause: string; readonly until: number | null }
+    | undefined;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
   readonly goal: HeldGoal | null;
@@ -290,6 +302,24 @@ export function waitsOnYou(
     : null;
 }
 
+/**
+ * What writing to an agent does while the Claude Code window it works in isn't heard from: its words wait there. githost
+ * can't tell a closed window from one that's cut off, so neither is said (githost#167). `computer` is its name where
+ * it's the reader's own; `owner`, whose it is otherwise, where that's known.
+ */
+export function windowWords(
+  who: string,
+  on: { readonly computer: string | null; readonly owner?: string | null },
+): string {
+  if (on.computer !== null)
+    return `githost can't hear from Claude Code on ${on.computer}. Open it there: what you write to ${who} waits until then.`;
+  const whose =
+    on.owner === undefined || on.owner === null
+      ? "somebody else's"
+      : `${on.owner}'s`;
+  return `githost can't hear from Claude Code on ${whose} computer. What you write to ${who} waits until it's open there.`;
+}
+
 /** Since when it has been stopped with its goal not done, waiting for a word from whoever it answers to (githost#834); null: it isn't. */
 export const idleSince = (a: Spoke): number | null =>
   a.retired || a.trouble !== null || a.working
@@ -337,7 +367,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
     return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
-  if (t?.kind === "away") return `It reads this when ${t.computer} is back.`;
+  if (t?.kind === "away")
+    return `It reads this when ${t.computer ?? "its computer"} is back.`;
   if (t?.kind === "fault") {
     if (t.cause === "budget" || t.cause === "budget-spent")
       return "It's out of budget. It reads this once it's funded.";
@@ -355,6 +386,10 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)
     return "It's waiting for a place to run in. It reads this once it starts.";
+  if (a.window !== undefined)
+    return `It reads this once Claude Code is open and connected on ${a.window.computer ?? "somebody else's computer"}.`;
+  if (a.trying !== undefined)
+    return "It reads this once githost has started it.";
   // A list doesn't ask each agent's computer whether it's on, so it says what would keep it asleep (githost#926).
   if (a.asleep)
     return a.asks !== null
@@ -413,7 +448,8 @@ export type Trouble =
   /** It waits for its computer, which is offline, and goes on by itself once that's back (githost#944). */
   | {
       readonly kind: "away";
-      readonly computer: string;
+      /** Its name; null where that isn't the viewer's to read (githost#994). */
+      readonly computer: string | null;
       readonly since: number | null;
     }
   /** It runs, and nothing sent to it is reaching it. */

@@ -181,6 +181,9 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
     for a goal with no version recorded, until the goal next changes.
   - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`
     once whoever set the goal, or the person the agent answers to, writes to it.
+  - `window`, beside `held_goal`, is `{"owner_id", "computer"}` while the agent is asleep in a Claude Code window on
+    somebody's own computer, which githost can't open: what's sent waits until Claude Code is open and connected there.
+    `owner_id` is whose computer it is, and `computer` its name where that's you, or `null`. `null` for any other agent.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
 - `GET /api/v3/user/spend?days=&day=&time_zone=`: [where the money went](#where-the-money-went).
 - `POST /api/v3/user/agents` `{"name", "display_name"?, "repositories"?, "role"?, "budget_usd"?, "models"?, "max_effort"?, "may_start"?, "secrets"?, "token"?}`

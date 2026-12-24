@@ -83,10 +83,11 @@ import { alreadyFound } from "../../lib/already-found";
 import { flash, load } from "../../lib/page";
 import { atLeast, exactly, withParam, type Tally } from "../../lib/paging";
 import { expiresSoon } from "../../lib/tokens";
-import { firstStart } from "../../lib/first-start";
+import { firstStart, onlyOwn } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
 import { claudeKeyPath, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
+import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
@@ -680,13 +681,14 @@ const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (start
 const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.owner, org: a.agent.ownerType === "Organization", mine: a.agent.ownerType !== "Organization" && a.agent.owner === me.name };
 // A person's own agent, with no codespace of theirs yet: the start form offers to make one,
 // and comes back to this page after (program#474).
+const onRepo = startOwner?.mine === true && startOwner.org !== true ? onlyOwn(a?.roles ?? null, startOwner.login) : null;
 const newCodespace =
   startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0
-    ? `/codespaces/new?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`
+    ? `/codespaces/new?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search, ...(onRepo === null ? {} : { repo: onRepo }) }).toString()}`
     : null;
 // One that has never started, with nothing of its owner's to run it on: whether githost could, asked once, so its page
 // says what it needs before anybody writes to it (githost#870). Whoever may ask that reads its owner's computers too.
-const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun === true && head.startsByWriting && !runners.some((r) => r.kind !== "container") && !codespaces.some((c) => c.standingBy && c.signedIn === true);
+const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun === true && head.startsByWriting && mayLackPlace(runners, codespaces);
 // Waiting for its computer: whether there's anywhere else it could go is read too, so Move it now is offered only then (2).
 const away = canAct && head?.state.lost !== undefined && live !== undefined;
 const startClaude = (mayLack || away || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
@@ -700,7 +702,7 @@ const noWay = mayLack && waitsForAWay({ runners, codespaces, inCodespaces, claud
 // A codespace they've made, where signing in to Claude is all that's left.
 const signIn = noWay && startOwner?.mine === true ? signInAt(codespaces) : undefined;
 // Its organization's Claude credential is for some repositories, and its start waits: it works in none of them.
-const notHere = mayLack && sess !== null && sess.waitsToStart !== null && startClaude?.credential?.state === "kept" && startClaude.credential.byRepo === true ? (startClaude.credential.secret ?? "ANTHROPIC_API_KEY") : null;
+const notHere = mayLack ? keyElsewhere(startClaude, sess?.waitsToStart ?? null) : null;
 // Whether this reader may set one up for it: an organization's owner may (3, and only where it's asked).
 const maySet = (sessionForm !== null || noWay || notHere !== null) && startOwner !== null && asPerson && startClaude !== null && (startClaude.credential?.state !== "kept" || startClaude.credential.byRepo === true) && startClaude.credential?.state !== "unsure" && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 const canMove = !away || startOwner === null || mayGoElsewhere(place?.holds ?? null, live.runner, { runners, codespaces, claude: startClaude });
@@ -907,7 +909,7 @@ const stands: AgentState = ((noWay || notHere !== null) && head !== null ? { ...
 // Nowhere else to go: what's written to it is read when its computer is back, and nothing on the page says otherwise.
 const st: AgentState = canMove || stands.lost === undefined ? stands : { ...stands, lost: { ...stands.lost, movesAt: null } };
 /** The computer it would leave behind if it's started somewhere else now. */
-const movesFrom = st.lost?.computer ?? st.stoppedOn;
+const movesFrom = st.lost?.called ?? st.stoppedOn;
 // Claude refused an organization's key: whether the reader is the owner who saves a new one, asked only then.
 const keyMine = tab === "overview" && st.keyRefused === true && canAct && asPerson && startOwner?.org === true && (await readOrg(s, startOwner.login))?.viewerRole === "owner";
 // Where this reader saves what replaces a refused key or sign-in: their own settings, or their organization's.
@@ -1458,7 +1460,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}

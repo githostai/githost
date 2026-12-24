@@ -41,7 +41,7 @@ import {
   noRepository,
   reads as readsRepo,
 } from "../tools/collab-kit.ts";
-import { diskImage } from "../tools/image-kit.ts";
+import { brokenImage } from "../tools/image-kit.ts";
 import { ALL_TOOLS, callableBy, describe, toolsFor } from "../tools/tools.ts";
 import type { ClientKind } from "../tools/tools.ts";
 import type { ToolResult } from "../tools/tool.ts";
@@ -554,8 +554,15 @@ async function callTool(call: McpCall): Promise<Response> {
     isRecord(call.rpc.params.arguments) ? call.rpc.params.arguments : {},
   );
   if (typeof args === "string") return answer(badArguments(args));
-  const onDisk = tool.write ? diskImage(textsOf(args)) : undefined;
-  if (onDisk !== undefined) return answer(badArguments(onDisk));
+  const { images } = args;
+  const { properties } = tool.inputSchema;
+  const broken = tool.write
+    ? brokenImage(textsOf(args), {
+        taking: isRecord(properties) && "images" in properties,
+        given: Array.isArray(images) ? images.length : 0,
+      })
+    : undefined;
+  if (broken !== undefined) return answer(badArguments(broken));
   const ctx = toolContext(call, tool, runOf(tool, args));
   try {
     const result = await tool.handler(args, ctx);

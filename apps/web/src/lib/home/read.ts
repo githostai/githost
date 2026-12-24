@@ -256,7 +256,10 @@ export async function readHome(
         ...owners,
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
-        ...saying.led.away.flatMap((c) => c.agents),
+        ...saying.led.away.flatMap((c) => [
+          ...c.agents,
+          ...(c.name === null && c.of !== null ? [c.of] : []),
+        ]),
       ]),
       // The repositories the work is in: those the agents' words name, then those of what's ready. One
       // read says which the viewer reads, and whether each one's default
