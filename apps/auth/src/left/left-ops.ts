@@ -68,7 +68,12 @@ function note(
   saved: boolean,
 ): boolean {
   const { sql } = context;
-  const unsaved = (kept ?? []).filter(Inbound.isUnsaved);
+  // What's said of the whole folder has the name of a clone at its top: one row, of the one that names a repository.
+  const byFolder = new Map<string, Inbound.KeptWork>();
+  for (const k of (kept ?? []).filter(Inbound.isUnsaved))
+    if ((byFolder.get(k.repo)?.repository ?? null) === null)
+      byFolder.set(k.repo, k);
+  const unsaved = [...byFolder.values()];
   const rows =
     unsaved.length > 0
       ? unsaved.map((k) => ({

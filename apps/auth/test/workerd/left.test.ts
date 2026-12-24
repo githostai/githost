@@ -256,6 +256,19 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     expect(await rows()).toEqual([]);
   });
 
+  it("has one row for a clone at the folder's top and what's said of the whole folder, tried once", async () => {
+    const top = kept(".", { result: null, again: true, notes: ["a.bin"] });
+    const whole = kept(".", { repository: null, notes: ["no token"] });
+    for (const list of [
+      [top, whole],
+      [whole, top],
+    ])
+      expect(await noted(list)).toBe(true);
+    expect(await rows()).toMatchObject([
+      { folder: ".", repository: "mona/r501", why: "a.bin", tries: 2 },
+    ]);
+  });
+
   it("says nothing on Home of files in no repository alone, and has them on its page", async () => {
     await noted([FILES]);
     expect(await lines("person")).toEqual([]);
