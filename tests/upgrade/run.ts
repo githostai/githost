@@ -81,13 +81,7 @@ const log = (s: string): void => {
  * What the next deploy answers differently on purpose, each with the change that decided it. A line goes once
  * the version an instance runs has the change.
  */
-const CHANGED: typeof RULES = [
-  {
-    re: /^(?:repos\.[^.]+\.v3|fork\.repo(?:\.parent|\.source)?)\.size$/,
-    kind: "gte",
-    why: "a repository's size is its git data's, in KB: it was always 0 (githost#44)",
-  },
-];
+const CHANGED: typeof RULES = [];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [
   ...RULES,

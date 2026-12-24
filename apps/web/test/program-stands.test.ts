@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type * as Goal from "@githost/auth/goal";
 import {
   doingNow,
+  pointsElsewhere,
   restsWithPerson,
   standsOf,
   stoppedUnsaid,
@@ -310,4 +311,30 @@ void test("a lead's last words are asked for only where it stopped and wrote its
     "says-done",
   ] as const)
     assert.equal(stoppedUnsaid(stands, [you]), false, stands);
+});
+
+void test("what a lead points to leaves out the program's own issue, which its page shows already", () => {
+  const here = new URL("https://githost.ai/new/program/1");
+  const release = "https://githost.ai/ada/birds/releases/tag/guide";
+  const kept = (...hrefs: string[]) =>
+    pointsElsewhere(
+      hrefs.map((href) => ({ href })),
+      "/ada/birds/issues/1",
+      here,
+    ).map((e) => e.href);
+  assert.deepEqual(
+    kept(
+      "https://githost.ai/ada/birds/issues/1#issuecomment-2",
+      "https://githost.ai/Ada/Birds/issues/1",
+      "/ada/birds/issues/1",
+      release,
+    ),
+    [release],
+  );
+  // Another issue, and the same path on another site, are elsewhere.
+  const others = [
+    "/ada/birds/issues/12",
+    "https://example.com/ada/birds/issues/1",
+  ];
+  assert.deepEqual(kept(...others), others);
 });

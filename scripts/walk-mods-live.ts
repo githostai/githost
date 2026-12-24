@@ -136,6 +136,18 @@ export default async function walk(w: LiveWalk): Promise<void> {
       "a path into somebody's home folder is refused, with its line",
       !path.ok && path.out.includes("setup.md:1"),
     );
+    const its = `${base}/${repo}/mods/no-home-paths`;
+    check("git links the mod's own page", path.out.includes(its));
+    step("opens the page git linked");
+    await page.goto(its);
+    const own = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    check(
+      "it starts with what the mod told them",
+      own.includes("It refused your push") && own.includes("setup.md:1"),
+      own.slice(0, 900),
+    );
+    await shot("own-page", true);
+    step("pushes what goes in");
     const fine = push("setup.md", "Run it with ./run.sh\n");
     check(
       "the same file without the path goes in",
@@ -182,6 +194,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
       "it counts what it would have refused, and says what it didn't see",
       seen.includes("It would have refused") &&
         seen.includes("It saw only part of") &&
+        seen.includes("seeds.html") &&
+        !seen.includes("beans.jpg") &&
         !seen.includes("couldn't try"),
       seen,
     );

@@ -3269,6 +3269,7 @@ export class RepoDomain {
       });
       return json({
         gate: {
+          bypassed: [],
           requiredChecks: [],
           methods: {
             merge: method("conflict"),
