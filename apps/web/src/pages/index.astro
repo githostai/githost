@@ -44,7 +44,7 @@ const note = flash(Astro.url);
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
 // lib/ready-list.ts's rule; what the agents they answer for said last, what stopped them and what they
 // spent; the top of the order; and the people and repositories these name.
-const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true, backOf(Astro.url.searchParams.get("since")), Astro.request.headers.get("sec-fetch-dest") !== "empty");
+const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true, backOf(Astro.url.searchParams.get("since")), Astro.request.headers.get("sec-fetch-dest") !== "empty", Astro.url.origin);
 
 // Everything that stands still until they do something, in one list (githost#388). With nothing waiting the section
 // isn't there, as the troubles aren't when nothing's wrong: an empty part tells a person nothing.

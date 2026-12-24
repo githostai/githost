@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
 import {
+  goalNamed,
+  goalRefs,
   goesOn,
   LED_SHOWN,
   leadWords,
@@ -137,11 +139,34 @@ void test("its goal is the sentence it was set, and whether it's done; a cleared
   assert.deepEqual(one(held("working"))?.goal, {
     sentence: "Orders never fail",
     state: "open",
+    shows: [],
   });
   assert.equal(one(held("says_done"))?.goal?.state, "says_done");
   assert.equal(one(held("done"))?.goal?.state, "done");
   assert.equal(one(held("cleared"))?.goal, null);
   assert.equal(one({ goal: "geo/orbit#4" })?.goal, null);
+});
+
+void test("a goal that's only an issue is said by the issue's title, where the reader may see it (githost#157)", () => {
+  const goal = (sentence: string) => {
+    const a = one(held("working"));
+    assert.ok(a !== undefined);
+    return { ...a, goal: { sentence, state: "open" as const, shows: [] } };
+  };
+  const a = goal("mona/bakery#1");
+  assert.deepEqual(goalRefs([a, goal("Mend #2")]), [
+    { repo: "mona/bakery", number: 1 },
+  ]);
+  const now = {
+    repo: "mona/bakery",
+    title: "This week's breads, to print",
+    isPull: false,
+    state: "open" as const,
+  };
+  const said = (to: typeof now | null) =>
+    goalNamed(a, new Map([["mona/bakery#1", to]])).goal?.sentence;
+  assert.equal(said(now), "This week's breads, to print");
+  assert.equal(said(null), "mona/bakery#1");
 });
 
 /** Its budget, spent since 4. */

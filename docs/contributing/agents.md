@@ -269,6 +269,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
   then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
+- A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
+  what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
+  [#1028](https://githost.ai/githost/githost/issues/1028)).
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `standsOf`, and in both of its readers.
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.

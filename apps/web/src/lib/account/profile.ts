@@ -109,6 +109,7 @@ import {
   restIds,
   restMessages,
   restPlaces,
+  restReviewed,
   restRepos,
   restShown,
   withMessages,
@@ -120,6 +121,8 @@ import {
   awayIds,
   awayOf,
   lostOf,
+  type ClosedWindow,
+  windowOf,
   type AwayComputer,
   type LostComputer,
 } from "./away-computer";
@@ -626,6 +629,8 @@ export interface AgentProfile {
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: LostComputer | null;
+  /** The Claude Code window it's asleep in, from the same list (auth's `window`, githost#981); null where it isn't in one. */
+  readonly window: ClosedWindow | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: AwayComputer | null;
   /** It has never had a session here, one since let go included. */
@@ -1320,7 +1325,7 @@ async function profileOf(
   ];
   const ids = [
     // First, since only so many are named, and its header says whose computer it waits for.
-    ...awayIds(list?.lost ?? null, list?.offline ?? null),
+    ...awayIds(list?.lost ?? null, list?.offline ?? null, list?.window ?? null),
     ...eventIds(kept),
     ...streamEvents.flatMap((e) =>
       e.kind === "message"
@@ -1640,7 +1645,26 @@ async function profileOf(
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
-      restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+      restReviewed(
+        restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+        pullEntries.flatMap(({ repoId, number, state, pull }) =>
+          pull === null
+            ? []
+            : [
+                {
+                  repoId,
+                  number,
+                  state,
+                  reviewers:
+                    pull.waitingOn.kind === "reviewers"
+                      ? pull.waitingOn.accounts
+                      : [],
+                  review: pull.reviewState,
+                  mine: pull.myVerdict?.state ?? null,
+                },
+              ],
+        ),
+      ),
       loginOf,
       (id) => {
         const name = repo(id);
@@ -1652,6 +1676,7 @@ async function profileOf(
     tasks: list?.tasks ?? null,
     lost: lostOf(list?.lost ?? null, loginOf),
     offline: awayOf(list?.offline ?? null, loginOf),
+    window: windowOf(list?.window ?? null, loginOf),
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

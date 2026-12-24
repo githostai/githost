@@ -40,7 +40,7 @@ const tryMod: Tool = {
       on: {
         type: "object",
         description:
-          '`{"event": "issues.labeled", "number": 12, "by": "ana", "payload": {"label": {"name": "bug"}}}`, all but `event` optional: the newest such event, or a made-up one, `by` anyone. `{"head": "my-branch", "ref": "main"}`: that push, for a mod that refuses pushes too. `{"schedule": true}`. `{"past": {"days": 30}}`: what it would have done; go on with `before`, the last `next`.',
+          '`{"event": "issues.labeled", "number": 12, "by": "ana", "payload": {"label": {"name": "bug"}}}`, all but `event` optional: the newest such event, or a made-up one, `by` anyone. `{"head": "my-branch", "ref": "main"}`: that push, for a mod that refuses pushes too. `{"files": [{"path": "a.md", "text": "…"}]}`: one that adds these, made up. `{"schedule": true}`. `{"past": {"days": 30}}`: what it would have done; go on with `before`, the last `next`.',
       },
     },
     ["repo", "on"],

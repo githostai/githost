@@ -20,7 +20,7 @@ import { goalWaitsOn, type HeldGoal } from "../../lib/account/spoke-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalForms from "./GoalForms.astro";
 import { accountPath, agentShown, profilePath } from "../../lib/format";
-import { refKey, type RefsNow } from "../../lib/status-refs";
+import { goalWords, onlyRef, refKey, type RefsNow } from "../../lib/status-refs";
 
 interface Props {
   goal: HeldGoal;
@@ -52,12 +52,11 @@ const setNow = called === "sent" && acted?.verdict === undefined ? { "data-focus
 const calledNow = called === "sent" && acted?.verdict !== undefined ? { tabindex: "-1", "data-focus-on-load": "" } : {};
 const owner = login.slice(0, login.indexOf("/"));
 // A goal set as an issue alone has its name for a sentence, which says nothing: its title says what it's for.
-const issueOnly = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(g.sentence.trim());
-const issueKey = issueOnly === null ? null : refKey({ repo: issueOnly[1]!, number: Number(issueOnly[2]) });
-const title = issueKey === null ? null : (links.get(issueKey) ?? null)?.title ?? null;
+const issueOnly = onlyRef(g.sentence);
+const issueKey = issueOnly === null ? null : refKey(issueOnly);
 // A goal that's only the issue its words already name is said beside them: no line, unless it wants an answer.
 const quiet = issueKey !== null && said.has(issueKey) && g.state !== "says_done" && called === null;
-const sentence = title ?? g.sentence;
+const sentence = goalWords(g.sentence, links);
 const me = (who: string) => who.toLowerCase() === viewer;
 /** Someone by name, as the row names them: its owner's agents by their own names. */
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
