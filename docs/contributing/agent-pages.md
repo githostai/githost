@@ -120,8 +120,9 @@ An agent answers in its session, where it read the message, so the page asks aut
 the newest messages a person wrote, at most `Session.MAX_ANSWERS`; `read-answers.ts`). Auth keeps where the words are and never the words, and answers
 only for a session the reader may open, saying nothing of any other, so the page then says only that the message was read.
 `answers.ts` decides what goes under which message, with no request of its own: the first words after it, then the turn's
-last; words that several of somebody's messages share go under the newest, and the others lead to it; two people have them each. While a turn
-goes on, and for 30 seconds after, the open page's small question asks about those messages too, and the page is read
+last; words that several of somebody's messages share go under the newest, and the others lead to it; two people have them each. Where what the agent says stays on its
+own computer, as under a data rule, that goes there instead, by the computer's name where the page knows it. While a turn
+goes on, and for 30 seconds after (two minutes where nothing of it has come), the open page's small question asks about those messages too, and the page is read
 again when there's more.
 
 ## An agent's page has three readers

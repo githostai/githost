@@ -6727,6 +6727,13 @@ void describe("server rendering", () => {
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
     );
+    // What it did, by its id too: a newer agent can have its name.
+    assert.match(
+      studio,
+      new RegExp(
+        `href="/settings/security-log\\?by=ada%2F[^"&]+&(?:amp;|#38;)?id=${String(2 ** 40 + 3)}"`,
+      ),
+    );
     // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
     assert.match(studio, /id="transcripts"/);
     assert.doesNotMatch(studio, /No transcripts from/);
@@ -7832,6 +7839,8 @@ void describe("server rendering", () => {
       "hopper got Read on acceptance/atlas by accepting an invitation",
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
+      "You added the computer sams-laptop",
+      "The computer sams-laptop was removed, from the computer itself",
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);

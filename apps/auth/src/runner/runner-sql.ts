@@ -6,6 +6,7 @@ import type {
   DurableObjectStorage,
   SqlStorage,
 } from "@cloudflare/workers-types";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
 import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
@@ -15,6 +16,7 @@ import said0001 from "../../migrations/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-said/0002-taken.sql";
 import said0003 from "../../migrations/runner-said/0003-cannot-start.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
+import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as Runner from "./runner.ts";
 
@@ -50,6 +52,13 @@ const runnerMigrations: readonly Migration[] = [
     name: "already-there",
     run: startAudit,
   },
+  // Who may start agents on a computer: each change was kept in a table nothing read, and goes to the log.
+  {
+    aspect: "runner-audit",
+    version: 2,
+    name: "who-may-use-one",
+    run: moveListChanges,
+  },
 ];
 
 /**
@@ -72,6 +81,59 @@ function startAudit(storage: DurableObjectStorage): void {
         "FROM Runner WHERE kind = 'local' AND revokedAt IS NULL ORDER BY createdAt",
     );
   });
+}
+
+/**
+ * Every change to a computer's list so far, into its owner's log as it was made: by whom, when, and through what (a
+ * connected app's connection was kept as a token's id is, so it reads as one). Its table goes with it.
+ */
+function moveListChanges(storage: DurableObjectStorage): void {
+  const { sql } = storage;
+  const changes = sql
+    .exec<{
+      readonly accountId: number;
+      readonly runnerId: string;
+      readonly allowedId: number;
+      readonly change: Runner.AllowedChange["change"];
+      readonly changedBy: number;
+      readonly through: string;
+      readonly at: number;
+      readonly name: string | null;
+    }>(
+      "SELECT c.accountId, c.runnerId, c.allowedId, c.change, c.changedBy, c.through, c.at, r.name " +
+        "FROM RunnerAllowedChange c LEFT JOIN Runner r ON r.accountId = c.accountId AND r.id = c.runnerId " +
+        "ORDER BY c.seq",
+    )
+    .toArray();
+  for (const c of changes) {
+    const on = c.name === null ? {} : { name: c.name };
+    AuditSql.act(
+      storage,
+      {
+        actor: {
+          by: { kind: "user", id: c.changedBy, owner: null, chain: [] },
+          through:
+            c.through === "session"
+              ? { kind: "signed-in", id: null, session: null }
+              : { kind: "token", id: c.through, session: null },
+          login: null,
+        },
+        now: c.at,
+        homes: [c.accountId],
+      },
+      () => {
+        AuditSql.entry(sql, {
+          what: "computer-use",
+          who: { kind: "account", id: c.allowedId },
+          on: { kind: "computer", id: c.runnerId },
+          before: c.change === "added" ? null : on,
+          after: c.change === "added" ? on : null,
+        });
+        AuditActor.queue(sql, Date.now());
+      },
+    );
+  }
+  sql.exec("DROP TABLE RunnerAllowedChange");
 }
 
 /** The same finding of a runner's credential is recorded again after this long. */
@@ -624,42 +686,28 @@ function countAllowed(sql: SqlStorage, ref: Runner.Ref): number {
     .one().n;
 }
 
-/** A change to the list, and its record: false when it changed nothing. */
+/** A change to the list, which RunnerOps.changeList records: false when it changed nothing. */
 function changeAllowed(
   sql: SqlStorage,
   ref: Runner.Ref,
   change: Runner.AllowedChange,
 ): boolean {
-  const changed =
-    change.change === "added"
-      ? sql.exec(
-          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, ?, ?, ?, ?) " +
-            "ON CONFLICT DO NOTHING",
-          ref.accountId,
-          ref.id,
-          change.allowedId,
-          change.changedBy,
-          change.at,
-        ).rowsWritten > 0
-      : sql.exec(
-          "DELETE FROM RunnerAllowed WHERE accountId = ? AND runnerId = ? AND allowedId = ?",
-          ref.accountId,
-          ref.id,
-          change.allowedId,
-        ).rowsWritten > 0;
-  if (changed)
-    sql.exec(
-      "INSERT INTO RunnerAllowedChange (accountId, runnerId, allowedId, change, changedBy, through, at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-      ref.accountId,
-      ref.id,
-      change.allowedId,
-      change.change,
-      change.changedBy,
-      change.through,
-      change.at,
-    );
-  return changed;
+  return change.change === "added"
+    ? sql.exec(
+        "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, ?, ?, ?, ?) " +
+          "ON CONFLICT DO NOTHING",
+        ref.accountId,
+        ref.id,
+        change.allowedId,
+        change.changedBy,
+        change.at,
+      ).rowsWritten > 0
+    : sql.exec(
+        "DELETE FROM RunnerAllowed WHERE accountId = ? AND runnerId = ? AND allowedId = ?",
+        ref.accountId,
+        ref.id,
+        change.allowedId,
+      ).rowsWritten > 0;
 }
 
 export {

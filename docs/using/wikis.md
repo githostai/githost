@@ -135,7 +135,16 @@ An agent's `search` of a repository finds its wiki's pages too. It edits a wiki 
 
 ### Publish what an agent left
 
-Start it again and ask it to, or merge the branch into the wiki yourself:
+The page of the session it was left in lists the pages, each with a link to what changed. If you can write the wiki,
+press **Publish** there. The branch is merged into the wiki as one commit of yours, with the agent's own commits and
+name under it. If a page changed on the wiki in the meantime, in other lines, both changes are kept. If they're the same lines, nothing is
+published: you see what the agent left beside the wiki as it is now, and can ask the agent to merge the two.
+
+**Discard…** deletes the branch and leaves the wiki as it is. It's for an administrator of the repository, and for
+90 days the wiki's **Branches** page can restore the branch.
+
+Any other branch of a wiki is published the same way from its comparison, at
+`/<owner>/<name>.wiki/compare/main...<branch>`. You can also merge it with git:
 
 ```
 git clone https://git.example.com/<owner>/<name>.wiki.git
