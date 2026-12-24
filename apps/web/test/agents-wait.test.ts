@@ -29,7 +29,7 @@ void test("a question, a goal said to be done, and a stop wait on the reader", (
     waitOf({
       ...at,
       saysDone: 4,
-      goal: { sentence: "Radius search ships", state: "says_done" },
+      goal: { sentence: "Radius search ships", state: "says_done", shows: [] },
     }),
     {
       kind: "done",

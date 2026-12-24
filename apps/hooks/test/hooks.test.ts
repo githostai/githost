@@ -235,22 +235,6 @@ void describe("with hooks on", () => {
     );
   });
 
-  void it("takes the one mod a repository had, as repo asked before there were several", async () => {
-    const one = {
-      key: "r9",
-      bundle: "b9",
-      code: `export function register(on) { on("pre-receive", function no() { return { refuse: "no" }; }); }`,
-    };
-    const made = await ask(mf, "/register", one);
-    strictEqual(made.status, 200);
-    ok((made.answer as HooksAnswer).ran, JSON.stringify(made));
-    const judged = await ask(mf, "/pre-receive", { ...one, input: pushInput });
-    ok(
-      JSON.stringify(judged.answer).includes('"by":"no"'),
-      JSON.stringify(judged),
-    );
-  });
-
   void it("reacts to an issue: what the hook asks for comes back, and nothing of the others'", async () => {
     const { status, answer } = await post(mf, "/event", {
       key: "r4",
@@ -805,6 +789,9 @@ void describe("with hooks on", () => {
     strictEqual((await post(mf, "/pre-receive", { key: "" })).status, 400);
     const bundle = { key: "r9", bundle: "b9", code: "" };
     strictEqual((await post(mf, "/call", bundle)).status, 400);
+    // One mod alone, or without its file's name.
+    strictEqual((await ask(mf, "/register", bundle)).status, 400);
+    strictEqual((await ask(mf, "/event", bundle)).status, 400);
     strictEqual((await ask(mf, "/elsewhere", {})).status, 404);
     const get = await mf.dispatchFetch("http://hooks.local/pre-receive");
     strictEqual(get.status, 405);

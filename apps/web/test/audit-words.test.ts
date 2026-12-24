@@ -504,7 +504,7 @@ void test("a computer and a codespace are named as they were then, with who remo
       { name: "Studio" },
       { what: "computer-name" },
     ),
-    "mona renamed the computer ip-10-2-41-7 to Studio",
+    "mona renamed the computer “ip-10-2-41-7” to “Studio”",
   );
   const codespace = { name: "tidy-kite", kind: "codespace" };
   strictEqual(said(null, codespace), "mona made the codespace tidy-kite");

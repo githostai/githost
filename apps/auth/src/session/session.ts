@@ -814,6 +814,14 @@ interface SessionLost {
   readonly movesAt: number | null;
 }
 
+/** The Claude Code window a session is asleep in, on somebody's own computer, which githost can't open (githost#981). */
+interface SessionWindow {
+  /** Whose computer it is, by account id. */
+  readonly account: number;
+  /** What that person calls it; null to anyone else. */
+  readonly computer: string | null;
+}
+
 /** What a start by hand asked, while it waits for somewhere to run (githost#870). */
 interface SessionWaitsOn {
   readonly goal: SessionGoal | null;
@@ -849,6 +857,8 @@ interface SessionList {
   readonly offline: SessionOffline | null;
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
+  /** The window its live session is asleep in, whether that's closed or only quiet; null when it isn't in one. */
+  readonly window: SessionWindow | null;
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
   readonly chosen: ModelChoice;
@@ -2336,6 +2346,7 @@ export type {
   SessionList as List,
   SessionLost as Lost,
   SessionOffline as Offline,
+  SessionWindow as Window,
   SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,
