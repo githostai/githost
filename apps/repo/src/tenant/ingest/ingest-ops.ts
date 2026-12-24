@@ -461,6 +461,7 @@ function offersIn(v: unknown): Outcomes.Offered[] | undefined {
       words: o.words,
       href: o.href,
       image: picture,
+      comment: isInt(o.comment) ? o.comment : null,
     });
   }
   return out;

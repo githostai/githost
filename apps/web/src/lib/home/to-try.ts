@@ -23,6 +23,8 @@ export interface ToTry {
   /** The issue it finished. */
   readonly number: number;
   readonly issue: string;
+  /** The comment the sentence is from, where it says more than that: Home can't judge whether the rest is bad news, so it leads there (githost/githost#157). */
+  readonly rest: string | null;
   readonly at: number;
 }
 
@@ -57,6 +59,10 @@ export function toTryOf(
             repo,
             number: o.issue.number,
             issue: issuePath(repo, o.issue.number),
+            rest:
+              o.comment_id === null
+                ? null
+                : `${issuePath(repo, o.issue.number)}#issuecomment-${String(o.comment_id)}`,
             at: Date.parse(o.closed_at),
           },
         ];

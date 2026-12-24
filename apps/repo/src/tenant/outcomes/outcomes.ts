@@ -28,6 +28,8 @@ interface Offered {
   readonly href: string;
   /** The comment's first picture, one stored on this githost; null for none. */
   readonly image: Picture | null;
+  /** That comment, where it says more than its sentence: Home passes on only the first, whichever half that is (githost/githost#157). */
+  readonly comment: number | null;
 }
 
 /** What there is to try from one closed issue. */

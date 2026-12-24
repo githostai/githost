@@ -2807,10 +2807,14 @@ function selectLatestTexts(
   number: number,
   until: number,
   limit: number,
-): { readonly authorId: number; readonly body: string }[] {
+): {
+  readonly id: number;
+  readonly authorId: number;
+  readonly body: string;
+}[] {
   return sql
-    .exec<{ authorId: number; body: string }>(
-      "SELECT author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
+    .exec<{ id: number; authorId: number; body: string }>(
+      "SELECT comment_id AS id, author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
         "AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?",
       number,
       until,

@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/outcomes/0001-tables.sql";
 import migration0002 from "../../../migrations/outcomes/0002-offers.sql";
+import migration0003 from "../../../migrations/outcomes/0003-offer-comment.sql";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type { Offer, Outcome } from "./outcomes.ts";
@@ -11,6 +12,12 @@ import type { Offer, Outcome } from "./outcomes.ts";
 const outcomesMigrations: readonly Migration[] = [
   { aspect: "outcomes", version: 1, name: "tables", sql: migration0001 },
   { aspect: "outcomes", version: 2, name: "offers", sql: migration0002 },
+  {
+    aspect: "outcomes",
+    version: 3,
+    name: "offer-comment",
+    sql: migration0003,
+  },
 ];
 
 /** An issue a merge closed; the same (repository, issue, pull request) again changes nothing. */
@@ -113,7 +120,7 @@ function shown<T extends { readonly repoId: number; readonly issue: number }>(
 
 const OFFER_COLUMNS =
   "repo_id AS repoId, issue, title, opened_by AS openedBy, closed_at AS closedAt, " +
-  "author_id AS authorId, words, href, image, image_alt AS imageAlt";
+  "author_id AS authorId, words, href, image, image_alt AS imageAlt, comment";
 
 /** An offer as SQL answers it: a row type, as exec wants one. */
 type OfferRow = {
@@ -127,6 +134,7 @@ type OfferRow = {
   readonly href: string;
   readonly image: string | null;
   readonly imageAlt: string | null;
+  readonly comment: number | null;
 };
 
 function offerOf({ image, imageAlt, ...row }: OfferRow): Offer {
@@ -139,10 +147,10 @@ function offerOf({ image, imageAlt, ...row }: OfferRow): Offer {
 /** What a closed issue offers to try, in place of what it did. */
 function putOffer(sql: SqlStorage, o: Offer): void {
   sql.exec(
-    "INSERT INTO offers (repo_id, issue, title, opened_by, closed_at, author_id, words, href, image, image_alt) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET title = excluded.title, " +
+    "INSERT INTO offers (repo_id, issue, title, opened_by, closed_at, author_id, words, href, image, image_alt, comment) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET title = excluded.title, " +
       "closed_at = excluded.closed_at, author_id = excluded.author_id, words = excluded.words, " +
-      "href = excluded.href, image = excluded.image, image_alt = excluded.image_alt",
+      "href = excluded.href, image = excluded.image, image_alt = excluded.image_alt, comment = excluded.comment",
     o.repoId,
     o.issue,
     o.title,
@@ -153,6 +161,7 @@ function putOffer(sql: SqlStorage, o: Offer): void {
     o.href,
     o.image?.src ?? null,
     o.image?.alt ?? null,
+    o.comment,
   );
 }
 

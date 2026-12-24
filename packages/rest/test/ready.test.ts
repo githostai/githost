@@ -97,6 +97,7 @@ void describe("listReady", () => {
             mentioned: [kiosk, kiosk, old, 99_999],
             news: [kiosk, old, 99_999].map((repoId) => ({
               repoId,
+              said: undefined,
               ask: {
                 kind: "mention" as const,
                 key: "k",

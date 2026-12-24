@@ -6793,6 +6793,7 @@ function agentsHome(url: URL, org: boolean): Response {
               words: "You can read a file by its columns' names.",
               href: "https://www.atlas.example/try",
               image: { src: "/acceptance/atlas/images/header", alt: "A table" },
+              comment: 61,
             },
             {
               repoId: 999,
@@ -6804,6 +6805,7 @@ function agentsHome(url: URL, org: boolean): Response {
               words: "You can open the vault.",
               href: "/acceptance/vault/wiki",
               image: null,
+              comment: null,
             },
           ]
         : [],

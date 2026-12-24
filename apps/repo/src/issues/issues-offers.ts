@@ -62,7 +62,13 @@ function offersOf(
     if (!isAgentId(c.authorId) || offers.some((o) => o.authorId === c.authorId))
       continue;
     const offer = offerOf(c.body, origin);
-    if (offer !== null) offers.push({ authorId: c.authorId, ...offer });
+    if (offer === null) continue;
+    const { more, ...shown } = offer;
+    offers.push({
+      authorId: c.authorId,
+      ...shown,
+      comment: more ? c.id : null,
+    });
   }
   return offers.length === 0 && change === "adds" ? undefined : offers;
 }

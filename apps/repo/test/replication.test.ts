@@ -317,7 +317,7 @@ describe("replication: recording", () => {
       return { steps, whole, saidAfter, old, notPlanned, pastFive };
     });
     const offered = (words: string, href: string) => [
-      { authorId: WRITER, words, href, image: null },
+      { authorId: WRITER, words, href, image: null, comment: null },
     ];
     expect(out).toEqual({
       steps: {

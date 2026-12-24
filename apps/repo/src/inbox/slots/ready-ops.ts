@@ -23,7 +23,7 @@ import * as SlotsSql from "./slots-sql.ts";
 const MAX_READY = 20;
 /** Asks of one kind in one repository a group shows. */
 const GROUP = 3;
-/** Unread mentions that ask nothing a list of what waits quotes: the newest. */
+/** Of what's unread and asks nothing, how much a list of what waits quotes: the newest. */
 const NEWS = 3;
 /** Live asks of one kind a read looks at, at most, an index entry each; and the account's own unread notices, which no index orders. */
 const LOOKED = 100;
@@ -149,6 +149,44 @@ function asked(
   };
 }
 
+/** What somebody wrote, unread, on an issue or pull request assigned to the owner: the newest, whomever it names. */
+function assignedNews(
+  row: ReturnType<typeof SlotsSql.unreadAssigned>[number],
+): Inbox.MentionNews | undefined {
+  const subject = subjectOf(parseText(row.subject));
+  const seen = SlotsSql.heldOf(row.seen);
+  const [newest] = Object.entries(SlotsSql.heldOf(row.now))
+    .flatMap(([key, [value]]) =>
+      key.startsWith("wrote:") && seen[key]?.[0] !== value
+        ? (wroteOf(key, value) ?? [])
+        : [],
+    )
+    .toSorted((a, b) => b.at - a.at);
+  return newest === undefined || subject === undefined || row.repoId === null
+    ? undefined
+    : {
+        repoId: row.repoId,
+        ask: {
+          kind: "assigned",
+          key: row.key,
+          repo: repoOf(row.repo),
+          subject,
+          reason: row.reason,
+          by: null,
+          mentions: mentionsIn(row, "unread"),
+          read: false,
+          asks: false,
+          step: null,
+          at: newest.at,
+        },
+        said: {
+          by: newest.by,
+          words: newest.words,
+          wrote: { what: newest.what, id: newest.id },
+        },
+      };
+}
+
 type Notice = ReturnType<typeof ThreadsSql.unreadNotices>[number];
 
 /** Something that may be shown, and when it was asked: a live ask, or a notice of the account's own. */
@@ -208,7 +246,8 @@ function askShown(
 /**
  * What's ready, the newest asked first, at most `limit` asks; a group comes where its
  * newest does. `since`: only what became ready after it. `times`: each ask says since when.
- * `waiting`: without the mentions nobody waits on the owner for, and with every ask of a group up to `limit`: a list of
+ * `waiting`: without the mentions nobody waits on the owner for (counted, the newest quoted, with what's unread on issues
+ * and pull requests assigned to them), and with every ask of a group up to `limit`: a list of
  * all that waits would otherwise lose an old question behind three newer mentions that ask nothing (githost#388).
  */
 function ready(
@@ -283,7 +322,7 @@ function ready(
     if (q.waiting && ask.kind === "mention" && !ask.asks) {
       if (repoId === null) continue;
       mentioned.push(repoId);
-      if (news.length < NEWS && ask.mentions.length > 0)
+      if (ask.mentions.length > 0)
         news.push({ repoId, ask: { ...ask, at: c.at } });
       continue;
     }
@@ -300,10 +339,29 @@ function ready(
       taken += 1;
     }
   }
+  // On something that's theirs, a question may name nobody, and only its reader can tell (githost#157).
+  if (q.waiting)
+    for (const row of SlotsSql.unreadAssigned(
+      sql,
+      { looked: LOOKED, assignment: !wanted("assigned") },
+      scope,
+    )) {
+      const written = assignedNews(row);
+      if (written === undefined) continue;
+      mentioned.push(written.repoId);
+      news.push(written);
+    }
   return {
     groups: [...groups.values()],
     more,
-    ...(q.waiting ? { mentioned, news } : {}),
+    ...(q.waiting
+      ? {
+          mentioned,
+          news: news
+            .toSorted((a, b) => (b.ask.at ?? 0) - (a.ask.at ?? 0))
+            .slice(0, NEWS),
+        }
+      : {}),
   };
 }
 

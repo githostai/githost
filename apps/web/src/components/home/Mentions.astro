@@ -1,7 +1,7 @@
 ---
 /**
- * Where the reader is mentioned and hasn't read it, on Home, where nobody says they wait: how many places, and the
- * newest few, each with who wrote and how their words begin. Only the reader can tell a question among them (githost#157).
+ * What's unread for the reader, on Home, where nobody says they wait: a mention, or something written on an issue
+ * assigned to them. How many places, and the newest few, each with who wrote and how their words begin. Only the reader can tell a question among them (githost#157).
  *
  * @example <Mentions count={home.mentioned} news={home.news} also={false} />
  */
@@ -20,7 +20,7 @@ const { count, news, also } = Astro.props;
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
 ---
 <div class="mt">
-  <p class="hint">You're {also && "also "}mentioned in <a href="/notifications">{plural(count, "place")}</a> you haven't read{news.length === 0 ? "." : news.length < count ? ". The newest:" : ":"}</p>
+  <p class="hint">There's {also && "also "}something new for you in <a href="/notifications">{plural(count, "place")}</a> you haven't read{news.length === 0 ? "." : news.length < count ? ". The newest:" : ":"}</p>
   {news.length > 0 && (
     <ul>
       {news.map((n) => <li><a href={n.href} title={n.title}><b>{nameOf(n.who)}:</b> {askShown(statusWords(n.quote))}<span class="sr-only">, on {n.title}</span></a></li>)}

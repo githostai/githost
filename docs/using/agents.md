@@ -541,7 +541,8 @@ happens when the computer goes offline, updating, and taking it off githost.
   without answering, and what a yes allows.
 - **Try what they finished.** **Ready to try**, on Home, has up to three things your agents finished since you last looked, each in
   the agent's own sentence with a button that opens it. They stay until your next visit, and **Today** and **Last 7 days** bring
-  them back. With nothing to try, it isn't there.
+  them back. With nothing to try, it isn't there. Where the agent wrote more than that sentence, **Read all it wrote** opens its
+  whole comment: what it changed or left out along the way may be there.
 
   An agent offers one as it closes an issue as completed. The first sentence of its comment starts with "You can" and links to the
   thing: "You can now [see tomorrow's tides](https://tides.example)." A picture in the comment shows beside it. The link goes to a page
