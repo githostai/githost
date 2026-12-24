@@ -69,6 +69,8 @@ interface StandingHold {
   readonly since: number | null;
   /** When it goes on by itself; null where nothing says. */
   readonly until: number | null;
+  /** It ends as something comes back that nobody has to put right, as a computer that's offline does: never late. */
+  readonly passes?: true | undefined;
 }
 
 /** What it asked, and of whom. */
@@ -180,17 +182,18 @@ const LATE_MS = 5 * 60_000;
  * goes on by itself too while githost has said when: it tries again then, or moves the agent to another computer.
  */
 function heldBy(
-  { cause, since, until }: StandingHold,
+  { cause, since, until, passes }: StandingHold,
   now: number,
 ): Stands<never> {
   const row = cause === null ? null : causeRow(cause);
   // A usage limit that doesn't say when it lifts goes on by itself as far as anybody knows: not at all.
   const byItself =
     row !== null &&
-    (until === null || now < until + LATE_MS) &&
-    (row.move === "nobody"
-      ? cause !== "limit" || until !== null
-      : row.move === "maker" && row.next !== "fund" && until !== null);
+    (passes === true ||
+      ((until === null || now < until + LATE_MS) &&
+        (row.move === "nobody"
+          ? cause !== "limit" || until !== null
+          : row.move === "maker" && row.next !== "fund" && until !== null)));
   return {
     is: byItself ? "goes-on" : "stuck",
     since,
@@ -216,6 +219,11 @@ function waitsNow<W extends Who>({
 
 /** How an agent is at `now`, and what it needs. */
 function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
+  const { session, turn } = f;
+  const ask = f.ask ?? null;
+  const goal = f.goal ?? null;
+  const asksSomebody =
+    ask !== null ? !ask.endsByItself : goal?.state === "says_done";
   // What somebody chose comes first, and asks nothing of anyone.
   if (f.retired !== null)
     return { ...NOTHING, is: "retired", since: f.retired.at };
@@ -228,12 +236,12 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   if (
     f.hold !== null &&
     !(f.hold.cause !== null && causeRow(f.hold.cause).asked)
-  )
-    return heldBy(f.hold, now);
+  ) {
+    const held = heldBy(f.hold, now);
+    // Whoever it asked can answer while it waits, and that's theirs to do now. What stops it for good comes first.
+    if (held.is === "stuck" || !asksSomebody) return held;
+  }
 
-  const { session, turn } = f;
-  const ask = f.ask ?? null;
-  const goal = f.goal ?? null;
   const inTurn = session.state === "running" && turn?.in === true;
   if (ask !== null) {
     const { since } = ask;

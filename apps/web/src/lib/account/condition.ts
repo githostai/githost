@@ -129,11 +129,12 @@ export function conditionOf(
 
 /** What keeps it from working or hearing, in a few words for beside its name; null while nothing does. */
 export function troubleWords(
-  c: Pick<Condition, "state" | "since">,
+  c: Pick<Condition, "state" | "since" | "chosen">,
   now = Date.now(),
 ): string | null {
   if (c.state === "unheard")
     return c.since === null ? UNHEARD : `${UNHEARD} ${lasting(c.since, now)}`;
   if (c.state === "exhausted") return "Out of budget";
-  return c.state === "stopped" ? "Stopped" : null;
+  if (c.state !== "stopped") return null;
+  return c.chosen ? "Stopped" : "Can't go on";
 }

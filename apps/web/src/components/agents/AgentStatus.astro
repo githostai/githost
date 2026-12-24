@@ -135,7 +135,7 @@ const heldOther = held !== null && !asksMe;
 // It asked and works on: "working" says so, with its question beneath, and nothing has stopped for the answer (githost#157).
 const goesOn = a.working && !question && held === null;
 const by = trouble?.kind === "chosen" ? trouble : null;
-// Stopped with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
+// Its turn ended with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
 // set the goal. They've just written to it: that's the word.
 const idle = sent !== null ? null : idleSince(a);
 const idleMine = idle !== null && idleForYou(a, viewer) !== null;
@@ -198,7 +198,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           ) : (
             <p>{MONTHLY.has(trouble.cause)
               ? <><strong>Waiting: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</>
-              : <><strong>Stopped{trouble.since !== null && <> <Time at={trouble.since} format="words" /></>}: {fault?.why}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+              : <><strong>{trouble.cause === "budget" ? "Out of budget" : `Can't go on: ${fault?.why ?? ""}`}{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
@@ -223,12 +223,12 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {idle !== null && (idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Stopped <Time at={idle} format="words" />, goal not done.</strong> githost sees nothing in the way. Write to {shown}, or change its goal.</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />, and nothing is in its way. Write to {shown}, or change its goal.</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
-    ) : <p class="sr-chosen">Stopped <Time at={idle} format="words" />, goal not done.</p>)}
+    ) : <p class="sr-chosen">Goal not done. Its turn ended <Time at={idle} format="words" />.</p>)}
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">

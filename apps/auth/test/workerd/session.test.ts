@@ -12217,6 +12217,10 @@ describe("the owner's list", () => {
         { account: person + 1, answeredAt: 5 },
       ),
     ).toMatchObject({ who: person });
+    // Once they all have, it waits for nothing (githost#981).
+    expect(await restsOn({ account: person, answeredAt: 5 })).toMatchObject({
+      on: [],
+    });
     await move(moveOf(id, 2, "asleep"));
     expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
     // Woken, its old turn's end isn't this session's rest.

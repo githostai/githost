@@ -497,7 +497,7 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
+      /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Out of budget/,
     );
     // Its goal leads to where its page has it, as it looks like it does (githost#267).
     assert.match(
@@ -1635,7 +1635,7 @@ void describe("server rendering", () => {
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Can(?:'|&#39;)t go on</,
     );
     // What below it needs ada, above everything else it started, in /agents' own rows (AgentStatus): helper, whose
     // key Claude refused, and quill, which asked her something. Not ledger-bot, at work, nor slate, which she stopped.
@@ -8954,7 +8954,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(mine.slice(0, order[0]), /builder-1/);
     assert.match(
       part("ledger-bot"),
-      /<strong[^>]*>Stopped <time[^>]*>[^<]*<\/time>: ran out of budget\.<\/strong>/,
+      /<strong[^>]*>Out of budget, <time[^>]*>[^<]*<\/time>\.<\/strong>/,
     );
     assert.match(
       part("ledger-bot"),
@@ -8964,7 +8964,7 @@ void describe("server rendering", () => {
     // A refused key: a new one wakes it, so the row says where that goes and never offers a restart (githost#470).
     assert.match(
       part("tide-reader"),
-      /: Claude refused its key or sign-in\.<\/strong> Save a new one, and tide-reader goes on\.[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
+      /: Claude refused its key or sign-in(?:, <time[^>]*>[^<]*<\/time>)?\.<\/strong> Save a new one, and tide-reader goes on\.[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
     );
     assert.doesNotMatch(part("tide-reader"), /Restart…/);
     // Each goal is a line under the words. builder-1 says its goal, which ada set, is done: the
@@ -9213,12 +9213,12 @@ void describe("server rendering", () => {
     assert.ok(own.indexOf('data-agent="ada/builder-1"') < own.indexOf(lamp));
     assert.match(
       lamp.slice(0, lamp.indexOf("</li>")),
-      /Stopped <time[\s\S]*?goal not done\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
+      /Goal not done\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
     );
     const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
     assert.match(
       bell.slice(0, bell.indexOf("</li>")),
-      /class="sr-chosen"[^>]*>Stopped <time[\s\S]*?goal not done\.</,
+      /class="sr-chosen"[^>]*>Goal not done\. Its turn ended <time/,
     );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));
@@ -12243,15 +12243,20 @@ void describe("server rendering", () => {
         ["s2", "ada/builder-1", "asleep", true, undefined],
       ],
     );
-    // In one's place, what keeps that one from working is asked of its home, and of nobody else's.
-    const troubled = await read(
+    // How each is, is asked of its home; null of one whose home doesn't answer for it. builder-1 works on, and waits for
+    // her word on its goal meanwhile.
+    const standing = await read(
       "/-/machine/agents?codespace=harbor-2222222222222222&place=ada/builder-1",
     );
     assert.deepEqual(
-      (JSON.parse(troubled.html) as { trouble: string | null }[]).map(
-        (a) => a.trouble,
+      (
+        JSON.parse(standing.html) as {
+          stands: { is: string; yours: boolean; asked: boolean } | null;
+        }[]
+      ).map(({ stands }) =>
+        stands === null ? null : [stands.is, stands.yours, stands.asked],
       ),
-      [null, null],
+      [null, ["working", false, true]],
     );
     // What builder-1 was in the middle of goes on, or its session ends: only one that's there, and only from here.
     const press = (what: string, from = base) =>

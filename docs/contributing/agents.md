@@ -223,8 +223,9 @@ test run or a web server, and githost can't tell which, so a page says that it r
 be in any number of organizations, and a page can't ask each one. So each owner's Tenant tells the person's own Tenant
 how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
 
-- The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
-  somebody acts, `asks` for somebody's word, `idle` when it stopped with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
+- The row's `needs` says it, worked out as the row changes by the row's own reader of how an agent stands
+  (`tenant/listing/standing.ts`, on the one function in `packages/lib/src/standing.ts` that every page uses, githost/githost#981): `stuck` until
+  somebody acts, `asks` for somebody's word, `idle` when its turn ended with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
   it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
   may well be at work. Nothing for an agent somebody stopped.
 - **An `unheard` agent is `recent` for 20 minutes, then `late`** (`packages/lib/src/unheard.ts`, githost/githost#388). Of the 48 on
@@ -257,7 +258,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
   then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
-- A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
+- A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `standsOf`, and in both of its readers.
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
