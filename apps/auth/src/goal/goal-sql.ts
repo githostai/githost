@@ -152,14 +152,16 @@ function setPulls(
   sql: SqlStorage,
   accountId: number,
   pulls: readonly Goal.OnPull[],
-): void {
-  sql
-    .exec(
-      "UPDATE Goal SET pulls = ? WHERE accountId = ? RETURNING accountId",
-      JSON.stringify(pulls),
-      accountId,
-    )
-    .one();
+): Goal.Val {
+  return valOf(
+    sql
+      .exec<GoalRow>(
+        "UPDATE Goal SET pulls = ? WHERE accountId = ? RETURNING " + COLUMNS,
+        JSON.stringify(pulls),
+        accountId,
+      )
+      .one(),
+  );
 }
 
 /** The goal held is worked on, or idle: no act of anyone's, so none is written. */

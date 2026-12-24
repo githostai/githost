@@ -645,9 +645,9 @@ function claim(
       GoalSql.select(sql, agent.accountId),
       body.version,
     );
-    GoalSql.claim(sql, agent.accountId, body.evidence, now);
+    const claimed = GoalSql.claim(sql, agent.accountId, body.evidence, now);
     // They merged it before the agent said so: there's nothing left to ask them.
-    if (answerOnPull(context, agent.login, now)) return;
+    if (answerOnPull(context, agent.login, claimed, now)) return;
     GoalToldOps.changed(context, now);
     enqueueNews(
       context,
@@ -764,10 +764,10 @@ function callAs(
 function answerOnPull(
   context: Account.Context,
   login: string,
+  goal: Goal.Val,
   now: number,
 ): boolean {
-  const goal = GoalSql.select(context.sql, context.entity.accountId);
-  if (goal === undefined || isAgentId(goal.setBy)) return false;
+  if (isAgentId(goal.setBy)) return false;
   const did = Goal.answeredOn(goal, context.env.PUBLIC_ORIGIN);
   if (did === undefined) return false;
   const { what, by, repo, number, at } = did;
@@ -839,14 +839,14 @@ function onPull(
       )
     )
       return;
-    GoalSql.setPulls(
+    const kept = GoalSql.setPulls(
       context.sql,
       accountId,
       [did, ...goal.pulls]
         .toSorted((a, b) => b.at - a.at)
         .slice(0, Goal.MAX_PULLS),
     );
-    answerOnPull(context, login, now);
+    answerOnPull(context, login, kept, now);
   });
 }
 
