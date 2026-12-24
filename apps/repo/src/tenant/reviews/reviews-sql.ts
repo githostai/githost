@@ -1732,6 +1732,43 @@ function pruneClosed(
   return { gone: gone.length, after: left === 0 ? last : null };
 }
 
+/** What an account opened, as SQL answers it: a row type, as exec wants one. */
+type OpenedRow = {
+  readonly accountId: number;
+  readonly repoId: number;
+  readonly number: number;
+  readonly kind: "issue" | "pull";
+  readonly title: string;
+  readonly at: number;
+};
+
+/**
+ * An account's newest open pull request, or else the newest it opened in the newest repository it opened anything in:
+ * one row of an index each, however much it opened.
+ */
+function newestOpenedBy(
+  sql: SqlStorage,
+  authorId: number,
+): OpenedRow | undefined {
+  const newest = (from: string): OpenedRow | undefined =>
+    sql
+      .exec<OpenedRow>(
+        "SELECT author_id AS accountId, repo_id AS repoId, number, kind, title, created_at AS at FROM reviews " +
+          from +
+          " LIMIT 1",
+        authorId,
+      )
+      .toArray()[0];
+  return (
+    newest(
+      "INDEXED BY reviews_author_open WHERE author_id = ? AND kind = 'pull' AND state = 'open' ORDER BY updated_at DESC",
+    ) ??
+    newest(
+      "INDEXED BY reviews_author WHERE author_id = ? ORDER BY repo_id DESC, rowid DESC",
+    )
+  );
+}
+
 /** Whether any closed or merged entry is held. */
 function anyClosed(sql: SqlStorage): boolean {
   return (
@@ -1760,6 +1797,7 @@ export {
   hasMilestone,
   reviewsMigrations as migrations,
   anyClosed,
+  newestOpenedBy,
   matchOf,
   pruneClosed,
   pullsOnly,

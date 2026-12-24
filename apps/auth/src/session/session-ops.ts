@@ -23,6 +23,7 @@ import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
 import {
+  GITHOST_AWAY,
   GOAL_UNASKED,
   causeOfWire,
   causeRow,
@@ -123,7 +124,9 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
+import * as LateOps from "../question/late-ops.ts";
 import * as QuestionOps from "../question/question-ops.ts";
+import * as QuestionSql from "../question/question-sql.ts";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as TranscriptTasks from "../transcript/transcript-tasks.ts";
@@ -1063,6 +1066,7 @@ function aboutOf(
     case "codespace-deleted":
     case "credential":
     case "no-githost":
+    case "githost-away":
     case "disk-full":
       // A container is its agent's alone.
       return session.metered
@@ -1282,16 +1286,33 @@ function restOfLast(
 
 /**
  * The question Claude Code has open in its live session, or had as that fell asleep (githost#760), as its home
- * hears it: an ask on its `session`, of the person who may answer. The kind stays here, since the lists are
- * read by the agents and people above it too. Null for none.
+ * hears it: an ask on its `session`, of the person who may answer, and `late` where they still may on its page
+ * (githost#1004). The kind stays here, since the lists are read by the agents and people above it too. Null for none.
  */
 function questionOf(
   context: Account.Context,
   live: Session.Val | undefined,
 ): QuestionTold | null {
-  if (live === undefined || live.asking === null) return null;
+  if (live === undefined) return null;
+  const past =
+    live.state === "asleep"
+      ? QuestionSql.selectLate(context.sql).filter(LateOps.isLate)
+      : [];
+  if (past.length === 0 && live.asking === null) return null;
   const account = loginPersonOf(context);
-  return account === undefined
+  const late =
+    account === undefined
+      ? undefined
+      : LateOps.oldestFor(context, past, account);
+  if (late !== undefined && account !== undefined)
+    return {
+      account,
+      at: late.firstAskedAt ?? late.askedAt,
+      on: "session",
+      repoId: null,
+      thing: "late",
+    };
+  return account === undefined || live.asking === null
     ? null
     : {
         account,
@@ -1308,7 +1329,8 @@ interface QuestionTold {
   readonly at: number;
   readonly on: "session";
   readonly repoId: null;
-  readonly thing: "question";
+  /** `late`: its session fell asleep on it, and it can still be answered. */
+  readonly thing: "question" | "late";
 }
 
 /** When a turn of its under way began, by this clock; null between turns, or where its session isn't up. */
@@ -9023,7 +9045,13 @@ async function tellCut(
   )
     return;
   const goal = GoalSql.select(context.sql, agent.accountId);
-  if (goal !== undefined && !Goal.isHeld(goal.state)) return;
+  // What it was told and its model never heard is owed to it, whatever its goal.
+  if (
+    goal !== undefined &&
+    !Goal.isHeld(goal.state) &&
+    message.how !== GITHOST_AWAY
+  )
+    return;
   // Woken only to ask about its goal: one at rest has been asked about since, or there's nothing to ask.
   if (message.how === GOAL_UNASKED && goal?.state !== "working") return;
   const woken = await wakeFromQueue(context, live, "session/cut", message.how);

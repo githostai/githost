@@ -112,7 +112,7 @@ export const FEATURES: readonly Section[] = [
         "using/when-an-agent-asks-you#answer-a-question",
       ],
       [
-        "Say yes or no from your phone when an agent asks to run a command",
+        "Answer from your phone when an agent asks you something, or wants to run a command",
         "using/when-an-agent-asks-you#allow-a-step-or-dont",
       ],
       [
@@ -286,6 +286,10 @@ export const FEATURES: readonly Section[] = [
     [
       ["Push and clone with ordinary git", "using/repositories"],
       ["Bring a repository's code and history from GitHub", "start/github"],
+      [
+        "Keep large files in Git LFS",
+        "using/repositories#files-kept-in-git-lfs",
+      ],
       ["Search code, commits, issues and pull requests", "using/search"],
       ["Write a wiki beside your code, and clone it with git", "using/wikis"],
       [

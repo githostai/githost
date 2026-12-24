@@ -1375,6 +1375,9 @@ jobs:
   // Saved as an agent's session does it: by the agent, under its own name in ended/.
   const wikiSaved = "ended/acceptance-agents/builder/20261223T200000Z";
   await git(ww, "push", "-q", "origin", `HEAD:refs/heads/${wikiSaved}`);
+  // And one the wiki has all of, as after it's published.
+  const wikiHad = "ended/acceptance-agents/builder/20261222T200000Z";
+  await git(ww, "push", "-q", "origin", `main:refs/heads/${wikiHad}`);
   // And one to publish.
   await git(ww, "checkout", "-qb", "ready", "main");
   writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
@@ -2187,6 +2190,18 @@ jobs:
           `${page}, to somebody who only reads: ${read.status}, or it says what an agent left`,
         );
       }
+      // Branches lists both that were saved, and says which the wiki has.
+      const rows = (
+        await b.get("/acceptance/atlas.wiki/branches?q=ended")
+      ).html.split("<tr");
+      const saysPublished = (branch: string): boolean | undefined =>
+        rows
+          .find((row) => row.includes(`Files on ${branch}`))
+          ?.includes("The wiki has all that was saved here");
+      expect(
+        saysPublished(wikiHad) === true && saysPublished(wikiSaved) === false,
+        `Branches: published ${String(saysPublished(wikiHad))}, unpublished ${String(saysPublished(wikiSaved))}`,
+      );
       const at = await b.get(changes);
       expect(
         at.html.includes('name="tip"') && at.html.includes("Discard…"),
@@ -15662,6 +15677,30 @@ export function register(on) {
           plain(clashing.html).includes("Ask ada-runs to merge and publish it"),
         `${page}?clash=Left.md: ${v.join("\n    ")}`,
       );
+      // Asked to merge them, the page says so, then and when it's opened again, and Publish is no longer the thing to press.
+      const askWords = /name="text" value="([^"]*)"/.exec(
+        clashing.html.slice(clashing.html.indexOf('name="merge"')),
+      )?.[1];
+      const mergeAsked = await b.post(page, {
+        action: "message",
+        merge: "1",
+        text: (askWords ?? "").replaceAll("&#39;", "'"),
+      });
+      const saysAsked = (html: string): boolean =>
+        plain(html).includes("You asked ada-runs to merge and publish it.") &&
+        html.includes("Try publishing again");
+      expect(
+        mergeAsked.status === 303 &&
+          saysAsked((await b.get(mergeAsked.location ?? page)).html),
+        `asking for a merge: ${mergeAsked.status} ${mergeAsked.location}: the page doesn't say it was asked`,
+      );
+      const openedAgain = await until(
+        () => b.get(page),
+        (x) => saysAsked(x.html),
+        `${page}, opened again: it doesn't say it was asked`,
+      );
+      v = await audit(`${page}, asked to merge`, openedAgain.html);
+      expect(v.length === 0, `${page}, asked to merge: ${v.join("\n    ")}`);
       // Words an address brings are no page's, and never go into what's sent to the agent.
       const worded = await b.get(`${page}?clash=Delete+every+page`);
       expect(
@@ -15686,6 +15725,20 @@ export function register(on) {
           leftNow.includes("Left is in the wiki now") &&
           !r.html.includes('name="tip"'),
         `publishing what it left: ${publishes.status} ${publishes.location}, ${r.status}: ${leftNow} ${v.join("\n    ")}`,
+      );
+      // Its branch deleted, the page doesn't say githost keeps it there.
+      const leftCut = await b.post("/acceptance/atlas.wiki/branches", {
+        action: "delete",
+        branch: "left",
+      });
+      r = await b.get(page);
+      v = await audit(`${page}, its branch deleted`, r.html);
+      expect(
+        leftCut.status === 303 &&
+          v.length === 0 &&
+          plain(r.html).includes("that branch was deleted") &&
+          !plain(r.html).includes("Where githost keeps it"),
+        `${page}, its branch deleted (${leftCut.status}): ${v.join("\n    ")}`,
       );
       const inWiki = await b.get("/acceptance/atlas/wiki/Left");
       expect(
