@@ -1163,6 +1163,14 @@ interface ReadyAnswer {
    * wait. A list of what waits says how many there are, and doesn't guess which of them ask something (githost#388).
    */
   readonly mentioned?: readonly number[] | undefined;
+  /** With `waiting`: the newest of those, so the list can say who wrote and how their words begin (githost#157). */
+  readonly news?: readonly MentionNews[] | undefined;
+}
+
+/** An unread mention nobody says they wait on, and the repository it's in. */
+interface MentionNews {
+  readonly repoId: number;
+  readonly ask: ReadyAsk;
 }
 
 /** An issue or pull request someone asked the owner on, as `GET /asked` takes it. */
@@ -1212,6 +1220,7 @@ export type {
   ReadyStep,
   ReadyGroup,
   ReadyAnswer,
+  MentionNews,
   Wrote,
   WroteWhat,
   Referenced,

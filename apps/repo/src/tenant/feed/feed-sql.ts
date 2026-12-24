@@ -354,26 +354,27 @@ function selectLowSeq(sql: SqlStorage): number {
 }
 
 /**
- * The repositories here an account holds a grant on, directly or through a team, each once, counted
- * to at most `cap`.
+ * The repositories here an agent has a role of its own on, counted to at most `cap`, and the rank of the highest
+ * (0 for none). The index has them highest first, so past the cap that's still the highest. As given: a withdrawal
+ * from above lowers these rows a moment later, from the queue.
  */
-function grantedRepos(sql: SqlStorage, accountId: number, cap: number): number {
+function ownRoles(
+  sql: SqlStorage,
+  accountId: number,
+  cap: number,
+): { readonly n: number; readonly rank: number } {
+  const rank = ReachSql.roleRank("role");
   return sql
-    .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM (SELECT repo_id FROM access WHERE account_id = ? " +
-        // Through teams: the stored rows (team_ranks), each while the place and grant it names stand.
-        // A count for Home, so a repository another team also gives may be missed until the queue has run.
-        "UNION SELECT tr.repo_id FROM team_ranks AS tr " +
-        "JOIN team_members AS m ON m.team_id = tr.team_id AND m.account_id = tr.account_id " +
-        "JOIN team_grants AS g ON g.repo_id = tr.repo_id AND g.team_id = tr.team_id " +
-        "WHERE tr.account_id = ? AND " +
-        ReachSql.placeStands("m") +
-        " LIMIT ?)",
-      accountId,
+    .exec<{ readonly n: number; readonly rank: number }>(
+      "SELECT COUNT(*) AS n, COALESCE(MAX(rank), 0) AS rank FROM (SELECT " +
+        rank +
+        " AS rank FROM access INDEXED BY access_by_rank WHERE account_id = ? ORDER BY " +
+        rank +
+        " DESC LIMIT ?)",
       accountId,
       cap,
     )
-    .one().n;
+    .one();
 }
 
 /**
@@ -431,7 +432,7 @@ export {
   feedMigrations as migrations,
   markReplaced,
   selectReplaced,
-  grantedRepos,
+  ownRoles,
   actorHeads,
   actorRepos,
   actorRun,

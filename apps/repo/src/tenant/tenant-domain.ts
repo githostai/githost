@@ -2781,8 +2781,13 @@ class TenantDomain extends DurableObject<Env> {
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.
         TenantAuth.requireInside(access);
         return json(
-          FeedOps.agents(context, agentIdsOf(url), (id) =>
-            ListingOps.readsStatus(access, id),
+          FeedOps.agents(
+            context,
+            agentIdsOf(url),
+            (id) => ListingOps.readsStatus(access, id),
+            // What each may do is for whoever may change it, not for every member.
+            TenantAuth.actsAsPrincipal(access) &&
+              TenantAuth.isOwner(access, TenantAuth.principalOf(access)),
           ),
         );
       default:

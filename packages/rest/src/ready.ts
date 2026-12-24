@@ -176,6 +176,17 @@ export interface ReadyShape {
   readonly more: boolean;
   /** With `waiting`: how many issues and pull requests the caller reads mention them, unread, where nobody says they wait. */
   readonly mentioned?: number | undefined;
+  /** With `waiting`: the newest of those, in the words that mention the caller; at most the Inbox's 3. */
+  readonly news?: readonly MentionNews[] | undefined;
+}
+
+/** An unread mention nobody says they wait on. */
+export interface MentionNews {
+  readonly title: string;
+  readonly author: string;
+  readonly quote: string;
+  /** The page the words are on, opened at them. */
+  readonly html_url: string;
 }
 
 /** The repositories the caller reads now, by id; and which couldn't be asked. */
@@ -263,12 +274,13 @@ export async function readyThrough(
       ...(answer.mentioned ?? []),
     ]),
   ];
-  const people = answer.groups.flatMap((g) =>
-    g.asks.flatMap((a) => [
-      ...(a.by === null ? [] : [a.by]),
-      ...a.mentions.map((m) => m.by),
-    ]),
-  );
+  const people = [
+    ...answer.groups.flatMap((g) => g.asks),
+    ...(answer.news ?? []).map((n) => n.ask),
+  ].flatMap((a) => [
+    ...(a.by === null ? [] : [a.by]),
+    ...a.mentions.map((m) => m.by),
+  ]);
   const invitedTo = answer.groups.flatMap((g) =>
     g.kind === "invitation" && g.repoId !== null ? [g.repoId] : [],
   );
@@ -346,6 +358,29 @@ export async function readyThrough(
           mentioned: answer.mentioned.filter(
             (id) => found.get(id)?.archived === false,
           ).length,
+          // Only what the caller reads now: a repository that couldn't be asked says nothing of who wrote or what.
+          news: (answer.news ?? []).flatMap(
+            ({ repoId, ask }): MentionNews[] => {
+              const r = found.get(repoId);
+              if (r === undefined || r.archived) return [];
+              const { subject, mention } = askShape(
+                origin,
+                ask,
+                r.ownerLogin + "/" + r.name,
+                said,
+              );
+              return mention === null || mention.author === null
+                ? []
+                : [
+                    {
+                      title: subject.title,
+                      author: mention.author,
+                      quote: mention.quote,
+                      html_url: mention.html_url,
+                    },
+                  ];
+            },
+          ),
         }),
   };
 }

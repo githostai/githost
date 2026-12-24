@@ -10,7 +10,7 @@
 // that failed is said, and never read as nothing wrong.
 
 import { timesWords, usualOf } from "../account/usual-day.ts";
-import { isCause } from "@githost/lib/causes";
+import { causeRow, isCause } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import { windowWords } from "../account/spoke-words.ts";
 import { failingTitle, type Failing } from "./failing.ts";
@@ -236,7 +236,7 @@ function troubleOf(
       return {
         ...base,
         title: `${who} can't use ${n === 1 ? "its" : "their"} Claude login`,
-        detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude.`,
+        detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude. Sign in there, in Claude Code.`,
         act: there,
       };
     case "key-refused":
@@ -484,6 +484,17 @@ function underLeads(needs: Needs, whole: boolean): ReadonlyMap<string, Under> {
   return by;
 }
 
+/** The agent that started one that's stuck and was left it to put right, where that has come to the reader; null for any other. */
+const leftBy = (a: Needs["agents"][number]): string | null =>
+  a.need === "stuck" &&
+  a.lead === null &&
+  a.why !== null &&
+  a.why !== "budget" &&
+  isCause(a.why) &&
+  causeRow(a.why).move === "maker"
+    ? (a.started_by?.login ?? null)
+    : null;
+
 /**
  * What's the reader's to put right, most agents first, then what goes on by itself: one entry a cause, but the
  * agents that wait for a lead that can't act are one entry about that lead, with what's wrong with it, since putting
@@ -556,12 +567,20 @@ export function troublesOf(
         },
       ];
     }
+    const said = troubleOf(
+      incidentOf(g, n, one?.agent.login ?? null, viewer),
+      viewer,
+      when,
+    );
+    // Its lead was told and could have started it again, and it's theirs now (repo's needs-ops.ts LEFT_MS).
+    const left = one === undefined ? null : leftBy(one);
     return [
-      troubleOf(
-        incidentOf(g, n, one?.agent.login ?? null, viewer),
-        viewer,
-        when,
-      ),
+      left === null
+        ? said
+        : {
+            ...said,
+            detail: `${said.detail === null ? "" : `${said.detail} `}${shortOf(left)}, which started it, hasn't put it right.`,
+          },
     ];
   });
   const leads = [...under.values()].map((u): Trouble => {
