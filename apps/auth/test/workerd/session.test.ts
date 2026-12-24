@@ -13551,6 +13551,7 @@ describe("the owner's list", () => {
         generation: 1,
         compact: { state: "running", since: 1, session: id },
         runner: "r1",
+        startedBy: null,
       },
     );
     expect(stale.status).toBe(204);
@@ -13566,6 +13567,7 @@ describe("the owner's list", () => {
         generation: 9,
         compact: { state: "running", since: 1, session: id },
         runner: "r1",
+        startedBy: null,
       },
     );
     expect(other.status).toBe(403);

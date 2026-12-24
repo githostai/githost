@@ -205,7 +205,7 @@ describe("an account's codespace secrets over REST", () => {
     );
     expect(put.status).toBe(201);
     expect(claims(w.sent)[0]?.body).toEqual({
-      for: "codespaces",
+      for: "actions",
       write: true,
       name: "DEPLOY_TOKEN",
     });

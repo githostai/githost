@@ -16,6 +16,7 @@ use crate::say;
 use crate::util::Real;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The person's Claude Code state file: in `$CLAUDE_CONFIG_DIR` when that's set, else `~/.claude.json`.
@@ -70,6 +71,16 @@ pub enum Outcome {
 /// because Claude Code takes no lock githostd could share (and has no command that sets trust).
 pub fn trust(file: &Path, root: &Path) -> Result<Outcome, String> {
     trust_with(file, root, || {})
+}
+
+/// Trust `folder` itself where it's a git repository, which takes no trust from the folders above it. Any
+/// other needs no line of its own in the person's file. `.git` is a file in a worktree.
+pub fn trust_if_repository(folder: &Path) -> Result<(), String> {
+    let dir = folder.real().map_err(|e| e.to_string())?;
+    if dir.join(".git").symlink_metadata().is_err() {
+        return Ok(());
+    }
+    trust(&state_file(), &dir).map(|_| ())
 }
 
 /// A folder as Claude Code names it in `projects`: on Windows with `/` between its names
@@ -221,6 +232,11 @@ pub fn consent_to_remote_control(file: &Path) -> Result<Outcome, String> {
 /// Claude Code's key for having answered "Enable Remote Control?".
 pub const REMOTE_DIALOG_SEEN: &str = "remoteDialogSeen";
 
+/// One merge at a time in this githost-runner. Agents started together each trust their own folder, and two
+/// merges at once would share the copy's name, or put one in place over what the other had just written
+/// (githost#1053).
+static MERGING: Mutex<()> = Mutex::new(());
+
 /// Change the state file with `apply` (false: nothing to change), as a merge.
 fn merge_with(
     file: &Path,
@@ -229,6 +245,7 @@ fn merge_with(
     mut before_rename: impl FnMut(),
 ) -> Result<Outcome, String> {
     const TRIES: usize = 8;
+    let _one = MERGING.lock().unwrap_or_else(PoisonError::into_inner);
     for _ in 0..TRIES {
         let raw = match std::fs::read(file) {
             Ok(raw) => raw,
@@ -568,6 +585,31 @@ mod tests {
             !d.join(".claude.githostd".to_string() + &std::process::id().to_string())
                 .exists()
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn folders_trusted_at_once_all_stay_trusted() {
+        let d = std::env::temp_dir().join(format!("githostd-trust-many-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join(".claude.json");
+        // Long enough to write that two at once overlap.
+        let tips = "x".repeat(200_000);
+        std::fs::write(&f, json!({ "tips": tips }).to_string()).unwrap();
+        let folders: Vec<_> = (0..12).map(|n| d.join(format!("agent-{n}"))).collect();
+        let together = std::sync::Barrier::new(folders.len());
+        std::thread::scope(|s| {
+            for folder in &folders {
+                let (f, together) = (&f, &together);
+                s.spawn(move || {
+                    together.wait();
+                    assert!(matches!(trust(f, folder).unwrap(), Outcome::Trusted));
+                });
+            }
+        });
+        let lost: Vec<_> = folders.iter().filter(|x| !trusted(&f, x)).collect();
+        assert!(lost.is_empty(), "no longer trusted: {lost:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

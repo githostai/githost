@@ -1002,6 +1002,16 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/organization-secrets",
+    accepts: write,
+    subrequests: 3,
+    summary:
+      "Its organization's Actions secrets that reach its jobs, names and dates only (secrets:write): ?limit (at most MAX_PAGE) and ?offset, by name. Codespaces.Reaching, none for a person's repository. can() (1), whose the repository is in the directory (1), the organization's keys object (1).",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/secrets/:name",
     accepts: write,
     subrequests: 1,

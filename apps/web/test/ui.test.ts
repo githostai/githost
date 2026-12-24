@@ -11152,6 +11152,86 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a repository's secrets pages name its organization's that come there, and which of its own is used instead", async () => {
+    const page = async (path: string) => {
+      const res = await fetch(base + path, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      assert.equal(res.status, 200, path);
+      return (await res.text()).replaceAll("&#39;", "'");
+    };
+    const jobs = await page("/acceptance/atlas/settings/secrets/actions");
+    assert.match(jobs, /Organization secrets/);
+    assert.match(jobs, /Set by acceptance\. Jobs in this repository/);
+    assert.match(jobs, /PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS/);
+    assert.match(
+      jobs,
+      /Not used here: this repository has its own NPM_TOKEN\./,
+    );
+    assert.match(jobs, /1 not used here/);
+    // An owner of the organization is given the way to change them.
+    assert.match(
+      jobs,
+      /href="\/orgs\/acceptance\/settings\/secrets\/actions"[^>]*>Manage acceptance's secrets</,
+    );
+    // What deleting the repository's own leaves its jobs with.
+    assert.match(
+      await page(
+        "/acceptance/atlas/settings/secrets/actions?confirm=delete&name=NPM_TOKEN",
+      ),
+      /Jobs that start from now on get acceptance's NPM_TOKEN instead/,
+    );
+    const machines = await page(
+      "/acceptance/atlas/settings/secrets/codespaces",
+    );
+    assert.match(machines, /SENTRY_AUTH_TOKEN/);
+    assert.match(
+      machines,
+      /For agents only\. People's codespaces don't get it\./,
+    );
+    // None is said, and a failed read is never taken for none.
+    const none = await page(
+      "/acceptance/empty-repo/settings/secrets/codespaces",
+    );
+    assert.match(none, /No organization secrets come here\./);
+    const unread = await page(
+      "/acceptance/empty-repo/settings/secrets/actions",
+    );
+    assert.match(
+      unread,
+      /Couldn't read which of acceptance's secrets come here just now/,
+    );
+    assert.doesNotMatch(unread, /No organization secrets come here/);
+    assert.match(unread, /DEPLOY_TOKEN/);
+    // Nor in what a delete says it leaves.
+    for (const query of [
+      "?confirm=delete&name=NPM_TOKEN",
+      "?did=deleted&secret=NPM_TOKEN",
+    ])
+      assert.match(
+        await page(`/acceptance/empty-repo/settings/secrets/actions${query}`),
+        /don't get it, unless acceptance has one of the same name that comes here/,
+        query,
+      );
+    // Not knowing whether the viewer owns the organization costs only the link, never the page.
+    const which = ["t1", "POST", "/reach/members/which"] as const;
+    await failRead(...which, 503);
+    try {
+      const unsure = await page("/acceptance/atlas/settings/secrets/actions");
+      assert.match(unsure, /DEPLOY_TOKEN/);
+      assert.match(unsure, /PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS/);
+      assert.match(unsure, /Only acceptance's owners can change them\./);
+      assert.doesNotMatch(unsure, /Manage acceptance's secrets/);
+    } finally {
+      await failRead(...which, null);
+    }
+    // A person's repository has no organization to name.
+    assert.doesNotMatch(
+      await page("/ada/notes/settings/secrets/actions"),
+      /Organization secrets/,
+    );
+  });
+
   void test("a new secret never takes a name that's set, and a link asking for one opens its form", async () => {
     const cookie = `githost_session=${SESSION}`;
     const save = (path: string, name: string, more = {}) =>

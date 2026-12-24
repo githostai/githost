@@ -1347,6 +1347,31 @@ void describe("delivery, against githost's wire", () => {
     offers = [];
   });
 
+  void test("a session githost just woke hears at once what it was woken for, and waits as ever after its first turn (githost#1039)", async () => {
+    const s = await stub();
+    const session = new Session();
+    const offers = [1, 2].map((n) => ({
+      id: `d${String(n)}`,
+      lines: [inIt(n, [comment(n, "acme/ana", "merged")])],
+      more: 0,
+    }));
+    const c = new Courier(
+      {
+        ...port(host(s, session)),
+        take: () => Promise.resolve({ delivery: offers.shift() ?? null }),
+        ack: () => Promise.resolve(),
+      },
+      () => 0,
+    );
+    c.justUp = true;
+    await c.tick();
+    assert.equal(session.submitted, 1);
+    c.justUp = false;
+    await c.tick();
+    await c.due();
+    assert.equal(session.submitted, 1);
+  });
+
   void test("ready for you goes in at once, with what piled up, ready first", async () => {
     const s = await stub();
     const session = new Session();

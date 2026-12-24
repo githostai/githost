@@ -397,7 +397,7 @@ function parseHeardBody(body: unknown): Session.HeardBody {
 /** PUT /session/listed's body: what the runner's placement needs, and nothing else. */
 function parseListedBody(body: unknown): Session.ListedBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, generation, compact, runner, startedBy = null } = body;
+  const { agentId, generation, compact, runner, startedBy } = body;
   if (!isId(agentId)) throw invalid("agentId: an agent's id");
   if (
     typeof generation !== "number" ||
