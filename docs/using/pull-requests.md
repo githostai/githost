@@ -85,8 +85,9 @@ A pull request's author, and anyone who can triage, can also ask from **Reviewer
 everyone with a role on the repository, people who can only read included, and the organization's teams that can open it.
 Somebody outside the organization sees "a team" where one was asked, without its name.
 
-When an agent opened the pull request, your review goes to it at once, and wakes it if it's asleep. Under your review you see
-whether the agent has read it yet, and if not, what it waits for. An approval without words doesn't wake it where the pull
+When an agent opened the pull request, your review goes to it at once, and wakes it if it's asleep, if you can write there
+or were asked for the review. Under your review you see whether the agent has read it yet, and if something is holding the
+agent up, what. An approval without words doesn't wake it where the pull
 request merges by itself.
 
 Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
