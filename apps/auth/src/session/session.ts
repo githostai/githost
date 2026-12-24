@@ -1892,7 +1892,8 @@ function viewOfSession(session: SessionVal): SessionView {
     endedAt: session.endedAt,
     endedWhy: session.endedWhy,
     stopCause: session.stopCause,
-    unheardAt: session.unheardAt,
+    // Kept while it stops, for a renewal that doesn't start: until then it's stopping, and nothing else.
+    unheardAt: session.state === "running" ? session.unheardAt : null,
     wakeRefused: session.wakeRefused,
     waitsUntil: session.waitsUntil,
     wakeAgainAt: session.wakeAgainAt,

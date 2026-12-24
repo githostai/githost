@@ -200,14 +200,18 @@ fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io:
 
 /// What the runner has left at `file` for the session's agent, once, as Claude Code takes it from the hook before a
 /// tool (`alive`): the agent reads it with what that tool answers. `asked` is what Claude Code says of the tool. A
-/// subagent's is passed over, as what it hears ends with it.
+/// subagent's is passed over, as what it hears ends with it. So is a plugin's own call, which no agent reads the answer
+/// of: githost's asks for deliveries every 25 seconds, so it took nearly all there was (githost#985).
 pub fn left_word(file: &std::path::Path, asked: impl Read) -> Option<serde_json::Value> {
     // Nearly always, and before anything else: it's looked for at every tool.
     if !file.exists() {
         return None;
     }
     let asked: serde_json::Value = serde_json::from_reader(asked).ok()?;
-    if asked["agent_id"].is_string() {
+    let plugins = asked["tool_use_id"]
+        .as_str()
+        .is_some_and(|id| id.starts_with("toolu_plugin_"));
+    if asked["agent_id"].is_string() || plugins {
         return None;
     }
     // Two tools can begin at once: only one of them takes it.
@@ -446,6 +450,10 @@ mod tests {
         std::fs::write(&file, "\n\nit can't be read").unwrap();
         let subagents = tool(r#","agent_id":"a1""#);
         assert_eq!(left_word(&file, subagents.as_bytes()), None);
+        // As githost's plugin asks for deliveries, in Claude Code 2.1.354.
+        let plugins =
+            r#"{"tool_name":"mcp__githost__take_delivery","tool_use_id":"toolu_plugin_5d79"}"#;
+        assert_eq!(left_word(&file, plugins.as_bytes()), None);
         let said = left_word(&file, tool("").as_bytes()).unwrap();
         assert_eq!(
             said["hookSpecificOutput"],

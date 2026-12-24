@@ -4,7 +4,8 @@
 //
 // One message (budget/low) walks up from the agent, an account a step, to the nearest that can add
 // money: 45 minutes of work left is told to an agent above, or the person when none can cover it; a day
-// of it to the person alone, when no agent above can. Spent is told the same way, whoever was told it
+// of it to the person alone, when no agent above can. An agent funds only the agents it made, so where one on the way is
+// stopped the person hears, not the agent above it. Spent is told the same way, whoever was told it
 // was low, and to the repository of the issue it was spent on (budget/spent), for its hooks.
 //
 // Spent is said once until money comes in, and low once until money comes in that leaves it no longer low
@@ -135,9 +136,11 @@ async function spare(access: Account.ContextAccess): Promise<Budget.Spare> {
     access.rid,
   );
   const left = Budget.headroomOf(state);
+  const out = stopped || BudgetOps.isHalted(context);
   return {
     login: entity.login,
-    able: !BudgetOps.isHalted(context) && spentAt === null && !stopped,
+    able: !out && spentAt === null,
+    stopped: out,
     budgetId,
     spare: left === null ? null : Math.max(0, left),
   };
@@ -229,8 +232,8 @@ function settleDone(context: Account.Context, now: number): void {
   );
 }
 
-/** Where the walk goes next: nowhere, the next account up, or the same one later. */
-type Step = "done" | "up" | "again";
+/** Where the walk goes next: nowhere, the next account up, the person at the top, or the same one later. */
+type Step = "done" | "up" | "person" | "again";
 
 /**
  * The budget/low message, at the budget's agent. Nothing when it has been given more since, or has run
@@ -288,7 +291,9 @@ async function tellLow(
         above.able &&
         (above.spare === null ||
           (spent ? above.spare > 0 : above.spare >= need));
-      if (!covers) {
+      // An agent funds only the agents it made, so past one that's stopped no agent's money gets here: a person's does.
+      if (above.stopped) step = "person";
+      else if (!covers) {
         step = "up";
         via = above.login;
       } else if (horizon === "day") step = "done";
@@ -361,8 +366,13 @@ async function tellLow(
   }
   if (step === "done") return;
   const tries = step === "again" ? (message.tries ?? 0) + 1 : 0;
-  const next = step === "up" || tries >= TRIES ? hop + 1 : hop;
-  if (next >= chain.length) return;
+  const next =
+    step === "person"
+      ? chain.findIndex((id) => !isAgentId(id))
+      : step === "up" || tries >= TRIES
+        ? hop + 1
+        : hop;
+  if (next < 0 || next >= chain.length) return;
   QueueSql.enqueue<Budget.LowMessage>(
     sql,
     {

@@ -44,7 +44,18 @@ interface CacheScope {
  * The engine's test kept_answers.rs fails when one changed and this didn't. A bump missed for a read it
  * doesn't ask heals in TTL_S, the most a value lives.
  */
-const CODE_CACHE_VERSION = 5;
+const CODE_CACHE_VERSION = 4;
+/**
+ * The same for rendered Markdown, which has a version of its own: how it's drawn changes more often than anything
+ * else here, and raising that one for it made every comparison and commit be worked out again too, all at once.
+ */
+const RENDERED_VERSION = 5;
+const RENDERED: ReadonlySet<string> = new Set(["readme", "markdown"]);
+
+/** The version the engine's answers to `action` are kept under. */
+const versionOf = (action: string): number =>
+  RENDERED.has(action) ? RENDERED_VERSION : CODE_CACHE_VERSION;
+
 /** A value's life: a day, so a forgotten bump or a stale epoch can't outlive it. */
 const TTL_S = 86_400;
 /** The largest answer kept (KV allows 25 MiB; the hot reads are far smaller). */
@@ -68,7 +79,7 @@ async function keyOf(
     String(scope.repoId),
     String(scope.epoch),
     action,
-    "v" + String(CODE_CACHE_VERSION),
+    "v" + String(versionOf(action)),
     hex(digest),
   ].join("/");
 }
@@ -231,7 +242,6 @@ async function putBlob(
 
 export type { BlobCacheKv, BlobFacts, CacheScope, CodeCacheKv };
 export {
-  CODE_CACHE_VERSION,
   MAX_VALUE,
   TTL_S,
   blobKeyOf,
@@ -240,4 +250,5 @@ export {
   keyOf,
   putBlob,
   settled,
+  versionOf,
 };

@@ -7,11 +7,11 @@
 //   so they need no end. A repack leaves them be, since a branch's latest commit is always stored.
 // - Given only where the engine would be asked (code-ops.ts engine), after can() has let the caller
 //   read, for a commit a ref named: one named by its id carries the check for that (`readable`), and
-//   is another read. The row has every param of its read and CODE_CACHE_VERSION, and must match both.
+//   is another read. The row has every param of its read and its version (code-cache.ts), and must match both.
 // - Worked out (code/front, code-actor.ts) once the branch has been quiet for FRONT_QUIET_MS, while the
 //   engine that took the push is still awake. A branch that keeps moving keeps its engine awake, which
 //   answers meanwhile, and writes one queue row a push. A read of the latest commit that finds nothing
-//   kept fills its own row, as after a change to CODE_CACHE_VERSION.
+//   kept fills its own row, as after a change to its version.
 // - A removal deletes them all in its own transaction (packs/removal-ops.ts release).
 // - The README is kept with a mark in place of each link's address, and each reader's own go in as it's
 //   given: a renamed repository, or an address typed in other letters, has the same README.
@@ -23,7 +23,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import migration0001 from "../../migrations/code/0001-front.sql";
 import type * as Engine from "../repo/engine-port.ts";
-import { CODE_CACHE_VERSION, MAX_VALUE, settled } from "./code-cache.ts";
+import { MAX_VALUE, settled, versionOf } from "./code-cache.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "code", version: 1, name: "front", sql: migration0001 },
@@ -181,7 +181,7 @@ function kept<T>(
   if (
     row === undefined ||
     row.params !== asked.key ||
-    row.version !== CODE_CACHE_VERSION
+    row.version !== versionOf(asked.action)
   )
     return { held: false };
   if (row.answer === null) return { held: true };
@@ -248,7 +248,7 @@ async function fill<T>(
       asked.action,
       asked.key,
       nonce,
-      CODE_CACHE_VERSION,
+      versionOf(asked.action),
       new TextEncoder().encode(body).length <= MAX_VALUE ? body : null,
     );
   }

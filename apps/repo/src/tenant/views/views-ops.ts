@@ -20,7 +20,6 @@ import * as AccessSetOps from "../reach/access-set-ops.ts";
 import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as NeedsSql from "../needs/needs-sql.ts";
 import * as Needs from "../needs/needs.ts";
-import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as ReachInvitedOps from "../reach/reach-invited-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
@@ -811,9 +810,7 @@ function sources(
   context: Tenant.Context,
   accountId: number,
 ): Views.SourcesAnswer {
-  // An agent another agent made reaches what the agent above it that a person made is given.
-  const from = MadeOps.of(context, accountId)?.anchorId ?? accountId;
-  const all = ViewsSql.selectSources(context.sql, from);
+  const all = ViewsSql.selectSources(context.sql, accountId);
   const read = all.filter((s) => s.deleted === 0);
   return {
     deleted: all
@@ -1100,8 +1097,7 @@ function reposReader(
  * `GET /views/repos`: an agent's or the Tenant's person's repositories, at the home, by id: the
  * home's own it ranks on by its own standing, with the role it acts with (an agent's capped by the
  * chain the home keeps), and its direct grants at other Tenants, with the role as granted
- * (`effective` false: the cap there isn't known here). An agent another agent made has the standing
- * and the grants of the agent above it that a person made. Repositories it reaches through an org's
+ * (`effective` false: the cap there isn't known here). Repositories it reaches through an org's
  * membership aren't here: they're on the org's page (listing them would read every org). Readers
  * and what they see: reposReader. One window of AGENT_REPOS_WINDOW of the home's repositories a
  * page, so a page may be short, even empty, with `next` to follow. No calls.
@@ -1120,7 +1116,6 @@ function agentRepos(
   const through = ReachSql.repoWindowEnd(sql, after, AGENT_REPOS_WINDOW);
   // Only what the viewer's token reaches, whoever it reads as (main's tokenHandles).
   const only = TenantAuth.reposWithin(TenantAuth.principalOf(access));
-  const made = MadeOps.of(context, q.accountId);
   const ranked = ReachSql.rankedRepos(
     sql,
     q.accountId,
@@ -1166,7 +1161,7 @@ function agentRepos(
   });
   const elsewhere: Views.AgentRepo[] = ViewsSql.selectGrants(
     sql,
-    made?.anchorId ?? q.accountId,
+    q.accountId,
     after,
     through,
     q.limit + 1,
@@ -1196,8 +1191,7 @@ function agentRepos(
 /**
  * `GET /views/writes`: where an agent homed here may write, as far as this home knows (Views.Writes). Its own rows
  * here, "all of" among them, and its grants elsewhere: "all of" is only ever its own home's (ReachOps.putAgentAll), so
- * none is missing. Its person's cap isn't read, as each repository is asked. Elsewhere, an agent an agent made works on
- * the grants of the one above it that a person made, as in agentRepos. No calls.
+ * none is missing. Its person's cap isn't read, as each repository is asked. No calls.
  */
 function agentWrites(
   context: Tenant.Context,
@@ -1206,14 +1200,13 @@ function agentWrites(
 ): Views.Writes {
   const { sql } = context;
   const write = ReachSql.rankOf("write");
-  const grantedId = MadeOps.of(context, accountId)?.anchorId ?? accountId;
   const held = (
     ids: readonly number[],
   ): { readonly repoId: number; readonly rank: number }[] => [
     ...ReachSql.rankedRepos(sql, accountId, [], null, ids, 0, null, ids.length),
     ...ViewsSql.selectGrants(
       sql,
-      grantedId,
+      accountId,
       0,
       null,
       ids.length,
@@ -1224,12 +1217,7 @@ function agentWrites(
   const writesOf = (of: ReturnType<typeof held>): number[] =>
     of.filter((r) => r.rank >= write).map((r) => r.repoId);
   const all = ReachSql.heldAll(sql, accountId);
-  const own = ViewsSql.selectOwnRows(
-    sql,
-    accountId,
-    grantedId,
-    Views.WRITES_LOOKED,
-  );
+  const own = ViewsSql.selectOwnRows(sql, accountId, Views.WRITES_LOOKED);
   const cut = own.length === Views.WRITES_LOOKED;
   const has = held(own);
   const writes = [...new Set(writesOf(has))].sort((a, b) => a - b);
@@ -1262,8 +1250,6 @@ function publicWorked(
     repoIds: ViewsSql.selectPublicWorkedIn(
       context.sql,
       accountId,
-      // Elsewhere, an agent an agent made works on the grants of the one above it that a person made.
-      MadeOps.of(context, accountId)?.anchorId ?? accountId,
       Views.PUBLIC_LOOKED,
       Views.PUBLIC_WORKED,
     ),
