@@ -96,7 +96,12 @@ import {
   savedOn,
   type LeftWork,
 } from "./left-work";
-import { askedWords, NOTHING_ASKED } from "./asked-there";
+import {
+  answeredOf,
+  askedBy,
+  askedWords,
+  NOTHING_ASKED,
+} from "./asked-there";
 import {
   restAsLeft,
   restIds,
@@ -1154,7 +1159,8 @@ async function profileOf(
               incident: null,
               below: agent.id,
               ready: false,
-              withMe: false,
+              // Which message each asked the viewer in, for their Inbox to say whether it's answered.
+              withMe: true,
               creator: null,
               repo: null,
               after: null,
@@ -1270,10 +1276,10 @@ async function profileOf(
   const below = (belowRead?.agents ?? []).filter(
     (m) => m.retiredAt === null && m.revokedAt === null,
   );
+  const now = Date.now();
   const made = below
     .filter((m) => m.creatorId === agent.id)
-    .sort((x, y) => (y.status?.at ?? 0) - (x.status?.at ?? 0))
-    .map((m) => ({ m, stands: Tenant.Standing.ofRow(m, Date.now()) }));
+    .sort((x, y) => (y.status?.at ?? 0) - (x.status?.at ?? 0));
   const owner = {
     login: agent.owner,
     type:
@@ -1283,14 +1289,15 @@ async function profileOf(
   };
   // One that stopped with a goal of the viewer's not done waits for their word too, as on /agents (githost#834).
   const me = s.viewerId === null ? null : String(s.viewerId);
-  const needing = below.filter((m) => {
-    const spoke = spokeOfListed(owner, m, String);
+  const needs = (m: (typeof below)[number]): boolean => {
+    const spoke = spokeOfListed(owner, { ...m, withMe: undefined }, String);
     return needsYou(spoke, s.viewerId, me) || idleForYou(spoke, me) !== null;
-  });
+  };
+  const needing = below.filter(needs);
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),
     ...needing.flatMap((m) => (m.status === null ? [] : [m.status])),
-    ...made.flatMap(({ m }) => (m.status === null ? [] : [m.status])),
+    ...made.flatMap((m) => (m.status === null ? [] : [m.status])),
     ...streamEvents.flatMap((e) => (e.kind === "status" ? [e.status] : [])),
   ];
   const ids = [
@@ -1319,7 +1326,7 @@ async function profileOf(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
     ...(call === null ? [] : [call.by]),
-    ...made.flatMap(({ stands }) => (stands.who === null ? [] : [stands.who])),
+    ...made.flatMap((m) => Tenant.Standing.ofRow(m, now).who ?? []),
     ...needing.flatMap((m) => [
       ...(m.creatorId === null ? [] : [m.creatorId]),
       ...(m.held === null ? [] : [m.held.setBy]),
@@ -1351,6 +1358,7 @@ async function profileOf(
         ]
       : [],
   );
+  const askedBelow = askedBy(below, s.viewerId);
   const [{ who, personRevoked }, repo, answers, inInbox] = await Promise.all([
     peopleStanding(s, ids),
     repoNames(s, [
@@ -1365,13 +1373,27 @@ async function profileOf(
     readAnswers(s, agent.id, toAsk(askedIt)),
     // Whether the reader has answered what it asked them (1, only where it asked them something). Without it, the
     // page says so once the agent has read the answer.
+    // The same of those below it, in the same call.
     askedWords(
       s,
-      restPlaces(rest, s.viewerId),
-      restMessages(rest, s.viewerId),
+      [...restPlaces(rest, s.viewerId), ...askedBelow.on],
+      [...restMessages(rest, s.viewerId), ...askedBelow.messages],
     ).catch(() => NOTHING_ASKED),
   ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
+  /** One below it as the viewer left it: what they've answered, it asks no more, read or not (githost#981). */
+  const asLeft = <T extends (typeof below)[number]>(m: T): T =>
+    answeredOf(m, s.viewerId, inInbox) ? { ...m, asks: null } : m;
+  const standsOfMade = (m: (typeof below)[number]): StartedAgent["stands"] => {
+    const stands = Tenant.Standing.ofRow(asLeft(m), now);
+    return m.statusWithheld && stands.is === "not-started"
+      ? null
+      : standsLabel(
+          stands,
+          s.viewerId,
+          stands.who === null ? null : loginOf(stands.who),
+        );
+  };
   const rows = eventRows(kept, who, repo);
   const repoRows = (repos?.repos ?? []).flatMap((r) => {
     const name = repo(r.repoId);
@@ -1643,10 +1665,10 @@ async function profileOf(
             work: ended === undefined ? null : leftWorkOf(ended),
             working: made
               .filter(
-                ({ m }) => !["none", "stopping", "ended"].includes(m.run.state),
+                (m) => !["none", "stopping", "ended"].includes(m.run.state),
               )
               .slice(0, HALT_NAMED)
-              .map(({ m }) => `${agent.owner}/${m.login}`),
+              .map((m) => `${agent.owner}/${m.login}`),
             resumes:
               ended === undefined || ended.nativeId === null
                 ? null
@@ -1714,12 +1736,12 @@ async function profileOf(
       belowRead === null
         ? null
         : {
-            names: made.slice(0, MADE_NAMED).map(({ m }) => m.login),
+            names: made.slice(0, MADE_NAMED).map((m) => m.login),
             total: made.length,
             more: belowRead.next !== null,
           },
-    needsYou: needing.map((m) => {
-      const spoke = spokeOfListed(owner, m, loginOf);
+    needsYou: needing.map(asLeft).filter(needs).map((m) => {
+      const spoke = spokeOfListed(owner, { ...m, withMe: undefined }, loginOf);
       const said = spoke.said;
       // Its status's issue only where the viewer reads the repository.
       return said === null || said.issue === null || reads(said.issue.repo)
@@ -1751,17 +1773,10 @@ async function profileOf(
             ),
             Date.now(),
           ),
-    started: made.map(({ m, stands }): StartedAgent => ({
+    started: made.map((m): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
-      stands:
-        m.statusWithheld && stands.is === "not-started"
-          ? null
-          : standsLabel(
-              stands,
-              s.viewerId,
-              stands.who === null ? null : loginOf(stands.who),
-            ),
+      stands: standsOfMade(m),
       spent: m.spend === null ? null : m.spend.spent / 1_000_000,
       budget:
         m.spend === null || m.spend.budget === null

@@ -3,12 +3,8 @@
 // question: the Agents pages (./asked-in.ts) and Home (../home/read.ts).
 import * as InboxClient from "@githost/repo/inbox";
 import type { Services } from "../services/request";
-import type { AskedThere, On } from "./ask-words.ts";
-
-export const askedThere = async (
-  s: Services,
-  on: readonly On[],
-): Promise<readonly AskedThere[]> => (await askedWords(s, on, [])).asked;
+import type { Listing } from "@githost/repo/tenant";
+import { onOf, overOn, type AskedThere, type On } from "./ask-words.ts";
 
 /** What the viewer's Inbox holds of what they were asked. */
 export interface AskedWords {
@@ -47,4 +43,48 @@ export async function askedWords(
       ),
     };
   });
+}
+
+/** A listing row, as far as what it asks somebody goes: read with `withMe`, it says which message it asked in. */
+type Asking = Pick<Listing.Listed, "asks" | "withMe">;
+
+/** The message `row` asked `viewer` in; null where it asked them in none. */
+const messageOf = ({ asks, withMe }: Asking, viewer: number | null) =>
+  asks !== null &&
+  viewer !== null &&
+  asks.account === viewer &&
+  (asks.on === null || asks.on === "message")
+    ? (withMe?.asked?.id ?? null)
+    : null;
+
+/** The issue or pull request it asked them on; null where it asked them on none. */
+const placeOf = ({ asks }: Asking, viewer: number | null): On | null =>
+  asks !== null && viewer !== null && asks.account === viewer
+    ? onOf(asks.repoId, asks.thing)
+    : null;
+
+/** Everything `rows` asked `viewer`, for askedWords to ask their Inbox about in its one call. */
+export const askedBy = (
+  rows: readonly Asking[],
+  viewer: number | null,
+): { readonly on: readonly On[]; readonly messages: readonly string[] } => ({
+  on: rows.flatMap((r) => placeOf(r, viewer) ?? []),
+  messages: rows.flatMap((r) => messageOf(r, viewer) ?? []),
+});
+
+/**
+ * Whether `viewer` has answered what `row` asked them, or put it away: it waits on nobody then, though its row still
+ * says that it asks until the agent reads the answer (githost#388, #981).
+ */
+export function answeredOf(
+  row: Asking,
+  viewer: number | null,
+  { asked, answered }: Pick<AskedWords, "asked" | "answered">,
+): boolean {
+  const message = messageOf(row, viewer);
+  if (message !== null) return answered.has(message);
+  const on = placeOf(row, viewer);
+  return (
+    on !== null && row.asks !== null && overOn(asked, on, row.asks.at) !== null
+  );
 }
