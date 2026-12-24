@@ -17,10 +17,17 @@ use std::time::{Duration, Instant};
 /// How long git's files are read to find which of them can't be.
 const LOOK: Duration = Duration::from_secs(30);
 
-/// What each commit replaced as the tip of its branch, as git's logs of them say: all there is to go by where the commit
-/// that names its parents can't be read.
+/// What came before each commit, as git's logs of the branches say: all there is to go by where the commit that names its
+/// parents can't be read. Only of commits made on top of another. An amend, a rebase or a reset replaces what was there,
+/// perhaps to take a password out, and what was replaced is never saved for want of the new one.
 #[derive(Default)]
-pub struct Before(HashMap<ObjectId, ObjectId>);
+pub struct Before(HashMap<ObjectId, Was>);
+
+enum Was {
+    Parent(ObjectId),
+    /// It was amended, so its parents are those of the one it replaced.
+    Amended(ObjectId),
+}
 
 impl Before {
     pub fn of(repo: &gix::Repository) -> Before {
@@ -35,7 +42,6 @@ impl Before {
                 }
             }
         }
-        // Last, as it has every move from one branch to another too.
         logs.push(repo.git_dir().join("logs/HEAD"));
         let mut all = HashMap::new();
         for log in logs {
@@ -47,9 +53,19 @@ impl Before {
                 if let (Some(Ok(was)), Some(Ok(is))) = (ids.next(), ids.next())
                     && !was.is_null()
                     && was != is
+                    && let Some(tab) = line.iter().position(|b| *b == b'\t')
                 {
-                    // The first is how it was made. The rest came back to it.
-                    all.entry(is).or_insert(was);
+                    let how = &line[tab + 1..];
+                    let made = [
+                        &b"commit: "[..],
+                        b"commit (merge): ",
+                        b"commit (cherry-pick): ",
+                    ];
+                    if made.iter().any(|m| how.starts_with(m)) {
+                        all.insert(is, Was::Parent(was));
+                    } else if how.starts_with(b"commit (amend): ") {
+                        all.insert(is, Was::Amended(was));
+                    }
                 }
             }
         }
@@ -58,10 +74,17 @@ impl Before {
 
     /// `c`'s parents, or what it replaced where it can't be read.
     pub fn parents(&self, repo: &gix::Repository, c: &ObjectId) -> Vec<ObjectId> {
-        match self.0.get(c) {
-            Some(was) if held(repo, c).is_err() => vec![*was],
-            _ => parents(repo, c),
+        let mut at = *c;
+        // One amended many times over goes back as many.
+        for _ in 0..=self.0.len() {
+            match self.0.get(&at) {
+                _ if held(repo, &at).is_ok() => return parents(repo, &at),
+                Some(Was::Parent(was)) => return vec![*was],
+                Some(Was::Amended(was)) => at = *was,
+                None => return Vec::new(),
+            }
         }
+        Vec::new()
     }
 }
 

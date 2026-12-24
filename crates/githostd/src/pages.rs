@@ -7,8 +7,9 @@
 //!
 //! gix reads a large index on threads of its own. A page that fails on one of those counts against every [`read`] under
 //! way, since nothing says whose it was: one it wasn't is only read again. With no [`read`] under way, SIGBUS does what
-//! it did before. So does one that says memory itself has failed, which may be anywhere, and one in githost-runner's own
-//! program: that's mapped too, and zeros there would be wrong for every agent until it ends.
+//! it did before. So does one in githost-runner's own memory, which swap may fail to bring back, and in its own program,
+//! which is mapped too: zeros in either would be wrong for every agent until it ends. A Mac doesn't say in time which it
+//! is, so there only the program is told apart.
 //!
 //! **The empty page stays for as long as the file is mapped, and is read again with no signal.** So once a [`read`]
 //! answers None, what it read is opened anew, and no two of them at once read through one mapping, such as one
@@ -77,8 +78,9 @@ mod imp {
         static FAILED: Cell<bool> = const { Cell::new(false) };
         /// [`ELSEWHERE`] as the innermost [`read`] began.
         static BEGAN: Cell<usize> = const { Cell::new(0) };
-        /// The page last put in place: one that fails again at once isn't a page this can mend.
-        static LAST: Cell<usize> = const { Cell::new(0) };
+        /// The page last put in place, and how many times in a row: one that goes on failing isn't one this can mend.
+        /// Twice may be another file, mapped where the first was.
+        static LAST: Cell<(usize, u8)> = const { Cell::new((0, 0)) };
     }
 
     /// Leaves a [`read`] however it ends, with what the one around it knew: a page that failed here failed there too.
@@ -91,7 +93,7 @@ mod imp {
         fn new() -> Inside {
             READING.fetch_add(1, Ordering::SeqCst);
             DEPTH.set(DEPTH.get() + 1);
-            LAST.set(0);
+            LAST.set((0, 0));
             Inside {
                 was: FAILED.replace(false),
                 began: BEGAN.replace(ELSEWHERE.load(Ordering::SeqCst)),
@@ -159,6 +161,66 @@ mod imp {
             .collect()
     }
 
+    /// Whether `at` is in a mapped file, by the kernel's list. Asked in the handler, so with nothing but system calls and
+    /// its own stack: a line at a time is told by its numbers, `from-to perms offset dev inode`.
+    #[cfg(not(target_os = "macos"))]
+    fn in_a_file(at: usize) -> bool {
+        // SAFETY: plain system calls, into room this function has.
+        let maps = unsafe {
+            libc::open(
+                c"/proc/self/maps".as_ptr(),
+                libc::O_RDONLY | libc::O_CLOEXEC,
+            )
+        };
+        if maps < 0 {
+            return false;
+        }
+        let mut some = [0u8; 1024];
+        let (mut field, mut from, mut number, mut inside) = (0, 0usize, 0usize, false);
+        let found = 'found: loop {
+            // SAFETY: as above.
+            let n = unsafe { libc::read(maps, some.as_mut_ptr().cast(), some.len()) };
+            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            if n <= 0 {
+                break false;
+            }
+            for b in some.iter().take(n as usize) {
+                match (field, *b) {
+                    (_, b'\n') => (field, number) = (0, 0),
+                    (0, b'-') => (from, number) = (number, 0),
+                    (0, b' ') => {
+                        inside = (from..number).contains(&at);
+                        (field, number) = (1, 0);
+                    }
+                    // Memory of its own has no file, and so no inode.
+                    (4, b' ') => {
+                        if inside {
+                            break 'found number != 0;
+                        }
+                        field = 5;
+                    }
+                    (1..=3, b' ') => (field, number) = (field + 1, 0),
+                    (0 | 4, digit) => {
+                        let digit = (digit as char).to_digit(16).unwrap_or(0) as usize;
+                        number = number.wrapping_mul(16).wrapping_add(digit);
+                    }
+                    _ => {}
+                }
+            }
+        };
+        // SAFETY: opened above.
+        unsafe { libc::close(maps) };
+        found
+    }
+
+    /// A Mac has no such list to read in a handler.
+    #[cfg(target_os = "macos")]
+    fn in_a_file(_: usize) -> bool {
+        true
+    }
+
     /// The program alone: a Mac's own libraries are on a disk of their own.
     #[cfg(target_os = "macos")]
     fn program() -> Vec<Range<usize>> {
@@ -217,10 +279,16 @@ mod imp {
                 && PROGRAM
                     .get()
                     .is_some_and(|own| own.iter().all(|r| !r.contains(&at)))
+                && in_a_file(at)
             {
                 let size = PAGE.load(Ordering::SeqCst);
                 let page = at & !(size - 1);
-                if page != 0 && LAST.replace(page) != page {
+                let times = match LAST.get() {
+                    (last, times) if last == page => times + 1,
+                    _ => 1,
+                };
+                LAST.set((page, times));
+                if page != 0 && times < 3 {
                     let put = libc::mmap(
                         page as *mut libc::c_void,
                         size,
@@ -300,7 +368,11 @@ mod imp {
             let has = |at: usize| own.iter().any(|r| r.contains(&at));
             assert!(has(ONE.as_ptr() as usize) && has(program as *const () as usize));
             assert!(!has(cut().as_ptr() as usize));
-            assert!(!has(Box::new(1).as_ref() as *const i32 as usize));
+            let own = Box::new(1);
+            let own = std::ptr::from_ref(own.as_ref()) as usize;
+            assert!(!has(own));
+            assert!(in_a_file(cut().as_ptr() as usize));
+            assert_eq!(in_a_file(own), cfg!(target_os = "macos"));
         }
 
         #[test]

@@ -876,6 +876,43 @@ fn one_of_gits_own_files_that_cant_be_read_costs_only_what_needs_it() {
     }
 }
 
+/// An amend is how a password is taken out: what it replaced isn't saved for want of the new one (githost#993).
+#[test]
+fn a_commit_that_was_amended_away_stays_away_when_the_new_one_cant_be_read() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let url = fake.repo("r1");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let commit = |says: &str, how: &[&str]| {
+        std::fs::write(repo.join("settings"), says).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &[&["commit", "-qm", "settings"], how].concat());
+        git(&repo, &["rev-parse", "HEAD"])
+    };
+    let first = commit("none yet", &[]);
+    let with = commit("password", &[]);
+    let secret = git(&repo, &["rev-parse", "HEAD:settings"]);
+    let again = commit("still a password", &["--amend"]);
+    let without = commit("no password", &["--amend"]);
+    for id in [&again, &without] {
+        let object = repo.join(format!(".git/objects/{}/{}", &id[..2], &id[2..]));
+        std::fs::remove_file(&object).unwrap();
+        std::fs::write(&object, "").unwrap();
+    }
+    let branch = "ended/alice/20261223T000003Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    let bare = fake.bare("r1");
+    let has = git(&bare, &["log", "--format=%H", branch]);
+    assert!(has.contains(&first) && !has.contains(&with), "{has}");
+    let all = git(&bare, &["cat-file", "--batch-all-objects", "--batch-check"]);
+    assert!(!all.contains(&secret), "{all}");
+    let show = git(&bare, &["show", &format!("{branch}:settings")]);
+    assert_eq!(show, "no password");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
 /// What would go with the disk is looked for everywhere, a clone inside another's folder included, and a
 /// search that stops short says so.
 #[test]

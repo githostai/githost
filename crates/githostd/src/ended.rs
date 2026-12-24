@@ -802,10 +802,13 @@ enum Git<'a> {
 /// `skipped` with a note.
 pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> Kept {
     let broken = Cell::new(false);
-    let whole = crate::pages::read(|| keep_as(Git::Whole, workdir, repo_dir, ctx, http, &broken));
-    if let Some(k) = whole
-        && !broken.get()
-    {
+    let whole = crate::pages::past(|| {
+        let k = keep_as(Git::Whole, workdir, repo_dir, ctx, http, &broken);
+        // One that got there stands whatever failed since: all that was sent was checked against its name.
+        let stands = !broken.get() && (k.result == "kept" || !crate::pages::failed());
+        stands.then_some(k)
+    });
+    if let Some(k) = whole.flatten() {
         return k;
     }
     // Something of git's own couldn't be read: the rest is saved without it, and it's named.
