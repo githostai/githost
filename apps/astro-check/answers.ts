@@ -91,6 +91,16 @@ const ON_PURPOSE: readonly {
   readonly why: string;
 }[] = [
   {
+    field: "away",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
+  },
+  {
+    field: "offline",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
+  },
+  {
     field: "file",
     declared: "apps/hooks/src/contract.ts",
     why: "the hooks Worker fills in the one file's name for a run that an older repository began (githost#573)",
@@ -592,7 +602,8 @@ function lastRelease(root: string): string | undefined {
       "--sort=-v:refname",
       "--count=1",
       "--format=%(refname:short)",
-      "refs/remotes/origin/deploy/",
+      // Its number alone: an old clone may still hold a deploy/ branch by another name, which would sort above every release.
+      "refs/remotes/origin/deploy/[0-9]*",
     ],
     { cwd: root, encoding: "utf8" },
   )
