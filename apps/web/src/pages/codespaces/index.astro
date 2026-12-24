@@ -137,7 +137,7 @@ const rest = rows.filter((c) => !stoppedOut.includes(c));
 /** What's asked about first, and of which: only those this page shows. */
 const ask = q.get("ask");
 const asked = ask === null ? [] : page.rows.filter((c) => q.getAll("name").includes(c.name));
-/** One about to be deleted is read by itself too, for what its agents' folders hold; unread, the question says less. */
+/** One about to be deleted is read by itself too, for what its agents' folders hold; unread, the question says so. */
 const alone = ask === "delete" && asked.length === 1 ? await ownCodespace(services, asked[0]?.name ?? "").catch(() => undefined) : undefined;
 const of = alone === undefined ? asked : asked.map((c) => ({ ...c, folders: alone.folders }));
 const [only] = of;
@@ -179,7 +179,7 @@ const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
     {page.all.count > 0 && <MachineLimitNote limit={limit} on={{ as: "all" }} focus={q.get("limit") === "1"} />}
-    {ask === "delete" && of.length > 0 && <DeleteCodespaces of={of} action={here} cancel={here} />}
+    {ask === "delete" && of.length > 0 && <DeleteCodespaces of={of} action={here} cancel={here} foldersUnread={asked.length === 1 && alone === undefined} />}
     {(ask === "stop" || ask === "stop-agents") && only !== undefined && (
       <Confirm neutral level={2} title={ask === "stop" ? `Put ${of.length === 1 ? only.displayName : `${String(of.length)} codespaces`} to sleep?` : `Stop agents in ${only.displayName}?`} action={here} value={ask} confirm={ask === "stop" ? "Put to sleep" : "Stop agents here"} cancel={here}>
         {busy > 0 && <>{theirs}{" "}</>}{ask === "stop" && "Every file stays as it is."}
