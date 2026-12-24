@@ -47,7 +47,7 @@ import { diffView, withView } from "../../../../../lib/diff-view";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { flash, load } from "../../../../../lib/page";
-import type { Sides } from "../../../../../lib/picture-diff";
+import { pagesOf, type Sides } from "../../../../../lib/picture-diff";
 import { approvingOf, bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner, withMergeBox } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { teamNames } from "../../../../../lib/repo/asked-teams";
@@ -186,8 +186,11 @@ const files = budgeted(listed.files.map(pullFileOf), loaded);
 // Where a changed picture is read from. A fork's commit is only here through its pull request.
 const sides: Sides = {
   before: listed.mergeBase === null ? undefined : { repo: name, oid: listed.mergeBase },
-  after: { repo: name, oid: page.pull.head.oid, pull: pull.head.fork === true ? num : undefined },
+  after: { repo: name, oid: page.pull.head.oid, pull: pull.head.fork === true ? num : undefined, newestOf: pull.state === "open" && !pull.merged ? num : undefined },
 };
+// The one web page it leaves changed: with several, or more files than this page lists, each has its own link above its lines.
+const changedPages = files.flatMap((f) => pagesOf({ path: f.filename, from: f.previous_filename, status: f.status, omitted: f.omitted }, sides)?.after ?? []);
+const changedPage = listed.last === 1 && changedPages.length === 1 ? changedPages[0] : undefined;
 const can = abilities(me, repo, pull);
 // Their own agent's, and merging it is their answer, as the Conversation says it: the merge box, read for Approve, knows.
 const boxed = data.box === null ? null : withMergeBox(pull, data.box, who, { required: false, queued: false, mayMerge: repo.permissions?.push === true, me: me?.name });
@@ -211,7 +214,7 @@ const total = listed.total ?? 0;
 <Layout title={`Files changed · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <div class="stack-lg">
-    <PullHeader canAssign={can.can_label.ok} me={Astro.locals.me?.name} canMerge={can.can_merge.ok} mergesIt={mergesIt} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
+    <PullHeader canAssign={can.can_label.ok} me={Astro.locals.me?.name} canMerge={can.can_merge.ok} mergesIt={mergesIt} changedPage={changedPage} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
     {changes.read === null ? (
       <ChangesUnread what="files" unread={changes.unread} there={pull.commits_gone === "copied" && found.view.copied !== undefined ? `https://github.com/${found.view.copied.repository}/pull/${pull.number}/files` : undefined} again={here} />
