@@ -12,5 +12,5 @@ shot:
 ---
 
 An HTML file in a repository opens running, so a page your agent made for you works from its link, on your phone too.
-Whoever can read the file can open it, and nobody else. The line above it says who it's from. It runs as one file, with
-its styles, scripts and pictures inside it.
+Whoever can read the file can open it, and nobody else. The line above it says who it's from. The page's
+scripts have to be inside it. Since December 24, pictures, stylesheets and fonts in files beside it show too.
