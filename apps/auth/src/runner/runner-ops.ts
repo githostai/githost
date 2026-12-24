@@ -54,6 +54,7 @@ import { signService } from "../sign.ts";
 import * as PickRefused from "./pick-refused.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
+import * as LetIn from "./let-in.ts";
 import * as RunnerClient from "./runner-client.ts";
 import * as InCodespaces from "../place/in-codespaces.ts";
 import * as Place from "../place/place.ts";
@@ -2404,6 +2405,7 @@ async function listAllowed(
   return {
     createdBy: runner.createdBy,
     allowed: RunnerSql.selectAllowed(access.context.sql, runner),
+    on: LetIn.on(access.context.sql, runner),
   };
 }
 
@@ -2516,6 +2518,7 @@ async function changeAllowed(
   return {
     createdBy: runner.createdBy,
     allowed: RunnerSql.selectAllowed(context.sql, runner),
+    on: LetIn.on(context.sql, runner),
   };
 }
 

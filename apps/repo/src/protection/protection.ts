@@ -91,6 +91,8 @@ interface ProtectionVal extends ProtectionRef {
   readonly migrated: boolean;
   readonly updatedBy: Repo.AccountId | null;
   readonly updatedAt: Repo.Millis | null;
+  /** When the rule was made, whatever its pattern is now. */
+  readonly createdAt: Repo.Millis | null;
 }
 
 /**

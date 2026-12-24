@@ -833,6 +833,6 @@ void test("a start that failed before Claude Code ran says what was wrong, so it
       "failed: Claude Code has stopped answering on this computer. Restart the computer, then start the agent again. (Claude Code said: exit code 1",
       "studio",
     ).why,
-    "Couldn't start: Claude Code has stopped answering on studio. Restart studio, then start the agent again",
+    "Couldn't start: Claude Code has stopped answering on studio. Restart the computer studio, then start the agent again",
   );
 });

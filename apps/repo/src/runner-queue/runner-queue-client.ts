@@ -144,6 +144,20 @@ async function stopRunnerSessions(
   ).json<RunnerQueue.StopSessionsAnswer>();
 }
 
+/**
+ * `POST /sessions/stop-agents` (the owner): those agents' sessions on it stopped, and no other (githost#1037). A path of
+ * its own, so that a queue still on the last release answers 404 and never stops them all.
+ */
+async function stopRunnerAgents(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  body: RunnerQueue.StopAgentsBody,
+): Promise<RunnerQueue.StopSessionsAnswer> {
+  return (
+    await callRunnerQueue(access, ref, "POST", "/sessions/stop-agents", body)
+  ).json<RunnerQueue.StopSessionsAnswer>();
+}
+
 /** `POST /jobs` (the owner, repo `dispatch`, auth `session` or `wake`). 409 with an EnqueueRefusal. */
 async function enqueueRunnerJob(
   access: RunnerQueue.DomainAccess,
@@ -481,6 +495,7 @@ export {
   runnerSessionAgent as agent,
   runnerSessionState as sessionState,
   setRunnerSessionState as state,
+  stopRunnerAgents as stopAgents,
   stopRunnerSessions as stopSessions,
   takeRunnerJob as take,
   viewRunnerQueue as view,
