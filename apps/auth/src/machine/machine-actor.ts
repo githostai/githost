@@ -31,6 +31,8 @@ interface MachineAskMessage {
   readonly agentId?: number | undefined;
   /** They kept another computer by this name before this one, whether or not they've said it's theirs. */
   readonly another?: true | undefined;
+  /** With `another`: what the person calls that one, where the name both say isn't it (githost#928). */
+  readonly as?: string | undefined;
 }
 
 type MachineMessage = MachineAskMessage;
@@ -49,9 +51,12 @@ const machinePolicies: Queue.Policies<MachineMessage> = {
  * What it asks. The name is the computer's own word, so one that comes second under a name they know mustn't ask
  * whether that name is theirs: of course it is (githost#916). Usually it's Claude Code set up again on the same computer.
  */
-const titleOf = ({ name, another }: MachineAskMessage): string =>
+const titleOf = ({ name, another, as }: MachineAskMessage): string =>
   another === true
-    ? "Another computer says it's " + name + ". Is it yours?"
+    ? "Another computer says it's " +
+      name +
+      (as === undefined ? "" : ", as " + as + " does") +
+      ". Is it yours?"
     : "Is " + name + " yours?";
 
 /** The computer's page, where its question is answered. */

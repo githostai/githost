@@ -56,14 +56,13 @@ const accountAccess = async (s: Services, on: string | null) => ({
   token: on ?? undefined,
 });
 
-/**
- * The agent `login` names (`owner/name`), from the directory; 404 when there's none. Pages that
- * only read ask for a retired one too: its record stays readable, and nothing on them acts on it.
- */
-export async function agentNamed(
+/** Each agent a request has looked up, by its login: a press acts on one several times over (githost#1002). */
+const named = new WeakMap<Services, Map<string, Promise<DirectoryAgent>>>();
+
+async function lookUp(
   s: Services,
   login: string,
-  which: "live" | "retired-too" = "live",
+  which: "live" | "retired-too",
 ): Promise<DirectoryAgent> {
   s.budget.spend("directory agent by login");
   const found = (await agentsByLogins(await s.directory(), [login], which)).get(
@@ -71,6 +70,29 @@ export async function agentNamed(
   );
   if (found === undefined) throw notFound();
   return found;
+}
+
+/**
+ * The agent `login` names (`owner/name`), from the directory, asked once a request; 404 when there's none. Pages that
+ * only read ask for a retired one too: its record stays readable, and nothing on them acts on it.
+ */
+export async function agentNamed(
+  s: Services,
+  login: string,
+  which: "live" | "retired-too" = "live",
+): Promise<DirectoryAgent> {
+  const asked = named.get(s) ?? new Map<string, Promise<DirectoryAgent>>();
+  named.set(s, asked);
+  const key = login.toLowerCase();
+  const reading = asked.get(key) ?? lookUp(s, login, "retired-too");
+  asked.set(key, reading);
+  const found = await reading;
+  if (which === "retired-too" || found.retiredAt === undefined) return found;
+  // The copy read may still have the one retired under a name since given again: asked for one at work, it looks closer.
+  // Not found, the retired one stays what this request knows, for the page drawn after the press.
+  const atWork = await lookUp(s, login, "live");
+  asked.set(key, Promise.resolve(atWork));
+  return atWork;
 }
 
 /** One chunk of a transcript, as /-/read/transcript answers it. */

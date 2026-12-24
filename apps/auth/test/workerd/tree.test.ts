@@ -2754,6 +2754,7 @@ describe("an agent's tokens, as another person takes it over", () => {
           session: "s-1",
           machineId: "m-1",
           name: "their desk",
+          called: null,
           transcripts: "unasked",
           askedId: ACCOUNTS.stranger,
         },
