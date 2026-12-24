@@ -1342,6 +1342,8 @@ pub struct Runner {
     links_looked: Mutex<i64>,
     /// Per session: when its transcript was last sent, and the file's size at the last tick.
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
+    /// Per session: its conversation's size when `turn_just_ended` last looked for a turn's end in it.
+    ended_looked: Mutex<HashMap<String, u64>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
     /// Per session: when what it left listening was last looked at (`app_left_up`).
@@ -1783,7 +1785,7 @@ fn not_given(env: &mut serde_json::Value, had: &BTreeSet<String>, base: &[(Strin
 
 /// The machine image's own ENV, `NAME=value` with a NUL after each, written as it's built (Dockerfile). A
 /// person's computer has none.
-const IMAGE_ENV: &str = "/opt/githost/image-env";
+pub(crate) const IMAGE_ENV: &str = "/opt/githost/image-env";
 
 /// Of what an image's build had in its environment (`said`), what a shell or a session here needs too, such as
 /// where its Rust or Java is: not what every shell sets for itself, what githostd or Claude Code is told, what
@@ -3084,6 +3086,7 @@ impl Runner {
             unresumable: Mutex::default(),
             links_looked: Mutex::default(),
             transcript_at: Mutex::default(),
+            ended_looked: Mutex::default(),
             ran_read: Mutex::default(),
             apps_looked: Mutex::default(),
             still_up: Mutex::default(),
@@ -11393,6 +11396,35 @@ impl Runner {
             .find(|p| p.exists())
     }
 
+    /// Whether a session's turn has ended with something githost hasn't got, so the next tick is due now: somebody may
+    /// be waiting on the page they wrote on for what the agent answered (githost#874). Asked every second, so it costs
+    /// a look at each conversation's size, and reads the end of one only once for each size it comes to rest at.
+    fn turn_just_ended(&self) -> bool {
+        if !self.cfg.transcripts {
+            return false;
+        }
+        self.sessions()
+            .iter()
+            .filter(|s| s.state == "running" && s.transcripts)
+            .any(|s| {
+                let Some(path) = self.transcript_path(s) else {
+                    return false;
+                };
+                let Ok(file) = std::fs::metadata(&path) else {
+                    return false;
+                };
+                if file.len() <= sent_to(s) || !quiet(file.modified().ok(), SystemTime::now()) {
+                    return false;
+                }
+                let before = self
+                    .ended_looked
+                    .lock()
+                    .unwrap()
+                    .insert(s.session.clone(), file.len());
+                before != Some(file.len()) && !crate::harness::mid_turn(&path)
+            })
+    }
+
     /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB
     /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the session
     /// isn't in a turn (`turn_goes_on`) and the file has stopped growing, for a second (`quiet`) or since
@@ -12536,11 +12568,14 @@ impl Runner {
         let me = self.clone();
         let ticker = std::thread::spawn(move || {
             while !me.stopping.load(Ordering::Relaxed) {
-                for _ in 0..me.cfg.tick_secs * 10 {
+                for tenth in 1..=me.cfg.tick_secs * 10 {
                     if me.stopping.load(Ordering::Relaxed) {
                         return;
                     }
                     std::thread::sleep(Duration::from_millis(100));
+                    if tenth % 10 == 0 && me.turn_just_ended() {
+                        break;
+                    }
                 }
                 me.tick();
             }
@@ -13094,9 +13129,8 @@ fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
     );
     let work = saves_line(from).map_or(work, str::to_owned);
     format!(
-        "\nYou moved here because {why}. You were in the middle of your work, and this is a new \
-         conversation in a new folder. {work} See what's already pushed before you do anything \
-         again.{}",
+        "\nYou moved here because {why}. This is a new conversation in a new folder. {work} If you \
+         were in the middle of something, see what's already pushed before you do any of it again.{}",
         left_there(from, login)
     )
 }

@@ -326,10 +326,9 @@ async function main(): Promise<void> {
           return await call(token, method, path, body);
         },
         keep: async (name, full, of) => {
-          // capture.ts is Chrome's screencast, which keeps no display awake. WebKit's own screenshots don't either.
-          const png = safari
-            ? await of.screenshot({ fullPage: full })
-            : await capture(of, { full }).catch(() => capture(of, { full }));
+          const png = await capture(of, { full }).catch(() =>
+            capture(of, { full }),
+          );
           writeFileSync(join(dir, `${mark}${name}.png`), png);
           console.log(`live: ${join(dir, `${mark}${name}.png`)}`);
         },
