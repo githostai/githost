@@ -726,6 +726,25 @@ fn disk_note(folder: &Path) -> String {
     )
 }
 
+/// What's largest on a disk of githost's that's nearly full, counted once for each mark that repo's disk-ops.ts tells of.
+#[derive(Default)]
+struct Largest {
+    /// How many marks the free space was under when this was counted, or began to be.
+    mark: usize,
+    folders: Vec<(PathBuf, u64)>,
+}
+
+/// How many of repo's marks `free` is under: 15%, 5% and 1% of the disk.
+fn disk_mark(free: u64, total: u64) -> usize {
+    if total == 0 || free == u64::MAX {
+        return 0;
+    }
+    [15, 5, 1]
+        .iter()
+        .filter(|m| free < total / 100 * **m)
+        .count()
+}
+
 /// For the first words: bundles an earlier session's end kept in the folder because githost
 /// refused its push (ended.rs), each with what it holds. Empty when there are none.
 fn kept_note(folder: &Path) -> String {
@@ -1355,6 +1374,7 @@ pub struct Runner {
     apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
+    largest: Arc<Mutex<Largest>>,
     /// Per session: when its process was last listed as alive (`coming_up`).
     listed_alive: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
@@ -3093,6 +3113,7 @@ impl Runner {
             #[cfg(unix)]
             apps_told: Mutex::default(),
             up_since: Mutex::default(),
+            largest: Arc::default(),
             listed_alive: Mutex::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
@@ -6646,6 +6667,43 @@ impl Runner {
             &self.home,
             json!({ "session": s.session, "agent": s.agent.login, "still_up": { "quiet_secs": quiet, "why": why() } }),
         );
+    }
+
+    /// On a machine of githost's whose disk is nearly full, its largest folders (githost#891): whoever is told the disk
+    /// is low sees what could go. Counted apart from the report, which doesn't wait for it: the next one says it.
+    fn disk_largest(&self, free: u64, total: u64) -> Option<serde_json::Value> {
+        const COUNTS: Duration = Duration::from_secs(30);
+        self.cfg.container.as_ref()?;
+        let mark = disk_mark(free, total);
+        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
+        if mark == 0 {
+            *last = Largest::default();
+            return None;
+        }
+        let home = person_home();
+        if mark > last.mark {
+            last.mark = mark;
+            let (to, home) = (self.largest.clone(), home.clone());
+            std::thread::spawn(move || {
+                let found = disk::largest(&home, 3, 100 << 20, Instant::now() + COUNTS);
+                let mut to = to.lock().unwrap_or_else(PoisonError::into_inner);
+                // Room was made meanwhile, or a later mark is being counted.
+                if to.mark == mark {
+                    to.folders = found.unwrap_or_default();
+                }
+            });
+        }
+        let said: Vec<_> = last
+            .folders
+            .iter()
+            // One deleted since makes no more room.
+            .filter(|(path, _)| path.exists())
+            .map(|(path, bytes)| {
+                let at = path.strip_prefix(&home).unwrap_or(path);
+                json!({ "path": format!("~/{}", at.display()), "bytes": bytes })
+            })
+            .collect();
+        (!said.is_empty()).then(|| json!(said))
     }
 
     fn left_no_app(&self, s: &Session) -> bool {
@@ -11231,6 +11289,11 @@ impl Runner {
             }
         }
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
+        if let Some(largest) =
+            self.disk_largest(disk::free(&self.root()), disk::total(&self.root()))
+        {
+            body["disk_largest"] = largest;
+        }
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
         for k in ["claude_signed_in", "setup"] {
@@ -15896,6 +15959,20 @@ mod tests {
         let h = holding("still-up", "http://127.0.0.1:9", json!({}), "");
         assert!(h.r.on_own_computer());
         h.r.note_still_up(&h.session(), || panic!("asked why"));
+    }
+
+    #[test]
+    fn a_disk_is_counted_once_for_each_mark_it_falls_under() {
+        assert_eq!(
+            [20, 15, 14, 4, 0].map(|free| disk_mark(free, 100)),
+            [0, 0, 1, 2, 3]
+        );
+        assert_eq!(disk_mark(u64::MAX, 100), 0);
+        assert_eq!(disk_mark(0, 0), 0);
+        // A person's own computer is theirs to look after.
+        let h = holding("largest-own", "http://127.0.0.1:9", json!({}), "");
+        assert_eq!(h.r.disk_largest(1, 1000), None);
+        assert_eq!(h.r.largest.lock().unwrap().mark, 0);
     }
 
     #[test]
