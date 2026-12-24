@@ -35,6 +35,8 @@ pub(crate) const NOTE: &str = "About these files.txt";
 pub(crate) const CHANGED: &str = "files";
 /// Where the contents are of the files that its commits have only pointers to: as git-lfs keeps them.
 const LARGE: &str = "lfs/objects";
+/// What couldn't be read, in the download it would have been in.
+pub(crate) const MISSING: &str = "Not here.txt";
 /// Repositories a retire makes a download for.
 const REPOSITORIES: usize = 100;
 
@@ -233,18 +235,35 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
     let mut zip = Zip::new(Upload::new(out, name, PIECE));
     zip.text(NOTE, &note(login, r, &beside))?;
     zip.file("commits.bundle", &bundle)?;
+    // One that can't be read costs nobody the rest.
+    let mut missing = Vec::new();
     for path in &beside.changed {
         let path = path_of(path);
-        zip.file(&format!("{CHANGED}/{}", slashed(&path)), &clone.join(&path))?;
+        let name = format!("{CHANGED}/{}", slashed(&path));
+        if !zip.file_if_read(&name, &clone.join(&path))? {
+            missing.push(name);
+        }
     }
     for path in &beside.large {
         let path = path_of(path);
         // git-lfs's own folders for it: `aa/bb/<its SHA-256>`.
         let parts: Vec<_> = path.iter().collect();
         let own: PathBuf = parts[parts.len().saturating_sub(3)..].iter().collect();
-        zip.file(&format!("{LARGE}/{}", slashed(&own)), &workdir.join(&path))?;
+        let name = format!("{LARGE}/{}", slashed(&own));
+        if !zip.file_if_read(&name, &workdir.join(&path))? {
+            missing.push(name);
+        }
     }
-    let files = beside.changed.len() + beside.large.len();
+    if !missing.is_empty() {
+        zip.text(
+            MISSING,
+            &format!(
+                "These couldn't be read, or not to their end, so they aren't whole here:\n\n  {}\n",
+                missing.join("\n  ")
+            ),
+        )?;
+    }
+    let files = beside.changed.len() + beside.large.len() - missing.len();
     Ok(Left {
         name: name.into(),
         bytes: zip.finish()?,
@@ -575,7 +594,7 @@ mod tests {
         put(&wd.join(".githost-kept/t-harbor.bundle"), "the bundle");
         put(
             &wd.join(".githost-kept/t-harbor.json"),
-            r#"{"changed":["src/dock.rs"],"ignored":[".env"],"large":["harbor/.git/lfs/objects/ab/cd/abcd12"]}"#,
+            r#"{"changed":["src/dock.rs"],"ignored":[".env"],"large":["harbor/.git/lfs/objects/ab/cd/abcd12","harbor/.git/lfs/objects/ef/01/ef0134"]}"#,
         );
         put(
             &wd.join("harbor/.git/lfs/objects/ab/cd/abcd12"),
@@ -613,11 +632,14 @@ mod tests {
             harbor.keys().collect::<Vec<_>>(),
             [
                 NOTE,
+                MISSING,
                 "commits.bundle",
                 "files/src/dock.rs",
                 "lfs/objects/ab/cd/abcd12"
             ]
         );
+        // One that can't be opened is named, and costs nobody the rest.
+        assert!(harbor[MISSING].contains("lfs/objects/ef/01/ef0134"));
         assert_eq!(harbor["lfs/objects/ab/cd/abcd12"], "a picture");
         assert_eq!(harbor["files/src/dock.rs"], "dock");
         for said in [

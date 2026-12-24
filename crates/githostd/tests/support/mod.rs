@@ -160,6 +160,8 @@ pub struct State {
     pub lfs_removed: std::collections::BTreeSet<String>,
     /// A file over this many bytes is never answered: what sends it waits until its time is up.
     pub lfs_slow_over: Option<usize>,
+    /// Files over 8 MiB arriving now, and the most there were at once.
+    pub lfs_large_now: (usize, usize),
 }
 
 pub struct Fake {
@@ -1115,6 +1117,14 @@ fn handle(
                 drop(g);
                 std::thread::sleep(Duration::from_secs(25));
                 return;
+            }
+            if body.len() > 8 << 20 {
+                g.lfs_large_now.0 += 1;
+                g.lfs_large_now.1 = g.lfs_large_now.1.max(g.lfs_large_now.0);
+                drop(g);
+                std::thread::sleep(Duration::from_millis(500));
+                g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+                g.lfs_large_now.0 -= 1;
             }
             lfs_put(&mut g, repo, oid, body)
         };

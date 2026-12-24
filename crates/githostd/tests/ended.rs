@@ -1702,3 +1702,20 @@ fn a_large_file_that_runs_out_of_time_says_so_and_holds_up_no_smaller_one() {
     assert!(fake.large("slow", &small).is_some());
     let _ = std::fs::remove_dir_all(&wd);
 }
+
+/// Side by side on a slow connection, none might finish in a try, and the next would begin each again.
+#[test]
+fn large_files_go_one_after_another() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "alone", &wd);
+    for n in 0..3u8 {
+        commit_large(&repo, &format!("{n}.png"), &vec![n; (8 << 20) + 1]);
+    }
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(state(&fake).lfs_large_now, (0, 1));
+    let _ = std::fs::remove_dir_all(&wd);
+}

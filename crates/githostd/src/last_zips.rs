@@ -10,7 +10,7 @@
 //! again tomorrow, it still couldn't be.
 
 use crate::ended::{self, Beside, Bundle, Kept, Reach};
-use crate::kept_zip::{CHANGED, NOTE, Out, PIECE, Upload, Zip, slashed};
+use crate::kept_zip::{CHANGED, MISSING, NOTE, Out, PIECE, Upload, Zip, slashed};
 use crate::memory::path_of;
 use serde::Serialize;
 use std::cell::RefCell;
@@ -24,8 +24,6 @@ type Res<T> = Result<T, String>;
 
 /// Where git's ignored files are in a clone's download.
 const IGNORED: &str = "ignored";
-/// What couldn't be read, in the download it would have been in.
-const MISSING: &str = "Not here.txt";
 /// The most downloads (auth's codespace.ts MAX_DOWNLOADS).
 pub const MOST: usize = 100;
 /// Everywhere, with nobody waiting for it.

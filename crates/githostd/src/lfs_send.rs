@@ -19,8 +19,11 @@ use std::time::{Duration, Instant};
 const TYPE: &str = "application/vnd.git-lfs+json";
 /// Files asked about at once: git-lfs's own number. An address is good for some minutes, and these are sent in them.
 const BATCH: usize = 100;
-/// Files on their way at once.
+/// Small files on their way at once.
 const AT_ONCE: usize = 8;
+/// Past this a file goes alone. One that doesn't finish starts from nothing at the next try, so on a slow connection
+/// several side by side might never arrive, where one after another each try gets some there.
+const ALONE: u64 = 8 << 20;
 /// What one file is given however little time is left, so that every try gets further.
 const LEAST: Duration = Duration::from_secs(20);
 /// The most a try's first file is given, whatever its size: with the rest of a save, what an agent's end waits for.
@@ -189,7 +192,17 @@ impl To<'_> {
                 return;
             }
         };
-        let left = Mutex::new(files.iter().zip(told));
+        let mut small: Vec<_> = files.iter().zip(told).collect();
+        // The smallest are first.
+        let large = small.split_off(files.partition_point(|f| f.is.bytes <= ALONE));
+        self.each(AT_ONCE, small, not);
+        self.each(1, large, not);
+    }
+
+    /// Each of `files`, sent as githost `told`, `at_once` of them side by side.
+    fn each(&self, at_once: usize, files: Vec<(&File, Told)>, not: &mut BTreeMap<String, Not>) {
+        let threads = at_once.min(files.len());
+        let left = Mutex::new(files.into_iter());
         let said = Mutex::new(not);
         let next = || {
             left.lock()
@@ -197,7 +210,7 @@ impl To<'_> {
                 .next()
         };
         std::thread::scope(|scope| {
-            for _ in 0..AT_ONCE.min(files.len()) {
+            for _ in 0..threads {
                 scope.spawn(|| {
                     while let Some((f, told)) = next() {
                         let done = match told {
@@ -295,13 +308,18 @@ impl To<'_> {
                 Err(r) => return Err(Not::Yet(why_of(&r), r.why)),
             }
         }
-        match actions["verify"]["href"].as_str() {
-            Some(href) => self
-                .post(href, &named(is))
-                .map(|_| ())
-                .map_err(|r| Not::Yet(why_of(&r), r.why)),
-            None => Ok(()),
-        }
+        let Some(href) = actions["verify"]["href"].as_str() else {
+            return Ok(());
+        };
+        let verified = || self.post(href, &named(is));
+        verified()
+            .or_else(|r| match r.status {
+                // Once more, as the file is there: the next try would send it all again.
+                None | Some(500..) => verified(),
+                Some(_) => Err(r),
+            })
+            .map(|_| ())
+            .map_err(|r| Not::Yet(why_of(&r), r.why))
     }
 
     fn put(&self, is: &Pointer, at: &Path, to: &Value, until: Instant) -> Result<(), Refused> {
