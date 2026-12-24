@@ -12,9 +12,10 @@ export const FLASH_MAX_AGE = 300;
 /**
  * `purged` is a repository just deleted for good: its list leaves it out, so only a true one may. `unsure` is
  * what may have been done, where githost didn't answer (lib/repo/unheard.ts). `undo` is what its Undo sends back
- * (Notifications' "Mark all read").
+ * (Notifications' "Mark all read"). `worksat` is where a key just removed still works (lib/keys-removed.ts): a link
+ * from elsewhere mustn't name a site to go and end it at.
  */
-const KEYS = ["done", "failed", "unsure", "purged", "undo"] as const;
+const KEYS = ["done", "failed", "unsure", "purged", "undo", "worksat"] as const;
 
 /** The outcome `url` carries, as one string to stamp; null when it carries none. */
 export function carried(url: URL): string | null {

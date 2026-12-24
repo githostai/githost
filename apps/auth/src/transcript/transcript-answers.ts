@@ -295,25 +295,57 @@ const STAMPED = /"timestamp":"(\d{4}-\d\d-\d\dT[^"]{1,20})"/;
  * writes it in the conversation.
  */
 const REMINDER =
-  /^The [\w-]+ plugin sent a message[^\n]*:\s+githost: (?:there's work under your name on githost|Still on this\?|your goal changed)/;
+  /^The [\w-]+ plugin sent a message[^\n]*:\s+githost: (?:there's work under your name on githost|you've changed files here|Still on this\?|your goal changed)/;
 /** What such a turn is for: the status, and finding the tool to say it with. Any other tool, and it's at work. */
 const FOR_STATUS =
   /^(?:ToolSearch|mcp__(?:plugin_)?githost(?:_githost)?__status)$/;
 
+/**
+ * githost's own words from its stop hook, which ask about the agent's goal (register.ts renderNudge and renderAsks). By
+ * its words, since a repository may have a stop hook too, and what the agent says after that one is about its work.
+ */
+const GOAL_REMINDER =
+  /^Stop hook feedback:\s+githost: (?:you stopped with your goal not yet called done|before you stop, this still waits on you)/;
+/** What answers that: these, and asking somebody. */
+const FOR_GOAL =
+  /^(?:ToolSearch|mcp__(?:plugin_)?githost(?:_githost)?__(?:status|goal_done|watch))$/;
+const ASKS = /^mcp__(?:plugin_)?githost(?:_githost)?__(?:comment|send)$/;
+
+/** Which question of githost's own the turn it's in began with; undefined for any other turn, or once it's at work. */
+type Reminder = "status" | "goal";
+
+/** Whether a call is only what githost's question was for. */
+function answersReminder(
+  reminder: Reminder,
+  call: Readonly<Record<string, unknown>>,
+): boolean {
+  const { name, input } = call;
+  if (typeof name !== "string") return false;
+  if (reminder === "status") return FOR_STATUS.test(name);
+  return (
+    FOR_GOAL.test(name) ||
+    (ASKS.test(name) && isObj(input) && input["asks"] === true)
+  );
+}
+
+type Said = AnswersSql.Place & { readonly at: number };
+
 /** What the agent said last about its work, as an append leaves it. */
 interface LastSaid {
-  readonly words: (AnswersSql.Place & { readonly at: number }) | undefined;
-  /** When githost first asked it for its status since those words; undefined where it hasn't. */
+  readonly words: Said | undefined;
+  /** When githost first asked it something of its own since those words; undefined where it hasn't. */
   readonly remindedAt: number | undefined;
   /** In a turn that began so, with nothing done in it but that. */
-  readonly inReminder: boolean;
+  readonly inReminder: Reminder | undefined;
+  /** When it was last given anything else: words from before are no answer to it. */
+  readonly givenAt: number | undefined;
 }
 
 /**
  * What the agent said last once `stored` is appended at `start`, `before` being what it was. By when it was written,
  * not by where it is: what was said before somebody's yes is sent after what came since. In a turn githost began to
  * ask for its status, what it says is about that ("I've set my status"), and what it said before still stands, unless
- * it went on working there (githost#1032).
+ * it went on working there (githost#1032). So it is when githost asks about its goal: what it says is written to githost.
  */
 function lastSaidIn(
   before: LastSaid,
@@ -321,14 +353,20 @@ function lastSaidIn(
   stored: Uint8Array,
   now: number,
 ): LastSaid {
-  let { words, remindedAt, inReminder } = before;
+  let { words, remindedAt, inReminder, givenAt } = before;
   const text = new TextDecoder().decode(stored);
   // Nearly every append has no such turn in it: only the lines that may be the newest words are read whole.
-  if (!inReminder && !text.includes(" plugin sent a message")) {
+  if (
+    inReminder === undefined &&
+    !text.includes(" plugin sent a message") &&
+    !text.includes("Stop hook feedback:")
+  ) {
     const newest = lastWordsIn(start, stored, now);
+    const given = lastGivenIn(text, now);
+    if (given !== undefined) givenAt = Math.max(givenAt ?? 0, given);
     return newest === undefined || newest.at < (words?.at ?? 0)
-      ? before
-      : { words: newest, remindedAt: undefined, inReminder };
+      ? { ...before, givenAt }
+      : { words: newest, remindedAt: undefined, inReminder, givenAt };
   }
   let from = 0;
   for (;;) {
@@ -340,15 +378,16 @@ function lastSaidIn(
     if (line === undefined) continue;
     const at = Math.min(writtenAt(line) ?? 0, now);
     if (line["type"] === "assistant") {
-      const works = partsOf(line["message"]).some(
-        (p) =>
-          p["type"] === "tool_use" &&
-          (typeof p["name"] !== "string" || !FOR_STATUS.test(p["name"])),
-      );
-      if (works) inReminder = false;
+      const asked = inReminder;
+      const works =
+        asked !== undefined &&
+        partsOf(line["message"]).some(
+          (p) => p["type"] === "tool_use" && !answersReminder(asked, p),
+        );
+      if (works) inReminder = undefined;
       const said = wordsIn(line);
       if (
-        inReminder ||
+        inReminder !== undefined ||
         said === "" ||
         REFUSED.test(said) ||
         at === 0 ||
@@ -359,19 +398,67 @@ function lastSaidIn(
       remindedAt = undefined;
       continue;
     }
-    // Claude Code's own lines in a turn begin none, and one sent late is from before those words.
-    if (line["isMeta"] === true || at < (words?.at ?? 0)) continue;
+    // One sent late is from before those words.
+    if (at < (words?.at ?? 0)) continue;
+    // Claude Code's own lines in a turn begin none, but for githost's asking about its goal.
+    if (line["isMeta"] === true) {
+      if (
+        line["hookText"] !== true ||
+        !GOAL_REMINDER.test(textIn(partsOf(line["message"])))
+      )
+        continue;
+      // With nothing said since it was given something, what it says next is all the answer there is.
+      const answered = words !== undefined && words.at >= (givenAt ?? 0);
+      inReminder = answered ? "goal" : undefined;
+      if (answered) remindedAt ??= at;
+      continue;
+    }
     for (const step of stepsOf(line, 0, 0)) {
       if (step.kind !== "given") continue;
       if (step.turn) {
-        inReminder = REMINDER.test(textIn(partsOf(line["message"])));
-        if (inReminder) remindedAt ??= at;
+        inReminder = REMINDER.test(textIn(partsOf(line["message"])))
+          ? "status"
+          : undefined;
+        if (inReminder === undefined) givenAt = Math.max(givenAt ?? 0, at);
+        else remindedAt ??= at;
       }
       // Somebody wrote to it meanwhile: what it says then may be its answer.
-      else if (step.rings.length > 0) inReminder = false;
+      else if (step.rings.length > 0) {
+        inReminder = undefined;
+        givenAt = Math.max(givenAt ?? 0, at);
+      }
     }
   }
-  return { words, remindedAt, inReminder };
+  return { words, remindedAt, inReminder, givenAt };
+}
+
+/** When the agent was last given something in `text`, which has none of githost's own asking in it. */
+function lastGivenIn(text: string, now: number): number | undefined {
+  let newest: number | undefined;
+  for (const l of text.split("\n")) {
+    // A tool's answer is most of a conversation, and seldom somebody's: only its start tells.
+    if (
+      !l.includes('"user"') &&
+      !(l.includes('"attachment"') && l.includes('"prompt"'))
+    )
+      continue;
+    if (
+      l.includes('"tool_result"') &&
+      !ANSWERED.some((words) => l.includes(words))
+    )
+      continue;
+    const line = parsed(l);
+    if (line === undefined || line["isMeta"] === true) continue;
+    const at = Math.min(writtenAt(line) ?? 0, now);
+    if (
+      at > (newest ?? 0) &&
+      stepsOf(line, 0, 0).some(
+        (s) => s.kind === "given" && (s.turn || s.rings.length > 0),
+      )
+    )
+      newest = at;
+  }
+  return newest;
 }
 
 /**

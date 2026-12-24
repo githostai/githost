@@ -15,6 +15,7 @@ import {
   type AccountKeyRow,
   type KeysElsewhere,
 } from "../keys-held";
+import { keyNamed, removedPath } from "../keys-removed";
 import {
   accountRefusal,
   EMPTY_KEY,
@@ -200,7 +201,7 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
     owns: orgs.filter((o) => o.role === "owner").map((o) => o.org),
     did:
       what === "removed" || what === "gone" || what === "ask-gone"
-        ? { what, key: q.get("key") ?? undefined }
+        ? { what, key: keyNamed(Astro.url) }
         : undefined,
   };
 }
@@ -461,7 +462,7 @@ async function keyView(
     if (action === "remove") {
       await removeAccountKey(services, p, number);
       return Astro.redirect(
-        `${list}?${new URLSearchParams({ did: "removed", key: held.name }).toString()}`,
+        removedPath(list, { name: held.name, hosts: held.where.hosts }),
         303,
       );
     }

@@ -52,7 +52,7 @@ const [page, stopped, questions] = role === null
       // What stopped is for who may put it right: its owners, not its members.
       owner && before === undefined && (steered.open?.failed ?? null) === null ? readStopped(services, o.id) : null,
       // An agent with no session here asks only in the reader's Inbox (githost#157).
-      before === undefined && (steered.open?.failed ?? null) === null && !(me?.name ?? "/").includes("/") ? readQuestions(services) : undefined,
+      before === undefined && (steered.open?.failed ?? null) === null && !(me?.name ?? "/").includes("/") ? readQuestions(services, me?.name ?? "") : undefined,
     ]);
 const rows = page?.rows ?? [];
 // What the open box's comment would be read by: its repository, one read, only while one is open.

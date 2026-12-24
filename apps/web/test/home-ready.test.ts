@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReadyGroupShape } from "@githost/rest/ready";
-import { readyOf } from "../src/lib/home/ready.ts";
+import { readyOf, reviewsIn } from "../src/lib/home/ready.ts";
 
 const group = (
   kind: ReadyGroupShape["kind"],
@@ -369,4 +369,32 @@ void test("a review the reader gave comes back as a reply to it, and not as a fi
     "mara",
   );
   assert.equal(lines[0]?.words, "its author replied to your review");
+});
+
+void test("an agent of the reader's that asks for a look at its pull request waits for them, and another person's may only want an opinion", () => {
+  const line = (who: string | null, n: number, over = {}) => ({
+    kind: "review" as const,
+    who,
+    title: `Pull ${String(n)}`,
+    href: `/acme/shop/pull/${String(n)}`,
+    ...over,
+  });
+  assert.deepEqual(
+    reviewsIn(
+      [
+        line("Ada/builder", 1),
+        line("Ada/builder", 2),
+        line("acme/tester", 3, { organizations: true }),
+        line("ben/scout", 4),
+        line("ben", 5),
+        line(null, 6),
+        line("ada/asker", 7, { kind: "mention" }),
+      ],
+      "ada",
+    ).map((q) => [q.login, q.href, q.review]),
+    [
+      ["Ada/builder", "/acme/shop/pull/1", true],
+      ["acme/tester", "/acme/shop/pull/3", true],
+    ],
+  );
 });
