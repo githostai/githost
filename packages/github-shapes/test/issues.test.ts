@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { candidates } from "@githost/lib/text-names";
 import {
   appNodeId,
   appSlug,
@@ -19,7 +20,12 @@ import {
   type MilestoneFacts,
   type ReactionCountsFacts,
 } from "../src/issues.ts";
-import { commitPerson, emailLogin, type Shaping } from "../src/people.ts";
+import {
+  commitPerson,
+  emailLogin,
+  outsideLogin,
+  type Shaping,
+} from "../src/people.ts";
 import { accountNodeId, type Account } from "../src/users.ts";
 
 // apps/repo/test/fixtures/repo-values.ts, as literals (the package can't import apps/).
@@ -365,6 +371,16 @@ void describe("issue comments", () => {
       commentShape(s, { ...comment, updatedAt: T0 + 60_000 }).updated_at,
       "2026-12-14T12:01:00Z",
     );
+  });
+});
+
+void describe("somebody on GitHub, whose words were copied (githost#605)", () => {
+  const octocat = { host: "github.com", id: 583231, login: "octocat" } as const;
+  void it("has a login that's one word, and names nobody here, with an @ before it or not", () => {
+    const login = outsideLogin(octocat);
+    assert.match(login, /^\S+$/);
+    const named = candidates("cc @" + login + " and " + login, "mona/kiosk");
+    assert.deepEqual([named.logins, named.teams], [[], []]);
   });
 });
 
