@@ -869,7 +869,9 @@ it says that they just stopped getting messages, and asks nothing of you, as mos
 that wait for another agent of yours are counted with that agent, on Home.
 
 When several haven't been getting messages for 20 minutes, **Restart all…** restarts up to 10 at once. Each goes on with its conversation and its
-files, and what it was doing that moment starts over. One that gets messages again by then is left alone.
+files, and what it was doing that moment starts over. One that gets messages again by then is left alone. The page after that
+follows them: it says how many are still starting, when all of them are running again, and which one isn't back, with **Restart…** beside
+it. After two minutes it says which are taking longer than usual: an agent's own page says if its computer is off or full.
 
 ### Where the money went
 

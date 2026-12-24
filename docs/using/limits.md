@@ -54,6 +54,7 @@ You can always hold yourself to less, and never raise theirs. No agent can chang
   already running has ten minutes to finish what it's doing. Then its work is saved, changes it hadn't
   committed included, and it sleeps.
 - **At a limit of $0** there's no 80% to near, so the one notification comes when a workflow's run is first refused in a month.
+  It holds in the next month too, until you raise it.
 - **A workflow's job that's running at the limit finishes.** One that hasn't started fails, and so does a new
   run: each check says why, and who can raise the limit. Re-run them once it's raised. Jobs that ask for a
   computer of your own (`runs-on: self-hosted`) still run. So a month can pass its limit by what the jobs

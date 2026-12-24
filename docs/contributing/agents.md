@@ -198,6 +198,12 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for a quiet agent until something about it changes. Fill what's already stored once, with a statement run against githost.ai before anything reads the column, the way any change to stored data is carried across.
 
+**When an agent last did something is one time, everywhere it's said** (githost/githost#910). The row's `acted_at` moves
+when a turn begins or ends, and when the agent used Claude (`usedAt`, on `account/spend`): the time of the use and never the time its
+home heard, since a laptop opened in the morning reports last night's work. Falling asleep, or no longer taking messages, is nothing it did. The latest of
+that, its newest status and its newest event in the feed is `last_active_at` in REST and in MCP's `agents`. Only a reader of its statuses is given the first two;
+anyone else gets the feed's. It says when the agent moved, not how it is: two agents equally still can be waiting for a review or stuck.
+
 **An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
 
 **An agent between turns may still wait for something.** Its row says for what in `run.rests`, told with `resting`: the kinds of
@@ -222,7 +228,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **An agent is `idle` until somebody writes to it** (`goal_idle_since`, githost/githost#834). A message, or a mention in one of
   the same owner's repositories, from whoever set the goal or the person at the head of its chain ends it (`wroteTo`), and so
   does answering or changing the goal. It's said again once a turn that ends after that leaves the goal not done, with
-  nothing the agent waits on (`stoppedAgain`): Home says how things stand, so "none of your agents is stuck" stays true.
+  nothing the agent waits on (`stoppedAgain`). While it's in a turn or starting, it isn't `idle` whoever woke it, though
+  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so "none of your agents is stuck" stays true.
   The agent's home hears of a turn's end 45 seconds after it, so a turn the word itself starts isn't missed. The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.

@@ -8,6 +8,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { ZERO_OID } from "../../refs/refs.ts";
 import { isAgentId } from "@githost/directory/read";
+import { waitsForPlace } from "@githost/lib/machine-state";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -20,9 +21,12 @@ import type * as Tenant from "../tenant.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as EventPermissions from "../../events/event-permissions.ts";
+import * as ListingOps from "../listing/listing-ops.ts";
+import * as ListingSql from "../listing/listing-sql.ts";
+import * as Listing from "../listing/listing.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
-import { MAX_AGENTS, NO_SIG, REPOS_COUNTED } from "./feed.ts";
+import { MAX_AGENTS, NO_SIG, REPOS_COUNTED, SAID_SHOWN } from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
 const MAX_SCAN = 1000;
@@ -424,12 +428,19 @@ function head(context: Tenant.Context): Feed.Head {
   return { ...FeedSql.selectHead(context.sql), epoch: context.entity.epoch };
 }
 
+/** The latest of these times that are known; null when none is. */
+function latestOf(...times: readonly (number | null)[]): number | null {
+  const at = Math.max(0, ...times.map((t) => t ?? 0));
+  return at === 0 ? null : at;
+}
+
 /**
  * `GET /feed/agents`: the owner's agents this Tenant holds (≤ MAX_AGENTS), or those among `ids`
  * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
  * times at any Tenant (its home's actor_feed, a row each), and how many repositories it holds a
  * grant on, here and at other Tenants, counted to REPOS_COUNTED: a fixed number of rows an agent.
- * Where its newest session stands only for one whose statuses the caller `reads`.
+ * Where its newest session stands, and what it did that left nothing on githost, only for one whose
+ * statuses the caller `reads`.
  */
 function agents(
   context: Tenant.Context,
@@ -448,18 +459,80 @@ function agents(
       const made = MadeOps.of(context, a.accountId);
       const from = made?.anchorId ?? a.accountId;
       const here = FeedSql.grantedRepos(context.sql, from, REPOS_COUNTED);
+      const told = reads(a.accountId);
+      const acted = ViewsSql.latestActed(context.sql, a.accountId);
       return {
         agentId: a.accountId,
-        ...ViewsSql.latestActed(context.sql, a.accountId),
+        ...acted,
+        lastAt: told
+          ? latestOf(
+              acted.lastAt,
+              ListingSql.selectActed(context.sql, a.accountId)?.actedAt ?? null,
+            )
+          : acted.lastAt,
         repos: Math.min(
           REPOS_COUNTED,
           here + ViewsSql.countGrants(context.sql, from, REPOS_COUNTED - here),
         ),
-        now: reads(a.accountId)
-          ? TimelineSql.selectAgentNow(context.sql, a.accountId)
-          : null,
+        now: told ? TimelineSql.selectAgentNow(context.sql, a.accountId) : null,
       };
     }),
+  };
+}
+
+/** An agent's words as a row of a list shows them: to SAID_SHOWN, and whether that cut them. */
+function briefly(text: string): {
+  readonly text: string;
+  readonly cut: boolean;
+} {
+  if (text.length <= SAID_SHOWN) return { text, cut: false };
+  // Never half of a character that takes two.
+  const kept = text.slice(0, SAID_SHOWN).replace(/[\uD800-\uDBFF]$/, "");
+  return { text: kept.trimEnd(), cut: true };
+}
+
+/**
+ * `GET /feed/agents/now`, of one agent whose statuses the caller reads: its listing row, its newest run and its
+ * newest event, a row each. `reader` null: a service.
+ */
+function agentNow(
+  context: Tenant.Context,
+  agentId: number,
+  reader: number | null,
+): Feed.AgentsNowAnswer["agents"][number] {
+  const { sql, entity } = context;
+  const listed = ListingSql.selectActed(sql, agentId);
+  const row = listed?.row;
+  const status = row?.status ?? null;
+  const held = row?.held ?? null;
+  return {
+    agentId,
+    now: TimelineSql.selectAgentNow(sql, agentId),
+    waitsForPlace:
+      row !== undefined &&
+      waitsForPlace(row.run.state, row.machine?.state ?? null),
+    asks: Listing.asksHeardBy(
+      row?.asks ?? null,
+      reader,
+      entity.kind === "Organization" ? entity.tenantId : null,
+    ),
+    said: status === null ? null : { ...briefly(status.text), at: status.at },
+    lastActiveAt: latestOf(
+      listed?.actedAt ?? null,
+      ViewsSql.lastActed(sql, agentId),
+    ),
+    // One that's done or was cleared is no goal it has now.
+    goal:
+      row === undefined ||
+      held === null ||
+      held.state === "done" ||
+      held.state === "cleared"
+        ? null
+        : {
+            state: held.state,
+            sentence: briefly(held.sentence).text,
+            mayAnswer: ListingOps.mayCallOf(row, reader),
+          },
   };
 }
 
@@ -636,4 +709,14 @@ async function pull(
   }
 }
 
-export { MAX_AGENTS, agents, events, head, pull, signature, subjectOf, tail };
+export {
+  MAX_AGENTS,
+  agentNow,
+  agents,
+  events,
+  head,
+  pull,
+  signature,
+  subjectOf,
+  tail,
+};
