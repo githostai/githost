@@ -20,11 +20,14 @@
  * The page around it must let the frame in: Astro.csp.insertDirective(frameSource(…)).
  */
 import Button from "./Button.astro";
+import Flash from "./Flash.astro";
 import Icon from "./Icon.astro";
 import Menu from "./Menu.astro";
+import ToPull from "./repo/ToPull.astro";
 import { viewerAccount } from "../lib/account/read";
 import type { Commit } from "../lib/api";
 import { lineOf, pushedByMe } from "../lib/code/whose-page";
+import type { Note } from "../lib/page";
 import { agentNamed, blobPath, framePath, openPath, treePath } from "../lib/format";
 interface Props {
   repo: string;
@@ -40,8 +43,10 @@ interface Props {
   /** Those are all its changes. */
   allChanges: boolean;
   fills?: boolean;
+  /** What was just done, as the file's page says above this: on a phone this covers it, so it's said here. */
+  note?: Note | null;
 }
-const { repo, repoId, ref, version, path, changes, allChanges, fills = false } = Astro.props;
+const { repo, repoId, ref, version, path, changes, allChanges, fills = false, note = null } = Astro.props;
 const me = Astro.locals.me;
 // What they're called, one read, only where the commit's name is weighed against it. Unread, it's said as another's.
 const called = pushedByMe(changes, me?.name ?? null) && changes[0]?.author.name !== me?.name ? await viewerAccount(Astro.locals.services).then((u) => [u.name], () => []) : [];
@@ -73,6 +78,11 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
     <Button size="sm" class="rp-code" href={code}>See its code</Button>
     {!fills && <Button size="sm" class="rp-open" href={openPath(repo, ref, path)}>Open it</Button>}
   </div>
+  {note !== null && (
+    <div class="rp-done" tabindex="-1" data-done>
+      <Flash variant={note.kind === "ok" ? "success" : "danger"} live>{note.text}<ToPull repo={repo} url={Astro.url} /><button slot="actions" type="button" class="icon-btn" aria-label="Close" data-done-close><Icon name="x" /></button></Flash>
+    </div>
+  )}
   <p class="rp-says" role="status" data-says hidden></p>
   <div class="rp-page" data-page>
     <noscript><p class="panel-pad muted">This page runs with JavaScript, which is off in your browser. <a href={code}>See its code</a>.</p></noscript>
@@ -100,6 +110,7 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
   .rp-named { padding-inline: var(--space-inline); overflow-wrap: anywhere; }
   .rp-see { display: none; }
   .rp-says { flex: none; margin: 0; padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); background: var(--bg-attention-subtle); border-block-end: 1px solid var(--border-default); overflow-wrap: anywhere; }
+  .rp-done { display: none; flex: none; padding: 0 var(--pad-inline) var(--space-inline); }
   .rp-page { flex: 1; min-block-size: 0; }
   .rp-page :global(iframe) { display: block; inline-size: 100%; block-size: 100%; border: 0; background: #fff; color-scheme: normal; } /* global: the script makes the frame. White, as a browser's own page is before a page says otherwise */
   /* The page's copy for the printer, out of sight. A sheet's width, so what's cut to the window isn't cut there. */
@@ -121,6 +132,7 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
     .rp:not(.fills) .rp-back { display: inline-flex; }
     .rp :global(:is(.rp-open, .rp-code)) { display: none; }
     .rp-see { display: flex; }
+    .rp-done:not([hidden]) { display: block; }
     /* Two rows from the start for somebody else's, so "Saved…" has one to take when it comes: the names give way, and are whole in the menu. */
     .rp-who:not(.rp-own) .rp-where { min-block-size: 2lh; }
     /* Never more than those two, or the page would move up under the reader's finger as the names give way. */
