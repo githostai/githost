@@ -16,10 +16,9 @@
 //! is reclaimable and doesn't count) is past [`PRESSURE`] of its limit, nothing more is admitted
 //! unless nothing is held. A permit is never taken while another in the same lane is held, so the
 //! queue can't deadlock: a cover or repack takes its own after its fill has given its back. The
-//! permits taken while another is held are a fetch's top-up ([`top_up`]), in the builds' lane while
-//! it holds its fetch permit (nothing in the builds' lane waits for a fetch permit, so no cycle
-//! forms), and a permit of no weight, which never waits (a fetch read by range, admitted to its
-//! flight after building its pack under its fetch permit).
+//! permits taken while another is held are in the builds' lane, by a fetch that holds its fetch
+//! permit: its top-up ([`top_up`]), and those of the fill it starts when its cache is cold (main.rs
+//! `write_cold`). Nothing in the builds' lane waits for a fetch permit, so no cycle forms.
 //!
 //! Three lanes, each its own gate: builds (clones, fills, covers, repacks, large reads) with
 //! [`BUILD_SHARE`] of the memory, fetches with haves with [`FETCH_SHARE`], and pushes with
@@ -406,15 +405,6 @@ impl Gate {
     fn enter(&'static self, weight: u64, cap: Duration, job: bool) -> Result<Permit, Busy> {
         let started = Instant::now();
         let mut s = lock(&self.state);
-        // Weighing nothing, it takes no one's room: in at once, never queued. The one such request is one that holds
-        // a permit in this lane already (a fetch read by range, its pack built under its own: main.rs `prebuilt`).
-        // Queued in turn, it waited behind a request waiting for the room it holds, and both waited out the cap
-        // (2026-12-17: fetches of 108-120 s, one fetch at a time in a small container's lane).
-        if weight == 0 {
-            s.holders += 1;
-            s.admitted += 1;
-            return Ok(Permit { gate: self, weight, job, waited: started.elapsed() });
-        }
         let ticket = s.next;
         s.next += 1;
         s.queue.push_back((ticket, job));
@@ -1444,6 +1434,8 @@ impl Start {
                 let built = file.map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() }).and_then(|file| {
                     let mut w = std::io::BufWriter::with_capacity(1 << 16, Grow { file, flight: &flight });
                     let _counting = Counting::set(&flight.counted, &flight.stop);
+                    // A build that fills the cache first (main.rs `write_cold`) says so to its followers.
+                    let _shown = Preparing::set(&flight.filling);
                     build(&mut w)?;
                     w.flush()?;
                     Ok(())
@@ -1635,8 +1627,8 @@ pub(crate) const KEEPALIVE: Duration = Duration::from_millis(50);
 
 /// Follow an R2 flight from part `from`: NDJSON events into `out`, each line flushed. `{"stored":n}`
 /// for each part stored; every KEEPALIVE while nothing is stored, what moved, or `{}`: before the
-/// admission, `{"progress":{"filling":{"packs":k,"of":n,"bytes":b}}}` (its `prepare`'s fill, packs
-/// filled of those missing); `{"progress":{"admitted":true}}` once, to a follower that was there
+/// admission, or while its build fills the cache first, `{"progress":{"filling":{"packs":k,"of":n,"bytes":b}}}`
+/// (packs filled of those missing); `{"progress":{"admitted":true}}` once, to a follower that was there
 /// before it; then `{"progress":{"counted":n,"written":b}}` (objects counted, bytes written); then
 /// `{"done":true,"total","trailer","parts"}`, or `{"inline":<base64>,"total","trailer"}` for a pack
 /// in part 0, or `{"failed":true,"reason"}`. A reader of the flight while it follows.
@@ -1697,7 +1689,7 @@ pub(crate) fn follow_events(flight: &Flight, from: u32, out: &mut dyn Write) -> 
                 lines.push_str(&format!("{e}\n"));
             } else if lines.is_empty() {
                 let (packs, of, bytes) = flight.filling.get();
-                let progress = if !started && of > 0 {
+                let progress = if (!started && of > 0) || packs < of {
                     format!("{{\"progress\":{{\"filling\":{{\"packs\":{packs},\"of\":{of},\"bytes\":{bytes}}}}}}}\n")
                 } else if started && waited {
                     waited = false;
@@ -2331,28 +2323,6 @@ mod tests {
         assert_eq!(fetches().status().held, 0);
     }
 
-    /// A fetch read by range holds its fetch permit while it builds its pack (main.rs `prebuilt`), then is admitted
-    /// again, at weight 0, for its flight. Queued in turn, that second admission waited behind a fetch that was
-    /// waiting for the room the first holds, and both waited out the cap (2026-12-17: one fetch at a time in a small
-    /// container's lane, fetches of 108-120 s). Weighing nothing, it takes no one's room, so it goes in at once.
-    #[test]
-    fn a_permit_of_no_weight_never_waits_behind_the_queue() {
-        let gate: &'static Gate = Box::leak(Box::new(Gate::new("fetches", FETCH_WEIGHT, 0)));
-        let held = gate.admit(FETCH_WEIGHT, WAIT_CAP).expect("the lane's room");
-        let behind = std::thread::spawn(move || gate.admit(FETCH_WEIGHT, WAIT_CAP).map(|p| p.waited));
-        while gate.status().queued == 0 {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let t = Instant::now();
-        let again = gate.admit(0, WAIT_CAP).expect("admitted at weight 0");
-        assert!(t.elapsed() < Duration::from_secs(1), "waited {:?} behind the queue", t.elapsed());
-        assert_eq!(gate.status().held, FETCH_WEIGHT);
-        drop(again);
-        drop(held);
-        let waited = behind.join().unwrap().expect("the one behind, once the room is given back");
-        assert!(waited < WAIT_CAP, "{waited:?}");
-    }
-
     /// A flight in the map is `held`, so a request joining it doesn't make room for a file that's
     /// already there (eng-load: a wave of joiners on a full disk evicted for nothing).
     #[test]
@@ -2715,6 +2685,32 @@ mod tests {
         assert_eq!(built, Ok(()));
         assert!(heard.unwrap().last().unwrap()["inline"].is_string());
         assert_eq!(left(Some("packs\nwants"), false).0, Ok(()), "a clone others can join");
+    }
+
+    /// A build that fills the cache first, after it's admitted, tells its follower how far the fill is.
+    #[test]
+    fn a_follower_hears_of_a_fill_during_the_build() {
+        let repo = format!("r2-{}", crate::unique_id());
+        let kept = Kept::default();
+        let lead = begin(r2_plan(&repo, None, 1)).unwrap();
+        let flight = find(&repo, lead.hash()).unwrap();
+        std::thread::scope(|s| {
+            let kept = &kept;
+            s.spawn(move || {
+                lead.fly(kept, part_size(1), |w| {
+                    let f = filling().expect("a flight's build fills into it");
+                    f.of(2);
+                    f.filled();
+                    f.fetched(7);
+                    walks(KEEPALIVE * 4)?;
+                    f.filled();
+                    Ok(w.write_all(&[1u8; 40])?)
+                })
+            });
+            let ev = events(&flight, 0);
+            assert!(ev.iter().any(|e| e["progress"]["filling"] == serde_json::json!({"packs": 1, "of": 2, "bytes": 7})), "{ev:?}");
+            assert!(ev.last().unwrap()["inline"].is_string(), "{ev:?}");
+        });
     }
 
     /// Past its first stored part, a follower may be passing it to a slow client: the build goes on.

@@ -58,6 +58,7 @@ const ASKED: Question.View = {
   session: "5c8d15a04e8d25ff3c7a",
   missedAt: null,
   held: true,
+  message: null,
   rule: null,
   goodUntil: null,
   saidNo: null,

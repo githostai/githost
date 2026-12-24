@@ -71,6 +71,32 @@ const YES_AT = (now: number) => ({
   goodUntil: now + 85_800_000,
   endedAt: now - 60_000,
 });
+/** One of its own, as Claude Code sends it. */
+const DATABASE: Partial<Question.View> = {
+  tool: "AskUserQuestion",
+  input: JSON.stringify({
+    questions: [
+      {
+        question: "Which database should the harbor table live in?",
+        header: "Database",
+        multiSelect: false,
+        options: [
+          {
+            label: "Postgres (Recommended)",
+            description:
+              "It's already running for the index, so there's nothing new to look after.",
+          },
+          {
+            label: "SQLite",
+            description: "One file beside the app. Simple, with one writer.",
+            preview: "data/\n  harbor.db\nsrc/\n  tables.ts",
+          },
+        ],
+      },
+    ],
+  }),
+  can: CAN_REPLY,
+};
 /** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
 const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   edit: {
@@ -90,30 +116,15 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   rule: { hidden: "rule", tool: "", input: "", folder: null, can: [] },
   unsaid: { hidden: "unsaid", tool: "", input: "", folder: null, can: [] },
   unshared: { hidden: "unshared", tool: "", input: "", folder: null, can: [] },
-  question: {
-    tool: "AskUserQuestion",
-    input: JSON.stringify({
-      questions: [
-        {
-          question: "Which database should the harbor table live in?",
-          header: "Database",
-          multiSelect: false,
-          options: [
-            {
-              label: "Postgres (Recommended)",
-              description:
-                "It's already running for the index, so there's nothing new to look after.",
-            },
-            {
-              label: "SQLite",
-              description: "One file beside the app. Simple, with one writer.",
-              preview: "data/\n  harbor.db\nsrc/\n  tables.ts",
-            },
-          ],
-        },
-      ],
-    }),
-    can: CAN_REPLY,
+  question: DATABASE,
+  // Its session fell asleep on it (githost/githost#1004).
+  late: {
+    ...DATABASE,
+    held: false,
+    state: "late",
+    get askedAt() {
+      return Date.now() - 12 * 3_600_000;
+    },
   },
   questions: {
     tool: "AskUserQuestion",
@@ -213,6 +224,7 @@ function askedList(which: string): Question.List {
     session: "5c8d15a04e8d25ff3c7a",
     missedAt: null,
     held: true,
+    message: null,
     rule: null,
     goodUntil: null,
     saidNo: null,
@@ -240,7 +252,7 @@ function askedList(which: string): Question.List {
       ...ASKS[which],
       ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
     },
-    open("q2", "git push origin index-speed"),
+    ...(which === "late" ? [] : [open("q2", "git push origin index-speed")]),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
       return over(q, "allowed_there", firstRead + 9_000);
@@ -253,6 +265,12 @@ function askedList(which: string): Question.List {
       can: [],
     };
     const ms = now - answer.at;
+    if (which === "late")
+      return {
+        ...over(given, answer.said === "no" ? "refused" : "told", answer.at),
+        held: true,
+        message: answer.said === "no" ? null : `${q.id}d`,
+      };
     return which === "missed"
       ? { ...given, state: "missed", can: q.can }
       : ms < 3_000
@@ -2672,9 +2690,24 @@ async function sessionRoutes(
   if (method === "GET" && path === "/session/list")
     return json(
       JSON.stringify({
-        sessions: Object.values(byId).sort(
-          (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
-        ),
+        sessions: Object.values(byId)
+          .map((x) =>
+            // Asleep on what it asked, until it's answered.
+            at.env.ASK === "late" && record(x).id === "s2" && answer === null
+              ? {
+                  ...record(x),
+                  state: "asleep",
+                  since: Date.now() - 1_800_000,
+                  asking: {
+                    for: "permission prompt",
+                    since: Date.now() - 12 * 3_600_000,
+                  },
+                }
+              : x,
+          )
+          .sort(
+            (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),
+          ),
         begun: true,
         offline: null,
         lost: null,

@@ -125,33 +125,50 @@ function sayAnew(
 }
 
 /**
- * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, the
- * oldest first. In the caller's transaction (QuestionOps.settle).
+ * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, and `late`
+ * those its session fell asleep on that can still be answered, each the oldest first. In the caller's transaction
+ * (QuestionOps.settle).
  */
 function look(
   context: Account.Context,
   live: Session.Val | undefined,
-  waiting: readonly Question.Val[],
+  {
+    waiting,
+    late,
+  }: {
+    readonly waiting: readonly Question.Val[];
+    readonly late: readonly Question.Val[];
+  },
   now: number,
 ): void {
   const { sql } = context;
-  const person =
+  const here =
     live === undefined || waiting.length === 0
       ? undefined
       : hearerOf(context, live);
-  const before = QuestionSql.selectNotices(sql).filter((n) => !n.over);
+  const its = here ?? itsPerson(context);
+  // Told of only to whoever may answer it: the person whose computer it was, or its organization's.
+  const past = late.filter(
+    (q) =>
+      its !== undefined &&
+      (q.whose === its || q.whose === context.entity.ownerId),
+  );
+  const person = here ?? (past.length === 0 ? undefined : its);
+  const held = here === undefined ? [] : waiting;
   // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
-  const theirs = waiting.filter((q) => Question.stateOf(q, now) !== "sending");
+  const theirs = held.filter((q) => Question.stateOf(q, now) !== "sending");
+  const due = theirs.find((q) => now >= tellAt(q));
+  const said = (qs: readonly Question.Val[], title: string): boolean =>
+    qs.some((q) => titleOf(context, live, q) === title);
   let told = false;
-  for (const n of before) {
+  for (const n of QuestionSql.selectNotices(sql).filter((n) => !n.over)) {
     if (n.person === person) {
-      told = true;
-      const [oldest] = theirs;
-      if (
-        oldest === undefined ||
-        waiting.some((q) => titleOf(context, live, q) === n.title)
-      )
+      // They've heard of one the agent sleeps on, and now it stands still for another: that's news.
+      if (due !== undefined && said(past, n.title) && !said(held, n.title))
         continue;
+      told = true;
+      const oldest = theirs[0] ?? past[0];
+      if (oldest === undefined || said([...held, ...past], n.title)) continue;
       const title = titleOf(context, live, oldest);
       // Before their phone has rung, the ring says the new words, or `tell` sends them after it.
       if (n.sent) sayAnew(context, { ...n, title }, now);
@@ -162,7 +179,7 @@ function look(
     queueTell(context, { person: n.person });
   }
   if (told || person === undefined) return;
-  const first = theirs.find((q) => now >= tellAt(q));
+  const first = due ?? past.find((q) => now >= tellAt(q));
   if (first === undefined) return;
   QuestionSql.setNotice(sql, {
     person,
