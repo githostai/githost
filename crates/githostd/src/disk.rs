@@ -95,6 +95,100 @@ pub fn size_until(path: &Path, until: Option<std::time::Instant>) -> (u64, bool)
     (total, true)
 }
 
+/// How many folders down [`largest`] tells apart: `~/.githost-runner/agents/ada/scout/harbor/crates/app/target`.
+const DEEP: usize = 9;
+
+/// The `most` largest folders under `root`, largest first, none under `least` bytes: each one somebody could act on. A
+/// folder that holds most of what's in another is named in its place, down to one that a build or an install makes
+/// again. None when there was no time to count them all: a part of them could name the wrong ones.
+pub fn largest(
+    root: &Path,
+    most: usize,
+    least: u64,
+    until: std::time::Instant,
+) -> Option<Vec<(std::path::PathBuf, u64)>> {
+    let mut folders = Vec::new();
+    let mut whole = true;
+    let all = count(root, 0, until, &mut folders, &mut whole);
+    if !whole {
+        return None;
+    }
+    let mut inside = std::collections::HashMap::<&Path, Vec<(&Path, u64)>>::new();
+    for (path, bytes) in &folders {
+        if let Some(above) = path.parent() {
+            inside.entry(above).or_default().push((path, *bytes));
+        }
+    }
+    let mut open = vec![(root, all)];
+    let mut out = Vec::new();
+    while let Some((path, bytes)) = open.pop() {
+        let made_again = path != root
+            && path
+                .file_name()
+                .is_some_and(|n| crate::ended::made_again(&n.to_string_lossy()));
+        let within = inside.get(path).filter(|_| !made_again);
+        let large: Vec<_> = within
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|(_, b)| *b >= least)
+            .collect();
+        // Those in it say more than it does, where they're most of it.
+        if path == root || large.iter().map(|(_, b)| b).sum::<u64>() > bytes / 2 {
+            open.extend(large);
+        } else {
+            out.push((path.to_path_buf(), bytes));
+        }
+    }
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out.truncate(most);
+    Some(out)
+}
+
+/// What the folder `at` holds on disk, with each folder in it down to [`DEEP`] put in `folders`. A file with several
+/// names is counted at each.
+fn count(
+    at: &Path,
+    depth: usize,
+    until: std::time::Instant,
+    folders: &mut Vec<(std::path::PathBuf, u64)>,
+    whole: &mut bool,
+) -> u64 {
+    if depth == DEEP {
+        let (bytes, all) = size_until(at, Some(until));
+        *whole &= all;
+        return bytes;
+    }
+    if std::time::Instant::now() >= until {
+        *whole = false;
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(at) else {
+        return 0;
+    };
+    let mut bytes = 0;
+    for entry in entries.flatten() {
+        let Ok(md) = entry.metadata() else { continue };
+        if md.is_dir() {
+            let path = entry.path();
+            let held = count(&path, depth + 1, until, folders, whole);
+            folders.push((path, held));
+            bytes += held;
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            bytes += md.blocks() * 512;
+        }
+        #[cfg(windows)]
+        {
+            bytes += md.len();
+        }
+    }
+    bytes
+}
+
 /// Whether anything in `folder` was made, changed, moved or taken out since `at` (milliseconds): by when each was
 /// last touched in any way, since a copy can keep its file's old date. What can't be read says nothing.
 pub fn changed_since(folder: &Path, at: i64) -> bool {
@@ -434,6 +528,48 @@ pub fn human(b: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn the_largest_folders_are_those_somebody_could_act_on() {
+        let d = crate::util::TestDir::new("largest");
+        let put = |at: &str, kib: usize| {
+            let path = d.join(at);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, vec![1u8; kib << 10]).unwrap();
+        };
+        // A build, named by itself and not by what's in it.
+        put("agents/ada/scout/harbor/target/debug/deps/a", 900);
+        put("agents/ada/scout/harbor/src/main.rs", 4);
+        // Two of a size in one folder: each is named, and not the folder.
+        put("data/one/a", 300);
+        put("data/two/a", 200);
+        // Many small ones: the folder they're in.
+        for i in 0..10 {
+            put(&format!("photos/{i}/a"), 40);
+        }
+        put("notes/a", 8);
+        let soon = || std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let named = |most| -> Vec<String> {
+            super::largest(&d, most, 100 << 10, soon())
+                .unwrap()
+                .into_iter()
+                .map(|(p, _)| p.strip_prefix(&*d).unwrap().display().to_string())
+                .collect()
+        };
+        assert_eq!(
+            named(9),
+            [
+                "agents/ada/scout/harbor/target",
+                "photos",
+                "data/one",
+                "data/two"
+            ]
+        );
+        assert_eq!(named(1), ["agents/ada/scout/harbor/target"]);
+        // No time: nothing, rather than a guess.
+        assert_eq!(super::largest(&d, 3, 0, std::time::Instant::now()), None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn removing_beneath_a_folder_goes_through_no_link() {

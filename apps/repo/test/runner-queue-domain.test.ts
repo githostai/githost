@@ -5757,6 +5757,85 @@ describe("a person's own codespace", () => {
     expect(f.forgets).toEqual([]);
   });
 
+  it("saves it whatever the month has left, and charges nobody for the machine it brought up for that (githost#925)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const author = { name: "mona", email: "101+mona@noreply.githost.test" };
+    const keep = async (body: object) => {
+      const put = await call(
+        CS,
+        "PUT",
+        "/codespace/keep",
+        acting("codespace", A.person),
+        { id: "l-1", author, ...body },
+      );
+      expect(put.status).toBe(204);
+      await later(0);
+      expect(await ok(CS, "POST", "/jobs/take", seal, {})).toMatchObject({
+        job: { kind: "keep" },
+      });
+      // The month is used up as it works, and it's up long enough to be asked about.
+      f.limitedAt = Date.now() - 60_000;
+      await later(20 * 60_000);
+      await report({});
+      expect(await ok(CS, "GET", "/", seal)).toMatchObject({ limitedAt: null });
+    };
+    const ran = () => {
+      const to = Date.now();
+      return { start: to - 30 * 60_000, from: to - 30 * 60_000, to };
+    };
+
+    await keep({ downloads: "harbor" });
+    const first = ran();
+    await ok(CS, "POST", "/ran", seal, { ran: first });
+    await ok(CS, "POST", "/ended", seal, { ran: first });
+    // Told again, as the engine does until it's heard.
+    await ok(CS, "POST", "/ended", seal, { ran: first });
+    expect(f.charges).toEqual([]);
+
+    // One for whoever's repository it is, once its person's access ended: not stopped either, and charged as before.
+    await later(60_000);
+    await keep({ ref: "refs/heads/ended/mona/h/1", token: "ghm_x" });
+    await ok(CS, "POST", "/ended", seal, { ran: ran() });
+    expect(f.charges).toHaveLength(1);
+
+    // What its person starts after is theirs, and the month's limit counts there.
+    await later(60_000);
+    f.limitedAt = null;
+    await putOk({ press: true, start: true });
+    await later(0);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    await ok(CS, "POST", "/ended", seal, { ran: ran() });
+    expect(f.charges).toHaveLength(2);
+  });
+
+  it("charges the machine after one whose end was never heard (githost#925)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const put = await call(
+      CS,
+      "PUT",
+      "/codespace/keep",
+      acting("codespace", A.person),
+      {
+        id: "l-1",
+        author: { name: "mona", email: "101+mona@noreply.githost.test" },
+        downloads: "harbor",
+      },
+    );
+    expect(put.status).toBe(204);
+    await later(0);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    // The engine gave up on telling its end. The next machine asks for work, and there's no keep.
+    await later(60 * 60_000);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    const to = Date.now();
+    await ok(CS, "POST", "/ran", seal, {
+      ran: { start: to - 60_000, from: to - 60_000, to },
+    });
+    expect(f.charges).toHaveLength(1);
+  });
+
   it("tells each held start's agent what it waits on its person for, again as that changes, and clears it once nothing holds it (program#474)", async () => {
     const f = await fresh(CS);
     await putOk();

@@ -1010,8 +1010,11 @@ export function register(on) {
       JSON.stringify(await runsOf("offered", "ada")),
     );
     const body = String(field(one, "body"));
-    match(body, /### Merged\n\n- #4 \\\[A \\\*topic\\\*\\\]\(x\) for @\u200b/);
-    match(body, /### Finished\n\n- #1 It stops\n/);
+    match(
+      body,
+      /### Pull requests merged\n\n- #4 \\\[A \\\*topic\\\*\\\]\(x\) for @\u200b/,
+    );
+    match(body, /### Issues closed as done\n\n- #1 It stops\n/);
     ok(!body.includes("#2"), body);
     const both = await written("two", 2);
     deepStrictEqual(
