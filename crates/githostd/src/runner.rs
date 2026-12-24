@@ -15155,10 +15155,7 @@ mod tests {
         let right = |told: &str| {
             let (own, rest) = told.split_once(OLDER_CONVERSATION).unwrap();
             assert!(own.trim().is_empty() || own == "Go\n\n", "{told}");
-            assert!(
-                rest.contains(&plan) && !rest.contains("n1"),
-                "{told}"
-            );
+            assert!(rest.contains(&plan) && !rest.contains("n1"), "{told}");
         };
         let to_tell = r.unsaved.as_ref().unwrap();
         *to_tell.lock().unwrap() = all.clone();
