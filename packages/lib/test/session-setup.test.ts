@@ -10,6 +10,7 @@ void test("a setup's outcome keeps what it says, cut to a few sentences, and not
   const said = {
     failed: "postCreateCommand failed",
     size: "standard-4",
+    image: { by: "image", image: "redis:7" },
     getting: true,
     settings: "This repository's Claude Code settings aren't used.",
   };
@@ -21,6 +22,7 @@ void test("a setup's outcome keeps what it says, cut to a few sentences, and not
     {},
     { failed: 7 },
     { getting: false },
+    { image: "redis:7" },
   ])
     strictEqual(sessionSetupOf(none), undefined);
 });

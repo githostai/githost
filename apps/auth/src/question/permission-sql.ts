@@ -3,12 +3,14 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/permission/0001-tables.sql";
+import migration0002 from "../../migrations/permission/0002-line.sql";
 import type * as Permission from "./permission.ts";
 import * as Question from "./question.ts";
 
 /** The permission aspect's migrations, spread into the Domain's list. Append only. */
 const permissionMigrations: readonly Migration[] = [
   { aspect: "permission", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "permission", version: 2, name: "line", sql: migration0002 },
 ];
 
 type PermissionRow = {
@@ -196,16 +198,56 @@ function setEnded(sql: SqlStorage, id: string, ended: Question.Said): void {
   );
 }
 
+type LineRow = {
+  readonly [K in keyof Permission.Line]: Permission.Line[K] extends boolean
+    ? number
+    : Permission.Line[K];
+};
+
+/** Everybody whose Inbox has the line, or is to hear that it's over: one person, and one before them where the agent changed hands. */
+function selectLines(sql: SqlStorage): readonly Permission.Line[] {
+  return sql
+    .exec<LineRow>(
+      "SELECT person, at, ask, waits, rung, sent FROM PermissionLine",
+    )
+    .toArray()
+    .map((l) => ({
+      ...l,
+      waits: l.waits === 1,
+      rung: l.rung === 1,
+      sent: l.sent === 1,
+    }));
+}
+
+function setLine(sql: SqlStorage, l: Permission.Line): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO PermissionLine (person, at, ask, waits, rung, sent) VALUES (?, ?, ?, ?, ?, ?)",
+    l.person,
+    l.at,
+    l.ask,
+    l.waits ? 1 : 0,
+    l.rung ? 1 : 0,
+    l.sent ? 1 : 0,
+  );
+}
+
+function deleteLine(sql: SqlStorage, person: number): void {
+  sql.exec("DELETE FROM PermissionLine WHERE person = ?", person);
+}
+
 export {
+  deleteLine,
   end,
   insert,
   permissionMigrations as migrations,
   select,
   selectEnded,
+  selectLines,
   selectNo,
   selectOpen,
   selectSame,
   setAnswer,
   setEnded,
+  setLine,
   setUsed,
 };

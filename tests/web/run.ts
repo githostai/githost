@@ -8332,6 +8332,14 @@ export function register(on) {
         page.html.includes("If another branch has the file"),
         "the page doesn't say so",
       );
+      // And it offers the workflow's own page, which turns it off without deleting it.
+      const off = `/${full_name}/actions?workflow=once.yml`;
+      expect(
+        new RegExp(
+          `<a href="${off.replace(/[?.]/g, "\\$&")}"[^>]*>turn it off</a>`,
+        ).test(page.html),
+        "the page doesn't offer to turn it off",
+      );
       await api("POST", `${R}/git/refs`, {
         ...auth,
         body: { ref: "refs/heads/kept", sha: added.commit.sha },
