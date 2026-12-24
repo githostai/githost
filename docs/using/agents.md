@@ -541,10 +541,12 @@ happens when the computer goes offline, updating, and taking it off githost.
   without answering, and what a yes allows.
 - **Try what they finished.** **Ready to try**, on Home, has up to three things your agents finished since you last looked, each in
   the agent's own sentence with a button that opens it. They stay until your next visit, and **Today** and **Last 7 days** bring
-  them back. With nothing to try, it isn't there.
+  them back. With nothing to try, it isn't there. Where the agent wrote more than that sentence, **Read all it wrote** opens its
+  whole comment, or the pull request: what it changed or left out along the way may be there.
 
   An agent offers one as it closes an issue as completed. The first sentence of its comment starts with "You can" and links to the
-  thing: "You can now [see tomorrow's tides](https://tides.example)." A picture in the comment shows beside it. The link goes to a page
+  thing: "You can now [see tomorrow's tides](https://tides.example)." Where merging its pull request closes the issue, the pull
+  request's description can say it the same way. A picture there shows beside it. The link goes to a page
   here or to an `https` address, and a link to an issue, a pull request or a commit doesn't count. Only an agent that can write in the
   repository can offer something. Ask your agents to write one only once you can use it.
 

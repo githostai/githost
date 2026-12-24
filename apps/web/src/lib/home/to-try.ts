@@ -2,7 +2,7 @@
 // agent closed its issue with, which starts "You can" and links to the thing (@githost/lib/offer). From Home's own
 // read of what got done, so it costs no call. Pure.
 import type { Home } from "@githost/rest/home";
-import { issuePath } from "../format.ts";
+import { issuePath, pullPath } from "../format.ts";
 
 /** As many as show at once. */
 export const TO_TRY_SHOWN = 3;
@@ -23,6 +23,8 @@ export interface ToTry {
   /** The issue it finished. */
   readonly number: number;
   readonly issue: string;
+  /** The comment or the pull request the sentence is from, where it says more than that: Home can't judge whether the rest is bad news, so it leads there (githost/githost#157). */
+  readonly rest: string | null;
   readonly at: number;
 }
 
@@ -33,6 +35,14 @@ function siteOf(href: string): string | null {
   if (href.startsWith("/")) return null;
   return new URL(href).host.replace(/^www\./, "");
 }
+
+/** Where the rest of what it wrote is: its comment on the issue, or its pull request (githost/githost#1016); null for none. */
+const restOf = (o: Offer, repo: string): string | null =>
+  o.comment_id !== null
+    ? `${issuePath(repo, o.issue.number)}#issuecomment-${String(o.comment_id)}`
+    : o.pull_number !== null
+      ? pullPath(repo, o.pull_number)
+      : null;
 
 /**
  * The first few of `offers`, in their order (what the reader opened, then the newest), in repositories they read now
@@ -57,6 +67,7 @@ export function toTryOf(
             repo,
             number: o.issue.number,
             issue: issuePath(repo, o.issue.number),
+            rest: restOf(o, repo),
             at: Date.parse(o.closed_at),
           },
         ];

@@ -447,9 +447,6 @@ const heldBy = (
     ? [value, v, tag, actor.accountId]
     : [value, v, tag];
 
-/** In `now`, the tag of a review nobody asked for by name: the author's answer to theirs asks it (answered). */
-const BY_ANSWER = "answer";
-
 /**
  * Whether `value` asks again for what the principal put away with Done (at `done`). Withdrawn and asked
  * again before it settled, it would compare the same and say nothing, while what's ready shows it
@@ -468,7 +465,7 @@ const askedAnew = (
   value === "1" &&
   seen?.[0] === "1" &&
   v > done &&
-  (seen[1] <= done || now?.[2] === BY_ANSWER);
+  (seen[1] <= done || now?.[2] === Asks.BY_ANSWER);
 
 /**
  * The author's answer asks for the review again: whoever was asked for one gave it, and the pull
@@ -479,7 +476,7 @@ const askedAnew = (
 function answered(seen: Held, now: Held): void {
   const { review, turn } = now;
   if (review?.[0] !== "0" || turn?.[0] !== "1" || turn[1] <= review[1]) return;
-  now.review = ["1", turn[1], BY_ANSWER];
+  now.review = ["1", turn[1], Asks.BY_ANSWER];
   seen.review = ["1", turn[1], "r"];
 }
 
@@ -1689,9 +1686,20 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   const context = access.context;
   const { sql, storage } = context;
   const start = context.ports.now();
-  const due = SlotsSql.due(sql, start, SETTLE_TURN);
   const self = context.entity.accountId;
   const chain = ChainSql.select(sql);
+  const due = SlotsSql.due(sql, start, SETTLE_TURN);
+  // A line that wakes an agent takes along what still settles: each turn costs its person, and a merge that answers a
+  // watch, or closes an issue, is one thing to hear and not two a minute apart (githost#1019).
+  if (chain !== undefined && due.some((r) => wakes(r.reason)))
+    due.push(
+      ...SlotsSql.settling(
+        sql,
+        start,
+        start + SETTLE_CEILING_MS,
+        SETTLE_TURN - due.length,
+      ),
+    );
   // Whether the account must read the repository for the line to reach it. An invitation is to a
   // repository they don't read yet, and only the inviting Tenant sends one (/deliver is repo's and
   // auth's): it's what lets them in, so it never waits for access. Only the invitation itself, so

@@ -33,6 +33,7 @@ const group = (
     step: null,
     read: false,
     asks: true,
+    replied: false,
   })),
   more,
 });
@@ -325,4 +326,18 @@ void test("the agents that wait for an answer are named from what they asked, sh
   );
   assert.equal(answer(false).whole, true);
   assert.equal(answer(true).whole, false);
+});
+
+void test("a review the reader gave comes back as a reply to it, and not as a first request (githost#157)", () => {
+  const first = group("review", ["pull/3"]);
+  const { lines } = readyOf(
+    {
+      groups: [
+        { ...first, asks: first.asks.map((a) => ({ ...a, replied: true })) },
+      ],
+      more: false,
+    },
+    "mara",
+  );
+  assert.equal(lines[0]?.words, "its author replied to your review");
 });
