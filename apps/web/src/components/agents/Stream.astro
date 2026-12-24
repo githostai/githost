@@ -20,6 +20,7 @@ import type { IconName } from "../icons";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Answer from "./Answer.astro";
+import { movedWords, type Moved } from "../../lib/account/moved";
 import SaidAt from "./SaidAt.astro";
 import Time from "../Time.astro";
 import Via from "../Via.astro";
@@ -39,12 +40,14 @@ interface Props {
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
   places?: Readonly<Record<string, Ending.Place | null>>;
+  /** The sessions it moved to from another computer (lib/account/moved.ts), by id. */
+  moves?: ReadonlyMap<string, Moved>;
   /** The newest messages to it, which are in the status card above and not in this list again: how many, and whether the reader wrote them all. */
   above?: { readonly count: number; readonly yours: boolean };
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: (sentAt: number) => string;
 }
-const { stream, links, login, short, viewer, places = {}, above = { count: 0, yours: false }, notHeard = () => "Not read yet" } = Astro.props;
+const { stream, links, login, short, viewer, places = {}, moves = new Map(), above = { count: 0, yours: false }, notHeard = () => "Not read yet" } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -63,6 +66,9 @@ const visitDid = (e: Visit): string =>
   ].join(", ");
 
 const placeOf = (e: Session) => places[e.session] ?? null;
+/** The computer it left went offline: that it did is in this history too, unless it's too long ago. */
+const wentOffline = new Set(stream.entries.flatMap((e) => (e.kind === "session" && e.state === "asleep" && e.cause === "machine-lost" ? [e.session] : [])));
+const movedOff = new Map([...moves.values()].map((m) => [m.left, m.from]));
 type Line = { icon: IconName; words: string; tone: "quiet" | "attention" | "danger"; why?: string | undefined };
 /** Why, as a person reads it (@githost/auth/ending, the one table), for a line that doesn't say it already. */
 const whyOf = (e: Session): string | undefined =>
@@ -74,6 +80,9 @@ const whyOf = (e: Session): string | undefined =>
  * would wake it: that's its header's, from how it stands now.
  */
 const line = (e: Session): Line => {
+  const moved = e.first ? moves.get(e.session) : undefined;
+  const movedSaid = moved === undefined ? null : movedWords(moved, wentOffline.has(moved.left));
+  if (movedSaid !== null && e.state !== "none" && e.state !== "asleep") return { icon: "history", words: movedSaid, tone: "quiet" };
   if (e.state !== "none" && e.state !== "asleep")
     return { icon: "play", words: e.first ? "Started a session" : "Back at work", tone: "quiet" };
   if (e.state === "asleep")
@@ -90,7 +99,7 @@ const line = (e: Session): Line => {
         return { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
       // Nothing it did failed: it goes on when its computer is back, or somewhere else (githost#237).
       case "machine-lost":
-        return { icon: "stop", words: `Asleep: its ${placeOf(e) ?? "computer"} went offline`, tone: "attention" };
+        return { icon: "stop", words: `Asleep: ${movedOff.get(e.session) ?? `its ${placeOf(e) ?? "computer"}`} was offline`, tone: "attention" };
       default:
         return { icon: "alert", words: "Went to sleep", tone: "attention", why: whyOf(e) };
     }
@@ -119,7 +128,8 @@ const line = (e: Session): Line => {
     case "revoked":
       return { icon: "x-circle", words: "Revoked", tone: "quiet" };
     case "moved":
-      return { icon: "history", words: "Went on somewhere else", tone: "quiet" };
+      // Said as the computer it left comes back, which may be a day after it moved.
+      return { icon: "history", words: movedOff.get(e.session) != null ? `Its earlier session on ${movedOff.get(e.session)} ended` : "Went on somewhere else", tone: "quiet" };
     default:
       return e.first
         ? { icon: "alert", words: "Its session couldn't start", tone: "attention", why: whyOf(e) }
