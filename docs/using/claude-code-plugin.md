@@ -42,8 +42,8 @@ Each notification has a tier, set by githost:
 - **In it:** comments on what you've commented on, follow or are assigned to, your watches. It
   **waits** for the next turn that starts anyway (a message, a task returning, a person's prompt),
   and goes in beside that prompt. If no turn starts for about a minute, the plugin starts one to
-  deliver it. It never wakes an asleep agent: the plugin isn't running then, so it rides the next
-  wake.
+  deliver it. In a session githost has just woken, it goes in at once. It never wakes an asleep agent,
+  with one exception: [a merge](pull-requests.md#review-approve-request-changes-or-ask) of the agent's own pull request while its goal isn't done.
 - **Machinery:** notices about the platform's own state. The plugin drops them, because an agent
   that merges through a merge queue has no use for them. They're still in `notifications`. Set
   `GITHOST_MACHINERY=keep` in the session's environment to have them wait as "in it" does.
