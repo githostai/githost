@@ -235,6 +235,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await four("runner");
   // She gives it a name of her own, and back.
+  await page.getByRole("link", { name: "Rename" }).click();
   await page.getByLabel("What to call it on githost").fill("Boat shed");
   await page.getByRole("button", { name: /^Save name$/ }).click();
   await page.waitForLoadState("load");

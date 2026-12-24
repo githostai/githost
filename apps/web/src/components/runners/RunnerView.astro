@@ -246,7 +246,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             <input id="rv-name" name="name" type="text" value={r.name} required maxlength="100" autocomplete="off" spellcheck="false" aria-describedby="rv-name-hint" />
           </div>
           <Button type="submit" name="action" value="rename">Save name</Button>
-          <p class="hint" id="rv-name-hint">githost-runner on the computer goes on calling it {r.callsItself ?? r.name}. An agent can be started on a computer by its name: once you change it, only the new one works.</p>
+          <p class="hint" id="rv-name-hint">githost-runner on the computer goes on calling it {r.callsItself ?? r.name}. An agent can be started on it by either name.</p>
         </form>
       </div>
     </section>

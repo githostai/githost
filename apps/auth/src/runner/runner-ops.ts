@@ -2311,7 +2311,8 @@ function shutOf(
 
 /**
  * The runners a start's name matches: the one with that id, else those with that name (trimmed, any
- * case), a codespace by its display name as well as its whole one. Of those, only the ones the asker may
+ * case), a codespace by its display name as well as its whole one. With none, those that call themselves that,
+ * so what was written before a computer was renamed still finds it (githost#928). Of those, only the ones the asker may
  * start on count: two or more are refused, saying which ids to choose from.
  */
 function namedIn(
@@ -2321,11 +2322,14 @@ function namedIn(
   const byId = loads.find((load) => load.runner.id === runner);
   if (byId !== undefined) return [byId];
   const name = runner.trim().toLowerCase();
-  return loads.filter((load) =>
-    [load.runner.name, load.shown].some(
-      (known) => known.trim().toLowerCase() === name,
-    ),
+  const isIt = (known: string | null): boolean =>
+    known?.trim().toLowerCase() === name;
+  const called = loads.filter(
+    (load) => isIt(load.runner.name) || isIt(load.shown),
   );
+  return called.length > 0
+    ? called
+    : loads.filter((load) => isIt(load.runner.callsItself));
 }
 
 /** A start refused in githost's container, saying why; `credential` is undefined where this instance runs none. */
