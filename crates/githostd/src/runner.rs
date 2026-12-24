@@ -1653,10 +1653,8 @@ struct Behind {
     clones: Vec<Coming>,
     /// Clones the memory brought back without their objects, to put back (`wake_clones`).
     wake: bool,
-    /// The clone it begins in has its newest commits alone: the rest is still to come (`history_behind`).
-    history: Option<PathBuf>,
-    /// Its files kept in Git LFS are still to come (`large_behind`).
-    large: Option<PathBuf>,
+    /// A clone that's there has more to come, its files kept in Git LFS or its history (`in_parts`).
+    more: bool,
     /// Of its job's repositories, those the memory was still putting back: cloned instead if what
     /// comes back never finished cloning.
     restoring: Vec<Coming>,
@@ -1686,7 +1684,7 @@ fn clone_of(dir: &Path, url: &str) -> bool {
 /// In the `.git` of a clone a session began in with its newest commits alone: where the rest comes from, until it's here.
 const HISTORY_TO_COME: &str = "githost-history";
 /// What its agent is told meanwhile.
-const HISTORY_COMING: &str = "\n\nThe clone has only its newest commits so far. githost-runner is bringing the rest of its history and its \
+const HISTORY_COMING: &str = "has only its newest commits so far. githost-runner is bringing the rest of its history and its \
      other branches now, in the background, and .git/githost-history is gone once they're here. You can read, change and \
      commit files meanwhile. Wait for the history before you merge, rebase, revert, or go by what git log says. \
      Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
@@ -1699,7 +1697,7 @@ const HISTORY_LATER: &str = "Its files and your own branches, commits and stashe
      Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
 
 /// What its agent is told while its large files are on their way.
-const LARGE_COMING: &str = "\n\nThis repository keeps large files in Git LFS. githost-runner is bringing them now, in the background. Until \
+const LARGE_COMING: &str = "keeps large files in Git LFS. githost-runner is bringing them now, in the background. Until \
      one is here, what's at its path is a pointer: a few lines of text that name it, and no broken file. \
      .git/githost-large-files is gone once they're all here, and otherwise says which aren't and what to do.";
 
@@ -7874,8 +7872,8 @@ impl Runner {
             }
             note += "\nEach folder appears only when it's complete (it's put back elsewhere and moved \
                      into place), so one that's there has everything you left in it. The older history of a large one \
-                     comes after it: until then its .git/githost-names-to-come is there, git log stops short, and \
-                     fetching, merging, rebasing and reverting should wait. \
+                     comes after it: until then its .git/githost-names-to-come or .git/githost-history is \
+                     there, git log stops short, and fetching, merging, rebasing and reverting should wait. \
                      Don't clone one again meanwhile: if something else is at its path by then, yours is \
                      put beside it as <folder>.from-memory. One that can't be put back leaves why in \
                      <folder>.clone-failed, and stays saved. A git worktree of one works once that \
@@ -7993,29 +7991,39 @@ impl Runner {
             for c in &clones {
                 note += &format!("\n- {} into {}", c.url, c.dest.display());
             }
-            note += "\nEach folder appears only when its clone is complete (it's made elsewhere and \
-                     moved into place), so one that's there is whole. A clone that fails is tried \
+            note += if self.clones_in_parts() {
+                "\nEach folder appears once all its newest files are in it (it's made elsewhere and moved into \
+                 place). The older history and the other branches come after that, and until they're here the \
+                 clone's .git/githost-history is there. You can read, change and commit files meanwhile. Wait for \
+                 the history before you merge, rebase, revert, or go by what git log says."
+            } else {
+                "\nEach folder appears only when its clone is complete (it's made elsewhere and \
+                 moved into place), so one that's there is whole."
+            };
+            note += " A clone that fails is tried \
                      again; one that can't be made leaves why in <folder>.clone-failed beside it, and \
                      you can clone it yourself. Where a clone's .git/githost-large-files exists, some of \
                      its files are kept in Git LFS and aren't there: it says which, and how to bring them.";
         }
-        let history = s
-            .begins_in
-            .clone()
-            .filter(|c| c.join(".git").join(HISTORY_TO_COME).exists());
-        if history.is_some() {
-            note += HISTORY_COMING;
-        }
-        let large = s.begins_in.clone().filter(|c| crate::lfs::to_come(c));
-        if large.is_some() {
-            note += LARGE_COMING;
+        let parts = self.in_parts(s);
+        for clone in &parts {
+            let which = if s.begins_in.as_ref() == Some(clone) {
+                "The clone".to_string()
+            } else {
+                format!("Your clone in {}", clone.display())
+            };
+            if clone.join(".git").join(HISTORY_TO_COME).exists() {
+                note += &format!("\n\n{which} {HISTORY_COMING}");
+            }
+            if crate::lfs::to_come(clone) {
+                note += &format!("\n\n{which} {LARGE_COMING}");
+            }
         }
         Ok((
             Behind {
                 clones,
                 wake,
-                history,
-                large,
+                more: !parts.is_empty(),
                 restoring,
                 devcontainer,
             },
@@ -8368,7 +8376,7 @@ impl Runner {
                 x.owed = owed;
             }
         });
-        let brings = b.history.is_some() || b.large.is_some() || !b.clones.is_empty();
+        let brings = b.more || !b.clones.is_empty();
         if b.wake || brings || b.devcontainer {
             self.behind.lock().unwrap().insert(session.to_string(), b);
         }
@@ -8799,19 +8807,28 @@ impl Runner {
         let up = staging.parent().ok_or("no folder to clone in")?;
         std::fs::create_dir_all(up).map_err(|e| format!("{}: {e}", up.display()))?;
         let made = self
-            .newest_commits(url, &self.git_as(s), None, &staging, live)
-            .and_then(|cloned| {
-                if cloned != crate::own_codespace::Cloned::Whole {
-                    std::fs::write(staging.join(".git").join(HISTORY_TO_COME), url)
-                        .map_err(|e| e.to_string())?;
-                }
-                move_into_place(&staging, dest)
-            });
+            .newest_marked(url, &self.git_as(s), &staging, live)
+            .and_then(|()| move_into_place(&staging, dest));
         let _ = std::fs::remove_dir_all(&staging);
         made
     }
 
-    /// The rest of the history of the clone a session began in, joined to it while its agent works (history.rs). One that
+    /// A repository's newest commits, cloned to `to` and marked where there's more to come (`HISTORY_TO_COME`).
+    fn newest_marked(
+        &self,
+        url: &str,
+        env: &[(String, String)],
+        to: &Path,
+        live: &dyn Fn() -> bool,
+    ) -> Res<()> {
+        if self.newest_commits(url, env, None, to, live)? != crate::own_codespace::Cloned::Whole {
+            let mark = to.join(".git").join(HISTORY_TO_COME);
+            std::fs::write(&mark, url).map_err(|e| format!("{}: {e}", mark.display()))?;
+        }
+        Ok(())
+    }
+
+    /// The rest of the history of a clone made in two parts, joined to it while its agent works (history.rs). One that
     /// doesn't come is tried again by the next wake, by the mark it left (`HISTORY_TO_COME`).
     fn history_behind(&self, s: &Session, work: &Path, env: &[(String, String)]) {
         let mark = work.join(".git").join(HISTORY_TO_COME);
@@ -8853,7 +8870,7 @@ impl Runner {
         );
     }
 
-    /// The files kept in Git LFS of the clone a session began in, brought while its agent works (lfs.rs). A machine that
+    /// The files kept in Git LFS of a clone made in two parts, brought while its agent works (lfs.rs). A machine that
     /// ends meanwhile leaves the note that they're to come, and the next wake brings them.
     fn large_behind(&self, s: &Session, work: &Path, env: &[(String, String)]) {
         let live = || self.still_up(s);
@@ -8879,8 +8896,8 @@ impl Runner {
     }
 
     /// After a job is answered: what its start, resume or wake left to do, done. Clones are made
-    /// side by side, each out of the agent's folder until it's whole. A session that ends
-    /// meanwhile stops its clones.
+    /// side by side, each out of the agent's folder until all its files are there, and on an agent's own
+    /// machine their histories come after. A session that ends meanwhile stops its clones.
     pub fn finish_behind(&self, job: &Job) {
         let Some(session) = &job.session else { return };
         let Some(b) = self.behind.lock().unwrap().remove(session) else {
@@ -8905,24 +8922,13 @@ impl Runner {
                     .sessions
                     .contains_key(session)
         };
-        let nothing = b.clones.is_empty() && b.restoring.is_empty();
-        let env = if nothing && b.history.is_none() && b.large.is_none() {
-            Vec::new()
-        } else {
-            self.git_as(&s)
-        };
+        let env = self.git_as(&s);
         std::thread::scope(|scope| {
             let (s, env) = (&s, &env);
             for c in &b.clones {
                 scope.spawn(move || self.clone_behind(s, c, env));
             }
             if !b.wake {
-                if let Some(work) = &b.history {
-                    scope.spawn(move || self.history_behind(s, work, env));
-                }
-                if let Some(work) = &b.large {
-                    scope.spawn(move || self.large_behind(s, work, env));
-                }
                 return;
             }
             // A clone the memory is still putting back may be one saved without its objects.
@@ -8938,17 +8944,65 @@ impl Runner {
             }
             // What it says is in the clone's own files (clones::AGAIN, LOST), and the record.
             let _ = self.wake_clones(s);
-            // After its objects, which a wake brings whole: then there's little left to bring.
-            if let Some(work) = b.history.as_ref().filter(|_| live()) {
-                self.history_behind(s, work, env);
-            }
-            if let Some(work) = b.large.as_ref().filter(|_| live()) {
-                self.large_behind(s, work, env);
-            }
         });
+        // The files of every clone before the history of any: the agent can work without that, and on half a processor
+        // each would slow the others. One at a time for the same reason.
+        let parts = self.in_parts(&s);
+        for work in &parts {
+            if self.still_up(&s) && crate::lfs::to_come(work) {
+                self.large_behind(&s, work, &env);
+            }
+        }
+        for work in &parts {
+            if self.still_up(&s) {
+                self.history_behind(&s, work, &env);
+            }
+        }
         if b.devcontainer && live() {
             self.apply_codespace(&s);
         }
+    }
+
+    /// Whether a clone made behind a session comes in two parts, its newest commits and then its history: on an agent's
+    /// own machine, which goes a couple of quiet minutes after it's done and takes a clone half made with it
+    /// (githost#1013). Not on a person's computer: joining a history means githostd writing in a clone that the agent,
+    /// in its sandbox, can write in too.
+    fn clones_in_parts(&self) -> bool {
+        self.cfg.agents_machine().is_some()
+    }
+
+    /// The clones in a session's folder that have more to come, by the marks they carry, so one a sleep cut off goes on
+    /// at the next wake: the one it begins in, then those with the least so far, whose history is likely the least too.
+    fn in_parts(&self, s: &Session) -> Vec<PathBuf> {
+        if !self.clones_in_parts() {
+            return Vec::new();
+        }
+        let begins_in = s.begins_in.iter().cloned();
+        let beside = std::fs::read_dir(&s.workdir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            // Not a link, which may lead anywhere.
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.path())
+            .filter(|p| s.begins_in.as_ref() != Some(p));
+        let mut all: Vec<(bool, u64, PathBuf)> = begins_in
+            .chain(beside)
+            .filter(|p| p.join(".git").join(HISTORY_TO_COME).exists() || crate::lfs::to_come(p))
+            .map(|p| {
+                let packs = std::fs::read_dir(p.join(".git/objects/pack"));
+                let bytes = packs
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|e| e.metadata().ok())
+                    .map(|m| m.len())
+                    .sum();
+                (s.begins_in.as_ref() != Some(&p), bytes, p)
+            })
+            .collect();
+        all.sort();
+        all.into_iter().map(|(_, _, p)| p).collect()
     }
 
     /// Whether `s` is up as it was when its job began, for what's brought behind it: a sleep stops all that runs for it,
@@ -8964,10 +9018,10 @@ impl Runner {
                 .is_some_and(|x| !x.stopped_here && !x.swept && x.woken == s.woken)
     }
 
-    /// One clone for a running session: into githostd's own folder (`staging_dir`), which the session
-    /// can't write (in its temporary folder it could change the clone's config while this git, outside
-    /// its sandbox, acts on it), then moved into place whole. Tried again when it fails in a way that
-    /// may pass, or stalls.
+    /// One clone for a running session, on an agent's own machine with its newest commits alone
+    /// (`clones_in_parts`): into githostd's own folder (`staging_dir`), which the session can't write (in
+    /// its temporary folder it could change the clone's config while this git, outside its sandbox, acts
+    /// on it), then moved into place. Tried again when it fails in a way that may pass, or stalls.
     fn clone_behind(&self, s: &Session, c: &Coming, env: &[(String, String)]) {
         let staging = staging_dir(&self.home, s.files_of.as_deref().unwrap_or(&s.session)).join(
             // Not where one from before a wake may still be ending.
@@ -8982,6 +9036,7 @@ impl Runner {
             json!({ "session": s.session, "cloning": c.url }),
         );
         let began = Instant::now();
+        let parts = self.clones_in_parts();
         let mut tried = 0;
         let outcome = loop {
             tried += 1;
@@ -8991,18 +9046,20 @@ impl Runner {
             {
                 break Err(format!("{}: {e}", up.display()));
             }
-            let args = [
-                "clone".to_string(),
-                "-q".into(),
+            let made = if parts {
+                self.newest_marked(&c.url, env, &staging, &live)
+            } else {
                 // The whole history, not a shallow one: githost streams a whole clone from the
-                // packs it stores, and builds a new pack in its engine for anything shallow. Of
-                // githost/program (2026-12-16, 50 branches): whole 145 s, 50 commits of every
-                // branch 261 s, 50 of one branch 23 to 41 s, each of those last two costing the
-                // engine a delta search at every start.
-                c.url.clone(),
-                staging.display().to_string(),
-            ];
-            match clone_watched(&args, env, &staging, CLONE_STALL, &live) {
+                // packs it stores, and builds a new pack in its engine for anything shallow.
+                let args = [
+                    "clone".to_string(),
+                    "-q".into(),
+                    c.url.clone(),
+                    staging.display().to_string(),
+                ];
+                clone_watched(&args, env, &staging, CLONE_STALL, &live)
+            };
+            match made {
                 Ok(()) => break Ok(()),
                 Err(e) if !live() => break Err(e),
                 Err(e) if tried < CLONE_TRIES && clone_may_pass(&e) => {
@@ -9018,7 +9075,7 @@ impl Runner {
                 Err(e) => break Err(e),
             }
         };
-        if outcome.is_ok() {
+        if outcome.is_ok() && !parts {
             // Before anybody can work there: an agent is told a clone that's there is whole.
             self.large_files(&staging, env, &live);
         }
