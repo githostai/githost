@@ -3380,10 +3380,10 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(pull.status, 303);
-    // A review requested opens where it's reviewed: the pull request's changes.
+    // A review requested opens the conversation, where what the change is for is (githost#157).
     assert.match(
       pull.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/pull\/3\/files$/,
+      /^\/acceptance\/atlas\/pull\/3$/,
     );
     const notice = await fetch(`${base}/notifications/44`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -8888,7 +8888,10 @@ void describe("server rendering", () => {
     // On a computer that's off nothing wakes it until githost-runner runs there again.
     // s11 was at work as ada stopped it there, so it says that was her doing.
     for (const [id, says] of [
-      ["s10", /It goes on once githost-runner runs on studio again\./],
+      [
+        "s10",
+        /It reads what('|&#39;)s sent to it once githost-runner runs on studio again\./,
+      ],
       [
         "s11",
         /You stopped githost-runner on studio\. It carries on when you run it again\./,
