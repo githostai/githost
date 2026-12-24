@@ -349,7 +349,34 @@ describe("replication: recording", () => {
       const thenSaid = await after(() =>
         say(agent, byMerge, "You can [read the tides](/tides/today)"),
       );
+      const setTo = (n: number, state: "open" | "closed") =>
+        after(() => {
+          const row = IssuesSql.selectRow(sql, n);
+          if (row === undefined) throw new Error("no issue");
+          IssuesOps.setState(
+            access,
+            owner,
+            row,
+            { state, stateReason: state === "open" ? null : "completed" },
+            at(),
+          );
+        });
+      // Reopened, since what it offered wasn't right: closed again, the old sentence doesn't come back.
+      const again = open("Mended");
+      say(agent, again, "You can [open the tide table](/tides).");
+      await setTo(again, "closed");
+      await setTo(again, "open");
+      say(agent, again, "The addresses work again.");
+      const reclosed = await setTo(again, "closed");
+      const reoffered = await after(() =>
+        say(agent, again, "You can [read the tides](/tides/today)"),
+      );
+      await setTo(byMerge, "open");
+      const mergeReclosed = await setTo(byMerge, "closed");
       return {
+        reclosed,
+        reoffered,
+        mergeReclosed,
         steps,
         whole,
         saidAfter,
@@ -391,6 +418,9 @@ describe("replication: recording", () => {
         merged: out.mergeCloses.merged,
       },
       thenSaid: [offered("You can read the tides", "/tides/today")],
+      reclosed: [],
+      reoffered: [offered("You can read the tides", "/tides/today")],
+      mergeReclosed: [],
       notPlanned: [],
       pastFive: [],
     });
