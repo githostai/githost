@@ -258,7 +258,8 @@ pub struct Session {
     #[serde(default)]
     pub plugin: bool,
     /// How many launches in a row came up without its MCP server asking for its token in time. Once
-    /// may be a slow computer; twice, githost's plugin is taken not to come with it either (`has_plugin`).
+    /// may be a slow computer, so it's launched again; twice, it's put to sleep, and its person is told
+    /// (`Cause::NoGithost`). A wake counts anew.
     #[serde(default)]
     pub missed: u32,
     /// Its Remote Control link, as its terminal last showed it: githost shows it to the owner.
@@ -332,10 +333,9 @@ impl Session {
             .clone()
     }
 
-    /// Whether it's taken to run githost's plugin: launched with it, and not twice in a row without a
-    /// sign of it.
-    fn has_plugin(&self) -> bool {
-        self.plugin && self.missed < 2
+    /// Whether it signed in to githost neither time it was launched (`Session::missed`).
+    fn without_githost(&self) -> bool {
+        self.missed >= 2
     }
 }
 
@@ -3473,6 +3473,15 @@ impl Runner {
                 report = Report::waiting(Some(Cause::CommandStopped), None);
                 return None;
             }
+            // Before what became of its words: without githost's tools nothing it's told gets anywhere.
+            if s.without_githost() {
+                record(
+                    &self.home,
+                    json!({ "session": session, "asleep": Cause::NoGithost.name() }),
+                );
+                report = Report::waiting(Some(Cause::NoGithost), None);
+                return Some(Cause::NoGithost.sentence().into());
+            }
             // Before how its last turn ended, which was before it was told this. A message or a start
             // gives it the same words again; what waits for it already doesn't wake it.
             if self.never_began(&s) {
@@ -5127,7 +5136,7 @@ impl Runner {
     /// stops it: no plugin, no launch. In a container, the owner's Claude login from the store,
     /// written where Claude Code reads it (claude_login.rs).
     fn ready_for_remote_control(&self, s: &Session) -> Res<()> {
-        if !s.has_plugin() {
+        if !s.plugin {
             return Err(crate::cause::tag(
                 Cause::NoPlugin,
                 format!(
@@ -6382,19 +6391,38 @@ impl Runner {
     /// In its own conversation if it has one, else in a new one: it has said nothing to lose. Called
     /// with the agent's lock held.
     fn begin_again(&self, s: &Session, w: &Words, env: &[(String, String)]) -> Res<()> {
+        self.launch_again(s, Some(w), env, false)
+    }
+
+    /// Stop a session that hasn't signed in to githost, and launch it again, once, with the words it was
+    /// last told: with none of githost's tools, its plugin keeps it from its model. The flags are given
+    /// again too, in case Claude Code resumed it without them. Called with the agent's lock held.
+    fn again_for_githost(&self, s: &Session, env: &[(String, String)]) -> Res<()> {
+        self.launch_again(s, s.unheard.as_ref(), env, true)
+    }
+
+    fn launch_again(
+        &self,
+        s: &Session,
+        w: Option<&Words>,
+        env: &[(String, String)],
+        flags: bool,
+    ) -> Res<()> {
         let mut s = s.clone();
         // Noted first: whatever becomes of this, it isn't tried a third time.
-        self.told(&s.session, &w.text, true);
+        if let Some(w) = w {
+            self.told(&s.session, &w.text, true);
+        }
         self.stop_and_wait(&s, env)?;
         self.sweep_left(&s);
         let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
-        let told = match self.begun(&s, w) {
+        let told = w.map_or_else(String::new, |w| match self.begun(&s, w) {
             Begun::No => w.text.clone(),
             _ => given_again(&w.text),
-        } + &waiting;
+        }) + &waiting;
         let there = self.transcript_path(&s).is_some();
         let plugin = if there {
-            self.resumes_with_plugin(s.has_plugin())
+            self.resumes_with_plugin(s.plugin || flags)
         } else {
             s.native.session_id = crate::util::uuid();
             self.budget_plugin().is_ok()
@@ -6403,9 +6431,12 @@ impl Runner {
             return Err("it has a budget, and nothing would count what it spends".into());
         }
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT_TICK)?;
-        let l = self.launch(&s, told, &secrets)?;
+        let mut l = self.launch(&s, told, &secrets)?;
+        l.rechosen = flags;
         // Again, as it's launched: what its last process wrote as it ended isn't this one's.
-        self.told(&s.session, &w.text, true);
+        if let Some(w) = w {
+            self.told(&s.session, &w.text, true);
+        }
         let native = if there {
             self.claude.wake(&s.native, &l)?
         } else {
@@ -9187,19 +9218,14 @@ impl Runner {
         // Where its small calls go, as githost says each time: the limit it's held to may differ.
         s.agent.small_model = job.agent.small_model.clone();
         s.agent.fallback_model = job.agent.fallback_model.clone();
-        let plugin = self.resumes_with_plugin(s.has_plugin());
+        let plugin = self.resumes_with_plugin(s.plugin);
         if job.agent.budget && !plugin {
             return Err(crate::cause::tag(
                 Cause::NoPlugin,
                 format!(
-                    "{} has a budget, and its session {}, so nothing would count what it spends or stop it. \
-                 Renew it: a new session starts with the plugin",
-                    job.agent.login,
-                    if s.plugin {
-                        "came up twice without githost's plugin"
-                    } else {
-                        "wasn't started with githost's plugin"
-                    }
+                    "{} has a budget, and its session wasn't started with githost's plugin, so nothing \
+                 would count what it spends or stop it. Renew it: a new session starts with the plugin",
+                    job.agent.login
                 ),
             ));
         }
@@ -9297,6 +9323,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.missed = 0;
                 x.failed_turn = None;
                 x.went_back = false;
                 x.commands_stopped.clear();
@@ -10554,7 +10581,7 @@ impl Runner {
                     at: now(),
                     kept: all_kept,
                     files_of: Some(s.files_of.clone().unwrap_or(s.session.clone())),
-                    plugin: s.has_plugin(),
+                    plugin: s.plugin,
                     model: s.agent.model.clone(),
                     effort: s.agent.effort.clone(),
                     saved: kept
@@ -10899,7 +10926,9 @@ impl Runner {
                 // Claude Code can show idle for a while before its first turn begins, longer on a
                 // busy machine. Stopped then, what it was told would be lost, its job answered ok.
                 let unheard = self.unheard(&s);
-                if s.unheard.is_some() && unheard.is_none() {
+                // Kept until it has signed in to githost: its plugin may have answered in its model's place, and
+                // it's then told them again (`again_for_githost`).
+                if s.unheard.is_some() && unheard.is_none() && s.launched_at.is_none() {
                     self.with_state(|st| {
                         if let Some(x) = st.sessions.get_mut(&s.session) {
                             x.unheard = None;
@@ -11212,16 +11241,26 @@ impl Runner {
                             }
                         });
                         self.not_begun_at.lock().unwrap().remove(&s.session);
-                    } else if now() - since > self.cfg.wake_check_secs as i64 {
+                    // Given longer the second time, as a slow computer may need.
+                    } else if now() - since
+                        > (self.cfg.wake_check_secs as i64).saturating_mul(1 + i64::from(s.missed))
+                    {
                         self.not_begun_at.lock().unwrap().remove(&s.session);
                         // An earlier launch's request, so any there later is this one's, late.
                         self.helper_at.lock().unwrap().remove(&s.session);
+                        let first = s.missed == 0;
                         let w = format!(
-                            "session {} of {} hasn't asked for its token in the {}s since it began: githost's MCP server (and likely the plugin) didn't come with it. If this followed a wake, set resume_repeats_flags in config.json.",
-                            s.session, s.agent.login, self.cfg.wake_check_secs
+                            "session {} of {} hasn't asked for its sign-in to githost in the {}s since it began, so it has none of githost's tools: {}",
+                            s.session,
+                            s.agent.login,
+                            now() - since,
+                            if first {
+                                "it's started again"
+                            } else {
+                                "it's stopped"
+                            }
                         );
                         record(&self.home, json!({ "warning": w }));
-                        let _ = self.api.state(&s.session, "running", Some(&w));
                         self.warnings.lock().unwrap().push(w);
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
@@ -11229,15 +11268,24 @@ impl Runner {
                                 x.missed += 1;
                             }
                         });
-                        // Nothing may be keeping its budget: stopped now, and asleep at the next tick.
-                        // Missed twice in a row, it isn't woken again (`wake`), which tells whoever made it.
-                        if s.agent.budget
-                            && let Err(e) = self.stop_here(&s, &env)
-                        {
+                        // Whether or not it has a budget: without githost's tools it can do nothing here. Stopped,
+                        // it's asleep at the next tick, and githost hears why.
+                        let done = if first {
+                            self.again_for_githost(&s, &env)
+                        } else {
+                            self.stop_here(&s, &env)
+                        };
+                        if let Err(e) = done {
                             record(
                                 &self.home,
-                                json!({ "warning": format!("stopping session {}, which has a budget and no plugin: {e}", s.session) }),
+                                json!({ "warning": format!("session {}, which never signed in to githost: {e}", s.session) }),
                             );
+                            if first && let Err(e) = self.stop_here(&s, &env) {
+                                record(
+                                    &self.home,
+                                    json!({ "warning": format!("stopping session {}: {e}", s.session) }),
+                                );
+                            }
                         }
                     }
                 }
