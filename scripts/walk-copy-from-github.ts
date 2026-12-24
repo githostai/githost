@@ -368,7 +368,8 @@ export default async function walk(w: Walk): Promise<void> {
       "each by somebody on GitHub",
       list.every(
         (i) =>
-          i.user.type === "Mannequin" && i.user.login.endsWith(" on GitHub"),
+          i.user.type === "Mannequin" &&
+          /^github\.com\/[\w-]+$/.test(i.user.login),
       ),
       list[0]?.user,
     );
@@ -415,6 +416,21 @@ export default async function walk(w: Walk): Promise<void> {
         graphed.data?.repository.pullRequests.nodes.length === came.length,
       graphed,
     );
+    // `gh pr view` asks all of this at once, so one part refused would lose the rest.
+    for (const number of [6, 12]) {
+      const viewed = (await (
+        await ask("POST", "/api/graphql", {
+          query:
+            "query($o:String!,$n:String!,$p:Int!){ repository(owner:$o,name:$n){ pullRequest(number:$p){ title body state author{ login } mergedBy{ login } mergeCommit{ oid } commits(first:100){ totalCount nodes{ commit{ oid messageHeadline } } } statusCheckRollup: commits(last:1){ nodes{ commit{ statusCheckRollup{ contexts(first:100){ nodes{ __typename } } } } } } files(first:100){ nodes{ path } } comments(first:100){ nodes{ author{ login } body } } reviews(first:100){ nodes{ author{ login } state body } } latestReviews(first:100){ nodes{ author{ login } state } } reviewRequests(first:100){ nodes{ requestedReviewer{ __typename } } } labels(first:100){ nodes{ name } } headRepository{ name } headRepositoryOwner{ login } } } }",
+          variables: { o: owner, n: name, p: number },
+        })
+      ).json()) as { errors?: unknown };
+      check(
+        `gh pr view's question answers for #${String(number)}`,
+        viewed.errors === undefined,
+        viewed,
+      );
+    }
     await page.goto(`${base}${repo}/issues/1`);
     const names = await page.evaluate<string[]>(
       "[...document.querySelectorAll('a.user-mention')].map((a) => a.href)",
