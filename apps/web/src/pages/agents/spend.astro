@@ -205,7 +205,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-now.on { color: var(--fg-default); }
   .sp-now.on::before, .sp-still::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-inline-end: 0.4em; border-radius: var(--radius-full); background: var(--fg-success); vertical-align: 0.1em; } /* spacing: a mark that scales with its text */
   .sp-now details, .sp-now summary { display: inline; }
-  .sp-now summary { cursor: pointer; color: var(--fg-accent); }
+  .sp-now summary { margin-inline-start: var(--space-pair); cursor: pointer; color: var(--fg-accent); }
   .sp-now details p { margin: var(--space-pair) 0 0; }
   .sp-still { color: var(--fg-success); }
   .sp-usual { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
