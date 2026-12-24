@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   askToMerge,
+  changedWords,
   changeWords,
   leftPagesOf,
   wikiIsAll,
@@ -142,4 +143,29 @@ void test("the agent is told which pages, which branch and where they go", () =>
   );
   assert.match(words, /ended\/ada\/scout\/1 in ada\/atlas\.wiki/);
   assert.match(words, /Home\.md and Status\.md changed on the wiki since/);
+});
+
+void test("what saved work changes is said by its pages' titles, a few of them, and the other files by count", () => {
+  const files = (...paths: string[]) => ({
+    files: paths.map((path) => file({ path })),
+    totalFiles: paths.length,
+  });
+  assert.equal(changedWords(files("Draft.md")), "1 page: Draft");
+  assert.equal(
+    changedWords(files("Home.md", "product/Set-up.md")),
+    "2 pages: Home and Set up",
+  );
+  assert.equal(
+    changedWords(files("A.md", "B.md", "C.md", "D.md")),
+    "4 pages: A, B, C, and D",
+  );
+  assert.equal(
+    changedWords(files("A.md", "B.md", "C.md", "D.md", "E.md", "x.png")),
+    "5 pages: A, B, C, and 2 more, and 1 other file",
+  );
+  assert.equal(changedWords(files("x.png")), "1 file");
+  assert.equal(
+    changedWords({ ...files("A.md"), totalFiles: 900 }),
+    "900 files",
+  );
 });
