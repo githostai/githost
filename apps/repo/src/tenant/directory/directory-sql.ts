@@ -210,7 +210,7 @@ function setChecks(
 
 /**
  * The repositories whose default branch is failing and that were pushed to after `since`, the latest pushed first:
- * repos_failing_by_pushed, so a row each, at most `limit`.
+ * repos_failing_by_pushed, whose condition this repeats, so a row each, at most `limit`.
  */
 function selectFailing(
   sql: SqlStorage,
@@ -220,7 +220,8 @@ function selectFailing(
   return sql
     .exec<{ id: number }>(
       "SELECT repo_id AS id FROM repos " +
-        "WHERE archived = 0 AND json_extract(checks, '$.state') = 'failing' AND pushed_at > ? " +
+        "WHERE archived = 0 AND CASE WHEN json_valid(checks) THEN json_extract(checks, '$.state') END = 'failing' " +
+        "AND pushed_at > ? " +
         "ORDER BY pushed_at DESC, repo_id DESC LIMIT ?",
       since,
       limit,

@@ -1111,9 +1111,16 @@ class InboxDomain extends DurableObject<Env> {
           const now = context.ports.now();
           const lines = context.storage.transactionSync(() => {
             WakeOps.ended(context, sessionId, at);
-            return "since" in next
-              ? SlotsOps.putBackLeft(context, sessionId, next.since, at, now)
-              : SlotsOps.carryOn(context, sessionId, next.to);
+            if ("since" in next)
+              return SlotsOps.putBackLeft(
+                context,
+                sessionId,
+                next.since,
+                at,
+                now,
+              );
+            WakeOps.goesOn(context, next.to, at);
+            return SlotsOps.carryOn(context, sessionId, next.to);
           });
           console.log(
             "inbox: another session went on",

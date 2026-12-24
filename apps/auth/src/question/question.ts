@@ -137,6 +137,19 @@ interface QuestionUsed {
   readonly yes: { readonly id: string } | null;
 }
 
+/** A yes that waits for its step, with the step whole. */
+interface QuestionAllowed {
+  readonly id: string;
+  readonly tool: string;
+  readonly input: string;
+  readonly folder: string | null;
+}
+
+/** GET /questions/allowed: the yeses nobody has used, for the agent they were given to. */
+interface QuestionAllowedList {
+  readonly allowed: readonly QuestionAllowed[];
+}
+
 /** POST /questions/:id/take: the answer, for the plugin that asked. Null: none to take. */
 interface QuestionTaken {
   readonly answer: {
@@ -308,7 +321,16 @@ function answersTo(
     : ["no"];
 }
 
+/** How the id of the message that says each answer to a step ends, after the question's own (question/said). */
+const SAID_AS = { yes: "a", no: "b", back: "c" } as const;
+
+/** The question a message says yes to, by the message's id; undefined for any other message. */
+const yesIn = (messageId: string): string | undefined =>
+  /^([0-9a-f]{20})a$/.exec(messageId)?.[1];
+
 export type {
+  QuestionAllowed as Allowed,
+  QuestionAllowedList as AllowedList,
   QuestionAnswer as Answer,
   QuestionAnswerBody as AnswerBody,
   QuestionAnswered as Answered,
@@ -342,10 +364,12 @@ export {
   MAX_WORDS,
   OPEN_FOR_MS,
   SAID,
+  SAID_AS,
   TAKE_WITHIN_MS,
   TELL_AFTER_MS,
   answersTo,
   stateOf,
   staysThere,
   untold,
+  yesIn,
 };

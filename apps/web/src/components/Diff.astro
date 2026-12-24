@@ -142,7 +142,8 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
 </div>
 <script>
   import { colorLate } from "../lib/late-colors";
-  for (const d of document.querySelectorAll<HTMLElement>("[data-colors]")) void colorLate(d);
+  for (const d of document.querySelectorAll<HTMLElement>("[data-colors]"))
+    void colorLate(() => d.querySelectorAll<HTMLElement>(".file[data-path]"), d.dataset.colors ?? "");
 </script>
 <style>
   .diff-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); align-items: start; }
