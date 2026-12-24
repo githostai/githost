@@ -935,6 +935,23 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await brief(ADA)).toEqual([]);
   });
 
+  it("isn't said while it's at work again, whoever woke it, and is once that turn ends (githost#981)", async () => {
+    const up = (over: Partial<Ingest.AccountRunEvent> = {}): Said =>
+      run({ state: "running", since: 1_000, waits: false, ...over });
+    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }));
+    const since = await idleOn(ORG, WORKER);
+    expect(await brief(ADA)).toEqual(quiet);
+    // A timer or another agent woke it: nobody it answers to has written, and its goal still stands as idle.
+    await say(ORG, WORKER, up({ state: "starting" }));
+    expect(await brief(ADA)).toEqual([]);
+    await say(ORG, WORKER, up());
+    expect(await brief(ADA)).toEqual([]);
+    expect(await idleOn(ORG, WORKER)).toBeNull();
+    await say(ORG, WORKER, up({ resting: 1_100 }));
+    expect(await brief(ADA)).toEqual(quiet);
+    expect(await idleOn(ORG, WORKER)).toBe(since);
+  });
+
   it("is its lead's where the lead set the goal, and the person's only while that lead can't act", async () => {
     await say(ORG, WORKER, goal({ state: "idle" }));
     expect(await brief(ADA)).toEqual([]);

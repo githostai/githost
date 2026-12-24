@@ -138,6 +138,10 @@ pub struct Job {
     /// For `keep`: the credential for that push and no other, held only in memory.
     #[serde(default)]
     pub token: Option<Secret>,
+    /// For `keep`, in place of the ref and the credential: what its person calls the codespace, whose work goes to
+    /// downloads of its (last_zips.rs), as nobody has used it for so long that it's deleted soon.
+    #[serde(default)]
+    pub downloads: Option<String>,
     /// For `keep`: whose work it is, for the commit.
     #[serde(default)]
     pub author: Option<Author>,

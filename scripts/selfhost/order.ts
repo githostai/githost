@@ -1,10 +1,11 @@
-// The order a deploy uploads the Workers in, and what goes up first on a fresh instance.
+// The order a deploy uploads the Workers in, and what goes up twice on a fresh instance.
 //
 // Cloudflare refuses a binding to a Worker that doesn't exist ([10143]), so each Worker goes up after every
-// Worker it binds: the graph's edges, leaves first. One edge runs against that order (config/workers.ts
-// Edge.against): hooks binds api, which binds repo, which binds hooks. Where all are live, the order leaves
-// that edge out, and hooks goes up before api. On a fresh instance api doesn't exist yet, so hooks goes up once
-// without the edge first (`first`), and again with it after api (`afterFirst`).
+// Worker it binds: the graph's edges, leaves first. Two edges run against that order (config/workers.ts
+// Edge.against): hooks binds api, which binds repo, which binds hooks; and repo binds auth, which binds repo.
+// Where all are live, the order leaves those edges out, and hooks and repo go up before api and auth. On a fresh
+// instance api and auth don't exist yet, so hooks and repo each go up in their place without that edge, and
+// again with it once what it binds is up (`uploads`).
 import {
   orderedEdges,
   DEPLOYED,
@@ -32,23 +33,6 @@ export function deployOrder(workers: readonly WorkerSpec[] = DEPLOYED): Role[] {
   return order;
 }
 
-/** `order` with each of `firsts` moved after the Worker its edge against the order binds: its upload with the edge. */
-export function afterFirst(
-  order: readonly Role[],
-  firsts: readonly Role[],
-  workers: readonly WorkerSpec[] = DEPLOYED,
-): Role[] {
-  const out = [...order];
-  for (const { role, to } of against(workers)) {
-    if (!firsts.includes(role)) continue;
-    const at = out.indexOf(role);
-    if (at < 0 || out.indexOf(to) < at) continue;
-    out.splice(at, 1);
-    out.splice(out.indexOf(to) + 1, 0, role);
-  }
-  return out;
-}
-
 /** The edges against the order: `role` binds `to`, which deploys after it on a fresh instance. */
 export function against(
   workers: readonly WorkerSpec[] = DEPLOYED,
@@ -64,16 +48,29 @@ export function against(
   );
 }
 
+/** One upload of a deploy: `without` its Worker's edges against the order, or whole. */
+export interface Upload {
+  readonly role: Role;
+  readonly without: boolean;
+}
+
 /**
- * The Workers to put up first without their edges against the order, because what they bind isn't live: in
- * `scope` (what this deploy uploads), and only when the target isn't live. `isLive` is by role.
+ * `order` as uploads. A Worker whose edge against the order binds one that isn't live goes up in its place without
+ * its edges, and whole right after what it binds. `isLive` is by role.
  */
-export function first(
-  scope: readonly Role[],
+export function uploads(
+  order: readonly Role[],
   isLive: (role: Role) => boolean,
   workers: readonly WorkerSpec[] = DEPLOYED,
-): Role[] {
-  return against(workers)
-    .filter(({ role, to }) => scope.includes(role) && !isLive(to))
-    .map(({ role }) => role);
+): Upload[] {
+  const waiting = against(workers).filter(
+    ({ role, to }) => order.includes(role) && !isLive(to),
+  );
+  const out: Upload[] = [];
+  for (const role of order) {
+    out.push({ role, without: waiting.some((w) => w.role === role) });
+    for (const w of waiting)
+      if (w.to === role) out.push({ role: w.role, without: false });
+  }
+  return out;
 }

@@ -10994,10 +10994,10 @@ describe("an organization whose owners can't all act", () => {
     );
     expect((await ownersTold()).length).toBe(100);
     // Measured with the request's own rows and the alarm's: within each route's and the message's `rows`.
-    // Measured at 251 read and 34 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
+    // Measured at 251 read and 44 written to name someone blocked (247 and 27 otherwise), 111 and 2 for the message, 112 and 1 to be told
     // now (tenant-routes' and reach-actor's `rows`): the owners are read 100 at most, whatever there are.
     expect(named.read).toBeLessThanOrEqual(270);
-    expect(named.written).toBeLessThanOrEqual(42);
+    expect(named.written).toBeLessThanOrEqual(45);
     expect(queued.read).toBeLessThanOrEqual(115);
     expect(queued.written).toBeLessThanOrEqual(2);
     expect(told.read).toBeLessThanOrEqual(115);
@@ -11363,7 +11363,11 @@ describe("the audit log, read (GET /audit)", () => {
       (_d: unknown, { storage: { sql } }: DurableObjectState) => {
         const read = (
           limit: number,
-          more: { readonly before?: number; readonly what?: string } = {},
+          more: {
+            readonly before?: number;
+            readonly what?: string;
+            readonly by?: number;
+          } = {},
         ): number => {
           const cursors: ReturnType<SqlStorage["exec"]>[] = [];
           const exec = sql.exec.bind(sql);
@@ -11378,6 +11382,7 @@ describe("the audit log, read (GET /audit)", () => {
           AuditSql.selectPage(sql, {
             before: more.before,
             limit,
+            by: more.by,
             what: more.what,
             why: undefined,
           });
@@ -11396,6 +11401,8 @@ describe("the audit log, read (GET /audit)", () => {
           within: read(1, { before: within }),
           all: sql.exec("SELECT 1 FROM audit_log").toArray().length,
           none: read(100, { what: "nothing" }),
+          // Nobody's: no entry of the log is looked at.
+          nobodys: read(100, { by: 999_999 }),
         };
       },
     );
@@ -11404,9 +11411,63 @@ describe("the audit log, read (GET /audit)", () => {
     expect(rows.three).toBeLessThanOrEqual(8);
     expect(rows.within).toBeLessThanOrEqual(4);
     expect(rows.none).toBeLessThanOrEqual(rows.all + 1);
+    expect(rows.nobodys).toBeLessThanOrEqual(1);
 
     const none = await call(t(), "GET", "/audit?before=999999", as("person"));
     expect(none.status).toBe(400);
+  });
+
+  it("pages one agent's entries by when each happened, each once, and reads no others", async () => {
+    const [scribe, other] = [2 ** 40 + 1, 2 ** 40 + 2];
+    const by = (id: number | null, seq: number, at: number): object => ({
+      seq,
+      entry: JSON.stringify({
+        ...(JSON.parse(made(2000 + seq, at)) as object),
+        by:
+          id === null
+            ? null
+            : { kind: "agent", id, owner: A.person, chain: [A.person] },
+      }),
+      names: [],
+    });
+    // Three of one moment with another's between them; the oldest of all sent last.
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "r905",
+      copies: [
+        by(scribe, 1, 5_000),
+        by(other, 2, 5_000),
+        by(scribe, 3, 5_000),
+        by(scribe, 4, 5_000),
+        by(null, 5, 6_000),
+        by(scribe, 6, 9_000),
+        by(scribe, 7, 1_000),
+        by(other, 8, 9_500),
+      ],
+    });
+    const asked = `/audit?by=${String(scribe)}&limit=2`;
+    const found: number[] = [];
+    let before = "";
+    for (let pages = 0; pages < 10; pages++) {
+      const page = (await ok(
+        t(),
+        "GET",
+        asked + before,
+        as("person"),
+      )) as Audit.Page;
+      found.push(...page.entries.map((e) => Number(e.entry.on.id) - 2000));
+      if (page.next === null) break;
+      before = "&before=" + String(page.next);
+    }
+    expect(found).toEqual([6, 4, 3, 1, 7]);
+    const kinds = (await ok(
+      t(),
+      "GET",
+      asked + "&what=bypass",
+      as("person"),
+    )) as Audit.Page;
+    expect(kinds).toEqual({ entries: [], next: null });
+    const refused = await call(t(), "GET", "/audit?by=scribe", as("person"));
+    expect(refused.status).toBe(400);
   });
 
   it("a page of nothing but keys stays in its rows, with each key and its repository named", async () => {
@@ -11451,6 +11512,7 @@ describe("the audit log, read (GET /audit)", () => {
         const page = AuditSql.selectPage(sql, {
           before: undefined,
           limit: n,
+          by: undefined,
           what: "key-use",
           why: undefined,
         });
@@ -19308,7 +19370,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(asked.status).toBe(200);
     expect(await asked.json()).toEqual({
       agents: [
-        { agentId: A.orgAgent, now: null, waitsForPlace: false, asks: null },
+        {
+          agentId: A.orgAgent,
+          now: null,
+          waitsForPlace: false,
+          asks: null,
+          said: null,
+          lastActiveAt: null,
+          goal: null,
+        },
       ],
       refused: [],
     });
@@ -19332,7 +19402,15 @@ describe("the feed and reviews, as a reader sees them", () => {
       ),
     ).toEqual({
       agents: [
-        { agentId: A.orgAgent, now: null, waitsForPlace: true, asks: null },
+        {
+          agentId: A.orgAgent,
+          now: null,
+          waitsForPlace: true,
+          asks: null,
+          said: null,
+          lastActiveAt: null,
+          goal: null,
+        },
       ],
       refused: [],
     });
@@ -19345,6 +19423,23 @@ describe("the feed and reviews, as a reader sees them", () => {
         as("member"),
       ),
     ).toEqual({ agents: [], refused: [A.orgAgent] });
+    // Nor when it last used Claude or said something: only what it left on githost, as before (githost#910).
+    await runInDurableObject(
+      env.TenantDomain.getByName(org),
+      (_d: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE agent_listing SET acted_at = 77 WHERE account_id = ?",
+          A.orgAgent,
+        );
+      },
+    );
+    for (const [who, lastAt] of [
+      ["member", null],
+      ["person", 77],
+    ] as const)
+      expect(
+        await ok(org, "GET", "/feed/agents?ids=" + String(A.orgAgent), as(who)),
+      ).toMatchObject({ agents: [{ agentId: A.orgAgent, lastAt }] });
     // Whom it can't go on without, whoever they are; a start held on somebody's machine says so, and which
     // and why only to them (#373); one held on the organization's own computer says it all (#763).
     const asking = async (

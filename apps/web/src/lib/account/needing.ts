@@ -8,9 +8,11 @@
 // Bounds, in subrequests: 11. What needs them, and the names (2); those agents' owners (1); the reader's organizations (1);
 // the owners' Tenants (≤ MAX_OWNERS, 4); and what the rows take (3, find-agents.ts agentsShown).
 import {
+  agentsByLogins,
   isAgentId,
   namedByIds,
   type AgentNamed,
+  type DirectoryAgent,
 } from "@githost/directory/read";
 import * as SessionClient from "@githost/auth/session-client";
 import { MAX_OWNERS } from "@githost/rest/owners";
@@ -23,10 +25,11 @@ import {
   agentsShown,
   askOwners,
   listsOf,
+  type FoundAgent,
   type FoundAgents,
 } from "./find-agents";
 import { onAccount } from "./profile";
-import type { Restarted } from "./restart-words.ts";
+import type { Restarted, Since } from "./restart-words.ts";
 
 export interface AgentsNeeding extends Pick<
   FoundAgents,
@@ -36,6 +39,16 @@ export interface AgentsNeeding extends Pick<
   /** The cause it's for, where the address left it out: a link made before there were two for `unheard`. */
   readonly why: string | null;
 }
+
+const agentNamed = (a: DirectoryAgent): AgentNamed => ({
+  id: a.id,
+  login: a.login,
+  ownerId: a.ownerId,
+  owner: a.owner,
+  ownerType: a.ownerType,
+  retired: a.retiredAt !== undefined,
+  revoked: a.revoked,
+});
 
 /** The agents with this `need` and `why`, longest first; undefined where none has it now, or for an agent, who has no Home. */
 export async function agentsNeeding(
@@ -72,24 +85,53 @@ export async function agentsNeeding(
   ]);
   const listed = ids.flatMap((id): AgentNamed[] => {
     const a = named.get(id);
-    return a === undefined
-      ? []
-      : [
-          {
-            id,
-            login: a.login,
-            ownerId: a.ownerId,
-            owner: a.owner,
-            ownerType: a.ownerType,
-            retired: a.retiredAt !== undefined,
-            revoked: a.revoked,
-          },
-        ];
+    return a === undefined ? [] : [agentNamed(a)];
   });
   const owners = [...Map.groupBy(listed, (a) => a.ownerId).values()];
   const answer = await askOwners(s, "", owners.slice(0, MAX_OWNERS));
   // One whose owner wasn't asked, or didn't answer, is still there, by name.
   return { said, why, ...(await agentsShown(s, listed, answer, mine)) };
+}
+
+/** How one restarted stands now. One whose owner's list couldn't be read (`unread`) isn't said to be back. */
+export const sinceOf = (
+  { agent: a, owner }: FoundAgent,
+  unread: readonly string[],
+): Since =>
+  a.starting || a.waiting || unread.includes(owner)
+    ? "starting"
+    : a.trouble === null
+      ? "back"
+      : "not";
+
+/**
+ * Those of `logins` the reader owns or answers for, in that order, as they stand: who one press restarted, once what needs
+ * the reader no longer has them. Bounds, in subrequests: 9. Whose they are (1), the reader's organizations (1), their
+ * owners' Tenants (≤ MAX_OWNERS, 4), and what the rows take (3).
+ */
+export async function agentsRestarted(
+  s: Services,
+  logins: readonly string[],
+  me: string,
+): Promise<Pick<FoundAgents, "agents" | "unread" | "links">> {
+  const asked = [...new Set(logins.map((l) => l.toLowerCase()))].slice(
+    0,
+    RESTART_MOST,
+  );
+  s.budget.spend("directory agents by login");
+  const [named, mine] = await Promise.all([
+    s.directory().then((d) => agentsByLogins(d, asked)),
+    listsOf(s, me),
+  ]);
+  const listed = asked.flatMap((login): AgentNamed[] => {
+    const a = named.get(login);
+    return a === undefined || mine.get(a.ownerId) !== true
+      ? []
+      : [agentNamed(a)];
+  });
+  const owners = [...Map.groupBy(listed, (a) => a.ownerId).values()];
+  const answer = await askOwners(s, "", owners.slice(0, MAX_OWNERS));
+  return agentsShown(s, listed, answer, mine);
 }
 
 /** How many one press restarts: each is a call of its own to that agent's object, so the number is fixed. */
@@ -142,7 +184,7 @@ export async function restartUnheard(
             },
           ),
         );
-        return { name, did: "restarting" as const };
+        return { name: login, did: "restarting" as const };
       } catch (e) {
         // The rest went their own way, so one that failed is said beside them, never in place of them.
         return {

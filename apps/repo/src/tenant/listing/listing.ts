@@ -24,6 +24,28 @@ type ListingRunState =
   | "unheard"
   | "none";
 
+/** What an agent between turns waits on, as its last turn's end said. */
+interface ListingRests {
+  /** The kinds of thing it waits on that it didn't start, such as `review`, `check` or `message`; empty for none. */
+  readonly on: readonly string[];
+  /** When it wakes, where it set itself a time; null for none. */
+  readonly until: number | null;
+  /** What it started that still runs; null for nothing. */
+  readonly started: ListingStarted | null;
+}
+
+/**
+ * Commands, helpers or watches it left running. Whether one will ever end isn't known: a test run and a web
+ * server look the same.
+ */
+interface ListingStarted {
+  readonly count: number;
+  /** What they all are; null when they differ, or nobody said. */
+  readonly kind: "command" | "helper" | "watch" | null;
+  /** When it began, for one alone whose start was seen; null otherwise. */
+  readonly since: number | null;
+}
+
 interface ListingRun {
   readonly state: ListingRunState;
   readonly since: number | null;
@@ -33,6 +55,11 @@ interface ListingRun {
    * session/resting): a list says it's resting. Null in a turn, and for any state but running.
    */
   readonly resting: number | null;
+  /**
+   * While it's `resting`: what it waits on. Absent where that isn't known, which isn't a no (githost#981), and while
+   * it isn't resting. Withheld, as `asks` is, from whoever isn't told why it waits.
+   */
+  readonly rests?: ListingRests | undefined;
   /**
    * Why it isn't working, as a key of lib's causes table: with no live session, why its newest ended;
    * asleep, why its last wake was refused. Null otherwise, and where nobody named a cause.
@@ -183,6 +210,8 @@ interface ListingSpendTold extends ListingSpend {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /** When it last used Claude; absent where that isn't known. */
+  readonly usedAt?: number | undefined;
   /** What it spent since it last told, by what for (ingest.ts). */
   readonly on: readonly Spent.On[];
 }
@@ -571,6 +600,55 @@ const RUN_WITHHELD: ListingRun = {
   last: null,
 };
 
+/** `run` for a reader: nothing of it where all they're told is that it isn't available, and what it waits on only where they're `told` why. */
+function runTo(
+  { rests, ...run }: ListingRun,
+  told: boolean,
+  unavailable: boolean,
+): ListingRun {
+  if (unavailable) return RUN_WITHHELD;
+  return told && rests !== undefined ? { ...run, rests } : run;
+}
+
+const RESTS_ON = /^[a-z_]{1,32}$/;
+const MAX_RESTS_ON = 16;
+const isCount = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const field = (v: unknown, name: string): unknown =>
+  Reflect.get(Object(v), name);
+
+/** What `v` says an agent waits on, from its Account or its row; undefined where it doesn't say, or in a shape not known here. */
+function restsOf(v: unknown): ListingRests | undefined {
+  const on = field(v, "on");
+  const until = field(v, "until") ?? null;
+  if (
+    !Array.isArray(on) ||
+    on.length > MAX_RESTS_ON ||
+    !on.every((k): k is string => typeof k === "string" && RESTS_ON.test(k)) ||
+    !(until === null || isCount(until))
+  )
+    return undefined;
+  const started = field(v, "started") ?? null;
+  if (started === null) return { on, until, started };
+  const count = field(started, "count");
+  const kind = field(started, "kind");
+  const since = field(started, "since");
+  return isCount(count) && count > 0
+    ? {
+        on,
+        until,
+        started: {
+          count,
+          kind:
+            kind === "command" || kind === "helper" || kind === "watch"
+              ? kind
+              : null,
+          since: isCount(since) ? since : null,
+        },
+      }
+    : undefined;
+}
+
 /** Whether something holds it, whatever that is: a stop, a spent budget, a fault, a computer that's offline, or its creator having left. */
 function isHeld(
   row: Pick<
@@ -594,7 +672,8 @@ export {
   isHeldOn,
   isLiveRun,
   isRunState,
-  RUN_WITHHELD,
+  restsOf,
+  runTo,
 };
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
@@ -619,6 +698,7 @@ export type {
   ListingQuery as Query,
   ListingRow as Row,
   ListingRows as Rows,
+  ListingRests as Rests,
   ListingRun as Run,
   ListingRunState as RunState,
   ListingSpend as Spend,

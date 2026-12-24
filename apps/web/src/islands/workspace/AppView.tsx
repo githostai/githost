@@ -7,6 +7,7 @@
 //
 // Nothing is sent while nobody can see it, and after a while its Chrome is let go. A connection that drops is joined
 // again by itself, to the same Chrome with the app as it was, and that counts as nobody being there.
+import { type FileChanged, shownSince } from "../../lib/workspace/app-stale";
 import {
   type ReactNode,
   useCallback,
@@ -65,8 +66,6 @@ const NEVER = 3;
 
 /** How long an app has, after a file is saved, to show it. */
 const CHANGES_MS = 3000;
-/** The app may have changed already as the page hears that the file is saved. */
-const ANSWER_MS = 700;
 
 /** Nothing drawn for this long, and nothing moves there any more. */
 const STILL_MS = 2500;
@@ -92,14 +91,16 @@ export function AppView({
   reach: Reach;
   /** When the app's program started, once the machine has said. */
   started: number | undefined;
-  /** The last file the person saved on this page, and how many they have. */
-  saved: { readonly path: string; readonly n: number };
+  /** The last file open on this page that changed, whoever changed it, and how many times one has. */
+  saved: FileChanged;
   onClose: () => void;
 }): ReactNode {
   const { port } = app;
   const [state, setState] = useState<State>({ is: "opening" });
   const [where, setWhere] = useState("/");
   const [said, setSaid] = useState<string>();
+  /** What's said is that a change doesn't show, and loading it again may be all it takes. */
+  const [staleBy, setStaleBy] = useState<string>();
   const [asks, setAsks] = useState<FromView["asks"]>();
   const [types, setTypes] = useState(false);
   const [width, setWidth] = useState<Width>("fit");
@@ -581,24 +582,24 @@ export function AppView({
     wasStarted.current = started;
     if (first) return;
     saidSo.current = false;
+    setStaleBy(undefined);
     setSaid(undefined);
     if (isOpen.current) does({ reload: true });
   }, [started, does]);
-  // A file is saved and nothing in the app moves: many servers read their files only as they start. Said once for each
-  // start, and never of a README or while the app is out of sight, where no picture comes whatever it does.
+  // A file changed and nothing in the app moves: a page waits to be loaded again, and many servers read their files only
+  // as they start. Said once for each load, and never of a README or while the app is out of sight, where no picture comes whatever it does.
   const savedBefore = useRef(saved.n);
   useEffect(() => {
     if (saved.n === savedBefore.current) return;
     savedBefore.current = saved.n;
     if (saidSo.current || /\.(md|markdown|txt)$/i.test(saved.path)) return;
-    const from = performance.now() - ANSWER_MS;
+    const from = shownSince(saved);
     const t = window.setTimeout(() => {
       if (!isOpen.current || lastPicture.current > from) return;
       if (document.hidden || stage.current?.clientWidth === 0) return;
       saidSo.current = true;
-      setSaid(
-        `${saved.path.slice(saved.path.lastIndexOf("/") + 1)} is saved, and the app looks the same. If it should have changed, start the app again: Ctrl C in its terminal, then run it once more.`,
-      );
+      const name = saved.path.slice(saved.path.lastIndexOf("/") + 1);
+      setStaleBy(`${name} changed, and the app looks the same.`);
     }, CHANGES_MS);
     return () => window.clearTimeout(t);
   }, [saved]);
@@ -847,6 +848,33 @@ export function AppView({
           </form>
         )}
         {/* Over the picture, and never beside it: a press that puts it away would move what it was meant for. */}
+        {said === undefined && staleBy !== undefined && (
+          <div className="ws-appv-said" role="status">
+            <p>{staleBy}</p>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setStaleBy(undefined);
+                saidSo.current = false;
+                does({ reload: true });
+                setSaid(
+                  "Loaded again. If it still looks the same, start the app again: Ctrl C in its terminal, then run it once more.",
+                );
+              }}
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              className="mc-x"
+              aria-label="Dismiss"
+              onClick={() => setStaleBy(undefined)}
+            >
+              <Ico name="x" />
+            </button>
+          </div>
+        )}
         {said !== undefined && (
           <div className="ws-appv-said" role="status">
             <p>{said}</p>

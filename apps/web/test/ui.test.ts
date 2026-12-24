@@ -499,6 +499,11 @@ void describe("server rendering", () => {
       section("agents-h"),
       /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
+    // Its goal leads to where its page has it, as it looks like it does (githost#267).
+    assert.match(
+      section("agents-h"),
+      /class="hl-goal"[^>]*><a href="[^"]*ledger-bot#goal"/,
+    );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
@@ -560,8 +565,19 @@ void describe("server rendering", () => {
     assert.match(html, /id="waiting-h"[^>]*>Waiting for you<\/h2>/);
     assert.match(
       html,
-      /href="#waiting-h"[^>]*>2 things are waiting for you\.</,
+      /href="#waiting-h"[^>]*>2\u00a0things are waiting for you</,
     );
+    // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
+    assert.match(
+      html,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to try<\/a><a[^>]*href="#try-beside-h"/,
+    );
+    const week = await (
+      await fetch(`${base}/?since=week`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(week, /In the last 7 days, 2 things were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
@@ -666,7 +682,7 @@ void describe("server rendering", () => {
     // Who needs her comes from her own Tenant: an organization that doesn't answer leaves it as it was.
     await failRead("t1", "GET", "/agents/home", 503);
     try {
-      assert.match(await heading(), /2 agents are out of budget\./);
+      assert.match(await heading(), /2\sagents are out of budget\./);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
     }
@@ -6134,6 +6150,46 @@ void describe("server rendering", () => {
     assert.doesNotMatch(followed, /name="action" value="apply"/);
   });
 
+  void test("merging that's on says so, who turned it on, and what it waits for, where no queue does (githost#972)", async () => {
+    const box = async (n: number) => {
+      const page = await (
+        await fetch(`${base}/acceptance/atlas/pull/${String(n)}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      return page
+        .slice(page.indexOf('id="merge"'), page.indexOf('id="review"'))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, " ")
+        .replace(/ ([.,])/g, "$1");
+    };
+    const draft = await box(6);
+    assert.match(
+      draft,
+      /This pull request is still a draft It merges by itself once it's marked ready for review\./,
+    );
+    assert.match(
+      draft,
+      /Merging is on (?:a )?You turned it on\. It merges by itself as soon as it's marked ready for review\. Turn off/,
+    );
+    // Whoever is about to press it reads what the press does.
+    assert.match(
+      draft,
+      /Marking it ready merges it: nothing else holds it, and merging is on\. Ready for review/,
+    );
+    const unapproved = await box(7);
+    assert.match(
+      unapproved,
+      /Review required It merges by itself once it has the approval it needs\./,
+    );
+    assert.match(
+      unapproved,
+      /Merging is on .{0,40}builder-1.{0,20} turned it on\. It merges by itself once nothing holds it\. Turn off/,
+    );
+    assert.doesNotMatch(await box(2), /Merging is on/);
+  });
+
   void test("a merge queue is repo's, in line, and a branch without one has no queue page", async () => {
     const get = (b: string) =>
       fetch(`${base}/acceptance/atlas/queue/${b}`, {
@@ -7704,6 +7760,34 @@ void describe("server rendering", () => {
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
+    // One person's acts alone, by their login: whose is said, and the box holds it.
+    const hoppers = await get("/orgs/acceptance/settings/audit-log?by=Hopper");
+    assert.match(hoppers, /Only what <strong[^>]*>hopper<\/strong> changed in/);
+    assert.match(hoppers, /hopper accepted an invitation to acceptance\/atlas/);
+    assert.doesNotMatch(hoppers, /took team core/);
+    assert.match(hoppers, /href="[^"]*\?by=Hopper&(?:amp;|#38;)?what=role"/);
+    assert.match(hoppers, /href="[^"]*hopper\?tab=activity"/);
+    // Two agents had one name: whose changes these are is said, with the way to the other's.
+    const twice = "/orgs/acceptance/settings/audit-log?by=acceptance/twice";
+    const second = await get(twice);
+    assert.match(second, /Another agent had this name, and was retired/);
+    assert.match(
+      second,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627850"/,
+    );
+    assert.match(second, /tab=activity/);
+    const first = await get(twice + "&id=1099511627850");
+    assert.match(
+      first,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627851"/,
+    );
+    // The agent's page is the second's, so the first's pushes aren't there.
+    assert.doesNotMatch(first, /tab=activity/);
+    const nobodys = await get(
+      "/orgs/acceptance/settings/audit-log?by=no-such-person",
+    );
+    assert.match(nobodys, /Nothing to show for no-such-person\./);
+    assert.doesNotMatch(nobodys, /took team core/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
         role: "write",

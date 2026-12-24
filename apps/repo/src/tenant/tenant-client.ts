@@ -14,7 +14,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
+import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
 import type * as Restores from "./stepped-in/restores.ts";
@@ -280,6 +280,8 @@ async function listTenantAudit(
   q: {
     readonly before: number | null;
     readonly limit: number;
+    /** Only what this account did or began, by its id. */
+    readonly by: number | null;
     readonly what: string | null;
     readonly why: string | null;
   },
@@ -293,19 +295,19 @@ async function listTenantAudit(
         query({
           before: q.before,
           limit: q.limit,
+          by: q.by,
           what: q.what,
           why: q.why,
         }),
     )
-  ).json<
-    Omit<Audit.Page, "entries"> & {
-      readonly entries: readonly Older<Audit.Listed, "key">[];
-    }
-  >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
+  ).json<Audit.Page>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers with everybody's entries,
+  // whoever was asked for: another's mustn't pass for theirs.
   return {
     ...page,
-    entries: page.entries.map((l) => ({ ...l, key: l.key ?? null })),
+    entries: page.entries.filter(
+      (l) => q.by === null || l.entry.by?.id === q.by,
+    ),
   };
 }
 
@@ -1519,7 +1521,7 @@ async function tenantAgentRepos(
   ref: Tenant.Ref,
   q: Views.AgentReposQuery,
 ): Promise<Views.AgentReposAnswer> {
-  const page = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -1531,24 +1533,7 @@ async function tenantAgentRepos(
           limit: q.limit,
         }),
     )
-  ).json<
-    Omit<Views.AgentReposAnswer, "repos"> & {
-      readonly repos: readonly Older<
-        Views.AgentRepo,
-        "isPublic" | "mayChange"
-      >[];
-    }
-  >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without them: the page
-  // doesn't offer Change…, and doesn't say that anyone can still read one that's taken away.
-  return {
-    ...page,
-    repos: page.repos.map((r) => ({
-      ...r,
-      isPublic: r.isPublic ?? false,
-      mayChange: r.mayChange ?? false,
-    })),
-  };
+  ).json<Views.AgentReposAnswer>();
 }
 
 /** `POST /timeline/messages` (repo `timeline`, the Inbox's outbox), at the agents' home. */
@@ -1902,10 +1887,9 @@ async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Waiting.Waiting> {
-  const answer = await (
+  return (
     await callTenant(access, ref, "GET", "/waiting")
-  ).json<Older<Waiting.Waiting, "questions">>();
-  return { ...answer, questions: answer.questions ?? [] };
+  ).json<Waiting.Waiting>();
 }
 
 /** `GET /statuses/beside` (as `GET /statuses/around`): what its maker's agents said, newest first. */
@@ -2389,18 +2373,8 @@ async function tenantSpent(
       readonly agents: readonly Older<Spent.Agent, "lastAt">[];
     }
   >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
-  // was asked for: not read, rather than told as that day's.
-  if (
-    of !== undefined &&
-    [...spent.agents, ...spent.goals].some((s) => s.days.length !== 1)
-  )
-    throw new HttpError({
-      status: 503,
-      type: "unavailable",
-      message: "One day's spend can't be read yet; try again shortly",
-    });
-  // Nor does it count the agents, or say when each last spent: nobody said.
+  // For a few minutes after a deploy, a Tenant still on the version before this doesn't count the agents, or say when
+  // each last spent: nobody said.
   return {
     ...spent,
     agentsCount: spent.agentsCount ?? null,
@@ -2419,7 +2393,7 @@ async function tenantHome(
   month: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
-  const home = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -2431,10 +2405,7 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "month">>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it. Nothing
-  // used is said as nothing.
-  return { ...home, month: home.month ?? [] };
+  ).json<Listing.Home>();
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2501,12 +2472,22 @@ async function tenantListingRows(
   return { agents: listedFrom(rows.agents) };
 }
 
+/** One agent as a home on the release before (59) may answer it: with nothing of whether it's moving (githost#910). */
+type OlderNow = Older<
+  Feed.AgentsNowAnswer["agents"][number],
+  "said" | "lastActiveAt" | "goal"
+>;
+
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
 async function tenantFeedAgentsNow(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
-): Promise<Feed.AgentsNowAnswer> {
+): Promise<
+  Omit<Feed.AgentsNowAnswer, "agents"> & {
+    readonly agents: readonly OlderNow[];
+  }
+> {
   return (
     await callTenant(
       access,
@@ -2514,7 +2495,11 @@ async function tenantFeedAgentsNow(
       "GET",
       "/feed/agents/now?ids=" + ids.join(","),
     )
-  ).json<Feed.AgentsNowAnswer>();
+  ).json<
+    Omit<Feed.AgentsNowAnswer, "agents"> & {
+      readonly agents: readonly OlderNow[];
+    }
+  >();
 }
 
 // reviews
@@ -2610,38 +2595,14 @@ async function tenantViewSources(
   ).json<Views.SourcesAnswer>();
 }
 
-type OlderStanding = Omit<
-  Needs.Answer["standings"][number],
-  "agents" | "groups"
-> & {
-  readonly agents: readonly Older<
-    Needs.Agent,
-    "working" | "startedBy" | "on" | "message"
-  >[];
-  readonly groups: readonly Older<Needs.Group, "runner">[];
-};
-
 /** `GET /views/needs` (a principal), at their own Tenant: how their agents stand, wherever they are. */
 async function tenantViewNeeds(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Needs.Answer> {
-  const { standings } = await (
+  return (
     await callTenant(access, ref, "GET", "/views/needs")
-  ).json<{ readonly standings: readonly OlderStanding[] }>();
-  return {
-    standings: standings.map((s) => ({
-      ...s,
-      agents: s.agents.map((a) => ({
-        ...a,
-        working: a.working ?? null,
-        startedBy: a.startedBy ?? null,
-        on: a.on ?? null,
-        message: a.message ?? null,
-      })),
-      groups: s.groups.map((g) => ({ ...g, runner: g.runner ?? null })),
-    })),
-  };
+  ).json<Needs.Answer>();
 }
 
 /** `PUT /views/sources/:sourceId` (a principal). */
