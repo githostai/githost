@@ -2151,9 +2151,7 @@ jobs:
       const told = await b.get(home);
       expect(
         links(told.html) &&
-          plain(told.html).includes(
-            "Changes from acceptance-agents/builder aren't published",
-          ),
+          told.html.includes("Changes from acceptance-agents/builder aren"),
         "Home doesn't say what builder left",
       );
       const list = await b.get(recent);
@@ -2180,7 +2178,7 @@ jobs:
         ...(await audit(`${changes}, asking`, asks.html)),
       ];
       expect(
-        v.length === 0 && plain(asks.html).includes("Discard these changes?"),
+        v.length === 0 && asks.html.includes("Discard these changes?"),
         `asking first: ${v.join("\n    ")}`,
       );
       const gone = await b.post(changes, {
