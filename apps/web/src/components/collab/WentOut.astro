@@ -1,0 +1,45 @@
+---
+/**
+ * On a merged pull request's card: whether the change is on its website yet, and where to open it (githost#1056), from
+ * the deployments githost has a record of for the commit the merge made. The page keeps up, so it goes from "going out"
+ * to "live" while somebody waits.
+ *
+ * @example <WentOut repo="ada/shop" places={wentOut(deployments)} />
+ */
+import { deploymentsPath, environmentPath, plural } from "../../lib/format";
+import { PLACES_SHOWN, type WentOut } from "../../lib/went-out";
+import Icon from "../Icon.astro";
+
+interface Props {
+  repo: string;
+  places: readonly WentOut[];
+}
+const { repo, places } = Astro.props;
+const shown = places.slice(0, PLACES_SHOWN);
+const more = places.length - shown.length;
+const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over: "history" } as const;
+---
+<ul class="mb-out" data-live-key="went-out">
+  {shown.map((p) => (
+    <li class:list={["mb-out-i", `mb-out-${p.now}`]} data-live-key={`out:${p.environment.toLowerCase()}`}>
+      <span class="mb-out-m" aria-hidden="true"><Icon name={ICON[p.now]} /></span>
+      <p class="mb-out-t ink-links">
+        {p.now === "live" ? <><strong>It's live</strong> on {p.environment}.{p.open !== undefined && <>{" "}<a href={p.open.href} rel="nofollow noopener">Open {p.open.host}</a></>}</>
+          : p.now === "going" ? <><strong>It's going out</strong> to {p.environment} now.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See how it's going</a></>}</>
+          : p.now === "waits" ? <><strong>It's waiting to go out</strong> to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See what for</a></>}</>
+          : p.now === "failed" ? <><strong>It's merged, but it isn't live:</strong> putting it on {p.environment} failed. <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener">See what went wrong</a></>
+          : <>It went out to {p.environment}, and isn't what's there now. <a href={environmentPath(repo, p.environment)}>See what is</a></>}
+      </p>
+    </li>
+  ))}
+  {more > 0 && <li class="mb-out-more ink-links"><a href={deploymentsPath(repo)}>And {plural(more, "other place", "other places")}</a></li>}
+</ul>
+<style>
+  .mb-out { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
+  .mb-out-i { display: flex; gap: var(--space-inline); align-items: baseline; }
+  .mb-out-m { flex: none; align-self: flex-start; color: var(--fg-muted); }
+  .mb-out-live .mb-out-m { color: var(--fg-success); }
+  .mb-out-failed .mb-out-m { color: var(--fg-danger); }
+  .mb-out-t { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .mb-out-over { color: var(--fg-muted); }
+</style>

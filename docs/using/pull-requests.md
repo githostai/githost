@@ -178,6 +178,11 @@ on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
 The merge panel then says **Merging is on**, who turned it on, and what the pull request waits for, such as being marked
 ready for review. Where marking a draft ready is all that's left, its button says **Mark ready and merge**. **Turn off** there stops it, for whoever turned it on, the author, and anyone who may merge.
 
+Where a workflow or anything else [reports what it deploys](ci.md#report-a-deployment), the merged pull request says
+whether the change is live yet: waiting, going out, live with a link to open it, or failed with a link to what went
+wrong. An open page follows along. githost says it only of deployments made from the merge's own commit. With no such
+record it says nothing, and the change may still have to be put on your website some other way.
+
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request
 comes from it. A deleted branch can be restored from the **Branches** page for 90 days. To have it done at every merge,

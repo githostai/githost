@@ -1,5 +1,6 @@
 // Merging the pull request an agent gave to show its goal is done is its person's Done (githost#1038). The page says so
-// by the button before the merge, and on the merged card after it, with Not yet for what they find later.
+// by the button before the merge, and on the merged card after it, with Not yet for what they find later. The card also
+// says whether what was merged is live yet, where something reports its deployments (githost#1056).
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-merge-is-done.ts
 import type { Walk } from "./look.ts";
@@ -92,6 +93,70 @@ export default async function walk(w: Walk): Promise<void> {
     card,
   );
   await four("told", ".mb-told");
+
+  // Whether it's on the website yet (githost#1056), as a deploy reports it; the open page follows by itself.
+  const api = async <T>(path: string, body?: unknown): Promise<T> => {
+    const r = await fetch(`${base}/api/v3/repos/harbor/host/${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
+    return JSON.parse(text) as T;
+  };
+  const out = page.locator(".mb-out");
+  check("with nothing deployed, it says nothing", (await out.count()) === 0);
+  const { merge_commit_sha } = await api<{ merge_commit_sha: string }>(
+    `pulls/${n}`,
+  );
+  const deploy = async (environment: string): Promise<number> =>
+    (
+      await api<{ id: number }>("deployments", {
+        ref: merge_commit_sha,
+        environment,
+        required_contexts: [],
+        auto_merge: false,
+      })
+    ).id;
+  const stands = (id: number, state: string): Promise<unknown> =>
+    api(`deployments/${String(id)}/statuses`, {
+      state,
+      environment_url: "https://tides.example/today",
+      log_url: `${base}/harbor/host/actions`,
+    });
+  const hears = async (name: string, words: string): Promise<void> => {
+    const line = out.locator("li", { hasText: words });
+    const came = await line.waitFor({ timeout: 90_000 }).then(
+      () => true,
+      () => false,
+    );
+    check(
+      `${name}: the open page says so by itself`,
+      came,
+      (await out.count()) === 0 ? "" : flat(await out.innerText()),
+    );
+    await four(name, ".mb-out");
+  };
+  const live = await deploy("production");
+  await stands(live, "in_progress");
+  await hears("going", "It's going out to production now.");
+  await stands(live, "success");
+  await hears("live", "It's live on production. Open tides.example");
+  check(
+    "and opens it where it's served",
+    (await out.getByRole("link", { name: "Open" }).getAttribute("href")) ===
+      "https://tides.example/today",
+  );
+  const other = await deploy("staging");
+  await stands(other, "failure");
+  await hears(
+    "failed",
+    "It's merged, but it isn't live: putting it on staging failed.",
+  );
 
   const notYet = told.locator("summary", { hasText: "Not yet…" });
   await notYet.click();
