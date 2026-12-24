@@ -153,7 +153,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       {unbegun !== null && (
         <li class="on-note">
           {unbegun.by !== null && <IdentityMark name={unbegun.by} kind={unbegun.by.includes("/") ? "Bot" : "User"} size={20} />}
-          <p><strong>{unbegun.by === null ? "Asked" : unbegun.by === viewer ? "You asked" : `${unbegun.by} asked`}</strong>, <Time at={unbegun.at} />: <span class="on-asked">{unbegun.words}</span> <span class="on-heard is-not">{short} never began on this.</span></p>
+          <p><strong>{unbegun.by === null ? "Asked" : unbegun.by === viewer ? "You asked" : `${unbegun.by} asked`}</strong>, <Time at={unbegun.at} />: <span class="on-asked">{unbegun.words}</span><span class="on-heard is-not">{short} never began on this.</span></p>
         </li>
       )}
       {lines.map((n) => (

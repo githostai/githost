@@ -4,6 +4,7 @@
 
 import type { CodeActions } from "@githost/engine/contract";
 import { codeClient } from "@githost/repo/code-client";
+import { leftOutOf } from "@githost/lib/left-out";
 import { linkFacts } from "@githost/repo/issues-client";
 import { BOUNDS as BODIES, bodiesHtml, type Body } from "./bodies.ts";
 import { answered } from "./code.ts";
@@ -20,7 +21,8 @@ export interface BodyRepo {
 }
 
 /**
- * `bodies`, each rendered as HTML, in order, its images' addresses whole and signed; undefined where
+ * `bodies`, each rendered as HTML, in order, its images' addresses whole and signed, and
+ * without the engine's note of what it leaves out, which is for githost's own pages; undefined where
  * rendering left one out.
  */
 export async function renderedIn(
@@ -46,7 +48,9 @@ export async function renderedIn(
   );
   return await Promise.all(
     rendered.map(async (html) =>
-      html === undefined ? undefined : await deps.wholeImages(html),
+      html === undefined
+        ? undefined
+        : await deps.wholeImages(leftOutOf(html).html),
     ),
   );
 }

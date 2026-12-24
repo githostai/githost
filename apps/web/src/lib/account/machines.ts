@@ -2,7 +2,7 @@
 // answer for whether those agents' transcripts come to githost (auth's machine aspect, on the
 // viewer's own Account with their seal: nobody else is answered).
 //
-// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; answerMachine 1; removeMachine 1;
+// Bounds, in subrequests: readMachine 1 (the Account's list); listMachines 1; answerMachine 1; renameMachine 1; removeMachine 1;
 // chooseForAgent 2 (the directory, then the agent's Account).
 import * as MachineClient from "@githost/auth/machine-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -68,6 +68,32 @@ export async function answerMachine(
     });
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** One of the viewer's computers by the name they gave it, or why not; null when it isn't one of theirs. */
+export async function renameMachine(
+  s: Services,
+  id: string,
+  name: string,
+): Promise<Machine.Val | { readonly wrong: string } | null> {
+  try {
+    return await s.withSeal(async (on) => {
+      s.budget.spend("auth machine rename");
+      return MachineClient.renameMachine(
+        {
+          AccountDomain: (await s.env()).AccountDomain,
+          token: on ?? undefined,
+        },
+        viewerRef(s),
+        id,
+        name,
+      );
+    });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return null;
+    if (e instanceof HttpError && e.status === 422) return { wrong: e.message };
     throw e;
   }
 }

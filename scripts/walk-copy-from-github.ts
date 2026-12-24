@@ -91,6 +91,8 @@ const pulls = issues.flatMap((issue) => {
     },
   ];
 });
+/** The ones that come: 36 is open from a fork, so it's left on GitHub. */
+const came = pulls.filter((p) => p.number !== 36);
 const REVIEWS: Readonly<Record<string, readonly object[]>> = {
   "6": [
     {
@@ -369,6 +371,49 @@ export default async function walk(w: Walk): Promise<void> {
           i.user.type === "Mannequin" && i.user.login.endsWith(" on GitHub"),
       ),
       list[0]?.user,
+    );
+    // As gh and agents read them: one whose fork was never here is in every list with the others.
+    const read = async (path: string) => {
+      const res = await ask("GET", `/api/v3/repos${repo}${path}`);
+      return { status: res.status, body: await res.json() };
+    };
+    const all = await read("/pulls?state=all&per_page=100");
+    check(
+      "every pull request is in the API's list, closed from a fork or not",
+      all.status === 200 &&
+        Array.isArray(all.body) &&
+        all.body.length === came.length,
+      all,
+    );
+    for (const path of [
+      ...came.map((p) => `/pulls/${String(p.number)}`),
+      "/pulls/6/reviews",
+      "/pulls/6/comments",
+      "/issues/1",
+      "/issues/1/comments",
+      "/issues/comments",
+      "/labels",
+      "/milestones?state=all",
+      "/releases",
+    ]) {
+      const one = await read(path);
+      check(`the API reads ${path}`, one.status === 200, one);
+    }
+    const [owner = "", name = ""] = repo.slice(1).split("/");
+    const graph = await ask("POST", "/api/graphql", {
+      query:
+        "query($o:String!,$n:String!){ repository(owner:$o,name:$n){ pullRequests(first:100){ nodes{ number headRefName isCrossRepository headRepository{ nameWithOwner } headRepositoryOwner{ login } author{ login } } } } }",
+      variables: { o: owner, n: name },
+    });
+    const graphed = (await graph.json()) as {
+      data?: { repository: { pullRequests: { nodes: unknown[] } } };
+      errors?: unknown;
+    };
+    check(
+      "and GraphQL lists them all, as gh asks",
+      graphed.errors === undefined &&
+        graphed.data?.repository.pullRequests.nodes.length === came.length,
+      graphed,
     );
     await page.goto(`${base}${repo}/issues/1`);
     const names = await page.evaluate<string[]>(
