@@ -418,7 +418,7 @@ function code(action: string, p: Record<string, unknown>): Response {
       });
     case "history":
       // The page that runs is ada's agent's own work: pushed and written by it.
-      if (path === "tally.html")
+      if (path === "tally.html" || path === "site/index.html")
         return answered({
           commits: commits.slice(0, 1).map((c) => ({
             ...c,
@@ -906,6 +906,56 @@ draw();
 </html>
 `;
 
+/** A page of a site, whose pictures and styles are files beside it (githost#1054): one of them isn't there. */
+const SITE_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<title>Boats</title>
+<link rel="stylesheet" href="look/site.css">
+<script src="menu.js"></script>
+</head>
+<body>
+<h1 id="h">Boats</h1>
+<img id="boat" src="pictures/boat.png" alt="A boat" onerror="this.remove()">
+<img id="sized" srcset="pictures/boat.png 1x, pictures/dot.png 2x" alt="A boat, by size">
+<img id="gone" src="pictures/gone.png" alt="A boat that isn't there" onerror="this.dataset.failed = 'yes'">
+<p id="own" style="background: url(pictures/dot.png)">Open every day.</p>
+<p id="added"></p>
+<button id="print" onclick="print()">Print</button>
+<script>
+const more = new Image();
+more.src = "pictures/secret.png";
+document.getElementById("added").append(more);
+</script>
+</body>
+</html>
+`;
+/** Its files. The stylesheet names its own from its own folder, and imports another. */
+const SITE_FILES: Readonly<Record<string, string | Uint8Array<ArrayBuffer>>> = {
+  "site/index.html": SITE_PAGE,
+  "site/look/site.css": `@import "colors.css";\n#h { background: url("../pictures/dot.png"); }\n`,
+  "site/look/colors.css": "h1 { color: rgb(1, 2, 3); }\n",
+  "site/menu.js": "document.title = 'ran';\n",
+  "site/pictures/boat.png": new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAIAAADRv8uKAAAAK0lEQVR4nO3NMQ0AAAgDsIlAJ+oQiAw4mvRvqudExGKxWCwWi8VisVj8N17poa1sPEnmUQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  ),
+  "site/pictures/dot.png": new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGP4cMIGK2IYWhIABKd9ARQ+R7IAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  ),
+  "site/pictures/secret.png": new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGP4cMIGK2IYWhIABKd9ARQ+R7IAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  ),
+};
+
 /** A file kept in Git LFS, 4.2 MB: all that git holds of it. */
 const LFS_POINTER = `version https://git-lfs.github.com/spec/v1
 oid sha256:${"4d7a2146".repeat(8)}
@@ -918,6 +968,18 @@ const LFS_REMOVED = "0badf11e".repeat(8);
 const LFS_HERE = "5e0c91b3".repeat(8);
 
 function blob(p: Record<string, unknown>): Response {
+  const site = SITE_FILES[typeof p.path === "string" ? p.path : ""];
+  if (site !== undefined)
+    return new Response(site, {
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-githost-oid": oid(0x12),
+        "x-githost-size": String(
+          typeof site === "string" ? Buffer.byteLength(site) : site.length,
+        ),
+        "x-githost-ref": "refs/heads/main",
+      },
+    });
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
