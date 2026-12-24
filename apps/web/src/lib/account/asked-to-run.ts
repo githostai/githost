@@ -1,6 +1,8 @@
 // The question whether an agent may run something, as its person's page shows it (githost/githost#841).
 import type * as Question from "@githost/auth/question";
 import { askedTool } from "@githost/lib/asked-tool";
+import type { OpenQuestion } from "./agent-state";
+import type { AgentSession } from "../sessions";
 
 /** Who gave an answer, for a sentence: "You allowed this", and through what where it wasn't githost's own page. */
 interface AnsweredBy {
@@ -208,6 +210,28 @@ const answeredFor = (
     ? at + WORD_COMES_MS
     : null;
 };
+
+/**
+ * Whether an agent's page asks its account for a question to show. What its session says is no more than a hint, since
+ * two things there tell it: githost's plugin while it's up, and its computer, which may have gone before it could say.
+ * So asleep, whatever its session says, its person's page looks: what it asked can still be answered (githost/githost#1004).
+ * On githost's own machine it goes on meanwhile, awake or not, and only its account knows (githost/githost#918).
+ */
+function mayHaveAsked(of: {
+  readonly question: Pick<OpenQuestion, "mine" | "permission"> | null;
+  /** The reader may type where it runs. */
+  readonly canAct: boolean;
+  readonly newest: Pick<AgentSession, "state" | "place"> | undefined;
+  /** The address names a question. */
+  readonly named: boolean;
+}): boolean {
+  return (
+    of.named ||
+    (of.question !== null && of.question.mine && of.question.permission) ||
+    (of.canAct &&
+      (of.newest?.place === "githost" || of.newest?.state === "asleep"))
+  );
+}
 
 /** The address's word for the oldest that waits, in place of a question's id. */
 const NEXT = "next";
@@ -481,6 +505,7 @@ export {
   goesWith,
   answeredFor,
   looksAgainAt,
+  mayHaveAsked,
   readBefore,
   shownOf,
   standsOf,
