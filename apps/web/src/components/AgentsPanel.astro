@@ -76,12 +76,16 @@ interface Props {
   empty: string;
 }
 const { page, asked, everywhere, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, whose, showForm = false, refused = null, org = null, repo = null, on = null, secrets, owned, confirm = null, confirmLogin = null, empty } = Astro.props;
-const agents = page.items;
 const find = "name" in asked ? asked.name : null;
 const state = "name" in asked ? null : (asked.state ?? null);
 const counts = page.counts ?? null;
 const total = page.total ?? 0;
 const revokedOnly = counts !== null && state === "revoked";
+// The one just restored: its owner's list hears of it a moment after this page is read.
+const restored = shown?.agent;
+const agents = restored === undefined ? page.items
+  : revokedOnly ? page.items.filter((a) => a.login !== restored)
+  : page.items.map((a) => (a.login === restored ? { ...a, revoked: false } : a));
 /** A list this long has a box over it: shorter, it's all in view. */
 const FIND_FROM = 10;
 const finds = find !== null || (counts === null ? total : counts.active + counts.revoked) > FIND_FROM;
@@ -122,6 +126,9 @@ const reach = everywhere === null || revokedOnly || find !== null ? [] : everywh
         ]} />
       : total > 0 && <p class="set-count"><Count n={exactly(total)} one={counts === null ? "agent" : "active agent"} /></p>)}
   </div>
+  {reach.length > 0 && (
+    <p class="set-sub">{reach.map((w) => (typeof w === "string" ? w : <a href={`${agentPath(w.login)}#may-h`}>{w.login.slice(w.login.indexOf("/") + 1)}</a>))}</p>
+  )}
   {finds && <FindAgent name={find ?? ""} action={here} />}
   {find !== null && (
     <p class="set-sub ap-found" role="status">
@@ -129,9 +136,6 @@ const reach = everywhere === null || revokedOnly || find !== null ? [] : everywh
       {page.within !== null && <>This looked through {page.within.toLocaleString("en-US")} of {whose}, the active first. <a href={elsewhere}>Look through all of them</a>. </>}
       <a href={here}>Back to {whose}</a>
     </p>
-  )}
-  {reach.length > 0 && (
-    <p class="set-sub">{reach.map((w) => (typeof w === "string" ? w : <a href={`${agentPath(w.login)}#may-h`}>{w.login.slice(w.login.indexOf("/") + 1)}</a>))}</p>
   )}
   <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)}>
     <div class="set-sheet">
@@ -196,6 +200,8 @@ const reach = everywhere === null || revokedOnly || find !== null ? [] : everywh
 </section>
 <style>
   .ap-once { display: block; margin-bottom: var(--space-inline); }
+  /* Under the box, not under the heading, which .set-sub draws up to. */
+  .ap-found { margin-top: 0; }
   .ap-terms { display: block; margin-top: var(--space-inline); font-size: var(--text-meta); }
   /* Its display name is a fact about it, in ink; the login's weight sets the two apart. */
   .ap-every { font-weight: var(--fw-semibold); }

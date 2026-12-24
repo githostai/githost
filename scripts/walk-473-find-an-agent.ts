@@ -127,6 +127,11 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("restore-asks");
   await page.getByRole("button", { name: "Restore mara/shag" }).click();
   await page.getByText("mara/shag is restored.").waitFor();
+  await page
+    .getByRole("link", { name: "Revoke mara/shag" })
+    .waitFor({ timeout: 5_000 })
+    .catch(() => undefined);
+  await shot("restored");
   check(
     "restored where it was found",
     page.url().includes("name=shag") &&
