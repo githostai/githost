@@ -1412,6 +1412,41 @@ describe("pick", () => {
     });
   });
 
+  it("still takes a renamed computer by what it calls itself, unless another has that name (githost#928)", async () => {
+    await world();
+    const first = await register("person", "person", "ip-10-2-41-7");
+    const rename = async (id: string, name: string) =>
+      expect(
+        (
+          await call(
+            "person",
+            await seal("person"),
+            "PATCH",
+            "/runners/" + id,
+            { name },
+          )
+        ).status,
+      ).toBe(200);
+    await rename(first.id, "Studio");
+    for (const name of ["Studio", "IP-10-2-41-7"])
+      expect((await pick(name)).body, name).toMatchObject({
+        picked: true,
+        id: first.id,
+        name: "Studio",
+      });
+    // One whose name it is now comes first.
+    const second = await register("person", "person", "ip-10-2-41-7");
+    expect((await pick("ip-10-2-41-7")).body).toMatchObject({ id: second.id });
+    // Two that only call themselves that: which one has to be said.
+    await rename(second.id, "Den");
+    expect((await pick("ip-10-2-41-7")).body).toEqual({
+      picked: false,
+      why: "ambiguous",
+      name: "ip-10-2-41-7",
+      ids: [first.id, second.id].toSorted(),
+    });
+  });
+
   /** The pick for the agent, started by `by`. */
   async function pickBy(by: number, runner: string | null) {
     return await call(

@@ -80,8 +80,8 @@ githost with a token, it doesn't show the words: you type the ones on the comput
 
 **You can give it a name of your own,** in the same place or later on its page, which is worth doing when its own is
 a long hostname. githost uses your name for it everywhere from then on. `githost-runner` on the computer goes on using the old one,
-so its page shows that too, as **Calls itself**. Two of your computers can't have the same name, because an agent can be
-started on a computer by its name.
+so its page shows that too, as **Calls itself**. An agent can be started on a computer by either name, so what you told an agent
+before you renamed it still works. Two of your computers can't have the same name, since then githost couldn't tell which you meant.
 
 If nobody is signed in to Claude Code, its sign-in opens in the terminal there and then, and `githost-runner` goes on once you've signed in.
 The computer's page says it's waiting for that.
