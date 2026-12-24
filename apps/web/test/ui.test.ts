@@ -2563,7 +2563,7 @@ void describe("server rendering", () => {
     if (server === undefined) throw new Error("the workers aren't up");
     const ns = await server.getDurableObjectNamespace(
       "AccountDomain",
-      "githost-auth",
+      "githost-web",
     );
     const put = async (rows: readonly object[]) => {
       const r = await ns
