@@ -3725,10 +3725,10 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     struct Release<'a>(&'a Fake);
     impl Drop for Release<'_> {
         fn drop(&mut self) {
-            self.0.release("slow");
+            self.0.release_history("slow");
         }
     }
-    fake.hold("slow");
+    fake.hold_history("slow");
     let _release = Release(&fake);
     fake.push_job(json!({ "id": "g1", "kind": "start", "agent": { "login": "gus" }, "session": "s-gus-1", "repos": [{ "url": slow }] }));
     fake.wait_held(60);
@@ -3796,7 +3796,7 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     );
 
     // Released, the clone is moved into place whole.
-    fake.release("slow");
+    fake.release_history("slow");
     let until = Instant::now() + Duration::from_secs(60);
     while !gus.join("slow/README.md").exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(100));
@@ -4414,11 +4414,11 @@ fn a_wake_makes_the_clones_its_session_slept_before() {
 fn a_clone_goes_on_while_its_agent_sleeps_on_a_persons_computer() {
     let fake = Fake::start();
     let slow = fake.repo("slow");
-    fake.hold("slow");
+    fake.hold_history("slow");
     struct Release<'a>(&'a Fake);
     impl Drop for Release<'_> {
         fn drop(&mut self) {
-            self.0.release("slow");
+            self.0.release_history("slow");
         }
     }
     let release = Release(&fake);
@@ -4761,14 +4761,14 @@ fn in_a_codespace_a_session_begins_in_the_clone() {
 
     // As githost started it before it said whose files they are.
     let a = run(
-        json!({ "id": "c1", "kind": "start", "agent": kim(), "session": "s-1",
+        json!({ "id": "c1", "kind": "start", "agent": kim(), "session": "s-kim-1",
         "repos": [{ "url": code }] }),
     );
     assert_eq!(row()["cwd"], json!(folder));
-    stop("c2", "s-1");
+    stop("c2", "s-kim-1");
     let b = run(
-        json!({ "id": "c3", "kind": "resume", "agent": kim(), "session": "s-2",
-        "resumes": "s-1", "native_id": a["native_id"], "message": "Carry on.",
+        json!({ "id": "c3", "kind": "resume", "agent": kim(), "session": "s-kim-2",
+        "resumes": "s-kim-1", "native_id": a["native_id"], "message": "Carry on.",
         "repos": [{ "url": code }], "begins_in": { "url": code } }),
     );
     assert_eq!(b["resumed"], true, "{b}");
@@ -4801,10 +4801,10 @@ fn in_a_codespace_a_session_begins_in_the_clone() {
         std::thread::sleep(Duration::from_millis(100));
     }
     git(&work, &["fsck", "--connectivity-only"]);
-    stop("c4", "s-2");
+    stop("c4", "s-kim-2");
 
     run(
-        json!({ "id": "c5", "kind": "start", "agent": kim(), "session": "s-3",
+        json!({ "id": "c5", "kind": "start", "agent": kim(), "session": "s-kim-3",
         "repos": [{ "url": code }], "begins_in": { "url": code, "stranger": "other" } }),
     );
     let there = row();
@@ -4936,10 +4936,10 @@ fn a_clone_githostd_was_killed_in_is_cleared_when_it_starts_again() {
     struct Release<'a>(&'a Fake);
     impl Drop for Release<'_> {
         fn drop(&mut self) {
-            self.0.release("slow");
+            self.0.release_history("slow");
         }
     }
-    fake.hold("slow");
+    fake.hold_history("slow");
     let _release = Release(&fake);
     fake.push_job(json!({ "id": "i1", "kind": "start", "agent": { "login": "ivy" }, "session": "s-ivy-1", "repos": [{ "url": url }] }));
     fake.wait_held(60);

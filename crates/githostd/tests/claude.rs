@@ -226,6 +226,20 @@ struct Computer {
     others: Vec<Child>,
 }
 
+impl Computer {
+    /// Ends Claude Code's daemon and what runs in it: only the made-up folder's, which `env` names.
+    fn stops_claude(&self) {
+        let _ = Command::new(&self.claude)
+            .args(["daemon", "stop", "--any"])
+            .env_clear()
+            .envs(self.env.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 impl Drop for Computer {
     fn drop(&mut self) {
         if let Some(c) = &mut self.githostd {
@@ -246,15 +260,7 @@ impl Drop for Computer {
             let _ = c.kill();
             let _ = c.wait();
         }
-        // Only the daemon of the made-up folder: `env` names it.
-        let _ = Command::new(&self.claude)
-            .args(["daemon", "stop", "--any"])
-            .env_clear()
-            .envs(self.env.iter().cloned())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        self.stops_claude();
         if std::env::var_os("WALK_KEEP").is_some() {
             println!("kept: {}", self.base.display());
         } else {
@@ -1674,6 +1680,8 @@ fn a_repositorys_settings_hold_wherever_its_agent_works() {
     assert!(!own.join("asked.txt").exists() && !own.join("after").exists());
 
     println!("in their codespace");
+    // Another machine, where nothing of this one's runs: githost-runner clears what Claude Code kept of it.
+    b.c.stops_claude();
     fake.agent("spaced", "unused-until-minted");
     {
         let mut g = fake.state.0.lock().unwrap();
