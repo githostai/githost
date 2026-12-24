@@ -33,7 +33,7 @@ import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Projects from "@githost/repo/projects";
 import type * as PushHooks from "@githost/repo/pushhooks";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
@@ -4960,6 +4960,30 @@ describe("the pull request tools", () => {
     });
     expect(at(out, "head")).toEqual({ ref: "fix", sha: HEAD, repo_id: 501 });
     expect(at(out, "url")).toMatch(/\/mona\/kiosk\/pull\/7$/);
+  });
+
+  it("pull_request names no source repository where it was copied from GitHub, from a fork there (githost#605)", async () => {
+    const w = fakeWorld({
+      repo: (sent) =>
+        sent.path === "/pulls/7"
+          ? {
+              status: 200,
+              body: {
+                ...PULL,
+                head: { ...PULL.head, repoId: Pulls.NEVER_HERE, goneAt: 1 },
+              } satisfies Pulls.Stored,
+            }
+          : repoAnswer(sent),
+    });
+    const r = await callTool(w, w.accounts.person.token, "pull_request", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    expect(at(r.body, "result", "structuredContent", "head")).toEqual({
+      ref: "fix",
+      sha: HEAD,
+      repo_id: null,
+    });
   });
 
   it("pull_request says that approving it merges it, and what base its reader last read it on (githost#971, githost#972)", async () => {
