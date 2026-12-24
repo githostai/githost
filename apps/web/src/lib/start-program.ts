@@ -64,14 +64,20 @@ export function anotherName(taken: string, repository: string): string {
     : after;
 }
 
-/** Which of what's been said is the lead's understanding: its newest under that heading, else its first words; -1 for none. */
+/** Where the lead says the whole of what it understood, which it keeps true by editing it (githost#1000): its newest under that heading; -1 for none. */
+export const wholeAt = (
+  said: readonly { readonly byLead: boolean; readonly text: string }[],
+): number =>
+  said.findLastIndex(
+    (r) => r.byLead && /^#{1,6}\s+What I understood\b/im.test(r.text),
+  );
+
+/** Which of what's been said is the lead's understanding: the whole of it, else its first words; -1 for none. */
 export function understoodAt(
   said: readonly { readonly byLead: boolean; readonly text: string }[],
 ): number {
-  const newest = said.findLastIndex(
-    (r) => r.byLead && /^#{1,6}\s+What I understood\b/im.test(r.text),
-  );
-  return newest !== -1 ? newest : said.findIndex((r) => r.byLead);
+  const whole = wholeAt(said);
+  return whole !== -1 ? whole : said.findIndex((r) => r.byLead);
 }
 
 /**
