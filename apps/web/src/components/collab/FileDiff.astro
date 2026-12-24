@@ -148,7 +148,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     </div>
   )}
   {svg !== undefined && <PictureDiff path={f.filename} pictures={svg} asked />}
-  <HiddenNote lines={lines.map((l) => ({ n: l.new, text: l.text }))} />
+  <HiddenNote lines={lines.map((l) => ({ n: "new" in l ? l.new : null, text: l.text }))} />
   <div class="body" {...(f.patch ? { tabindex: "0", role: "region", "aria-label": `Diff of ${f.filename}, scrollable` } : {})}>
     {f.held !== undefined ? (
       <p class="panel-pad muted">{f.held === "large" ? "A large diff isn't drawn with the page." : "This page has drawn as much diff as it draws at once."}{load !== undefined && <> <a href={load}>Load diff</a></>}</p>

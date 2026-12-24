@@ -93,8 +93,8 @@ void test("each kind hidden is named once, with the codes there", () => {
         codes: ["\\u00A0"],
       },
       {
-        name: "a letter that only software can read",
-        codes: ["\\u{E0061}", "\\u{E0062}"],
+        name: "letters that only software can read",
+        codes: ["hidden"],
       },
     ],
   );

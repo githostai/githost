@@ -149,7 +149,7 @@ const NAMES: readonly (readonly [RegExp, string])[] = [
   [/[\u202a\u202b\u202d\u202e\u2066-\u2068]/, "turns the reading order around"],
   [/[\u202c\u2069]/, "ends a turn of the reading order"],
   [/[\u061c\u200e\u200f]/, "sets which way the text beside it reads"],
-  [/[\u{e0020}-\u{e007e}]/u, "a letter that only software can read"],
+  [/[\u{e0020}-\u{e007e}]/u, "letters that only software can read"],
   [/[\u00a0\u202f]/, "a no-break space, which code doesn't treat as a space"],
   [/[\u200b\u2060\ufeff]/, "a space with no width"],
   [/[\u200c\u200d]/, "joins or parts the letters beside it"],
@@ -174,7 +174,13 @@ export function kindsIn(
         NAMES.find(([of]) => of.test(ch))?.[1] ??
         "a character that doesn't show";
       const codes = kinds.get(name) ?? new Set();
-      kinds.set(name, codes.add(codeOf(ch.codePointAt(0) ?? 0)));
+      // Its mark says what they spell, so that's how it's found.
+      kinds.set(
+        name,
+        codes.add(
+          spelled(ch) === "" ? codeOf(ch.codePointAt(0) ?? 0) : "hidden",
+        ),
+      );
     }
   return [...kinds].map(([name, codes]) => ({ name, codes: [...codes] }));
 }
