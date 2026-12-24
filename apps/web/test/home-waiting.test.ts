@@ -53,6 +53,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   login,
   agentId: 9,
   said: null,
+  opened: null,
   saidAt: 0,
   goal: null,
   asksYou: T0,
