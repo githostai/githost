@@ -18,6 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
+import { withBrief } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -2815,7 +2816,7 @@ async function startAs(
   // As the words of whoever starts it, where they wrote it; else as its goal's, once this start is recorded.
   const message =
     tellsBrief && itsGoal?.setBy === by.id
-      ? Goal.withBrief(body.message, brief)
+      ? withBrief(body.message, brief)
       : body.message;
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.

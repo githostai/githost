@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./held-words": "./src/held-words.ts",
+    "./start-words": "./src/start-words.ts",
     "./unheard": "./src/unheard.ts",
     "./lfs": "./src/lfs.ts",
     "./reason": "./src/reason.ts",
