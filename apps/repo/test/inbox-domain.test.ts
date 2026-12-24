@@ -6092,7 +6092,11 @@ describe("push: devices, the allowlist, quiet hours", () => {
     expect(await unread(name, "stranger")).toBe(0);
     expect(await ready()).toEqual([]);
     const pushes = fake.pushes.length;
+    // An hour on, it still says when it was asked, not that it's just now (githost#157).
+    fake.skew += 3_600_000;
     await ok(name, "POST", at + "/unread", as("stranger"));
+    const [again] = (await threadsOf(name, "stranger")).threads;
+    expect(now() - (again?.askedAt ?? now())).toBeGreaterThanOrEqual(3_600_000);
     expect(await unread(name, "stranger")).toBe(1);
     expect(await ready()).toEqual(first);
     expect((await threadsOf(name, "stranger")).threads).toMatchObject([

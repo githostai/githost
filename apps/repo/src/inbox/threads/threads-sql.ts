@@ -530,13 +530,13 @@ function withdrawThread(sql: SqlStorage, key: string): void {
  * What an ended session read is unread again (githost#279: slots-ops.ts putBackEnded). Its
  * last_read_at stays: when that session read it.
  */
-function unreadKey(sql: SqlStorage, key: string): void {
-  sql
-    .exec(
-      "UPDATE threads SET unread = 1 WHERE key = ? AND unread = 0 AND done = 0 RETURNING thread_id",
+function unreadKey(sql: SqlStorage, key: string): number | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "UPDATE threads SET unread = 1 WHERE key = ? AND unread = 0 AND done = 0 RETURNING updated_at AS at",
       key,
     )
-    .toArray();
+    .toArray()[0]?.at;
 }
 
 function readKeys(sql: SqlStorage, keys: readonly string[], now: number): void {
