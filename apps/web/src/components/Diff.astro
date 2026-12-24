@@ -4,7 +4,7 @@ import LineCounts from "./LineCounts.astro";
 import { parsePatch } from "../lib/diff";
 import { WHITESPACE_ONLY } from "../lib/diff-view";
 import DiffTable from "./DiffTable.astro";
-import TurnsNote from "./TurnsNote.astro";
+import HiddenNote from "./HiddenNote.astro";
 import { plural } from "../lib/format";
 import FileTree from "./FileTree.astro";
 import Label from "./Label.astro";
@@ -131,7 +131,7 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
             </p>
           );
         })() : (
-          <TurnsNote lines={(parsed[i] ?? []).flatMap((l) => (l.t === "add" || l.t === "ctx" ? [{ n: l.new!, text: l.text }] : []))} />
+          <HiddenNote lines={(parsed[i] ?? []).map((l) => ({ n: "new" in l ? l.new : null, text: l.text }))} />
           <DiffTable file={f} rows={parsed[i] ?? []} notes={comments.filter((c) => c.path === f.path && c.line !== null)} split={split} spacesHidden={spacesHidden} />
         )}
       </div>

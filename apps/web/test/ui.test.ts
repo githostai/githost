@@ -939,6 +939,94 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a page whose read failed says so, and never that there's nothing or that it isn't theirs (githost#135)", async () => {
+    const get = async (path: string) => {
+      const res = await fetch(`${base}${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      assert.equal(res.status, 200, path);
+      return res.text();
+    };
+    /** The page at `path` while each of `reads` (an object, a method and a path) answers `status`. */
+    const failing = async (
+      path: string,
+      status: number,
+      ...reads: readonly (readonly [string, string, string])[]
+    ) => {
+      for (const [on, method, at] of reads)
+        await failRead(on, method, at, status);
+      try {
+        return await get(path);
+      } finally {
+        for (const [on, method, at] of reads)
+          await failRead(on, method, at, null);
+      }
+    };
+    const listing = ["t101", "GET", "/agents/listing"] as const;
+    // Agents: refused and failed alike, for all of them and for her own.
+    for (const status of [403, 404, 503]) {
+      const own = await failing("/agents?mine=1", status, listing);
+      assert.match(own, /couldn(?:'|&#39;)t be read just now/);
+      assert.doesNotMatch(own, /No agents yet/);
+    }
+    const all = await failing(
+      "/agents",
+      503,
+      ["t101", "GET", "/agents/said"],
+      listing,
+    );
+    assert.match(all, /couldn(?:'|&#39;)t be read just now/);
+    assert.doesNotMatch(all, /No agents yet/);
+    // Hers to read, so refused is a read that failed, never "Only those who answer for ada's agents".
+    const tree = await failing("/agents/tree?mine=1", 403, listing);
+    assert.match(tree, /Couldn't read your agents just now/);
+    assert.doesNotMatch(tree, /Only those who answer|No agents/);
+    const stopped = await failing("/agents/stopped?mine=1", 403, listing);
+    assert.match(
+      stopped,
+      /Couldn't read which of your agents aren(?:'|&#39;)t running just now/,
+    );
+    assert.doesNotMatch(stopped, /Only those who answer|No agent has stopped/);
+    // Search: whether an agent has the name isn't known.
+    const found = await failing("/search?q=builder", 503, [
+      "t101",
+      "GET",
+      "/views/sources",
+    ]);
+    assert.match(found, /Couldn't read which agents have “builder” in their/);
+    // Who has access, for whoever manages it: neither "nobody invited" nor "only administrators see".
+    const access = await failing(
+      "/acceptance/atlas/settings/access",
+      403,
+      ["t1", "GET", "/reach/invitations"],
+      ["t1", "GET", "/reach/repos/7/teams"],
+    );
+    assert.match(access, /Couldn't read who is invited just now/);
+    assert.match(access, /Couldn't read which of acceptance(?:'|&#39;)s teams/);
+    assert.doesNotMatch(access, /Only the repository's administrators see/);
+    // Whether an agent can work here isn't known, so nobody is sent to give one access first.
+    const mods = await failing("/acceptance/atlas/mods", 503, [
+      "code",
+      "GET",
+      "/reads/assignable",
+    ]);
+    const words = (mods.split("<h1")[1] ?? "")
+      .replace(/<(style|script)[\s\S]*?<\/\1>/g, "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .slice(0, 3000);
+    assert.match(words, /What should happen, and when\?/);
+    assert.doesNotMatch(words, /give an agent access to this repository/);
+    // The mods themselves, which the mock has none of to give: never "none here yet".
+    assert.match(words, /Couldn't read this repository(?:'|&#39;)s mods/);
+    assert.doesNotMatch(words, /none here yet|No mods here/);
+    // A codespace deleted takes files in no repository with it: unread, the question says there may be some.
+    assert.match(
+      await get(`/codespaces?ask=delete&name=probe-${"9".repeat(16)}`),
+      /Files in no repository:<\/strong> couldn't be read just now, so there may be some/,
+    );
+  });
+
   void test("what an agent asks to run is shown whole and answered on its page (githost/githost#841)", async () => {
     const at = "/agents/ada/builder-1?question=q2";
     const cookie = `githost_session=${SESSION}`;
@@ -7041,16 +7129,6 @@ void describe("server rendering", () => {
       headers: { cookie },
     });
     assert.deepEqual(await poll.json(), { state: "ready" });
-    // A yes only to the words the page showed.
-    const wrong = await post(joinPath, {
-      action: "add",
-      words: "other words here",
-    });
-    assert.equal(wrong.status, 200);
-    assert.match(
-      await wrong.text(),
-      /Those weren(?:'|&#39;)t the words on Sam(?:'|&#39;)s MacBook<[\s\S]*?If you mistyped a word, make a new code and try again\. [\s\S]*?Lisbon, PT/,
-    );
     // What to call it, filled in with what it calls itself. Another computer's name adds nothing, and keeps what was typed.
     assert.match(
       await get(joinPath),
@@ -7076,6 +7154,16 @@ void describe("server rendering", () => {
       name: "Studio",
     });
     assert.match(await called.text(), /Studio is added</);
+    // A yes only to the words the page showed.
+    const wrong = await post(joinPath, {
+      action: "add",
+      words: "other words here",
+    });
+    assert.equal(wrong.status, 200);
+    assert.match(
+      await wrong.text(),
+      /Those weren(?:'|&#39;)t the words on Sam(?:'|&#39;)s MacBook<[\s\S]*?If you mistyped a word, make a new code and try again\. [\s\S]*?Lisbon, PT/,
+    );
     const added = await post(joinPath, {
       action: "add",
       words: "apple river stone",

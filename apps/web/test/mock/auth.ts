@@ -639,6 +639,9 @@ function ownCodespaces(
           }),
         );
   const name = decodeURIComponent(path.slice("/codespaces/".length));
+  // Listed, but by itself it doesn't answer.
+  if (name === `probe-${"9".repeat(16)}`)
+    return json(JSON.stringify({ type: "unavailable", message: "Busy" }), 503);
   const found = all.find((c) => c.name === name);
   return found === undefined
     ? json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404)
