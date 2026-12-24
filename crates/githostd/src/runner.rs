@@ -6,6 +6,7 @@ use crate::api::{Agent, Client, Job, Token};
 use crate::cause::{Cause, Report};
 use crate::choice::{Choice, Chose, Stands};
 use crate::config::Config;
+use crate::devcontainer::ImageAsked;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
 use crate::said::{Kept, Rules, RulesNow, Said, Sent, Under};
@@ -1665,6 +1666,40 @@ const LARGE_COMING: &str = "\n\nThis repository keeps large files in Git LFS. gi
      one is here, what's at its path is a pointer: a few lines of text that name it, and no broken file. \
      .git/githost-large-files is gone once they're all here, and otherwise says which aren't and what to do.";
 
+/// What an agent is told of the image its repository's file at `path` asks for, where githost doesn't have it: what
+/// isn't here, and how to have it.
+fn image_missing_note(path: &str, asked: &ImageAsked) -> String {
+    const INSTALL: &str = "sudo works here without a password: run sudo apt-get update, then sudo apt-get install -y with what you need";
+    let (asks, here) = match asked {
+        ImageAsked::Image { image } => (
+            format!("the image {image}, which githost doesn't have"),
+            format!(
+                "a tool that image has may be missing. If your work needs one, install it. {INSTALL}."
+            ),
+        ),
+        ImageAsked::Build => (
+            "an image built from a Dockerfile, which githost doesn't build".into(),
+            format!(
+                "what the Dockerfile installs and sets isn't here. Read it, and add what your work needs. {INSTALL}."
+            ),
+        ),
+        ImageAsked::Compose => (
+            "containers from a Compose file, which githost doesn't start".into(),
+            format!(
+                "its services, such as a database, aren't running, and the variables it sets are unset. Read it, and \
+                 have what your work needs: often it's enough to install a service and run it here. {INSTALL}. Or run \
+                 the file itself with Docker, which works here: install docker.io and docker-compose, start sudo \
+                 dockerd in the background, and use sudo docker-compose. A service's name is then known only inside \
+                 the file's containers."
+            ),
+        ),
+    };
+    format!(
+        "\n\nThis repository's {path} asks for {asks}. This machine runs on githost's own image, so {here} What you \
+         install outside your folder is gone after a long sleep."
+    )
+}
+
 /// How a codespace's setup went, for its agent's page: why its file wasn't applied, what it stopped at on this
 /// container (`boot`), and the container's `size` where the file asked for it. None: nothing to say.
 fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_json::Value> {
@@ -1673,8 +1708,13 @@ fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_js
         if let Some(why) = cs.config.notes.first() {
             said.insert("skipped".into(), json!(why));
         }
-    } else if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
-        said.insert("size".into(), json!(size));
+    } else {
+        if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
+            said.insert("size".into(), json!(size));
+        }
+        if let Some(image) = &cs.config.image_missing {
+            said.insert("image".into(), json!(image));
+        }
     }
     if let Some(failed) = cs.failed.as_ref().filter(|_| cs.boot == boot) {
         said.insert("failed".into(), json!(failed));
@@ -7796,6 +7836,11 @@ impl Runner {
                  what your work needs."
             );
         } else if devcontainer {
+            if let Some(cs) = self.codespace(&s.agent.login)
+                && let Some(asked) = &cs.config.image_missing
+            {
+                note += &image_missing_note(&cs.config.path, asked);
+            }
             note += &format!(
                 "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
@@ -14793,6 +14838,16 @@ mod tests {
         );
         assert_eq!(setup_said(&asks, "", Some("standard-4")), None);
         assert_eq!(setup_said(&of(json!({})), "", Some("standard-1")), None);
+        for asked in [
+            json!({ "by": "build" }),
+            json!({ "by": "dockerComposeFile" }),
+            json!({ "by": "image", "image": "redis:7" }),
+        ] {
+            assert_eq!(
+                setup_said(&of(json!({ "imageMissing": asked })), "", None),
+                Some(json!({ "image": asked }))
+            );
+        }
     }
 
     /// The same file at the same commit, which may be applied now: its person has joined the organization since.
