@@ -148,7 +148,8 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {!gone && words !== null && (
     <div data-last-words>
       <div class="on-text"><StatusText text={words.cut ? `${words.text}…` : words.text} links={links} /></div>
-      <p class="on-meta"><a href={words.at === null ? sessionPath(login, words.session) : sessionAtPath(login, words.session, words.at, "answer")}>{words.cut ? "Read the rest in its session" : "In its session"}</a>{words.at !== null && <>, <Time at={words.at} /></>}</p>
+      {words.end !== undefined && <div class="on-text on-end"><StatusText text={words.end} links={links} /></div>}
+      <p class="on-meta"><a href={words.at === null ? sessionPath(login, words.session) : sessionAtPath(login, words.session, words.at, "answer")}>{words.cut ? "Read all of it in its session" : "In its session"}</a>{words.at !== null && <>, <Time at={words.at} /></>}</p>
     </div>
   )}
   {!gone && words !== null && status !== null && <p class="on-stopped">Before that, its status was:</p>}
@@ -250,6 +251,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-none { margin: 0; color: var(--fg-muted); }
   /* The older status stands apart from the last words and their time. */
   [data-last-words] + .on-stopped { margin-top: var(--space-parts); }
+  .on-end { margin-top: var(--space-inline); }
   .on-text.on-old { font-size: var(--text-sm); color: var(--fg-muted); }
   .on-stopped { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   /* What was said to it since, each line a fact in ink; whether it heard, after it. */

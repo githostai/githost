@@ -6,9 +6,10 @@ import { SETTLES_MS, type Under } from "./answers.ts";
 
 export interface LastWords {
   readonly session: string;
-  /** Its beginning; `cut` where the session has more. */
+  /** All of it, or how it begins where it's `cut`: `end` is then how it ends. */
   readonly text: string;
   readonly cut: boolean;
+  readonly end?: string | undefined;
   readonly at: number | null;
   /** Where its line starts in the conversation. */
   readonly from: number;
@@ -49,24 +50,7 @@ export function wordsToShow(
       u.words.some((w) => w.from === words.from)
     )
       return null;
-  return shortened(words);
-}
-
-/** The most of them its page shows: why it stopped is said first, and the rest is one press away. */
-const SHOWN = 500;
-
-/** Their beginning, up to the end of a line where there's one, else of a word. */
-function shortened(words: LastWords): LastWords {
-  const { text } = words;
-  if (text.length <= SHOWN) return words;
-  const most = text.slice(0, SHOWN);
-  const line = most.lastIndexOf("\n");
-  const end = line >= SHOWN / 4 ? line : most.lastIndexOf(" ");
-  return {
-    ...words,
-    text: most.slice(0, end > 0 ? end : SHOWN).trimEnd(),
-    cut: true,
-  };
+  return words;
 }
 
 /** When a page drawn just as it stopped reads itself again: its last lines may take that long to come. */

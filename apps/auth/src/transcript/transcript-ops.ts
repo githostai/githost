@@ -462,7 +462,7 @@ async function appendTranscript(
       saidAt === undefined ? undefined : Math.min(saidAt, now),
       scanned === null
         ? undefined
-        : TranscriptAnswers.lastWordsIn(start, scanned.stored),
+        : TranscriptAnswers.lastWordsIn(start, scanned.stored, now),
     );
     if (dropped > 0) scheduleGone(context);
     if (keptBack !== undefined)
@@ -1042,9 +1042,13 @@ function parseLast(params: URLSearchParams): string | undefined {
   return last;
 }
 
+/** A turn is said to be over by one clock, and its last line is stamped by another. */
+const TURN_CLOCKS_MS = 2 * 60_000;
+
 /**
  * The last thing the agent said in a session: undefined for nothing here, or where it may since have said more that
- * stayed on its computer. One R2 read.
+ * isn't: that stayed on its computer, in a window whose person stopped sharing, or on one that went offline before it
+ * sent the end of a turn. So the conversation here has to reach to when its last turn began or ended. One R2 read.
  */
 async function lastWords(
   context: Account.Context,
@@ -1054,19 +1058,37 @@ async function lastWords(
   const ref = { accountId: entity.accountId, session };
   const place = TranscriptSql.selectLastWords(sql, ref);
   if (place === undefined) return undefined;
-  const { keptBack } = TranscriptSql.selectKeptBack(sql, ref);
+  const { keptBack, lastSaidAt } = TranscriptSql.selectKeptBack(sql, ref);
   if (
     keptBack !== undefined &&
     (keptBack.to === null || place.at === null || place.at < keptBack.to)
   )
     return undefined;
-  const words = await TranscriptAnswers.wordsAt(
+  const doing = SessionSql.select(sql, {
+    accountId: entity.accountId,
+    id: session,
+  })?.doing;
+  if (
+    doing === undefined ||
+    doing === null ||
+    lastSaidAt === undefined ||
+    lastSaidAt < doing.activitySince - TURN_CLOCKS_MS
+  )
+    return undefined;
+  const said = await TranscriptAnswers.saidAt(
     sql,
     env.transcripts,
     transcriptOf(context, session),
     place,
   );
-  return words === undefined ? undefined : { session, ...words };
+  return said === undefined
+    ? undefined
+    : {
+        session,
+        ...TranscriptAnswers.endsOf(said),
+        at: place.at,
+        from: place.start,
+      };
 }
 
 /**

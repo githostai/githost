@@ -77,19 +77,6 @@ void test("its last words show where they're newer than its status, and nowhere 
   assert.deepEqual(wordsToShow(said(), 200, { at: 50 }, under(8)), said());
 });
 
-void test("long ones show their beginning, to the end of a line or a word", () => {
-  const show = (text: string) => wordsToShow(said({ text }), 200, null, none);
-  const lines = `${"a ".repeat(120)}\n\n${"b ".repeat(300)}`;
-  assert.deepEqual(
-    show(lines),
-    said({ text: "a ".repeat(120).trim(), cut: true }),
-  );
-  const one = show("word ".repeat(200));
-  assert.equal(one?.cut, true);
-  assert.match(one.text, /word$/);
-  assert.equal(show("x".repeat(900))?.text.length, 500);
-});
-
 void test("a page drawn just as it stopped reads itself again once its last lines have had time to come", () => {
   assert.equal(settledBy(null, 1_000), null);
   assert.equal(settledBy(1_000, 2_000), 36_000);

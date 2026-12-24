@@ -218,8 +218,9 @@ function appendPart(
         "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = coalesce(finalAt, excluded.finalAt), " +
         "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
         "tailAt = coalesce(excluded.tailAt, tailAt), lastSaidAt = coalesce(excluded.lastSaidAt, lastSaidAt), " +
-        "wordsAt = CASE WHEN excluded.wordsStart IS NULL THEN wordsAt ELSE excluded.wordsAt END, " +
-        "wordsStart = coalesce(excluded.wordsStart, wordsStart), wordsLength = coalesce(excluded.wordsLength, wordsLength) " +
+        "wordsAt = CASE WHEN excluded.wordsAt >= coalesce(wordsAt, 0) THEN excluded.wordsAt ELSE wordsAt END, " +
+        "wordsStart = CASE WHEN excluded.wordsAt >= coalesce(wordsAt, 0) THEN excluded.wordsStart ELSE wordsStart END, " +
+        "wordsLength = CASE WHEN excluded.wordsAt >= coalesce(wordsAt, 0) THEN excluded.wordsLength ELSE wordsLength END " +
         "RETURNING " +
         COLUMNS,
       ref.accountId,

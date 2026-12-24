@@ -281,25 +281,44 @@ function note(
   for (const a of changed.values()) AnswersSql.put(sql, ref, a);
 }
 
-/** The last thing the agent said in `stored`, appended at `start`; undefined where it said nothing. Read from its end. */
+/**
+ * What Claude Code writes as the agent's words where Claude refused its turn. The senders leave out what marks them, so
+ * they're known by how they begin.
+ */
+const REFUSED = /^(?:API Error: |You've hit your [\w ]*limit)/;
+
+const STAMPED = /"timestamp":"(\d{4}-\d\d-\d\dT[^"]{1,20})"/;
+
+/**
+ * The newest thing the agent said in `stored`, appended at `start`; undefined where it said nothing. By when it was
+ * written, not by where it is: what was said before somebody's yes is sent after what came since.
+ */
 function lastWordsIn(
   start: number,
   stored: Uint8Array,
-): AnswersSql.Place | undefined {
+  now: number,
+): (AnswersSql.Place & { readonly at: number }) | undefined {
+  let newest: (AnswersSql.Place & { readonly at: number }) | undefined;
   let end = stored.lastIndexOf(NEWLINE);
   while (end > 0) {
     const from = stored.lastIndexOf(NEWLINE, end - 1) + 1;
     const text = new TextDecoder().decode(stored.subarray(from, end));
-    const line = text.includes('"assistant"') ? parsed(text) : undefined;
-    if (line !== undefined && wordsIn(line) !== "")
-      return {
-        at: writtenAt(line) ?? null,
-        start: start + from,
-        length: end - from,
-      };
+    // From its end, so nearly every line but the first with words is older, and isn't read whole.
+    const stamped = text.includes('"assistant"')
+      ? Date.parse(STAMPED.exec(text)?.[1] ?? "")
+      : Number.NaN;
+    if (stamped > (newest?.at ?? 0)) {
+      const line = parsed(text);
+      const words = line === undefined ? "" : wordsIn(line);
+      if (words !== "" && !REFUSED.test(words))
+        newest = { at: stamped, start: start + from, length: end - from };
+    }
     end = from - 1;
   }
-  return undefined;
+  // By a clock that runs ahead, it would be newer than what came after it.
+  return newest === undefined
+    ? undefined
+    : { ...newest, at: Math.min(newest.at, now) };
 }
 
 /**
@@ -345,14 +364,44 @@ function cutTo(text: string): { readonly text: string; readonly cut: boolean } {
   return { text: cut.replace(/[\uD800-\uDBFF]$/, ""), cut: true };
 }
 
-/** The words at a place of a transcript that's kept: undefined where they aren't any more. One R2 read. */
-async function wordsAt(
+/** Of last words too long to give whole: how much of their beginning, and of their end, at most. */
+const BEGINNING = 300;
+const ENDING = MAX_WORDS - BEGINNING;
+
+/**
+ * Last words, whole where they're `MAX_WORDS` or fewer. Else how they begin and how they end, each at a line's end
+ * where there's one: agents say again first what their status says, and last what's left for their person to do.
+ */
+function endsOf(text: string): Pick<Session.LastWords, "text" | "cut" | "end"> {
+  if (text.length <= MAX_WORDS) return { text, cut: false };
+  const head = text.slice(0, BEGINNING);
+  const line = head.lastIndexOf("\n");
+  const to = line > 0 ? line : head.lastIndexOf(" ");
+  const tail = text.slice(-ENDING);
+  const next = tail.indexOf("\n");
+  const from =
+    next >= 0 && next < ENDING / 2 ? next : Math.max(0, tail.indexOf(" "));
+  return {
+    text: head
+      .slice(0, to > 0 ? to : BEGINNING)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .trimEnd(),
+    cut: true,
+    end: tail
+      .slice(from)
+      .replace(/^[\uDC00-\uDFFF]/, "")
+      .trim(),
+  };
+}
+
+/** What the agent said at a place of a transcript that's kept: undefined where it isn't any more. One R2 read. */
+async function saidAt(
   sql: SqlStorage,
   bucket: R2Bucket,
   t: Transcript.Val,
   place: AnswersSql.Place,
-): Promise<Session.AnswerWords | undefined> {
-  const { at, start, length } = place;
+): Promise<string | undefined> {
+  const { start, length } = place;
   if (start < t.keptFrom || length > MAX_LINE) return undefined;
   const part = TranscriptSql.selectPartAt(sql, t, start);
   // A line is whole in one part: it came in one append, and merging only joins parts.
@@ -367,7 +416,29 @@ async function wordsAt(
   });
   const line = object === null ? undefined : parsed(await object.text());
   const words = line === undefined ? "" : wordsIn(line);
-  return words === "" ? undefined : { ...cutTo(words), at, from: start };
+  return words === "" ? undefined : words;
 }
 
-export { deliveryOfCall, keptBackBy, lastWordsIn, MAX_WORDS, note, wordsAt };
+/** The words at a place, as an answer is given: their beginning. */
+async function wordsAt(
+  sql: SqlStorage,
+  bucket: R2Bucket,
+  t: Transcript.Val,
+  place: AnswersSql.Place,
+): Promise<Session.AnswerWords | undefined> {
+  const said = await saidAt(sql, bucket, t, place);
+  return said === undefined
+    ? undefined
+    : { ...cutTo(said), at: place.at, from: place.start };
+}
+
+export {
+  deliveryOfCall,
+  endsOf,
+  saidAt,
+  keptBackBy,
+  lastWordsIn,
+  MAX_WORDS,
+  note,
+  wordsAt,
+};

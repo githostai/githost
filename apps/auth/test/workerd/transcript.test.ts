@@ -2611,6 +2611,11 @@ describe("what an agent answered to a person's message (githost#874)", () => {
         c.sql.exec("UPDATE Session SET state = 'ended', endedAt = 1");
         seedSession(c, "s" + String(i), AT + i);
       }
+      c.sql.exec(
+        "UPDATE Session SET activity = 'idle', activitySince = ?, activityAt = ?",
+        AT,
+        AT,
+      );
       for (let i = 1; i <= Session.MAX_ANSWERS; i++) {
         const text = new TextEncoder().encode(
           woke(0, words(i, "Go")) +
@@ -2629,8 +2634,8 @@ describe("what an agent answered to a person's message (githost#874)", () => {
           false,
           AT,
           undefined,
-          undefined,
-          TranscriptAnswers.lastWordsIn(0, text),
+          AT + 9_000,
+          TranscriptAnswers.lastWordsIn(0, text, Date.now()),
         );
         const spent = await spentBy(c, ({ sql }) => {
           TranscriptAnswers.note(sql, ref, 0, text);
@@ -2699,6 +2704,32 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     // Whoever may not read the conversation isn't told that there's anything.
     expect(await last("stranger")).toBeUndefined();
     expect(await last("admin")).toBeUndefined();
+    // Claude refused its next turn: Claude Code writes that as the agent's words, and they aren't.
+    await write(
+      says(8, "API Error: 529 overloaded_error") +
+        says(8, "You've hit your weekly limit · resets 2am (UTC)"),
+    );
+    expect(await last()).toMatchObject({ text: "I've stopped there." });
+    // Said before somebody's yes, and sent now: it comes after what's newer.
+    await write(says(-600, "Good morning.") + says(8, "Nothing more."));
+    expect(await last()).toMatchObject({ text: "Nothing more." });
+    await write(says(-500, "Looking at the hours."));
+    expect(await last()).toBeUndefined();
+    await write(uses(8));
+    expect(await last()).toMatchObject({ text: "Nothing more." });
+    // A long one gives how it begins and how it ends, each at a line's: what's left to do comes last.
+    const todo = "**Still to do on your side:** run the export once.";
+    await write(says(9, `Done.\n\n${"It works. ".repeat(200)}\n\n${todo}`));
+    const long = await last();
+    expect(long).toMatchObject({ text: "Done.", cut: true });
+    expect(long?.end).toMatch(/It works\./);
+    expect(long?.end?.endsWith(todo)).toBe(true);
+    expect((long?.end ?? "").length).toBeLessThanOrEqual(900);
+    // Its turn ended long after the newest line here, as once its person stops sharing: it may have said more.
+    await doing("idle", AT + 3_600_000);
+    expect(await last()).toBeUndefined();
+    await doing("idle", AT + 20_000);
+    expect(await last()).toMatchObject({ text: "Done." });
     // From here on it stays on its computer: this may not be the last any more.
     await write(JSON.stringify({ type: "githost", kept: "data-rule" }) + "\n");
     expect(await last()).toBeUndefined();

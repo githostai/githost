@@ -1453,6 +1453,8 @@ interface Answers {
 /** What the agent said last in a session, to whomever: where it stopped, it may say why. */
 interface LastWords extends AnswerWords {
   readonly session: string;
+  /** How they end, where they're `cut`: what's between the two is in the session. */
+  readonly end?: string | undefined;
 }
 
 /**
