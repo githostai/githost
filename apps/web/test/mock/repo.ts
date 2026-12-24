@@ -3334,9 +3334,10 @@ export class RepoDomain {
                 },
               }
             : null,
-        // Through the queue, not by this caller (the merge_queue blocker is scope "you").
-        approvalMerges: false,
+        // ada's approval is all that #7 waits for.
+        approvalMerges: p.number === 7,
         baseSince: null,
+        // #2 through the queue, not by this caller (the merge_queue blocker is scope "you").
         canMerge: !conflict && ![2, 6, 7].includes(p.number),
         canAutoMerge: true,
         suggestUpdate: false,
