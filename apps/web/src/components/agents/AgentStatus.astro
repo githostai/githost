@@ -291,7 +291,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   .sr-lead { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); letter-spacing: -0.005em; }
   .sr-rest { font-size: var(--text-body); line-height: 1.55; }
   /* A retired agent's words are its last, never what it's on, and one's from before a restart are old: plain and quiet. */
-  .sr-past .sr-lead { font-weight: var(--fw-normal); color: var(--fg-muted); }
+  .sr-past :is(.sr-lead, .sr-rest) { font-size: var(--text-body); font-weight: var(--fw-normal); line-height: 1.55; letter-spacing: normal; color: var(--fg-muted); }
   .sr-lead + .sr-rest { margin-top: var(--space-line); }
   .sr-later > summary { width: fit-content; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   .sr-later[open] > summary { margin-block-end: var(--space-line); }
