@@ -12,6 +12,7 @@
 import { accountByLogin, agentsNamedEver } from "@githost/directory/read";
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
+import { readPlace } from "@githost/lib/key-place";
 import type * as Issues from "@githost/repo/issues";
 import { bypassParts } from "@githost/repo/merge-bypass";
 import * as Tenant from "@githost/repo/tenant";
@@ -23,6 +24,7 @@ import {
   whoDid,
 } from "../format.ts";
 import { branch, isRuleOff, ruleWords } from "./rule-words.ts";
+import { callText, headerText } from "../keys-form.ts";
 import type { Services } from "../services/request";
 
 /** Entries a page lists. */
@@ -364,6 +366,10 @@ const FIELD: Readonly<Record<string, string>> = {
   savedBy: "Saved by",
   savedAt: "Saved",
   where: "Sent to",
+  headers: "Sent as",
+  calls: "Requests",
+  sentDespite: "Saved though it looked like a key for",
+  mayPassOn: "May pass it on",
   agents: "Agents that get it",
   host: "Sends to",
   hasSecret: "Signed with a secret",
@@ -411,6 +417,8 @@ const STARTS_FIELD: Readonly<Record<string, string>> = {
   effort: "Highest effort it may give them",
 };
 const fieldName = (k: string, what = ""): string => {
+  // A key's use: the agent that passed it on.
+  if (what === "key-use" && k === "from") return "Passed on by";
   const own = STARTS_ON.has(what)
     ? STARTS_FIELD
     : what === "mods"
@@ -460,6 +468,21 @@ const reposWords = (v: readonly unknown[]): string =>
 function grantOpened(state: Audit.State | null): Audit.State | null {
   const g: unknown = state?.["grant"];
   return typeof g === "object" && g !== null ? { ...g } : state;
+}
+
+/**
+ * A key's state with where it may go in words, each part a field of its own: the hosts, how it's sent, and the
+ * requests it may go with. So a change to one says that one. A place that can't be read stays as it was.
+ */
+function placeOpened(state: Audit.State | null): Audit.State | null {
+  const place = state === null ? "" : readPlace(state["where"]);
+  if (typeof place === "string") return state;
+  return {
+    ...state,
+    where: place.hosts,
+    headers: place.headers.map(headerText).join(" or "),
+    calls: place.calls === null ? "any" : place.calls.map(callText).join(", "),
+  };
 }
 
 /** How a list of repositories moved, where its length alone wouldn't say: "3 repositories (1 added, 1 taken off)". */
@@ -536,10 +559,11 @@ function valueWords(
       (what === "funds" && k === "recorded"))
   )
     return { at: v };
-  // Who gave or saved what stood (a key's `givenBy`), or whose budget money moved between: an account.
+  // Who gave or saved what stood (a key's `givenBy`) or passed it on, or whose budget money moved between: an account.
   if (
     typeof v === "number" &&
-    (k.endsWith("By") || (what === "funds" && k === "from"))
+    (k.endsWith("By") ||
+      (k === "from" && (what === "funds" || what === "key-use")))
   )
     return named(v);
   // The agents a page of a withdrawal reached (role-below), by name.
@@ -702,8 +726,9 @@ function changesOf(
   if (what === "stop") return [];
   // All of it is in the sentence.
   if (SAID.has(what)) return [];
-  const before = grantOpened(was);
-  const after = grantOpened(is);
+  const opened = what === "key" ? placeOpened : grantOpened;
+  const before = opened(was);
+  const after = opened(is);
   if (what === "bypass" && after !== null) return skippedOf(before, after);
   // Taken away whole, or a repository made (its sentence says it and how visible): nothing below.
   if (after === null || (what === "repository" && before === null)) return [];
@@ -732,6 +757,12 @@ function changesOf(
           k === "visibility" ||
           k === "agents" ||
           k === "where",
+      )
+      // How many times a key has changed, its saver's home and the id it had before a backup aren't a reader's.
+      .filter(
+        (k) =>
+          what !== "key" ||
+          (k !== "version" && k !== "saverHome" && k !== "restoredFrom"),
       )
       // A restore by a bookmark doesn't know its moment.
       .filter((k) => what !== "restore" || after[k] !== null)

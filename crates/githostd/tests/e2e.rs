@@ -5037,6 +5037,90 @@ fn a_wake_gives_an_older_conversation_its_repositorys_rules() {
     );
 }
 
+/// With several repositories none of their settings are used, and the agent and its page say so where any keeps some
+/// (githost#1034): from the start where they're cloned for it, and once at a wake where it cloned them itself.
+#[test]
+fn an_agent_with_several_repositories_hears_their_rules_arent_used() {
+    let fake = Fake::start();
+    let (work, other) = (fake.repo("work"), fake.repo("other"));
+    let keeps = json!({ "permissions": { "deny": ["Bash(git tag:*)"] } });
+    keeps_for_claude(&fake, "work", &[(".claude/settings.json", keeps)]);
+    let r = start_runner(&fake, json!({}), json!({ "idleMs": 1500 }));
+    let words = "You have several repositories, so none of their own Claude Code settings";
+    let page = "Those that keep some: work.";
+    let asleep = |session: &str| {
+        let of = format!("/api/runner/sessions/{session}/state");
+        fake.wait_call(60, |c| c.1 == of && c.2["state"] == "asleep");
+    };
+    let done = |job: serde_json::Value| {
+        let id = job["id"].as_str().unwrap().to_string();
+        fake.push_job(job);
+        let a = ack_of(&fake, &id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        newest(&roster(&r))
+    };
+    let said_of = |agent: &str| {
+        fake.wait_call(60, |c| {
+            c.2["sessions"].as_array().is_some_and(|all| {
+                all.iter().any(|x| {
+                    x["agent"] == agent && x["setup"]["settings"].to_string().contains(page)
+                })
+            })
+        });
+    };
+
+    fake.agent("wren", "x");
+    let there = done(
+        json!({ "id": "m1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "repos": [{ "url": work }, { "url": other }] }),
+    );
+    assert!(there["prompt"].to_string().contains(words), "{there}");
+    assert!(settings_of(&there)["permissions"]["deny"].is_null());
+    said_of("wren");
+
+    fake.agent("robin", "x");
+    let there = done(
+        json!({ "id": "m2", "kind": "start", "agent": { "login": "robin" }, "session": "s-robin-1" }),
+    );
+    assert!(!there.to_string().contains(words), "{there}");
+    asleep("s-robin-1");
+    let folder = r.home.join("agents/robin");
+    for name in ["work", "other"] {
+        git(
+            &folder,
+            &["clone", "-q", fake.bare(name).to_str().unwrap(), name],
+        );
+    }
+    let wake = |id: &str| {
+        done(
+            json!({ "id": id, "kind": "wake", "agent": { "login": "robin" }, "session": "s-robin-1" }),
+        )
+    };
+    let there = wake("m3");
+    assert!(there["next"].to_string().contains(words), "{there}");
+    assert!(there["next"].to_string().contains(page), "{there}");
+    said_of("robin");
+    let slept = |n: usize| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while fake
+            .calls("/api/runner/sessions/s-robin-1/state")
+            .iter()
+            .filter(|c| c.2["state"] == "asleep")
+            .count()
+            < n
+        {
+            assert!(Instant::now() < until, "it never slept");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    slept(2);
+    let there = wake("m4");
+    assert!(
+        !there["next"].to_string().contains(words),
+        "said once: {there}"
+    );
+}
+
 /// On a person's own computer an agent keeps to its repository's `ask` and `deny` rules from its first turn, though it
 /// begins outside the clone (githost#1034), and to what they are now each time it wakes.
 #[test]

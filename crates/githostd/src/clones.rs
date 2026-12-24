@@ -330,11 +330,11 @@ pub(crate) fn is_of(dir: &Path, url: &str) -> bool {
     .is_ok_and(|at| plain(&String::from_utf8_lossy(&at)) == plain(url))
 }
 
-/// The one clone right inside `folder`: none where there are several, or none.
-/// A wiki's clone isn't counted, nor a worktree, whose `.git` is a file.
-pub(crate) fn only_one_in(folder: &Path) -> Option<PathBuf> {
-    let mut all = fs::read_dir(folder)
-        .ok()?
+/// The clones right inside `folder`, by name. A wiki's isn't counted, nor a worktree, whose `.git` is a file.
+pub(crate) fn all_in(folder: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
@@ -342,9 +342,10 @@ pub(crate) fn only_one_in(folder: &Path) -> Option<PathBuf> {
                 && !p.is_symlink()
                 && p.extension().is_none_or(|x| x != "wiki")
                 && !unfinished(p)
-        });
-    let one = all.next()?;
-    all.next().is_none().then_some(one)
+        })
+        .collect();
+    all.sort();
+    all
 }
 
 fn text(b: Vec<u8>) -> String {
