@@ -1432,6 +1432,10 @@ export default {
         url.searchParams.get("filter") === "authored" && kind === "issue";
       return json({
         reviews,
+        // Past `c1.held` the viewer reads more repositories than the list takes entries from.
+        ...(url.searchParams.get("cursor") === "c1.held"
+          ? { heldTo: 1000 }
+          : {}),
         // The viewer's own (author:@me) stops before it has looked at everything, so it has a cursor, and is
         // counted whole; a closed one has a cursor and no count (Older then stays).
         cursor: ownIssues ? "more" : null,

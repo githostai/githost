@@ -226,7 +226,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   // Deleted, once it has said what that lets people do.
   await page.goto(`${list}/main`);
-  await page.getByRole("link", { name: "Delete this rule" }).click();
+  await page.getByRole("link", { name: "Delete this rule…" }).click();
   await page.waitForURL(/confirm=delete/);
   const asked = await words();
   check(

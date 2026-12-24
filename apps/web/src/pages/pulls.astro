@@ -5,6 +5,7 @@
 // are a repository's pull requests' own (PullRow on ListSheet), each row's meta line starting with
 // its repository.
 import Blankslate from "../components/Blankslate.astro";
+import LeftOut from "../components/LeftOut.astro";
 import PageHeader from "../components/PageHeader.astro";
 import Pagination from "../components/Pagination.astro";
 import ListState from "../components/ListState.astro";
@@ -14,7 +15,7 @@ import Layout from "../layouts/Layout.astro";
 import { agentNamed, pageWhere, pullPath, pullsPath } from "../lib/format";
 import { loadFound } from "../lib/page";
 import { waitOf } from "../lib/pull-row";
-import { leftOut, reviewsPage } from "../lib/reviews/read";
+import { reviewsPage } from "../lib/reviews/read";
 
 const s = Astro.locals.services;
 const { me } = Astro.locals;
@@ -33,7 +34,7 @@ const caption = `${view === "all" ? "All" : view === "open" ? "Open" : "Closed"}
 <Layout title="Pull requests" section="pulls">
   <div class="stack-lg">
     <PageHeader title="Pull requests" description="Across the repositories you can read, most recently updated first." />
-    {leftOut(page.omitted) !== null && <p class="hint">{leftOut(page.omitted)}</p>}
+    <LeftOut omitted={page.omitted} heldTo={page.heldTo} search={`is:pr${view === "all" ? "" : ` is:${view}`}`} involving />
     <Pagination label="Pull request pages" newest={after !== null ? at() : undefined} older={page.next !== null ? at(page.next) : undefined}>
       <ListSheet caption={caption} empty={list.length === 0}>
         <ListState slot="tabs" label="Pull request state" items={[

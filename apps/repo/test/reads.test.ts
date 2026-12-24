@@ -2691,6 +2691,134 @@ describe("a reader who doesn't read every repository here", () => {
     expect(answer.total).toEqual({ count: 5, capped: false });
   });
 
+  it(
+    "finds what somebody is asked in however many repositories they read, and says how many another list keeps to (#839)",
+    { timeout: 300_000 },
+    async () => {
+      await setUp();
+      const reader = account(IN_TEAMS);
+      const listed = await inOrg((context, storage) => {
+        const { sql } = context;
+        const exec = sql.exec.bind(sql);
+        // 1,001 private repositories, the first pushed to longest ago. In each: a pull request that asks them for a
+        // review, an issue that's theirs, and two of somebody else's.
+        sql.exec(
+          "WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM c WHERE i < 1000) " +
+            "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) " +
+            "SELECT 50000 + i, 'g-' || i, ?, 'private', 0, 0, i FROM c",
+          A.org,
+        );
+        sql.exec(
+          "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 4) " +
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, waiting_since) " +
+            "SELECT r.repo_id, x, CASE x WHEN 1 THEN 'pull' ELSE 'issue' END, 'open', 'Entry', " +
+            "CASE x WHEN 2 THEN ? ELSE 1 END, '[]', r.repo_id * 100 + x, r.repo_id * 100 + x " +
+            "FROM repos r, c WHERE r.repo_id >= 50000",
+          IN_TEAMS,
+        );
+        sql.exec(
+          "INSERT INTO review_people (repo_id, number, account_id, roles, waiting_since) " +
+            "SELECT repo_id, number, ?, 7, waiting_since FROM reviews WHERE repo_id >= 50000 AND number = 1",
+          IN_TEAMS,
+        );
+        const give = (from: number, to: number): void => {
+          AuditSql.act(storage, { actor: Audit.NOBODY, now: 1 }, () => {
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) SELECT repo_id, ?, 'write' FROM repos WHERE repo_id >= ? AND repo_id < ?",
+              IN_TEAMS,
+              50_000 + from,
+              50_000 + to,
+            );
+          });
+        };
+        const read = (q: Partial<Reviews.Query>) => {
+          const counted: ReturnType<typeof sql.exec>[] = [];
+          Object.defineProperty(sql, "exec", {
+            configurable: true,
+            value: (text: string, ...b: unknown[]) => {
+              const c = exec(text, ...b);
+              counted.push(c);
+              return c;
+            },
+          });
+          try {
+            const { reviews, heldTo, total } = ReviewsOps.list(
+              context,
+              reader,
+              {
+                ...ALL,
+                ...q,
+                narrow: { ...q.narrow, count: q.sort !== "waiting" },
+              },
+            );
+            return {
+              first: reviews.some((r) => r.repoId === 50_000),
+              heldTo,
+              total,
+              rows: counted.reduce((n, c) => n + c.rowsRead, 0),
+            };
+          } finally {
+            Reflect.deleteProperty(sql, "exec");
+          }
+        };
+        // Oldest first, so the repository pushed to longest ago is on the first page if it's in the list at all.
+        const order = "updated-asc" as const;
+        const lists = {
+          requested: { narrow: { requestedId: IN_TEAMS, order } },
+          assigned: { narrow: { involvedId: IN_TEAMS, order } },
+          mentioned: { narrow: { mentionedId: IN_TEAMS, order } },
+          written: { narrow: { authorId: IN_TEAMS, order } },
+          "involved in": { narrow: { involvesId: IN_TEAMS, order } },
+          "waiting on them": {
+            filter: "involved",
+            state: "open",
+            sort: "waiting",
+          },
+          everything: { narrow: { order } },
+        } as const;
+        const all = () =>
+          Object.fromEntries(
+            Object.entries(lists).map(([name, q]) => [name, read(q)]),
+          );
+        // They're in all 1,001 of them, and read 49, and one that's public.
+        give(0, 49);
+        const fifty = all();
+        give(49, 1_000);
+        const thousand = all();
+        give(1_000, 1_001);
+        return { fifty, thousand, past: all() };
+      });
+      const { fifty, thousand, past } = listed;
+      for (const [name, a] of Object.entries(fifty)) {
+        // Being in others they can't open is neither listed, counted nor said.
+        expect
+          .soft(a, name)
+          .toMatchObject({ first: name !== "everything", heldTo: undefined });
+        if (name !== "waiting on them" && name !== "everything")
+          expect.soft(a.total, name).toEqual({
+            count: name === "involved in" ? 98 : 49,
+            capped: false,
+          });
+      }
+      for (const [name, a] of Object.entries(thousand))
+        if (name === "everything")
+          expect.soft(a, name).toMatchObject({ first: false, heldTo: 50 });
+        else {
+          expect
+            .soft(a, name)
+            .toMatchObject({ first: true, heldTo: undefined });
+          if (name !== "waiting on them" && name !== "involved in")
+            expect.soft(a.total, name).toEqual({ count: 1000, capped: false });
+        }
+      // Past as many as an owner has unless an administrator raises it, their own lists say so too.
+      for (const [name, a] of Object.entries(past))
+        expect.soft(a.heldTo, name).toBe(name === "everything" ? 50 : 1_000);
+      const { read } = declared(TENANT_ROUTES, "GET", "/reviews");
+      for (const [name, a] of Object.entries({ ...thousand, ...past }))
+        expect.soft(a.rows, name).toBeLessThanOrEqual(read);
+    },
+  );
+
   it("reads a bounded number of rows however much there is and however many repositories", async () => {
     await setUp();
     const read = await inOrg((context) => {

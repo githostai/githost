@@ -730,6 +730,8 @@ interface ReadableQuery {
   readonly among: ReachSql.Among | null;
   /** Public ones too, which anyone reads. */
   readonly orPublic: boolean;
+  /** Of the public ones, these alone, by id. */
+  readonly of?: readonly number[] | undefined;
   /** Those alone, or those that aren't; null, both. */
   readonly archived: boolean | null;
   /** Public ones alone, or those that aren't; null, both. */
@@ -821,9 +823,16 @@ function selectReadable(
   const open =
     q.orPublic && q.isPublic !== false
       ? page(
-          "repos r INDEXED BY repos_public_by_pushed",
-          ["r.visibility = 'public'"],
-          [],
+          q.of === undefined
+            ? "repos r INDEXED BY repos_public_by_pushed"
+            : "repos r",
+          [
+            ...(q.of === undefined
+              ? []
+              : ["r.repo_id IN (SELECT value FROM json_each(?))"]),
+            "r.visibility = 'public'",
+          ],
+          q.of === undefined ? [] : [JSON.stringify(q.of)],
           q.limit,
         )
       : [];

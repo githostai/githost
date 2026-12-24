@@ -26,6 +26,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { grantFor } from "../git/git-fetch.ts";
 import { cachedRead } from "./code-cache.ts";
 import * as CodeFront from "./code-front.ts";
+import * as CodeSlow from "./code-slow.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { lazyFor, readableFor } from "../packs/readable-ops.ts";
@@ -627,15 +628,19 @@ async function engine<T>(
   params = checked(call, params);
   const began = Date.now();
   let engineMs = 0;
+  let others = 0;
   const fresh = async (asked: Engine.Params): Promise<Engine.Answer<T>> => {
     const at = Date.now();
-    const said = await context.ports.engine.code<T>(
-      await codeGrant(context, call.forId, "code", call.pull, oidsIn(asked)),
-      action,
-      asked,
+    const said = await CodeSlow.counted(context.entity.repoId, async () =>
+      context.ports.engine.code<T>(
+        await codeGrant(context, call.forId, "code", call.pull, oidsIn(asked)),
+        action,
+        asked,
+      ),
     );
     engineMs = Date.now() - at;
-    return said;
+    others = said.others;
+    return said.answer;
   };
   // How long to wait changes when an answer comes, not what a whole one says: it's no part of its key.
   const { hlWait: _wait, ...keyed } = params;
@@ -654,9 +659,17 @@ async function engine<T>(
       () => fresh(params),
     ));
   const took = Date.now() - began;
-  if (took > SLOW_MS)
+  if (took > CodeSlow.SLOW_MS)
     console.info(
-      `code: r${String(context.entity.repoId)} ${action} took ${String(took)} ms, ${String(engineMs)} of it the engine's, ${String(PacksSql.select(context.sql).length)} packs listed`,
+      CodeSlow.slowLine({
+        repoId: context.entity.repoId,
+        action,
+        tookMs: took,
+        engineMs,
+        others,
+        packs: PacksSql.select(context.sql).length,
+        signedIn: call.forId !== null,
+      }),
     );
   if (answer.ok) return answer.value;
   throw new EngineFail(answer.status, {
@@ -685,9 +698,6 @@ async function fromFront<T>(
     ? answer
     : CodeFront.fill(context.sql, asked, tip, ask);
 }
-
-/** A read slower than this is logged: what somebody waiting for a page notices (githost#796). */
-const SLOW_MS = 1_000;
 
 /** The engine's refusal: its whole `{error, …}`, passed on. */
 class EngineFail extends Error {
@@ -1669,6 +1679,9 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
           hideSaved,
         )
       : heads.slice(0, MAX_TIPS);
+  // Nothing by that name: no commit to read.
+  if (kept.length === 0)
+    return { default: head, total: 0, page, perPage, branches: [] };
   const out = await engine<EngineBranches>(call, "branches", {
     base,
     default: head,

@@ -524,7 +524,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                   )}
                   {confirming === t && (
                     <Confirm id="revoke" title={`Revoke “${t.name}”?`} action={here} value="revoke" confirm={`Revoke “${t.name}”`} cancel={here}>
-                      Anything using it is refused within a minute: git and the API alike. {t.fullAccess && <>Every token of yours it made, or that was made in a browser it opened, is revoked with it. </>}This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your runners and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
+                      Anything using it is refused within a minute: git and the API alike. {t.fullAccess && <>Every token of yours it made, or that was made in a browser it opened, is revoked with it. </>}This can't be undone. To replace it, generate the new token first and switch to it, so nothing is cut off in between. {broad(t) ? <>If it leaked, revoking it doesn't undo what was done with it: check your agents, your computers and the people given access too. See <a href={LEAKED}>If a token leaks</a>.</> : <>If it leaked, revoking it doesn't undo what was done with it. See <a href={LEAKED}>If a token leaks</a>.</>}
                       <Fragment slot="fields">
                         <input type="hidden" name="id" value={t.id} />
                         {madeLive.length > 0 && (

@@ -38,7 +38,9 @@ function environmentWords(r: Record<string, unknown>): string {
     ...(r["preventSelfReview"] === true
       ? ["someone other than whoever started the run"]
       : []),
-    ...(typeof wait === "number" && wait > 0 ? [waitFor(wait)] : []),
+    ...(typeof wait === "number" && wait > 0
+      ? [`a wait of ${waitFor(wait)}`]
+      : []),
     ...(r["refs"] === "protected"
       ? ["a protected branch"]
       : policies === null

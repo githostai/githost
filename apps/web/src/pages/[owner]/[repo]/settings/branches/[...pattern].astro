@@ -408,7 +408,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           ) : (
             <div class="set-row skip-row">
               <p class="gone-words">{under === null ? `Without this rule, nothing protects ${pattern}.` : `Without this rule, the one for ${shortName(under.pattern)} covers ${pattern}.`}</p>
-              <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete this rule</Button>
+              <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete this rule…</Button>
             </div>
           )}
         </div>
