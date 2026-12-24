@@ -1547,7 +1547,8 @@ void describe("server rendering", () => {
     // What it hasn't heard is on the card, beside each note: the stream doesn't count it again.
     assert.doesNotMatch(stream, /not read yet/);
     // It agrees with its card: s2 runs, after s1 was renewed into it.
-    assert.match(stream, /Renewed: a fresh session took over/);
+    assert.match(stream, /Ended for a fresh session/);
+    assert.match(stream, /Began a new conversation/);
     assert.doesNotMatch(stream, /Stopped/);
     assert.doesNotMatch(stream, /Leave the reload retries/);
     assert.match(
@@ -1559,7 +1560,6 @@ void describe("server rendering", () => {
     assert.doesNotMatch(stream, /Assuming/);
     assert.match(stream, /Waiting for its Claude usage limit to reset/);
     assert.doesNotMatch(stream, /Making the index load faster/);
-    assert.match(stream, /Started a session/);
     // The header (j3-agent): its name, its state in one line; it's ada's own, so no "for ada".
     assert.match(page, /<h1 class="ah-name"[^>]*>Builder/);
     // In the person's terms (githost#145): Working on its goal, never the machine's Running.
