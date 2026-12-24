@@ -287,6 +287,15 @@ function most(
   return { ...state(sql, rates, now), ...mostOf(sql, MAX_MOST, now) };
 }
 
+/** What one workflow used in the month of `now`, each job as it ended; null when it used none. */
+const workflow = (
+  sql: SqlStorage,
+  repoId: number,
+  path: string,
+  now: number,
+): MachineTime.WorkflowUse | null =>
+  MachineTimeSql.selectWorkflow(sql, periodOf(now), repoId, path);
+
 /** What its people are told, once a limit a level each month: how much was used, and by whom most. */
 interface Notice {
   readonly period: string;
@@ -448,4 +457,5 @@ export {
   release,
   setLimit,
   state,
+  workflow,
 };

@@ -29,14 +29,18 @@ const PAGES_FORWARD = 3;
 const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const STILL_ON_FILE = "../components/agents/StillOn.astro";
+const STILL_HOLDS_FILE = "../components/agents/StillHolds.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
+const LATE_MOD_TRIAL_FILE = "../components/repo/LateModTrial.astro";
 const ISLANDS = new Map([
+  ["/_server-islands/LateModTrial", LATE_MOD_TRIAL_FILE],
   ["/_server-islands/DocsHeader", ISLAND_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
   ["/_server-islands/StillOn", STILL_ON_FILE],
+  ["/_server-islands/StillHolds", STILL_HOLDS_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -115,7 +119,9 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/upload.astro": 13, // the repository (2), then the branch's tip and the folder (2); a post reads the folder as it was opened (1) and commits (1), and only when it's refused the tip and folder again (2) and who changed the file meanwhile (1); plus the shell's fixed calls
   "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2
   "[owner]/[repo]/agents.astro": 9, // the repository (2), what agents said and their merged pull requests (2), the names and the agents the words mention (1), what the words point to (1), plus the shell's 2
-  "[owner]/[repo]/mods.astro": 10, // the repository (2), whether any agent can work there (1), and whether the one typed can (a post, 1), its mods with their code (1), the secrets its mods may send, for a writer (1), what the agents it starts spent (1) and one ask per owner whether the viewer may see it (2), plus the shell's 2
+  "[owner]/[repo]/mods.astro": 11, // the repository (2), whether any agent can work there (1), and whether the one typed can (a post, 1), its mods with their code (1), the secrets its mods may send, for a writer (1), what the agents it starts spent (1) and one ask per owner whether the viewer may see it (2), plus the shell's 2
+  "[owner]/[repo]/mods/[mod].astro": 8, // the repository (2), for one that starts an agent whether any can work there (1) and whether the one typed can (a post, 1), plus the shell's 2; a post commits the mod's file (1)
+  [LATE_MOD_TRIAL_FILE]: 11, // an offered mod tried on the repository (1, or for one that runs on what happens, 5 pages of the past at most), what it would write rendered (3), plus the shell's 2
   "[owner]/[repo]/branches.astro": 13, // 6 with the deleted branches (…/archived-refs?deleted=1); what deleting one would close +1; a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 7, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
   "[owner]/[repo]/deployments/index.astro": 9, // the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls
@@ -453,6 +459,7 @@ export const CEILINGS: Record<string, number> = {
   [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
+  [STILL_HOLDS_FILE]: 13, // the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
   [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.
