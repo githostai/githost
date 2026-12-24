@@ -407,16 +407,22 @@ function partOf(
   return false;
 }
 
-/** `cd` to a whole path and then something else, the path plain or in quotes that change nothing in it. */
+/**
+ * `cd` to a whole path and then something else, the path plain or in quotes that change nothing in it. Between them only
+ * what a shell takes for a space: to it a no-break space, which `\s` takes too, is part of the word it stands beside.
+ */
 const FROM_THERE =
-  /^\s*cd[ \t]+(?:"(\/[^"$`\\!\n]*)"|'(\/[^'\n]*)'|(\/[\w@%+=:,./-]*))[ \t]*&&\s*(\S[^]*)$/;
+  /^[ \t]*cd[ \t]+(?:"(\/[^"$`\\!\n]*)"|'(\/[^'\n]*)'|(\/[\w@%+=:,./-]*))[ \t]*&&[ \t\n]*(\S[^]*)$/;
 /** What would run even where the `cd` ahead of it failed: after a `;`, an `||`, a lone `&` or a new line. */
 const RUNS_ANYWAY = /[;\n\r]|\|\||(?<![&>])&(?![&>])/;
+/** What a `cd` leaves behind it for a command to read: the folder before, and its own last word. */
+const LEFT_BY_CD = /OLDPWD|\$\{?_|~-|(?:cd|pushd)\s+["']?-/;
 
 /**
  * A step and the folder it runs in, said one way. An agent that wakes is back where its session began, and goes to the
  * folder it was in as it asks again: `cd /srv/harbor && make deploy` from anywhere is `make deploy` in /srv/harbor
- * (githost/githost#1004). Only where nothing of it would run if the folder were gone: that would run somewhere else.
+ * (githost/githost#1004). Only where nothing of it would run if the folder were gone, since that would run somewhere
+ * else, and where it reads nothing the `cd` left. One match too many only asks again.
  */
 function stepIn(
   tool: string,
@@ -432,7 +438,8 @@ function stepIn(
     fields === undefined ||
     there === undefined ||
     rest === undefined ||
-    RUNS_ANYWAY.test(rest)
+    RUNS_ANYWAY.test(rest) ||
+    LEFT_BY_CD.test(rest)
   )
     return { input, folder };
   return {

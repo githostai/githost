@@ -242,6 +242,7 @@ void test("a command that goes to its folder first is the same command in that f
     ["cd '/srv/my harbor' && a && b", "/srv/my harbor", "a && b"],
     [' cd  "/srv/my harbor"&& a &> log', "/srv/my harbor", "a &> log"],
     ["cd / && ls", "/", "ls"],
+    ["cd /srv/harbor &&\n  make", "/srv/harbor", "make"],
   ] as const) {
     assert.deepEqual(at(command), [folder, rest], command);
     assert.deepEqual(at(command, null), [folder, rest], command);
@@ -258,6 +259,23 @@ void test("a command that goes to its folder first is the same command in that f
     "cd /srv/harbor && make & rm -rf build",
     "cd /srv/harbor && make &",
     "cd /srv/harbor && make\nrm -rf build",
+    // A shell reads these spaces as part of the word: another program than ./make, or than cd.
+    ...["\u00a0", "\u2028", "\ufeff", "\r", "\v", "\f"].flatMap((c) => [
+      `cd /srv/harbor && ${c}./make`,
+      `cd /srv/harbor &&\n${c}./make`,
+      `${c}cd /srv/harbor && ./make`,
+      `cd${c}/srv/harbor && ./make`,
+      `cd /srv/harbor${c}&& ./make`,
+    ]),
+    // What it reads is left by the cd.
+    'cd /srv/harbor && rm -rf "$OLDPWD"',
+    "cd /srv/harbor && rm -rf ${OLDPWD}",
+    "cd /srv/harbor && rm -rf $_",
+    "cd /srv/harbor && rm -rf ${_}",
+    "cd /srv/harbor && rm -rf ~-/build",
+    "cd /srv/harbor && cd - && make",
+    'cd /srv/harbor && cd "-" && make',
+    "cd /srv/harbor && pushd - && make",
     // Which folder it is can't be told.
     "cd harbor && make",
     "cd ~/harbor && make",
