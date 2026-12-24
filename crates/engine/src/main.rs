@@ -5160,10 +5160,17 @@ const FILLED_FOR: u64 = 250_000;
 /// that client has gone (flight.rs `wanted`).
 fn write_cold(cfg: &Cfg, repo: &str, store: &ranged::Store, fill: &dyn Fn() -> Res<View>, spec: &FetchSpec, out: &mut dyn Write, built: &mut Built) -> Res<()> {
     let began = std::time::Instant::now();
-    let many = WALKED_FROM.max(usize::try_from(store.held() / FILLED_FOR).unwrap_or(usize::MAX));
-    let why = match lacks_at_least(&store, spec, many) {
-        Ok(true) => format!("{many} commits or more"),
-        Ok(false) => {
+    // What the packs hold is asked only for a fetch that lacks WALKED_FROM: it sorts every pack's offsets.
+    let lacks = lacks_at_least(&store, spec, WALKED_FROM).and_then(|lacks| {
+        if !lacks {
+            return Ok(None);
+        }
+        let many = WALKED_FROM.max(usize::try_from(store.held() / FILLED_FOR).unwrap_or(usize::MAX));
+        Ok((many == WALKED_FROM || lacks_at_least(&store, spec, many)?).then_some(many))
+    });
+    let why = match lacks {
+        Ok(Some(many)) => format!("{many} commits or more"),
+        Ok(None) => {
             let mut pack = Capped(Vec::new(), FETCH_BYTES_BY_RANGE);
             let made = write_pack(&store, spec, None, &mut pack, built);
             match (made, store.failure()) {
