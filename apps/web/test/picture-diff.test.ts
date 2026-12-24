@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { picturesOf, svgOf, type Sides } from "../src/lib/picture-diff.ts";
+import {
+  pagesOf,
+  picturesOf,
+  svgOf,
+  type Sides,
+} from "../src/lib/picture-diff.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -67,5 +72,24 @@ void describe("the pictures a diff draws", () => {
     });
     assert.equal(svgOf({ ...svg, omitted: "large" }, sides), undefined);
     assert.equal(svgOf({ ...file, omitted: undefined }, sides), undefined);
+  });
+
+  void test("a web page's own page on each side, and none for a commit only in a pull request's fork", () => {
+    const page = { ...file, path: "boats/names.html", omitted: undefined };
+    const at = (oid: string) =>
+      `/octo/cat/blob?ref=${oid}&path=boats%2Fnames.html`;
+    const { oid } = sides.after;
+    const here = { ...sides, after: { repo: "octo/cat", oid } };
+    assert.deepEqual(pagesOf(page, here), { before: at(A), after: at(oid) });
+    assert.deepEqual(pagesOf({ ...page, status: "added" }, here), {
+      before: undefined,
+      after: at(oid),
+    });
+    // These sides are a fork's pull request's.
+    assert.deepEqual(pagesOf(page, sides), {
+      before: at(A),
+      after: undefined,
+    });
+    assert.equal(pagesOf(file, here), undefined);
   });
 });

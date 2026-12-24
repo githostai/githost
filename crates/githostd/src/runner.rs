@@ -6019,8 +6019,9 @@ impl Runner {
             self.say_here(crate::sign_in::STOPPED_ELSEWHERE);
         }
         // Pressed on a page, not typed here: githost-runner is put in front where its person can see it,
-        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there.
-        if said.is_none() && !was && self.opens_on_runner(false) {
+        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there. The first answer
+        // is no press: a person's first terminal asks for it, and opens on githost-runner by it (`OnDoor::first`).
+        if said.is_none() && !was && !first && self.opens_on_runner(false) {
             self.open_runner();
         }
         more
@@ -10071,7 +10072,18 @@ impl Runner {
             ));
             return Ok(v);
         }
-        let bytes = disk::remove(&self.root(), &f.workdir)?;
+        // The work is saved, and the answer says where. A folder that won't go, as with what its agent made as root in it,
+        // changes nothing of that: it goes with the machine (githost#993).
+        let bytes = match disk::remove(&self.root(), &f.workdir) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                record(
+                    &self.home,
+                    json!({ "warning": format!("{login}'s folder stays until its machine goes: {e}") }),
+                );
+                return Ok(v);
+            }
+        };
         self.with_state(|st| {
             st.ended.remove(login);
             st.ended_at.remove(login);
@@ -14077,7 +14089,8 @@ const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can ca
 /// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 ///
-/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914).
+/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914). Not told that the
+/// browser can sign in (web_door.rs), one told its person it couldn't open the link it was handing them.
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
     if kept {
@@ -14087,7 +14100,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
     if chrome {
         p += &format!(
             "\nThis machine has Chrome and Playwright, so there's nothing to install: `import {{ chromium }} from \
-             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`."
+             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`. To see a private page of \
+             githost's in it, such as one you made, open `${{process.env.GITHOST_SIGNIN}}?next=${{encodeURIComponent(\"/its/path\")}}`: \
+             that signs the browser in as you and goes there."
         );
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
@@ -14555,6 +14570,10 @@ mod tests {
         assert!(told.contains(&format!("from \"{PLAYWRIGHT}\"`")), "{told}");
         assert!(
             told.contains("connectOverCDP(process.env.GITHOST_BROWSER)"),
+            "{told}"
+        );
+        assert!(
+            told.contains("${process.env.GITHOST_SIGNIN}?next=${encodeURIComponent("),
             "{told}"
         );
         assert!(!to_show(true, false).contains("Chrome"));
@@ -16639,7 +16658,7 @@ mod tests {
                 );
             }
         });
-        let up = |at: &str| {
+        let up_in = |home: &Path, at: &str| {
             let cfg = Config {
                 host: at.into(),
                 container: Some(crate::config::Container {
@@ -16651,8 +16670,9 @@ mod tests {
                 }),
                 ..Config::default()
             };
-            Runner::new(d.clone(), cfg, "t", None)
+            Runner::new(home.to_path_buf(), cfg, "t", None)
         };
+        let up = |at: &str| up_in(&d, at);
         let first = up(&at);
         assert!(!first.stands_by());
         assert_eq!(first.stand_by(true), Ok(()));
@@ -16729,6 +16749,42 @@ mod tests {
         *has.lock().unwrap() = (false, pressed);
         assert_eq!(woken.report(), Ok(()));
         assert_eq!(door.first(), None);
+        // Just come up, the first terminal is what asks githost, and it's the only one. Pressed on its page after
+        // that, githost-runner opens beside whatever is there.
+        #[cfg(unix)]
+        if crate::machine_door::tests::no_pty_here().is_none() {
+            use crate::machine_door::Door;
+            let press = |on: bool| {
+                let mut now = has.lock().unwrap();
+                *now = (on, now.1 + 1);
+            };
+            let opened = |r: &Arc<Runner>| {
+                r.sign_in.lock().unwrap().signed_in = Some(false);
+                let door = Door::new("k3y", OnDoor(r.clone())).unwrap();
+                *r.machine_door.lock().unwrap() = Some(door.clone());
+                door.open_first("mona");
+                assert!(wait_until(Duration::from_secs(10), || {
+                    r.known.load(Ordering::SeqCst)
+                }));
+                std::thread::sleep(Duration::from_millis(300));
+                door
+            };
+            for home in ["new", "quiet"] {
+                std::fs::create_dir_all(d.join(home)).unwrap();
+            }
+            press(true);
+            let new = up_in(&d.join("new"), &at);
+            assert_eq!(opened(&new).terminals_opened(), 1);
+            press(false);
+            let quiet = up_in(&d.join("quiet"), &at);
+            let door = opened(&quiet);
+            assert_eq!(door.terminals_opened(), 1);
+            press(true);
+            assert_eq!(quiet.report(), Ok(()));
+            assert!(wait_until(Duration::from_secs(10), || {
+                door.terminals_opened() == 2
+            }));
+        }
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);

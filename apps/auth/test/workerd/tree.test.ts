@@ -1520,6 +1520,7 @@ describe("an organization's agent", () => {
           },
           stop: null,
           incident: null,
+          offline: null,
           creatorLeft: false,
           headId: ACCOUNTS.person,
           retiredAt: null,

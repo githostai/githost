@@ -419,6 +419,35 @@ impl Door {
         Ok(people.len())
     }
 
+    /// `by`'s first terminal, as their page opens it, with no window.
+    #[cfg(all(test, unix))]
+    pub fn open_first(&self, by: &str) {
+        use crate::terminals::{Setup, Which};
+        let machine = self.machine.clone();
+        let env = [("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        let (shell, folder) = ("/bin/sh".to_string(), std::env::temp_dir());
+        self.terminals
+            .open(by, &Which::First, None, |_| Setup {
+                shell: &shell,
+                run: None,
+                before: None,
+                folder: &folder,
+                env: &env,
+                cols: 80,
+                rows: 24,
+                greeting: None,
+                first: Some(Box::new(move || machine.first())),
+                ssh: None,
+            })
+            .unwrap();
+    }
+
+    /// How many terminals have opened here, those that ended too.
+    #[cfg(all(test, unix))]
+    pub fn terminals_opened(&self) -> u32 {
+        self.terminals.opened()
+    }
+
     /// A door with `key`, None when the key is empty (the door then doesn't open).
     pub fn new(key: &str, machine: impl Machine + 'static) -> Option<Arc<Door>> {
         if key.is_empty() {
@@ -2829,7 +2858,7 @@ fn shell(
 }
 
 #[cfg(all(test, unix))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn tmp(name: &str) -> crate::util::TestDir {
@@ -3861,7 +3890,7 @@ mod tests {
     }
 
     /// Why this process can't have a pseudo-terminal, if the OS refuses one outright.
-    fn no_pty_here() -> Option<std::io::Error> {
+    pub(crate) fn no_pty_here() -> Option<std::io::Error> {
         let (mut master, mut slave) = (0, 0);
         // SAFETY: openpty writes the two descriptors it opens, which are closed at once.
         let r = unsafe {

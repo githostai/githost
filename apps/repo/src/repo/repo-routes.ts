@@ -283,9 +283,10 @@ const REPO_ROUTES: readonly Route[] = [
     ],
     subrequests: 3,
     summary:
-      "The ref log: `?before=` newest first (contents:read; `&actor=`, `&move=` and `&since=` keep only some, looking through 1,000 at most), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1). In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
+      "The ref log: `?before=` newest first (contents:read; `?until=` starts at a moment in ms, found by halves; `&actor=`, `&move=` and `&since=` keep only some, looking through 1,000 at most), `?after=` oldest first, or `?format=acceptance` (api's acceptance claim only): the whole log as the acceptance interface's JSON array, streamed in pages, whatever its size. What a later deletion or forced update took back has null ids for a reader who can't write (contents:write, asked when a page holds any: 1). In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
     // An update is its row and whether its tip is kept, its act, and the pull request at its commit (2).
-    rows: { read: 20, written: 0, each: { read: 5, written: 0, most: 1000 } },
+    // A moment is found in at most 54 rows.
+    rows: { read: 75, written: 0, each: { read: 5, written: 0, most: 1000 } },
   },
   {
     aspect: "refs",

@@ -11,8 +11,9 @@ import Label from "./Label.astro";
 import Time from "./Time.astro";
 import Who from "./Who.astro";
 import Path from "./Path.astro";
+import PageLinks from "./PageLinks.astro";
 import PictureDiff from "./PictureDiff.astro";
-import { picturesOf, svgOf, type Sides } from "../lib/picture-diff";
+import { pagesOf, picturesOf, svgOf, type Sides } from "../lib/picture-diff";
 interface Props {
   files: DiffFile[];
   comments?: Comment[];
@@ -54,6 +55,8 @@ const changed = (f: DiffFile) => ({ path: f.path, from: f.oldPath ?? undefined, 
 const picturesIn = (f: DiffFile) => (sides === undefined || f.patch !== null ? undefined : picturesOf(changed(f), sides));
 /** An SVG with lines changed in it: drawn beside them when asked. */
 const svgIn = (f: DiffFile) => (sides === undefined || (f.lines ?? 0) === 0 ? undefined : svgOf(changed(f), sides));
+/** A web page, to be seen as its readers will. */
+const pagesIn = (f: DiffFile) => (sides === undefined ? undefined : pagesOf(changed(f), sides));
 const fileNotes = (path: string) => comments.filter((c) => c.path === path && c.line === null);
 // A long path is cut in the middle: its directory gives way first, so the file name stays readable.
 const dirAndName = (path: string) => { const i = path.lastIndexOf("/") + 1; return [path.slice(0, i), path.slice(i)] as const; };
@@ -115,6 +118,7 @@ const blocks = (f: DiffFile) => { const t = (f.additions ?? 0) + (f.deletions ??
       </summary>
       {fileNotes(f.path).map((c) => <div class="panel-pad small"><Who name={c.author} kind={c.authorKind} /> <span class="muted"><Time at={c.at} /></span><p class="prose">{c.body}</p></div>)}
       {[svgIn(f)].map((svg) => svg !== undefined && <PictureDiff path={f.path} pictures={svg} asked />)}
+      {[pagesIn(f)].map((pages) => pages !== undefined && <PageLinks path={f.path} pages={pages} />)}
       <div class="body" {...(f.binary || f.patch === null || (folded[i] && load !== undefined) ? {} : { tabindex: "0", role: "region", "aria-label": `Diff of ${f.path}, scrollable` })}>
         {folded[i] && load !== undefined ? (
           <p class="panel-pad muted left-out">

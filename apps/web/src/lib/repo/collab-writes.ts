@@ -24,6 +24,7 @@ import { accountIds, onRepo } from "./collab";
 import { namedIn } from "../mentions";
 import { mentionIds } from "../reach";
 import { sendOnce } from "./send-once";
+import { typedNames } from "./typed-names";
 
 /** Issues read to find those titled with some words: a body's matches come too, and are dropped. */
 const TITLED_READ = 30;
@@ -34,10 +35,11 @@ const MAX_ASSIGNEES = 10;
 const refused = (message: string): HttpError =>
   new HttpError({ status: 422, type: "contract", message });
 
-/** Logins nobody goes by, in words: an agent's is its owner's and its own (`ada/builder-1`). */
-export function noOne(logins: readonly string[]): string {
+/** Names nobody goes by in `full` (`owner/name`), where its owner's agents go by their own names (typed-names.ts). */
+export function noOne(logins: readonly string[], full: string): string {
   const bare = logins.some((l) => !l.includes("/"));
-  return `No one goes by ${logins.join(", ")}${bare ? ". Name an agent as owner/name, as on its page" : ""}`;
+  const owner = full.split("/")[0] ?? "";
+  return `No one goes by ${logins.join(", ")}${bare ? `, and ${owner} has no agent called that. Name anybody else's agent as owner/name` : ""}`;
 }
 
 /** A positive integer from a form's id, or a 422. */
@@ -114,13 +116,9 @@ export function repoIssueWrites(
       if (logins.length > MAX_ASSIGNEES)
         throw refused(`At most ${MAX_ASSIGNEES} people can be assigned`);
       const { logins: named, teams } = candidates(u.body ?? "", repo.full);
-      const asked = [...new Set([...logins, ...named])];
-      const ids =
-        asked.length === 0
-          ? new Map<string, number>()
-          : await accountIds(s, asked);
-      const missing = logins.filter((l) => !ids.has(l.toLowerCase()));
-      if (missing.length > 0) throw refused(noOne(missing));
+      const { typed, ids } = await typedNames(s, repo.full, logins, named);
+      const missing = logins.filter((l) => !typed.has(l.toLowerCase()));
+      if (missing.length > 0) throw refused(noOne(missing, repo.full));
       const mentioned = named.flatMap((l) => ids.get(l.toLowerCase()) ?? []);
       const patch: Issues.Patch & IssuesClient.Mentions = {
         ...(u.title === undefined
@@ -142,7 +140,11 @@ export function repoIssueWrites(
         ...(u.assignees === undefined
           ? {}
           : {
-              assignees: logins.flatMap((l) => ids.get(l.toLowerCase()) ?? []),
+              assignees: [
+                ...new Set(
+                  logins.flatMap((l) => typed.get(l.toLowerCase())?.id ?? []),
+                ),
+              ],
             }),
         ...(u.milestone === undefined ? {} : { milestone: u.milestone }),
         ...(u.type === undefined ? {} : { type: u.type }),
@@ -325,11 +327,9 @@ export async function openIssue(
   if (assignees.length > MAX_ASSIGNEES)
     throw refused(`At most ${MAX_ASSIGNEES} people can be assigned`);
   const { logins: mentioned, teams } = candidates(o.body, repo.full);
-  const asked = [...new Set([...assignees, ...mentioned])];
-  const ids =
-    asked.length === 0 ? new Map<string, number>() : await accountIds(s, asked);
-  const missing = assignees.filter((l) => !ids.has(l.toLowerCase()));
-  if (missing.length > 0) throw refused(noOne(missing));
+  const { typed, ids } = await typedNames(s, repo.full, assignees, mentioned);
+  const missing = assignees.filter((l) => !typed.has(l.toLowerCase()));
+  if (missing.length > 0) throw refused(noOne(missing, repo.full));
   const create: Issues.Create & IssuesClient.Mentions = {
     title: o.title,
     body: o.body,
@@ -338,7 +338,11 @@ export async function openIssue(
     ...(o.labels.length > 0 ? { labels: o.labels } : {}),
     ...(assignees.length > 0
       ? {
-          assignees: assignees.flatMap((l) => ids.get(l.toLowerCase()) ?? []),
+          assignees: [
+            ...new Set(
+              assignees.flatMap((l) => typed.get(l.toLowerCase())?.id ?? []),
+            ),
+          ],
         }
       : {}),
     ...(o.milestone === undefined ? {} : { milestone: o.milestone }),

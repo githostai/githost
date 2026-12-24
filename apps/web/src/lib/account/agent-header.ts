@@ -429,7 +429,14 @@ export function headerOf(
     short,
     name:
       a.name !== null && a.name !== login && a.name !== short ? a.name : null,
-    state: held === null ? shown : { ...shown, held: { didnt: held.didnt } },
+    state: {
+      ...shown,
+      ...(held !== null
+        ? { held: { didnt: held.didnt } }
+        : a.offline !== null
+          ? { offline: { called: a.offline.called, elsewhere: true } }
+          : {}),
+    },
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -705,7 +712,7 @@ export function waitsFor(
   if (!h.stateKnown || h.state.why !== null) return null;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
-    return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back, or when it starts somewhere else.`;
+    return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack?.unread === true)
     return `${h.short} hasn't read that answer yet. It reads this with it.`;

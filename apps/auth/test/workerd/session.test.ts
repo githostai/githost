@@ -992,6 +992,7 @@ const laptopGone = async (desk: boolean): Promise<void> => {
         online: false,
         room: 2,
         cannotStart: null,
+        gone: null,
       });
     },
   );
@@ -2510,8 +2511,8 @@ describe("starting", () => {
     expect(await last()).toMatchObject({
       state: "asleep",
       cause: "machine-lost",
-      // For a home that doesn't know `offline` yet; one that does keeps only that.
-      stopped: { cause: "machine-lost" },
+      // It waits for that computer, and nothing stopped it.
+      stopped: null,
       offline: { account: ACCOUNTS.person, computer: "laptop", since: 1_000 },
     });
     // Written to since, its wake is held in that computer's queue: that asks nobody for anything (githost#926).
@@ -3077,6 +3078,7 @@ describe("starting", () => {
           online: true,
           room: 2,
           cannotStart: null,
+          gone: null,
         });
       },
     );
@@ -7874,17 +7876,8 @@ describe("a computer that went offline with agents on it, to its person", () => 
         .map((m) => m.body)
         .filter((b) => JSON.stringify(b).includes("computer-offline:cs1:10"));
     expect(await told()).toEqual([]);
-    // Back, it settles the line an earlier version may have sent them.
     expect((await link(true, 20)).status).toBe(204);
-    expect(await told()).toMatchObject([
-      {
-        settled: true,
-        subject: {
-          title: "harbor is back online",
-          url: "/settings/runners/cs1",
-        },
-      },
-    ]);
+    expect(await told()).toEqual([]);
   });
 
   it("names on an organization's computer only the agents its person sees there, and counts the rest", () => {
