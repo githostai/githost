@@ -12523,6 +12523,7 @@ export function register(on) {
       expect(v.length === 0, v.join("\n    "));
       const wrong = await b.post(page, {
         action: "visibility",
+        public: "true",
         verify: "e2e-new",
       });
       expect(
@@ -12533,8 +12534,20 @@ export function register(on) {
       );
       const r = await b.post(page, {
         action: "visibility",
+        public: "true",
         verify: "ada/e2e-new",
       });
+      // Pressed again on a page left open: it stays as it was meant to be.
+      const again = await b.post(page, {
+        action: "visibility",
+        public: "true",
+        verify: "ada/e2e-new",
+      });
+      expect(
+        again.status === 303 &&
+          again.location?.includes("was+already+public") === true,
+        `made public twice: ${again.status} ${again.location}`,
+      );
       expect(
         r.status === 303 && r.location!.includes("done="),
         `visibility: ${r.status} ${r.location}`,
@@ -13292,6 +13305,7 @@ export function register(on) {
       if (!(await b.get(general)).html.includes("This repository is public."))
         await b.post(general, {
           action: "visibility",
+          public: "true",
           verify: "ada/e2e-new",
         });
       const out = browser();
@@ -15420,6 +15434,12 @@ export function register(on) {
           plain(r.html).includes("Where githost keeps it"),
         `${page}: the wiki page it left isn't offered: ${v.join("\n    ")}`,
       );
+      // Its other address, asked for again now that wiki pages were left: reading them is 4 calls, however many
+      // there are, and more than MORE_TO_SHOW.
+      expect(
+        (await b.get(`/agents/ada%2Fada-runs/sessions/${sid}`)).status === 200,
+        `${page}, by its other address, asked again`,
+      );
       const asks = await b.get(`${page}?confirm=discard-wiki`);
       v = await audit(`${page}?confirm=discard-wiki`, asks.html);
       expect(
@@ -15649,6 +15669,7 @@ export function register(on) {
       for (const now of ["public", "private"]) {
         const turned = await b.post(birds, {
           action: "visibility",
+          public: String(now === "public"),
           verify: "ada/valley-birds",
         });
         const says = (await b.get(minute)).html;

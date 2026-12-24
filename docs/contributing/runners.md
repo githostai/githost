@@ -173,6 +173,7 @@ In a container, the agent's home is saved to storage outside it (`memory.rs`):
 - **githost hears "asleep" only after the save,** and the container stays until githost has heard.
 - **When a container is told to stop, save first.** There are about four and a half seconds.
 - **Don't save what can be made again,** such as `node_modules` and `target`, or Claude Code's record of open sessions. Put back after a crash, that record says the conversation is open elsewhere, and Claude Code opens a copy without our settings.
+- **What can't be read isn't saved, and its agent hears which files** (githost/githost#985). A file root made for itself is one: githost-runner never reads it with `sudo`, since the mode is somebody's word about who may. An older copy stays saved if there is one. The agent hears while the machine is up, beside what its next tool answers (`unsaved-word`, which the hook before each tool takes), or in the words it's woken with. If the machine goes first, the saved manifest has the names (`unread`), and the next wake says once what didn't come back.
 
 ## Waking
 
@@ -231,6 +232,9 @@ A stop, a retirement and a renewal push what the agent hadn't pushed (`ended.rs`
   - One that neither has is named in a note, and holds nothing up. One githost never takes is left out by name.
   - An uncommitted file that `.gitattributes` keeps in Git LFS goes there too, at any size githost takes. It has a third of the time there is, and goes whole with the rest if it doesn't get there. One too large to go whole has all of that time, and the save fails until it's there.
   - A bundle has the pointers alone. Beside it is named where git-lfs's copies are, and a retired agent's download has them.
+- **A file that can't be read is left out by name too** (githost/githost#985). The rest is saved, and the branch has that file as it was last committed, since nobody deleted it. A folder that can't be opened is the same for all that's in it. githost-runner never opens one for itself, with `sudo` or a change of its mode: the mode is somebody's word about who may read the file, and a save goes where many can.
+  - **Closed to it by permission, or by a path too long,** the save is done, and the machine goes when it would have: another try would say the same. Nobody can download the file, so the answer names it, and on the agent's own machine says that it goes with the machine.
+  - **For any other error,** such as a disk that fails to read, the rest is saved and the save isn't done (`Kept::again`). The folder stays, and it's tried again as a failed save is, on the same branch unless something has changed. If no try reads the file, what's said last is still so: the branch, and the file that isn't on it.
 - **When githost says to wait, githostd waits and asks again,** for up to five minutes over the session's repositories. What it still can't push stays in the agent's folder. After those minutes no further part is begun, but each try sends one at least.
 - **What githost won't take is kept as a bundle in the agent's folder,** under `.githost-kept`, so a person can fetch from it. That covers a repository the agent may only read: the clone is compared with what it last fetched, and one with nothing new in it is left alone.
 - **The agent's person is told when work couldn't be pushed,** and whether its folder was saved. When everything was pushed, a folder that couldn't be saved is only logged.
