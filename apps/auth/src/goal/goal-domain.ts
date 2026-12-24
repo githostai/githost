@@ -92,11 +92,22 @@ async function postAnswered(
   return new Response(null, { status: 204 });
 }
 
+/** POST /goal/merged. */
+async function postMerged(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = GoalOps.parseMergedBody(await AccountOps.readJson(request));
+  GoalOps.merged(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 export {
   getGoal,
   getHistory,
   getOpens,
   postAnswered,
+  postMerged,
   postAsked,
   postCall,
   postClaim,

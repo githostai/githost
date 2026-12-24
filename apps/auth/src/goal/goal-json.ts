@@ -48,6 +48,14 @@ function calledOf(v: Readonly<Record<string, unknown>>): Goal.Called {
     reason: str(v.reason, "call"),
     evidence: evidenceOf(v.evidence),
     overrules: v.overrules === null ? null : int(v.overrules, "call"),
+    ...(isRecord(v.merged)
+      ? {
+          merged: {
+            repo: str(v.merged.repo, "call"),
+            number: int(v.merged.number, "call"),
+          },
+        }
+      : {}),
   };
 }
 
@@ -58,6 +66,21 @@ function claim(text: string | null): Goal.Claim | null {
   if (text === null) return null;
   const v = parse(text, "claim");
   return { at: int(v.at, "claim"), evidence: evidenceOf(v.evidence) };
+}
+
+function merged(text: string | null): Goal.Merged[] {
+  const all: unknown = text === null ? [] : JSON.parse(text);
+  if (!Array.isArray(all)) throw malformed("merged");
+  return all.map((m: unknown) => {
+    if (!isRecord(m)) throw malformed("merged");
+    return {
+      by: int(m.by, "merged"),
+      repoId: int(m.repoId, "merged"),
+      repo: str(m.repo, "merged"),
+      number: int(m.number, "merged"),
+      at: int(m.at, "merged"),
+    };
+  });
 }
 
 function lastCall(text: string | null): Goal.LastCall | null {
@@ -125,4 +148,4 @@ function rest(text: string): Session.Rest {
   };
 }
 
-export { claim, issue, lastCall, rest, said };
+export { claim, issue, lastCall, merged, rest, said };

@@ -41,6 +41,8 @@ type AuditWhy =
   | AuditedCause
   /** It stood when recording began. */
   | "already-there"
+  /** A person merged the pull request an agent gave to show its goal is done (githost#1038). */
+  | "merged"
   /** A repository put back as it was at an earlier moment. */
   | "restored"
   /** Nobody who could act owned the organization, so a site administrator named an owner. */

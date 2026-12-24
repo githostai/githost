@@ -2173,6 +2173,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "goal",
     method: "POST",
+    path: "/goal/merged",
+    accepts: [service(["auth"], "inbox/wake")],
+    subrequests: 0,
+    rows: { read: 70, written: 28 },
+    summary:
+      "{by, repoId, repo, number, at}: somebody else merged a pull request the agent opened. It waits for a review of that one no more. Merged by the person who set its goal, and the one thing the agent gave to show it's done, that's their Done; before the agent says so, it's kept until it does. Wakes nobody. 204.",
+  },
+  {
+    aspect: "goal",
+    method: "POST",
     path: "/goal/calls",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,

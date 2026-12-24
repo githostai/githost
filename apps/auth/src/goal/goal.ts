@@ -14,6 +14,8 @@ const MAX_REASON = 10_000;
 /** Most pieces of evidence a claim names, and the characters of each. */
 const MAX_EVIDENCE = 5;
 const MAX_EVIDENCE_REF = 500;
+/** The most of an agent's merged pull requests kept beside its goal. */
+const MAX_MERGED = 10;
 /** Most characters of a reason's first line, where only its lead is shown. */
 const MAX_LEAD = 280;
 /** A history page's most acts, and how many when none is asked. */
@@ -67,6 +69,16 @@ interface GoalClaim {
 
 type GoalVerdict = "done" | "not_yet";
 
+/** A pull request of the agent's that somebody else merged. */
+interface GoalMerged {
+  readonly by: number;
+  readonly repoId: number;
+  /** `owner/name`, as it was merged. */
+  readonly repo: string;
+  readonly number: number;
+  readonly at: number;
+}
+
 /** A call as its act says it. */
 interface GoalCalled {
   readonly verdict: GoalVerdict;
@@ -75,6 +87,8 @@ interface GoalCalled {
   readonly evidence: readonly GoalEvidence[];
   /** The act it overruled, by its number; null when it overruled none. */
   readonly overrules: number | null;
+  /** Nobody pressed Done: they merged this pull request, the one thing the agent gave to show it (githost#1038). */
+  readonly merged?: Pick<GoalMerged, "repo" | "number"> | undefined;
 }
 
 interface GoalLastCall extends GoalCalled {
@@ -96,6 +110,8 @@ interface GoalVal extends GoalWords {
   readonly acts: number;
   readonly claim: GoalClaim | null;
   readonly lastCall: GoalLastCall | null;
+  /** What of its own was merged since the goal was set, newest first: at most MAX_MERGED. */
+  readonly merged: readonly GoalMerged[];
   /** When the agent read it as it is now; 0: not yet; null: set before githost kept this. */
   readonly heardAt: number | null;
 }
@@ -320,6 +336,42 @@ function doneWords(reason: string, login: string): string {
   );
 }
 
+const PULL_REF = /^([\w.-]+\/[\w.-]+)#(\d+)$/;
+const PULL_PATH = /^\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)\/?$/;
+
+/** Whether `ref`, as an agent gives evidence, names this pull request here: `owner/name#12`, or its address on `origin`. */
+function namesPull(
+  ref: string,
+  pull: Pick<GoalMerged, "repo" | "number">,
+  origin: string,
+): boolean {
+  const url = URL.canParse(ref) ? new URL(ref) : null;
+  // One comment there isn't the pull request.
+  const at =
+    PULL_REF.exec(ref) ??
+    (url?.origin === origin && url.hash === ""
+      ? PULL_PATH.exec(url.pathname)
+      : null);
+  return (
+    at?.[1]?.toLowerCase() === pull.repo.toLowerCase() &&
+    Number(at[2]) === pull.number
+  );
+}
+
+/**
+ * The merge that already answers the goal it says is done: whoever set the goal merged the one thing the agent gave to
+ * show it, since the goal was set or last called not yet.
+ */
+function mergeAnswers(goal: GoalVal, origin: string): GoalMerged | undefined {
+  const { claim, lastCall, setBy, setAt, version } = goal;
+  const [shown, ...more] = claim?.evidence ?? [];
+  if (shown?.kind !== "pull_request" || more.length > 0) return undefined;
+  const since = lastCall?.version === version ? lastCall.at : setAt;
+  return goal.merged.find(
+    (m) => m.by === setBy && m.at > since && namesPull(shown.ref, m, origin),
+  );
+}
+
 /** A goal's body as a session's first words: whole where they fit, else its start and where the rest is. */
 function briefOf(body: string): string | null {
   if (body.trim() === "") return null;
@@ -369,6 +421,7 @@ export type {
   GoalClaim as Claim,
   GoalClaimBody as ClaimBody,
   GoalEvidence as Evidence,
+  GoalMerged as Merged,
   GoalHistory as History,
   GoalIssue as Issue,
   GoalLastCall as LastCall,
@@ -398,6 +451,7 @@ export {
   MAX_EVIDENCE,
   MAX_EVIDENCE_REF,
   MAX_HISTORY,
+  MAX_MERGED,
   MAX_REASON,
   MAX_SENTENCE,
   STATES,
@@ -405,6 +459,7 @@ export {
   doneWords,
   isHeld,
   leadOf,
+  mergeAnswers,
   notYetWords,
   ofSession,
   standingNotYet,

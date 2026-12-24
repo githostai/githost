@@ -205,6 +205,17 @@ function parseAskedBody(body: unknown): Goal.AskedBody {
   return { what: asked, asks, at: when };
 }
 
+/** POST /goal/merged's body. */
+function parseMergedBody(body: unknown): Goal.Merged {
+  const message: unknown = isRecord(body)
+    ? { ...body, kind: "merged", agentId: 1 }
+    : body;
+  if (!Inbound.isWakeQueueMessage(message) || message.kind !== "merged")
+    throw invalid("{by, repoId, repo: owner/name, number, at}");
+  const { by, repoId, repo, number, at } = message;
+  return { by, repoId, repo, number, at };
+}
+
 /** POST /goal/answered's body. */
 function parseAnsweredBody(body: unknown): Goal.AnsweredBody {
   const { wrote, goalAt } = isRecord(body) ? body : {};
@@ -633,6 +644,8 @@ function claim(
       body.version,
     );
     GoalSql.claim(sql, agent.accountId, body.evidence, now);
+    // They merged it before the agent said so: there's nothing left to ask them.
+    if (settledByMerge(context, agent.login, now)) return;
     GoalToldOps.changed(context, now);
     enqueueNews(
       context,
@@ -669,6 +682,152 @@ function requireVersion(goal: Goal.Val, version: number | null): void {
     );
 }
 
+/** A call on `goal` by whoever may make it, and everyone it concerns told. In the transaction of its act; the session after. */
+function callAs(
+  context: Account.Context,
+  login: string,
+  before: Goal.Val,
+  said: Pick<Goal.Called, "verdict" | "reason" | "merged">,
+  by: number,
+  now: number,
+): Session.Val | undefined {
+  const { sql } = context;
+  const { verdict, reason, merged } = said;
+  const standing = standingCall(before);
+  const after = GoalSql.call(
+    sql,
+    context.entity.accountId,
+    before,
+    {
+      verdict,
+      reason,
+      evidence: before.claim?.evidence ?? standing?.evidence ?? [],
+      overrules: standing?.seq ?? null,
+      ...(merged === undefined ? {} : { merged }),
+    },
+    { by, now },
+  );
+  GoalToldOps.changed(context, now);
+  audit(context, before, after);
+  if (standing !== null && standing.by !== by)
+    enqueueMessage(context, {
+      to: standing.by,
+      from: by,
+      at: now,
+      text:
+        "Your call on " +
+        login +
+        "'s goal was overruled, " +
+        verdictSaid(verdict) +
+        ": " +
+        reason,
+    });
+  const done = verdict === "done";
+  // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
+  // answered what it asked.
+  if (!isAgentId(by))
+    QueueSql.enqueue<GoalActor.GoalAnswered>(
+      sql,
+      {
+        type: "goal/answered",
+        to: by,
+        issue: before.issue,
+        at: now,
+        ...(done ? {} : { notYet: true as const }),
+      },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+  if (done) BudgetLowOps.settleDone(context, now);
+  return SessionOps.followGoal(context, {
+    goal: done ? null : Goal.toSession(before),
+    message: done ? null : Goal.notYetWords(reason, null),
+    by,
+    now,
+    said: done
+      ? Goal.doneWords(reason, login)
+      : before.sentence + " (called not yet: " + Goal.leadOf(reason) + ")",
+  });
+}
+
+/**
+ * Where whoever set the goal has already merged the one thing that shows it, their merge is the Done they'd be asked for
+ * (githost#1038). Whether it was. The agent sleeps on: a goal called done wakes nobody. In the caller's transaction.
+ */
+function settledByMerge(
+  context: Account.Context,
+  login: string,
+  now: number,
+): boolean {
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  // A merge by an agent answers nothing: done is its lead's to judge.
+  if (goal?.state !== "says_done" || isAgentId(goal.setBy)) return false;
+  const merge = Goal.mergeAnswers(goal, context.env.PUBLIC_ORIGIN);
+  if (merge === undefined || !mayCall(chainOf(context), merge.by, goal))
+    return false;
+  const { by, repo, number } = merge;
+  AuditActs.within(
+    context,
+    now,
+    {
+      by: { kind: "user", id: by, owner: null, chain: [] },
+      through: null,
+      login: null,
+    },
+    "merged",
+    () =>
+      callAs(
+        context,
+        login,
+        goal,
+        {
+          verdict: "done",
+          reason: "Merged " + repo + "#" + String(number) + ".",
+          merged: { repo, number },
+        },
+        by,
+        now,
+      ),
+  );
+  return true;
+}
+
+/**
+ * POST /goal/merged (the wake consumer): somebody else merged a pull request the agent opened. It waits for a review of
+ * that one no more, whoever merged it, and where whoever set its goal did, that's their Done, now or once the agent says
+ * it's done. A repeat finds it kept and changes nothing. Nobody is woken: what a merge wakes for is the Inbox's.
+ */
+function merged(
+  access: Account.ContextAccess,
+  merge: Goal.Merged,
+  now: number,
+): void {
+  const { context } = access;
+  const { accountId } = context.entity;
+  SessionOps.requireActingFor(access, accountId);
+  if (context.entity.type !== "Bot" || merge.by === accountId) return;
+  const { login } = SessionOps.refreshAgent(context);
+  context.storage.transactionSync(() => {
+    SessionOps.takeMerge(context, merge);
+    const goal = GoalSql.select(context.sql, accountId);
+    const known = goal?.merged.some(
+      (m) => m.repoId === merge.repoId && m.number === merge.number,
+    );
+    if (
+      goal === undefined ||
+      !Goal.isHeld(goal.state) ||
+      merge.at <= goal.setAt ||
+      known === true
+    )
+      return;
+    GoalSql.setMerged(
+      context.sql,
+      accountId,
+      [merge, ...goal.merged].slice(0, Goal.MAX_MERGED),
+    );
+    settledByMerge(context, login, now);
+  });
+}
+
 /**
  * POST /goal/calls: its supervisor, or anyone above them, calls it done (the agent has no goal then)
  * or not yet (it keeps it), with a reason the agent hears. Over a call that stands, it overrules it,
@@ -696,62 +855,7 @@ async function call(
         message:
           "Whoever set the goal calls it, or someone above them; a call is overruled only from above it",
       });
-    const standing = standingCall(before);
-    const after = GoalSql.call(
-      sql,
-      accountId,
-      before,
-      {
-        verdict: body.verdict,
-        reason: body.reason,
-        evidence: before.claim?.evidence ?? standing?.evidence ?? [],
-        overrules: standing?.seq ?? null,
-      },
-      { by: by.id, now },
-    );
-    GoalToldOps.changed(context, now);
-    audit(context, before, after);
-    if (standing !== null && standing.by !== by.id)
-      enqueueMessage(context, {
-        to: standing.by,
-        from: by.id,
-        at: now,
-        text:
-          "Your call on " +
-          agent.login +
-          "'s goal was overruled, " +
-          verdictSaid(body.verdict) +
-          ": " +
-          body.reason,
-      });
-    const done = body.verdict === "done";
-    // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
-    // answered what it asked.
-    if (!isAgentId(by.id))
-      QueueSql.enqueue<GoalActor.GoalAnswered>(
-        sql,
-        {
-          type: "goal/answered",
-          to: by.id,
-          issue: before.issue,
-          at: now,
-          ...(done ? {} : { notYet: true as const }),
-        },
-        { priority: Queue.PRIORITY_BACKGROUND },
-      );
-    if (done) BudgetLowOps.settleDone(context, now);
-    return SessionOps.followGoal(context, {
-      goal: done ? null : Goal.toSession(before),
-      message: done ? null : Goal.notYetWords(body.reason, null),
-      by: by.id,
-      now,
-      said: done
-        ? Goal.doneWords(body.reason, agent.login)
-        : before.sentence +
-          " (called not yet: " +
-          Goal.leadOf(body.reason) +
-          ")",
-    });
+    return callAs(context, agent.login, before, body, by.id, now);
   });
   // Called done, it has nothing to wake for.
   if (followed !== undefined && body.verdict === "not_yet")
@@ -1318,6 +1422,8 @@ export {
   answered,
   asked,
   parseAnsweredBody,
+  parseMergedBody,
+  merged,
   parseAskedBody,
   parseRestBody,
   parseSetBody,

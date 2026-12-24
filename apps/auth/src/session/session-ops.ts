@@ -1435,6 +1435,29 @@ function takeAnswers(
   });
 }
 
+/** Somebody merged a pull request of the agent's: it waits for a review of it no more, whoever that was asked of. In the caller's transaction. */
+function takeMerge(
+  context: Account.Context,
+  merge: Pick<Goal.Merged, "by" | "repoId" | "number" | "at">,
+): void {
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  const rest =
+    live === undefined ? null : GoalSql.selectRest(context.sql, live);
+  if (live === undefined || rest === null || rest.as !== "waiting") return;
+  const ended = (w: Session.RestOn): boolean =>
+    w.on === "review" &&
+    w.answeredAt === undefined &&
+    w.repoId === merge.repoId &&
+    w.thing === "pull/" + String(merge.number);
+  if (!rest.what.some(ended)) return;
+  setRest(context, live, {
+    ...rest,
+    what: rest.what.map((w) =>
+      ended(w) ? { ...w, account: merge.by, answeredAt: merge.at } : w,
+    ),
+  });
+}
+
 /**
  * Whether what somebody wrote, `x`, can answer `w`, asked `at`. A message says what it answers where it was written
  * under one question, or on a page that showed those by then (githost#955): another still waits, since they may never
@@ -11613,6 +11636,8 @@ export {
   sameWait,
   setRest,
   takeAnswers,
+  takeMerge,
+  requireActingFor,
   tellRested,
   tellUnheard,
   tellLink,

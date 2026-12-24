@@ -27,6 +27,7 @@ import {
   makeWorld,
   principalSeal,
   sentTo,
+  serviceSeal,
   storeRunner,
   stubOf,
 } from "./replay.ts";
@@ -875,6 +876,174 @@ describe("an agent's goal", () => {
     it("with no brief, nothing is added", async () => {
       await set({ ...WORDS, body: "" });
       expect(await begin()).toMatchObject({ message: null, job: undefined });
+    });
+  });
+
+  describe("a merge by whoever set it is their Done (githost#1038)", () => {
+    const PULL: Goal.Evidence = { kind: "pull_request", ref: "mona/site#12" };
+    /** Merged by `by`, `after` ms from now. */
+    const merge = async (more: Partial<Goal.Merged> = {}) => {
+      const response = await stubOf("agent").fetch("https://auth/goal/merged", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("auth", "inbox/wake", { for: AGENT })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          by: ACCOUNTS.person,
+          repoId: SITE,
+          repo: "mona/site",
+          number: 12,
+          at: Date.now() + 1,
+          ...more,
+        }),
+      });
+      await response.text();
+      return response.status;
+    };
+    const now = async () =>
+      (await call("person", "GET", "/goal")).body as Goal.Read;
+    const DONE = {
+      goal: null,
+      lastCall: {
+        verdict: "done",
+        by: ACCOUNTS.person,
+        reason: "Merged mona/site#12.",
+        evidence: [PULL],
+        merged: { repo: "mona/site", number: 12 },
+      },
+    };
+    /** What the person was told that the agent says of its goal. */
+    const askedOf = async () => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      ).filter((s) => JSON.stringify(s.body).includes("goal-message:")).length;
+    };
+
+    it("where the agent had said it was done, and they can still say not yet", async () => {
+      await start(null);
+      await set();
+      await claim([PULL]);
+      expect(await merge()).toBe(204);
+      expect(await now()).toMatchObject(DONE);
+      // Told again, nothing changes.
+      expect(await merge()).toBe(204);
+      expect((await now()).lastCall).toMatchObject({ seq: 3 });
+      expect((await judge("not_yet")).status).toBe(201);
+      expect(await now()).toMatchObject({ goal: { state: "working" } });
+    });
+
+    it("where they merged it before the agent said so: it's done at once, and they aren't asked", async () => {
+      await set();
+      expect(await merge()).toBe(204);
+      expect(await goalState()).toBe("working");
+      const answer = await claim([
+        { ...PULL, ref: env.PUBLIC_ORIGIN + "/mona/site/pull/12" },
+      ]);
+      expect(answer.body).toMatchObject({
+        goal: null,
+        lastCall: { by: ACCOUNTS.person, merged: DONE.lastCall.merged },
+      });
+      expect(await askedOf()).toBe(0);
+    });
+
+    it("lets a sleeping agent sleep", async () => {
+      await start(null);
+      await set();
+      await claim([PULL]);
+      await runDurableObjectAlarm(stubOf("agent"));
+      await moveTo("asleep");
+      const jobs = (await sentTo(env.RunnerQueueDomain, "rr1")).length;
+      const told = (await sentTo(env.InboxDomain, "i" + String(AGENT))).length;
+      await merge();
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect(
+        (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+          .slice(told)
+          .map((s) => s.body),
+      ).toMatchObject([{ reason: "state_change" }]);
+      expect(await sentTo(env.RunnerQueueDomain, "rr1")).toHaveLength(jobs);
+      expect((await live())?.state).toBe("asleep");
+    });
+
+    it("and nothing else is: somebody else's, one of two things given, another one, or one from before the goal", async () => {
+      const stands = async () => expect(await goalState()).toBe("says_done");
+      await set();
+      await claim([PULL]);
+      await merge({ by: ACCOUNTS.stranger });
+      await stands();
+      await set();
+      await claim([PULL, { kind: "comment", ref: "mona/site#13" }]);
+      await merge();
+      await stands();
+      await set();
+      await claim([{ ...PULL, ref: "mona/site#13" }]);
+      await merge();
+      await stands();
+      await set();
+      await claim([
+        { ...PULL, ref: "https://elsewhere.test/mona/site/pull/12" },
+      ]);
+      await merge();
+      await stands();
+      await set();
+      await merge({ at: Date.now() - 60_000 });
+      await claim([PULL]);
+      await stands();
+      expect(await askedOf()).toBe(5);
+    });
+
+    it("nor one from before they said not yet", async () => {
+      await set();
+      await merge();
+      await inAgent((c) =>
+        c.sql.exec("UPDATE Goal SET setAt = setAt - 1000").toArray(),
+      );
+      await claim([{ kind: "comment", ref: "mona/site#12" }]);
+      await new Promise((r) => setTimeout(r, 5));
+      await judge("not_yet");
+      await claim([PULL]);
+      expect(await goalState()).toBe("says_done");
+    });
+
+    it("nor an agent's, whose lead still judges it", async () => {
+      await inAgent((c) => {
+        c.sql
+          .exec(
+            "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?1, ?2, ?3) " +
+              "ON CONFLICT (accountId) DO UPDATE SET creatorId = ?2, chain = ?3 RETURNING accountId",
+            AGENT,
+            LEAD,
+            JSON.stringify([LEAD, ACCOUNTS.person]),
+          )
+          .toArray();
+      });
+      expect((await set(WORDS, "lead")).status).toBe(200);
+      await claim([PULL]);
+      await merge({ by: LEAD });
+      expect(await goalState()).toBe("says_done");
+    });
+
+    it("ends the agent's wait for a review of it, whoever merged it", async () => {
+      await start(null);
+      await set();
+      const wait = {
+        on: "review",
+        account: ACCOUNTS.person,
+        repoId: SITE,
+        thing: "pull/12",
+      };
+      await rest({ as: "waiting", on: ["review"], what: [wait] });
+      await merge({ number: 13 });
+      expect((await lastRest())?.what).toEqual([wait]);
+      const at = Date.now() + 1;
+      await merge({ by: ACCOUNTS.stranger, at });
+      expect((await lastRest())?.what).toEqual([
+        { ...wait, account: ACCOUNTS.stranger, answeredAt: at },
+      ]);
     });
   });
 

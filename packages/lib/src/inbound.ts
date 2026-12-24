@@ -211,7 +211,22 @@ interface InboundCoverMessage {
   readonly at: number;
 }
 
+/** A pull request the agent opened was merged by somebody else: it wakes nothing by itself (githost#1038). */
+interface InboundMergedMessage {
+  readonly kind: "merged";
+  readonly agentId: number;
+  /** Who merged it. */
+  readonly by: number;
+  readonly repoId: number;
+  /** The repository's full name as it was merged, `owner/name`. */
+  readonly repo: string;
+  readonly number: number;
+  /** When it was merged. */
+  readonly at: number;
+}
+
 type InboundWakeQueueMessage =
+  | InboundMergedMessage
   | InboundWakeMessage
   | InboundTookMessage
   | InboundGoneMessage
@@ -883,6 +898,14 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
   if (!isRecord(v) || !isId(v["agentId"]) || !isTime(v["at"])) return false;
   if (v["kind"] === "took")
     return v["window"] === undefined || v["window"] === true;
+  if (v["kind"] === "merged")
+    return (
+      isId(v["by"]) &&
+      isId(v["repoId"]) &&
+      isId(v["number"]) &&
+      typeof v["repo"] === "string" &&
+      /^[^/\s]+\/[^/\s]+$/.test(v["repo"])
+    );
   if (v["kind"] === "gone" || v["kind"] === "gave-up" || v["kind"] === "cover")
     return true;
   return (
@@ -1604,6 +1627,7 @@ export type {
   InboundWakeMessage as WakeMessage,
   InboundGoneMessage as GoneMessage,
   InboundTookMessage as TookMessage,
+  InboundMergedMessage as MergedMessage,
   InboundCoverMessage as CoverMessage,
   InboundWakeQueueMessage as WakeQueueMessage,
   InboundSessionState as SessionState,

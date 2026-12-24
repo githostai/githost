@@ -247,6 +247,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "adder-gone": "as whoever added it can no longer add one there",
   "org-deleted": "as the organization was deleted",
   "adopted-above": "as somebody took over an agent above it",
+  merged: "as they merged the pull request that shows it",
   "stopped-above": "with everyone it works with",
   "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
