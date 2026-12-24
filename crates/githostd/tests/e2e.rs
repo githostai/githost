@@ -4121,7 +4121,8 @@ fn a_wake_makes_the_clones_its_session_slept_before() {
         c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
     });
     // The note of a clone that can't be made would count as a file only its folder has, at its end.
-    assert!(!folder.join("slow.clone-failed").exists());
+    let failed = std::fs::read_to_string(folder.join("slow.clone-failed"));
+    assert!(failed.is_err(), "{failed:?}");
     let person = c.sleeps();
     drop(release);
     std::fs::create_dir_all(&person).unwrap();
