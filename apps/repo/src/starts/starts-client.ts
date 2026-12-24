@@ -1,7 +1,6 @@
 // The starts aspect's typed client (backend-client): one function per route in starts-routes.ts,
 // each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import type { DevcontainerStart, RunsUnasked } from "@githost/lib/devcontainer";
-import type { Older } from "@githost/lib/older";
 import { queryString as query } from "../client-url.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Starts from "./starts.ts";
