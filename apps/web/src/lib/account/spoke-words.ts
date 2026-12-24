@@ -360,7 +360,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
     return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
-  if (t?.kind === "away") return `It reads this when ${t.computer} is back.`;
+  if (t?.kind === "away")
+    return `It reads this when ${t.computer ?? "its computer"} is back.`;
   if (t?.kind === "fault") {
     if (t.cause === "budget" || t.cause === "budget-spent")
       return "It's out of budget. It reads this once it's funded.";
@@ -438,7 +439,8 @@ export type Trouble =
   /** It waits for its computer, which is offline, and goes on by itself once that's back (githost#944). */
   | {
       readonly kind: "away";
-      readonly computer: string;
+      /** Its name; null where that isn't the viewer's to read (githost#994). */
+      readonly computer: string | null;
       readonly since: number | null;
     }
   /** It runs, and nothing sent to it is reaching it. */
