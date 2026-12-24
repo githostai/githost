@@ -11889,6 +11889,10 @@ describe("what's ready (GET /ready)", () => {
       if (done) await putAway();
       await deliver(name, turn(12, "1"));
       expect(kinds(await ready(name))).toEqual(["review:1"]);
+      // It says why it's back, and not that somebody asks for a first one (githost#157).
+      const replied = async () =>
+        (await ready(name)).groups[0]?.asks[0]?.replied;
+      expect(await replied()).toBe(true);
       // It's only what's ready that changes: nothing rings.
       await settle(name);
       expect((await threadsOf(name, "person")).threads).toEqual([]);
@@ -11901,6 +11905,7 @@ describe("what's ready (GET /ready)", () => {
       await deliver(name, ask(20));
       await settle(name);
       expect(kinds(await ready(name))).toEqual(["review:1"]);
+      expect(await replied()).toBeUndefined();
       expect(
         (await threadsOf(name, "person")).threads.map((t) => t.reason),
       ).toEqual(["review_requested"]);

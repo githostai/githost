@@ -5182,7 +5182,7 @@ describe("the pull request tools", () => {
     expect(none.repoCalls().filter((s) => s.path === "/pulls")).toEqual([]);
   });
 
-  it("open_pull_request asks whom it names to look, says when it named nobody, and that it's open though they were refused", async () => {
+  it("open_pull_request asks whom it names to look, and says it's open though they were refused", async () => {
     const open = async (
       w: ReturnType<typeof fakeWorld>,
       more: Record<string, unknown>,
@@ -5205,12 +5205,6 @@ describe("the pull request tools", () => {
     const named = fakeWorld({ repo: repoAnswer });
     expect(await open(named, { reviewers: ["mona"] })).not.toContain("nobody");
     expect(asks(named)).toEqual([["POST", [101]]]);
-    const nobody = fakeWorld({ repo: repoAnswer });
-    expect(await open(nobody, {})).toContain("You named nobody to look at it");
-    expect(asks(nobody)).toEqual([]);
-    expect(
-      await open(fakeWorld({ repo: repoAnswer }), { draft: true }),
-    ).not.toContain("You named nobody");
     const refused = fakeWorld({
       repo: (s) =>
         s.path.endsWith("/requested_reviewers")

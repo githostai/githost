@@ -39,6 +39,9 @@ const ASKED = {
 } as const;
 type Asked = keyof typeof ASKED;
 
+/** A review the reader gave, back with them: not a first request (githost#157). What was said is on its page. */
+const REPLIED = "its author replied to your review";
+
 /** The kinds Home asks for. */
 const KINDS = Object.keys(ASKED);
 
@@ -250,7 +253,9 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           words:
             kind === "transcripts"
               ? computerWords(a.by, isAnother(a.subject.title))
-              : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
+              : a.replied
+                ? REPLIED
+                : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
           title:
             kind === "transcripts" ? titleOf(a.subject.title) : a.subject.title,
           who: by === viewer ? null : by,

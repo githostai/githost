@@ -114,6 +114,8 @@ function askShape(
   readonly read: boolean;
   /** A person who mentioned the caller, or an agent that can't go on without them, waits for their answer there. */
   readonly asks: boolean;
+  /** A review the caller gave, theirs to give again because the pull request's author replied. */
+  readonly replied: boolean;
   /** A `permission`'s: what kind of step the agent asks to take, the command or file, and whether it has stopped for the answer. */
   readonly step: ReadyStep | null;
 } {
@@ -145,6 +147,7 @@ function askShape(
     mention: mentions[0] ?? null,
     read: a.read,
     asks: a.asks,
+    replied: a.replied === true,
     step: a.step,
   };
 }

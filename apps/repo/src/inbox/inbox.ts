@@ -1118,6 +1118,8 @@ interface ReadyAsk {
    * without it. Read or not, until they write there (asks.ts awaited).
    */
   readonly asks: boolean;
+  /** A review they gave, asked for again because the pull request's author replied to it (slots-ops.ts answered). */
+  readonly replied?: true | undefined;
   /** What an agent asks to be allowed, for a `permission`; null for any other kind. */
   readonly step: ReadyStep | null;
 }

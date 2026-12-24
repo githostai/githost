@@ -3,7 +3,6 @@
 // they own. Each owner's Tenant keeps its totals as things change, so a read is one call per owner, at
 // most MAX_OWNERS of them. An owner that fails, or is past the last, is named in `left_out`, and the
 // totals say they're without it. If none answers, the read fails: it never answers zero.
-import type { Older } from "@githost/lib/older";
 import { accountsByIds, isAgentId, namedByIds } from "@githost/directory/read";
 import * as Ending from "@githost/auth/ending";
 import { iso } from "@githost/github-shapes/time";
@@ -652,10 +651,10 @@ export async function home(
         words: o.words,
         href: o.href,
         image: o.image,
-        // Where that comment says more than its sentence. An owner still on the older code doesn't say (githost#931).
-        comment_id: (o as Older<typeof o, "comment">).comment ?? null,
+        // Where that comment says more than its sentence.
+        comment_id: o.comment,
         // Or, where the sentence is a merged pull request's, that one's number.
-        pull_number: (o as Older<typeof o, "pull">).pull ?? null,
+        pull_number: o.pull,
         author_id: o.authorId,
         opened_by_you: o.openedBy === me,
         closed_at: whenOf(o.closedAt),

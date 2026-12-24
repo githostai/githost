@@ -71,6 +71,7 @@ void describe("listReady", () => {
       },
       read: true,
       asks: true,
+      replied: false,
       step: null,
     });
     // Nothing is said of what couldn't be checked, what was written there included.

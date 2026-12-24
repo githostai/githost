@@ -593,9 +593,7 @@ const openPullRequest: Tool = {
         String(opened.number) +
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
-          : askedIds.length > 0 || a.draft === true
-            ? ""
-            : ". You named nobody to look at it: if it waits for somebody, such as to merge it, name them in update_pull_request's `reviewers`, and it goes on their list"),
+          : ""),
     );
   },
 };
