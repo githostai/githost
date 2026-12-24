@@ -2027,6 +2027,7 @@ describe("the tail on the transcript's row (#373)", () => {
             Date.now(),
             new TextEncoder().encode(LINE2),
             undefined,
+            { at: Date.now(), start: LINE1.length, length: LINE2.length },
           ),
         );
       });
