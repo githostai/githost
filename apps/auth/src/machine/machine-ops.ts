@@ -1,7 +1,7 @@
 // The machine aspect's ops, at a person's own object: the machines their agents have connected from
 // through githost's plugin, and their answer for each machine's transcripts (requirements §7).
 // Nothing uploads from a machine until its answer is `githost`; the first time one of their
-// agents connects from it, it's ready for them ("Transcripts from <machine>").
+// agents connects from it, it's ready for them ("Is <machine> yours?").
 import { isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";

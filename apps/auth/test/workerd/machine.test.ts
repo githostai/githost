@@ -175,7 +175,7 @@ describe("an agent's session on a person's own machine", () => {
     const subject = {
       type: "TranscriptAsk",
       id: MACHINE.id,
-      title: "Transcripts from " + MACHINE.name,
+      title: "Is " + MACHINE.name + " yours?",
       url:
         env.PUBLIC_ORIGIN +
         "/settings/runners/computers/" +

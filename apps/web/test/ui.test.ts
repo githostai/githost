@@ -546,12 +546,12 @@ void describe("server rendering", () => {
     // page, where she chooses (githost#481). No answer here.
     assert.match(
       section("waiting-h"),
-      /href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*>, Transcripts from Ada(&#39;|')s laptop</,
+      /href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Is Ada(&#39;|')s laptop yours\?<[\s\S]*?>Check<span class="sr-only"[^>]*>, Is Ada(&#39;|')s laptop yours\?</,
     );
     assert.doesNotMatch(section("waiting-h"), /method="post"[^>]*computers/);
     assert.match(
       section("waiting-h"),
-      /Agents(?:'|&#39;) transcripts stay on Ada(?:'|&#39;)s laptop until you choose whether they come to githost\./,
+      /If it(?:'|&#39;)s yours, choose whether transcripts from it come to githost\./,
     );
     assert.doesNotMatch(
       section("waiting-h"),

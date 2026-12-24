@@ -74,7 +74,7 @@ async function receiveMachineMessage(
         subject: {
           type: "TranscriptAsk",
           id: message.machineId,
-          title: "Transcripts from " + message.name,
+          title: "Is " + message.name + " yours?",
           url: machinePage(env.PUBLIC_ORIGIN, message.machineId),
         },
         reason: "transcript_ask",
