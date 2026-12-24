@@ -144,6 +144,11 @@ void test("one is back only once its session is up: not while its start is held 
   // It only looks asleep: githost couldn't wake it, and tries again by itself.
   assert.equal(as("goes-on", asleep, "machine-lost"), "not");
   assert.equal(as("unheard", { working: true }), "not");
+  // Asleep in a window that's closed: writing to it doesn't bring it back.
+  assert.equal(
+    as("resting", { asleep: true, window: { computer: null } }),
+    "not",
+  );
   // Its goal isn't done and its session has ended: a word to it is what starts it.
   assert.equal(as("goal-not-done"), "not");
   assert.equal(as("ended"), "not");

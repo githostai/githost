@@ -74,6 +74,13 @@ export interface Spoke {
    * viewer's own. Undefined where it isn't in one, or that isn't known.
    */
   readonly window?: { readonly computer: string | null } | undefined;
+  /**
+   * What kept githost from waking it, and when githost tries again by itself (githost#981): it's asleep, and isn't
+   * resting. Undefined where that isn't so, or isn't known.
+   */
+  readonly trying?:
+    | { readonly cause: string; readonly until: number | null }
+    | undefined;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
   readonly goal: HeldGoal | null;
@@ -381,6 +388,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
     return "It's waiting for a place to run in. It reads this once it starts.";
   if (a.window !== undefined)
     return `It reads this once Claude Code is open and connected on ${a.window.computer ?? "somebody else's computer"}.`;
+  if (a.trying !== undefined)
+    return "It reads this once githost has started it.";
   // A list doesn't ask each agent's computer whether it's on, so it says what would keep it asleep (githost#926).
   if (a.asleep)
     return a.asks !== null

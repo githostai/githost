@@ -223,8 +223,9 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name].astro": 24, // what it asks to run, or the question its address names (1); whether the viewer has answered what it asked them in a comment (1); what it answered to the messages shown (1); what its statuses name (1); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2); waiting for a place instead, how many of its owner's agents run at once (1, never with a stop's), or which limit for the month its account is past (1, never with either); retired, which none of those is, what its machine couldn't save (1)
   // An agent's codespace: the shell's alone; its island reads the codespace itself, through -/machine/[op].ts.
   "agents/[...name]/codespace.astro": 2,
-  // What you and an agent have written to each other (lib/account/exchange.ts, 8), plus the shell's 2.
-  "agents/[...name]/messages.astro": 10,
+  // What you and an agent have written to each other (lib/account/exchange.ts, 8), and for an agent that has never started,
+  // where these words would start it (lib/account/first-start.ts, 3), plus the shell's 2.
+  "agents/[...name]/messages.astro": 13,
   // The goals an agent has had (lib/account/goals-had.ts, 8), plus the shell's 2.
   "agents/[...name]/goals.astro": 10,
   // A retired agent's download passes through: the shell's 2, the agent by login, the stream.
