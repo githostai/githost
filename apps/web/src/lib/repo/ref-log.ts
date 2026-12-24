@@ -36,7 +36,7 @@ export async function readLog(
 
 /**
  * One page of the ref log, newest first: `limit` updates below seq `before` (from the newest when
- * absent), one ref's with `ref`, branches' and tags' with `work`. `next` is the next page's `before`, or null after the last. One call.
+ * absent, or before the moment `until`), one ref's with `ref`, branches' and tags' with `work`. `next` is the next page's `before`, or null after the last. One call.
  */
 export async function readLogPage(
   s: Services,
@@ -44,6 +44,7 @@ export async function readLogPage(
   q: {
     limit: number;
     before?: number | undefined;
+    until?: number | undefined;
     ref?: string | undefined;
     work?: boolean | undefined;
   },

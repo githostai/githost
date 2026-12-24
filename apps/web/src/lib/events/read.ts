@@ -38,6 +38,8 @@ export interface EventsAsk {
   readonly limit: number;
   /** One account's events only (an agent's page); absent or null: everyone's. */
   readonly actorId?: number | null | undefined;
+  /** One repository's events only; absent: every one the viewer reads. */
+  readonly repoId?: number | undefined;
   /** With no cursor: the newest before this moment (ms), in place of the newest. */
   readonly until?: number | undefined;
 }
@@ -71,7 +73,7 @@ export function readEvents(
       after: ask.after,
       wait: ask.wait,
       limit: ask.limit,
-      repoId: null,
+      repoId: ask.repoId ?? null,
       actorId: ask.actorId ?? null,
       until: ask.until,
       // A page is filled with what's shown, however many labels and checks lie between (githost#869).

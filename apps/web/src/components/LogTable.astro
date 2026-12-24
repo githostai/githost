@@ -27,6 +27,8 @@ interface Props {
   repo: string;
   entries: LogEntry[];
   caption: string;
+  /** A heading over the table says it already: the caption is heard only. */
+  captionHidden?: boolean;
   /** Where a ref links: its history of tips (the log filtered to it). */
   refHref?: ((ref: string) => string | undefined) | undefined;
   /** The Restore… link for a kept tip, or undefined where the viewer can't restore it. */
@@ -38,7 +40,7 @@ interface Props {
   /** The repository this one was forked from, where the viewer can open it: whose pull request let somebody push here. */
   parent?: string | null | undefined;
 }
-const { repo, entries, caption, refHref, restore, remove, oneRef = false, parent } = Astro.props;
+const { repo, entries, caption, captionHidden = false, refHref, restore, remove, oneRef = false, parent } = Astro.props;
 const now = Date.now();
 const keptOf = (l: LogEntry) => {
   const k = l.archived ? keptTip(l.archived) : null;
@@ -47,7 +49,7 @@ const keptOf = (l: LogEntry) => {
 const anyKept = entries.some((l) => keptOf(l) !== null);
 const columns = 5 + Number(!oneRef) + Number(anyKept);
 ---
-<DataTable caption={caption} captionHidden={oneRef} class:list={["log-table", { "one-ref": oneRef }]}>
+<DataTable caption={caption} captionHidden={captionHidden || oneRef} class:list={["log-table", { "one-ref": oneRef }]}>
   <thead><tr><th scope="col" class="num">#</th><th scope="col">Who</th>{!oneRef && <th scope="col">Ref</th>}<th scope="col">Change</th><th scope="col" class="how">How</th><th scope="col">When</th>{anyKept && <th scope="col">Kept until</th>}</tr></thead>
   <tbody>
     {entries.map((l, i) => {

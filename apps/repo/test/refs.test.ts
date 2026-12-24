@@ -647,7 +647,19 @@ describe("refs", () => {
     ).json<LogPage>();
     expect(older.items.map((u) => u.new)).toEqual([A]);
     expect(older.next).toBeNull();
-    expect((await open.fetch("https://repo/log?limit=1001")).status).toBe(400);
+    // From a moment: what was logged before it, and nothing at it or after.
+    const until = async (q: string): Promise<(string | null)[]> =>
+      (
+        await (
+          await open.fetch("https://repo/log?limit=2&until=" + q)
+        ).json<LogPage>()
+      ).items.map((u) => u.new);
+    expect(await until("3")).toEqual([B, A]);
+    expect(await until("4")).toEqual([C, B]);
+    expect(await until("3&ref=refs/heads/main&work=true")).toEqual([B, A]);
+    expect(await until("1")).toEqual([]);
+    for (const bad of ["limit=1001", "until=3&before=2", "until=3&after=0"])
+      expect((await open.fetch("https://repo/log?" + bad)).status).toBe(400);
     const closed = await fresh("refs-private");
     expect((await closed.fetch("https://repo/log")).status).toBe(404);
   });
