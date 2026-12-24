@@ -5,6 +5,7 @@ ARG CARGO_BUILD_JOBS
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY vendor ./vendor
 RUN cargo test --locked --no-run -p githost-job-runner --test e2e && cp "$(ls -t target/debug/deps/e2e-* | grep -v '\.d$' | head -1)" /e2e
 
 FROM githost-job-runner-tools
