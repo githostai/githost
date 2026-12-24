@@ -30,6 +30,7 @@ const { id, title, noun, at, on, now, count, prior, more } = Astro.props;
 const { stretch, ahead, picked } = at;
 const nothing = noun === "event" ? "Nothing you can see happened then" : "No updates then";
 ---
+{stretch === undefined && <h2 id={id} class="sr-only">{title}</h2>}
 <div class="at">
 <form method="get" action={on.path} class="go" aria-label="Go to a time">
   {Object.entries(on.keep ?? {}).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
@@ -42,7 +43,7 @@ const nothing = noun === "event" ? "Nothing you can see happened then" : "No upd
   </select>
   <Button type="submit">Go</Button>
 </form>
-{stretch === undefined ? <h2 id={id} class="sr-only">{title}</h2> : (
+{stretch !== undefined && (
   <div class="when">
     <h2 id={id}>{stretchWords(stretch, now)}</h2>
     <p>
