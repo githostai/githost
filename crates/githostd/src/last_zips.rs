@@ -253,8 +253,8 @@ impl OneClone<'_> {
         }
         if !never.is_empty() {
             text += &format!(
-                "\nThe commits also have these, kept in Git LFS. The codespace had only their pointers, so they aren't \
-                 here:\n\n  {}\n",
+                "\nThe commits also have these, kept in Git LFS. githost didn't find them in the codespace, only \
+                 their pointers, so they aren't here:\n\n  {}\n",
                 never.join("\n  ")
             );
         }
@@ -334,7 +334,7 @@ enum Contents {
     At(PathBuf),
     /// There's one here that can't be read, or isn't what it's said to be.
     Unread,
-    /// Nobody brought it here.
+    /// Nobody brought it here, or it's where no setting of the clone's says.
     Nowhere,
 }
 

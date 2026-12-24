@@ -23,6 +23,7 @@ import migration0013 from "../../../migrations/runner-queue/codespace/0013-folde
 import migration0014 from "../../../migrations/runner-queue/codespace/0014-unused.sql";
 import migration0015 from "../../../migrations/runner-queue/codespace/0015-shut.sql";
 import migration0016 from "../../../migrations/runner-queue/codespace/0016-shut-stop.sql";
+import migration0017 from "../../../migrations/runner-queue/codespace/0017-keeping.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import {
   machineUnpushedOf,
@@ -47,6 +48,7 @@ const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 14, name: "unused", sql: migration0014 },
   { aspect: "codespace", version: 15, name: "shut", sql: migration0015 },
   { aspect: "codespace", version: 16, name: "shut-stop", sql: migration0016 },
+  { aspect: "codespace", version: 17, name: "keeping", sql: migration0017 },
 ];
 
 interface CodespaceVal {
@@ -304,6 +306,45 @@ function setKeep(sql: SqlStorage, keep: RunnerQueue.KeepJob | null): void {
   );
 }
 
+/** Handed what to keep: nothing waits to be, and until its machine ends it's up for it, `unasked` where nobody else is (1 W). */
+function setKeeping(sql: SqlStorage, unasked: boolean): void {
+  sql.exec(
+    "UPDATE codespace SET keep = NULL, keeping = ? WHERE k = 1",
+    unasked ? 2 : 1,
+  );
+}
+
+/** The machine that started at `start` ended: the next is up for something else (1 W). */
+function endKeeping(sql: SqlStorage, start: number): void {
+  sql.exec(
+    "UPDATE codespace SET uncharged = CASE WHEN keeping = 2 THEN ? ELSE uncharged END, keeping = 0 WHERE k = 1 AND keeping <> 0",
+    start,
+  );
+}
+
+/** Whether its machine is up, or asked up, for what it's to keep (1 R). */
+function isKeeping(sql: SqlStorage): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM codespace WHERE k = 1 AND (keep IS NOT NULL OR keeping <> 0)",
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Whether the machine that started at `start` ran only because githost meant to delete its codespace (1 R). */
+function isUncharged(sql: SqlStorage, start: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM codespace WHERE k = 1 AND (keeping = 2 OR uncharged = ?)",
+        start,
+      )
+      .toArray().length > 0
+  );
+}
+
 export type { CodespaceVal as Val };
 export {
   codespaceMigrations as migrations,
@@ -316,6 +357,10 @@ export {
   setFolders,
   selectCrashes,
   selectKeep,
+  setKeeping,
+  endKeeping,
+  isKeeping,
+  isUncharged,
   setCrashes,
   setEnded,
   setKeep,

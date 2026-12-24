@@ -423,6 +423,8 @@ async function renewPlace(context: Ctx.Context, now: number): Promise<void> {
   if (machine === undefined) return;
   const until = BootSql.selectPlaceUntil(context.sql);
   if (until !== null && until - now > RENEW_MS) return;
+  // Up for what it's to keep, it asked for none, and is no agent's.
+  if (until === null && CodespaceSql.isKeeping(context.sql)) return;
   const holds = until !== null && until > now;
   const answer = await context.ports.askPlace(ownerId, runnerId, {
     holds,
