@@ -479,6 +479,8 @@ function valueWords(
         : v.map((m) => modelLabel(String(m))).join(", ");
   }
   if (v === undefined) return "—";
+  if (what === "webhook" && Array.isArray(v) && v.includes("*"))
+    return "everything";
   if (what === "secret" && typeof v === "string") {
     if (k === "visibility") return SECRET_REACH[v] ?? v;
     if (k === "agents") return SECRET_AGENTS[v] ?? v;

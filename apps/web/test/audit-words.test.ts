@@ -994,6 +994,9 @@ void test("a webhook's entry says where it sends, and leads to the webhooks", ()
     "mona changed the address or secret of the webhook for deploy.example on geo",
   );
   deepStrictEqual(secret.changes, []);
+  deepStrictEqual(row(hook, { ...hook, events: ["*"] }).changes, [
+    { name: "Events", before: "push", after: "everything" },
+  ]);
   const removed = row(hook, null);
   strictEqual(
     removed.sentence,
