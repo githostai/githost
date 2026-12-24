@@ -3,7 +3,6 @@
 // codespace-last-ops.ts).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import type * as Codespace from "@githost/auth/codespace";
-import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "../services/request";
 import { viewerRef } from "./read";
 import { onAccount } from "./sessions";
@@ -11,17 +10,10 @@ import { onAccount } from "./sessions";
 /** The viewer's, the last to go first (1). */
 const savedDownloads = async (
   s: Services,
-): Promise<readonly Codespace.DownloadSeen[]> => {
-  try {
-    return await onAccount(s, "auth codespace downloads", (a) =>
-      CodespaceClient.listDownloads(a, viewerRef(s)),
-    );
-  } catch (error) {
-    // For the minutes after a deploy, an object on the release before knows of none (githost#931).
-    if (error instanceof HttpError && error.status === 404) return [];
-    throw error;
-  }
-};
+): Promise<readonly Codespace.DownloadSeen[]> =>
+  await onAccount(s, "auth codespace downloads", (a) =>
+    CodespaceClient.listDownloads(a, viewerRef(s)),
+  );
 
 /** One's ZIP, its bytes as they come (1). */
 const openSaved = async (s: Services, id: number) =>
