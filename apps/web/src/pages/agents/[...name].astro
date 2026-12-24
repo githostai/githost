@@ -821,8 +821,8 @@ const without = Astro.url.searchParams.getAll("without");
 const notNamed = Astro.url.searchParams.getAll("refused");
 const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, nowhere: Astro.url.searchParams.get("nowhere") !== null, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...(Astro.url.searchParams.get("nowhere") !== null ? [["nowhere", "1"]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
-/** What it can do in the repository its goal's issue is in, where that's less than the work needs (githost#1002; at most 1). Not beside a stop or a wait for a machine, which say more and read what they need. */
-const goalShort = tab === "overview" && canAct && a !== null && !gone && a.halt === null && head?.held === null && head.state.limited !== true && a.goal !== null && a.goal.state !== "says_done" && a.goal.issue !== null ? await goalReach(s, a.agent.id, a.goal.issue.repository, a.roles, a.agent.owner) : null;
+/** What it can do in the repository its goal's issue is in, where that's less than the work needs (githost#1002; at most 1). Not beside a stop, or a wait for a machine or a place, which say more and read what they need. */
+const goalShort = tab === "overview" && canAct && a !== null && !gone && a.halt === null && head?.held === null && head.state.limited !== true && head.state.waiting !== true && a.goal !== null && a.goal.state !== "says_done" && a.goal.issue !== null ? await goalReach(s, a.agent.id, a.goal.issue.repository, a.roles, a.agent.owner) : null;
 /** What its reader wrote to one that has never had a session, and it hasn't read: it has something to do. */
 const firstSent = sessions.length > 0 ? undefined : a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name && e.heard === null);
 /** That starts it, which takes githost some seconds: past a minute, it didn't. */

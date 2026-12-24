@@ -59,11 +59,15 @@ const accountAccess = async (s: Services, on: string | null) => ({
 /** Each agent a request has looked up, by its login: a press acts on one several times over (githost#1002). */
 const named = new WeakMap<Services, Map<string, Promise<DirectoryAgent>>>();
 
-async function lookUp(s: Services, login: string): Promise<DirectoryAgent> {
+async function lookUp(
+  s: Services,
+  login: string,
+  which: "live" | "retired-too",
+): Promise<DirectoryAgent> {
   s.budget.spend("directory agent by login");
-  const found = (
-    await agentsByLogins(await s.directory(), [login], "retired-too")
-  ).get(login.toLowerCase());
+  const found = (await agentsByLogins(await s.directory(), [login], which)).get(
+    login.toLowerCase(),
+  );
   if (found === undefined) throw notFound();
   return found;
 }
@@ -80,11 +84,14 @@ export async function agentNamed(
   const asked = named.get(s) ?? new Map<string, Promise<DirectoryAgent>>();
   named.set(s, asked);
   const key = login.toLowerCase();
-  const reading = asked.get(key) ?? lookUp(s, login);
+  const reading = asked.get(key) ?? lookUp(s, login, "retired-too");
   asked.set(key, reading);
   const found = await reading;
-  if (which === "live" && found.retiredAt !== undefined) throw notFound();
-  return found;
+  if (which === "retired-too" || found.retiredAt === undefined) return found;
+  // The copy read may still have the one retired under a name since given again: asked for one at work, it looks closer.
+  const atWork = lookUp(s, login, "live");
+  asked.set(key, atWork);
+  return atWork;
 }
 
 /** One chunk of a transcript, as /-/read/transcript answers it. */
