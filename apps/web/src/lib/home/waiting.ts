@@ -19,7 +19,9 @@ import {
 } from "../account/ask-words.ts";
 import {
   heldAsk,
+  isLate,
   isQuestion,
+  LATE_LINE,
   questionLine,
   type HeldAsk,
 } from "../account/spoke-words.ts";
@@ -248,11 +250,11 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
   if (isQuestion(ask))
     return {
       ...itsPage("session"),
-      words: questionLine(a.asleep),
+      words: questionLine(a.asleep, ask),
       session: true as const,
       act: {
         label: "Answer",
-        href: page + (a.asleep ? "#write-text" : "#question"),
+        href: page + (a.asleep && !isLate(ask) ? "#write-text" : "#question"),
       },
     };
   const there = askedIn(
@@ -365,6 +367,10 @@ const oneLine = (text: string): string => {
 /** What auth says a question with choices wants (its question titles): not a step, so its words are its own. */
 const ASKS_SOMETHING = "ask you something";
 
+/** What it asks to do. */
+const asksTo = ({ wants }: NonNullable<ReadyLine["step"]>): string =>
+  `Asks to ${wants === "" ? "take a step" : wants}`;
+
 /** How an agent stands with its step open. */
 const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
   held
@@ -390,9 +396,7 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
     stands: step.waits ? ("until-you" as const) : ("asked" as const),
     ...(what === "" ? {} : question ? { quote: what } : { step: what }),
     words:
-      (question
-        ? "Asks you a question"
-        : `Asks to ${step.wants === "" ? "take a step" : step.wants}`) +
+      (question ? "Asks you a question" : asksTo(step)) +
       `, and ${meanwhile(step)}`,
     on: null,
   };
@@ -414,9 +418,20 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       const row = stepRow(line, line.step);
       const said = agents.get(row.key);
       // The question open in its session is this one, and only this says which (githost#841).
-      if (said?.session === true && line.step.held)
+      // One it stands still for no more is what its session fell asleep on (githost#1004): a question, or a step, whose
+      // command tells the reader whether to hurry. One it only went on without isn't what the session asks.
+      const late = !line.step.held && (row.quote !== null || line.step.waits);
+      if (said?.session === true && (line.step.held || late))
         agents.set(row.key, {
           ...row,
+          ...(late
+            ? {
+                words:
+                  row.quote !== null
+                    ? LATE_LINE
+                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.`,
+              }
+            : {}),
           startedBy: said.startedBy,
           since: said.since,
           others: said.others,

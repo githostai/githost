@@ -201,11 +201,26 @@ export const isForRoom = (asks: {
 export const isQuestion = (asks: { readonly on: string | null }): boolean =>
   asks.on === "session";
 
+/** Whether its session fell asleep on that question, and it can still be answered on its page (githost#1004). */
+export const isLate = (asks: {
+  readonly on: string | null;
+  readonly thing: string | null;
+}): boolean => isQuestion(asks) && asks.thing === "late";
+
+/** That one, to whoever may answer it. */
+export const LATE_LINE =
+  "It asked you a question, and went to sleep before you answered. Your answer wakes it.";
+
 /** Such a question as a list says it to whoever may answer; `asleep`: nobody did in time, and a message brings it back. */
-export const questionLine = (asleep: boolean): string =>
-  asleep
-    ? "It asked you a question in its session, nobody answered, and it went to sleep. Write to it and it goes on."
-    : "It has a question open for you in its session, and waits until you answer.";
+export const questionLine = (
+  asleep: boolean,
+  asks: Parameters<typeof isLate>[0],
+): string =>
+  isLate(asks)
+    ? LATE_LINE
+    : asleep
+      ? "It asked you a question in its session, nobody answered, and it went to sleep. Write to it and it goes on."
+      : "It has a question open for you in its session, and waits until you answer.";
 
 /** The machine a listing row's held start names, as a `Spoke` has it. */
 export const machineOf = (x: {
