@@ -5723,21 +5723,21 @@ export function register(on) {
       const offered = await owns.get(`${P}/mods`);
       expect(
         offered.html.includes("Ready to add") &&
-          offered.html.includes(`${P}/mods/what-landed`),
+          offered.html.includes(`${P}/mods/unanswered-issues`),
         "nothing is offered to whoever can write there",
       );
       expect(
         !(await browser().get(`${P}/mods`)).html.includes("Ready to add") &&
-          (await browser().get(`${P}/mods/what-landed`)).status === 404,
+          (await browser().get(`${P}/mods/unanswered-issues`)).status === 404,
         "a stranger is offered a mod",
       );
-      const card = await owns.get(`${P}/mods/what-landed`);
+      const card = await owns.get(`${P}/mods/unanswered-issues`);
       expect(
         card.html.includes("What it writes") &&
           card.html.includes("Add this mod"),
         `an offered mod's page: ${String(card.status)}`,
       );
-      const w3 = await audit(`${P}/mods/what-landed`, card.html);
+      const w3 = await audit(`${P}/mods/unanswered-issues`, card.html);
       expect(w3.length === 0, w3.join("\n    "));
       // One that starts an agent isn't added until somebody says which.
       const starts = await owns.get(`${P}/mods/fix-the-build`);
@@ -5755,7 +5755,7 @@ export function register(on) {
       expect(w5.length === 0, w5.join("\n    "));
       // What each would do here comes after its page: one on a schedule, one that runs on what happened, one that refuses.
       for (const [mod, says] of [
-        ["what-landed", 'class="trials"'],
+        ["unanswered-issues", 'class="trials"'],
         ["fix-the-build", "It would have done"],
         ["no-large-files", "It would have refused"],
       ] as const) {
@@ -5773,31 +5773,33 @@ export function register(on) {
           `${mod}'s trial: ${String(trial.status)} ${trial.html.slice(0, 600)}`,
         );
       }
-      const added = await owns.post(`${P}/mods/what-landed`, {});
+      const added = await owns.post(`${P}/mods/unanswered-issues`, {});
       expect(
         added.location?.includes("did=added") === true,
         `adding it went to ${String(added.location)}`,
       );
       const asks = await owns.get(
-        `${P}/mods?confirm=take-out&file=what-landed.ts`,
+        `${P}/mods?confirm=take-out&file=unanswered-issues.ts`,
       );
       expect(
-        asks.html.includes("whatLanded") &&
-          asks.html.includes("Take out “Read what landed each Monday”?") &&
-          !asks.html.includes(`${P}/mods/what-landed"`),
+        asks.html.includes("unansweredIssues") &&
+          asks.html.includes(
+            "Take out “Hear about issues nobody has answered”?",
+          ) &&
+          !asks.html.includes(`${P}/mods/unanswered-issues"`),
         "an added mod isn't listed, can't be taken out, or is still offered",
       );
       const w4 = await audit(`${P}/mods?confirm=take-out`, asks.html);
       expect(w4.length === 0, w4.join("\n    "));
       const out2 = await owns.post(`${P}/mods`, {
         action: "take-out",
-        file: "what-landed.ts",
+        file: "unanswered-issues.ts",
         bundle:
           /name="bundle" value="([0-9a-f]{40})"/.exec(asks.html)?.[1] ?? "",
       });
       expect(
         out2.location?.includes("did=taken-out") === true &&
-          !(await owns.get(`${P}/mods`)).html.includes("whatLanded"),
+          !(await owns.get(`${P}/mods`)).html.includes("unansweredIssues"),
         `taking it out went to ${String(out2.location)}`,
       );
       // Signed out no island answers, so the Overview draws the short form itself.

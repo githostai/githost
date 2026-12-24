@@ -912,16 +912,12 @@ export function register(on) {
         ),
       )[0];
 
-    // A week when nothing landed, and a day with nothing waiting: neither says a word.
-    const landed = offered("what-landed");
+    // A day with nothing waiting says nothing.
     const waiting = swapped(
       swapped(offered("unanswered-issues"), "your-login", "ada"),
       "DAYS = 3",
       "DAYS = 0",
     );
-    const quiet = await hookOf(landed);
-    strictEqual(field(quiet, "outcome"), "pass", JSON.stringify(quiet));
-    strictEqual(list(field(quiet, "calls")).length, 1);
     const none = await hookOf(waiting);
     strictEqual(field(none, "outcome"), "pass", JSON.stringify(none));
     deepStrictEqual(field(none, "notices"), []);
@@ -941,87 +937,6 @@ export function register(on) {
       JSON.stringify(told),
     );
     deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);
-
-    // Something finished, something given up, and something merged, whose title names somebody.
-    await call(ada.token, "PATCH", `${V3}/issues/1`, {
-      state: "closed",
-      state_reason: "completed",
-    });
-    await call(ada.token, "PATCH", `${V3}/issues/2`, {
-      state: "closed",
-      state_reason: "not_planned",
-    });
-    const topic = await push(adas, "topic", { "topic.md": "a topic\n" });
-    ok(topic.ok, topic.said);
-    const title = `[A *topic*](x) for @${login("cy")}`;
-    await call(ada.token, "POST", `${V3}/pulls`, {
-      title,
-      head: "topic",
-      base: "main",
-    });
-    await call(ada.token, "PUT", `${V3}/pulls/4/merge`, {});
-    const wrote = await hookOf(landed);
-    strictEqual(field(wrote, "outcome"), "stopped", JSON.stringify(wrote));
-    deepStrictEqual(
-      list(field(wrote, "calls")).map((c) => field(c, "status")),
-      [200, 200, 409],
-      JSON.stringify(wrote),
-    );
-
-    // For real, twice, set off by a label in place of Monday: the second closes the first.
-    const now = swapped(
-      swapped(
-        landed,
-        'on("schedule", { every: "week", at: "07:00", ',
-        'on("issues.labeled", { ',
-      ),
-      "e.due_at",
-      "new Date().toISOString()",
-    );
-    const put = await push(adas, "main", { ".githost/mods/landed.ts": now });
-    ok(put.ok, put.said);
-    const written = async (label: string, n: number): Promise<unknown[]> => {
-      await call(ada.token, "POST", `${V3}/issues/3/labels`, {
-        labels: [label],
-      });
-      await until(
-        `end of run ${String(n)}`,
-        async () => {
-          const runs = list(field(await runsOf("offered", "ada"), "runs"));
-          return runs.length === n &&
-            runs.every((r) => field(r, "outcome") !== "running")
-            ? runs
-            : undefined;
-        },
-        () => runsOf("offered", "ada"),
-      );
-      return list(
-        await call(
-          ada.token,
-          "GET",
-          `${V3}/issues?state=all&sort=created&direction=asc`,
-        ),
-      ).filter((i) => String(field(i, "title")).startsWith("What landed"));
-    };
-    const [one] = await written("one", 1);
-    strictEqual(
-      field(one, "state"),
-      "open",
-      JSON.stringify(await runsOf("offered", "ada")),
-    );
-    const body = String(field(one, "body"));
-    match(
-      body,
-      /### Pull requests merged\n\n- #4 \\\[A \\\*topic\\\*\\\]\(x\) for @\u200b/,
-    );
-    match(body, /### Issues closed as done\n\n- #1 It stops\n/);
-    ok(!body.includes("#2"), body);
-    const both = await written("two", 2);
-    deepStrictEqual(
-      both.map((i) => field(i, "state")),
-      ["closed", "open"],
-      JSON.stringify(await runsOf("offered", "ada")),
-    );
 
     // A file over 10 MB is refused by name on any branch, and the same content only moved isn't.
     const large = await push(adas, "main", {
@@ -1079,7 +994,7 @@ export function register(on) {
     ok(!named.ok, named.said);
     match(
       named.said,
-      /run\.sh:2 names a folder on somebody's computer\. Write ~\/ there, or a path from the top of the repository, in the commit that adds it/,
+      /run\.sh:2 names a folder on somebody's computer\. In the commit that adds it, write ~\/ or a path/,
     );
     ok(!named.said.includes("zoe"), named.said);
     const passes = await push(adas, "topic-4", {

@@ -64,6 +64,8 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("ready");
   await four("large", `${mods}/no-large-files`);
   console.log("large says: " + (await page.locator(".offer").innerText()));
+  await four("paths", `${mods}/no-home-paths`);
+  console.log("paths says: " + (await page.locator(".offer").innerText()));
   await four("build", `${mods}/fix-the-build`);
   console.log("build says: " + (await page.locator(".offer").innerText()));
 

@@ -1,17 +1,18 @@
 ---
 title: "Keep your computer's paths out"
-does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ana/, before it's published with their name."
-writes: "Which file and line each is in, and what to write there instead."
+does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ana, before it's published with their name."
+writes: "Which file and line each is in, and what to write there instead. It reads files as a push leaves them, so a path that one commit adds and a later one in the same push takes out goes in unseen, and stays in the history."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses the push"
-example: "notes/setup.md:12 names a folder on somebody's computer. Write ~/ there, or a path from the top of the repository, in the commit that adds it, since a new commit on top would leave the path in the history. Then push again. If the folder is nobody's, write paths-ok on that line."
+example: "notes/setup.md:12 names a folder on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line."
 order: 0
 ---
 
 ```ts
 // Keep your computer's paths out
 //
-// Refuses a push that adds a line with somebody's home folder in it, such as /Users/ana/, before it's published with their name.
+// Refuses a push that adds a line with somebody's home folder in it, such as /Users/ana, before it's published with their name.
+// It reads files as a push leaves them: a path that one commit adds and a later one in the same push takes out goes in unseen.
 
 // Folders that are nobody's: a machine's own accounts, and words that stand for a name. A line that says paths-ok passes too.
 const PASS = new Set(
@@ -45,7 +46,7 @@ export function register(on) {
     const places = found.slice(0, 5).join(", ") + (found.length > 5 ? `, and ${found.length - 5} more files` : "");
     const each = found.length === 1 ? "names a folder" : "each name a folder";
     return {
-      refuse: `${places} ${each} on somebody's computer. Write ~/ there, or a path from the top of the repository, in the commit that adds it, since a new commit on top would leave the path in the history. Then push again. If the folder is nobody's, write paths-ok on that line.`,
+      refuse: `${places} ${each} on somebody's computer. In the commit that adds it, write ~/ or a path from the top of the repository, then push again: a new commit on top would leave it in the history. If the folder is nobody's, write paths-ok on that line.`,
     };
   });
 }
