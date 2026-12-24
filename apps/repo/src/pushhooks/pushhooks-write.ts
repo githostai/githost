@@ -91,6 +91,8 @@ async function engineAnswer(
   access: Repo.ContextAccess,
   w: Pick<Write, "ref" | "old" | "new" | "pack">,
   mods: readonly Mod[],
+  /** Also what only its commits in between hold, though they're here already: a trial of a push. */
+  between = false,
 ): Promise<HookChanges | string> {
   const { context } = access;
   const headRef = "refs/heads/" + context.entity.defaultBranch;
@@ -104,6 +106,7 @@ async function engineAnswer(
         ? {}
         : { spec: encodeURIComponent(JSON.stringify(spec)) }),
       commands: [[w.ref, w.old, w.new]],
+      ...(between ? { between } : {}),
       head:
         headOid === undefined || headOid === ZERO_OID
           ? [headRef]
