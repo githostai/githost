@@ -188,8 +188,9 @@ async function later(ms: number): Promise<void> {
         ms,
       );
       storage.sql.exec(
-        "UPDATE actor_queue SET scheduled = scheduled - ?, payload = CASE type WHEN 'limit/look' " +
+        "UPDATE actor_queue SET scheduled = scheduled - ?, heldUntil = heldUntil - ?, payload = CASE type WHEN 'limit/look' " +
           "THEN json_set(payload, '$.at', json_extract(payload, '$.at') - ?) ELSE payload END WHERE type LIKE 'limit/%'",
+        ms,
         ms,
         ms,
       );
@@ -270,6 +271,20 @@ describe("a Claude limit that may have lifted", () => {
     await run(1, until, { since: Date.now() });
     await later(LimitLiftedActor.HOLDS_MS);
     expect(told()).toEqual([]);
+  });
+
+  it("tells them all the same where the first send fails", async () => {
+    for (const n of [1, 2, 3]) await run(n, until);
+    await run(1, null, { since: Date.now() });
+    await answered(1, until);
+    vi.spyOn(env.SessionMovedQueue, "sendBatch").mockRejectedValueOnce(
+      new Error("the queue is away"),
+    );
+    await later(LimitLiftedActor.HOLDS_MS);
+    expect(told()).toEqual([]);
+    // It's tried again after its backoff.
+    await later(5 * MINUTE);
+    expect(told()).toEqual([2, 3]);
   });
 
   it("has one try at the hour's end, where another got through within an hour of all being told", async () => {

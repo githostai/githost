@@ -237,7 +237,6 @@ async function receiveTell(
       (run.since ?? 0) >= at
     )
       return;
-    LimitLiftedSql.setTold(sql, message, now);
   }
   const waiting = ListingSql.selectLimitWaits(sql, message, after, PAGE);
   const last = waiting.at(-1);
@@ -245,6 +244,8 @@ async function receiveTell(
   await env.SessionMovedQueue.sendBatch(
     waiting.map((agent) => ({ body: word(agent, until, at) })),
   );
+  // Once they're sent: a send that failed is tried again, and mustn't find them told.
+  if (after === 0) LimitLiftedSql.setTold(sql, message, Date.now());
   if (waiting.length === PAGE)
     QueueSql.enqueue<LimitTellMessage>(
       sql,
