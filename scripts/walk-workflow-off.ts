@@ -76,7 +76,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/[?&]done=/);
   await says(
     "it says it's off, and by whom",
-    /Mirror a copy is off\. A run that had already started carries on.*This workflow is off: nothing starts it\. Turned off by mara/,
+    /Mirror a copy is off\..*This workflow is off: nothing starts it, on any branch\. Turned off by mara.*A run that had already started carries on until somebody cancels it: see those in progress and queued/,
   );
   check(
     "nothing offers to run it",

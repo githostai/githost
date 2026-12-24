@@ -1345,6 +1345,17 @@ describe("the default branch's events", () => {
     expect(await allRuns(w)).toEqual([]);
     expect(w.started).toEqual([]);
     expect(await rows(w)).toMatchObject([{ state: "cancelled" }]);
+    // Off is the file's, whatever branch it's on: a push to another starts nothing either.
+    await setRef(w, "refs/heads/topic", B, person);
+    await pushed(w, "refs/heads/topic", "0".repeat(40), B, person);
+    await step(w);
+    expect(starts(w)).toEqual([]);
+    expect(await allRuns(w)).toEqual([]);
+    await set(w, "ci.yml", true, now);
+    await setRef(w, "refs/heads/topic", C, person);
+    await pushed(w, "refs/heads/topic", B, C, person);
+    await step(w);
+    expect(starts(w)).toHaveLength(1);
   });
 
   it("reads a restored repository's workflows when one is enabled, and starts its schedule", async () => {

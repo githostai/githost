@@ -78,7 +78,7 @@ if (wf !== undefined && (turn === "off" || turn === "on")) {
   const say = (q: Record<string, string>) => Astro.redirect(`${at({ workflow: String(wf.id) })}&${new URLSearchParams(q)}`, 303);
   try {
     await turnWorkflow(Astro.locals.services, found.repoId, wf.id, turn === "on");
-    return say({ done: turn === "on" ? `${wf.name} is on again.` : `${wf.name} is off. A run that had already started carries on: cancel it on its own page.` });
+    return say({ done: turn === "on" ? `${wf.name} is on again.` : `${wf.name} is off.` });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return say({ failed: e.status === 403 ? notAllowed(e.message) : e.message });
@@ -166,17 +166,18 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
       {note && <div data-live-part="pressed"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={theirs !== undefined ? "Started." : note.kind === "ok" ? "Done." : "Not done."} focus>{theirs === undefined ? note.text : <><a href={runPath(name, theirs.id)}>{`${theirs.name} #${String(theirs.run_number)}`}</a> is listed below.</>}</Flash></div>}
       <PageHeader title={title}>
         {wf && canTurn && <div slot="actions" class="wf-acts">
-          <form method="post" action={at({ workflow: String(wf.id) })}><input type="hidden" name="action" value={wf.off === null ? "off" : "on"} /><Button type="submit" variant={wf.off === null ? "default" : "primary"}>{wf.off === null ? "Turn off" : "Turn on"}</Button></form>
+          <form method="post" action={at({ workflow: String(wf.id) })}><input type="hidden" name="action" value={wf.off === null ? "off" : "on"} /><Button type="submit">{wf.off === null ? "Turn off" : "Turn on"}</Button></form>
           {inputs !== null && defaultBranch !== null && <RunWorkflow action={at({ workflow: String(wf.id) })} branch={defaultBranch} inputs={inputs} refused={refused} />}
         </div>}
         {wf && <Fragment slot="description"><span class="mono">{wf.path}</span></Fragment>}
       </PageHeader>
       {wf && wf.off !== null && (
-        <Flash variant="attention" title={wf.called ? "This workflow is off: only a workflow that calls it still runs it." : "This workflow is off: nothing starts it."}>
+        <Flash variant="attention" title={wf.called ? "This workflow is off: only a workflow that calls it still runs it." : "This workflow is off: nothing starts it, on any branch."}>
           {wf.off === "quiet" ? <>It runs on a schedule, and nobody had worked in this repository for 60 days, so githost turned it off{turned !== null && <>{" "}<Time at={turned.at} /></>}.</>
             : wf.off === "forked" ? "It runs on a schedule and came with the fork, so it starts turned off."
             : turned === null ? "Somebody who can write here turned it off."
             : <>Turned off by {turned.by === null ? "a workflow's token" : <Who name={turned.by.login} kind={turned.by.type === "Bot" ? "Bot" : "User"} forWhom={turned.by.agent_owner?.login} />} <Time at={turned.at} />.</>}
+          {(note?.kind === "ok" || runs.some((r) => r.status !== "completed")) && <>{" "}A run that had already started carries on until somebody cancels it: see those <a href={at({ workflow: String(wf.id), status: "in_progress" })}>in progress</a> and <a href={at({ workflow: String(wf.id), status: "queued" })}>queued</a>.</>}
         </Flash>
       )}
       {used !== null && used.micros > 0 && <p class="wf-used ink-links">{usdRow(used.micros / 1e6)} on <a href={`${repo.ownerIsOrg ? `/orgs/${encodeURIComponent(repo.owner ?? "")}` : ""}/settings/billing#machines`}>cloud machines</a> this month: {jobsTook(used)}</p>}

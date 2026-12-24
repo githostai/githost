@@ -3604,14 +3604,22 @@ void describe("server rendering", () => {
     assert.match(byFile, /name="action" value="off"/);
     assert.match(
       (await turn(SESSION, "off")).headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/actions\?workflow=1&done=CI\+is\+off\./,
+      /^\/acceptance\/atlas\/actions\?workflow=1&done=CI\+is\+off\.$/,
     );
     const offPage = await get("/acceptance/atlas/actions?workflow=1");
     // Its file isn't read: there's no running it by hand.
     assert.equal(offPage.headers.get("x-githost-web-subrequests"), "9");
     const isOff = await offPage.text();
-    assert.match(isOff, /This workflow is off: nothing starts it\./);
+    assert.match(
+      isOff,
+      /This workflow is off: nothing starts it, on any branch\./,
+    );
     assert.match(isOff, /Turned off by/);
+    // One of its runs is still going, and the page leads to it.
+    assert.match(
+      isOff,
+      /carries on until somebody cancels it[\s\S]*?workflow=1&(?:amp;|#38;)?status=in_progress"/,
+    );
     assert.match(isOff, /name="action" value="on"/);
     assert.doesNotMatch(isOff, /name="action" value="off"|Run workflow/);
     // What it cost this month is still so.
@@ -3621,7 +3629,10 @@ void describe("server rendering", () => {
       { headers: { cookie: `githost_session=${AGENT_SESSION}` } },
     );
     const seen = await readerSees.text();
-    assert.match(seen, /This workflow is off: nothing starts it\./);
+    assert.match(
+      seen,
+      /This workflow is off: nothing starts it, on any branch\./,
+    );
     assert.doesNotMatch(seen, /name="action" value="o/);
     // Nobody who only reads turns it, whatever they send.
     await turn(AGENT_SESSION, "on");
