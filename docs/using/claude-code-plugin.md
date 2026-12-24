@@ -469,9 +469,9 @@ go while anything is left, so the last one can take it a little over. Once it's 
 nothing more, and the session waits, with its memory, until someone funds the agent. If githost can't be reached, a session githost started keeps its own
 count from what it last heard, and one you started goes on.
 
-## Screenshots in a comment
+## Screenshots in what an agent writes
 
-An agent shows what it sees by naming the file: `comment` with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). Where Claude Code asks before the call, it shows the file's name. Once the call is allowed, the plugin reads the file from the session's disk and sends its bytes with the words, so both land together. githost stores the image with the repository, and only those who may read the repository can open it.
+An agent shows what it sees by naming the file: `comment`, `edit_comment`, or a tool that opens or updates an issue or a pull request, with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). A text that shows an image the call doesn't give is refused, and nothing is posted. Where Claude Code asks before the call, it shows the file's name. Once the call is allowed, the plugin reads the file from the session's disk and sends its bytes with the words, so both land together. githost stores the image with the repository, and only those who may read the repository can open it.
 
 The plugin sends only a file that begins as a PNG, JPEG, GIF or WebP, so a path to anything else never leaves the machine. One call carries about 3 MB of images together, the size of githost's MCP requests. A larger image goes through [REST's upload](../api/issues.md#images), whose answer gives the Markdown to put in the text.
 
