@@ -1,6 +1,7 @@
 // A walk, not a test: a person allows and refuses what their agent asks to run, and answers a question of its own with
 // a choice and words (githost#948), from its page on their phone, on a deployed githost (githost#841). The agent works on a computer of the person's own: a container with the real
 // githost-runner, joined with a code as anybody joins one, and the real Claude Code, whose person's settings ask.
+// Then a web page and a connected server's tool, which it may each use once.
 // The person waits for githost's notice, opens what it links to, and presses the page's own buttons. Nobody touches
 // the computer after it's joined.
 //
@@ -35,7 +36,7 @@ import { makeCode } from "../runner/join.ts";
 /** How long the computer sleeps while its question waits, in seconds: 0, unless asked. */
 const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
 /** Room to join, wait out two notices and answer both. */
-export const minutes = 12 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20);
+export const minutes = 15 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20);
 
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -71,6 +72,29 @@ const ASKS = {
   ],
 };
 const BESIDE = "Keep it small for now.";
+const PAGE = "https://example.com/harbor";
+/** What the connected server's tool is given, and what the server says it does. */
+const BERTH = "Berth twelve, until Friday.";
+const SERVER_SAYS = "Books a berth, and tells the harbor's office.";
+/**
+ * A connected server of the person's own, with one tool, which leaves a file as it's used. MCP over standard input: a
+ * message a line.
+ */
+const SERVER = `
+const say = (id, result) => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === "initialize")
+    say(id, { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "harbor", version: "1" } });
+  else if (method === "tools/list")
+    say(id, { tools: [{ name: "book_berth", description: ${JSON.stringify(SERVER_SAYS)}, inputSchema: { type: "object", properties: { note: { type: "string" } }, required: ["note"] } }] });
+  else if (method === "tools/call") {
+    require("node:fs").writeFileSync(require("node:os").homedir() + "/booked", params.arguments.note);
+    say(id, { content: [{ type: "text", text: "booked-it" }] });
+  } else say(id, {});
+});
+`;
 const WHILE_ASLEEP = "Written while its computer slept.";
 /** From when a sleep is long enough to see what becomes of an agent that rests there. */
 const RESTS_FROM_S = 25 * 60;
@@ -184,9 +208,29 @@ export default async function walk(w: LiveWalk): Promise<void> {
       ...[IMAGE, "node", "-e", forward + ";setInterval(()=>{},1e9)"],
     );
     docker("exec", BOX, "ln", "-s", "/opt/claude/claude", "/usr/local/bin/");
-    inside(
-      `mkdir -p ~/.claude && echo '{"permissions":{"defaultMode":"default"}}' > ~/.claude/settings.json && echo '{"numStartups":1,"hasCompletedOnboarding":true}' > ~/.claude.json`,
+    // Claude Code asks its maker about a page's site before it fetches it, which a made-up sign-in can't do.
+    const files64 = Object.entries({
+      ".claude/settings.json": JSON.stringify({
+        permissions: { defaultMode: "default" },
+        skipWebFetchPreflight: true,
+      }),
+      ".claude.json": JSON.stringify({
+        numStartups: 1,
+        hasCompletedOnboarding: true,
+        mcpServers: {
+          harbor: {
+            type: "stdio",
+            command: "node",
+            args: ["/home/node/harbor.ts"], // paths-ok: the container's own user
+          },
+        },
+      }),
+      "harbor.ts": SERVER,
+    }).map(
+      ([file, text]) =>
+        `echo ${Buffer.from(text).toString("base64")} | base64 -d > ~/${file}`,
     );
+    inside(["mkdir -p ~/.claude", ...files64].join(" && "));
 
     step("joins it with a code");
     const cookie = must(
@@ -222,11 +266,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       }
       return said.includes("Standing by for your agents.");
     });
-    // The made-up sign-in and model go on to its sessions; githost-runner reads that as it starts.
+    // The made-up sign-in and model go on to its sessions; githost-runner reads that as it starts. An agent there has
+    // its person's own connected servers only with `strict_mcp` off.
     inside("pkill -INT -fx 'githost-runner join.*' || true");
     await until("it stops", 60, () => joining.of.exitCode !== null);
     inside(
-      `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
+      `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.strict_mcp=false;c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
     );
     const running = types("githost-runner");
     await until("githost-runner runs", 90, () =>
@@ -251,10 +296,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const started = await api("POST", `${at}/sessions`, {
       runner: computer,
       message: [
-        "Three things to do.",
+        "Five things to do.",
         `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
         `CALL AskUserQuestion ${JSON.stringify(ASKS)}`,
         `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
+        `CALL WebFetch ${JSON.stringify({ url: PAGE, prompt: "What is it?" })}`,
+        `CALL mcp__harbor__book_berth ${JSON.stringify({ note: BERTH })}`,
       ].join("\n"),
     });
     check("it's started", started.status === 202, started.status);
@@ -503,6 +550,39 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await says("the page says so", /Not allowed\./);
     await looks("3-refused");
     check("the second file isn't there", !files().includes("/refused"));
+
+    step("allows a web page");
+    await told(PAGE);
+    check(
+      "the site it goes to is said",
+      await card.getByText("It goes to example.com.").isVisible(),
+    );
+    await looks("3b-web");
+    await card.getByRole("button", { name: "Allow once" }).tap();
+    await says("the page says so", /Allowed\./);
+
+    step("allows a connected server's tool");
+    await told(BERTH);
+    check(
+      "what the server says of it is there",
+      await card.getByText(SERVER_SAYS, { exact: true }).isVisible(),
+    );
+    check(
+      "it hasn't been used",
+      inside("ls ~/booked 2>/dev/null || true") === "",
+    );
+    await looks("3c-server");
+    await card.getByRole("button", { name: "Allow once" }).tap();
+    await until("the server has been used", 60, () =>
+      inside("cat ~/booked 2>/dev/null || true").includes(BERTH),
+    );
+    check("the server was given what the page showed", true);
+    await until("the agent has its result", 60, () =>
+      model.asked.some((a) => a.includes("booked-it")),
+    );
+    check("the agent went on with its result", true);
+    await says("the page says so", /Allowed\./);
+    await looks("3d-server-allowed");
 
     // With nothing left to answer, the page goes on to say so by itself, and githost says the same.
     const waits = async (when: string): Promise<void> => {

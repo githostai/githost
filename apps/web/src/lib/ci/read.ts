@@ -75,8 +75,16 @@ export function workflowOf(w: Ci.WorkflowVal): CiWorkflow {
     on_events: w.onEvents,
     called: w.called,
     unsupported_events: w.unsupportedEvents,
+    off: OFF[w.state],
   };
 }
+
+const OFF: Readonly<Record<Ci.WorkflowState, CiWorkflow["off"]>> = {
+  active: null,
+  disabled_manually: "by hand",
+  disabled_inactivity: "quiet",
+  disabled_fork: "forked",
+};
 
 /** Why nobody can re-run `r` now (the Repo would refuse it), in the page's words; null when it can be. */
 function rerunClosedOf(r: Ci.RunVal): string | null {
@@ -85,7 +93,7 @@ function rerunClosedOf(r: Ci.RunVal): string | null {
   if (closed.why === "unstarted")
     return "No workflow of this run started, so there's nothing to re-run.";
   return closed.why === "workflow"
-    ? "Its workflow is disabled: enable it to re-run this run."
+    ? "Its workflow is off: turn it on to re-run this run."
     : "Runs can be re-run for 30 days, and this one is older.";
 }
 
@@ -130,6 +138,7 @@ export function runOf(r: Ci.RunVal, who: People): CiRun {
     no_secrets: r.noSecrets,
     called: r.called,
     rerun_closed: rerunClosedOf(r),
+    workflow_off: r.workflowState !== "active",
     // A finished run's re-run, not yet with a runner: queued, or refused (over CI minutes).
     rerun_waiting:
       r.dispatch !== null &&
@@ -239,6 +248,8 @@ export async function runsPage(
   workflows: CiWorkflow[];
   wfNext: string | null;
   workflow: CiWorkflow | undefined;
+  /** When that workflow was last turned off or on, and who by where somebody did. */
+  turned: { readonly by: CiUser | null; readonly at: number } | null;
   runs: CiRun[];
   next: string | null;
   /** How many runs match, when repo keeps that total (one filter at most); null otherwise. */
@@ -272,12 +283,11 @@ export async function runsPage(
     // By id or none: the runs alongside; by file, once the workflows name it.
     byFile ? null : runs(byId),
   ]);
-  const workflows = wfs.items.map(workflowOf);
   const listed =
     ask.workflow === ""
       ? undefined
-      : workflows.find(
-          (w) => w.id === byId || w.path.endsWith(`/${ask.workflow}`),
+      : wfs.items.find(
+          (w) => w.workflowId === byId || w.path.endsWith(`/${ask.workflow}`),
         );
   // A workflow named by id or file past this page of workflows: read it (1 more), for its runs and
   // its name. One that doesn't exist reads as none.
@@ -288,7 +298,7 @@ export async function runsPage(
       ? listed
       : await onRepo(s, "repo ci workflow", (a) =>
           CiClient.getWorkflow(a, repoId, named),
-        ).then(workflowOf, (e: unknown) => {
+        ).catch((e: unknown) => {
           if (e instanceof HttpError && e.status === 404) return undefined;
           throw e;
         });
@@ -297,12 +307,21 @@ export async function runsPage(
     unnamed ??
     (workflow === undefined
       ? { items: [], next: null, total: 0 }
-      : await runs(workflow.id));
-  const who = await people(s, page.items.flatMap(runIds));
+      : await runs(workflow.workflowId));
+  const turned = workflow?.turned ?? null;
+  const by = turned?.by ?? null;
+  const who = await people(s, [
+    ...page.items.flatMap(runIds),
+    ...(by === null ? [] : [by.accountId]),
+  ]);
   return {
-    workflows,
+    workflows: wfs.items.map(workflowOf),
     wfNext: wfs.next,
-    workflow,
+    workflow: workflow === undefined ? undefined : workflowOf(workflow),
+    turned:
+      turned === null
+        ? null
+        : { by: by === null ? null : userOf(who, by.accountId), at: turned.at },
     runs: page.items.map((r) => runOf(r, who)),
     next: page.next,
     total: page.total,
@@ -920,6 +939,21 @@ export async function runWorkflow(
 ): Promise<void> {
   await onRepo(s, "repo ci workflow dispatch", (a) =>
     CiClient.workflowDispatch(a, repoId, ask),
+  );
+}
+
+/** Turn a workflow off, so nothing starts it, or back on: one call. A refusal comes back as repo's HttpError. */
+export async function turnWorkflow(
+  s: Services,
+  repoId: number,
+  workflowId: number,
+  enabled: boolean,
+): Promise<void> {
+  await onRepo(s, "repo ci workflow enabled", (a) =>
+    CiClient.enableWorkflow(a, repoId, {
+      workflow: String(workflowId),
+      enabled,
+    }),
   );
 }
 
