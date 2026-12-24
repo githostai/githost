@@ -195,9 +195,10 @@ pub struct Githost {
 
 /// `folder` lists `name` twice, and what to do about it. Git commits a folder it hasn't been told of again as it was,
 /// both entries and all, and says there's nothing to commit: hence taking it out of the index first, and `--allow-empty`.
+/// With a message, since an agent has no editor to write one in.
 fn twice_in(folder: &str, name: &BStr) -> String {
     format!(
-        "{folder} lists {name} twice, so githost can't tell which one to use. Check that .githost/ in your checkout holds what you want, then run: git rm -r --cached .githost && git add .githost && git commit --allow-empty, and push again"
+        "{folder} lists {name} twice, so githost can't tell which one to use. Check that .githost/ in your checkout holds what you want, then run: git rm -r --cached .githost && git add .githost && git commit --allow-empty -m \"List each file in .githost once\", and push again"
     )
 }
 
