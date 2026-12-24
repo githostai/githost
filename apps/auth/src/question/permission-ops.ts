@@ -113,22 +113,38 @@ function nameOf(q: Pick<Permission.Val, "tool" | "input">): string {
   );
 }
 
+/** How long ago the agent asked, as a message says it: a time of day would be somebody else's. */
+function agoOf(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const [n, unit] =
+    minutes < 90
+      ? [minutes, "minute"]
+      : minutes < 48 * 60
+        ? [Math.round(minutes / 60), "hour"]
+        : [Math.round(minutes / (24 * 60)), "day"];
+  return String(n) + " " + unit + (n === 1 ? "" : "s") + " ago";
+}
+
 /**
  * What a person said about `q`, to the agent. In the transaction that keeps it. Everybody above the agent reads its
  * messages, so one from somebody's own computer names neither the command nor a folder there.
  */
 function say(
   context: Account.Context,
-  q: Pick<Permission.Val, "id" | "tool" | "input" | "folder" | "whose">,
+  q: Pick<
+    Permission.Val,
+    "id" | "tool" | "input" | "folder" | "whose" | "askedAt"
+  >,
   what: "yes" | "no" | "back",
   by: InboxClient.PersonSaid["by"],
   words: string | null,
+  now: number,
   // A message's id is hex, and each of the three is said once.
   id = q.id + { yes: "a", no: "b", back: "c" }[what],
 ): void {
   const theirs = q.whose !== null;
   const name = theirs
-    ? "the step you asked about on your person's computer"
+    ? `the step you asked about ${agoOf(now - q.askedAt)}, on the computer you were on then`
     : nameOf(q);
   // By the time it reads this it may be in another folder, where the same step is another one.
   const where =
@@ -373,6 +389,25 @@ function askedAnew(
     PermissionSql.end(context.sql, q.id, "left", now);
 }
 
+/**
+ * Something is asked on the computer `live` is on, with answers from githost turned off there. Its words stay there, so
+ * which step it is can't be told, and what's said to it there comes last: every yes that waits for that computer ends.
+ */
+function askedWhereOff(
+  context: Account.Context,
+  live: Session.Val,
+  now: number,
+): void {
+  for (const q of PermissionSql.selectOpen(context.sql))
+    if (
+      q.runner !== null &&
+      q.answer === "yes" &&
+      q.usedAt === null &&
+      runsOn(q, live)
+    )
+      PermissionSql.end(context.sql, q.id, "left", now);
+}
+
 /** `q`, whose session fell asleep on it, is allowed: its yes waits under the same id, and the agent is told. */
 function keepLate(
   context: Account.Context,
@@ -396,7 +431,7 @@ function keepLate(
   });
   const kept = PermissionSql.select(sql, q.id);
   if (kept === undefined) throw NOT_FOUND();
-  say(context, kept, "yes", byOf(principal), null);
+  say(context, kept, "yes", byOf(principal), null, now);
   return kept;
 }
 
@@ -473,7 +508,7 @@ function answer(
       if (body.answer === "no") PermissionSql.end(sql, id, "refused", now);
     }
     if (body.answer !== "reply")
-      say(context, q, body.answer, byOf(principal), body.words);
+      say(context, q, body.answer, byOf(principal), body.words, now);
     QuestionOps.wrote(context, now);
     const after = PermissionSql.select(sql, id);
     if (after === undefined) throw NOT_FOUND();
@@ -481,15 +516,19 @@ function answer(
   });
 }
 
-/** The agent's live session where a yes may be used: at work, on a runner's own token, as who asks. */
+/**
+ * The agent's live session where a yes may be used: at work, on a runner's own token, as who asks. One that asks before
+ * githost has heard it's at work is told so, as `open` tells it: "no yes waits" would be believed.
+ */
 function atWork(
   context: Account.Context,
   session: string | null,
 ): Session.Val | undefined {
   const live = SessionSql.selectOpen(context.sql, context.entity.accountId);
-  return live !== undefined && live.id === session && live.state === "running"
-    ? live
-    : undefined;
+  if (live === undefined || live.id !== session) return undefined;
+  if (live.state !== "running")
+    throw conflict("not-running", "The session isn't at work");
+  return live;
 }
 
 /**
@@ -685,8 +724,10 @@ function viewOf(
 
 export type { SaidMessage };
 export {
+  agoOf,
   answer,
   askedAnew,
+  askedWhereOff,
   byOf,
   deletedWith,
   keepLate,

@@ -80,6 +80,9 @@ may stand on githost until it finishes.
   - **A step it wanted a yes for stays there too,** where the page shows all of it. **Allow once** wakes the agent, and is good
     for exactly that step, in that folder on that computer, once, for a day. You can take it back until the agent has used
     it. If the agent does anything else instead, it asks you about that. A no wakes it as well, with your words.
+  - **What you answer at the computer afterwards ends that yes,** even with answers from githost turned off there. If the
+    computer is offline then, githost hears of it once it's back. If Claude Code closes before that, the yes stands until
+    its day is over. Turning answers off doesn't take a yes back by itself. **Take it back** on the agent's page always does.
   - **What the page couldn't show whole ends without an answer.** Write to the agent to have it carry on, and it asks again
     if it still needs to.
 - **On githost's own machines,** nobody is there to ask, so nothing waits. Claude Code refuses the step, githost asks

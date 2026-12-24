@@ -1428,7 +1428,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect(await saying()).toEqual([
           expect.objectContaining({
             id: id + "a",
-            text: "Allowed, once, until tomorrow: the step you asked about on your person's computer. The whole of it is in the call you made. If you still need it, do exactly the same again.",
+            text: "Allowed, once, until tomorrow: the step you asked about 1 minute ago, on the computer you were on then. The whole of it is in the call you made. If you still need it, do exactly the same again.",
           }),
         ]);
         expect(await kept(id)).toBeUndefined();
@@ -1466,6 +1466,35 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect(await use()).toBeNull();
         await runsOn("computer");
         expect(await use()).toEqual({ id });
+      });
+
+      it("isn't said to be missing to a plugin that comes for it before githost has the session at work", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        for (const state of ["asleep", "starting"] as const) {
+          await moveTo(state);
+          expect(
+            await send(await plugin(), "POST", "/questions/use", {
+              ...{ step: "toolu_9", tool: "Bash", input: INPUT },
+              folder: "/srv/harbor",
+            }),
+          ).toMatchObject({ status: 409, body: { type: "not-running" } });
+        }
+        await moveTo("running");
+        expect(await use()).toEqual({ id });
+      });
+
+      it("ends once something is asked there with answers from githost turned off, and not for a question elsewhere", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await moveTo("running");
+        const off = { ...{ hidden: "off", input: "" }, noRule: true };
+        await runsOn("codespace", ACCOUNTS.stranger);
+        await asked({ ...off, step: "toolu_7" });
+        expect(await yesOf(id)).toMatchObject({ ended: null });
+        await runsOn("computer");
+        await asked({ ...off, step: "toolu_8" });
+        expect(await yesOf(id)).toMatchObject({ ended: "left", input: null });
       });
 
       it("ends with what was said at the computer itself, whichever that was", async () => {
@@ -1527,7 +1556,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect((await saying()).map((s) => [s.id, s.text])).toEqual([
           [
             id + "d",
-            "No to the step you asked about on your person's computer.\n\nAsk me on Monday.",
+            "No to the step you asked about 1 minute ago, on the computer you were on then.\n\nAsk me on Monday.",
           ],
         ]);
         await moveTo("running");
@@ -1562,6 +1591,8 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         await runsOn("computer", ACCOUNTS.stranger);
         expect(await use()).toBeNull();
         expect(await yesOf(id)).toMatchObject({ ended: "no_access" });
+        await runsOn("githost");
+        expect((await listed()).ended).toEqual([]);
       });
     });
 

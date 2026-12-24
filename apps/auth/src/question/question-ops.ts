@@ -418,6 +418,8 @@ async function open(
       }
       QuestionSql.remove(sql, before.id);
     }
+    if (body.hidden === "off" && from === null)
+      PermissionOps.askedWhereOff(context, live, now);
     // Only on a runner's own token: a window opened by hand can't say which computer it's on.
     if (same !== undefined && from === null) {
       const yes =
@@ -711,13 +713,14 @@ async function list(
     (q) => LateOps.isLate(q) && LateOps.stands(context, live, q),
   );
   const unheldOpen = PermissionSql.selectOpen(context.sql);
+  const unheldEnded = PermissionSql.selectEnded(context.sql, ENDED_SHOWN);
   const places = await placesOf(context, principal.id, [
     ...kept.map((q) => q.whose),
-    ...unheldOpen.map((q) => q.whose),
+    ...[...unheldOpen, ...unheldEnded].map((q) => q.whose),
   ]);
-  const unheldTheirs = unheldOpen.filter(
-    (q) => q.whose === null || places(q.whose),
-  );
+  const isUnheldTheirs = (q: Permission.Val): boolean =>
+    q.whose === null || places(q.whose);
+  const unheldTheirs = unheldOpen.filter(isUnheldTheirs);
   const answerable = kept.filter((q) => places(q.whose));
   const ranOut = (q: Question.Val): boolean => LateOps.ranOut(context, live, q);
   const late = answerable.filter((q) => !ranOut(q));
@@ -757,7 +760,7 @@ async function list(
       ...(theirs ? QuestionSql.selectEnded(sql, ENDED_SHOWN) : [])
         .filter((q) => !LateOps.isLate(q))
         .map((q) => viewOf(q, now, principal.id)),
-      ...PermissionSql.selectEnded(sql, ENDED_SHOWN).map(unheld),
+      ...unheldEnded.filter(isUnheldTheirs).map(unheld),
     ]
       .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
       .slice(0, ENDED_SHOWN),
