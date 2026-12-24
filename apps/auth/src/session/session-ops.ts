@@ -4918,14 +4918,18 @@ function goneComputer(session: Session.Val): string | undefined {
 }
 
 /**
- * How long an agent waits for its computer, from when githost found it offline, before anything that wakes it
+ * How long an agent waits for its computer, from when it went offline, before anything that wakes it
  * starts it somewhere else: most of these gaps are a closed lid or a dropped network, and a move begins a new
  * conversation (githost#237, product-head). A person's start that names another place doesn't wait.
  */
 const LOST_WAIT_MS = 15 * 60_000;
 
-/** When `lost`, asleep on a computer that's offline, may be moved. */
-const movesAt = (lost: Session.Val): number => lost.since + LOST_WAIT_MS;
+/**
+ * When `lost`, asleep on a computer that's offline, may be moved: counted from when the computer left, which is what its
+ * page says, and not from when githost gave the session up some minutes later (githost#926).
+ */
+const movesAt = (lost: Session.Val): number =>
+  (lost.offlineAt ?? lost.since) + LOST_WAIT_MS;
 
 /** Something woke `lost` before it may move: asked again then, once, whatever else wakes it meanwhile. */
 function moveLater(context: Account.Context, lost: Session.Val): void {

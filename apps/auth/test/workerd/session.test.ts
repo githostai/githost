@@ -2018,7 +2018,8 @@ describe("starting", () => {
     await inAccount(AGENT, (c) => {
       c.sql
         .exec(
-          "UPDATE Session SET since = since - ? WHERE accountId = ? AND id = ? RETURNING id",
+          "UPDATE Session SET since = since - ?, offlineAt = offlineAt - ? WHERE accountId = ? AND id = ? RETURNING id",
+          ms,
           ms,
           AGENT,
           id,
@@ -2026,6 +2027,9 @@ describe("starting", () => {
         .toArray();
     });
   };
+
+  /** How long after a computer left githost gives up what ran there. */
+  const GIVEN_UP_AFTER = 5 * 60_000;
 
   /**
    * A session started on r1 by the person, running, then asleep as its computer went offline: `ago` ago, else
@@ -2040,7 +2044,7 @@ describe("starting", () => {
     await move(
       moveOf(id, 2, "asleep", {
         why: "machine-lost: laptop went offline",
-        incident: "runner-lost:r1:1000",
+        incident: "runner-lost:r1:" + String(Date.now() - GIVEN_UP_AFTER),
       }),
     );
     await offlineFor(id, ago);
@@ -2101,16 +2105,16 @@ describe("starting", () => {
       session: lost,
     });
     expect(await wakeCheck(woken)).toMatchObject({ wake: true, session: lost });
-    const { since } = await inAccount(AGENT, (c) => {
+    const { offlineAt } = await inAccount(AGENT, (c) => {
       const s = SessionSql.select(c.sql, { accountId: AGENT, id: lost });
       if (s === undefined) throw new Error("gone");
       return s;
     });
     expect(await lostSaid()).toEqual({
       computer: "laptop",
-      // Since the computer left, and moved so long after githost said it had.
-      since: 1_000,
-      movesAt: since + 15 * 60_000,
+      // Both from when the computer left, not from when githost gave the session up (githost#926).
+      since: offlineAt,
+      movesAt: (offlineAt ?? 0) + 15 * 60_000,
     });
     // The wake waits in the gone computer's queue: `lost` says it all, so nobody is asked to turn that computer on.
     expect(
