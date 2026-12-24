@@ -100,7 +100,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
     </div>
   )}
   <div id="write-form" role={canComment ? "tabpanel" : undefined} aria-labelledby={canComment ? (isMessage ? "write-tab-message" : "write-tab-comment") : undefined} data-write-panel>
-  <form method="post" action={action} class="write-box-form" aria-labelledby="write-h" data-write-form>
+  <form method="post" action={action} class="write-box-form" aria-labelledby="write-h" data-write-form data-pass-over>
     <SendId />
     {inRow && <input type="hidden" name="to" value={login} />}
     {saidHere && answering === null && <input type="hidden" name="shown" value={Date.now()} />}

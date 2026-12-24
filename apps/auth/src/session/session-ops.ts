@@ -1435,10 +1435,14 @@ function takeAnswers(
   });
 }
 
-/** Somebody merged a pull request of the agent's: it waits for a review of it no more, whoever that was asked of. In the caller's transaction. */
+/**
+ * Somebody merged a pull request of the agent's: it waits for a review of it no more, whoever that was asked of. The
+ * wait ends now, and not when they turned on the auto-merge that did it. In the caller's transaction.
+ */
 function takeMerge(
   context: Account.Context,
-  merge: Pick<Goal.OnPull, "by" | "repoId" | "number" | "at">,
+  merge: Pick<Goal.OnPull, "by" | "repoId" | "number">,
+  now: number,
 ): void {
   const live = SessionSql.selectLive(context.sql, context.entity.accountId);
   const rest =
@@ -1453,7 +1457,7 @@ function takeMerge(
   setRest(context, live, {
     ...rest,
     what: rest.what.map((w) =>
-      ended(w) ? { ...w, account: merge.by, answeredAt: merge.at } : w,
+      ended(w) ? { ...w, account: merge.by, answeredAt: now } : w,
     ),
   });
 }

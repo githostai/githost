@@ -63,7 +63,7 @@ const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
       {m.outside && <span>calls addresses outside githost</span>}
       {m.starts !== null && <span>starts <ModStarts starts={m.starts} /></span>}
       {m.spent !== null && m.spent.agents > 0 && <span>{dollars(m.spent.weekMicroUsd)} this week{m.spent.withheld && ", of what you can see"}</span>}
-      {m.last === null ? allRuns && <span>hasn't run yet</span> : m.last.running ? <span>waiting or running, set off <Time at={m.last.at} /></span> : <span>last {m.last.word}{lately !== null && <> on <a href={lately.href}>{lately.text}</a></>} <Time at={m.last.at} /></span>}
+      {m.last === null ? allRuns && <span>hasn't run yet</span> : apart && m.last.told !== null && told?.to?.toLowerCase() === viewer ? null : m.last.running ? <span>waiting or running, set off <Time at={m.last.at} /></span> : <span>last {m.last.word}{lately !== null && <> on <a href={lately.href}>{lately.text}</a></>} <Time at={m.last.at} /></span>}
     </div>
     {m.last !== null && m.last.trouble && m.last.why !== null && <p class="mod-why"><Icon name="alert" /> <span>Last time: {m.last.why}</span></p>}
     {m.last !== null && m.last.unseen !== null && <p class="mod-told">It saw only part of that push: {m.last.unseen}. What it didn't see, it didn't check.</p>}
