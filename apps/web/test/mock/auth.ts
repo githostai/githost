@@ -1563,6 +1563,7 @@ async function runnerRoutes(
   const laptop = {
     machineId: "laptop-0001",
     name: "Ada's laptop",
+    callsItself: null,
     answer: "unasked",
     earlier: false,
     pictures: false,
@@ -1583,6 +1584,7 @@ async function runnerRoutes(
   const desktop = {
     machineId: "desktop-0001",
     name: "Ada's desktop",
+    callsItself: null,
     answer: "githost",
     earlier: true,
     pictures: false,
@@ -1599,6 +1601,7 @@ async function runnerRoutes(
     usedAll: true,
     machineId: "studio-0001",
     name: "Ada's studio",
+    callsItself: null,
     pictures: true,
   };
   // The same, and never answered for.
@@ -1606,6 +1609,7 @@ async function runnerRoutes(
     ...studio,
     machineId: "attic-0001",
     name: "Ada's attic",
+    callsItself: null,
     answer: "unasked",
     answeredAt: null,
   };
@@ -1630,6 +1634,7 @@ async function runnerRoutes(
       }),
     );
   const mine = {
+    callsItself: null,
     ...record(JSON.parse(at.env.RUNNER)),
     ...(at.name === "a1"
       ? {
