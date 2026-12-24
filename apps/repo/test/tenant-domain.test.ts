@@ -19151,13 +19151,13 @@ describe("the feed and reviews, as a reader sees them", () => {
             );
         },
       );
-    const read = async () => {
+    const read = async (agentId: number = A.agent) => {
       let answer: unknown;
       const used = await rowsOf(stub, async () => {
         answer = await ok(
           t,
           "GET",
-          "/feed/agents?ids=" + String(A.agent),
+          "/feed/agents?ids=" + String(agentId),
           as("person"),
         );
       });
@@ -19209,12 +19209,56 @@ describe("the feed and reviews, as a reader sees them", () => {
       ],
     });
     expect(all.used.read).toBe(both.used.read);
+    // The most one reads: made by that agent, with as many of its own here and elsewhere.
+    const below = A.agent + 1_000;
+    await runInDurableObject(
+      stub,
+      (_instance: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          `INSERT INTO audit_act (id, head) VALUES (1, '{"v":1,"act":"a test","at":1,"by":null}')`,
+        );
+        sql.exec(
+          "INSERT INTO accounts (account_id, login, name, kind, owner_id) SELECT ?, 'mona-below', 'mona-below', kind, owner_id FROM accounts WHERE account_id = ?",
+          below,
+          A.agent,
+        );
+        sql.exec(
+          "INSERT INTO made_agents (account_id, anchor_id, chain) VALUES (?, ?, ?)",
+          below,
+          A.agent,
+          JSON.stringify([A.agent, A.person]),
+        );
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) SELECT repo_id, ?, 'read' FROM access WHERE account_id = ?",
+          below,
+          A.agent,
+        );
+        sql.exec(
+          "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) SELECT ?, repo_id, tenant_id, role FROM received_grants WHERE account_id = ?",
+          below,
+          A.agent,
+        );
+        sql.exec("DELETE FROM audit_act");
+      },
+    );
+    const helper = await read(below);
+    expect(helper.answer).toMatchObject({
+      agents: [
+        { repos: Feed.REPOS_COUNTED, roles: { every: null, highest: null } },
+      ],
+    });
     // A page asks for MAX_AGENTS of them.
-    expect(all.used.read * Feed.MAX_AGENTS).toBeLessThanOrEqual(
+    expect(helper.used.read * Feed.MAX_AGENTS).toBeLessThanOrEqual(
       declared(TENANT_ROUTES, "GET", "/feed/agents").read,
     );
     console.info(
-      JSON.stringify({ few: few.used, many: many.used, all: all.used }),
+      JSON.stringify({
+        few: few.used,
+        many: many.used,
+        all: all.used,
+        helper: helper.used,
+      }),
     );
   });
 
@@ -19434,7 +19478,32 @@ describe("the feed and reviews, as a reader sees them", () => {
         [below, [0, { every: null, highest: null }]],
       ]),
     );
-    // Elsewhere it works on what the one above was given. Past the count, a higher one may be among the rest.
+    // Elsewhere the one above's role isn't its own, and its own may not have been heard of here: it isn't told.
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "INSERT INTO received_grants (account_id, repo_id, tenant_id, role) VALUES (?, 899999, ?, 'admin')",
+          A.agent,
+          A.org,
+        );
+      },
+    );
+    expect(await stands()).toEqual(
+      new Map([
+        [A.agent, [2, { every: null, highest: "admin" }]],
+        [below, [1, { every: null, highest: null }]],
+      ]),
+    );
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "DELETE FROM received_grants WHERE repo_id = 899999",
+        );
+      },
+    );
+    // Past the count, a higher one may be among the rest.
     await runInDurableObject(
       env.TenantDomain.getByName(home),
       (_: TenantDomain, state: DurableObjectState) => {

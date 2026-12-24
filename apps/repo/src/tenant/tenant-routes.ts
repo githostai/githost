@@ -2203,8 +2203,9 @@ const TENANT_ROUTES: readonly Route[] = [
       "Per-agent activity counts, for the agents page: the owner's, and an org's members' (read-only).",
     // For each of at most MAX_AGENTS (50, a page of the web's and MCP's): its latest event and push (a
     // row each), its role on every repository here, and its grants to REPOS_COUNTED (30) here and as many from
-    // other Tenants. One past both caps measured 69 R, the same with 40 here and 1,040 (tenant-domain.test.ts).
-    rows: { read: 20 + 50 * 70, written: 5 },
+    // other Tenants, twice for one an agent made: its own and the topmost one's. Past every cap that one measured
+    // 99 R, and one a person made 69, the same with 40 here and 1,040 (tenant-domain.test.ts).
+    rows: { read: 20 + 50 * 105, written: 5 },
   },
   {
     aspect: "feed",
