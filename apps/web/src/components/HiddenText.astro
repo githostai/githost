@@ -27,7 +27,8 @@ const { words, alone = false } = Astro.props;
   .popover.hidden-text { display: inline-block; }
   .hidden-text-btn { padding: 0; border: 0; background: none; color: var(--fg-muted); font: inherit; line-height: 24px; text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; cursor: pointer; }
   .hidden-text-btn:hover { color: var(--fg-default); text-decoration-color: currentcolor; }
-  .hidden-text-panel { width: min(32rem, calc(100vw - 2 * var(--space-4))); max-height: min(24rem, 60vh); overflow-y: auto; padding: var(--pad-row); font-size: var(--text-sm); }
+  /* 100% is the room between its button and the screen's far edge: it stops short of that edge, and takes the other side where there's too little. */
+  .hidden-text-panel { width: min(32rem, 100% - var(--space-4)); min-width: 15rem; max-height: min(24rem, 60vh); overflow-y: auto; padding: var(--pad-row); font-size: var(--text-sm); }
   .hidden-text-panel p { margin: 0; color: var(--fg-muted); }
   .hidden-text-panel pre { margin: var(--space-inline) 0 0; padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-container); background: var(--bg-inset); color: var(--fg-default); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

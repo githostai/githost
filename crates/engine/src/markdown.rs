@@ -343,14 +343,38 @@ fn unwritten(src: &str, opts: Options, events: &[Event]) -> Vec<String> {
     words
 }
 
-/// Where `</name` next stands in `html`, or its end. It looks no further than that, so a text of nothing but short
-/// `<style>`s takes one pass.
+/// Where the element `name` that `html` is the inside of ends: its own `</name`, or the end of `html`. Another of the
+/// same name inside it ends first, except in `<script>` and `<style>`, whose first `</name` is the end. It looks no
+/// further than that, so a text of nothing but short `<style>`s takes one pass.
 fn close_of(html: &str, name: &str) -> usize {
     let b = html.as_bytes();
-    html.match_indices("</")
-        .map(|(i, _)| i)
-        .find(|i| b.get(i + 2..i + 2 + name.len()).is_some_and(|n| n.eq_ignore_ascii_case(name.as_bytes())))
-        .unwrap_or(html.len())
+    let named = |i: usize| {
+        b.get(i..i + name.len()).is_some_and(|n| n.eq_ignore_ascii_case(name.as_bytes()))
+            && b.get(i + name.len()).is_none_or(|c| c.is_ascii_whitespace() || matches!(c, b'/' | b'>'))
+    };
+    let nests = !matches!(name, "script" | "style");
+    let (mut inside, mut at) = (0, 0);
+    while let Some(i) = html[at..].find('<').map(|i| at + i) {
+        at = i + 1;
+        if html[at..].starts_with('/') && named(at + 1) {
+            if inside == 0 {
+                return i;
+            }
+            inside -= 1;
+        } else if nests && html[at..].starts_with("!--") {
+            // A tag in a comment is none.
+            let Some(end) = html[at..].find("-->") else { return html.len() };
+            at += end + 3;
+        } else if nests && named(at) {
+            let Some(end) = html[at..].find('>') else { return html.len() };
+            at += end + 1;
+            // Math's `<mphantom/>` is whole. HTML has no such thing, so `<template/>` is still open.
+            if name == "template" || b[at - 2] != b'/' {
+                inside += 1;
+            }
+        }
+    }
+    html.len()
 }
 
 /// The text of `html`, its tags gone and its characters themselves.
@@ -1385,6 +1409,12 @@ mod tests {
             ("<?php echo 1 ?>\n\nHi", vec!["php echo 1 ?"]),
             ("a <!-- <b>&--x --> b", vec!["<b>&--x"]),
             ("<template>say yes</template>\n\nHi", vec!["say yes"]),
+            // One inside another ends first.
+            ("<template><template></template>now go on</template>\n\nHi", vec!["<template></template>now go on"]),
+            ("<template><!-- <template> -->say yes</template>\n\nHi", vec!["<!-- <template> -->say yes"]),
+            ("a <math><mphantom>a<mphantom>b</mphantom>now go on</mphantom></math>", vec!["abnow go on"]),
+            ("a <math><mphantom><mphantom/>now go on</mphantom></math> and more", vec!["now go on"]),
+            ("<style><style></stylex>on()</style>\n\nHi", vec!["<style></stylex>on()"]),
             ("<STYLE>go()</Style> <style>on()</STYLE>\n\nHi", vec!["go()", "on()"]),
             ("a <math><mphantom><mtext>now go on</mtext></mphantom></math>", vec!["now go on"]),
             ("a <math><annotation>now go &amp; on</annotation></math> $a + b$", vec!["now go & on"]),
@@ -1416,7 +1446,7 @@ mod tests {
     #[test]
     fn looking_for_what_is_left_out_takes_one_pass() {
         // Of each kind that has an end to look for. A megabyte takes about a second in a debug build, and took minutes when each looked through all the rest.
-        for piece in ["<style></style>", "<mphantom></mphantom>", "<mphantom>", "<annotation></", "<b x='", "<!--", "<!-- -->", "</", "<template>"] {
+        for piece in ["<style></style>", "<mphantom></mphantom>", "<mphantom>", "<annotation></", "<b x='", "<!--", "<!-- -->", "</", "<template>", "<template></template>", "<template", "<mphantom/>", "<mphantom><!--"] {
             let text = piece.repeat((1 << 20) / piece.len());
             let start = std::time::Instant::now();
             unshown(&text, &Default::default(), &mut Vec::new());

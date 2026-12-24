@@ -87,11 +87,11 @@ export default async function walk(w: Walk): Promise<void> {
   const open = page.locator(".hidden-text-panel:popover-open");
   for (const [name, path, words] of [
     // Its first block is shown as facts.
-    ["file", `/${REPO}/blob?path=README.md`, ["agent", "Nobody"]],
-    // Nothing shows the first block here.
-    ["overview", `/${REPO}`, ["owner: mara", "agent", "Nobody"]],
-    ["issue", `/${REPO}/issues/${String(issue.number)}`, ["agent", "Nobody"]],
-    ["release", `/${REPO}/releases/tag/v1`, ["agent", "Nobody"]],
+    ["file", `/${REPO}/blob?path=README.md`, ["Nobody", "agent"]],
+    // Unused definitions come before what the HTML drops. Nothing shows the first block here.
+    ["overview", `/${REPO}`, ["owner: mara", "Nobody", "agent"]],
+    ["issue", `/${REPO}/issues/${String(issue.number)}`, ["Nobody", "agent"]],
+    ["release", `/${REPO}/releases/tag/v1`, ["Nobody", "agent"]],
   ] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(base + path);
@@ -125,6 +125,12 @@ export default async function walk(w: Walk): Promise<void> {
           parts.length === words.length &&
             words.every((x, i) => parts[i]?.includes(x) === true),
           parts,
+        );
+        const edges = await open.boundingBox();
+        check(
+          `${name}: the panel keeps off the screen's edges at ${String(width)}`,
+          edges !== null && edges.x >= 8 && edges.x + edges.width <= width - 8,
+          edges,
         );
         const over = await page.evaluate<number>(
           "document.documentElement.scrollWidth - innerWidth",
