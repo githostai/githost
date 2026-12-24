@@ -138,7 +138,10 @@ void test("asleep on a computer that's off, it says so and what starts it again,
   const off = on(null, false);
   assert.equal(off.state, "asleep");
   assert.equal(off.label, "Asleep: laptop is off");
-  assert.equal(off.why, "It goes on once githost-runner runs on laptop again");
+  assert.equal(
+    off.why,
+    "It reads what's sent to it once githost-runner runs on laptop again",
+  );
   assert.equal(off.next, "none");
   // Stopped by its person while it worked: the same, not a failure.
   const stopped: AsleepWhy = {
@@ -149,6 +152,11 @@ void test("asleep on a computer that's off, it says so and what starts it again,
     detail: "laptop was stopped by its person",
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // It had work to go on with, which one at rest hasn't.
+  assert.equal(
+    on(stopped, false).why,
+    "It goes on once githost-runner runs on laptop again",
+  );
   // The same to a reader auth doesn't name the computer to (githost#994).
   assert.equal(
     on({ ...stopped, detail: "its computer was stopped by its person" }, false)
@@ -262,7 +270,7 @@ void test("asleep since its computer went offline, it waits, and says for which:
 
 void test("asleep on a computer the viewer stopped, it says they did, and what carries it on", () => {
   assert.equal(
-    offWords("studio", true).goesOn,
+    offWords("studio", "workingByYou").goesOn,
     "You stopped githost-runner on studio. It carries on when you run it again",
   );
 });
