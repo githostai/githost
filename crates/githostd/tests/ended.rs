@@ -774,6 +774,221 @@ fn stashes_are_kept_and_come_back() {
     let _ = std::fs::remove_dir_all(&wd);
 }
 
+/// Git's own files are files too: one that another account made, or that a power cut left empty, costs the commits that
+/// need it and nothing else (githost#993).
+#[test]
+fn one_of_gits_own_files_that_cant_be_read_costs_only_what_needs_it() {
+    use std::os::unix::fs::PermissionsExt;
+    for (what, empty) in [
+        ("the last commit", false),
+        ("the last commit", true),
+        ("a file in it", false),
+        ("a file in it", true),
+        ("a branch", false),
+        ("a stash", true),
+        ("the index", false),
+        ("the index", true),
+    ] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let wd = tmp("wd");
+        let url = fake.repo("r1");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        let commit = |f: &str, says: &str| {
+            std::fs::write(repo.join(f), says).unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-qm", f]);
+            git(&repo, &["rev-parse", "HEAD"])
+        };
+        let main = git(&repo, &["branch", "--show-current"]);
+        git(&repo, &["switch", "-qc", "side"]);
+        let side = commit("side.md", "on the side");
+        git(&repo, &["switch", "-q", &main]);
+        std::fs::write(repo.join("README.md"), "set aside").unwrap();
+        git(&repo, &["stash", "push", "-q"]);
+        let stash = git(&repo, &["rev-parse", "stash@{0}"]);
+        let first = commit("first.md", "the first");
+        let last = commit("last.md", "the last");
+        std::fs::write(repo.join("rest.md"), "the rest").unwrap();
+        // As it was committed, the folder would have what git can't read, and nothing would be lost.
+        std::fs::write(repo.join("last.md"), "changed since").unwrap();
+        let object = |id: &str| format!(".git/objects/{}/{}", &id[..2], &id[2..]);
+        let bad = match what {
+            "the last commit" => object(&last),
+            "a file in it" => object(&git(&repo, &["rev-parse", "HEAD:last.md"])),
+            "a branch" => ".git/refs/heads/side".into(),
+            "a stash" => object(&stash),
+            _ => ".git/index".into(),
+        };
+        let at = repo.join(&bad);
+        let mode = |to| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(to)).unwrap();
+        mode(0o600);
+        if empty {
+            std::fs::write(&at, "").unwrap();
+        } else {
+            mode(0);
+            if std::fs::File::open(&at).is_ok() {
+                // Root reads it whatever its mode.
+                return;
+            }
+        }
+        let branch = "ended/alice/20261223T000002Z";
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        mode(0o600);
+        let case = format!("{what}, {}: {k:?}", if empty { "empty" } else { "closed" });
+        assert_eq!(k.result, "kept", "{case}");
+        // Nothing would be different the next time.
+        assert!(k.is_done(), "{case}");
+        let named = if empty { ".git" } else { &bad };
+        assert_eq!(k.left_out, [named], "{case}");
+        assert_eq!(
+            ended::unread_in(k.notes.iter().map(String::as_str)),
+            1,
+            "{case}"
+        );
+        let bare = fake.bare("r1");
+        git(&bare, &["fsck", "--strict", "--no-dangling"]);
+        let show = |f: &str| git(&bare, &["show", &format!("{branch}:{f}")]);
+        // The files are there whatever became of the commits that had them.
+        for (f, says) in [
+            ("first.md", "the first"),
+            ("last.md", "changed since"),
+            ("rest.md", "the rest"),
+        ] {
+            assert_eq!(show(f), says, "{case}");
+        }
+        let has = git(&bare, &["log", "--format=%H", branch]);
+        let lost = match what {
+            "the last commit" | "a file in it" => &last,
+            "a branch" => &side,
+            "a stash" => &stash,
+            _ => "none",
+        };
+        for (name, id) in [
+            ("main", &last),
+            ("first", &first),
+            ("side", &side),
+            ("stash", &stash),
+        ] {
+            assert_eq!(has.contains(id.as_str()), id != lost, "{name}; {case}");
+        }
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
+/// However it was made on top of another, a commit that can't be read hides none of those before it (githost#993).
+#[test]
+fn what_a_commit_that_cant_be_read_was_made_on_is_still_saved() {
+    for how in ["merge", "revert", "cherry-pick"] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let wd = tmp("wd");
+        let url = fake.repo("r1");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        let commit = |f: &str| {
+            std::fs::write(repo.join(f), f).unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-qm", f]);
+            git(&repo, &["rev-parse", "HEAD"])
+        };
+        let main = git(&repo, &["branch", "--show-current"]);
+        git(&repo, &["switch", "-qc", "side"]);
+        commit("side");
+        git(&repo, &["switch", "-q", &main]);
+        let first = commit("first");
+        match how {
+            "merge" => git(&repo, &["merge", "-q", "--no-edit", "side"]),
+            "revert" => git(&repo, &["revert", "--no-edit", "HEAD"]),
+            _ => git(&repo, &["cherry-pick", "side"]),
+        };
+        let last = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["branch", "-qD", "side"]);
+        let object = repo.join(format!(".git/objects/{}/{}", &last[..2], &last[2..]));
+        std::fs::remove_file(&object).unwrap();
+        std::fs::write(&object, "").unwrap();
+        let branch = "ended/alice/20261223T000004Z";
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        assert_eq!(k.result, "kept", "{how}: {k:?}");
+        let has = git(&fake.bare("r1"), &["log", "--format=%H", branch]);
+        assert!(has.contains(&first), "{how}: {has}");
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
+/// git may have packed an object and still have the file it was in: the one that can be read will do (githost#993).
+#[test]
+fn an_object_that_is_in_a_pack_as_well_isnt_lost_with_its_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let url = fake.repo("r1");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let mut ids = Vec::new();
+    for f in ["packed", "lost"] {
+        std::fs::write(repo.join(f), f).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", f]);
+        ids.push(git(&repo, &["rev-parse", "HEAD"]));
+        if f == "packed" {
+            // Without -d, the files stay.
+            git(&repo, &["repack", "-qa"]);
+        }
+    }
+    let files =
+        [&ids[0], &ids[1]].map(|id| repo.join(format!(".git/objects/{}/{}", &id[..2], &id[2..])));
+    for f in &files {
+        std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o0)).unwrap();
+    }
+    if std::fs::File::open(&files[0]).is_ok() {
+        // Root reads it whatever its mode.
+        return;
+    }
+    let branch = "ended/alice/20261223T000005Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    let has = git(&fake.bare("r1"), &["log", "--format=%H", branch]);
+    assert!(has.contains(&ids[0]) && !has.contains(&ids[1]), "{has}");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// An amend is how a password is taken out: what it replaced isn't saved for want of the new one (githost#993).
+#[test]
+fn a_commit_that_was_amended_away_stays_away_when_the_new_one_cant_be_read() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let url = fake.repo("r1");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let commit = |says: &str, how: &[&str]| {
+        std::fs::write(repo.join("settings"), says).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &[&["commit", "-qm", "settings"], how].concat());
+        git(&repo, &["rev-parse", "HEAD"])
+    };
+    let first = commit("none yet", &[]);
+    let with = commit("password", &[]);
+    let secret = git(&repo, &["rev-parse", "HEAD:settings"]);
+    let again = commit("still a password", &["--amend"]);
+    let without = commit("no password", &["--amend"]);
+    for id in [&again, &without] {
+        let object = repo.join(format!(".git/objects/{}/{}", &id[..2], &id[2..]));
+        std::fs::remove_file(&object).unwrap();
+        std::fs::write(&object, "").unwrap();
+    }
+    let branch = "ended/alice/20261223T000003Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    let bare = fake.bare("r1");
+    let has = git(&bare, &["log", "--format=%H", branch]);
+    assert!(has.contains(&first) && !has.contains(&with), "{has}");
+    let all = git(&bare, &["cat-file", "--batch-all-objects", "--batch-check"]);
+    assert!(!all.contains(&secret), "{all}");
+    let show = git(&bare, &["show", &format!("{branch}:settings")]);
+    assert_eq!(show, "no password");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
 /// What would go with the disk is looked for everywhere, a clone inside another's folder included, and a
 /// search that stops short says so.
 #[test]

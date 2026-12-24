@@ -206,7 +206,7 @@ home heard, since a laptop opened in the morning reports last night's work. Fall
 that, its newest status and its newest event in the feed is `last_active_at` in REST and in MCP's `agents`. Only a reader of its statuses is given the first two;
 anyone else gets the feed's. It says when the agent moved, not how it is: two agents equally still can be waiting for a review or stuck.
 
-**An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
+**An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (whose computer it is, its name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944). A person's own computer is named to that person alone, here and in the agent's list of sessions, and an organization's to everyone (githost#994).
 
 **An agent between turns may still wait for something.** Its row says for what in `run.rests`, told with `resting`: the kinds of
 thing it waits `on`, whose review or answer that is where it's one account's (`who`), when it wakes if it set itself a time (`until`), and what it `started` that still runs. Three empty ones say it
@@ -214,6 +214,8 @@ waits for nothing. `rests` is absent where nobody has said: read that as "not kn
 test run or a web server, and githost can't tell which, so a page says that it runs, and not that the agent waits for it.
 
 **An agent githost is about to wake again by itself hasn't stopped either.** Asleep after a wake that failed for something that may pass, its row has `trying`: the cause, since when, and when githost next tries (githost#981). It becomes an incident once githost gives up.
+
+**An agent asleep in a window on somebody's own computer can't be woken by githost.** Its row has `window`, with whose computer it is, so a list can say where Claude Code has to be opened (githost#981). The computer's name is told only to that person, as an ask's is: anyone else hears whose it is. It may be open there and cut off, which githost can't tell. Nothing holds the agent, so it isn't an incident: it matters beside a goal that isn't done, or a message that waits. Absent, it isn't so, or its Account hasn't said.
 
 **An agent whose last session went with its codespace before a conversation began there didn't start.** Its row has `run.unbegun` beside `run.last`, so a list says "Didn't start" where it would say that the session ended (githost#983). Absent, one began, or its Account hasn't said.
 

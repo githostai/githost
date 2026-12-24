@@ -253,7 +253,22 @@ function offlineOf(v: unknown): AgentOffline | null | undefined {
     v.computer !== "" &&
     v.computer.length <= MAX_COMPUTER &&
     isInt(v.since)
-    ? { computer: v.computer, since: v.since }
+    ? {
+        account: isInt(v.account) ? v.account : null,
+        computer: v.computer,
+        since: v.since,
+      }
+    : undefined;
+}
+
+/** The window an agent is asleep in; undefined for none, or in a shape this doesn't know. */
+function windowOf(v: unknown): Listing.WindowKept | undefined {
+  return isObject(v) &&
+    isInt(v.account) &&
+    isStr(v.computer) &&
+    v.computer !== "" &&
+    v.computer.length <= MAX_COMPUTER
+    ? { account: v.account, computer: v.computer }
     : undefined;
 }
 
@@ -549,6 +564,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             stopped: offline === null ? stopped : null,
             offline,
             trying: Listing.tryingOf(v.trying),
+            window: windowOf(v.window),
           }
         : null;
     }
@@ -1138,6 +1154,7 @@ function applyEvent(
         e.stopped,
         e.offline,
         e.trying ?? null,
+        e.window ?? null,
         e.at,
       );
       // The timeline's history of its runs: each change once (timeline_run).
