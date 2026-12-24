@@ -680,6 +680,8 @@ export function waitsFor(
     | "held"
     | "offline"
     | "wroteBack"
+    | "viewer"
+    | "person"
   >,
   canMove = true,
   /** Where its first words start it (where.ts startsWhere); null where the page doesn't know. */
@@ -712,9 +714,12 @@ export function waitsFor(
     return `${h.short}'s session has ended. It reads this once somebody types in its Claude Code window, or starts it.`;
   // Out of budget and out of Claude usage look alike; only one of them waits for money (githost#470).
   if (h.state.state === "exhausted")
-    return h.state.next === "wait"
-      ? `${h.short} reads it once its Claude usage is back.`
-      : `${h.short} reads it once it's funded.`;
+    return h.state.next !== "wait"
+      ? `${h.short} reads it once it's funded.`
+      : h.viewer === h.person
+        ? // What its person writes has it try once, whatever date Claude gave (auth's personAskedSince).
+          `Once you send this, ${h.short} tries Claude again. If its usage isn't back yet, it reads this when it is.`
+        : `${h.short} reads it once its Claude usage is back.`;
   if (h.state.next === "renew")
     return `${h.short} reads this once it's renewed.`;
   if (h.state.unheard !== undefined)

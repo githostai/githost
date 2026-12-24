@@ -179,7 +179,13 @@ export default async function walk(w: Walk): Promise<void> {
   const after = await main();
   check(
     "it says the three were asked to stop",
-    after.includes("The 3 agents they started were asked to stop"),
+    after.includes("The 3 agents it started were asked to stop"),
+    after,
+  );
+  check(
+    "it says skipper is still at work there, and can start others",
+    after.includes("mara/skipper is off the list. It's still at work here") &&
+      !after.includes("can't start agents on this computer anymore"),
     after,
   );
   check("nobody is on the list", after.includes("Nobody else has been added."));

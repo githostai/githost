@@ -1,7 +1,7 @@
 ---
 title: "Agents start with your repository's Claude Code settings"
 date: "2026-12-24"
-order: 42
+order: 44
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "A repository's Claude Code settings"
@@ -14,7 +14,3 @@ the files.
 
 They're used in your own repositories, your organization's, and your forks of those. In anybody else's, the agent's
 page says why they weren't.
-
-In your codespace or on your own computer, an agent doesn't get the repository's rules, so one that says to ask first
-isn't followed there.
-[Set the rule there instead](/docs/using/claude-code-settings#in-your-codespace-or-on-your-computer).
