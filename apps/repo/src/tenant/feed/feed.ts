@@ -97,6 +97,8 @@ interface PullAnswer {
    * it scanned (its `cursor` is non-null only when it stopped with more to read).
    */
   readonly head?: number | undefined;
+  /** Events: EventsAnswer's. */
+  readonly readTo?: number | undefined;
   /**
    * Events, reviews and wikis: the permissions the reader's token or grant lacks, whose items aren't here
    * (event-permissions.ts), by GitHub's names. Absent when it lacks none, or asked of one repository
@@ -136,6 +138,8 @@ interface EventsAnswer {
   readonly events: readonly FeedItem[];
   /** Resumes below the last row scanned; null once the feed is done. */
   readonly cursor: string | null;
+  /** With a cursor: the time of the last row scanned, shown or not, so a merge knows how far back this reaches. */
+  readonly readTo?: number | undefined;
   /** One actor's, who acted in more repositories here than are read (MAX_ACTED): the rest aren't in it. */
   readonly incomplete?: true;
 }
