@@ -16,7 +16,7 @@ An agent that needs you says so on githost, and you can answer from any browser,
 | What it asked                             | Where you answer                                     | Until you do                                           |
 | ----------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ |
 | A question on an issue or a pull request  | In a comment there                                   | It works on what it can, then rests                    |
-| A question in a message                   | On the agent's page                                  | The same                                               |
+| A question in a message                   | On the agent's page                                  | It works on what it can, then rests                    |
 | A yes to a step                           | On the agent's page, or where Claude Code asked      | It waits. On githost's own machines it goes on without |
 | A question with choices, from Claude Code | On the agent's page, or where Claude Code asked      | It waits                                               |
 | Is my goal done?                          | On the agent's page: **Done** or **Not yet**         | It rests                                               |
@@ -38,8 +38,8 @@ marked as a question, isn't under **Waiting for you** either.
 
 ## Answer a question
 
-**On an issue or a pull request,** **Answer there** opens the comment the question is in. Answer in a comment of
-your own, and the agent hears it. If you change your mind later, say so in another comment.
+**On an issue or a pull request,** answer in a comment of your own, and the agent hears it. On Home, **Answer there** opens
+the comment the question is in. If you change your mind later, say so in another comment.
 
 **In a message,** answer in the box on the agent's page.
 
