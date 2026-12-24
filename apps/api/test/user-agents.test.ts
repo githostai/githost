@@ -434,7 +434,15 @@ describe("a person's agent revoked and restored", () => {
       const r = await call(w, "DELETE", "/api/v3/user/agents/" + login, {
         auth,
       });
-      expect(r.status).toBe(204);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({
+        login: "acceptance/scout",
+        revoked: true,
+      });
+      // A DELETE reads as if the agent were gone, so the answer says it isn't (githost#1012).
+      expect(String(Reflect.get(Object(r.body), "message"))).toMatch(
+        /is revoked, not deleted.*\/restore brings it back.*\/users\/acceptance\/scout\/retire ends it for good/,
+      );
     }
     expect(
       calls(w.sent, "account").filter((c) => c === "POST /revoke"),

@@ -270,9 +270,27 @@ async function ownAgent(
  * `DELETE /user/agents/:login`: revoke one of the caller's agents, and the agents it made, at its
  * Account, which decides. Calls: ownAgent (2), auth's POST /revoke (1).
  */
-export async function revokeOwnAgent(deps: Deps, login: string): Promise<void> {
-  const { key } = await ownAgent(deps, login);
+export async function revokeOwnAgent(deps: Deps, login: string) {
+  const { owner, key } = await ownAgent(deps, login);
   await revokeAccount(deps.auth, { accountId: key.accountId });
+  return {
+    ...simpleUser(deps.origin, {
+      id: key.accountId,
+      login: key.login,
+      type: "Bot",
+    }),
+    agent_owner: { login: owner.login, type: owner.type },
+    revoked: true,
+    // Asked with a DELETE, which reads as if it were gone (githost#1012).
+    message:
+      key.login +
+      " is revoked, not deleted: it can do nothing, and its name, roles and any files githost has of it are kept. " +
+      "POST /api/v3/user/agents/" +
+      encodeURIComponent(key.login) +
+      "/restore brings it back, and POST /api/v3/users/" +
+      key.login +
+      "/retire ends it for good.",
+  };
 }
 
 /**

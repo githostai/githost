@@ -507,4 +507,32 @@ describe("an agent's codespace (program#394)", () => {
         method + " " + path,
       ).toBe(404);
   });
+
+  it("has none once its session has ended, as it couldn't be started, and has it again when a session is live (githost#1012)", async () => {
+    await world();
+    await startInContainer("standard-2");
+    const ended = (at: number | null) =>
+      inAccount(AGENT, ({ sql }) => {
+        sql.exec(
+          "UPDATE Session SET state = ?, endedAt = ? WHERE accountId = ?",
+          at === null ? "asleep" : "ended",
+          at,
+          AGENT,
+        );
+      });
+    const answers = async (): Promise<number> =>
+      (await call("agent", "person", "GET", "/codespace")).status;
+    await ended(Date.now());
+    for (const [method, path] of [
+      ["GET", "/codespace"],
+      ["POST", "/codespace/stop"],
+      ["POST", "/codespace/start"],
+    ] as const)
+      expect(
+        (await call("agent", "person", method, path)).status,
+        method + " " + path,
+      ).toBe(404);
+    await ended(null);
+    expect(await answers()).toBe(200);
+  });
 });
