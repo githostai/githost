@@ -2030,13 +2030,15 @@ describe("the owner's listing row", () => {
       state: string,
       resting: number | null,
       on: string | null,
+      machine: string | null = null,
     ) => {
       await within((sql) => {
         sql.exec(
-          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ? WHERE account_id = ?",
+          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ?, machine_state = ? WHERE account_id = ?",
           state,
           resting,
           on,
+          machine,
           id(7),
         );
       });
@@ -2048,6 +2050,10 @@ describe("the owner's listing row", () => {
     expect(await team("running", null, "session")).toEqual(works(false));
     expect(await team("running", 5, null)).toEqual(works(false));
     expect(await team("starting", null, null)).toEqual(works(true));
+    // Nor one whose start is held on a machine, or waits for a place.
+    expect(await team("starting", null, "codespace")).toEqual(works(false));
+    expect(await team("starting", null, "computer")).toEqual(works(false));
+    expect(await team("starting", null, null, "Queued")).toEqual(works(false));
     expect(await team("none", null, null)).toEqual(works(false));
     // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
     // reads the repository (githost/program#474). One that has spoken says that.
