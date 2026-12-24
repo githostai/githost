@@ -8,6 +8,9 @@
 //   (codespace-keep-ops.ts), asked again until it's kept.
 // - codespace/expire: deleting the next one asleep past the time it's kept, and telling its person two
 //   days before.
+// - codespace/last: having one's machine save what only it has, before it's deleted so (codespace-last-ops.ts), a day
+//   on again where it couldn't.
+// - codespace/drop: deleting the bytes of the downloads that made.
 // - codespace/look: asking whether a codespace's person may still use it, for what nobody tells this object:
 //   each hour while it's up, each day while it isn't (Codespace.lookAt).
 import * as Queue from "@githost/lib/queue";
@@ -18,6 +21,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Runner from "../runner/runner.ts";
 import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
+import * as CodespaceLastOps from "./codespace-last-ops.ts";
+import * as CodespaceLastSql from "./codespace-last-sql.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
@@ -50,6 +55,21 @@ interface CodespaceExpireMessage {
   readonly type: "codespace/expire";
 }
 
+/** Ask for save `id` of a codespace's files, or look whether it came; `attempt`: how many times in a row its queue
+ * couldn't be asked. */
+interface CodespaceLastMessage {
+  readonly type: "codespace/last";
+  readonly id: string;
+  readonly attempt?: number | undefined;
+}
+
+/** Delete the bytes of `runner`'s downloads; `attempt`: failures before it. */
+interface CodespaceDropMessage {
+  readonly type: "codespace/drop";
+  readonly runner: string;
+  readonly attempt?: number | undefined;
+}
+
 /** Ask about the one that has waited longest, if it's due (codespace-told-ops.ts lookNext), then the next. */
 interface CodespaceLookMessage {
   readonly type: "codespace/look";
@@ -78,6 +98,8 @@ type CodespaceMessage =
   | CodespaceAskMessage
   | CodespaceKeepMessage
   | CodespaceExpireMessage
+  | CodespaceLastMessage
+  | CodespaceDropMessage
   | CodespaceLookMessage
   | CodespaceSaveNoticeMessage;
 
@@ -121,6 +143,22 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
     // The repository, then its owner's rule.
     cost: 2,
     rows: { read: 50, written: 50 },
+  },
+  "codespace/last": {
+    kind: "must-not-be-lost",
+    ifStuck: "unfinished",
+    why: "Queued as a codespace nobody uses is soon to be deleted: what only its disk has is saved for its person only through this, and the delete waits for it, 30 days at most. Where it stands is in CodespaceLast. The receiver never throws: one that can't be asked queues its own successor with backoff, and each ask queues a look for when its answer should have come.",
+    // The codespace's queue.
+    cost: 1,
+    rows: { read: 24, written: 12 },
+  },
+  "codespace/drop": {
+    kind: "must-not-be-lost",
+    ifStuck: "stored",
+    why: "Queued as a codespace's downloads go: their bytes are its person's files, which githost says are gone. The receiver never throws: a call that fails queues its own successor with backoff, and a codespace that made others since keeps them.",
+    // The codespace's queue.
+    cost: 1,
+    rows: { read: 4, written: 2 },
   },
   "codespace/look": {
     kind: "must-not-be-lost",
@@ -187,6 +225,50 @@ function queueKeep(
   );
 }
 
+/** Ask for save `id`, or look at it, at `scheduled`. */
+function queueLast(
+  sql: SqlStorage,
+  id: string,
+  scheduled: number,
+  attempt?: number,
+): void {
+  QueueSql.enqueue<CodespaceMessage>(
+    sql,
+    {
+      type: "codespace/last",
+      id,
+      ...(attempt === undefined ? {} : { attempt }),
+    },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled,
+      failing: attempt === undefined ? undefined : true,
+    },
+  );
+}
+
+/** Delete the bytes of `runner`'s downloads, in the transaction that drops their rows. */
+function queueDrop(
+  sql: SqlStorage,
+  runner: string,
+  scheduled: number,
+  attempt?: number,
+): void {
+  QueueSql.enqueue<CodespaceMessage>(
+    sql,
+    {
+      type: "codespace/drop",
+      runner,
+      ...(attempt === undefined ? {} : { attempt }),
+    },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled,
+      failing: attempt === undefined ? undefined : true,
+    },
+  );
+}
+
 /** Tell the owner `to` names of `notice`, in the caller's transaction. */
 function queueSaveNotice(
   sql: SqlStorage,
@@ -212,10 +294,16 @@ function queueSaveNotice(
   );
 }
 
-/** Wake for the next to be deleted or told of, if one is asleep. One waiting for a later time is brought forward. */
+/**
+ * Wake for the next to be saved, deleted or told of, or whose downloads go, if there is one. One waiting for a later time
+ * is brought forward.
+ */
 function queueExpiry(sql: SqlStorage, failing?: true): void {
-  const scheduled = CodespaceSql.nextExpiry(sql);
-  if (scheduled !== null)
+  const at = [CodespaceSql.nextExpiry(sql), CodespaceLastSql.next(sql)].filter(
+    (t) => t !== null,
+  );
+  const scheduled = Math.min(...at);
+  if (at.length > 0)
     QueueSql.ensure<CodespaceMessage>(
       sql,
       { type: "codespace/expire" },
@@ -372,6 +460,38 @@ async function receiveCodespaceMessage(
     case "codespace/expire":
       await CodespaceActOps.expire(context, Date.now());
       return;
+    case "codespace/last": {
+      const attempt = message.attempt ?? 0;
+      const now = Date.now();
+      try {
+        const next = await CodespaceLastOps.ask(context, message.id, now);
+        if (next !== undefined) queueLast(context.sql, message.id, next);
+      } catch (error) {
+        console.error("codespace/last: asking", message.id, error);
+        queueLast(
+          context.sql,
+          message.id,
+          now + Runner.removedRetryMs(attempt),
+          attempt + 1,
+        );
+      }
+      return;
+    }
+    case "codespace/drop": {
+      const attempt = message.attempt ?? 0;
+      try {
+        await CodespaceLastOps.dropped(context, message.runner);
+      } catch (error) {
+        console.error("codespace/drop: failed", message.runner, error);
+        queueDrop(
+          context.sql,
+          message.runner,
+          Date.now() + Runner.removedRetryMs(attempt),
+          attempt + 1,
+        );
+      }
+      return;
+    }
     case "codespace/look":
       {
         const now = Date.now();
@@ -403,8 +523,10 @@ export {
   ask,
   codespacePolicies as policies,
   queueAsk,
+  queueDrop,
   queueExpiry,
   queueKeep,
+  queueLast,
   queueLook,
   queueSaveNotice,
   queueTell,

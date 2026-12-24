@@ -77,10 +77,9 @@ import {
   type Role,
 } from "../config/workers.ts";
 import {
-  afterFirst,
   against,
   deployOrder,
-  first as upFirst,
+  uploads,
   WITHOUT_AGAINST_ENV,
 } from "./selfhost/order.ts";
 import { buildWasm, lock, webOutput } from "./build.ts";
@@ -1601,25 +1600,28 @@ const buildFor = async (role: Role, env: Record<string, string> = {}) => {
   });
   if (r.code !== 0) fail(`cf build (${role}) failed:\n${said(r)}`);
 };
-// A fresh instance: a Worker whose edge against the order binds one that isn't live yet (hooks → api) goes up
-// once without that edge, so its target can bind it, and again with it after its target (scripts/selfhost/order.ts).
-const firsts = upFirst(order, (role) => live.has(role));
-for (const role of firsts) {
-  say(
-    `  ${workerName(role)}: first without its binding against the order, which isn't live yet; again with it later`,
-  );
-  await buildFor(role, { [WITHOUT_AGAINST_ENV]: "1" });
-  const r = await cf.deploy(deployOf(role));
-  if (r.code !== 0)
-    fail(
-      `cf deploy ${workerName(role)}, without its binding against the order, failed; nothing else is uploaded:\n${said(r)}`,
-    );
-  await buildFor(role);
-}
+// On a fresh instance, a Worker whose edge against the order binds one that isn't live yet (hooks → api, repo → auth)
+// goes up twice: in its place without that edge, and again with it after its target (scripts/selfhost/order.ts).
+const without = new Map<Deploy, Role>();
+const deploys = uploads(order, (role) => live.has(role)).map((u) => {
+  const deploy = deployOf(u.role);
+  if (u.without) without.set(deploy, u.role);
+  return deploy;
+});
 /** The last answer on sign-in: what failed, or undefined when it works. */
 let failing: Checked | undefined;
-const deployed = await deployInOrder(afterFirst(order, firsts).map(deployOf), {
-  deploy: (d) => cf.deploy(d),
+const deployed = await deployInOrder(deploys, {
+  deploy: async (d) => {
+    const role = without.get(d);
+    if (role === undefined) return await cf.deploy(d);
+    say(
+      `  ${d.worker}: without its binding against the order, which isn't live yet; again with it later`,
+    );
+    await buildFor(role, { [WITHOUT_AGAINST_ENV]: "1" });
+    const up = await cf.deploy(d);
+    await buildFor(role);
+    return up;
+  },
   say,
   keep: (worker, r) => {
     const at = new Date().toISOString().replace(/[:.]/g, "-");

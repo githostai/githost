@@ -2130,6 +2130,8 @@ interface Spoke {
   readonly at: number;
   /** A review that approves, and stands. */
   readonly approved: boolean;
+  /** A review that was dismissed: it asks nothing of the author. */
+  readonly dismissed: boolean;
 }
 
 /**
@@ -2141,15 +2143,24 @@ interface Spoke {
  */
 function selectSpoken(sql: SqlStorage, number: number): Spoke[] {
   return sql
-    .exec<{ authorId: number; at: number; approved: number }>(
-      "SELECT author_id AS authorId, created_at AS at, 0 AS approved FROM review_comments " +
+    .exec<{
+      authorId: number;
+      at: number;
+      approved: number;
+      dismissed: number;
+    }>(
+      "SELECT author_id AS authorId, created_at AS at, 0 AS approved, 0 AS dismissed FROM review_comments " +
         "WHERE number = ? AND deleted_at IS NULL AND author_outside IS NULL " +
-        "UNION ALL SELECT author_id, submitted_at, state = 'APPROVED' FROM reviews WHERE number = ? AND author_outside IS NULL",
+        "UNION ALL SELECT author_id, submitted_at, state = 'APPROVED', state = 'DISMISSED' FROM reviews WHERE number = ? AND author_outside IS NULL",
       number,
       number,
     )
     .toArray()
-    .map((s) => ({ ...s, approved: s.approved !== 0 }));
+    .map((s) => ({
+      ...s,
+      approved: s.approved !== 0,
+      dismissed: s.dismissed !== 0,
+    }));
 }
 
 // ---- review comments and threads ----

@@ -1,0 +1,36 @@
+---
+/**
+ * The mods a repository is offered (githost#881), on its Mods page for whoever can write here: ones that work, to add
+ * as they are or change. Each opens its own page, which says what it would do here before anything is added.
+ *
+ * @example <ModCards mods={OFFERED} here="/acme/web/mods" />
+ */
+import type { Offered } from "../../lib/repo/mods-offered";
+
+interface Props {
+  mods: readonly Offered[];
+  /** The Mods page. */
+  here: string;
+}
+const { mods, here } = Astro.props;
+---
+<section class="mod-cards" aria-labelledby="mod-ready">
+  <div class="sec-head"><h2 id="mod-ready">Ready to add</h2></div>
+  <ul class="sheet">
+    {mods.map((m) => (
+      <li class="mod-card">
+        <h3 class="mod-card-name"><a class="item-title" href={`${here}/${m.id}`}>{m.title}</a></h3>
+        <p class="mod-card-does">{m.does}</p>
+        <p class="mod-card-writes">{m.writes}</p>
+      </li>
+    ))}
+  </ul>
+</section>
+<style>
+  .mod-cards { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .mod-card { display: flex; flex-direction: column; gap: var(--space-line); padding: var(--gap-rows) var(--pad-inline); }
+  .mod-card + .mod-card { border-top: 1px solid var(--border-muted); }
+  .mod-card-name { margin: 0; font-size: inherit; line-height: inherit; }
+  .mod-card-does, .mod-card-writes { margin: 0; max-width: var(--measure); }
+  .mod-card-writes { font-size: var(--text-meta); color: var(--fg-muted); }
+</style>

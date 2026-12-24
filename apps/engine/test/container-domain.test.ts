@@ -179,6 +179,31 @@ void describe("ContainerDomain", () => {
     assert.match(again.text, /retired/);
   });
 
+  void it("keeps a codespace's downloads when it's deleted because nobody used it, and nothing else it had (githost#925)", async () => {
+    const folders = await mf.getR2Bucket("folders", "githost-engine");
+    const forget = await seal("repo", "container.forget", 7);
+    const left = async (): Promise<string[]> =>
+      (await folders.list({ prefix: "runner-u" })).objects
+        .map((o) => o.key)
+        .sort();
+    // Deleted by its person, all of it goes.
+    for (const [id, why] of [
+      ["runner-u1", "unused"],
+      ["runner-u2", "person"],
+    ] as const) {
+      await Promise.all([
+        folders.put(`${id}/left-0x1.zip`, "the zip"),
+        folders.put(`${id}/manifest`, "x"),
+        folders.put(`${id}/pack-1`, "x"),
+      ]);
+      const of = { ...BODY, runnerId: id, why };
+      assert.equal((await boot(of, forget, "forget", id)).status, 202);
+    }
+    for (let i = 0; i < 100 && (await left()).length > 1; i++)
+      await new Promise((ok) => setTimeout(ok, 100));
+    assert.deepEqual(await left(), ["runner-u1/left-0x1.zip"]);
+  });
+
   void it("reads and deletes one download of a retired agent's, on repo's seal for that, and nothing else of its folder", async () => {
     const folders = await mf.getR2Bucket("folders", "githost-engine");
     const of = { ...BODY, runnerId: "runner-l" };
@@ -213,6 +238,16 @@ void describe("ContainerDomain", () => {
       );
     assert.equal((await left({ name: "left-0.zip" })).status, 404);
     assert.notEqual(await folders.head("runner-l/manifest"), null);
+    // Named none, every download goes, and nothing else.
+    await Promise.all([
+      folders.put("runner-l/left-0x1.zip", "a"),
+      folders.put("runner-l/left-1files.zip", "b"),
+    ]);
+    assert.equal((await left({ drop: true })).status, 204);
+    assert.deepEqual(
+      (await folders.list({ prefix: "runner-l/" })).objects.map((o) => o.key),
+      ["runner-l/manifest"],
+    );
   });
 
   void it("starts a container at the size asked, the smallest when none was", () => {

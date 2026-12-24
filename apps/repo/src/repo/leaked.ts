@@ -1,7 +1,7 @@
 // Secret scanning on every write path (docs/contributing/secrets.md):
 // githost's own tokens found in what a write would store refuse it whole, by their form alone, and
-// each holder's Account ends them through auth's queue (githost-credential-leaked; repo never calls
-// auth). A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a
+// each holder's Account ends them through auth's queue (githost-credential-leaked; repo tells auth
+// by queue). A push is refused by the engine as it decodes the pack (git-receive.ts); a merge, a
 // suggestion or an object made over the git database API by the engine's store (422 with `tokens`);
 // a commit made here from files by the Repo itself, over the request's own bytes, before anything
 // is reserved. Another service's key in such a commit is refused too (refuseOutside), as a push's is, under the

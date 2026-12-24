@@ -4138,6 +4138,95 @@ fn a_wake_makes_the_clones_its_session_slept_before() {
     assert!(!c.folder("wren").join("quick").exists());
 }
 
+/// githost#973: a wake on another machine goes on in the clone before its large history is back. A machine that goes then
+/// leaves all of it saved, and a stop waits for it.
+#[test]
+fn a_wake_goes_on_before_a_large_history_is_back_and_loses_none_of_it() {
+    let fake = Fake::start();
+    // Its history is large, and its files aren't.
+    let code = a_deep_repository(
+        &fake,
+        &json!({ "once": true, "idleMs": 500, "sh": [
+            "while test -e .git/githost-history; do sleep 0.1; done",
+            "echo a > mine.txt && git add mine.txt && git commit -qm mine",
+        ] }),
+    );
+    let bare = fake.bare("work");
+    let seed = support::tmp("large");
+    git(&seed, &["clone", "-q", bare.to_str().unwrap(), "."]);
+    let mut noise = vec![0u8; 40 << 20];
+    let mut x = 88172645463325252u64;
+    for b in noise.chunks_mut(8) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        b.copy_from_slice(&x.to_le_bytes());
+    }
+    std::fs::write(seed.join("large.bin"), &noise).unwrap();
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "large"]);
+    git(&seed, &["rm", "-q", "large.bin"]);
+    git(&seed, &["commit", "-qm", "large no more"]);
+    for n in ["next", "newest"] {
+        git(&seed, &["commit", "-q", "--allow-empty", "-m", n]);
+    }
+    git(&seed, &["push", "-q", "origin", "main"]);
+    std::fs::remove_dir_all(&seed).unwrap();
+    fake.agent("wren", "x");
+    let c = Contained::start(&fake, &home());
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = c.folder("wren").join("work");
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
+    });
+    let all = git(&work, &["rev-list", "--count", "HEAD"]);
+    let mine = git(&work, &["rev-parse", "HEAD"]);
+    assert_eq!(git(&work, &["log", "-1", "--format=%s"]), "mine");
+    let person = c.sleeps();
+    std::fs::create_dir_all(&person).unwrap();
+
+    fake.hold_disk(Some(work.join(".git/history.githost-restoring")));
+    fake.push_job(json!({ "id": "b2", "kind": "wake", "agent": agent, "session": "s-wren", "by": "owner", "message": "Go on." }));
+    let c = Contained::start(&fake, &person);
+    let a = ack_of(&fake, "b2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(last_cwd(&person), work.canonicalize().unwrap());
+    assert!(work.join(".git/shallow").exists(), "its history is held");
+    assert_eq!(git(&work, &["rev-parse", "HEAD"]), mine);
+    std::fs::write(work.join("since.txt"), "since").unwrap();
+    git(&work, &["add", "since.txt"]);
+    git(&work, &["commit", "-qm", "since"]);
+    let since = git(&work, &["rev-parse", "HEAD"]);
+    // The machine goes before the history is back.
+    let person = c.sleeps();
+    std::fs::create_dir_all(&person).unwrap();
+
+    fake.hold_disk(None);
+    fake.push_job(
+        json!({ "id": "b3", "kind": "stop", "agent": agent, "session": "s-wren", "by": "owner" }),
+    );
+    let c = Contained::start(&fake, &person);
+    let a = ack_of(&fake, "b3", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(!work.join(".git/shallow").exists());
+    assert_eq!(
+        git(&work, &["rev-list", "--count", &since]),
+        (all.parse::<u32>().unwrap() + 1).to_string()
+    );
+    git(&work, &["fsck", "--full"]);
+    assert!(
+        !ended_in(&fake, "work").is_empty(),
+        "what it committed is on githost: {a}"
+    );
+    drop(c);
+}
+
 /// In a repository of somebody its owner hasn't accepted, the session begins in the agent's own folder, and is told why
 /// the repository's settings aren't used (githost#942).
 #[test]
