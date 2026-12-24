@@ -4333,6 +4333,143 @@ fn a_wake_makes_the_clones_its_session_slept_before() {
     assert!(!c.folder("wren").join("quick").exists());
 }
 
+/// githost#1013: on a person's computer a clone goes on while its agent sleeps, and a wake meanwhile doesn't make it twice.
+#[test]
+fn a_clone_goes_on_while_its_agent_sleeps_on_a_persons_computer() {
+    let fake = Fake::start();
+    let slow = fake.repo("slow");
+    fake.hold("slow");
+    struct Release<'a>(&'a Fake);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release("slow");
+        }
+    }
+    let release = Release(&fake);
+    fake.agent("wren", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    let folder = r.home.join("agents/wren");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "idleMs": 500 }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "wren" });
+    let asleep = |n: usize| {
+        let until = Instant::now() + Duration::from_secs(60);
+        let path = "/api/runner/sessions/s-wren-1/state";
+        while fake
+            .calls(path)
+            .iter()
+            .filter(|c| c.2["state"] == "asleep")
+            .count()
+            < n
+        {
+            assert!(Instant::now() < until, "never asleep {n}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    fake.push_job(json!({ "id": "w1", "kind": "start", "agent": agent,
+        "session": "s-wren-1", "message": "Begin.", "repos": [{ "url": slow }] }));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    fake.wait_held(60);
+    asleep(1);
+    fake.push_job(
+        json!({ "id": "w2", "kind": "wake", "agent": agent, "session": "s-wren-1",
+        "by": "owner", "message": "Go on." }),
+    );
+    assert_eq!(ack_of(&fake, "w2", 60)["ok"], true);
+    asleep(2);
+    assert_eq!(fake.held(), 1, "the clone was begun again");
+
+    drop(release);
+    let until = Instant::now() + Duration::from_secs(60);
+    while !folder.join("slow/README.md").exists() {
+        assert!(Instant::now() < until, "the clone never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!folder.join("slow.clone-failed").exists());
+}
+
+/// githost#1013: an agent with several repositories has the files of each before the history of any. One whose machine
+/// goes meanwhile keeps them, and the next wake brings the history.
+#[test]
+fn every_clone_comes_files_first_and_a_sleep_keeps_them() {
+    let fake = Fake::start();
+    let work = a_deep_repository(&fake, &json!({}));
+    let quick = fake.repo("quick");
+    fake.hold_history("work");
+    fake.hold("quick");
+    struct Release<'a>(&'a Fake);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release("quick");
+            self.0.release_history("work");
+        }
+    }
+    let release = Release(&fake);
+    fake.agent("wren", "x");
+    let c = Contained::start_as(&fake, &home(), &[("GITHOSTD_IDLE_SECS", "8")]);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
+        "repos": [{ "url": work }, { "url": quick }] }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let there = |what: &str, is: &dyn Fn() -> bool| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while !is() {
+            assert!(Instant::now() < until, "{what}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let folder = c.folder("wren");
+    let (deep, small) = (folder.join("work"), folder.join("quick"));
+    there("the first one's files never came", &|| {
+        deep.join("README.md").exists()
+    });
+    // Its history waits for the other one's files.
+    std::thread::sleep(Duration::from_secs(1));
+    let asking = std::fs::read_dir(c.person.join(".githostd/clones/s-wren"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("history"));
+    assert!(!asking, "a history came before the other clone's files");
+    fake.release("quick");
+    there("the small one never came whole", &|| {
+        small.join("README.md").exists() && !small.join(".git/githost-history").exists()
+    });
+    assert!(deep.join(".git/shallow").exists());
+    assert!(deep.join(".git/githost-history").exists());
+    fake.wait_call(90, |c| {
+        c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
+    });
+    let person = c.sleeps();
+    drop(release);
+    std::fs::create_dir_all(&person).unwrap();
+
+    fake.push_job(json!({ "id": "b2", "kind": "wake", "agent": agent, "session": "s-wren", "by": "owner", "message": "Go on." }));
+    let c = Contained::start(&fake, &person);
+    let a = ack_of(&fake, "b2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let deep = c.folder("wren").join("work");
+    there("its history never came", &|| {
+        deep.join(".git/HEAD").exists() && !deep.join(".git/githost-history").exists()
+    });
+    assert!(!deep.join(".git/shallow").exists());
+    assert_eq!(git(&deep, &["rev-list", "--count", "HEAD"]), "6");
+    let told = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    // Its clones were made at the start, and none is made again.
+    assert_eq!(
+        told.matches("is cloning these for you now").count(),
+        1,
+        "{told}"
+    );
+}
+
 /// githost#973: a wake on another machine goes on in the clone before its large history is back. A machine that goes then
 /// leaves all of it saved, and a stop waits for it.
 #[test]

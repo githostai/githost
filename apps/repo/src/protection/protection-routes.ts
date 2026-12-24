@@ -11,6 +11,9 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
+/** At most this many required checks in a rule: a write held by them looks up each. */
+const MAX_CHECKS = 50;
+
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
 
@@ -77,4 +80,4 @@ const PROTECTION_ROUTES: readonly Route[] = [
   },
 ];
 
-export { PROTECTION_ROUTES };
+export { MAX_CHECKS, PROTECTION_ROUTES };

@@ -1,14 +1,16 @@
-// The agent's own question, "Which database?", answered after its session fell asleep on it (githost/githost#1004): an
-// agent asks in the evening, and its person reads it in the morning.
+// What an agent asked and its session then fell asleep on, answered later (githost/githost#1004): an agent asks in the
+// evening, and its person reads it in the morning.
 //
 // The session no longer waits for it, so an answer goes to the agent as a message from them, which wakes it, on this
-// computer or another. It allows nothing: a step the agent asked about ends with its session, as before.
+// computer or another. An answer to a question of its own, "Which database?", allows nothing. A yes to a step waits for
+// the agent to ask for the very same step again on that computer (PermissionOps.keepLate), and is that question's from
+// then on: under its id, and gone from here.
 //
 // One case is told apart. A laptop whose lid was closed may still have the question on its screen, though githost took
 // the session for gone. Its plugin asks the same step again once it's back (QuestionOps.open). The question then stands
 // again under its own id, and with the answer it was given meanwhile, so Claude Code goes on. The agent hears the
 // message as well. Holding that back until the laptop returned would keep the agent from going on anywhere else.
-import { askedTool } from "@githost/lib/asked-tool";
+import { askedTool, mayAllow } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -16,7 +18,8 @@ import type * as Account from "../account/account.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import type * as Session from "../session/session.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
-import type * as PermissionOps from "./permission-ops.ts";
+import type * as Permission from "./permission.ts";
+import * as PermissionOps from "./permission-ops.ts";
 import * as Question from "./question.ts";
 import * as QuestionOps from "./question-ops.ts";
 import * as QuestionReplyOps from "./question-reply-ops.ts";
@@ -63,7 +66,10 @@ const ranOut = (
 ): boolean =>
   isLate(q) && q.ended === "expired" && QuestionOps.standing(context, q, live);
 
-/** Whether `q`, which is over for its session as `how`, can still be answered: a reply to a question of its own. */
+/**
+ * Whether `q`, which is over for its session as `how`, can still be answered: a reply to a question of its own, or a yes
+ * to a step that was shown whole, where githost can tell which computer that was on.
+ */
 const goesLate = (
   context: Account.Context,
   q: Question.Val,
@@ -79,7 +85,14 @@ const goesLate = (
   Question.answersTo(
     { ...q, endedAt: null, answeredAt: null, missedAt: null },
     0,
-  ).includes("reply") &&
+  ).some(
+    (a) =>
+      a === "reply" ||
+      (a === "yes" &&
+        q.same !== null &&
+        q.runner !== null &&
+        q.folder !== null),
+  ) &&
   itsOwnStill(context, q);
 
 /**
@@ -108,9 +121,14 @@ function settle(
 function replacedBy(
   context: Account.Context,
   body: Pick<Question.OpenBody, "tool" | "digest">,
+  same: string | undefined,
 ): void {
   for (const q of QuestionSql.selectLate(context.sql))
-    if (isLate(q) && q.tool === body.tool && q.digest === body.digest)
+    if (
+      isLate(q) &&
+      ((q.tool === body.tool && q.digest === body.digest) ||
+        (q.same !== null && q.same === same))
+    )
       QuestionSql.remove(context.sql, q.id);
 }
 
@@ -119,18 +137,6 @@ const messageOf = (id: string): string => id + "d";
 
 /** The bytes kept for the message's first line, and the lines between its parts. */
 const ABOUT = 64;
-
-/** How long ago the agent asked, as its message says it: a time of day would be somebody else's. */
-function agoOf(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  const [n, unit] =
-    minutes < 90
-      ? [minutes, "minute"]
-      : minutes < 48 * 60
-        ? [Math.round(minutes / 60), "hour"]
-        : [Math.round(minutes / (24 * 60)), "day"];
-  return String(n) + " " + unit + (n === 1 ? "" : "s") + " ago";
-}
 
 /**
  * What the agent reads: that it's about what it asked earlier, so that one which had the same answer in its session
@@ -143,7 +149,9 @@ function textOf(
 ): string {
   const { asks } = askedTool(q.tool, q.input);
   const about =
-    "About what you asked " + agoOf(now - (q.firstAskedAt ?? q.askedAt)) + ":";
+    "About what you asked " +
+    PermissionOps.agoOf(now - (q.firstAskedAt ?? q.askedAt)) +
+    ":";
   if (body.replies !== null)
     return (
       about +
@@ -173,7 +181,7 @@ async function answer(
   access: Account.ContextAccess,
   id: string,
   body: Question.AnswerBody,
-): Promise<Question.Val> {
+): Promise<Question.Val | Permission.Val> {
   const { context } = access;
   const { sql } = context;
   const { principal } = await SessionOps.requireMachineOpener(access);
@@ -193,23 +201,40 @@ async function answer(
         : conflict("answered", "Somebody has answered this already");
     if (q.digest !== body.digest)
       throw conflict("changed", "That isn't what it asks");
-    if (body.answer !== "reply" && body.answer !== "no")
-      throw conflict("not-here", "It takes a reply, or to be closed");
+    const step = mayAllow(q.tool, q.input);
+    if (body.answer === "back" || body.answer === (step ? "reply" : "yes"))
+      throw conflict(
+        "not-here",
+        step ? "It takes a yes or a no" : "It takes a reply, or to be closed",
+      );
+    if (body.answer === "yes") {
+      QuestionSql.remove(sql, id);
+      const kept = PermissionOps.keepLate(context, q, principal, now);
+      QuestionOps.wrote(context, now);
+      return kept;
+    }
     if (body.replies !== null) QuestionReplyOps.requireFits(q, body.replies);
     QuestionReplyOps.requireShort(body.words);
-    const said = body.replies !== null || body.words !== null;
-    if (said)
+    // The agent stopped for a step, and hears a no to it with or without words.
+    const said = step || body.replies !== null || body.words !== null;
+    if (step)
+      PermissionOps.say(
+        context,
+        q,
+        "no",
+        PermissionOps.byOf(principal),
+        body.words,
+        now,
+        messageOf(q.id),
+      );
+    else if (said)
       QueueSql.enqueue<PermissionOps.SaidMessage>(
         sql,
         {
           type: "question/said",
           said: {
             id: messageOf(q.id),
-            by: {
-              id: principal.id,
-              login: principal.login,
-              ...QuestionOps.viaFor(principal),
-            },
+            by: PermissionOps.byOf(principal),
             text: textOf(q, body, now),
           },
         },

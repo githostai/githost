@@ -1,8 +1,8 @@
 ---
 title: "See characters hidden in code"
-date: "2026-12-25"
-order: 8
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 11
+added: "2026-12-24T20:00:00Z"
 docs:
   label: "Read a pull request"
   href: "/docs/using/pull-requests#read-it"

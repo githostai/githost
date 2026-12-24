@@ -119,6 +119,7 @@ function parseOpenBody(body: unknown): Question.OpenBody {
     noRule: b.noRule === true,
     held: b.held !== false,
     rule: off ? null : wordsIn(b.rule, "rule", Permission.MAX_RULE),
+    uses: b.uses === true,
   };
 }
 
@@ -350,9 +351,7 @@ async function open(
   const { context } = access;
   const { sql } = context;
   const { accountId } = context.entity;
-  const same = body.held
-    ? undefined
-    : await PermissionOps.sameOf(body.tool, body.input, body.folder);
+  const same = await PermissionOps.sameOf(body.tool, body.input, body.folder);
   await askAgain(access);
   // After the calls: where the agent is live, and what its person answered, as they are now.
   const live = liveOf(context);
@@ -419,7 +418,19 @@ async function open(
       }
       QuestionSql.remove(sql, before.id);
     }
-    LateOps.replacedBy(context, body);
+    if (Question.staysThere(body.hidden) && from === null)
+      PermissionOps.askedUnsaid(context, live, now);
+    // Only on a runner's own token: a window opened by hand can't say which computer it's on.
+    if (same !== undefined && from === null) {
+      const yes =
+        body.uses && before === undefined
+          ? PermissionOps.standingYes(context, live, same, now)
+          : undefined;
+      if (yes !== undefined)
+        return { moved: false, id: yes.id, held: true, allowed: true };
+      PermissionOps.askedAnew(context, live, same, now);
+    }
+    LateOps.replacedBy(context, body, same);
     if (QuestionSql.selectOpen(sql).length >= Question.MAX_OPEN)
       throw conflict(
         "too-many",
@@ -435,6 +446,8 @@ async function open(
       firstAskedAt:
         before === undefined ? null : (before.firstAskedAt ?? before.askedAt),
       whose: live.place === "githost" ? null : (whoseOf(context, live) ?? null),
+      same: same ?? null,
+      runner: live.place === "githost" || from !== null ? null : live.runner,
     });
     wrote(context, now);
     return { moved: false, id, held: true, allowed: false };
@@ -582,6 +595,20 @@ async function placesOf(
     (place === person || known?.get(place)?.type === "Organization");
 }
 
+/** Which of these, that nothing holds, are this person's to read: all but what somebody else's own computer asked (1). */
+async function seesUnheld(
+  context: Account.Context,
+  person: number,
+  all: readonly Permission.Val[],
+): Promise<(q: Permission.Val) => boolean> {
+  const theirs = await placesOf(
+    context,
+    person,
+    all.map((q) => q.whose),
+  );
+  return (q) => q.whose === null || theirs(q.whose);
+}
+
 /** Whether where the agent runs now is this person's, or nobody's in particular (1). */
 async function isTheirs(
   { context }: Account.ContextAccess,
@@ -611,7 +638,16 @@ const viewOf = (
   now: number,
   reader: number,
 ): Question.View => {
-  const { live: _l, step: _t, words: _w, whose: _o, lateAt: _a, ...shown } = q;
+  const {
+    live: _l,
+    step: _t,
+    words: _w,
+    whose: _o,
+    lateAt: _a,
+    same: _s,
+    runner: _r,
+    ...shown
+  } = q;
   const late = LateOps.isLate(q);
   const theirs = q.endedAt === null || late || q.answeredBy === reader;
   return {
@@ -676,19 +712,19 @@ async function list(
   const kept = QuestionSql.selectLate(context.sql).filter(
     (q) => LateOps.isLate(q) && LateOps.stands(context, live, q),
   );
-  const places = await placesOf(
-    context,
-    principal.id,
-    kept.map((q) => q.whose),
-  );
+  const unheldOpen = PermissionSql.selectOpen(context.sql);
+  const unheldEnded = PermissionSql.selectEnded(context.sql, ENDED_SHOWN);
+  const places = await placesOf(context, principal.id, [
+    ...kept.map((q) => q.whose),
+    ...[...unheldOpen, ...unheldEnded].map((q) => q.whose),
+  ]);
+  const isUnheldTheirs = (q: Permission.Val): boolean =>
+    q.whose === null || places(q.whose);
+  const unheldTheirs = unheldOpen.filter(isUnheldTheirs);
   const answerable = kept.filter((q) => places(q.whose));
   const ranOut = (q: Question.Val): boolean => LateOps.ranOut(context, live, q);
   const late = answerable.filter((q) => !ranOut(q));
-  if (
-    !theirs &&
-    answerable.length === 0 &&
-    PermissionSql.selectOpen(context.sql).length === 0
-  )
+  if (!theirs && answerable.length === 0 && unheldTheirs.length === 0)
     throw theirComputer();
   const open = [
     ...(theirs
@@ -715,7 +751,7 @@ async function list(
     open: [
       ...[
         ...open.map((q) => viewOf(q, now, principal.id)),
-        ...PermissionSql.selectOpen(sql).map(unheld),
+        ...unheldTheirs.map(unheld),
       ].toSorted((a, b) => a.askedAt - b.askedAt),
       // After what it's held up by now.
       ...late.map((q) => viewOf(q, now, principal.id)),
@@ -724,7 +760,7 @@ async function list(
       ...(theirs ? QuestionSql.selectEnded(sql, ENDED_SHOWN) : [])
         .filter((q) => !LateOps.isLate(q))
         .map((q) => viewOf(q, now, principal.id)),
-      ...PermissionSql.selectEnded(sql, ENDED_SHOWN).map(unheld),
+      ...unheldEnded.filter(isUnheldTheirs).map(unheld),
     ]
       .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
       .slice(0, ENDED_SHOWN),
@@ -768,9 +804,13 @@ async function answer(
 ): Promise<Question.Answered> {
   const { context } = access;
   const { sql } = context;
-  // One nothing holds is of githost's own machine, wherever the agent is now.
-  if (PermissionSql.select(sql, id) !== undefined) {
+  // One nothing holds is of githost's own machine, wherever the agent is now; or a yes that waits for somebody's own
+  // computer, and then theirs alone.
+  const unheld = PermissionSql.select(sql, id);
+  if (unheld !== undefined) {
     const { principal } = await SessionOps.requireMachineOpener(access);
+    if (!(await seesUnheld(context, principal.id, [unheld]))(unheld))
+      throw theirComputer();
     return {
       question: PermissionOps.viewOf(
         context,
@@ -791,7 +831,10 @@ async function answer(
   ) {
     const q = await LateOps.answer(access, id, body);
     return {
-      question: viewOf(q, Date.now(), q.answeredBy ?? 0),
+      question:
+        "usedStep" in q
+          ? PermissionOps.viewOf(context, q, q.answeredBy ?? 0)
+          : viewOf(q, Date.now(), q.answeredBy ?? 0),
       // Nothing waits there for it: the agent hears of it as a message.
       there: true,
     };

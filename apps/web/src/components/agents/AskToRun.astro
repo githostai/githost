@@ -69,11 +69,11 @@ const shows = open || stands.kind === "kept";
 const reaches = runs.kind === "web" || runs.kind === "server";
 /** What was sent to an agent that had gone to sleep, as its reader knows it: somebody else's answer isn't theirs. */
 const saidOf = (t: { readonly answered: boolean; readonly by: { readonly you: boolean } }): string =>
-  t.answered ? (t.by.you ? "your answer" : "the answer") : t.by.you ? "what you wrote" : "what they wrote";
+  t.answered || !asks ? (t.by.you ? "your answer" : "the answer") : t.by.you ? "what you wrote" : "what they wrote";
 const title =
   untold && open ? `${short} is asking something on ${there}`
   : untold && stands.kind === "elsewhere" ? `This was answered on ${there}.`
-  : stands.kind === "told" ? `${stands.answered ? "Answered" : "Closed"}. ${stands.read === true ? `${short} has read ${saidOf(stands)}.` : stands.read === false ? `${short} hasn't read ${saidOf(stands)} yet.` : `${short} gets ${saidOf(stands)} as a message.`}`
+  : stands.kind === "told" ? `${stands.answered ? "Answered" : asks ? "Closed" : "Not allowed"}. ${stands.read === true ? `${short} has read ${saidOf(stands)}.` : stands.read === false ? `${short} hasn't read ${saidOf(stands)} yet.` : `${short} gets ${saidOf(stands)} as a message.`}`
   : stands.kind === "closed-late" ? `Closed. ${short} isn't told, and sleeps on.`
   : asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
   : asks && stands.kind === "refused" ? `Closed. ${short} goes on with its best guess.`
@@ -111,11 +111,11 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
       <p class="ask-meta">
         {open && asks && titled && `${short} asks${on === null ? "" : `, on ${on}`} · `}{open && <>Asked <Time at={ask.firstAsked} format="words" />{reaches && on !== null && `, on ${on}`}{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
         {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{whoDid} {asks ? (stands.kind === "allowed" ? "answered it" : "closed it") : stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.at} format="words" />.</>}
-        {(stands.kind === "told" || stands.kind === "closed-late") && <>{whoDid} {stands.kind === "told" && stands.answered ? "answered it" : "closed it"}{stands.by.through !== null && ` ${visibleName(stands.by.through)}`} <Time at={stands.at} format="words" />.{stands.kind === "told" ? stands.read !== true && ` It's a message to ${short}, which wakes it.` : ` To wake ${short}, write to it.`}</>}
+        {(stands.kind === "told" || stands.kind === "closed-late") && <>{whoDid} {stands.kind === "told" && stands.answered ? "answered it" : asks ? "closed it" : "said no"}{stands.by.through !== null && ` ${visibleName(stands.by.through)}`} <Time at={stands.at} format="words" />.{stands.kind === "told" ? stands.read !== true && ` It's a message to ${short}, which wakes it.` : ` To wake ${short}, write to it.`}</>}
         {(stands.kind === "kept" || stands.kind === "ran") && by !== null && <>{whoDid} allowed it{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.kind === "ran" ? stands.allowedAt : stands.at} format="words" />{stands.kind === "ran" && <>, and it started <Time at={stands.at} format="words" /></>}.{stands.kind === "kept" && <> It's good for this, once, until <Time at={stands.until} format="day-time" />.</>}</>}
         {stands.kind === "taken-back" && <>The yes was taken back <Time at={stands.at} format="words" />, and {short} is told.</>}
         {stands.kind === "unused" && <>It was allowed <Time at={stands.allowedAt} format="words" />{unusedWhy(stands.why, stands.by, short)}. If {short} still needs to, it asks again.</>}
-        {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}</>}
+        {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}{stands.ends && (stands.allowed ? " That used up the yes given here." : " That ended the yes given here.")}</>}
         {stands.kind === "only-there" && "githost can't take an answer to it any more."}
         {stands.kind === "not-run" && `${short} was told it may, and the step never started.`}
         {stands.kind === "unknown" && `${short} took the answer, and ${there} has said nothing since.`}
@@ -196,7 +196,8 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   )}
   {answerable && !asks && (
     <div class="ask-form">
-      {!ask.held && <p class="ask-about">{working ? `${short} goes on with other work meanwhile.` : `${short} has done what it could without this.`} If you allow this, {short} may run exactly this, once, within a day.</p>}
+      {late ? <p class="ask-about">{short} has gone to sleep since. Your answer wakes it. If you allow this, {short} may run exactly this on {there}, once, within a day.</p>
+        : !ask.held && <p class="ask-about">{working ? `${short} goes on with other work meanwhile.` : `${short} has done what it could without this.`} If you allow this, {short} may run exactly this, once, within a day.</p>}
       {ask.saidNo !== null && <p class="ask-note"><Icon name="info" /><span>{ask.saidNo.you ? "You" : "Somebody else who may answer"} said no to this <Time at={ask.saidNo.at} format="day-time" />.</span></p>}
       {!may.allow && (
         <p class="ask-note"><Icon name="lock" /><span>{hidden === "masked" ? `Part of this looks like a secret, so ${there} kept it back.` : hidden === "long" ? "This is too long to send whole." : "githost can't show all of what this would do."} To allow it, read it on {there} and answer there.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
