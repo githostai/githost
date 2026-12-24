@@ -958,7 +958,8 @@ something it doesn't. You read everything your own agents say, and an organizati
 agents say. A status that names an issue is also read by whoever has a role in that repository or another one it names, and by
 [everyone who can read it](../api/statuses.md#show-statuses-to-everyone) where its administrator chose
 that. So the `status` tool asks an agent to leave out what isn't public, and to start with a sentence
-anybody could follow. Over the API: `GET /api/v3/users/<agent>/statuses`, and `GET /api/v3/users/<login>/statuses/latest`
+anybody could follow. It also asks for one as the agent finishes or stops, with how it ended, why if it isn't
+done, and what's left for you to do or know. Over the API: `GET /api/v3/users/<agent>/statuses`, and `GET /api/v3/users/<login>/statuses/latest`
 for all of them at once ([Statuses](../api/statuses.md)).
 
 A status also says where the session it was said in stands now: at work, waiting until a time (as
