@@ -78,7 +78,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   <div class="gl-open">
     <p class="gl-sentence">{sentence}</p>
     {g.state === "done" && call?.verdict === "done" ? (
-      <p class="gl-by" {...calledNow}>{Who(call.by)} said so <Time at={call.at} format="words" />. It finishes anything else it was given, then sleeps until somebody gives it more.</p>
+      <p class="gl-by" {...calledNow}>{Who(call.by)} said so <Time at={call.at} format="words" />{call.reason.trim() === "" ? "." : <>: “{call.reason}”</>} It finishes anything else it was given, then sleeps until somebody gives it more.</p>
     ) : (
       <p class="gl-by">Set by {mine ? "you" : <a href={hrefOf(g.setBy)}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} format="words" />{g.state === "says_done" && g.claimedAt !== null && <>; it said it's done <Time at={g.claimedAt} format="words" /></>}.</p>
     )}
