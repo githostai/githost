@@ -77,6 +77,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const mod of ["no-large-files", "no-home-paths"]) {
     await page.goto(`${base}/${name}/mods/${mod}`);
+    await page.getByText("Try it on a file you make up").click();
     await page.getByRole("button", { name: "Try it on this file" }).click();
     const says = page.locator(".made-says");
     await says.waitFor({ timeout: 60_000 });

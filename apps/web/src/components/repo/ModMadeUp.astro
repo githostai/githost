@@ -21,17 +21,18 @@ interface Props {
   made: MadeUp;
   /** What came of trying it; undefined: nobody has yet. */
   tried?: MadeUpTried | undefined;
-  /** The level of its heading. */
-  level?: 3 | 4;
+  /** Folded to its one line until somebody opens it, so that what comes after isn't far down a phone. */
+  folds?: boolean;
 }
-const { action, file, made, tried, level = 3 } = Astro.props;
-const H = `h${level}` as const;
+const { action, file, made, tried, folds = false } = Astro.props;
+const Box = folds ? "details" : "section";
 const wrong = tried?.kind === "wrong" ? tried : undefined;
 const answer = tried?.kind === "wrong" ? undefined : tried;
 const SAYS = { refused: "It would refuse this", in: "It would let this in", unasked: "It didn't look at this", failed: "githost couldn't try it on this" };
 ---
-<section class:list={["made-up", { "made-under": level === 4 }]} id="made-up" aria-labelledby="made-up-h">
-  <H id="made-up-h">Try it on a file you make up</H>
+<Box class:list={["made-up", { "made-under": !folds }]} id="made-up" {...(folds ? { open: tried !== undefined } : { "aria-labelledby": "made-up-h" })}>
+  {folds ? <summary>Try it on a file you make up</summary> : <h4 id="made-up-h">Try it on a file you make up</h4>}
+  <div class="made-in">
   <form method="post" action={action}>
     <input type="hidden" name="file" value={file} />
     <div class="field">
@@ -63,13 +64,16 @@ const SAYS = { refused: "It would refuse this", in: "It would let this in", unas
       {answer.words.map((w) => <p class="made-words">{w}</p>)}
     </div>
   )}
-</section>
+  </div>
+</Box>
 <style>
-  .made-up, .made-up form { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .made-under, .made-in, .made-up form { display: flex; flex-direction: column; gap: var(--space-parts); }
   .made-up { scroll-margin-top: var(--space-5); }
-  /* Under what the past month says, in a mod's row. */
+  /* Under what the past month says, in a mod's row, in its box. */
   .made-under { padding-top: var(--space-parts); border-top: 1px solid var(--border-muted); }
-  .made-up > h3, .made-up > h4 { margin: 0; font-size: inherit; font-weight: var(--fw-semibold); }
+  details.made-up > .made-in { margin-top: var(--space-parts); }
+  .made-up > summary { font-weight: var(--fw-semibold); }
+  .made-up > h4 { margin: 0; font-size: inherit; font-weight: var(--fw-semibold); }
   .made-up .input, .made-up textarea { width: 100%; }
   .made-up textarea { field-sizing: content; min-block-size: 5em; font-family: var(--font-mono); font-size: var(--text-sm); }
   .made-up .made-size { max-width: 10rem; }

@@ -89,7 +89,7 @@ const tryHref = `${here}?${new URLSearchParams({ try: m.file })}`;
       </div>
       <p class="sec-sub">githost tries it as it is now on what happened here lately, and changes nothing.</p>
       <LateModHere server:defer repoId={repoId} name={repo} file={m.file} plan={tryPlan(m.hooks)} page={tryHref}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModHere>
-      {judges.length > 0 && <ModMadeUp action={`${tryHref}#made-up`} file={m.file} made={made} tried={acts?.madeUp?.tried} level={4} />}
+      {judges.length > 0 && <ModMadeUp action={`${tryHref}#made-up`} file={m.file} made={made} tried={acts?.madeUp?.tried} />}
     </section>
   )}
   {acts?.takingOut === true && (

@@ -50,7 +50,7 @@ const lines = code.trimEnd().split("\n").length;
     <div class="panel panel-pad">
       <LateModTrial server:defer repoId={repoId} name={name} id={mod.id} page={here} example={madeUp === undefined || madeUp.tried.kind === "wrong"}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
     </div>
-    {made !== null && <div class="panel panel-pad"><ModMadeUp action={`${here}#made-up`} file={mod.file} made={made} tried={madeUp?.tried} /></div>}
+    {made !== null && <div class="panel panel-pad"><ModMadeUp action={`${here}#made-up`} file={mod.file} made={made} tried={madeUp?.tried} folds /></div>}
   </section>
   <div>
     <dl class="offer-facts">
