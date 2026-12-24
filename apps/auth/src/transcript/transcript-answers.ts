@@ -337,8 +337,6 @@ interface LastSaid {
   readonly remindedAt: number | undefined;
   /** In a turn that began so, with nothing done in it but that. */
   readonly inReminder: Reminder | undefined;
-  /** What it then said of its goal. */
-  readonly reply: Said | undefined;
   /** When it was last given anything else: words from before are no answer to it. */
   readonly givenAt: number | undefined;
 }
@@ -347,7 +345,7 @@ interface LastSaid {
  * What the agent said last once `stored` is appended at `start`, `before` being what it was. By when it was written,
  * not by where it is: what was said before somebody's yes is sent after what came since. In a turn githost began to
  * ask for its status, what it says is about that ("I've set my status"), and what it said before still stands, unless
- * it went on working there (githost#1032). Asked about its goal, what it says is kept as its reply, beside those words.
+ * it went on working there (githost#1032). So it is when githost asks about its goal: what it says is written to githost.
  */
 function lastSaidIn(
   before: LastSaid,
@@ -355,7 +353,7 @@ function lastSaidIn(
   stored: Uint8Array,
   now: number,
 ): LastSaid {
-  let { words, remindedAt, inReminder, reply, givenAt } = before;
+  let { words, remindedAt, inReminder, givenAt } = before;
   const text = new TextDecoder().decode(stored);
   // Nearly every append has no such turn in it: only the lines that may be the newest words are read whole.
   if (
@@ -368,13 +366,7 @@ function lastSaidIn(
     if (given !== undefined) givenAt = Math.max(givenAt ?? 0, given);
     return newest === undefined || newest.at < (words?.at ?? 0)
       ? { ...before, givenAt }
-      : {
-          words: newest,
-          remindedAt: undefined,
-          inReminder,
-          reply: undefined,
-          givenAt,
-        };
+      : { words: newest, remindedAt: undefined, inReminder, givenAt };
   }
   let from = 0;
   for (;;) {
@@ -395,20 +387,15 @@ function lastSaidIn(
       if (works) inReminder = undefined;
       const said = wordsIn(line);
       if (
-        inReminder === "status" ||
+        inReminder !== undefined ||
         said === "" ||
         REFUSED.test(said) ||
         at === 0 ||
         at < (words?.at ?? 0)
       )
         continue;
-      if (inReminder === "goal") {
-        reply = { ...place, at };
-        continue;
-      }
       words = { ...place, at };
       remindedAt = undefined;
-      reply = undefined;
       continue;
     }
     // One sent late is from before those words.
@@ -442,7 +429,7 @@ function lastSaidIn(
       }
     }
   }
-  return { words, remindedAt, inReminder, reply, givenAt };
+  return { words, remindedAt, inReminder, givenAt };
 }
 
 /** When the agent was last given something in `text`, which has none of githost's own asking in it. */

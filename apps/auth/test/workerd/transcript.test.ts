@@ -2035,7 +2035,6 @@ describe("the tail on the transcript's row (#373)", () => {
               },
               remindedAt: undefined,
               inReminder: undefined,
-              reply: undefined,
               givenAt: undefined,
             },
           ),
@@ -2771,7 +2770,7 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     expect(await last()).toMatchObject({ text: "I am." });
   });
 
-  it("keeps an agent's answer as its last words, and beside them what it told githost of its goal (githost#1032)", async () => {
+  it("keeps an agent's answer as its last words, and not what it then tells githost of its goal (githost#1032)", async () => {
     await world();
     await doing("idle", AT + 1000);
     const last = async () => {
@@ -2804,15 +2803,13 @@ describe("what an agent answered to a person's message (githost#874)", () => {
         toolSaid(7, "ok"),
     );
     expect(await last()).toMatchObject({ text: answer, remindedAt: AT + 3000 });
-    expect(await last()).not.toHaveProperty("reply");
     await write(says(8, "The goal isn't done. Photos or drawings?"));
     expect(await last()).toMatchObject({
       text: answer,
       at: AT + 2000,
       remindedAt: AT + 3000,
-      reply: { text: "The goal isn't done. Photos or drawings?", cut: false },
     });
-    // Asking somebody is part of the reply; telling them something is work.
+    // Asking somebody answers githost too; telling them something is work.
     await write(
       hook(9, GOAL) +
         calls(10, "mcp__githost__comment", { asks: true }) +
@@ -2821,7 +2818,6 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     );
     expect(await last()).toMatchObject({
       text: answer,
-      reply: { text: "I've asked on the issue." },
     });
     await write(
       hook(13, GOAL) +
@@ -2830,7 +2826,6 @@ describe("what an agent answered to a person's message (githost#874)", () => {
         says(16, "The notes are on the issue."),
     );
     expect(await last()).toMatchObject({ text: "The notes are on the issue." });
-    expect(await last()).not.toHaveProperty("reply");
     // It went back to work.
     await write(
       hook(17, GOAL) +
@@ -2848,13 +2843,12 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     expect(await last()).toMatchObject({
       text: "They failed before this too.",
     });
-    // Given something new, it said nothing before githost asked: its reply is all there is.
+    // Given something new, it said nothing before githost asked: what it says then is all there is.
     await write(goes(30, "Add a seventh.") + uses(31) + toolSaid(32, "ok"));
     await write(hook(33, GOAL) + says(34, "I need the seventh's subject."));
     expect(await last()).toMatchObject({
       text: "I need the seventh's subject.",
     });
-    expect(await last()).not.toHaveProperty("reply");
   });
 
   it("has the last thing it said in a session, answered to anybody or not, for the same readers", async () => {

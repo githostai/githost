@@ -4,7 +4,8 @@ import type { AgentSession } from "../sessions";
 import { restingSince } from "./agent-state.ts";
 import { SETTLES_MS, type Under } from "./answers.ts";
 
-interface Words {
+export interface LastWords {
+  readonly session: string;
   /** All of it, or how it begins where it's `cut`: `end` is then how it ends. */
   readonly text: string;
   readonly cut: boolean;
@@ -12,14 +13,8 @@ interface Words {
   readonly at: number | null;
   /** Where its line starts in the conversation. */
   readonly from: number;
-}
-
-export interface LastWords extends Words {
-  readonly session: string;
   /** When githost asked for its status or about its goal, after these words; absent where it hasn't since. */
   readonly remindedAt?: number | undefined;
-  /** What it then said to githost about its goal. */
-  readonly reply?: Words | undefined;
 }
 
 /** Since when it has done nothing in this session; null while it's at work there, or on its way up or down. */

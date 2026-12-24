@@ -1051,8 +1051,7 @@ const TURN_CLOCKS_MS = 2 * 60_000;
 /**
  * The last thing the agent said in a session about its work: undefined for nothing here, or where it may since have said more that
  * isn't: that stayed on its computer, in a window whose person stopped sharing, or on one that went offline before it
- * sent the end of a turn. So the conversation here has to reach to when its last turn began or ended. One R2 read, and
- * one more where it then replied to githost about its goal.
+ * sent the end of a turn. So the conversation here has to reach to when its last turn began or ended. One R2 read.
  */
 async function lastWords(
   context: Account.Context,
@@ -1060,11 +1059,7 @@ async function lastWords(
 ): Promise<Session.LastWords | undefined> {
   const { sql, env, entity } = context;
   const ref = { accountId: entity.accountId, session };
-  const {
-    words: place,
-    remindedAt,
-    reply,
-  } = TranscriptSql.selectLastWords(sql, ref);
+  const { words: place, remindedAt } = TranscriptSql.selectLastWords(sql, ref);
   if (place === undefined) return undefined;
   const { keptBack, lastSaidAt } = TranscriptSql.selectKeptBack(sql, ref);
   if (
@@ -1083,13 +1078,11 @@ async function lastWords(
     lastSaidAt < doing.activitySince - TURN_CLOCKS_MS
   )
     return undefined;
-  const t = transcriptOf(context, session);
-  const [said, replied] = await Promise.all(
-    [place, reply].map(async (p) =>
-      p === undefined
-        ? undefined
-        : await TranscriptAnswers.saidAt(sql, env.transcripts, t, p),
-    ),
+  const said = await TranscriptAnswers.saidAt(
+    sql,
+    env.transcripts,
+    transcriptOf(context, session),
+    place,
   );
   return said === undefined
     ? undefined
@@ -1099,15 +1092,6 @@ async function lastWords(
         at: place.at,
         from: place.start,
         ...(remindedAt === undefined ? {} : { remindedAt }),
-        ...(reply === undefined || replied === undefined
-          ? {}
-          : {
-              reply: {
-                ...TranscriptAnswers.endsOf(replied),
-                at: reply.at,
-                from: reply.start,
-              },
-            }),
       };
 }
 

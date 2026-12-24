@@ -1459,10 +1459,6 @@ interface LastWords extends AnswerWords {
   readonly end?: string | undefined;
   /** When githost asked for its status or about its goal, after these words: a status since is part of the same ending. */
   readonly remindedAt?: number | undefined;
-  /** What it said to githost when asked about its goal, after these words: written to githost, so it isn't its answer. */
-  readonly reply?:
-    | (AnswerWords & { readonly end?: string | undefined })
-    | undefined;
 }
 
 /**

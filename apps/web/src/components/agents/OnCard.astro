@@ -159,22 +159,11 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {(here ? NOTES_FIRST : SAID_FIRST).map((part) => part === "said" ? (
     <>
       {words === null && old && quiet !== null && <p class="on-stopped">Resting <Time at={quiet} format="lasting" />. Before that, it said:</p>}
-      {!gone && words !== null && (!here || words.reply !== undefined) && (
+      {!gone && words !== null && !here && (
         <div data-last-words>
-          {!here && (
-            <>
-              <div class="on-text"><StatusText text={words.cut ? `${words.text}…` : words.text} links={links} /></div>
-              {words.end !== undefined && <div class="on-text on-end"><StatusText text={words.end} links={links} /></div>}
-              <p class="on-meta"><a href={words.at === null ? sessionPath(login, words.session) : sessionAtPath(login, words.session, words.at, "answer")}>{words.cut ? "Read all of it in its session" : "In its session"}</a>{words.at !== null && <>, <Time at={words.at} /></>}</p>
-            </>
-          )}
-          {words.reply !== undefined && (
-            <>
-              <p class="on-stopped on-replied">githost then asked about its goal, and it said:</p>
-              <div class="on-text on-old"><StatusText text={words.reply.cut ? `${words.reply.text}…` : words.reply.text} links={links} /></div>
-              {words.reply.end !== undefined && <div class="on-text on-old on-end"><StatusText text={words.reply.end} links={links} /></div>}
-            </>
-          )}
+          <div class="on-text"><StatusText text={words.cut ? `${words.text}…` : words.text} links={links} /></div>
+          {words.end !== undefined && <div class="on-text on-end"><StatusText text={words.end} links={links} /></div>}
+          <p class="on-meta"><a href={words.at === null ? sessionPath(login, words.session) : sessionAtPath(login, words.session, words.at, "answer")}>{words.cut ? "Read all of it in its session" : "In its session"}</a>{words.at !== null && <>, <Time at={words.at} /></>}</p>
         </div>
       )}
       {!gone && words !== null && status !== null && <p class="on-stopped">{words.at !== null && status.at > words.at ? "After that, it gave its status:" : "Before that, its status was:"}</p>}
@@ -282,7 +271,6 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-none { margin: 0; color: var(--fg-muted); }
   /* The older status stands apart from the last words and their time. */
   [data-last-words] + .on-stopped, .on-notes + .on-stopped { margin-top: var(--space-parts); }
-  .on-stopped.on-replied { margin-top: var(--space-parts); }
   .on-since-then { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .on-end { margin-top: var(--space-inline); }
   .on-text.on-old { font-size: var(--text-sm); color: var(--fg-muted); }
