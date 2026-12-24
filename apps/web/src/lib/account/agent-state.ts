@@ -167,7 +167,7 @@ export function questionWords(
     return `Nobody is signed in to Claude on ${on ?? "its computer"}. Sign in there, then write to it and it goes on.`;
   const what = q.permission ? "for your permission" : "you a question";
   return q.asleep
-    ? `It asked ${what}, nobody answered, and it went to sleep. Write to it and it goes on.`
+    ? `It asked ${what}, nobody answered, and it stopped waiting. Write to it and it goes on.`
     : `It's asking ${what} in its session${on === null ? "" : ` on ${on}`}, and waits until you answer there.`;
 }
 

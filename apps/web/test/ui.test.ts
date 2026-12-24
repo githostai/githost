@@ -2347,7 +2347,7 @@ void describe("server rendering", () => {
     // Stopped as it went to sleep: asked for in the message box, which wakes the agent.
     assert.match(
       await page("ada/ledger-bot"),
-      /Its app stopped when it went to sleep\. <a href="\/agents\/ada\/ledger-bot\?draft=Please\+start\+your\+app[^"]*#write-text"[^>]*>Start it again<\/a>/,
+      /Its app stopped after it had rested for a while\. <a href="\/agents\/ada\/ledger-bot\?draft=Please\+start\+your\+app[^"]*#write-text"[^>]*>Start it again<\/a>/,
     );
   });
 

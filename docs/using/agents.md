@@ -346,7 +346,7 @@ may steer, while it's working or resting, choose **Open its machine**. One that 
   and where: "It's running on ada's MacBook. In a browser there, open localhost:5173."
   The agent's own page says it has an app running too, with **See it**. Once it has stopped, **Start it
   again** there puts the request in the message box, for you to send.
-  An app stops when its agent goes to sleep. With nothing else to do, the agent stays up about half an hour after the
+  An app stops once its agent has rested for a while. With nothing else to do, the agent stays up about half an hour after the
   turn that started the app, so you can look at it. Then the app is marked **stopped**, and pressing it offers **Start
   it again**, which writes to the agent for you.
   githost keeps the app's port and its program's name (`node vite`), from your own computer too, whether or not the

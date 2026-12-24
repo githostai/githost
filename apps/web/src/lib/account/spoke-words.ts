@@ -209,7 +209,7 @@ export const isLate = (asks: {
 
 /** That one, to whoever may answer it. */
 export const LATE_LINE =
-  "It asked you a question, and went to sleep before you answered. Your answer wakes it.";
+  "It asked you a question, and stopped waiting before you answered. Your answer wakes it.";
 
 /** Such a question as a list says it to whoever may answer; `asleep`: nobody did in time, and a message brings it back. */
 export const questionLine = (
@@ -219,7 +219,7 @@ export const questionLine = (
   isLate(asks)
     ? LATE_LINE
     : asleep
-      ? "It asked you a question in its session, nobody answered, and it went to sleep. Write to it and it goes on."
+      ? "It asked you a question in its session, nobody answered, and it stopped waiting. Write to it and it goes on."
       : "It has a question open for you in its session, and waits until you answer.";
 
 /** The machine a listing row's held start names, as a `Spoke` has it. */

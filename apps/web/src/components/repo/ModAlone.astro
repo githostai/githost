@@ -1,0 +1,102 @@
+---
+/**
+ * A mod that's in the repository, on its own page (githost#881). It's written for somebody it has just stopped, in the
+ * middle of something else, and perhaps by a mod somebody else added: what it told them comes first, whole, since doing
+ * what it says is nearly always the way on. That it can be taken out comes after, apart, since that's for everybody.
+ * Then what else it refused, with since when it's counted, and what sets it off and how that went.
+ *
+ * What a refusal said, to whom and on which branch is only for those who can write here: it may quote what it kept out.
+ *
+ * @example <ModAlone mod={m} refused={refused} repo="acme/web" ref="main" allRuns={true} mayWrite={true} />
+ */
+import Button from "../Button.astro";
+import Time from "../Time.astro";
+import Who from "../Who.astro";
+import { blobPath, modsPath, pullPath } from "../../lib/format";
+import type { Mod, Refused } from "../../lib/repo/mods-words";
+import ModHookRow from "./ModHookRow.astro";
+
+interface Props {
+  mod: Mod;
+  /** Null: it couldn't be read. */
+  refused: Refused | null;
+  /** owner/name. */
+  repo: string;
+  /** The default branch, which its file is on. */
+  ref: string;
+  /** Every run the repository keeps was read: a hook without a run hasn't run yet. */
+  allRuns: boolean;
+  mayWrite: boolean;
+}
+const { mod: m, refused: r, repo, ref, allRuns, mayWrite } = Astro.props;
+const list = modsPath(repo);
+const file = blobPath(repo, ref, m.path);
+const row = `mod-${m.file}`;
+const judges = m.hooks.some((h) => h.kind === "push");
+const outside = m.hooks.some((h) => h.outside);
+const only = m.hooks.length === 1 ? m.hooks[0] : undefined;
+const tryHref = `${list}?${new URLSearchParams({ try: m.file })}#${row}`;
+const outHref = `${list}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`;
+const kindOf = (login: string) => (login.includes("/") ? "agent" : "user");
+const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.toLowerCase();
+---
+<div class="stack-lg alone">
+  {r?.yours != null && (
+    <section class="panel panel-pad alone-yours" aria-labelledby="yours">
+      <h2 id="yours">It refused your push{r.yours.to !== null && <> to <code>{r.yours.to}</code></>} <Time at={r.yours.at} /></h2>
+      <p class="alone-words">{r.yours.words}</p>
+      <p class="muted">Change that, then push again.</p>
+    </section>
+  )}
+  <section class="alone-sec" aria-labelledby="about">
+    <h2 id="about">About this mod</h2>
+    <p class="ink-links">
+      {m.by === null ? "githost has no record of who put it in place." : byViewer ? "You put it in place" : <><Who name={m.by} kind={kindOf(m.by)} /> put it in place</>}{m.by !== null && <>{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}.</>}{m.can !== null && ` ${m.can}`}
+      {outside && " It may send what it sees to any public https address."} Its code is <a href={file}>{m.path}</a>.
+    </p>
+    {only !== undefined ? <ModHookRow hook={only} only apart={judges} repo={repo} allRuns={allRuns} file={file} /> : <ul class="alone-hooks">{m.hooks.map((h) => <ModHookRow hook={h} apart={judges} repo={repo} allRuns={allRuns} file={file} />)}</ul>}
+  </section>
+  <section class="alone-sec" aria-labelledby="wrong">
+    <h2 id="wrong">{judges ? "Is this mod wrong here?" : "Not what you want here?"}</h2>
+    {mayWrite ? (
+      <>
+        <p class="ink-links">{m.by !== null && !byViewer && <><Who name={m.by} kind={kindOf(m.by)} /> put it in place, so ask there first. </>}You can <a href={file}>change its code</a>, or take it out. Taking it out is for everybody who works here{judges ? " and from then on, not for one push" : ""}.</p>
+        <div class="alone-acts"><Button size="sm" href={tryHref}>Try it</Button><Button size="sm" href={outHref}>Take out</Button></div>
+      </>
+    ) : (
+      <p class="ink-links">{m.by === null ? "Ask somebody who can write here." : <>Ask <Who name={m.by} kind={kindOf(m.by)} />, who put it in place.</>}</p>
+    )}
+  </section>
+  {judges && (
+    <section class="alone-sec" aria-labelledby="refused">
+      <div class="sec-head"><h2 id="refused">{r?.yours != null ? "What else it refused" : "What it refused"}</h2></div>
+      {r === null ? <p class="sec-sub">githost couldn't read what it refused just now. <a href="">Try again</a></p> : (
+        <>
+          <p class="sec-sub">{r.since === null ? "No push has come here since it was added." : r.many === "none" ? <>No push since <Time at={r.since} format="date" />.</> : <>{r.many.charAt(0).toUpperCase() + r.many.slice(1)} in all since <Time at={r.since} format="date" />.</>}{r.since !== null && " githost keeps no count from before that."}{!mayWrite && r.others[0] !== undefined && <> The latest was <Time at={r.others[0].at} />. What it said, and to whom, is shown to those who can write here.</>}</p>
+          {mayWrite && r.others.length > 0 && (
+            <ul class="sheet alone-list" aria-label="Pushes it refused">
+              {r.others.map((x) => (
+                <li>
+                  <p class="facts-line ink-links">{x.by === null ? <span>A push</span> : <span><Who name={x.by} kind={kindOf(x.by)} />{x.to !== null && <> to <code>{x.to}</code></>}</span>}<Time at={x.at} /></p>
+                  {x.words !== null && <p class="alone-words small">{x.words}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  )}
+</div>
+<style>
+  .alone { margin-top: var(--space-parts); }
+  .alone h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .alone p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .alone-sec, .alone-yours { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .alone .sec-sub { max-width: none; }
+  .alone-words { white-space: pre-line; }
+  .alone-acts { display: flex; gap: var(--space-inline); }
+  .alone-hooks { list-style: none; display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; padding: 0; }
+  .alone-list li { display: flex; flex-direction: column; gap: var(--space-line); padding: var(--gap-rows) var(--pad-inline); }
+  .alone-list li + li { border-top: 1px solid var(--border-muted); }
+</style>

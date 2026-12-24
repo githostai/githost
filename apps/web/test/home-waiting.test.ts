@@ -528,7 +528,7 @@ void test("a step its session fell asleep on shows its command, and one it went 
   assert.equal(late?.step, "git rm -r charts/2024");
   assert.equal(
     late.words,
-    "Asks to run a command, and went to sleep before you answered. Your answer wakes it.",
+    "Asks to run a command, and stopped waiting before you answered. Your answer wakes it.",
   );
   assert.equal(late.act?.href, "/agents/mara/scout#question");
   assert.equal(late.since, T0);

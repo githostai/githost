@@ -100,13 +100,41 @@ export default async function walk(w: Walk): Promise<void> {
       "document.activeElement?.matches('#review textarea[name=body]') === true",
     ),
   );
+  const beside = page.locator("#review .rf-note-l").first();
+  check(
+    "the box says its words are needed",
+    /required, to say what to change/.test(await beside.innerText()) &&
+      !/optional/.test(await beside.innerText()),
+    await beside.innerText(),
+  );
   await everywhere("changes", "#review textarea[name=body]");
 
   await page.goto(`${at}/files`);
   const files = (await next.innerText()).replace(/\s+/g, " ");
   check("the changes say it too", files.includes("merge it."), files);
   await everywhere("files", ".next-line");
-  await page.locator('.next a[href$="#merge"]').click();
+  // Read to the end, the same two answers wait there.
+  const end = page.locator(".answers");
+  check(
+    "the end of the changes offers the same two answers",
+    /If it's right, merge it\. If it isn't, say what to change\.\s+Merge…\s+Request changes/.test(
+      await end.innerText(),
+    ),
+    await end.innerText(),
+  );
+  check(
+    "and Approve is a press away there too",
+    !(await page.locator('#review input[value="APPROVE"]').isVisible()),
+  );
+  await everywhere("end-of-files", ".answers");
+  await end.locator("[data-request-changes]").click();
+  check(
+    "Request changes opens the answer there, chosen",
+    await page.locator('#review input[value="REQUEST_CHANGES"]').isChecked(),
+  );
+  await everywhere("end-changes", "#review textarea[name=body]");
+  await page.goto(`${at}/files`);
+  await end.locator('a[href$="#merge"]').click();
   await page.waitForURL(/#merge$/);
 
   await page.locator("#merge .btn-merge").click();

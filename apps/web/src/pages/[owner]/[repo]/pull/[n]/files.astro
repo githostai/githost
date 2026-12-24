@@ -15,6 +15,7 @@
 // work merged in from the base isn't the pull's own); a closed or merged one's from the base it
 // was opened or merged against. A page draws its patches within the inline budget
 // (lib/diff-budget.ts): a file left out says so, and `?file=<path>` draws it.
+import Icon from "../../../../../components/Icon.astro";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
 import Opened from "../../../../../components/collab/Opened.astro";
 import { formLeftOut } from "../../../../../lib/mentions";
@@ -231,7 +232,14 @@ const total = listed.total ?? 0;
               <FileDiff split={dv.split} spacesHidden={dv.hidden} sides={sides} reach={{ kind: "pull", repo: name, number: pull.number }} change={lineChange} file={f} index={i} threads={onFile.get(f.filename) ?? []} here={here} can={can} head={pull.head.sha} author={pull.user.login} open={openFile === String(i) ? openAt.join(":") : null} annotations={notesOf(f.filename)} pending={draft?.id ?? null} owners={owners} load={`${view(f.filename)}#f${i}`} moreOf={replies ? undefined : withReplies} />
             ))}
           </Pagination>
-          <ReviewForm pull={pull} can={can} counts={weighs} approving={data.box === null ? undefined : approvingOf(data.box)} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
+          {/* Read to the end: the same two answers as the merge box on the Conversation, where merging is pressed. */}
+          {mergesIt && draft === null && (
+            <section class="answers" aria-labelledby="answers-h">
+              <h2 id="answers-h" class="answers-t">If it's right, merge it. If it isn't, say what to change.</h2>
+              <div class="answers-go"><a class="btn btn-merge" href={`${pullPath(name, n)}#merge`}><Icon name="git-merge" />Merge…</a><a class="btn" href="#review" data-request-changes>Request changes</a></div>
+            </section>
+          )}
+          <ReviewForm later={mergesIt} pull={pull} can={can} counts={weighs} approving={data.box === null ? undefined : approvingOf(data.box)} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
         </section>
       </div>
     )}
@@ -250,5 +258,8 @@ const total = listed.total ?? 0;
   /* The files beside a tree of them (FileTree), as GitHub sets it today. */
   .files-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); align-items: start; }
   @media (min-width: 64rem) { .files-layout { grid-template-columns: 17rem minmax(0, 1fr); } }
+  .answers { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--pad-sheet); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .answers-t { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); }
+  .answers-go { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .files { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
 </style>
