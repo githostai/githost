@@ -67,3 +67,21 @@ export async function orLate<T>(
  */
 export const readmeOrLate = <T>(read: Promise<T>): Promise<T | Late> =>
   orLate(read.catch((): Late => LATE));
+
+/**
+ * A README for somebody signed out, or null where not finding one is right: no branch they may see is there. A public
+ * repository's saved work isn't told to strangers, though githost knows that the repository isn't empty
+ * (githost/githost#954). `branches` says whether they see any.
+ */
+export async function orNone<T>(
+  read: Promise<T>,
+  branches: () => Promise<boolean>,
+): Promise<T | null> {
+  try {
+    return await read;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404 && !(await branches()))
+      return null;
+    throw e;
+  }
+}

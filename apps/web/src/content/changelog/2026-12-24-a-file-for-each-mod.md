@@ -1,8 +1,8 @@
 ---
 title: "Give each mod a file of its own"
-date: "2026-12-23"
-order: 6
-added: "2026-12-23T06:49:21Z"
+date: "2026-12-24"
+order: 2
+added: "2026-12-24T18:00:00Z"
 docs:
   label: "Write one"
   href: "/docs/using/mods#write-one-a-file-in-githostmods"

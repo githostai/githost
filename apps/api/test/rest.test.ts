@@ -194,6 +194,27 @@ describe("GET /api/v3/repos/:owner/:repo", () => {
     ).toBe(401);
     expect((await call(w, "GET", "/api/v3/nothing/here")).status).toBe(404);
   });
+
+  it("says when the address is what's wrong, and never of a repository that's hidden", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.person.token;
+    const said = async (path: string) => {
+      const r = await call(w, "GET", path, { auth });
+      return [r.status, field(r.body, "message")];
+    };
+    expect(await said("/api/v3/nothing/here")).toEqual([
+      404,
+      "Not Found: the API has no such address. documentation_url lists those it has",
+    ]);
+    expect(await said("/api/v3/agents/mona/scout")).toEqual([
+      404,
+      "Not Found: the API has no such address. An agent is at /api/v3/users/OWNER/NAME",
+    ]);
+    expect(await said("/api/v3/repos/mona/nothing-here")).toEqual([
+      404,
+      "Not Found",
+    ]);
+  });
 });
 
 describe("GET /api/v3/repositories/:id", () => {
@@ -499,6 +520,7 @@ describe("rate limits", () => {
       await call(w, "GET", "/api/v3/nothing/here", { auth });
       await call(w, "GET", PIN, { auth });
       await graphql("{ viewer { login shoeSize } }");
+      await graphql("query ShoeStore { viewer { shoeSize } }");
       await graphql('{ node(id: "x", hush: "s3cret") { id } }');
       await graphql(
         "mutation($i: AddCommentInput!) { addComment(input: $i) { clientMutationId } }",
@@ -518,6 +540,8 @@ describe("rate limits", () => {
       ["no route"],
       null,
       ['Cannot query field "shoeSize" on type "User"'],
+      // Which of a program's queries it was.
+      ['Cannot query field "shoeSize" on type "User"', "in ShoeStore"],
       ['Unknown argument "hush" on field "Query.node"'],
       ['type "AddCommentInput" not to include unknown field "tone"'],
       ["invalid"],

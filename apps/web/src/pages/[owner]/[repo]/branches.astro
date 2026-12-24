@@ -10,7 +10,7 @@
  *
  * Writers make and delete branches here, as on GitHub: New branch (`?new=1`, or the branch picker's,
  * posting here) names it and what it starts from (2 calls), and each branch but the default has
- * Delete (1 call). One with an open pull request asks first (`?confirm=delete&branch=`). A deleted
+ * Delete (1 call). One with an open pull request asks first (`?confirm=delete&branch=`), naming each that comes from it (1 call). A deleted
  * branch's tip is kept, to restore below.
  */
 import Blankslate from "../../../components/Blankslate.astro";
@@ -33,7 +33,7 @@ import { viewerCan } from "../../../lib/can";
 import { flash, loadFound } from "../../../lib/page";
 import { keptTip, restoreAction, RESTORE_WINDOW_DAYS, type Refusal } from "../../../lib/restore";
 import { readDeleted, repoRestore } from "../../../lib/repo/kept";
-import { createBranch, deleteBranch } from "../../../lib/repo/branch-writes";
+import { createBranch, deleteBranch, openFrom } from "../../../lib/repo/branch-writes";
 import { failure } from "../../../lib/collab-forms";
 import { repoPage } from "../../../lib/repo/page";
 import type { ArchivedRef, Kind } from "../../../lib/api";
@@ -112,6 +112,9 @@ const asked = refusal?.offer?.archive ?? (refusal === null && q.get("confirm") =
 const confirming = canWrite && asked ? deletedRows.find((a) => a.name === asked) : undefined;
 const { branches, total, listed, perPage } = list;
 const deleting = canWrite && q.get("confirm") === "delete" ? branches.find((b) => refName(b.name) === q.get("branch") && !b.default) : undefined;
+// The list has one pull request a branch; deleting it closes every one.
+const closes = deleting?.pull ? await loadFound(Astro, "The pull requests open from this branch", () => openFrom(Astro.locals.services, found.repoId, refName(deleting.name))) : { items: [], more: false };
+if (closes instanceof Response) return closes;
 const pages = Math.max(1, Math.ceil((listed ?? total) / perPage));
 const at = (p: number) => {
   const s = new URLSearchParams();
@@ -163,7 +166,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   )}
   {deleting !== undefined && (
     <Confirm id="delete" title={`Delete ${refName(deleting.name)}?`} action={here()} value="delete" confirm="Delete branch" cancel={here()} level={2}>
-      {deleting.pull && <><a href={pullPath(name, deleting.pull.number)}>#{deleting.pull.number} {deleting.pull.title}</a> is open from this branch, so deleting the branch closes it. </>}The branch is kept for {RESTORE_WINDOW_DAYS} days, so you can restore it.
+      {closes.items.length > 0 && <>{closes.items.map((p, i) => <>{i === 0 ? "" : i === closes.items.length - 1 && !closes.more ? " and " : ", "}<a href={pullPath(name, p.number)}>#{p.number} {p.title}</a></>)}{closes.more && " and others"} {closes.items.length === 1 ? "is" : "are"} open from this branch, so deleting the branch closes {closes.items.length === 1 ? "it" : "them"}. </>}The branch is kept for {RESTORE_WINDOW_DAYS} days, so you can restore it.
       <input slot="fields" type="hidden" name="branch" value={refName(deleting.name)} />
     </Confirm>
   )}
