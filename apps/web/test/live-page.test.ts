@@ -82,11 +82,11 @@ void test("what's new leads to the newest push, and nowhere once it's back to wh
   assert.equal(shows()[1], true);
 });
 
-void test("a conversation gains what became of the thing, once, and not what people wrote", () => {
+void test("a conversation gains what came at its end, once, and nothing that isn't marked as a line of it", () => {
   const talk = (...rows: string[]): string =>
     `<div data-live-page data-live><ol data-live-adds="timeline">${rows.join("")}</ol></div>`;
   const said = (n: number): string =>
-    `<li><article id="issuecomment-${String(n)}">comment ${String(n)}</article></li>`;
+    `<li data-live-line="scout commented"><div><span></span><article id="issuecomment-${String(n)}">comment ${String(n)}</article></div></li>`;
   const line = (n: number): string =>
     `<li id="event-${String(n)}" data-live-line>line ${String(n)}</li>`;
   const label = `<li id="event-9">labeled</li>`;
@@ -98,7 +98,19 @@ void test("a conversation gains what became of the thing, once, and not what peo
     doc(talk(line(1), said(1), line(2), said(2), label, line(3)));
   update(d, read());
   update(d, read());
-  assert.deepEqual(rows(d), ["line 1", "comment 1", "line 2", "line 3"]);
+  assert.deepEqual(rows(d), [
+    "line 1",
+    "comment 1",
+    "line 2",
+    "comment 2",
+    "line 3",
+  ]);
+  assert.equal(d.querySelectorAll("[data-live-new]").length, 3);
+  // Where they left off has moved down in the page as read again: what's shown isn't gained a second time.
+  const left = `<li id="left-off">New</li>`;
+  const back = doc(talk(left, said(1)));
+  update(back, doc(talk(said(1), left, said(2))));
+  assert.deepEqual(rows(back), ["New", "comment 1", "comment 2"]);
   assert.equal(one(d, "#event-1"), first);
   // An older line that wasn't shown stays so: it would be out of its place at the end.
   const cut = doc(talk(said(1)));

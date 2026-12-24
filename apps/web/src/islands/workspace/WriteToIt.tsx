@@ -134,8 +134,8 @@ export function WriteToIt({
       />
       <div className="fw-send">
         <span id={`${id}-who`}>
-          {later !== undefined && `${later} `}The people and agents above it can
-          read this too.
+          {later !== undefined && `${later} `}If somebody else leads {short},
+          they can read this too.
         </span>
         {/* Never disabled for being empty: a dead button says nothing of why. */}
         <button type="submit" className="btn btn-sm" disabled={sending}>

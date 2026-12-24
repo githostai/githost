@@ -11,7 +11,7 @@
 import Login from "./Login.astro";
 import type { RefusedAgent, ShownToken } from "../lib/account/agents";
 import type { SecretChoices } from "../lib/secrets/secrets";
-import type { OwnedAgent } from "../lib/agents";
+import { everywhereWords, roleWords, type OwnedAgent } from "../lib/agents";
 import type { Tally } from "../lib/paging";
 import CloneUrl from "./CloneUrl.astro";
 import Count from "./Count.astro";
@@ -79,6 +79,12 @@ const single = previous === undefined && following === undefined;
 const onList = (href: string | undefined) => (href === undefined ? undefined : `${href}#agents-h`);
 /** The activity feed keeps 90 days: past them, an agent's last activity isn't known. */
 const QUIET_MS = 90 * 86_400_000;
+const may = (a: OwnedAgent) => roleWords(a, Feed.REPOS_COUNTED);
+/** A role on every repository: the few that reach the most stand out in the list, and are named above it. */
+const everywhere = (a: OwnedAgent) => !a.revoked && a.roles !== null && a.roles.every !== null;
+/** How many of those the line names; the rows have the rest. */
+const REACH_NAMED = 5;
+const reach = everywhereWords(agents, REACH_NAMED);
 ---
 {shown !== null && (
   <Flash variant="success" title={`${shown.agent} is restored.`} focus>
@@ -98,6 +104,9 @@ const QUIET_MS = 90 * 86_400_000;
     {/* One page: active and revoked counted from it. Longer: the API's total. */}
     {agents.length > 0 && (single ? <p class="set-count">{plural(agents.filter((a) => !a.revoked).length, "active agent")}{agents.some((a) => a.revoked) ? `, ${agents.filter((a) => a.revoked).length} revoked` : ""}</p> : <p class="set-count"><Count n={total} one="agent" /></p>)}
   </div>
+  {reach.length > 0 && (
+    <p class="set-sub">{!single && "On this page, "}{reach.map((w) => (typeof w === "string" ? w : <a href={`${agentPath(w.login)}#may-h`}>{w.login.slice(w.login.indexOf("/") + 1)}</a>))}</p>
+  )}
   <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)}>
     <div class="set-sheet">
       {agents.length === 0 ? (
@@ -114,8 +123,10 @@ const QUIET_MS = 90 * 86_400_000;
                     {/* Facts, named and in ink (.set-facts). A revoked agent keeps its roles, so no count or activity reads as nothing: when it was created. */}
                     <dl class="set-facts">
                       {a.revoked ? (a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} format="date" /></dd></div>) : <>
-                      {/* Only the repositories it was added to. A role on all of its owner's isn't counted, so a 0 isn't "none" and isn't said. */}
-                      {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{a.reposCount >= Feed.REPOS_COUNTED ? `${String(Feed.REPOS_COUNTED)}+ repositories` : plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
+                      {/* What it may do, leading to where that's changed. Where its roles aren't known, the repositories it was
+                          added to: a role on all of its owner's isn't among those, so a 0 isn't "none" and isn't said. */}
+                      {may(a) !== null ? <div><dt>Role</dt><dd><a href={`${agentPath(a.login)}#may-h`} class:list={{ "ap-every": everywhere(a) }}>{may(a)}</a></dd></div>
+                        : a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{a.reposCount >= Feed.REPOS_COUNTED ? `${String(Feed.REPOS_COUNTED)}+ repositories` : plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
                       {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
                         : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
                         : a.reposCount !== null && a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? <div><dt>Last active</dt><dd>Not in the last 90 days</dd></div>
@@ -157,6 +168,7 @@ const QUIET_MS = 90 * 86_400_000;
   .ap-once { display: block; margin-bottom: var(--space-inline); }
   .ap-terms { display: block; margin-top: var(--space-inline); font-size: var(--text-meta); }
   /* Its display name is a fact about it, in ink; the login's weight sets the two apart. */
+  .ap-every { font-weight: var(--fw-semibold); }
   .ap-name { font-weight: var(--fw-normal); }
   .revoked .set-name, .revoked .set-facts :is(dt, dd) { color: var(--fg-muted); }
   .revoked :global(.mark) { opacity: 0.55; }

@@ -9,10 +9,16 @@ type Taken = NonNullable<Question.Taken["answer"]>;
 const at = (id: string, what: "answer" | "take" | "over"): string =>
   "/questions/" + Client.segment(id) + "/" + what;
 
-/** One from a release that kept none that nothing holds says nothing of it. */
+/** One from a release that kept none that nothing holds, or that an answer can't reach late, says nothing of it. */
 type OlderView = Older<
   Question.View,
-  "session" | "held" | "rule" | "goodUntil" | "saidNo" | "firstAskedAt"
+  | "session"
+  | "held"
+  | "rule"
+  | "goodUntil"
+  | "saidNo"
+  | "firstAskedAt"
+  | "message"
 >;
 const viewIn = (q: OlderView): Question.View => ({
   ...q,
@@ -22,6 +28,7 @@ const viewIn = (q: OlderView): Question.View => ({
   goodUntil: q.goodUntil ?? null,
   saidNo: q.saidNo ?? null,
   firstAskedAt: q.firstAskedAt ?? null,
+  message: q.message ?? null,
 });
 
 /** `GET /questions`: for whoever may answer them. */

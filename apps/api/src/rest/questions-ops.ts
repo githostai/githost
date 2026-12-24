@@ -49,6 +49,7 @@ async function questionsOut(
       q.saidNo === null
         ? null
         : { by: loginOf(q.saidNo.by), at: iso(q.saidNo.at) },
+    message: q.message,
     ended: q.ended,
     ended_at: iso(q.endedAt),
   });

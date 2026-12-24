@@ -246,7 +246,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       <div class="hm-col">
       {/* Always there, so what comes to wait changes an open Home. Its rows stay put meanwhile: each has something to press. */}
       <div class="hm-live" data-live-part="waiting" data-live-still>
-      {(home.waitingUnread || waiting.length > 0 || home.mentioned > 0) && <Waiting rows={waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} />}
+      {(home.waitingUnread || waiting.length > 0 || home.mentioned > 0) && <Waiting rows={waiting} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />}
       </div>
       {/* Somebody who has stopped for them comes before something to enjoy; that comes before the agents at work. */}
       {home.toTry.length > 0 && <ToTry items={home.toTry} place="under" />}

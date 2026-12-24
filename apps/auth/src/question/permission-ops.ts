@@ -27,6 +27,7 @@ import * as Question from "./question.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
 import * as QuestionOps from "./question-ops.ts";
 import * as QuestionReplyOps from "./question-reply-ops.ts";
+import * as QuestionSql from "./question-sql.ts";
 
 /** Tries at an agent's Inbox that doesn't take what was said, over about three hours, before it's let go. */
 const SAY_TRIES = 40;
@@ -351,17 +352,7 @@ function answer(
               ? "Somebody has allowed this already"
               : "It has run already",
           );
-    // Said now, while they can still shorten it: a message that's too long is never taken.
-    if (
-      new TextEncoder().encode(body.words ?? "").length >
-      QuestionReplyOps.MAX_OWN
-    )
-      throw new HttpError({
-        status: 422,
-        type: "invalid",
-        message:
-          "words: at most " + String(QuestionReplyOps.MAX_OWN) + " bytes",
-      });
+    QuestionReplyOps.requireShort(body.words);
     const by = {
       id: principal.id,
       login: principal.login,
@@ -545,7 +536,9 @@ function deletedWith(
     (q) => q.session === session,
   );
   for (const q of its) PermissionSql.end(sql, q.id, "left", now);
-  if (its.length > 0) QuestionOps.wrote(context, now);
+  const late = QuestionSql.selectLate(sql).filter((q) => q.session === session);
+  for (const q of late) QuestionSql.forget(sql, q.id);
+  if (its.length + late.length > 0) QuestionOps.wrote(context, now);
 }
 
 /** As a person who may answer it reads it (QuestionOps.viewOf). */
@@ -563,6 +556,7 @@ function viewOf(
     id: q.id,
     session: q.session,
     held: false,
+    message: null,
     tool: q.tool,
     input: q.input,
     digest: theirs ? q.digest : null,

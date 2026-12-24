@@ -1,0 +1,36 @@
+---
+/**
+ * Where the reader is mentioned and hasn't read it, on Home, where nobody says they wait: how many places, and the
+ * newest few, each with who wrote and how their words begin. Only the reader can tell a question among them (githost#157).
+ *
+ * @example <Mentions count={home.mentioned} news={home.news} also={false} />
+ */
+import type { News } from "../../lib/home/ready";
+import { askShown } from "../../lib/account/ask-words";
+import { statusWords } from "../../lib/status-html";
+import { agentShown, plural } from "../../lib/format";
+
+interface Props {
+  count: number;
+  news: readonly News[];
+  /** Something waits for them above. */
+  also: boolean;
+}
+const { count, news, also } = Astro.props;
+const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
+---
+<div class="mt">
+  <p class="hint">You're {also && "also "}mentioned in <a href="/notifications">{plural(count, "place")}</a> you haven't read{news.length === 0 ? "." : news.length < count ? ". The newest:" : ":"}</p>
+  {news.length > 0 && (
+    <ul>
+      {news.map((n) => <li><a href={n.href} title={n.title}><b>{nameOf(n.who)}:</b> {askShown(statusWords(n.quote))}<span class="sr-only">, on {n.title}</span></a></li>)}
+    </ul>
+  )}
+</div>
+<style>
+  .mt { display: flex; flex-direction: column; gap: var(--space-pair); }
+  .mt p, .mt ul { margin: 0; }
+  .mt ul { padding: 0; list-style: none; }
+  .mt li a { display: block; padding-block: var(--space-pair); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--fg-default); }
+  .mt li a:not(:hover, :focus-visible) { text-decoration-line: none; }
+</style>
