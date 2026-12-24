@@ -4453,6 +4453,15 @@ export class Desk {
 export const ASKED_TOOLS = FOLLOWED_TOOLS;
 /** Claude Code's tool for a question of the agent's own (githost#948): nothing to allow, so it's replied to. */
 const OWN_QUESTION = "AskUserQuestion";
+/**
+ * Whether a yes from githost is taken for a tool, whatever githost says: one whose question shows all of what it does.
+ * A plan isn't, for one: Claude Code gives a hook nothing of it, so a yes would be to a plan nobody saw.
+ */
+const takesYes = (tool: string): boolean =>
+  ASKED_TOOLS.includes(tool) ||
+  tool === "WebFetch" ||
+  tool === "WebSearch" ||
+  /^mcp__.+?__./.test(tool);
 /** The most of what a server says about its tool that goes with a question. */
 const ABOUT_MAX = 2000;
 /**
@@ -4690,6 +4699,7 @@ export function hidOnlyNames(text: string, masked: string): boolean {
 
 /** What Claude Code hears of an answer to a step it asked about; undefined where it's for the terminal alone. */
 function stepDecision(
+  tool: string,
   answer: PersonsAnswer,
   hidden: string | undefined,
 ): Decision | undefined {
@@ -4698,7 +4708,7 @@ function stepDecision(
       behavior: "deny",
       message: saidNo(answer.words),
     };
-  return answer.says === "yes" && hidden === undefined
+  return answer.says === "yes" && hidden === undefined && takesYes(tool)
     ? { behavior: "allow" }
     : undefined;
 }
@@ -5041,7 +5051,7 @@ export class Questions {
     const decision =
       tool === OWN_QUESTION
         ? ownDecision(answer, hidden, input)
-        : stepDecision(answer, hidden);
+        : stepDecision(tool, answer, hidden);
     if (decision === undefined) this.let(step, "only_there");
     else if (tool === OWN_QUESTION)
       step.gave =

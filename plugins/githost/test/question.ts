@@ -171,6 +171,43 @@ const CASES: Case[] = [
     holds: toldOf("mcp__githost__send", "refused_there"),
   },
   {
+    name: "a web page allowed on githost once, then the same page: asked about again",
+    call: PAGE,
+    keys: [
+      // The made-up model makes the same call once, by its words: a space makes it another.
+      [22, PAGE.replace("{", "{ ")],
+      [24, "\r"],
+    ],
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 34,
+    holds: ({ stub }) => {
+      assert.deepEqual(
+        stub.questions.map((q) => [q.args.tool, q.over]),
+        [
+          ["WebFetch", "allowed"],
+          ["WebFetch", undefined],
+        ],
+      );
+    },
+  },
+  {
+    // The stand-in says yes to it, which githost itself refuses.
+    name: "a plan, allowed on githost: the terminal still asks",
+    call: "CALL ExitPlanMode {}",
+    mode: "plan",
+    plan: "Add the harbor table.",
+    keys: [
+      [16, "CALL ExitPlanMode {}"],
+      [18, "\r"],
+    ],
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 34,
+    holds: (e) => {
+      toldOf("ExitPlanMode", "only_there")(e);
+      assert.doesNotMatch(e.screen, /Exited plan mode/);
+    },
+  },
+  {
     name: "a plan, approved in the terminal",
     call: "CALL ExitPlanMode {}",
     mode: "plan",

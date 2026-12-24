@@ -115,6 +115,16 @@ const WEB = {
 const isWeb = (tool: string): tool is keyof typeof WEB =>
   Object.hasOwn(WEB, tool);
 
+/** The site an address goes to, as its network name; undefined for what isn't the address of a page. */
+function siteOf(address: string): string | undefined {
+  try {
+    const { protocol, host } = new URL(address);
+    return /^https?:$/.test(protocol) && host !== "" ? host : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A page to fetch or a search, whole. */
 function webOf(tool: keyof typeof WEB, input: string | null): AskedTool {
   const { wants, field, label } = WEB[tool];
@@ -124,6 +134,9 @@ function webOf(tool: keyof typeof WEB, input: string | null): AskedTool {
   const what = fields?.get(field);
   if (fields === undefined || typeof what !== "string")
     return other(tool, fields);
+  // An address can name one site and go to another: `https://docs.example@evil.example/`, or a letter of another script.
+  const site = tool === "WebFetch" ? siteOf(what) : undefined;
+  if (tool === "WebFetch" && site === undefined) return other(tool, fields);
   const prompt = tool === "WebFetch" ? fields.get("prompt") : undefined;
   const asksOfIt = typeof prompt === "string";
   return {
@@ -134,6 +147,7 @@ function webOf(tool: keyof typeof WEB, input: string | null): AskedTool {
         ? [{ label: "What it asks of the page", text: prompt }]
         : []),
     ],
+    also: site === undefined ? [] : [`It goes to ${site}.`],
     rest: restOf(
       [...fields].filter(
         ([name]) => name !== field && !(asksOfIt && name === "prompt"),

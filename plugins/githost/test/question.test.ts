@@ -841,3 +841,17 @@ void test("what a server says its tool does goes with the question, masked and c
   assert.equal(await ask({ rule: "held", shared: true }, true), undefined);
   assert.equal(await ask({ rule: "clear", shared: true }, false), undefined);
 });
+
+void test("a yes to what githost can't have shown whole is no yes, whatever githost says: the terminal keeps it", async () => {
+  const g = githost();
+  for (const [n, tool] of ["ExitPlanMode", "Skill", "mcp__odd"].entries()) {
+    const id = `t${String(n)}`;
+    g.questions.asksOther(id, tool, undefined, {});
+    const held = g.questions.ask(tool, undefined, {}, "/w");
+    await settled();
+    g.answer(`q${String(n + 1)}`, { allow: true });
+    assert.equal(await held, undefined, tool);
+    await settled();
+    assert.deepEqual(g.over[n], [`q${String(n + 1)}`, "only_there"]);
+  }
+});

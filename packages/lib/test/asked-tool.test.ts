@@ -58,6 +58,8 @@ void test("a yes is for a known tool given what it needs, and for nothing else",
   assert.equal(mayAllow("Bash", '{"command":"ls","new_thing":1}'), true);
   for (const [tool, input] of [
     ["WebFetch", '{"url":["https://example.com"]}'],
+    ["WebFetch", '{"url":"example.com"}'],
+    ["WebFetch", '{"url":"file:///etc/hosts"}'],
     ["WebSearch", "{}"],
     ["mcp__linear__create_issue", "[]"],
     ["mcp__linear", '{"title":"x"}'],
@@ -98,6 +100,15 @@ void test("a page to fetch and a search are shown whole, and may be allowed", ()
   );
   assert.equal(mayAllow("WebFetch", '{"url":"https://example.com"}'), true);
   assert.equal(mayAllow("WebSearch", '{"query":"tides"}'), true);
+});
+
+void test("a page's site is said as it is, whatever its address seems to name", () => {
+  for (const [url, site] of [
+    ["https://docs.python.org@evil.example/x", "evil.example"],
+    ["https://\u0430pple.com/", "xn--pple-43d.com"],
+    ["http://localhost:8080/a", "localhost:8080"],
+  ])
+    assert.deepEqual(asked("WebFetch", { url }).also, [`It goes to ${site}.`]);
 });
 
 void test("a server's tool says whose it is and what it was given, and may be allowed", () => {
