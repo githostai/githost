@@ -7,6 +7,7 @@
  * its author (1), its notes (3) and the tag's commit (1): 8. A writer edits it, or deletes it behind
  * `?confirm=delete`: a post is 1, and is done unless it's refused: 9.
  */
+import HiddenText from "../../../../../components/HiddenText.astro";
 import Button from "../../../../../components/Button.astro";
 import Confirm from "../../../../../components/Confirm.astro";
 import BackLink from "../../../../../components/BackLink.astro";
@@ -82,7 +83,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
       </Confirm>
     )}
     <section class="panel" aria-label="Release notes">
-      {r.bodyHtml !== undefined ? <div class="markdown notes panel-pad rel-body" set:html={nested(r.bodyHtml)} /> : r.body ? <p class="panel-pad rel-body rel-text">{r.body}</p> : <p class="panel-pad muted">No release notes.</p>}
+      {r.bodyHtml !== undefined ? <><div class="markdown notes panel-pad rel-body" set:html={nested(r.bodyHtml)} />{r.leftOut.length > 0 && <div class="panel-pad small"><HiddenText words={r.leftOut} alone /></div>}</> : r.body ? <p class="panel-pad rel-body rel-text">{r.body}</p> : <p class="panel-pad muted">No release notes.</p>}
     </section>
     <section class="panel" aria-labelledby="assets">
       <h2 id="assets" class="panel-pad assets-h">Assets{(commit || r.assets.length > 0) && <> <span class="muted small">{r.assets.length + (commit ? 2 : 0)}</span></>}</h2>

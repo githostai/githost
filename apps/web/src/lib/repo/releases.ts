@@ -19,6 +19,7 @@ import { bodyOf } from "../code/shape";
 import { bodyBy } from "@githost/rest/bodies";
 import { authorIds } from "@githost/github-shapes/people";
 import { releasesPath } from "../format";
+import { shownHtml } from "../shown-html";
 import type { Services } from "../services/request";
 import { authorOf, bodies, onRepo, people, type People } from "./collab";
 import type { FoundRepo } from "./page";
@@ -50,6 +51,8 @@ export interface ReleaseRow {
   readonly publishedAt: number | null;
   /** The notes as HTML; undefined where there are none or the render didn't take them. */
   readonly bodyHtml: string | undefined;
+  /** What the notes say that the page leaves out (lib/shown-html.ts). */
+  readonly leftOut: readonly string[];
   readonly body: string | null;
   readonly assets: readonly ReleaseAsset[];
   /** Files attached to it on GitHub, for one copied from there: they stay there. 0 for one made here. */
@@ -74,6 +77,7 @@ function rowOf(
   who: People,
   html: string | undefined,
 ): ReleaseRow {
+  const shown = html === undefined ? undefined : shownHtml(html);
   return {
     id: r.releaseId,
     tag: r.tag,
@@ -84,7 +88,8 @@ function rowOf(
     createdAt: r.createdAt,
     publishedAt: r.publishedAt,
     // An empty render (no notes) is none.
-    bodyHtml: html === "" ? undefined : html,
+    bodyHtml: html === "" ? undefined : shown?.html,
+    leftOut: shown?.leftOut ?? [],
     body: r.body,
     // Only an uploaded asset downloads. One still uploading comes only to a writer, who sees it
     // listed as uploading.

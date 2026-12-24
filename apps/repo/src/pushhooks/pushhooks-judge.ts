@@ -593,7 +593,12 @@ async function judge(x: JudgeInput): Promise<Verdict> {
       if (j === undefined || j.h.partial) return [];
       const { h } = j;
       if (cut.has(i))
-        return [{ j, why: "over 1,000 changed paths, or too large a tree" }];
+        return [
+          {
+            j,
+            why: "over 1,000 changed paths, or versions of files in its commits, or too large a tree",
+          },
+        ];
       // A file whose size couldn't be read hides something from every hook; its text, from one that reads text.
       const om = changes.find(
         (c) =>
@@ -607,9 +612,11 @@ async function judge(x: JudgeInput): Promise<Verdict> {
             j,
             why:
               om.omitted === "size"
-                ? `${om.path} is over 64 KiB`
+                ? `${om.path}${om.commit === undefined ? "" : ` in ${om.commit.slice(0, 7)}`} is over 64 KiB`
                 : om.omitted === "total"
-                  ? "the push's text is over 1 MiB in all"
+                  ? om.commit === undefined
+                    ? "the push's text is over 1 MiB in all"
+                    : "the text its commits bring is over 2 MiB in all"
                   : `${om.path} couldn't be read`,
           },
         ];
