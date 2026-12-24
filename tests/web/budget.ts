@@ -29,6 +29,7 @@ const PAGES_FORWARD = 3;
 const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const STILL_ON_FILE = "../components/agents/StillOn.astro";
+const STILL_HOLDS_FILE = "../components/agents/StillHolds.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
@@ -39,6 +40,7 @@ const ISLANDS = new Map([
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
   ["/_server-islands/StillOn", STILL_ON_FILE],
+  ["/_server-islands/StillHolds", STILL_HOLDS_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -168,7 +170,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/activity/removals/[id].astro": 7, // the shell's 2, the repository (2), then a GET's removal and its commit (2), or a POST's confirm (1)
   "[owner]/[repo]/pull/[n]/[...rest].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/pull/[n]/commits.astro": 12, // +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); 5, +1 the last page (the newest), +1 the slice Load more opened
-  "[owner]/[repo]/pull/[n]/files.astro": 12, // +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); +1 a later page of line comments (comments_page, only then); +1 the head's check-run annotations (…/commits/:sha/check-annotations, ci-runner, collab-lead ok); repo, …/pulls/:n/page (pull, reviews, review comments), …/pulls/:n/files?hl=1, plus the shell's and page's fixed calls (was 8: pull, reviews, review comments each a call)
+  "[owner]/[repo]/pull/[n]/files.astro": 13, // +1 its merge box, for whoever's approval may count (whether approving merges it); +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); +1 a later page of line comments (comments_page, only then); +1 the head's check-run annotations (…/commits/:sha/check-annotations, ci-runner, collab-lead ok); repo, …/pulls/:n/page (pull, reviews, review comments), …/pulls/:n/files?hl=1, plus the shell's and page's fixed calls (was 8: pull, reviews, review comments each a call)
   "[owner]/[repo]/pull/[n]/index.astro": 27, // +1 where the viewer left off (their Inbox's read marker); +1 the names of the teams asked to review it, only where one was; +3 merged by a push at another commit than its head: that commit's checks (2, and 1 their roll-up past 100); +1 which of its images the viewer may delete (one read, only when it shows any); at most, however much it holds: the owner of a fork's head (1, the header's owner:branch); the shell's 2, the repository (2), the pull's page (1), its merge box, GET pull, the other work on its files (4), its head's checks (2, and 1 their roll-up past 100), the people all of it names (1), its bodies as HTML (3), which other repositories it names (1), who may be assigned (1), and what someone said to it (1, left out beside a roll-up unless the viewer just sent it). run.ts's "where the work stands" drives all of it at once
   "[owner]/[repo]/pulls/index.astro": 11, // repo, the page, open and closed counts, the names of the teams asked to review (1, inside the organization), and for "Compare & pull request" refs, the ref log (30) and the open pulls (100), plus the shell's fixed calls
   "[owner]/[repo]/runs/[id].astro": 12, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
@@ -457,6 +459,7 @@ export const CEILINGS: Record<string, number> = {
   [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
+  [STILL_HOLDS_FILE]: 13, // the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
   [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.

@@ -547,6 +547,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             goal: v.goal,
             stopped: offline === null ? stopped : null,
             offline,
+            trying: Listing.tryingOf(v.trying),
           }
         : null;
     }
@@ -1134,6 +1135,7 @@ function applyEvent(
           : { account: e.answered, at: e.answeredAt },
         e.stopped,
         e.offline,
+        e.trying ?? null,
         e.at,
       );
       // The timeline's history of its runs: each change once (timeline_run).

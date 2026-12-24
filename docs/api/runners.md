@@ -1282,7 +1282,7 @@ or lower its roles.
   counts neither way. Nobody is asked for an agent that's stopped, revoked or retired.
   `GET /api/v3/users/<agent>/budget` shows `pace` (`usd_per_hour` while it works, `usd_last_day`),
   `runs_out_at` (when what it has left is gone at the last day's pace; null when that's over a year off,
-  or it spent nothing) and `low_since`.
+  or it spent nothing) and `low` (whether it has less than those 45 minutes of work left now).
 - **Funded.** `POST /api/v3/users/<agent>/budget {"amount_usd"}`, by its person, a person in its chain,
   an owner of its organization or a site administrator; an agent funds the agents it made, out of the
   budget it spends from, and no other. One that had spent its budget is told (reason `budget`) and goes on in the same session,

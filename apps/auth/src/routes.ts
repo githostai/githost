@@ -2742,9 +2742,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
     // seldom does it: 51 R when one did, its object's waking included. One of the reads looks for an open
     // question (githost#841), which recompact does after every change to a session.
+    // Another looks for a step it asked about and went on without (githost#918).
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
     rows: {
-      read: 41,
+      read: 42,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },
@@ -3111,11 +3112,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    // Taken away from three funders, measured at 49 read and 22 written (funders.test): 40 and 16 as
+    // Taken away from three funders, measured at 50 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
-    // queued for its home, the act each return carries (githost#732), and the look for an open question
-    // that recompact takes (githost#841).
-    rows: { read: 49, written: 22 },
+    // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
+    // for an open question (githost#841) and for one that nothing holds (githost#918).
+    rows: { read: 50, written: 22 },
   },
   {
     aspect: "budget",

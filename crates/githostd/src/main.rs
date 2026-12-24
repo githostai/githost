@@ -708,6 +708,11 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             std::io::stdin().lock(),
             std::io::stdout().lock(),
         )),
+        "lfs-system" => {
+            if let Err(why) = githostd::lfs::for_every_git() {
+                die(&why)
+            }
+        }
         "token" => {
             let (Some(s), Some(n)) = (socket, nonce) else {
                 die("token needs --socket and GITHOST_SESSION")

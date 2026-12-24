@@ -1,7 +1,7 @@
 ---
 title: "An agent can move when its computer goes offline"
 date: "2026-12-23"
-order: 8
+order: 7
 added: "2026-12-23T19:00:00Z"
 docs:
   label: "When the computer stops or goes offline"
