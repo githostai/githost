@@ -346,25 +346,6 @@ export interface Comment {
   revision: number;
   at: number;
 }
-export interface Principal {
-  /** An agent's account, where its row came with it. */
-  accountId?: number;
-  name: string;
-  kind: Kind;
-  /** When it joined; null when that isn't known (another owner's agent): the row leaves it out. */
-  createdAt: number | null;
-  /** Repositories shared with the viewer; absent from a site administrator's list (open one for theirs). */
-  repos?: { name: string; role: Role }[];
-  /** `repos` was cut: more are shared than it lists. */
-  reposMore?: boolean;
-  /** What it may do on every repository here (an org's member by the base role; an owner, all). */
-  every?: "reader" | "writer" | "admin" | undefined;
-  /** On a site administrator's list: how many repositories it reaches; absent until its home has counted. */
-  reposCount?: number | undefined;
-  revoked?: boolean;
-  admin?: boolean;
-}
-
 interface EventBase {
   id: string | number;
   cursor: string;
@@ -488,6 +469,8 @@ export interface CiWorkflow {
   called: boolean;
   /** The events there that start nothing here: `release`, `pull_request: labeled`. */
   unsupported_events: readonly string[];
+  /** Why nothing starts it, whatever its file asks for; null while it's on. */
+  off: "by hand" | "quiet" | "forked" | null;
 }
 export interface CiRun {
   id: number;
@@ -522,6 +505,8 @@ export interface CiRun {
     | null;
   /** Ours: why nobody can re-run it, its workflow off or the run past 30 days; null when it can be. */
   rerun_closed: string | null;
+  /** Its workflow is off, which only turning it on again changes. */
+  workflow_off: boolean;
   /** Ours: who approved this run from a fork (it waited: conclusion action_required), and when. */
   approved_by?: { login: string } | null;
   approved_at?: string | null;

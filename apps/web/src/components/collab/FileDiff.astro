@@ -18,6 +18,7 @@ import { WHITESPACE_ONLY } from "../../lib/diff-view";
 import { indentStyle, parsePatch, splitRows, tokenLookup, type DiffLine, type Tokens } from "../../lib/diff";
 import { editsOf } from "../../lib/diff-marks";
 import Hl from "../Hl.astro";
+import TurnsNote from "../TurnsNote.astro";
 import type { Thread } from "../../lib/threads";
 import Icon from "../Icon.astro";
 import Label from "../Label.astro";
@@ -147,6 +148,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     </div>
   )}
   {svg !== undefined && <PictureDiff path={f.filename} pictures={svg} asked />}
+  <TurnsNote lines={lines.flatMap((l) => (l.t === "add" || l.t === "ctx" ? [{ n: l.new!, text: l.text }] : []))} />
   <div class="body" {...(f.patch ? { tabindex: "0", role: "region", "aria-label": `Diff of ${f.filename}, scrollable` } : {})}>
     {f.held !== undefined ? (
       <p class="panel-pad muted">{f.held === "large" ? "A large diff isn't drawn with the page." : "This page has drawn as much diff as it draws at once."}{load !== undefined && <> <a href={load}>Load diff</a></>}</p>
@@ -159,7 +161,7 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
           : <tr><th scope="col">Old line</th><th scope="col">New line</th><th scope="col">Change</th><th scope="col">Content</th></tr>}</thead>
         <tbody>
           {rows.map((r) => {
-            if (r.t === "hunk") return <tr class="hunk"><td colspan={cols}>{r.text}</td></tr>;
+            if (r.t === "hunk") return <tr class="hunk"><td colspan={cols}><Hl text={r.text} /></td></tr>;
             // Unified rows carry their line on the left; a split pair may have only a right (an added line).
             const l = r.left ?? r.right;
             if (l === null) return null;

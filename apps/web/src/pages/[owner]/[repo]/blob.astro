@@ -16,6 +16,9 @@ import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { cloneUrl, deletePath, editPath, framePath, linkRef, newBranchPath, shortRef, tagsPath } from "../../../lib/format";
 import { indentStyle } from "../../../lib/diff";
+import { markedHtml } from "../../../lib/unseen-in-code";
+import Hl from "../../../components/Hl.astro";
+import TurnsNote from "../../../components/TurnsNote.astro";
 import { blobPath, branchesPath, bytes, commitsPath, rawPath, refName, treePath, repoParam } from "../../../lib/format";
 import { frontMatter, outline, splitTitle } from "../../../lib/doc";
 import { lfsPointer } from "@githost/lib/lfs";
@@ -180,11 +183,12 @@ const note = flash(Astro.url);
       ) : (
         <>
           <h2 class="sr-only">Contents</h2>
+          {lines && <TurnsNote lines={lines.map((text, i) => ({ n: i + 1, text }))} />}
           <div class="body" tabindex="0" role="region" aria-label="File contents, scrollable">
             {lines ? (
               <table class="code hl lines"><tbody>{html
-                ? html.map((l, i) => <tr id={`L${i + 1}`}><td class="ln">{i + 1}</td><td style={indentStyle(lines[i] ?? "")} set:html={l} /></tr>)
-                : lines.map((l, i) => <tr id={`L${i + 1}`}><td class="ln">{i + 1}</td><td style={indentStyle(l)}>{l}</td></tr>)}</tbody></table>
+                ? html.map((l, i) => <tr id={`L${i + 1}`}><td class="ln">{i + 1}</td><td style={indentStyle(lines[i] ?? "")} set:html={markedHtml(l, lines[i] ?? "")} /></tr>)
+                : lines.map((l, i) => <tr id={`L${i + 1}`}><td class="ln">{i + 1}</td><td style={indentStyle(l)}><Hl text={l} /></td></tr>)}</tbody></table>
             ) : image ? (
               <div class="image-view"><img src={raw} alt={`${parts.at(-1) ?? path}, as an image`} /></div>
             ) : <p class="panel-pad muted">{blob.binary ? "Binary file, not shown." : "File too large to show here."} Use the raw link to download it.</p>}

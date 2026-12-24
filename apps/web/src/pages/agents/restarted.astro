@@ -1,7 +1,6 @@
 ---
 // Those one press restarted (needs.astro, githost#388), while they come back: the heading says how they stand, and keeps
 // up by itself. One that doesn't come back is still here, with what's wrong and Restart beside it.
-import { causeWords } from "@githost/auth/cause-words";
 import AgentStatus from "../../components/agents/AgentStatus.astro";
 import Blankslate from "../../components/Blankslate.astro";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
@@ -26,10 +25,6 @@ const justPressed = pressedAt(Astro.url) !== undefined;
 const words = sinceWords(agents.map((f) => ({ name: f.agent.login.slice(f.agent.login.indexOf("/") + 1), since: f.since })), !justPressed);
 // One that runs again and still gets nothing is known about a minute after, so for a while an answer isn't the last.
 const follows = agents.some((f) => f.since !== "back") || justPressed;
-const capital = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
-/** What githost tries again by itself: the row it's drawn from has it neither as a trouble nor as something it asks. */
-const tryingOf = ({ agent: a, stands: s, since }: (typeof agents)[number]) =>
-  since === "not" && a.trouble === null && a.asks === null && s !== null && s.is === "goes-on" && s.cause !== null ? { why: capital(causeWords(s.cause, s.until, true)), until: s.until } : undefined;
 const note = flash(Astro.url);
 const NOT_HEARD = needsPath("unheard", "late");
 ---
@@ -46,7 +41,7 @@ const NOT_HEARD = needsPath("unheard", "late");
       <div data-live-part="restarted">
         <PageHeader title={words.title} description={words.detail} />
         <ol class="said-list" aria-label="Agents">
-          {agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restarted={{ ...rowSays(f.since, !justPressed, f.stands?.cause === "no-place"), trying: tryingOf(f) }} />)}
+          {agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restarted={rowSays(f.since, !justPressed, f.stands?.cause === "no-place")} />)}
         </ol>
         {unread.length > 0 && <p class="hint">What {new Intl.ListFormat("en-US").format(unread)}'s agents are doing couldn't be read just now.</p>}
       </div>
