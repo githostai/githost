@@ -265,10 +265,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           href:
             kind === "mention" && a.mention !== null
               ? localOf(a.mention.html_url)
-              : // A review is given on the pull request's changes.
-                kind === "review" && /\/pull\/\d+$/.test(page)
-                ? page + "/files"
-                : page,
+              : page,
         },
       ];
     });

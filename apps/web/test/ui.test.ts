@@ -3380,10 +3380,10 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(pull.status, 303);
-    // A review requested opens where it's reviewed: the pull request's changes.
+    // A review requested opens the conversation, where what the change is for is (githost#157).
     assert.match(
       pull.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/pull\/3\/files$/,
+      /^\/acceptance\/atlas\/pull\/3$/,
     );
     const notice = await fetch(`${base}/notifications/44`, {
       headers: { cookie: `githost_session=${SESSION}` },
