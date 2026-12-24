@@ -20,7 +20,7 @@ const { count, news, also } = Astro.props;
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
 ---
 <div class="mt">
-  <p class="hint">There's {also && "also "}something new for you in <a href="/notifications">{plural(count, "place")}</a> you haven't read{news.length === 0 ? "." : news.length < count ? ". The newest:" : ":"}</p>
+  <p class="hint">You {also && "also "}have something unread in <a href="/notifications">{plural(count, "place")}</a>{news.length === 0 ? "." : news.length < count ? ". The newest:" : ":"}</p>
   {news.length > 0 && (
     <ul>
       {news.map((n) => <li><a href={n.href} title={n.title}><b>{nameOf(n.who)}:</b> {askShown(statusWords(n.quote))}<span class="sr-only">, on {n.title}</span></a></li>)}
