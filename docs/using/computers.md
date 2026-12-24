@@ -78,6 +78,11 @@ describes itself, where it asked from, and the same three words: say yes only if
 githost with a token, it doesn't show the words: you type the ones on the computer instead, and a wrong word ends the code. Choose
 **Add this computer**, or **Not this computer** if anything there is wrong.
 
+**You can give it a name of your own,** in the same place or later on its page, which is worth doing when its own is
+a long hostname. githost uses your name for it everywhere from then on. `githost-runner` on the computer goes on using the old one,
+so its page shows that too, as **Calls itself**. Two of your computers can't have the same name, because an agent can be
+started on a computer by its name.
+
 If nobody is signed in to Claude Code, its sign-in opens in the terminal there and then, and `githost-runner` goes on once you've signed in.
 The computer's page says it's waiting for that.
 

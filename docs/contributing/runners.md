@@ -89,6 +89,7 @@ The page makes the code and the computer sends it, with a secret it just made. B
 - **The credential is made when it's collected,** so its text is never stored. Collecting again after a lost answer replaces it.
 - **Whoever says yes on the page may name who else starts agents there.** Nobody, unless they do. The names wait with the code and go on the computer's list as it collects its credential, since it has no row before that. One wrong name adds nothing.
 - **Every refused code gets the same answer,** and what a computer says about itself is shown as what it _says_.
+- **Its person may name it** ([#928](https://githost.ai/githost/githost/issues/928)), with the yes on the page or later on its own page (`PATCH /runners/:id` in auth). The computer's row holds the name, and `callsItself` keeps what it said as it joined, because githost-runner goes on printing that and its page has to match the two. Two of an owner's computers can't be given one name, nor can one be called `githost` or `codespaces`, since a start finds a computer by its name. The queue's copy and each offered repository's follow in the background (`runner/renamed`, then a `workflows/name` for each repository), and both read the name as they send it, so the last one to land is right.
 
 ## Jobs come down a socket
 

@@ -7051,6 +7051,31 @@ void describe("server rendering", () => {
       await wrong.text(),
       /Those weren(?:'|&#39;)t the words on Sam(?:'|&#39;)s MacBook<[\s\S]*?If you mistyped a word, make a new code and try again\. [\s\S]*?Lisbon, PT/,
     );
+    // What to call it, filled in with what it calls itself. Another computer's name adds nothing, and keeps what was typed.
+    assert.match(
+      await get(joinPath),
+      /<label for="jc-name"[^>]*>Name<\/label>\s*<input id="jc-name" name="name"[^>]* value="Sam(?:'|&#39;)s MacBook"/,
+    );
+    const same = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "rack",
+      others: "ada/builder-1",
+    });
+    assert.equal(same.status, 422);
+    const sameHtml = await same.text();
+    assert.match(
+      sameHtml,
+      /Not added yet\. There(?:'|&#39;)s already a computer called rack\. Choose another name\./,
+    );
+    assert.match(sameHtml, /name="name"[^>]* value="rack"/);
+    assert.match(sameHtml, /name="others"[^>]* value="ada\/builder-1"/);
+    const called = await post(joinPath, {
+      action: "add",
+      words: "apple river stone",
+      name: "Studio",
+    });
+    assert.match(await called.text(), /Studio is added</);
     const added = await post(joinPath, {
       action: "add",
       words: "apple river stone",
@@ -7140,6 +7165,15 @@ void describe("server rendering", () => {
     assert.equal(
       await told({ action: "allow", login: "ada/builder-1" }),
       "ada/builder-1 can start agents on this computer.",
+    );
+    assert.match(one, /value="rename"/);
+    assert.equal(
+      await told({ action: "rename", name: "Studio" }),
+      "This computer is called Studio on githost.",
+    );
+    assert.equal(
+      await told({ action: "rename", name: "rack" }),
+      "There's already a computer called rack. Choose another name.",
     );
     assert.equal(
       await told({ action: "allow", login: "nobody-here" }),
