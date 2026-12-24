@@ -80,6 +80,23 @@ export default async function walk(w: Walk): Promise<void> {
             page.url(),
           );
         };
+        if (ext === "md") {
+          // The browser's own Back, a swipe on a phone: past the form, to where they were before it.
+          await page.goBack();
+          await page.waitForTimeout(2_000);
+          check(
+            `${said}: Back passes over the form`,
+            !page.url().includes("/edit?"),
+            page.url(),
+          );
+          await page.goForward();
+          await page.waitForTimeout(2_000);
+          check(
+            `${said}: and Forward comes back to the file, its notice whole`,
+            page.url().includes("/blob?") && (await files.count()) === 1,
+            page.url(),
+          );
+        }
         if (width === 390 && ext === "html") {
           await page.locator("[data-back]").click();
           await listed("the arrow");

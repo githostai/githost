@@ -2,7 +2,13 @@
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import type { Listing, ModSecretGrant, PastTrial, Trial } from "./pushhooks.ts";
+import type {
+  Listing,
+  ModSecretGrant,
+  PastTrial,
+  Refusals,
+  Trial,
+} from "./pushhooks.ts";
 
 /** `GET /push-hooks?per_page=&before=`: the mods, the day's count, a page of runs. */
 async function listPushHooks(
@@ -20,14 +26,29 @@ async function listPushHooks(
   if (page.before !== undefined) q.set("before", String(page.before));
   if (page.code === true) q.set("code", "1");
   const s = q.toString();
+  const res = await callRepo(
+    access,
+    repoId,
+    "GET",
+    "/push-hooks" + (s === "" ? "" : "?" + s),
+  );
+  return res.json<Listing>();
+}
+
+/** `GET /push-hooks/mods/:file/refused`: what one mod has refused, and how often. */
+async function getRefusals(
+  access: CollabAccess,
+  repoId: number,
+  file: string,
+): Promise<Refusals> {
   return (
     await callRepo(
       access,
       repoId,
       "GET",
-      "/push-hooks" + (s === "" ? "" : "?" + s),
+      `/push-hooks/mods/${encodeURIComponent(file)}/refused`,
     )
-  ).json<Listing>();
+  ).json<Refusals>();
 }
 
 /** `POST /push-hooks/start-answer`: auth's answer to a hook's `$.start`, recorded on its run (auth `pushhooks/start`). */
@@ -115,6 +136,7 @@ async function revokeModSecret(
 
 export {
   chargeMod,
+  getRefusals,
   grantModSecret,
   listModSecrets,
   listPushHooks,

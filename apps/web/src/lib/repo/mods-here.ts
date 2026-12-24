@@ -9,7 +9,14 @@ import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import type { Services } from "../services/request";
 import { onRepo } from "./collab";
 import { refusedByMod } from "../rule-words";
-import { linesNaming, modsOf, opensWith, type Mods } from "./mods-words";
+import {
+  linesNaming,
+  modsOf,
+  opensWith,
+  refusedOf,
+  type Mods,
+  type Refused,
+} from "./mods-words";
 import { rulesHere, unlessRefused } from "./rules-here";
 
 /** The runs read for each mod's last one: the page's, a whole page of them; the panel says nothing of runs. */
@@ -30,6 +37,26 @@ export async function modsShort(
     code: true,
   });
   return { listing, ...modsOf(listing, lines, false) };
+}
+
+/** What the mod in `file` has refused, as `viewer` may read it; null: unread. 1 subrequest. */
+export async function refusedBy(
+  s: Services,
+  repoId: number,
+  file: string,
+  viewer: string | undefined,
+): Promise<Refused | null> {
+  try {
+    return refusedOf(
+      await onRepo(s, "repo mod refusals", (a) =>
+        PushHooksClient.getRefusals(a, repoId, file),
+      ),
+      viewer,
+    );
+  } catch (error) {
+    console.error(`mods: what ${file} refused in ${String(repoId)}:`, error);
+    return null;
+  }
 }
 
 /**

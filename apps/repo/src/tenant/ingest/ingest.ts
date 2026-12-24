@@ -211,10 +211,7 @@ interface AccountRunEvent extends StreamEventBase {
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;
-  /**
-   * The computer it sleeps on for being offline and nothing else: it waits, so nothing `stopped` it. An Account on
-   * deploy 61 still says both, and only this is kept; that goes in 63 (githost#931).
-   */
+  /** The computer it sleeps on for being offline and nothing else: it waits, so nothing `stopped` it. */
   readonly offline: AgentOffline | null;
   /** What githost tries again by itself; absent where it isn't, or in an event from before this was told. */
   readonly trying?: Listing.Trying | undefined;

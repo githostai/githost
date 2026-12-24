@@ -248,6 +248,17 @@ async function routePushHooks(
   }
   const writes = await readerMayWrite(access);
   const hears = hearsRuns(access, writes);
+  if (route.path === "/push-hooks/mods/:file/refused") {
+    const mod = PushHooksSql.selectMod(access.context.sql, params.file ?? "");
+    if (mod === null)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "Not Found",
+      });
+    const all = PushHooksSql.selectRefusals(access.context.sql, mod);
+    return json(hears ? all : { ...all, latest: all.latest.map(unsaid) }, 200);
+  }
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
   const mods = PushHooksSql.selectMods(sql);
