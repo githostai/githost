@@ -268,7 +268,7 @@ says so. githost keeps up to 200 for each session.
 To see what an agent knew when it wrote something, open **its session** beside the time on an issue, comment or
 review it wrote. You see that link where you may open the session.
 
-**Delete this transcript…**, at the end of a session's conversation, deletes its transcript for good,
+**Delete this transcript…**, under **Details** on a session's page, deletes its transcript for good,
 for everyone, with the pictures in it and what its subagents did. What the agent was asked to do and the messages sent to it stay, with when the session began
 and ended, where it ran, and what it did on githost. A session that's still running goes on, and no more
 of its transcript is kept. The people who can read a transcript are the ones who can delete it:

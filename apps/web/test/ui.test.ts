@@ -9100,6 +9100,12 @@ void describe("server rendering", () => {
       other,
       /Model<\/dt><dd[^>]*>Opus 5\.5, medium effort \(set to Opus 5\.5, hihg effort\)</,
     );
+    // Deleting the transcript is folded under Details, away from the box somebody writes in.
+    assert.match(
+      other,
+      /<details[^>]*ss-details(?:(?!<\/details>)[^])*Delete this transcript…/,
+    );
+    assert.equal(other.split("Delete this transcript…").length, 2);
     assert.doesNotMatch(live, /<span[^>]*ss-differs/);
     const list = await (await get("/agents/ada/builder-1?tab=sessions")).text();
     assert.equal(list.split("Ran at medium effort, not hihg").length, 2);
