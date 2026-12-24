@@ -2,7 +2,14 @@
 import type * as Account from "../account/account.ts";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
+import type { Older } from "@githost/lib/older";
 import type * as Join from "./join.ts";
+
+/** A join as an Account answers it that still runs release 60: it kept no name the page gave. */
+async function viewIn(response: { json<T>(): Promise<T> }): Promise<Join.View> {
+  const v = await response.json<Older<Join.View, "givenName">>();
+  return { ...v, givenName: v.givenName ?? null };
+}
 
 /** `POST /joins`: a code for one computer, shown this once. The owner, signed in. */
 async function make(
@@ -32,18 +39,22 @@ async function look(
     "/joins/" + segment(id),
     null,
   );
-  return response.json<Join.View>();
+  return viewIn(response);
 }
 
 /**
  * `POST /joins/:id/add`: the page's yes, to the computer whose words it showed, and who else may start
- * agents on it.
+ * agents on it; `name`, what to call it here in place of what it calls itself.
  */
 async function add(
   access: Client.AccountAccess,
   ref: Account.Ref,
   id: string,
-  yes: { readonly words: string; readonly others: readonly number[] },
+  yes: {
+    readonly words: string;
+    readonly others: readonly number[];
+    readonly name?: string | undefined;
+  },
 ): Promise<Join.View> {
   const response = await Client.callAccount(
     access,
@@ -52,7 +63,7 @@ async function add(
     "/joins/" + segment(id) + "/add",
     { json: yes },
   );
-  return response.json<Join.View>();
+  return viewIn(response);
 }
 
 /** `POST /joins/:id/refuse`: not this computer. */

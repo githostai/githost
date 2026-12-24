@@ -86,6 +86,8 @@ interface JobDevcontainer {
   readonly recovery: boolean;
   /** The base it asked for that githost has built, if it asked for one: githostd runs as its `vscode`. */
   readonly base?: DevcontainerBase | undefined;
+  /** The image it asks for that githost doesn't have, so the machine runs on githost's own: its agent and person are told. */
+  readonly imageMissing?: ImageAsked | undefined;
   readonly containerEnv: { readonly [name: string]: string };
   /** null unsets, as the spec says. */
   readonly remoteEnv: { readonly [name: string]: string | null };
@@ -602,6 +604,9 @@ async function devcontainerStart(
       hash,
       recovery: false,
       ...read,
+      ...(image !== undefined || imageAsked === undefined
+        ? {}
+        : { imageMissing: imageAsked }),
       ...(size === undefined ? {} : { size }),
       notes,
     };
@@ -658,6 +663,9 @@ function jobDevcontainerOf(v: unknown): JobDevcontainer | string {
   const { size } = v;
   if (size !== undefined && !isAgentSize(size))
     return "devcontainer.size must be one of " + AGENT_SIZES.join(", ");
+  const imageMissing = imageAskedOf(v.imageMissing);
+  if (v.imageMissing !== undefined && imageMissing === undefined)
+    return "devcontainer.imageMissing must be an image it asks for";
   try {
     // Said already where it was made: a GITHOST_ name here is dropped, not said again.
     const unsaid: string[] = [];
@@ -672,6 +680,7 @@ function jobDevcontainerOf(v: unknown): JobDevcontainer | string {
       hash,
       recovery,
       ...(knownBase === undefined ? {} : { base: knownBase }),
+      ...(imageMissing === undefined ? {} : { imageMissing }),
       containerEnv: containerEnvOf(v.containerEnv, unsaid),
       remoteEnv: remoteEnvOf(v.remoteEnv, unsaid),
       features: featuresOf(v.features),

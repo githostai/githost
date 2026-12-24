@@ -224,7 +224,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
-        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{ways !== null ? `Start makes all of this now. Your lead begins by itself once it can use Claude. ${STOPS_EITHER_WAY}` : needsKey ? KEY_FIRST : chosen?.spend ?? STOPS}</span></p>
+        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{ways !== null ? "Start makes all of this now. Your lead begins by itself once it can use Claude." : needsKey ? KEY_FIRST : chosen?.spend ?? STOPS}</span>{ways !== null && <span class="sp-limit">{STOPS_EITHER_WAY}</span>}</p>
         <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} block aria-describedby="sp-pays" data-sp-go>{startLabel(upTo)}</Button>
       </div>
     </section>
@@ -412,6 +412,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
   .sp-public[hidden] { display: none; }
   .sp-foot { flex-wrap: wrap; }
   .sp-pays { flex: 1 1 18rem; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  /* Beside the button that names the limit, which is what "This" is. */
+  .sp-limit { display: block; margin-block-start: var(--space-inline); }
   @media (max-width: 63.24rem) { .sp-cols { grid-template-columns: minmax(0, 1fr); gap: var(--gap-rows); } }
   @media (max-width: 33.99rem) { .sp-two { grid-template-columns: minmax(0, 1fr); } }
 </style>

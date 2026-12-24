@@ -124,6 +124,13 @@ void test("a Dockerfile or compose isn't honored, and says so", async () => {
   strictEqual(s.devcontainer.postCreateCommand, "x");
   ok(s.devcontainer.notes.some((n) => n.startsWith("build (a Dockerfile)")));
   deepStrictEqual(s.imageAsked, { by: "build" });
+  // Its agent is told, so the job says it, and reads the same on the other side of a Worker.
+  deepStrictEqual(s.devcontainer.imageMissing, { by: "build" });
+  deepStrictEqual(jobDevcontainerOf(s.devcontainer), s.devcontainer);
+  strictEqual(
+    typeof jobDevcontainerOf({ ...s.devcontainer, imageMissing: "build" }),
+    "string",
+  );
   const c = await start(`{"dockerComposeFile": "c.yml", "service": "app"}`);
   ok(c.devcontainer.notes.some((n) => n.startsWith("dockerComposeFile")));
   deepStrictEqual(c.imageAsked, { by: "dockerComposeFile" });
@@ -133,6 +140,7 @@ void test("a Dockerfile or compose isn't honored, and says so", async () => {
   ok(u.devcontainer.notes.some((n) => n.includes("universal")));
   // githost's own stands for it, so it isn't missing.
   strictEqual(u.imageAsked, undefined);
+  strictEqual(u.devcontainer.imageMissing, undefined);
   const other = await start(`{"image": "ghcr.io/acme/dev:3"}`);
   strictEqual(other.image, undefined);
   deepStrictEqual(other.imageAsked, {
