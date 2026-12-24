@@ -152,12 +152,17 @@ export async function startStub(
     older?: boolean;
     /** The first so many questions are refused: githost hasn't heard yet that the session is at work (githost#948). */
     early?: number;
+    /** A yes waits for this command, given while the computer slept (githost#1004). */
+    waits?: string;
     /** Refuse whoever comes without a token, as githost does. */
     signedIn?: boolean;
   } = {},
 ): Promise<Stub> {
   const leaseMs = opts.leaseMs ?? 120_000;
   let early = opts.early ?? 0;
+  let keptYes = opts.waits;
+  const commandOf = (step: Record<string, unknown>): unknown =>
+    (JSON.parse(String(step.input)) as Record<string, unknown>)["command"];
   const slots = new Map<string, Slot>();
   const acks: string[] = [];
   let acknowledged: readonly { line: string; at: string }[] = [];
@@ -580,6 +585,12 @@ export async function startStub(
               };
             }
             const held = o.held !== false || opts.older === true;
+            if (
+              o.uses === true &&
+              keptYes !== undefined &&
+              commandOf(o) === keptYes
+            )
+              return text({ moved: false, id: "y1", held, allowed: true });
             const had = questions.find((q) =>
               held
                 ? q.args.step === o.step
@@ -601,6 +612,11 @@ export async function startStub(
           }
           if (a.use !== undefined) {
             const step = a.use as Record<string, unknown>;
+            if (keptYes !== undefined && commandOf(step) === keptYes) {
+              keptYes = undefined;
+              questions.push({ id: "y1", args: step, taken: 1, live: a.live });
+              return text({ yes: { id: "y1" } });
+            }
             const q = questions.find(
               (x) =>
                 x.over === undefined &&
