@@ -7,10 +7,15 @@
 //! The person may be working in the clone meanwhile, with git too. So nothing of theirs is changed: only
 //! remote-tracking branches and tags that aren't there yet are added, and `.git/shallow` goes, under git's own lock,
 //! once every commit it names has its parents.
+//!
+//! An agent's clone goes through it at every wake on a new machine too (githost#973): what githost has of the history
+//! came in packs of its own (`PACKS`), so the rest of the clone is put back first, `cut_short` checks that it's enough
+//! to work with and makes it a clone without its history, and `whole_again` undoes that once the packs are back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::io::{BufRead, Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::clones::git;
@@ -28,22 +33,38 @@ pub const EVERY_BRANCH: &str = "+refs/heads/*:refs/remotes/origin/*";
 /// How `whole` is cloned: git unpacks a download of fewer than a hundred objects into a file each, and `join` takes packs.
 pub const IN_PACKS: [&str; 2] = ["-c", "fetch.unpackLimit=1"];
 
+/// In a clone's `.git`: the packs its history came in, a name a line without its ending. githost has all that's in them.
+pub const PACKS: &str = "githost-history-packs";
+/// In a clone's `.git`, while those packs aren't back: the names that went meanwhile, as `update-ref` takes them.
+pub const NAMES: &str = "githost-names-to-come";
+/// What git leaves in `.git` while something is halfway, which may need any commit there is.
+const HALFWAY: [&str; 6] = [
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+    "rebase-merge",
+    "rebase-apply",
+];
+
 /// Put the history in `whole`, a bare clone of the same repository on the same disk, into the clone at `work`. True once
 /// `work` has it all; false when its branch was rewritten in between, so what it was made on isn't in `whole`.
 pub fn join(work: &Path, whole: &Path) -> Res<bool> {
     let git_dir = work.join(".git");
     let refs = refs_of(whole)?;
-    take_packs(&whole.join("objects/pack"), &git_dir.join("objects/pack"))?;
-    // Once more if its person's own fetch made one of them in between, which refuses them all.
-    add_refs(&git_dir, &refs).or_else(|_| add_refs(&git_dir, &refs))?;
+    let packs = take_packs(&whole.join("objects/pack"), &git_dir.join("objects/pack"))?;
+    // Without it a wake brings the clone back in one, so it isn't worth failing for.
+    let _ = fs::write(git_dir.join(PACKS), packs);
+    add_refs(&git_dir, &refs)?;
     name_default(&git_dir, whole);
     let done = let_go(&git_dir)?;
     let _ = fs::remove_dir_all(whole);
     Ok(done)
 }
 
-/// Each pack, its index last: git finds a pack by its index, so it never sees one without the other.
-fn take_packs(from: &Path, to: &Path) -> Res<()> {
+/// Each pack, its index last: git finds a pack by its index, so it never sees one without the other. Their names, a line
+/// each.
+fn take_packs(from: &Path, to: &Path) -> Res<String> {
     let said = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     fs::create_dir_all(to).map_err(|e| said(to, e))?;
     let mut files: Vec<_> = fs::read_dir(from)
@@ -52,11 +73,297 @@ fn take_packs(from: &Path, to: &Path) -> Res<()> {
         .map(|e| e.path())
         .collect();
     files.sort_by_key(|p| p.extension().is_some_and(|x| x == "idx"));
+    let mut names = String::new();
     for p in files {
         let Some(name) = p.file_name() else { continue };
+        if let Some(pack) = name.to_str().and_then(|n| n.strip_suffix(".pack")) {
+            names += &format!("{pack}\n");
+        }
         fs::rename(&p, to.join(name)).map_err(|e| said(&p, e))?;
     }
-    Ok(())
+    Ok(names)
+}
+
+/// Have git leave the packs a clone has as its history joins it as they are: those of the history, and those it began
+/// with. A `git gc` would make one pack of them and the agent's own work, or take what the history has too out of the
+/// others, and a wake would have to bring it all before anything.
+pub fn keep_apart(git_dir: &Path) {
+    for p in fs::read_dir(git_dir.join("objects/pack"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "pack"))
+    {
+        let _ = fs::write(p.with_extension("keep"), "");
+    }
+}
+
+/// Whether `file`, in a clone's `objects/pack`, may come after the rest: a history's pack by what `PACKS` said, or git's
+/// index over several, which would name one that isn't there.
+pub fn comes_after(packs: &str, file: &str) -> bool {
+    file.starts_with("multi-pack-index")
+        || file
+            .split_once('.')
+            .is_some_and(|(name, _)| packs.lines().any(|p| p == name))
+}
+
+/// Make the clone at `work`, back without the packs of its history, one that git takes for a clone without its history.
+/// False, with nothing changed, where that isn't enough to work with. Nobody may be working there yet.
+///
+/// Enough is every branch of its own, stash, worktree and staged file, whole down to where the history stops, with the
+/// branch it's based on and the default one. git doesn't keep an object twice, so a file set back to what it once was is
+/// only in the history: that's why it's looked at, and not reasoned out. The other remote branches go until the history
+/// is back, as at a clone's first start, and so do the tags whose commits aren't there: any other may be the only name of
+/// a commit of its agent's.
+pub fn cut_short(work: &Path) -> Res<bool> {
+    let git_dir = work.join(".git");
+    let mut places = vec![git_dir.clone()];
+    places.extend(
+        fs::read_dir(git_dir.join("worktrees"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path()),
+    );
+    // Cut short before, by a wake that ended before the history was back: its names are still to come.
+    if git_dir.join("shallow").exists()
+        || git_dir.join(NAMES).exists()
+        || places
+            .iter()
+            .any(|p| HALFWAY.iter().any(|h| p.join(h).exists()))
+    {
+        return Ok(false);
+    }
+    let refs = lines(&git(
+        &git_dir,
+        &["for-each-ref", "--format=%(objectname) %(refname)"],
+        &[],
+        None,
+    )?);
+    let refs: Vec<(&str, &str)> = refs.iter().filter_map(|l| l.split_once(' ')).collect();
+    let based_on: Vec<String> = [
+        &["rev-parse", "--symbolic-full-name", "@{upstream}"][..],
+        &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"],
+    ]
+    .iter()
+    .filter_map(|a| git(&git_dir, a, &[], None).ok())
+    .flat_map(|said| lines(&said))
+    .collect();
+    let tagged = commits_of(
+        &git_dir,
+        refs.iter()
+            .filter(|(_, name)| name.starts_with("refs/tags/"))
+            .map(|(id, _)| *id),
+    )?;
+    let (goes, stays): (Vec<_>, Vec<_>) = refs.into_iter().partition(|(id, name)| {
+        (name.starts_with("refs/remotes/")
+            || name.starts_with("refs/tags/") && !tagged.contains_key(*id))
+            && !based_on.iter().any(|b| b == name)
+            // A name for another name.
+            && !name.ends_with("/HEAD")
+    });
+    let mut tips: BTreeSet<String> = stays
+        .iter()
+        .map(|(id, _)| tagged.get(*id).cloned().unwrap_or((*id).to_string()))
+        .collect();
+    for p in &places {
+        // A branch's is among them.
+        let head = fs::read_to_string(p.join("HEAD")).unwrap_or_default();
+        let head = head.trim();
+        if !head.is_empty() && !head.starts_with("ref: ") {
+            tips.insert(head.to_string());
+        }
+    }
+    let Some(stops) = stops_at(&git_dir, &tips)? else {
+        return Ok(false);
+    };
+    let shallow = git_dir.join("shallow");
+    let said = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    fs::write(&shallow, stops).map_err(|e| said(&shallow, e))?;
+    match is_enough(&git_dir, &tips, &places) {
+        Ok(true) => {}
+        other => {
+            fs::remove_file(&shallow).map_err(|e| said(&shallow, e))?;
+            return other;
+        }
+    }
+    let names: String = goes
+        .iter()
+        .map(|(id, name)| format!("{id} {name}\n"))
+        .collect();
+    let to_come = git_dir.join(NAMES);
+    fs::write(&to_come, names).map_err(|e| said(&to_come, e))?;
+    let delete: String = goes
+        .iter()
+        .map(|(_, name)| format!("delete {name}\n"))
+        .collect();
+    git(
+        &git_dir,
+        &["update-ref", "--no-deref", "--stdin"],
+        &[],
+        Some(delete.as_bytes()),
+    )?;
+    Ok(true)
+}
+
+/// What `whole_again` came to.
+#[derive(Debug, Default, PartialEq)]
+pub struct Again {
+    /// git has all the history.
+    pub whole: bool,
+    /// Names that went and aren't back: git wouldn't have them, or its agent gave a tag's name to something else.
+    pub names_not_back: Vec<String>,
+}
+
+/// Undo `cut_short`, once the packs are back: the names that went, unless there's one by now, and all of the history.
+/// Nothing where it wasn't cut short. A name git won't have back keeps neither the others away nor the history.
+pub fn whole_again(work: &Path) -> Res<Again> {
+    let git_dir = work.join(".git");
+    let to_come = git_dir.join(NAMES);
+    let Ok(names) = fs::read_to_string(&to_come) else {
+        return Ok(Again {
+            whole: true,
+            ..Again::default()
+        });
+    };
+    let refs: Vec<(String, String)> = names
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(id, name)| (name.to_string(), id.to_string()))
+        .collect();
+    let names_not_back = add_refs(&git_dir, &refs)?;
+    let whole = let_go(&git_dir)?;
+    if whole {
+        fs::remove_file(&to_come).map_err(|e| format!("{}: {e}", to_come.display()))?;
+    }
+    Ok(Again {
+        whole,
+        names_not_back,
+    })
+}
+
+/// The commit each of `ids` is or, for a tag with words of its own, names. Those whose commit is there.
+fn commits_of<'a>(
+    git_dir: &Path,
+    ids: impl Iterator<Item = &'a str>,
+) -> Res<BTreeMap<String, String>> {
+    let ids: Vec<&str> = ids.collect();
+    let ask: String = ids.iter().map(|id| format!("{id}^{{commit}}\n")).collect();
+    let said = git(
+        git_dir,
+        &["cat-file", "--batch-check=%(objectname)"],
+        &[],
+        Some(ask.as_bytes()),
+    )?;
+    Ok(ids
+        .into_iter()
+        .zip(lines(&said))
+        .filter(|(_, l)| !l.contains(' '))
+        .map(|(id, l)| (id.to_string(), l))
+        .collect())
+}
+
+/// The commits from `tips` on that have a parent which isn't there, as `.git/shallow` names them. None where one of
+/// `tips` isn't there itself.
+fn stops_at(git_dir: &Path, tips: &BTreeSet<String>) -> Res<Option<String>> {
+    let mut asked = crate::clones::asking(git_dir, &["cat-file", "--batch"])?;
+    let (Some(mut ask), Some(answers)) = (asked.stdin.take(), asked.stdout.take()) else {
+        return Err("git cat-file: no pipes".into());
+    };
+    let mut answers = std::io::BufReader::new(answers);
+    // A commit's parents; None: it isn't there.
+    let mut parents = |id: &str| -> std::io::Result<Option<Vec<String>>> {
+        writeln!(ask, "{id}")?;
+        let mut head = String::new();
+        answers.read_line(&mut head)?;
+        let Some(size) = head
+            .trim()
+            .rsplit_once(' ')
+            .and_then(|(_, n)| n.parse::<usize>().ok())
+        else {
+            return if head.trim().ends_with(" missing") {
+                Ok(None)
+            } else {
+                Err(std::io::Error::other(format!("{id}: {}", head.trim())))
+            };
+        };
+        let mut body = vec![0; size + 1];
+        answers.read_exact(&mut body)?;
+        Ok(Some(
+            lines(&body)
+                .iter()
+                .take_while(|l| !l.is_empty())
+                .filter_map(|l| l.strip_prefix("parent ").map(String::from))
+                .collect(),
+        ))
+    };
+    let r = (|| {
+        let mut read: Vec<(String, Vec<String>)> = Vec::new();
+        let mut seen = tips.clone();
+        let mut next: Vec<String> = tips.iter().cloned().collect();
+        let mut gone = BTreeSet::new();
+        while let Some(id) = next.pop() {
+            match parents(&id)? {
+                Some(up) => {
+                    next.extend(up.iter().filter(|p| seen.insert((*p).clone())).cloned());
+                    read.push((id, up));
+                }
+                None if tips.contains(&id) => return Ok(None),
+                None => {
+                    gone.insert(id);
+                }
+            }
+        }
+        Ok(Some(
+            read.iter()
+                .filter(|(_, up)| up.iter().any(|p| gone.contains(p)))
+                .map(|(id, _)| format!("{id}\n"))
+                .collect(),
+        ))
+    })()
+    .map_err(|e: std::io::Error| format!("git cat-file: {e}"));
+    drop(ask);
+    let _ = asked.kill();
+    let _ = asked.wait();
+    r
+}
+
+/// Whether everything from `tips` to where the history stops is there, and every file staged in `places`.
+fn is_enough(git_dir: &Path, tips: &BTreeSet<String>, places: &[PathBuf]) -> Res<bool> {
+    let from: String = tips.iter().map(|t| format!("{t}\n")).collect();
+    let said = git(
+        git_dir,
+        &["rev-list", "--objects", "--missing=print", "--stdin"],
+        &[],
+        Some(from.as_bytes()),
+    )?;
+    if said.starts_with(b"?") || said.windows(2).any(|w| w == b"\n?") {
+        return Ok(false);
+    }
+    let mut staged = String::new();
+    for p in places {
+        let index = [(
+            "GIT_INDEX_FILE".to_string(),
+            p.join("index").display().to_string(),
+        )];
+        for l in lines(&git(git_dir, &["ls-files", "-s"], &index, None)?) {
+            let mut parts = l.split_whitespace();
+            // A submodule's commit is another repository's.
+            if let (Some(mode), Some(id)) = (parts.next(), parts.next())
+                && mode != "160000"
+            {
+                staged += &format!("{id}\n");
+            }
+        }
+    }
+    let said = git(
+        git_dir,
+        &["cat-file", "--batch-check"],
+        &[],
+        Some(staged.as_bytes()),
+    )?;
+    Ok(lines(&said).iter().all(|l| !l.ends_with(" missing")))
 }
 
 fn lines(b: &[u8]) -> Vec<String> {
@@ -92,26 +399,55 @@ fn refs_of(whole: &Path) -> Res<Vec<(String, String)>> {
         .collect())
 }
 
-/// Those of `refs` that `git_dir` doesn't have. One it has stays: its person may have fetched since.
-fn add_refs(git_dir: &Path, refs: &[(String, String)]) -> Res<()> {
-    let said = git(git_dir, &["for-each-ref", "--format=%(refname)"], &[], None)?;
-    let has: BTreeSet<String> = lines(&said).into_iter().collect();
-    let add: String = refs
+/// Add those of `refs` that `git_dir` doesn't have. One it has stays: its person may have fetched since. Those that
+/// aren't there after, and a tag that's something else by now.
+fn add_refs(git_dir: &Path, refs: &[(String, String)]) -> Res<Vec<String>> {
+    let said = lines(&git(
+        git_dir,
+        &["for-each-ref", "--format=%(objectname) %(refname)"],
+        &[],
+        None,
+    )?);
+    let has: BTreeMap<&str, &str> = said
         .iter()
-        .filter(|(name, _)| !has.contains(name))
-        .map(|(name, id)| format!("create {name} {id}\n"))
+        .filter_map(|l| l.split_once(' '))
+        .map(|(id, name)| (name, id))
         .collect();
+    let mut not = Vec::new();
+    let mut add = Vec::new();
+    for (name, id) in refs {
+        match has.get(name.as_str()) {
+            None => add.push((name, id)),
+            Some(other) if name.starts_with("refs/tags/") && other != id => not.push(name.clone()),
+            Some(_) => {}
+        }
+    }
     if !add.is_empty() {
-        git(
-            git_dir,
-            &["update-ref", "--stdin"],
-            &[],
-            Some(add.as_bytes()),
-        )?;
+        create(git_dir, &add, &mut not);
         // One file for them all, as a whole clone has: a repository may have thousands.
         let _ = git(git_dir, &["pack-refs", "--all"], &[], None);
     }
-    Ok(())
+    Ok(not)
+}
+
+/// git makes all the names it's given or none, so where it refuses some, each half is tried, down to the ones it won't
+/// have: one whose object is gone, or `fix` where there's a `fix/a` by now.
+fn create(git_dir: &Path, refs: &[(&String, &String)], not: &mut Vec<String>) {
+    let said: String = refs
+        .iter()
+        .map(|(name, id)| format!("create {name} {id}\n"))
+        .collect();
+    let args = ["update-ref", "--stdin"];
+    if git(git_dir, &args, &[], Some(said.as_bytes())).is_ok() {
+        return;
+    }
+    if let [(name, _)] = refs {
+        not.push((*name).clone());
+        return;
+    }
+    let (one, other) = refs.split_at(refs.len() / 2);
+    create(git_dir, one, not);
+    create(git_dir, other, not);
 }
 
 /// Which branch is the default, where the clone wasn't told, as one of another branch isn't: what changed is said since it.
@@ -266,7 +602,12 @@ mod tests {
         let work = t.join("work");
         let url = format!("file://{}", origin.display());
         let on = format!("--branch={branch}");
-        run(&t, &["clone", "-q", "--depth=1", &on, &url, "work"]);
+        // In a pack, as one of any size comes.
+        let [set, packs] = IN_PACKS;
+        run(
+            &t,
+            &[set, packs, "clone", "-q", "--depth=1", &on, &url, "work"],
+        );
         run(&work, &["config", "remote.origin.fetch", EVERY_BRANCH]);
         assert!(is_cut_short(&work));
         (t, origin, work)
@@ -274,7 +615,8 @@ mod tests {
 
     fn whole(t: &Path, origin: &Path) -> PathBuf {
         let url = format!("file://{}", origin.display());
-        run(t, &["clone", "-q", "--bare", &url, "whole.git"]);
+        let [set, packs] = IN_PACKS;
+        run(t, &[set, packs, "clone", "-q", "--bare", &url, "whole.git"]);
         t.join("whole.git")
     }
 
@@ -357,6 +699,193 @@ mod tests {
         assert!(is_cut_short(&work));
         run(&work, &["fsck", "--connectivity-only"]);
         fs::remove_dir_all(&t).unwrap();
+    }
+
+    /// A clone with its history and work of its agent's, and what it's like without the packs its history came in.
+    fn slept(name: &str, work_on: impl Fn(&Path, &Path)) -> (PathBuf, PathBuf, Vec<PathBuf>) {
+        let (t, origin, work) = begun(name, "main");
+        assert_eq!(join(&work, &whole(&t, &origin)), Ok(true));
+        keep_apart(&work.join(".git"));
+        work_on(&work, &t);
+        run(&work, &["gc", "-q"]);
+        let packs = fs::read_to_string(work.join(".git").join(PACKS)).unwrap();
+        let away = t.join("away");
+        fs::create_dir_all(&away).unwrap();
+        let mut went = Vec::new();
+        for e in fs::read_dir(work.join(".git/objects/pack")).unwrap() {
+            let from = e.unwrap().path();
+            let name = from.file_name().unwrap().to_str().unwrap().to_string();
+            if comes_after(&packs, &name) {
+                fs::rename(&from, away.join(&name)).unwrap();
+                went.push(away.join(&name));
+            }
+        }
+        assert!(went.len() >= 3, "{went:?}");
+        (t, work, went)
+    }
+
+    fn all_back() -> Again {
+        Again {
+            whole: true,
+            names_not_back: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_name_git_wont_have_back_keeps_no_other_away() {
+        let (t, work, went) = slept("names", |work, _| {
+            // The agent's own, on a commit nothing else names.
+            run(work, &["checkout", "-q", "--detach"]);
+            run(work, &["commit", "-q", "--allow-empty", "-m", "tagged"]);
+            run(work, &["tag", "-m", "words", "own"]);
+            run(work, &["checkout", "-q", "main"]);
+            run(
+                work,
+                &["update-ref", "refs/remotes/extra/one", "origin/fix"],
+            );
+        });
+        assert_eq!(cut_short(&work), Ok(true));
+        assert_eq!(run(&work, &["tag"]), "own");
+        assert_eq!(run(&work, &["log", "-1", "--format=%s", "own"]), "tagged");
+        // A second time, as by a wake after its agent fetched the history itself: what's to come stays as it was.
+        let names = work.join(".git").join(NAMES);
+        let to_come = fs::read_to_string(&names).unwrap();
+        assert!(to_come.contains("refs/tags/v1") && to_come.contains("refs/remotes/extra/one"));
+        assert_eq!(cut_short(&work), Ok(false));
+        assert_eq!(fs::read_to_string(&names).unwrap(), to_come);
+        // `fix` was deleted on githost, `fix/a` made, and the agent fetched it. And it gave a tag's name to its own.
+        run(&work, &["update-ref", "refs/remotes/origin/fix/a", "HEAD"]);
+        run(&work, &["tag", "v1", "HEAD"]);
+        packs_back(&work, &went);
+        assert_eq!(
+            whole_again(&work),
+            Ok(Again {
+                whole: true,
+                names_not_back: vec!["refs/tags/v1".into(), "refs/remotes/origin/fix".into()],
+            })
+        );
+        assert!(!is_cut_short(&work) && !names.exists());
+        assert_eq!(
+            run(&work, &["log", "-1", "--format=%s", "extra/one"]),
+            "fix"
+        );
+        assert_eq!(
+            run(&work, &["rev-parse", "v1"]),
+            run(&work, &["rev-parse", "HEAD"])
+        );
+        run(&work, &["fsck", "--full"]);
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    fn packs_back(work: &Path, went: &[PathBuf]) {
+        for p in went {
+            fs::rename(
+                p,
+                work.join(".git/objects/pack").join(p.file_name().unwrap()),
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_wake_works_without_the_history_and_has_all_of_it_after() {
+        let (t, work, went) = slept("wake", |work, _| {
+            for n in ["mine", "and more"] {
+                fs::write(work.join("c.txt"), n).unwrap();
+                run(work, &["add", "."]);
+                run(work, &["commit", "-qm", n]);
+            }
+            run(work, &["checkout", "-qb", "other"]);
+            fs::write(work.join("d.txt"), "d").unwrap();
+            run(work, &["add", "."]);
+            run(work, &["stash", "-q"]);
+            fs::write(work.join("e.txt"), "staged").unwrap();
+            run(work, &["add", "."]);
+            fs::write(work.join("a.txt"), "not staged").unwrap();
+        });
+        assert_eq!(cut_short(&work), Ok(true));
+        assert_eq!(run(&work, &["log", "--format=%s"]), "and more\nmine\nthree");
+        assert_eq!(
+            run(&work, &["status", "--porcelain"]),
+            "M a.txt\nA  e.txt",
+            "as it was left"
+        );
+        // git goes by its commit-graph only in a clone with its history, but fsck looks at it here too.
+        let graph = ["-c", "core.commitGraph=false"];
+        run(
+            &work,
+            &[&graph[..], &["fsck", "--connectivity-only"]].concat(),
+        );
+        assert_eq!(run(&work, &["tag"]), "");
+        // Its agent goes on meanwhile.
+        run(&work, &["commit", "-qam", "meanwhile"]);
+        packs_back(&work, &went);
+        assert_eq!(whole_again(&work), Ok(all_back()));
+        assert!(!is_cut_short(&work));
+        assert_eq!(
+            run(&work, &["log", "--format=%s"]),
+            "meanwhile\nand more\nmine\nthree\ntwo\none"
+        );
+        assert_eq!(
+            run(&work, &["log", "-1", "--format=%s", "origin/fix"]),
+            "fix"
+        );
+        assert_eq!(run(&work, &["tag"]), "v1");
+        run(&work, &["stash", "pop"]);
+        run(&work, &["fsck", "--full"]);
+        // Said again, as by a wake that finds nothing to do.
+        assert_eq!(whole_again(&work), Ok(all_back()));
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn work_that_needs_the_history_waits_for_it() {
+        type Work = fn(&Path, &Path);
+        let needs: [(&str, Work); 5] = [
+            // git has "one" already, in the history, and doesn't keep it again.
+            ("back-to-old", |work, _| {
+                fs::write(work.join("a.txt"), "one").unwrap();
+                run(work, &["commit", "-qam", "back"]);
+                fs::write(work.join("a.txt"), "new").unwrap();
+                run(work, &["commit", "-qam", "on"]);
+            }),
+            ("staged-old", |work, _| {
+                fs::write(work.join("a.txt"), "one").unwrap();
+                run(work, &["add", "."]);
+            }),
+            ("an-older-branch", |work, _| {
+                run(work, &["branch", "older", "origin/fix"]);
+            }),
+            ("a-worktree", |work, t| {
+                let at = t.join("beside");
+                run(
+                    work,
+                    &[
+                        "worktree",
+                        "add",
+                        "-q",
+                        "--detach",
+                        at.to_str().unwrap(),
+                        "v1",
+                    ],
+                );
+            }),
+            ("a-merge-halfway", |work, _| {
+                run(
+                    work,
+                    &["merge", "-q", "--no-commit", "--no-ff", "origin/fix"],
+                );
+            }),
+        ];
+        for (name, work_on) in needs {
+            let (t, work, went) = slept(name, work_on);
+            assert_eq!(cut_short(&work), Ok(false), "{name}");
+            packs_back(&work, &went);
+            assert!(!is_cut_short(&work), "{name}");
+            assert_eq!(run(&work, &["tag"]), "v1", "{name}");
+            run(&work, &["fsck", "--full"]);
+            fs::remove_dir_all(&t).unwrap();
+        }
     }
 
     #[test]

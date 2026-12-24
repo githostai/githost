@@ -765,8 +765,10 @@ export function register(on) {
 If you can write in a repository, **Mods** is in its Settings menu. A repository with mods also has a **Mods** box beside About on its Overview: what runs on a schedule, with when
 it next runs, and which agents its mods start. It opens the repository's Mods page,
 `/<owner>/<repo>/mods`, for anyone who can read the repository. The page lists every mod, those on a schedule
-first. Each says who put its file in place and answers for it, what it can do here, and what each of its hooks does:
+first. Each says who put its file in place and answers for it, what it can do here beyond commenting and notifying people, and what each of its hooks does:
 
+- **What it's called:** the first line of the comment its file opens with, where that's a short line by itself, with no
+  full stop and an empty comment line after it, like a commit's. Otherwise it goes by its file's name.
 - **What it does, in its author's words:** the comment its file opens with, and the one directly above each hook, up
   to the first empty line. So write one for whoever has to answer for the mod. A hook without a comment shows only its name.
 - **What sets it off,** and the agent it starts, with what that agent spent this week if you may see its budget.
@@ -784,8 +786,17 @@ first. Each says who put its file in place and answers for it, what it can do he
 - **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
 
-If you can write in the repository, **Add a mod** asks one of your agents for one: say what should happen and when, and
-githost fills in a new issue for that agent, which you read before you open it.
+If you can write in the repository, there are two ways to add one from the page:
+
+- **Ready to add** lists mods that work as they are. Open one to read what it writes, when to leave it out and its
+  code, and to see what it would do in this repository: if it ran now, or if it had been there these past 30 days. One that starts an
+  agent asks you which. **Add this mod** commits its file to
+  `.githost/mods/` on the default branch. If that branch is protected, the file goes on a new branch for you to open a pull request from.
+- **Ask an agent for one:** say what should happen and when, and githost fills in a new issue for that agent, which
+  you read before you open it.
+
+**Take out** beside a mod removes its file in one commit, after asking. What the mod already wrote stays, and the
+file's history does too.
 
 If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
 the addresses it may go to, the mods that may send it and the lines where each names it, never its value, and **Take back** stops the mods sending one. The Actions secret

@@ -1515,7 +1515,15 @@ const HISTORY_TO_COME: &str = "githost-history";
 /// What its agent is told meanwhile.
 const HISTORY_COMING: &str = "\n\nThe clone has only its newest commits so far. githost-runner is bringing the rest of its history and its \
      other branches now, in the background, and .git/githost-history is gone once they're here. You can read, change and \
-     commit files meanwhile. Wait for the history before you merge, rebase, revert, or go by what git log says.";
+     commit files meanwhile. Wait for the history before you merge, rebase, revert, or go by what git log says. \
+     Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
+
+/// What an agent is told as it wakes on a new machine, of a clone whose history is still on its way back.
+const HISTORY_LATER: &str = "Its files and your own branches, commits and stashes are all there. The older history, the other remote \
+     branches and the tags are still coming back from your saved folder, in the background, and \
+     .git/githost-names-to-come is gone once they're here. You can read, change and commit files meanwhile. Wait for \
+     the history before you merge, rebase, revert, or go by what git log says. \
+     Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
 
 /// What its agent is told while its large files are on their way.
 const LARGE_COMING: &str = "\n\nThis repository keeps large files in Git LFS. githost-runner is bringing them now, in the background. Until \
@@ -7416,11 +7424,23 @@ impl Runner {
                 note += &format!("\n- {}", p.display());
             }
             note += "\nEach folder appears only when it's complete (it's put back elsewhere and moved \
-                     into place), so one that's there is whole, with everything you left in it. \
+                     into place), so one that's there has everything you left in it. The older history of a large one \
+                     comes after it: until then its .git/githost-names-to-come is there, git log stops short, and \
+                     fetching, merging, rebasing and reverting should wait. \
                      Don't clone one again meanwhile: if something else is at its path by then, yours is \
                      put beside it as <folder>.from-memory. One that can't be put back leaves why in \
                      <folder>.clone-failed, and stays saved. A git worktree of one works once that \
                      clone is back.";
+        }
+        for p in self
+            .coming
+            .as_ref()
+            .map(|c| c.histories())
+            .unwrap_or_default()
+            .iter()
+            .filter(|p| p.starts_with(&s.workdir))
+        {
+            note += &format!("\n\nYour clone in {} is back. {HISTORY_LATER}", p.display());
         }
         for r in repos {
             let name = repo_dir(r);
@@ -7628,6 +7648,8 @@ impl Runner {
             let r = &over.0;
             let began = Instant::now();
             let all = behind.clones();
+            // Each history once all the clones are there to work in.
+            let mut short = Vec::new();
             let mut back = 0;
             for rel in &all {
                 let mut tries = RESTORE_AGAIN.iter();
@@ -7646,6 +7668,7 @@ impl Runner {
                             let _ = std::fs::remove_file(failed_note(&at));
                             r.drop_unfinished(&at);
                             back += 1;
+                            short.push(at.clone());
                             record(
                                 &r.home,
                                 json!({ "clone_back": true, "folder": at, "ms": took.ms as u64, "files": took.files, "bytes": took.bytes }),
@@ -7690,7 +7713,74 @@ impl Runner {
                 &r.home,
                 json!({ "clones_back": back, "of": all.len(), "ms": began.elapsed().as_millis() as u64 }),
             );
+            for clone in &short {
+                r.restore_history(clone);
+            }
         });
+    }
+
+    /// Put back the history of a clone that `restore_behind` put back without it (githost#973): githost has all of it,
+    /// and a clone can be worked in long before a gigabyte of it is here. It's tried again as a clone is.
+    fn restore_history(&self, clone: &Path) {
+        let mut tries = RESTORE_AGAIN.iter();
+        let why = loop {
+            let Some(history) = self
+                .memory_within(None)
+                .and_then(|mut m| m.history_of(clone))
+            else {
+                return;
+            };
+            let (staged, took) = history.stage();
+            let done = staged
+                .and_then(|s| match self.memory_within(None) {
+                    Some(mut m) => m.place_history(clone, s),
+                    None => Err("there's no memory".into()),
+                })
+                .and_then(|there| {
+                    if there {
+                        crate::history::whole_again(clone).map(Some)
+                    } else {
+                        Ok(None)
+                    }
+                });
+            match done {
+                // Moved or taken away meanwhile.
+                Ok(None) => return,
+                Ok(Some(again)) => {
+                    if let Some(mut m) = self.memory_within(None) {
+                        m.whole(clone);
+                    }
+                    record(
+                        &self.home,
+                        json!({ "history_back": true, "folder": clone, "whole": again.whole, "names_not_back": again.names_not_back, "ms": took.ms as u64, "bytes": took.bytes }),
+                    );
+                    return;
+                }
+                Err(e) => {
+                    record(
+                        &self.home,
+                        json!({ "history_back": false, "folder": clone, "why": e }),
+                    );
+                    let again = (!crate::memory::Behind::for_good(&e)).then(|| tries.next());
+                    match again.flatten() {
+                        Some(wait) => std::thread::sleep(*wait),
+                        None => break e,
+                    }
+                }
+            }
+        };
+        let _ = std::fs::write(
+            failed_note(clone),
+            format!(
+                "githost-runner couldn't put this clone's older history back from your saved folder: {why}\n\
+                 Your own work in it is all there. The history is still saved, and comes back at your next wake. Until \
+                 then, `git fetch --unshallow` gets it from githost.\n"
+            ),
+        );
+        self.not_back
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(clone.to_path_buf(), why);
     }
 
     /// Take away a clone just put back that never finished being cloned (nothing of anyone's is in it),
@@ -7728,16 +7818,31 @@ impl Runner {
         }
     }
 
-    /// `clones_back` for a job that ends an agent: for ENDING_WAIT at most. None, when this githostd was
-    /// told to stop with one that may still come: the job isn't answered (`LEFT_TO_NEXT`).
+    /// `clones_back` for a job that ends an agent, with the clones' histories: for ENDING_WAIT at most. None, when
+    /// this githostd was told to stop with one that may still come: the job isn't answered (`LEFT_TO_NEXT`). A history
+    /// that won't come isn't said: the agent's work is all there without it.
     fn clones_back_to_end(&self, path: &Path) -> Option<Vec<PathBuf>> {
         let until = Instant::now() + ENDING_WAIT;
-        let left = self.clones_back(path, || {
-            !self.stopping.load(Ordering::Relaxed) && Instant::now() < until
-        });
+        let live = || !self.stopping.load(Ordering::Relaxed) && Instant::now() < until;
+        let left = self.clones_back(path, live);
+        let histories = || {
+            let at_work = self.restoring.load(Ordering::SeqCst);
+            let mut to_come = self
+                .coming
+                .as_ref()
+                .map(|c| c.histories())
+                .unwrap_or_default();
+            to_come.retain(|p| p.starts_with(path) || path.starts_with(p));
+            let wont = self.not_back.lock().unwrap_or_else(PoisonError::into_inner);
+            at_work && to_come.iter().any(|p| !wont.contains_key(p))
+        };
+        while histories() && live() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let short = histories();
         let wont = self.not_back.lock().unwrap_or_else(PoisonError::into_inner);
-        let cut_off =
-            self.stopping.load(Ordering::Relaxed) && left.iter().any(|p| !wont.contains_key(p));
+        let cut_off = self.stopping.load(Ordering::Relaxed)
+            && (short || left.iter().any(|p| !wont.contains_key(p)));
         (!cut_off).then_some(left)
     }
 
@@ -8205,7 +8310,8 @@ impl Runner {
         let _ = std::fs::remove_dir_all(&by);
         let began = Instant::now();
         let git_dir = work.join(".git");
-        let r = if crate::history::is_whole(&git_dir) {
+        let brought = !crate::history::is_whole(&git_dir);
+        let r = if !brought {
             // Its other branches and the tags are all that's missing.
             crate::clones::git(&git_dir, &["fetch", "-q", "--tags", "origin"], env, None)
                 .map(|_| ())
@@ -8218,6 +8324,9 @@ impl Runner {
         let _ = std::fs::remove_dir_all(&by);
         if r.is_ok() {
             let _ = std::fs::remove_file(&mark);
+            if brought {
+                crate::history::keep_apart(&git_dir);
+            }
         }
         record(
             &self.home,
@@ -8955,7 +9064,11 @@ impl Runner {
         }
         // A clone not back yet is let go, and never waited for: the disk may have no room for it.
         let mut bytes = 0;
-        if self.coming.as_ref().is_some_and(|c| !c.paths().is_empty()) {
+        if self
+            .coming
+            .as_ref()
+            .is_some_and(|c| !c.paths().is_empty() || !c.histories().is_empty())
+        {
             bytes = self
                 .memory_within(Some(SAVE_BEFORE_ANSWER))
                 .ok_or_else(|| format!("{path} isn't removed: a save is under way; try again"))?
