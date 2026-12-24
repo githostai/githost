@@ -8,6 +8,7 @@
  * @example <RepoReadme name={name} ref={ref} readme={readme} />
  */
 import Box from "../Box.astro";
+import HiddenText from "../HiddenText.astro";
 import type { Readme } from "../../lib/api";
 import { blobPath } from "../../lib/format";
 import { headingLinks } from "../../lib/heading-links";
@@ -21,7 +22,7 @@ interface Props {
 const { name, ref, readme, fold = false } = Astro.props;
 ---
 <Box title={readme.name} id="readme" flush>
-  <Fragment slot="actions"><a class="small" href={blobPath(name, ref, readme.path)}>View file</a></Fragment>
+  <Fragment slot="actions"><span class="small"><HiddenText words={readme.leftOut} alone /></span><a class="small" href={blobPath(name, ref, readme.path)}>View file</a></Fragment>
   <article class:list={["markdown readme-body", { "readme-fold": fold }]} set:html={headingLinks(nested(readme.html))} />
   {fold && <p class="readme-open"><button type="button" class="btn btn-sm" data-unfold>Show the whole README</button></p>}
   {readme.truncated && <p class="small muted readme-cut">This README is longer than the part shown. <a href={blobPath(name, ref, readme.path)}>Read the whole file</a>.</p>}

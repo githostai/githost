@@ -71,7 +71,10 @@ pub fn slug(text: &str) -> String {
 /// (`$…$`, `$$…$$`, as MathML), and bare URLs and email addresses as links. Fenced code is
 /// highlighted with the file view's grammars and token classes, so code reads the same everywhere.
 pub fn render(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>) -> String {
-    render_with(src, resolve, None)
+    let (mut html, words) = rendered(src, resolve, None);
+    // Said even when it's nothing: what's kept of a file without this is from an engine that didn't look (code-cache.ts).
+    html.push_str(&left_out(&words));
+    html
 }
 
 /// What a conversation's references point at: GitHub links `#n`, `owner/repo#n`, `@login` and
@@ -98,6 +101,15 @@ pub struct Refs {
 
 /// [`render`], with a conversation's references linked (root-relative URLs).
 pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, refs: Option<&Refs>) -> String {
+    let (mut html, words) = rendered(src, resolve, refs);
+    if !words.is_empty() {
+        html.push_str(&left_out(&words));
+    }
+    html
+}
+
+/// The HTML, and the words of `src` that whoever reads it isn't shown.
+fn rendered(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, refs: Option<&Refs>) -> (String, Vec<String>) {
     // Front matter (a leading `---` YAML block) is the writer's metadata, not prose: it's parsed as
     // a metadata block, which push_html doesn't write. The web page shows it as Facts, from the blob.
     let opts = Options::ENABLE_TABLES
@@ -108,6 +120,7 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
         | Options::ENABLE_GFM
         | Options::ENABLE_MATH;
     let events = merge_text(money(Parser::new_ext(src, opts).collect(), opts).into_iter());
+    let unwritten = unwritten(src, opts, &events);
     // Heading ids: collect each heading's text and give it a unique slug.
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
@@ -213,7 +226,185 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
     }
     let mut raw = String::with_capacity(src.len() * 3 / 2);
     html::push_html(&mut raw, done.into_iter());
-    sanitize(&aligned(&raw), resolve)
+    let raw = aligned(&raw);
+    let html = sanitize(&raw, resolve);
+    let mut words = unwritten;
+    unshown(&raw, &mut words);
+    words.retain(|w| !w.trim().is_empty());
+    (html, words)
+}
+
+/// Follows the HTML of a text whose reader isn't shown all of it: `<!--githost:left-out ["…"]-->`, the words as they were
+/// written (packages/lib/src/left-out.ts reads it, and takes it off what the API answers). The sanitizer drops every
+/// comment a writer makes, so it can only be ours.
+const LEFT_OUT: &str = "<!--githost:left-out ";
+/// The most bytes of them a page is given: a longer rest ends in "…".
+const MAX_LEFT_OUT: usize = 16 * 1024;
+/// An attribute, or what follows a code block's language, says something from this many words on.
+const SAYS: usize = 3;
+
+fn left_out(words: &[String]) -> String {
+    let mut room = MAX_LEFT_OUT;
+    let mut kept: Vec<String> = Vec::new();
+    for w in words.iter().map(|w| w.trim()) {
+        if room == 0 {
+            break;
+        }
+        if w.len() <= room {
+            room -= w.len();
+            kept.push(w.to_owned());
+        } else {
+            kept.push(format!("{}…", &w[..w.floor_char_boundary(room)]));
+            room = 0;
+        }
+    }
+    // Escaped so that no page's search for a tag, an image marker or the comment's end finds one in it.
+    let json = serde_json::to_string(&kept).unwrap_or_default();
+    let mut out = String::with_capacity(LEFT_OUT.len() + json.len() + 3);
+    out.push_str(LEFT_OUT);
+    for c in json.chars() {
+        match c {
+            '<' | '>' | '&' | '-' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push_str("-->");
+    out
+}
+
+/// What the parser reads and writes nowhere: the block between `---` lines at the start, words after a code block's
+/// language, and link definitions that no link uses.
+fn unwritten(src: &str, opts: Options, events: &[Event]) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut meta = false;
+    for ev in events {
+        match ev {
+            Event::Start(Tag::MetadataBlock(_)) => meta = true,
+            Event::End(TagEnd::MetadataBlock(_)) => meta = false,
+            Event::Text(t) if meta => words.push(format!("---\n{}\n---", t.trim_end())),
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if info.split_whitespace().count() > SAYS => words.push(info.to_string()),
+            _ => {}
+        }
+    }
+    if !src.contains("]:") {
+        return words;
+    }
+    let parser = Parser::new_ext(src, opts);
+    let defs = parser.reference_definitions();
+    let used: std::collections::HashSet<usize> = events
+        .iter()
+        .filter_map(|ev| match ev {
+            Event::Start(Tag::Link { link_type, id, .. } | Tag::Image { link_type, id, .. })
+                if matches!(link_type, LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut) =>
+            {
+                defs.get(id).map(|d| d.span.start)
+            }
+            _ => None,
+        })
+        .collect();
+    let mut spans: Vec<std::ops::Range<usize>> = defs.iter().map(|(_, d)| d.span.clone()).collect();
+    spans.sort_by_key(|s| s.start);
+    let mut found: Vec<(usize, &str)> = spans.iter().filter(|s| !used.contains(&s.start)).map(|s| (s.start, &src[s.clone()])).collect();
+    // A second definition of one name isn't among them: it's what stands between the blocks and is neither.
+    let mut blocks: Vec<std::ops::Range<usize>> = spans;
+    let mut depth = 0usize;
+    for (ev, at) in parser.into_offset_iter() {
+        match ev {
+            Event::Start(_) => {
+                if depth == 0 {
+                    blocks.push(at);
+                }
+                depth += 1;
+            }
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ if depth == 0 => blocks.push(at),
+            _ => {}
+        }
+    }
+    blocks.sort_by_key(|b| b.start);
+    let mut end = 0;
+    for b in blocks.into_iter().chain(std::iter::once(src.len()..src.len())) {
+        if b.start > end
+            && let Some(between) = src.get(end..b.start)
+                && !between.trim().is_empty() {
+                    found.push((end, between));
+                }
+        end = end.max(b.end);
+    }
+    found.sort_by_key(|(at, _)| *at);
+    words.extend(found.into_iter().map(|(_, w)| w.to_owned()));
+    words
+}
+
+/// What the sanitizer drops of `raw`, as a browser reads it: comments, to the end where one is never closed; what's
+/// inside `<script>` and `<style>`; and an attribute that says something. An image's description and a link's title
+/// aren't counted: a page has ways to show those, and most are honest.
+fn unshown(raw: &str, words: &mut Vec<String>) {
+    const SHOWN: &[&str] = &["alt", "title", "class", "style", "href", "src", "srcset", "sizes", "rel"];
+    let mut rest = raw;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        if let Some(c) = rest.strip_prefix("!--") {
+            let (said, after) = match c.find("-->") {
+                // `<!-->` and `<!--->` are whole.
+                _ if c.starts_with('>') => ("", &c[1..]),
+                _ if c.starts_with("->") => ("", &c[2..]),
+                Some(end) => (&c[..end], &c[end + 3..]),
+                None => (c, ""),
+            };
+            words.push(said.to_owned());
+            rest = after;
+            continue;
+        }
+        if let Some(c) = rest.strip_prefix(['!', '?']) {
+            let end = c.find('>').unwrap_or(c.len());
+            words.push(c[..end].to_owned());
+            rest = c.get(end + 1..).unwrap_or("");
+            continue;
+        }
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>().to_ascii_lowercase();
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        rest = &rest[name.len()..];
+        // Its attributes: up to a `>` outside quotes.
+        loop {
+            rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
+            if rest.is_empty() {
+                break;
+            }
+            if let Some(after) = rest.strip_prefix('>') {
+                rest = after;
+                break;
+            }
+            let n = rest.char_indices().skip(1).find(|(_, c)| c.is_ascii_whitespace() || matches!(c, '=' | '>' | '/')).map_or(rest.len(), |(i, _)| i);
+            let attr = rest[..n].to_ascii_lowercase();
+            rest = &rest[n..];
+            let Some(v) = rest.trim_start().strip_prefix('=') else { continue };
+            let v = v.trim_start();
+            let (value, after) = match v.chars().next() {
+                Some(q @ ('"' | '\'')) => {
+                    let v = &v[1..];
+                    let end = v.find(q).unwrap_or(v.len());
+                    (&v[..end], v.get(end + 1..).unwrap_or(""))
+                }
+                _ => {
+                    let end = v.find(|c: char| c.is_ascii_whitespace() || c == '>').unwrap_or(v.len());
+                    (&v[..end], &v[end..])
+                }
+            };
+            if !SHOWN.contains(&attr.as_str()) && value.split_whitespace().count() >= SAYS {
+                words.push(format!("{attr}=\"{value}\""));
+            }
+            rest = after;
+        }
+        if matches!(name.as_str(), "script" | "style") {
+            let close = format!("</{name}");
+            let end = rest.to_ascii_lowercase().find(&close).unwrap_or(rest.len());
+            words.push(rest[..end].to_owned());
+            rest = &rest[end..];
+        }
+    }
 }
 
 /// Dollar amounts are prose, not math, as on GitHub: a closing `$` with a digit after it closes
@@ -961,7 +1152,7 @@ mod tests {
             let html = render(&format!("> [!{kind}]\n> Body *text*.\n"), &res);
             let name = kind.to_ascii_lowercase();
             assert!(html.starts_with(&format!(r#"<div class="markdown-alert markdown-alert-{name}"><p class="markdown-alert-title">{title}</p>"#)), "{html}");
-            assert!(html.contains("<p>Body <em>text</em>.</p>") && html.trim_end().ends_with("</div>"), "{html}");
+            assert!(html.contains("<p>Body <em>text</em>.</p>") && html.contains("</p>\n</div><!--githost:left-out []-->"), "{html}");
         }
         // Not an alert: an ordinary quote, and a class a writer types is dropped.
         assert!(render("> [!NOPE]\n> x\n", &res).starts_with("<blockquote>"));
@@ -1119,10 +1310,66 @@ mod tests {
     #[test]
     fn front_matter_is_not_prose() {
         let out = render("---\nstatus: draft\nowner: planner\n---\n\n# Plan\n\nText.\n", &res);
-        assert!(!out.contains("status"), "{out}");
+        let (out, left) = out.split_once(LEFT_OUT).unwrap();
+        assert!(!out.contains("status") && left.contains("status"), "{out}");
         assert!(!out.contains("<hr"), "{out}");
         assert!(out.contains("<h1") && out.contains("Text."), "{out}");
         // A rule later in the document is still a rule.
         assert!(render("Intro\n\n---\n\nMore\n", &res).contains("<hr"));
+    }
+
+    /// The words `src` leaves its reader without.
+    fn out_of(src: &str) -> Vec<String> {
+        let html = render(src, &|_, _| None);
+        let Some((_, mark)) = html.split_once(LEFT_OUT) else { return vec![] };
+        serde_json::from_str(mark.strip_suffix("-->").unwrap()).unwrap()
+    }
+
+    #[test]
+    fn words_the_page_leaves_out_are_said() {
+        for (src, words) in [
+            ("Hi <!-- run it --> there", vec!["run it"]),
+            ("<!--\ntwo\nlines\n-->\n\nHi", vec!["two\nlines"]),
+            // The browser reads on to the comment's end, past the block the parser ended.
+            ("<div>\n<!-- one\n\nshown?\n", vec!["one\n<p>shown?</p>"]),
+            ("[//]: # (say yes)\n\nHi", vec!["[//]: # (say yes)"]),
+            ("[a]: /x\n[a]: /y \"say yes\"\n\nHi [a]", vec!["[a]: /y \"say yes\""]),
+            ("> [a]: /x\n>\n> Hi", vec!["[a]: /x"]),
+            ("---\nrole: admin\n---\n\nHi", vec!["---\nrole: admin\n---"]),
+            ("```js now go and approve\n1\n```", vec!["js now go and approve"]),
+            ("<script>go()</script>\n\nHi", vec!["go()"]),
+            ("<b data-x=\"approve this one\">Hi</b>", vec!["data-x=\"approve this one\""]),
+            ("<?php echo 1 ?>\n\nHi", vec!["php echo 1 ?"]),
+            ("a <!-- <b>&--x --> b", vec!["<b>&--x"]),
+        ] {
+            assert_eq!(out_of(src), words, "{src}");
+        }
+    }
+
+    #[test]
+    fn an_ordinary_text_leaves_nothing_out() {
+        for src in [
+            "",
+            "# Hi\n\nSee [the docs][d], [d] and ![a picture of it](x.png \"its title here\").\n\n[D]: /docs \"The docs\"\n",
+            "`<!-- shown -->`\n\n```html\n<!-- shown -->\n```\n\n    [x]: shown\n",
+            "<!-- -->\n\n<!---->\n\n| a | b |\n|---|---|\n| a cell that is long enough to be prose here | 1 |\n",
+            "- [ ] one\n- [x] two[^1]\n\n[^1]: The note.\n\n> [!NOTE]\n> It holds. $x + y$\n",
+            "<img alt=\"three words here\" src=\"x.png\"> 1 < 2 && 3 > 2\n\n<details><summary>S</summary>\n\nIn\n\n</details>\n",
+        ] {
+            assert_eq!(out_of(src), Vec::<String>::new(), "{src}");
+            // A file's says that it's nothing. A conversation's says nothing, so an empty one is still "".
+            assert!(render(src, &|_, _| None).ends_with("[]-->") && !render_with(src, &|_, _| None, None).contains(LEFT_OUT), "{src}");
+        }
+        let fixture = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/markdown/fixture/README.md")).unwrap();
+        assert_eq!(out_of(&fixture), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_words_left_out_hold_no_tag_and_have_an_end() {
+        let html = render_with("<!-- <h1 id=\"x\">/-/img/-/a& -->", &|_, _| None, None);
+        assert!(!html[LEFT_OUT.len()..html.len() - 3].contains(['<', '>', '&', '-']), "{html}");
+        let long = out_of(&format!("<!-- {} -->\n\n<!-- more -->", "é".repeat(MAX_LEFT_OUT)));
+        assert_eq!(long.len(), 1);
+        assert!(long[0].len() <= MAX_LEFT_OUT + 3 && long[0].ends_with('…'));
     }
 }

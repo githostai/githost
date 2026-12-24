@@ -7,21 +7,26 @@
  * diagrams and pictures use the box's full width. Its outline is the page's (an Outline beside the
  * box, blob.astro). docs/contributing/ui.md "Widths".
  *
- * @example <Document html={preview.html} facts={frontMatter(blob.content)} />
+ * @example <Document html={preview.html} facts={frontMatter(blob.content)} leftOut={preview.leftOut} />
  */
 import { type Fact, factLabel, splitTitle } from "../lib/doc";
 import { headingLinks } from "../lib/heading-links";
+import HiddenText from "./HiddenText.astro";
 interface Props {
   html: string;
   facts: Fact[] | null;
+  /** What the rendering leaves out: the block the facts come from is among it, and is shown. */
+  leftOut: readonly string[];
   /** The engine cut the render short: say so, and point at the code. */
   truncated?: string | null;
 }
-const { html, facts, truncated } = Astro.props;
+const { html, facts, leftOut, truncated } = Astro.props;
+const hidden = facts !== null && facts.length > 0 ? leftOut.filter((w) => !w.startsWith("---\n")) : leftOut;
 const { title, rest } = splitTitle(html);
 const url = (v: string) => /^https?:\/\/\S+$/.test(v);
 ---
 <div class="doc">
+  {hidden.length > 0 && <div class="doc-hidden small"><HiddenText words={hidden} alone /></div>}
   <article class="doc-body">
     <div class="markdown doc-text">
       {title && <Fragment set:html={headingLinks(title)} />}
@@ -45,6 +50,7 @@ const url = (v: string) => /^https?:\/\/\S+$/.test(v);
      nothing else. */
   .doc { padding: var(--gap-section) var(--pad-inline); }
   .doc-body { min-width: 0; }
+  .doc-hidden { display: flex; justify-content: flex-end; }
   /* Its size, line and measure are a document's (.markdown, content.css). The facts are a list of
      values, not prose: they and their rule take the text track's width, as wide as the title. */
 
