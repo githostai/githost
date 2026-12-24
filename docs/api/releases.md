@@ -49,7 +49,7 @@ is by whoever published it there (`author.type` is `Mannequin`), and its `assets
   that merged as one of the commits the release has and the previous one lacks, newest first, each with its
   author and link. After them, and only on githost, come the issues here that those commits name (`#12`, or with this
   repository's name in front), at most 100: open ones first, each with its assignees and up to three of the commits
-  that name it, folded in a `<details>` when there are more than ten. Then they link the full comparison. The previous release is the newest published one
+  that name it, or one of them, and folded in a `<details>`, when there are more than ten issues. Then they link the full comparison. The previous release is the newest published one
   before it, pre-releases included, or `previous_tag_name` (422 when that tag isn't here). At most 200 pull requests from
   the newest 1,000 commits, and the notes say when there are more. It takes `contents: write`.
 - `GET …/releases/{id}`, `GET …/releases/latest` (the newest published that isn't a prerelease,

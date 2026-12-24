@@ -424,11 +424,11 @@ void describe("the issues commits name", () => {
     const named = new Map([
       [12, [commit("a", "Again"), commit("b", "Again"), commit("c", "Once")]],
     ]);
-    const section = (n: number) =>
+    const section = (n: number, total = n) =>
       issuesSection(
         {
           items: Array.from({ length: n }, (_, i) => issue(n - i)),
-          total: n,
+          total,
         },
         named,
         "https://x.test/a/b",
@@ -440,8 +440,13 @@ void describe("the issues commits name", () => {
     );
     assert.match(
       section(12),
-      /\/issues\/12\n {2}\* \[aaaaaaa\]\(\S+\) Again, by Mona\n {2}\* \[ccccccc\]\(\S+\) Once, by Mona\n\* /,
+      /\/issues\/12\n {2}\* \[aaaaaaa\]\(\S+\) Again, by Mona\n {2}\* and 1 more commit\n\* /,
     );
     assert.ok(!section(10).includes("<details>"));
+    // Past the most that are listed, all are closed: an assignee's open one is never among them.
+    assert.match(
+      section(12, 15),
+      /\n\nAnd 3 more closed issues\.\n\n<\/details>$/,
+    );
   });
 });

@@ -51,8 +51,9 @@ export interface Written extends Notes {
 
 type Commit = CodeActions["log"]["answer"][number];
 
-/** Commits listed under one issue; the rest are counted. */
+/** Commits listed under one issue, and in a folded list; the rest are counted. */
 const COMMITS_EACH = 3;
+const COMMITS_FOLDED = 1;
 /** More issues than this are folded, so whoever reads what changed can pass them by. */
 const UNFOLDED = 10;
 /** The most characters the issues take of the notes, whose own bound is 125,000. */
@@ -65,6 +66,7 @@ const counted = (n: number, one: string): string =>
 function issueLines(
   i: Releases.NotedIssue,
   commits: readonly Commit[],
+  most: number,
   at: string,
   login: (id: number) => string,
 ): string {
@@ -73,14 +75,14 @@ function issueLines(
     [...commits].reverse().map((c) => [subjectOf(c), c]),
   );
   const said = commits.filter((c) => bySubject.get(subjectOf(c)) === c);
-  const rest = said.length - COMMITS_EACH;
+  const rest = said.length - most;
   return [
     `* ${i.title} in ${at}/issues/${String(i.number)}` +
       (i.assignees.length === 0
         ? ""
         : `, assigned to ${i.assignees.map((a) => "@" + login(a)).join(", ")}`),
     ...said
-      .slice(0, COMMITS_EACH)
+      .slice(0, most)
       .map(
         (c) =>
           `  * [${c.oid.slice(0, 7)}](${at}/commit/${c.oid}) ${subjectOf(c)}, by ${c.author.name}`,
@@ -101,18 +103,29 @@ export function issuesSection(
     open: [],
     closed: [],
   };
+  const folded = issues.total > UNFOLDED;
   let chars = 0;
   let listed = 0;
   for (const i of issues.items) {
-    const lines = issueLines(i, named.get(i.number) ?? [], at, login);
+    const lines = issueLines(
+      i,
+      named.get(i.number) ?? [],
+      folded ? COMMITS_FOLDED : COMMITS_EACH,
+      at,
+      login,
+    );
     chars += lines.length + 1;
     if (chars > ISSUES_CHARS) break;
     groups[i.state].push(lines);
     listed += 1;
   }
   const rest = issues.total - listed;
+  // Open ones come first, so past a closed one there are only closed ones.
+  const left =
+    issues.items[listed - 1]?.state === "closed"
+      ? "more closed issue"
+      : "more issue";
   const open = issues.items.filter((i) => i.state === "open").length;
-  const folded = issues.total > UNFOLDED;
   return [
     "## Issues its commits name",
     ...(folded
@@ -126,7 +139,7 @@ export function issuesSection(
     ...(groups.closed.length === 0
       ? []
       : ["Closed:", groups.closed.join("\n")]),
-    ...(rest > 0 ? [`And ${counted(rest, "more issue")}.`] : []),
+    ...(rest > 0 ? [`And ${counted(rest, left)}.`] : []),
     ...(folded ? ["</details>"] : []),
   ].join("\n\n");
 }
