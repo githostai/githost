@@ -84,6 +84,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
     {stopping && !silent && " What it hadn't pushed from its repositories is kept."}
     {!stopping && !unsaved && halt.saved.length > 0 && ` What it hadn't pushed from its repositories is saved${wiki ? ", with changes to the wiki that aren't published" : ""}.`}
     {!stopping && !unsaved && wiki && <> <a href={PUBLISH_GUIDE}>How to publish them</a>.</>}
+    {!stopping && !unsaved && halt.work?.still === true && work !== null && ` ${work.line}`}
     {!stopping && unsaved && work !== null && <>{" "}{work.line}{work.more !== null && <> <a href={work.at}>{work.more}</a></>}</>}
     {!stopping && !hadSession && " If somebody runs it outside githost, that goes on, and it can do nothing here."}
   </p>

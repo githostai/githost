@@ -1231,6 +1231,37 @@ export function register(on) {
     const home = "cd /Users/zoe\n"; // paths-ok
     const lines = await upload("ada/offered", "up.sh", bytesOf(home));
     ok(lines.includes("up.sh:1 names a folder"), lines);
+    // So is a long page's, such as one with a photo pasted into it (githost#881).
+    const pasted = `<img src="data:image/jpeg;base64,${"QUJD".repeat(20_000)}">\n`;
+    const page = await upload(
+      "ada/offered",
+      "seeds.html",
+      bytesOf(`${pasted}<img src="/Users/zoe/seeds.jpg">\n`), // paths-ok
+    );
+    ok(page.includes("seeds.html:2 names a folder"), page);
+    // A photo has no text to miss, whatever its size, so one goes in past a hook that has to see everything.
+    strictEqual(
+      await upload("ada/offered", "big.txt", new Uint8Array(3_000_000)),
+      "",
+    );
+    const photo = list(
+      field(await call(ada.token, "GET", `${V3}/push-hooks`), "runs"),
+    ).filter((r) =>
+      ["strict/strict", "no-home-paths/noHomePaths"].includes(
+        String(field(r, "hook")),
+      ),
+    );
+    deepStrictEqual(
+      photo.slice(0, 2).map((r) => [field(r, "outcome"), field(r, "message")]),
+      [
+        ["pass", null],
+        ["pass", null],
+      ],
+      JSON.stringify(photo.slice(0, 2)),
+    );
+    // Text put in a photo's place is read like any other.
+    const instead = await upload("ada/offered", "big.txt", bytesOf(home));
+    ok(instead.includes("big.txt:1 names a folder"), instead);
     const plan = await upload(
       "ada/offered",
       "a.txt",

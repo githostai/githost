@@ -38,6 +38,14 @@ export default async function walk(w: Walk): Promise<void> {
     // Claude Code's background service hung (githost#1014).
     "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again. (Claude Code said: Couldn't reach the background service (background service exited before it became reachable (exit code 1, nothing on stderr) and no other background service answered within 45s) — run 'claude daemon status')",
   ].map((error) => ({ ok: false, error, cause: "start-failed" }));
+  // From githost-runner 0.9.2 the old session has ended by then, so the agent is left with none.
+  const ENDED = {
+    ok: false,
+    error:
+      "it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: Starting background service\u2026 / Couldn't reach the background service",
+    cause: "start-failed",
+    ended: { ok: true, kept: [] },
+  };
   const says = (): Promise<string> =>
     page.evaluate<string>(
       "(document.querySelector('main') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 1500)",
@@ -80,7 +88,7 @@ export default async function walk(w: Walk): Promise<void> {
       const restarts = job.kind === "fresh";
       await post(
         `/jobs/${String(job.id)}/ack`,
-        restarts ? REFUSED[Math.min(refused, 1)] : { ok: true, kept: [] },
+        restarts ? (REFUSED[refused] ?? ENDED) : { ok: true, kept: [] },
       );
       if (restarts) refused++;
     }
@@ -146,7 +154,7 @@ export default async function walk(w: Walk): Promise<void> {
       const said = await four(name, at);
       check(
         `${name} says the computer's words, and not Claude Code's own`,
-        said.includes("Restart that computer, then start the agent again.") &&
+        said.includes("Restart studio, then start the agent again.") &&
           said.includes("The restart on studio failed") &&
           !said.includes("background service"),
         said,
@@ -194,6 +202,38 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await page.waitForTimeout(5000);
     await four("heard", `/agents/${LOGIN}`);
+
+    // Restarted a last time, its old session ends and the new one can't start.
+    const renewed = await fetch(
+      `${base}/api/v3/users/${encodeURIComponent(LOGIN)}/sessions/${its}/renew`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ resume: true }),
+      },
+    );
+    check("the last restart is taken", renewed.ok, renewed.status);
+    const last = `/agents/restarted?agent=${LOGIN}&since=${String(Date.now())}`;
+    for (let left = 60; left > 0 && refused < 3; left--)
+      await page.waitForTimeout(1000);
+    await page.waitForTimeout(12_000);
+    for (const [name, path, lead] of [
+      ["restarted-ended", last, "The restart on studio failed"],
+      ["page-ended", `/agents/${LOGIN}`, "Couldn't start: "],
+    ] as const) {
+      const said = await four(name, path);
+      check(
+        `${name} says why, and which computer to restart`,
+        said.includes(lead) &&
+          said.includes("stopped answering on studio") &&
+          said.includes("Restart studio, then start the agent again.") &&
+          !/this computer|background service/.test(said),
+        said,
+      );
+    }
   } finally {
     over.abort();
     await answering;
