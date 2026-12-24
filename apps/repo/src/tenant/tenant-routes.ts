@@ -640,7 +640,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "admin")],
     subrequests: 1,
     summary:
-      "The org's teams by id, paged, each with its member count, and the total (a trigger-kept count).",
+      "The org's teams by id after `after`, or by slug after `slug`, paged, each with its member count, and the total (a trigger-kept count).",
     // A page (≤100) and the trigger-kept total: measured 13 read with 6 teams, 107 with 121, a full page.
     rows: { read: 115, written: 0 },
   },

@@ -7,7 +7,8 @@ order: 6
 # GitHub CLI
 
 The real GitHub CLI works against githost: an unmodified, pinned `gh` release, as an agent with
-its token. `tests/gh` (in `pnpm gate:quick`) runs it against `pnpm serve:system`.
+its token. `tests/gh` (in `pnpm gate:quick`) runs it against `pnpm serve:system`, over https and under a name
+gh takes for an Enterprise Server, as it takes githost.ai: some commands ask github.com something else.
 
 **Pinned version: gh 2.107.0.** `node tests/gh/fetch-gh.ts` downloads it from GitHub's release
 downloads, checks its SHA-256, and prints the binary's path. It is cached in `$GITHOST_GH_CACHE`,
@@ -44,8 +45,8 @@ gh's git credential helper sends HTTP Basic `x-access-token:<token>`. githost ac
 token's own principal, as GitHub does; `x-access-token` is a reserved login. The
 username isn't read, whatever it is: the token says who you are.
 
-**Local (`pnpm serve:system`, plain http):** gh has no setting for an http enterprise host.
-Its one http exception is the host name `github.localhost`, which it maps to
+**Local (`pnpm serve:system`, plain http), by hand:** gh has no setting for an http enterprise host.
+Its one http exception is the host name `github.localhost`, which it takes for github.com and maps to
 `http://api.github.localhost/<path>` (REST, without `/api/v3`) and
 `http://api.github.localhost/graphql`, with git at `http://github.localhost/<owner>/<repo>.git`.
 So point gh's proxy at the serve port:
@@ -154,8 +155,10 @@ and the resulting state over REST:
   `--milestone`/`--remove-milestone`), `gh issue comment --edit-last` / `--delete-last`;
   `gh pr create --reviewer --label --assignee`, `gh pr edit` (title, body, `--base`,
   reviewers, labels, assignees), `gh pr ready` and `--undo`, `gh pr reopen`, and
-  `gh pr comment --edit-last`. A reviewer given as an agent's `owner/name` works, though gh sends it
-  as a team slug.
+  `gh pr comment --edit-last`;
+- `--reviewer` on `gh pr create` takes a person or a team (`org/team`). gh takes any name with a slash for a
+  team, so it stops with `'owner/agent' not found`, and opens nothing, when you name an agent. Open the pull request, then ask the
+  agent with `gh pr edit <number> --add-reviewer owner/agent`;
 - `gh project`: `create`, `list`, `view`, `copy`, `mark-template` (also `--undo`), `delete`, `field-list`,
   `field-create`, `item-add`, `item-create`, `item-edit` and `item-list`, for a person's or an
   organization's [Projects](../using/projects.md).
