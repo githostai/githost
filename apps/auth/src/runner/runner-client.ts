@@ -2,7 +2,6 @@
 // One function per route in routes.ts, each one subrequest. The caller passes the credential the
 // route accepts as `access.token`: a seal it minted, or a raw credential on the exchange routes.
 
-import type { Older } from "@githost/lib/older";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Client from "../client.ts";
 import { segment } from "../client.ts";
@@ -100,14 +99,6 @@ async function removeRunner(
   );
 }
 
-/** A computer's list as deploy 62 answers it: without who's on it. This, and allowedFrom, go in 64 (githost#931). */
-type OlderAllowed = Older<Runner.AllowedList, "on">;
-
-const allowedFrom = (list: OlderAllowed): Runner.AllowedList => ({
-  ...list,
-  on: list.on ?? [],
-});
-
 /** `GET /runners/:id/allowed`: who may start agents on a computer. */
 async function listAllowed(
   access: Client.AccountAccess,
@@ -121,7 +112,7 @@ async function listAllowed(
     "/runners/" + segment(id) + "/allowed",
     null,
   );
-  return allowedFrom(await response.json<OlderAllowed>());
+  return response.json<Runner.AllowedList>();
 }
 
 /** `GET /runners/:id/takes/:accountId`: whether they may start agents on it (auth `session`, for an agent there). */
@@ -156,7 +147,7 @@ async function changeAllowed(
     "/runners/" + segment(id) + "/allowed/" + String(allowedId),
     null,
   );
-  return allowedFrom(await response.json<OlderAllowed>());
+  return response.json<Runner.AllowedList>();
 }
 
 /** `POST /runner/verify`: a runner credential (`access.token`) to runner claims. */
