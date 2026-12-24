@@ -48,7 +48,7 @@ const tokens = (i: number, text: string) => {
   <thead class="sr-only"><tr><th scope="col">Old line</th><th scope="col">Change</th><th scope="col">Old content</th><th scope="col">New line</th><th scope="col">Change</th><th scope="col">New content</th></tr></thead>
   <tbody>
     {pairs.map((p) => {
-      if (p.t !== "pair") return <tr class="hunk"><td colspan="6">{(rows[p.at] as { text: string }).text}</td></tr>;
+      if (p.t !== "pair") return <tr class="hunk"><td colspan="6"><Hl text={(rows[p.at] as { text: string }).text} /></td></tr>;
       const l = sideOf(p.left);
       const r = sideOf(p.right);
       const lk = l === null ? "none" : l.t;
@@ -78,7 +78,7 @@ const tokens = (i: number, text: string) => {
   <tbody>
     {rows.map((l, k) =>
       l.t === "hunk" || l.t === "meta" ? (
-        <tr class="hunk"><td colspan="4">{l.text}</td></tr>
+        <tr class="hunk"><td colspan="4"><Hl text={l.text} /></td></tr>
       ) : (
         <>
           <tr class={l.t}>
