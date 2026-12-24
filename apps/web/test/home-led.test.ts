@@ -12,6 +12,7 @@ import {
   leadWords,
   ledOf,
   movingOf,
+  onceDone,
   openedReadable,
   waitsSince,
 } from "../src/lib/home/led.ts";
@@ -821,13 +822,21 @@ void test("one that isn't at work says so, and since when: its status is from be
     return ledOf([page], "ada", 1, LED_SHOWN, now).agents[0]?.rests;
   };
   assert.equal(at({}), null);
-  const rests = { words: "Resting", since: 60_000, happened: false };
+  const rests = {
+    words: "Resting",
+    since: 60_000,
+    happened: false,
+    forReader: false,
+    ended: true,
+  };
   assert.deepEqual(at({ resting: 60_000 }), rests);
   assert.deepEqual(at({ state: "asleep", since: 60_000 }), rests);
   assert.deepEqual(at({ state: "none", since: 60_000, last: "s" }), {
     words: "Session ended",
     since: 60_000,
     happened: true,
+    forReader: false,
+    ended: true,
   });
   // Never started by githost, it may be at work with a token of its own.
   assert.equal(at({ state: "none", since: null, last: null }), null);
@@ -844,11 +853,40 @@ void test("one that isn't at work says so, and since when: its status is from be
     words: "Waiting for a place to run",
     since: 60_000,
     happened: false,
+    forReader: false,
+    ended: false,
   });
   assert.equal(
     at({ state: "starting" }, { machine: { ...machine, state: "Starting" } }),
     null,
   );
+});
+
+void test("one that waited for the reader's review only rests once nothing of its waits for them (githost#981)", () => {
+  const waits = (who: number) => {
+    const a = row(1, 5);
+    const rests = { on: ["review"], until: null, started: null, who };
+    return ledOf(
+      [
+        {
+          agents: [{ ...a, run: { ...a.run, resting: 60_000, rests } }],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
+          away: [],
+          opened: [],
+        },
+      ],
+      "ada",
+      1,
+      LED_SHOWN,
+      600_000,
+    ).agents.map((x) => [x.rests?.words, onceDone(x).rests?.words]);
+  };
+  assert.deepEqual(waits(1), [["Waiting for you", "Resting"]]);
+  assert.deepEqual(waits(2), [["Waiting", "Waiting"]]);
 });
 
 void test("how many work is counted of those that don't wait for the viewer, and not where one can't be told (githost#157)", () => {
