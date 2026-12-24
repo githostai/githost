@@ -1,5 +1,6 @@
 // The keys Domain's typed client (backend-client): one function a route, each one subrequest. Repo's calls
 // take its own `keys` claim for whoever it let in; `use` takes the engine's `key` claim for the agent.
+import type * as SavedNames from "../saved-names/saved-names.ts";
 import {
   type DomainResponse,
   type DomainStub,
@@ -92,6 +93,13 @@ const list = async (
   home: Keys.Home,
 ): Promise<Keys.Answer> =>
   (await call(access, home, "GET", "/keys")).json<Keys.Answer>();
+
+/** GET /names: what's saved there, by name. */
+const names = async (
+  access: KeysAccess,
+  home: Keys.Home,
+): Promise<SavedNames.InKeys> =>
+  (await call(access, home, "GET", "/names")).json<SavedNames.InKeys>();
 
 /** GET /keys/named/:name: the key's number and version, or undefined when none has that name. */
 async function named(
@@ -473,6 +481,7 @@ const use = async (
 
 export type { KeysAccess as Access };
 export {
+  names,
   giveRepo,
   pass,
   takeBack,
