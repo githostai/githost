@@ -8548,6 +8548,176 @@ describe("a session asleep on its owner's Claude limit", () => {
   });
 });
 
+describe("a Claude limit that may have lifted before its reset (githost#1049)", () => {
+  /** Word that the limit resetting at `until` may have lifted, by an answer Claude gave at `at`. */
+  const passed = async (until: number, at = Date.now() + 1): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "POST",
+      "/session/limit-passed",
+      { kind: "limit/passed", agentId: AGENT, until, at },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+  };
+  /** The agent, asleep until `until`, and what its queue had been sent by then. */
+  const waiting = async (
+    until: number,
+  ): Promise<{ id: string; before: number }> => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep", { until }));
+    expect(await newest()).toMatchObject({ waitsUntil: until, wokenBy: null });
+    return { id, before: (await jobs()).length };
+  };
+  const answered = async (id: string): Promise<void> => {
+    const answer = await call(
+      AGENT,
+      await seal("agent"),
+      "POST",
+      "/session/usage",
+      {
+        session: id,
+        turns: [
+          {
+            turn: "t1",
+            state: "idle",
+            at: Date.now() + 1_000,
+            usage: [
+              {
+                model: "claude-opus-5-5",
+                input: 0,
+                output: 10,
+                cacheCreation: 0,
+                cacheRead: 0,
+              },
+            ],
+          },
+        ],
+      },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  };
+  const HOUR = 3_600_000;
+  const WAITS =
+    "mona/scout is waiting for its owner's Claude usage limit to reset, and carries on by itself then";
+
+  it("is tried once, by githost, however often it's said", async () => {
+    const until = Date.now() + HOUR;
+    const { id, before } = await waiting(until);
+    await passed(until);
+    await passed(until);
+    expect((await jobs()).slice(before)).toMatchObject([
+      { spec: { kind: "wake", session: id, by: "mona/scout" } },
+    ]);
+    expect(await newest()).toMatchObject({ waitsUntil: until, wokenBy: AGENT });
+  });
+
+  it("leaves one waiting on another reset, one refused since that answer, and one whose reset is minutes away", async () => {
+    const until = Date.now() + HOUR;
+    const { id, before } = await waiting(until);
+    await passed(until + 1);
+    await passed(until, Date.now() - 60_000);
+    await move(moveOf(id, 3, "running"));
+    const soon = Date.now() + 4 * 60_000;
+    await move(moveOf(id, 4, "asleep", { until: soon }));
+    await passed(soon);
+    expect((await jobs()).slice(before)).toEqual([]);
+  });
+
+  it("leaves one its person suspended", async () => {
+    const until = Date.now() + HOUR;
+    const { before } = await waiting(until);
+    const stop = await call(AGENT, await seal("person"), "PUT", "/stop", null);
+    expect(stop.status, JSON.stringify(stop.body)).toBe(200);
+    await passed(until);
+    expect(
+      (await jobs())
+        .slice(before)
+        .filter((j) => JSON.stringify(j).includes('"wake"')),
+    ).toEqual([]);
+  });
+
+  it("says nothing of a try Claude refuses, which waits for the reset Claude then names", async () => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    await passed(until);
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep", { until: until + HOUR }));
+    expect(await newest()).toMatchObject({ waitsUntil: until + HOUR });
+    expect(await makerHeard(true)).toEqual([WAITS]);
+    // Its next try is of the new wait.
+    const before = (await jobs()).length;
+    await passed(until);
+    expect(await jobs()).toHaveLength(before);
+    await passed(until + HOUR);
+    expect(await jobs()).toHaveLength(before + 1);
+  });
+
+  it("says it's back once Claude answered it, as it next sleeps, once", async () => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    await passed(until);
+    await move(moveOf(id, 3, "running"));
+    expect(await makerHeard(true)).toEqual([WAITS]);
+    await answered(id);
+    await move(moveOf(id, 4, "asleep"));
+    await move(moveOf(id, 5, "running"));
+    await move(moveOf(id, 6, "asleep"));
+    expect(await makerHeard(true)).toEqual([
+      WAITS,
+      "mona/scout is back at work",
+    ]);
+  });
+
+  it("says a new wait, when Claude answered it and refused it later", async () => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    await passed(until);
+    await move(moveOf(id, 3, "running"));
+    await answered(id);
+    await move(moveOf(id, 4, "asleep", { until: until + HOUR }));
+    expect(await makerHeard(true)).toEqual([WAITS, WAITS]);
+  });
+
+  it("goes on waiting for its reset when its computer couldn't bring it up, and nobody hears of a failure", async () => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    await passed(until);
+    await move(moveOf(id, 3, "running"));
+    await move(
+      moveOf(id, 4, "asleep", {
+        why: "failed: githost couldn't run it",
+        cause: "wake-refused",
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      waitsUntil: until,
+      wakeRefused: null,
+      stopCause: null,
+    });
+    expect(await makerHeard(true)).toEqual([WAITS]);
+  });
+
+  it("is an ordinary wake at its reset, when the try never came up", async () => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    await passed(until);
+    // The reset has come since.
+    await inAccount(AGENT, (c) => {
+      c.sql.exec("UPDATE Session SET earlyTry = ? WHERE id = ?", 1_000, id);
+    });
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep"));
+    expect(await makerHeard(true)).toEqual([
+      WAITS,
+      "mona/scout is back at work",
+    ]);
+  });
+});
+
 describe("a session its machine stopped under, in the middle of its turn", () => {
   const HOW = "its machine stopped in the middle of its turn";
   /** Asleep as its runner said, with how it stopped, and the agent's queue run: the wakes it queued. */

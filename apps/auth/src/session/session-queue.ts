@@ -225,6 +225,8 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.runnerBack(access, ref, message);
   else if (message.kind === "claude/saved")
     await SessionClient.claudeSaved(access, ref, message);
+  else if (message.kind === "limit/passed")
+    await SessionClient.limitPassed(access, ref, message);
   else if (message.kind === "repo/stands")
     await RepoStandsClient.tell(access, ref, message);
   else if (message.kind === "runner/held")
@@ -232,7 +234,7 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
   else await SessionClient.sessionMoved(access, ref, message);
 }
 
-/** What a runner's queue puts on githost-session-moved, and an agent's home (`claude/saved`, `key/given`), the keys an agent asked for one of (`key/declined`), or a repository's (`repo/stands`). */
+/** What a runner's queue puts on githost-session-moved, and an agent's home (`claude/saved`, `limit/passed`, `key/given`), the keys an agent asked for one of (`key/declined`), or a repository's (`repo/stands`). */
 type RunnerMessage =
   | Inbound.SessionMovedMessage
   | Inbound.RunnerDiskMessage
@@ -245,6 +247,7 @@ type RunnerMessage =
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage
   | Inbound.ClaudeSavedMessage
+  | Inbound.LimitPassedMessage
   | Inbound.KeyGivenMessage
   | Inbound.KeyDeclinedMessage
   | Inbound.RunnerKeyMessage
@@ -263,6 +266,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v) ||
   Inbound.isClaudeSavedMessage(v) ||
+  Inbound.isLimitPassedMessage(v) ||
   Inbound.isKeyGivenMessage(v) ||
   Inbound.isKeyDeclinedMessage(v) ||
   Inbound.isRunnerKeyMessage(v) ||

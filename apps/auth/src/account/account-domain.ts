@@ -1017,6 +1017,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postBack(access, request);
       case "POST /session/claude-saved":
         return await SessionDomain.postClaudeSaved(access, request);
+      case "POST /session/limit-passed":
+        return await SessionDomain.postLimitPassed(access, request);
       case "POST /session/key-given":
         return await SessionDomain.postKeyGiven(access, request);
       case "POST /session/key-declined":
