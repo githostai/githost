@@ -2273,7 +2273,7 @@ void describe("server rendering", () => {
       const html = await res.text();
       assert.match(
         html,
-        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it(?: on [^.<]+)?\./,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it on [^.<]+\./,
       );
       assert.match(
         html,
