@@ -24,7 +24,7 @@ import { myOrgs } from "../../lib/account/orgs";
 import { agentsWaiting, type AgentWaits } from "../../lib/inbox/agents-wait";
 import { askedThere } from "../../lib/account/asked-there";
 import { askShown, askWords, mentionsOf, overOn, type On } from "../../lib/account/ask-words";
-import { agentOf } from "../../lib/inbox/subject";
+import { agentOf, askingIn } from "../../lib/inbox/subject";
 import type { Asked } from "../../lib/inbox/writer";
 import { writersOf } from "../../lib/inbox/writers";
 import { isUnanswered } from "../../lib/unanswered";
@@ -271,11 +271,13 @@ const waitingLines = [
  */
 const noticed = new Set(ready.flatMap((t) => agentOf(t.subject) ?? []));
 const askers = new Set(ready.flatMap((t) => (t.actor?.type === "Bot" && (t.reason === "mention" || t.asks === "mention") ? [t.actor.login.toLowerCase()] : [])));
+/** Those whose question in their session a line says already, until it's answered or put away (githost#1004). */
+const inSession = new Set(ready.flatMap((t) => askingIn(t) ?? []));
 /** Answered on its issue, or put away there, it waits for them no more, whether or not the agent has read that yet (githost#388). */
 const answered = (a: AgentWaits["items"][number]): boolean => a.on !== null && overOn(wrote, a.on, a.since ?? 0) !== null;
 /** What it asked, in its own words, as Home quotes it; null where it didn't ask in a comment. */
 const asksOf = (a: AgentWaits["items"][number]): string | null => (a.on === null ? null : (askWords(wrote, a.agentId, a.on, me?.name ?? "")?.words ?? null));
-const agentLines = standing.items.filter((a) => a.kind === "done" || (!answered(a) && !(a.kind === "stopped" ? noticed : askers).has(a.login.toLowerCase())));
+const agentLines = standing.items.filter((a) => a.kind === "done" || (!answered(a) && !(a.kind === "stopped" ? noticed : a.act === "session" ? inSession : askers).has(a.login.toLowerCase())));
 /** Ready for you, threads and the index's pull requests together, in the rule's order. */
 const readyAll = [
   ...readyLines.map((line) => ({ incident: line[0].subject.type === "Incident", since: sinceOf(line[0]), line, w: undefined, agent: undefined, more: 0, others: 0 })),

@@ -218,9 +218,14 @@ function applyRefs(
     now,
   );
   // The repository's row at the payer's Tenant follows every write that moved a ref: pushed_at
-  // first (a push's, which GitHub's `pushed` order reads), then its facts.
+  // first (a push's, which GitHub's `pushed` order reads), then its facts. A save of an agent's
+  // unpushed work isn't a push, whether it's made or deleted, so it leaves pushed_at as it was.
   if (results.some((r) => r.ok)) {
-    if (write.reason === "push") RepoSql.setPushedAt(access.context.sql, now);
+    if (
+      write.reason === "push" &&
+      commands.some((c, i) => results[i]?.ok === true && !isEnded(c.name))
+    )
+      RepoSql.setPushedAt(access.context.sql, now);
     if (write.factsWithEvent !== true)
       ReplicationOps.recordFacts(access.context, now);
   }

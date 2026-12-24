@@ -10,6 +10,7 @@ import migration0018 from "../../migrations/refs/0018-tables.sql";
 import migration0019 from "../../migrations/refs/0019-roots-log.sql";
 import migration0020 from "../../migrations/refs/0020-one-target-index.sql";
 import migration0021 from "../../migrations/refs/0021-title.sql";
+import migration0022 from "../../migrations/refs/0022-saves-arent-pushes.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -23,6 +24,12 @@ const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 19, name: "roots-log", sql: migration0019 },
   { aspect: "refs", version: 20, name: "one-target-index", sql: migration0020 },
   { aspect: "refs", version: 21, name: "title", sql: migration0021 },
+  {
+    aspect: "refs",
+    version: 22,
+    name: "saves-arent-pushes",
+    sql: migration0022,
+  },
 ];
 
 /** The merge queue's own branches: rebuilt as the queue moves, never anyone's work to restore. */
@@ -491,8 +498,8 @@ type RefFactsRow = {
 };
 
 /**
- * What a listing shows of the refs: how many there are but review refs, and the latest push to one
- * that isn't a review ref. One row the triggers keep (migration 0007).
+ * What a listing shows of the refs: how many there are but review refs and saved work (refs.ts isEnded), and the
+ * latest push to a branch or a tag, which a save isn't. One row the triggers keep (migration 0022).
  */
 function selectFacts(sql: SqlStorage): RefFactsRow {
   return sql
