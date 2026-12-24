@@ -247,6 +247,10 @@ void test("a command asked for by itself is part of the longer one that ran it (
     "git add -A && git commit",
   ])
     assert.ok(!within(push, whole), whole);
+  // A long line is read once, however often the short one's word stands in it: seconds, when it was read anew each time.
+  const began = performance.now();
+  assert.ok(!within("x", "a" + " x".repeat(49_000)));
+  assert.ok(performance.now() - began < 1_000);
   // One that comes twice counts where it stands by itself.
   assert.ok(within("make", "make deploy && make"));
   // The longer one is no part of the shorter, and nothing is part of another tool's step or of what can't be read.

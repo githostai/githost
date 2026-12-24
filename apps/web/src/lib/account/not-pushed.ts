@@ -21,6 +21,8 @@ type NotPushedWhere =
   | { readonly kind: "left-out" }
   /** It ended and keeping them was refused, so they're only on that computer: one of githost's own goes (`githosts`). */
   | { readonly kind: "only-there"; readonly githosts: boolean }
+  /** It ended asleep on githost's own machine, whose folder is kept for when it starts there again (githost#1042). */
+  | { readonly kind: "folder" }
   /** Its computer never came back to say. */
   | { readonly kind: "gone" };
 
@@ -72,7 +74,8 @@ function notPushedOf(clones: readonly ClonePushed[]): {
  * Where a session's unpushed files are: on its computer while it's live, or with nothing said of what was
  * kept; once it ended, on the one branch githost kept them on, or only there where keeping any was
  * refused. Null where there's nothing to add to the list of what was kept: it was all pushed, or it's on
- * more than one branch, each named there. `githosts`: it ran on githost's own machine.
+ * more than one branch, each named there. `githosts`: it ran on githost's own machine. `waits`: that machine's
+ * folder is kept for the agent to go on in, so with nothing said of what was kept, they're there.
  */
 function notPushedWhere(
   live: boolean,
@@ -84,7 +87,9 @@ function notPushedWhere(
       }[]
     | null,
   githosts = false,
+  waits = false,
 ): NotPushedWhere | null {
+  if (!live && kept === null && githosts && waits) return { kind: "folder" };
   if (live || kept === null || kept.length === 0) return { kind: "computer" };
   const leftOut = kept.reduce((n, k) => n + k.leftOut, 0);
   if (kept.every((k) => k.result === "nothing"))
@@ -127,6 +132,13 @@ function notPushedWords(f: NotPushedFacts): NotPushedPart[] {
         : `, ${n} on its computer ${f.files === 1 && !f.unsure ? "wasn't" : "weren't"} pushed${tail}`,
     ];
   }
+  if (f.where.kind === "folder" && !none) {
+    const one = f.files === 1 && !f.unsure;
+    const was = `${n} ${one ? "wasn't" : "weren't"} pushed. ${one ? "It's" : "They're"} still in its folder on githost's own machine, for when it starts there again. If it's retired, ${one ? "that's" : "they're"} saved to githost.`;
+    return f.at === null
+      ? [capital(was)]
+      : ["As of ", { at: f.at }, `, ${was}`];
+  }
   const when: NotPushedPart[] =
     f.at === null
       ? ["When it ended, "]
@@ -142,7 +154,8 @@ function notPushedWords(f: NotPushedFacts): NotPushedPart[] {
       { ref: f.where.ref },
       ".",
     ];
-  if (f.where.githosts) return [...when, `${was}, and couldn't be saved.`];
+  if (f.where.kind === "only-there" && f.where.githosts)
+    return [...when, `${was}, and couldn't be saved.`];
   return [
     ...when,
     `${was}, and keeping ${f.files === 1 && !f.unsure ? "it" : "them"} was refused: ${f.files === 1 && !f.unsure ? "it's" : "they're"} only on its computer.`,

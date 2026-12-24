@@ -370,8 +370,19 @@ function commandOf(input: string | null): string | undefined {
 }
 
 /** Where one command of a line ends and the next begins. What's inside quotes counts too: `partOf` only closes questions. */
-const BEFORE = /(?:^|[;&|(\n])[ \t]*$/;
+const AHEAD = ";&|(\n";
 const AFTER = /^[ \t]*(?:$|[;&|)\n]|\d*>)/;
+
+/**
+ * Whether a command of `line` begins at `at`. It walks back over the spaces alone: a pattern would read everything ahead
+ * each time, which takes seconds where a short word stands thousands of times in a long line.
+ */
+function beginsAt(line: string, at: number): boolean {
+  let i = at - 1;
+  while (line[i] === " " || line[i] === "\t") i--;
+  const before = line[i];
+  return before === undefined || AHEAD.includes(before);
+}
 
 /**
  * Whether `part` is a command that `whole` runs among others, word for word: told to ask for a push by itself, an agent
@@ -391,10 +402,7 @@ function partOf(
     at !== -1;
     at = long.indexOf(short, at + 1)
   )
-    if (
-      BEFORE.test(long.slice(0, at)) &&
-      AFTER.test(long.slice(at + short.length))
-    )
+    if (beginsAt(long, at) && AFTER.test(long.slice(at + short.length)))
       return true;
   return false;
 }

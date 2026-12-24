@@ -126,6 +126,27 @@ void test("says one with no download is kept until it's deleted", () => {
   );
 });
 
+void test("says a machine that never answered may still have it, and claims no more", () => {
+  const silent = row({
+    folder: ".",
+    repository: null,
+    why: "its machine didn't answer",
+    bytes: null,
+    files: null,
+    goesAt: null,
+  });
+  assert.equal(
+    leftLead([silent]),
+    "Its machine didn't answer, so what it hadn't pushed may still be only there.",
+  );
+  assert.equal(leftTitle(silent), "Everything in its folder");
+  assert.equal(leftWhy(silent), null);
+  assert.equal(
+    leftSays(silent),
+    "githost asks its machine again each day for a week after it's retired. The folder is kept until you delete it.",
+  );
+});
+
 void test("says above the rows why they're there, and what their reader can have", () => {
   const files = row({ folder: "/files", repository: null });
   const none = row({ bytes: null, files: null });

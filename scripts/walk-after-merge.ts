@@ -94,7 +94,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the page after a commit names its pull request",
     new RegExp(
-      `Committed [0-9a-f]{7} to spring-tides.*It's in pull request #${String(n)}\\.`,
+      `Committed high.md to spring-tides, as [0-9a-f]{7}\\..*It's in pull request #${String(n)}\\.`,
     ).test(committed),
     committed.slice(0, 400),
   );
