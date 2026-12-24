@@ -259,12 +259,24 @@ pub(crate) fn carried(g: &gix::Repository, change: ObjectId, old: ObjectId, new:
 }
 
 fn carried_within(g: &gix::Repository, change: ObjectId, old: ObjectId, new: ObjectId, max_files: usize, max_bytes: u64) -> Res<Option<ObjectId>> {
+    Ok(carry(g, change, old, new, max_files, max_bytes)?.ok())
+}
+
+/// Why a change can't be put somewhere else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Uncarried {
+    Conflict,
+    TooLarge,
+}
+
+/// `carried`, or why not.
+fn carry(g: &gix::Repository, change: ObjectId, old: ObjectId, new: ObjectId, max_files: usize, max_bytes: u64) -> Res<Result<ObjectId, Uncarried>> {
     let tree = |c: ObjectId| -> Res<ObjectId> { Ok(g.find_commit(c)?.tree_id()?.detach()) };
     if old == new {
-        return Ok(Some(tree(change)?));
+        return Ok(Ok(tree(change)?));
     }
     let (old, new, change) = (tree(old)?, tree(new)?, tree(change)?);
-    let Some(touched) = touched_within(g, old, change, max_files)? else { return Ok(None) };
+    let Some(touched) = touched_within(g, old, change, max_files)? else { return Ok(Err(Uncarried::TooLarge)) };
     // Sizes from the objects' headers: no file is read to decide.
     let mut bytes = 0;
     let mut add = |(id, mode): Side| -> Res<bool> {
@@ -280,16 +292,16 @@ fn carried_within(g: &gix::Repository, change: ObjectId, old: ObjectId, new: Obj
             && now.0 != was.0
             && !(add(*was)? && add(*is)? && add(now)?)
         {
-            return Ok(None);
+            return Ok(Err(Uncarried::TooLarge));
         }
     }
     let opts = g.tree_merge_options()?;
     let opts = if renames_matter(g, old, new, change)? {
         // The search reads what either side added or deleted.
-        let Some(moved) = touched_within(g, old, new, 10 * max_files)? else { return Ok(None) };
+        let Some(moved) = touched_within(g, old, new, 10 * max_files)? else { return Ok(Err(Uncarried::TooLarge)) };
         for (_, was, is) in moved.iter().chain(&touched).filter(|(_, was, is)| was.0.is_null() || is.0.is_null()) {
             if !(add(*was)? && add(*is)?) {
-                return Ok(None);
+                return Ok(Err(Uncarried::TooLarge));
             }
         }
         opts
@@ -298,9 +310,25 @@ fn carried_within(g: &gix::Repository, change: ObjectId, old: ObjectId, new: Obj
     };
     let mut out = g.merge_trees(old, new, change, labels(), opts)?;
     if out.has_unresolved_conflicts(how()) {
-        return Ok(None);
+        return Ok(Err(Uncarried::Conflict));
     }
-    Ok(Some(out.tree.write()?.detach()))
+    Ok(Ok(out.tree.write()?.detach()))
+}
+
+/// What merging each of two versions of a change into `to` leaves there: `(read, was)`, the version somebody read and
+/// where it left the branch it went into then, and `(now, is)`, the one there is and where it leaves `to`. The two differ by what
+/// merging the change does now that it didn't. Where either conflicts there, and `to` isn't where `now` starts, from where it starts
+/// instead (true): what `to` has by now may be among what differs then. Err with why it can't be told.
+pub(crate) fn merged_both(g: &gix::Repository, (read, was): (ObjectId, ObjectId), (now, is): (ObjectId, ObjectId), to: ObjectId) -> Res<Result<(ObjectId, ObjectId, bool), Uncarried>> {
+    let on = |change, old, to| carry(g, change, old, to, CARRIED_FILES, CARRIED_BYTES);
+    Ok(match (on(read, was, to)?, on(now, is, to)?) {
+        (Ok(before), Ok(after)) => Ok((before, after, false)),
+        (Err(Uncarried::Conflict), _) | (_, Err(Uncarried::Conflict)) if is != to => match (on(read, was, is)?, on(now, is, is)?) {
+            (Ok(before), Ok(after)) => Ok((before, after, true)),
+            (Err(why), _) | (_, Err(why)) => Err(why),
+        },
+        (Err(why), _) | (_, Err(why)) => Err(why),
+    })
 }
 
 /// Pairs one `same-change` call answers for at most.

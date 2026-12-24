@@ -121,6 +121,17 @@ export function wentWords(short: string, went: DeletedWith): string {
     : `${deleted} ${gone} githost found nothing like that, but couldn't look everywhere.`;
 }
 
+/** The same of a codespace an agent was to start in and never began in: it left nothing there (githost/githost#983). */
+export function wentUnbegunWords(short: string, went: DeletedWith): string {
+  const deleted = `The codespace ${short} was going to start in`;
+  const before = `before ${short} began there`;
+  return went.why === "unused"
+    ? `${deleted} slept for longer than it's kept, so it was deleted ${before}.`
+    : went.why === "access"
+      ? `${deleted} was deleted ${before}, because its person no longer has access to its repository.`
+      : `${deleted} was deleted ${before}.`;
+}
+
 /**
  * What a live agent left in codespaces it no longer runs in (`sessions`, newest first), each codespace's newest: what
  * waits for that codespace to start, or stays there. On githost's own machine it's saved right away. What was saved, or is gone, is its session's page's to say: there

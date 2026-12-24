@@ -332,6 +332,40 @@ void test("one that begins to wait for the reader is named, for as long as it's 
   assert.equal(said.at(-1), "3 more are waiting for you");
 });
 
+void test("rows that only come after the last are written at once, since nothing moves for them", () => {
+  const d = doc(list("", ""));
+  const said: string[] = [];
+  const hold = (h: HeldBack): void => {
+    said.push(heldWords(h));
+  };
+  update(d, doc(list("", row("a", "asks", true))), hold);
+  const first = one(d, "li");
+  update(
+    d,
+    doc(list("", row("a", "asks", true) + row("b", "asks too", true))),
+    hold,
+  );
+  assert.deepEqual(read(d), ["asks", "asks too"]);
+  assert.equal(one(d, "li"), first);
+  // One that comes before them would push them down, and one that goes would pull them up.
+  update(
+    d,
+    doc(
+      list(
+        "",
+        row("c", "first", true) +
+          row("a", "asks", true) +
+          row("b", "asks too", true),
+      ),
+    ),
+    hold,
+  );
+  assert.deepEqual(read(d), ["asks", "asks too"]);
+  update(d, doc(list("", row("b", "asks too", true))), hold);
+  assert.deepEqual(read(d), ["asks", "asks too"]);
+  assert.deepEqual(said, ["", "", "c is waiting for you", "1 changed"]);
+});
+
 void test("a row somebody writes in is left, and the others still say what's so", () => {
   const d = doc(
     list(
@@ -346,4 +380,27 @@ void test("a row somebody writes in is left, and the others still say what's so"
   );
   assert.ok(d.querySelector("textarea") !== null);
   assert.deepEqual(read(d), ["", "three"]);
+});
+
+void test("one that already waited under the rows isn't said to begin when it moves up into them", () => {
+  const under = (...keys: readonly string[]): string =>
+    `<li data-live-key="also" data-live-also='${JSON.stringify(keys)}'>Also waiting</li>`;
+  const d = doc(
+    list(
+      "",
+      row("a", "asks", true) +
+        row("b", "asks too", true) +
+        under("review /ada/tides/pull/5", "c"),
+    ),
+  );
+  const said: string[] = [];
+  const hold = (h: HeldBack): void => {
+    said.push(heldWords(h));
+  };
+  // a was seen to, so there's room for c; then d begins to wait.
+  const moved = row("b", "asks too", true) + row("c", "asks as well", true);
+  update(d, doc(list("", moved)), hold);
+  assert.deepEqual(read(d), ["asks", "asks too", "Also waiting"]);
+  update(d, doc(list("", row("d", "new", true) + moved)), hold);
+  assert.deepEqual(said, ["2 changed", "d is waiting for you"]);
 });
