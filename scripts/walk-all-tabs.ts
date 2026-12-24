@@ -15,7 +15,7 @@ export default async function walk(w: Walk): Promise<void> {
     repository: "/harbor/host",
     issues: "/harbor/host/issues",
     organization: "/harbor",
-    agent: "/harbor/lead",
+    agent: "/agents/harbor/lead",
     pull: "/harbor/host/pull/29",
     files: "/harbor/host/pull/29/files",
   };
