@@ -251,18 +251,41 @@ void test("nothing is sent where nobody can be asked, nor where what's said may 
     undefined,
   );
   assert.deepEqual(g.opened, []);
-  for (const goes of [
-    { rule: "clear", shared: false },
-    { rule: "clear", shared: undefined },
-    { rule: "held", shared: false },
-    { rule: "held", shared: undefined },
-    { rule: "unknown", shared: false },
-    { rule: "unknown", shared: undefined },
-  ] as const) {
-    const h = githost(goes);
+  // Not known yet whether its person shares the conversation.
+  for (const rule of ["clear", "held", "unknown"] as const) {
+    const h = githost({ rule, shared: undefined });
     assert.equal(await h.step("t1", { command: "x" }), undefined);
     assert.deepEqual(h.opened, []);
   }
+});
+
+void test("a conversation its person hasn't shared: githost hears only that something is asked, again after it was away, and allows nothing (githost#1005)", async () => {
+  for (const rule of ["clear", "held", "unknown"] as const) {
+    const g = githost({ rule, shared: false });
+    const held = g.step("t1", { command: "cat secret-plan" }, { helper: "h1" });
+    assert.equal(await waits(held), true);
+    const bare = {
+      step: "t1",
+      tool: "",
+      input: "",
+      digest: sha(""),
+      hidden: "unshared",
+    };
+    assert.deepEqual(g.opened, [bare]);
+    // githost gave it up meanwhile.
+    g.kept.clear();
+    g.questions.back();
+    assert.equal(await waits(held), true);
+    assert.deepEqual(g.opened, [bare, bare]);
+    g.answer("q2", { allow: true });
+    assert.equal(await held, undefined);
+    assert.deepEqual(g.over, [["q2", "only_there"]]);
+  }
+  // A githost that doesn't know the word says no once, and the terminal has the question as ever.
+  const older = githost({ rule: "clear", shared: false });
+  older.down.refuse = true;
+  assert.equal(await waits(older.step("t1", { command: "ls" })), true);
+  assert.deepEqual(older.opened, []);
 });
 
 void test("kept here by a data rule, or by nobody saying whether one applies: githost hears only that, and allows nothing", async () => {

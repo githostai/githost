@@ -5027,7 +5027,8 @@ export class Questions {
       () => step.over !== undefined,
     );
     if (on === undefined) return undefined;
-    // A data rule there, or nobody saying whether one applies: that something is asked, and why it's answered there.
+    // A data rule there, nobody saying whether one applies, or a conversation its person hasn't shared: that something
+    // is asked, and why it's answered there.
     const stays = may === "yes" ? undefined : may;
     const { text, hidden } =
       stays !== undefined
@@ -5078,17 +5079,17 @@ export class Questions {
 
   /**
    * Whether what's asked may go to githost: `rule` where a data rule keeps it here, `unsaid` where Claude Code hasn't
-   * said whether one does, and "no" where its person hasn't shared the conversation, so that githost hears nothing at
-   * all. As a session begins, Claude Code may not know its account's data rules yet, nor githost its person's yes:
-   * asked again for a minute, while the question stands.
+   * said whether one does, `unshared` where its person hasn't said that the conversation may go to githost, and "no"
+   * where that isn't known, so that githost hears nothing at all. As a session begins, Claude Code may not know its
+   * account's data rules yet, nor githost its person's yes: asked again for a minute, while the question stands.
    */
   private async may(
     step: AskedStep,
-  ): Promise<"yes" | "no" | "rule" | "unsaid"> {
+  ): Promise<"yes" | "no" | "rule" | "unsaid" | "unshared"> {
     let last: Goes = { rule: "unknown", shared: undefined };
     for (let n = 0; n < 30 && step.over === undefined; n++) {
       last = await this.dock.goes();
-      if (last.shared === false) return "no";
+      if (last.shared === false) return "unshared";
       if (last.shared === true && last.rule !== "unknown")
         return last.rule === "held" ? "rule" : "yes";
       await this.dock.sleep(2000);
@@ -5162,10 +5163,12 @@ export class Questions {
       const { rule, shared } = await this.dock.goes();
       const on = await this.dock.isOn().catch(() => false);
       const may =
-        rule !== "unknown" &&
-        rule !== "held" &&
-        shared === true &&
-        (on || step.sent["hidden"] === "off");
+        // Nothing of what's asked is in it.
+        (step.sent["hidden"] === "unshared" && shared !== undefined) ||
+        (rule !== "unknown" &&
+          rule !== "held" &&
+          shared === true &&
+          (on || step.sent["hidden"] === "off"));
       if (may && (await this.tell(step, step.sent))) return;
       await this.dock.sleep(n * 2000);
     }
@@ -5328,7 +5331,7 @@ export function answersLine(on: boolean, stop: AnswersStop): string {
       return `Not in this window: it's signed in to githost as you and not as an agent, so githost isn't told what Claude Code asks here. To be asked on your phone, give the work to an agent. ${on ? `In your agents' windows on this computer it's on. Off: ${off}.` : `In your agents' windows on this computer it's off. On: /${ANSWERS_COMMAND} on.`}`;
     case "unshared":
       return on
-        ? `On, but not for this conversation yet: githost isn't told what Claude Code asks here until you say yes to sharing the conversation, on this computer's page on githost (Settings › Computers). Off: ${off}.`
+        ? `On, but not for this conversation yet: githost tells you that something is asked here, and not what, until you say yes to sharing the conversation, on this computer's page on githost (Settings › Computers). Off: ${off}.`
         : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone, say yes to sharing this conversation, on this computer's page on githost (Settings › Computers), and type /${ANSWERS_COMMAND} on. Your yes to a command there then runs it here.`;
     case "rule":
       return `${on ? "On, but not" : "Off, and not possible"} for this conversation: your Claude account has a data rule that keeps what's said here off githost, so Claude Code's questions are answered here.${on ? ` Off: ${off}.` : ""}`;

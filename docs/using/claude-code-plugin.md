@@ -195,7 +195,7 @@ This is what githost's does:
   ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
   waiting for you, and say that the session is open, with your computer's name and the conversation's id. In an
-  agent's session they also say when it's working, the tokens each turn used, what it's waiting on when it stops,
+  agent's session they also say when it's working, the tokens each turn used, that Claude Code asks you something, what it's waiting on when it stops,
   and how many commands or helpers are still running, never what they are.
 - **What's said in a session you open goes to githost only if it's an agent's session and you've said yes** to
   [sharing it from this computer](agents.md#read-its-conversation). Signed in as yourself, it never goes.
@@ -224,10 +224,10 @@ answer on githost can't change it, and neither can a repository's settings.
 **On your own computer,** [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.
 
-**What's asked goes to githost only where the conversation may.** Where a data rule covers it, nothing of it is sent, and in a window
-whose conversation you haven't said yes to sharing, githost isn't told that anything is asked. With an API key or through a gateway, Claude Code may
-not say whether a data rule applies, and the plugin then sends nothing of what's asked. While answering from githost is
-off, githost hears that something is asked, and not what.
+**What's asked goes to githost only where the conversation may.** Otherwise your agent's window tells githost that something
+is asked, so that your phone can ring, and nothing of what: where a data rule covers it, where you haven't said yes to
+sharing its conversation, and while answering from githost is off. The same goes for an API key or a gateway, where
+Claude Code may not say whether a data rule applies.
 
 **An agent that githost starts doesn't have the services you've connected to Claude Code,** such as Linear. An agent in a
 window you open yourself does. On your own computer, the runner's [`strict_mcp`](../api/runners.md) setting can give every
