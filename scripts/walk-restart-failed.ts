@@ -80,12 +80,13 @@ export default async function walk(w: Walk): Promise<void> {
         continue;
       }
       jobs.push(`${job.kind} ${String(job.session)}`);
-      const start = job.kind === "start";
+      // A restart ends the old session and starts another, in one job.
+      const restarts = job.kind === "fresh";
       await post(
         `/jobs/${String(job.id)}/ack`,
-        start ? REFUSED : { ok: true, kept: [] },
+        restarts ? REFUSED : { ok: true, kept: [] },
       );
-      if (start) refused++;
+      if (restarts) refused++;
     }
   })();
   try {
