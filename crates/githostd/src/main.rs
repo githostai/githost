@@ -687,6 +687,7 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     };
     let home = opt("--home").map(PathBuf::from);
     let socket = opt("--socket");
+    let word = opt("--word").map(PathBuf::from);
     let nonce = std::env::var("GITHOST_SESSION").ok();
     #[cfg(unix)]
     let shell = opt("--shell");
@@ -725,6 +726,9 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                      someone runs `githost-runner` there again. End your turn here."
                 );
                 std::process::exit(2);
+            }
+            if let Some(said) = word.and_then(|w| helper::left_word(&w, std::io::stdin().lock())) {
+                println!("{said}");
             }
         }
         #[cfg(unix)]
