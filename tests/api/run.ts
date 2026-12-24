@@ -1472,9 +1472,10 @@ async function main() {
         );
         const t = must(list.find(isPull), "the pull request's thread");
         eq(
-          [["author", "comment"].includes(t.reason), t.unread, t.subject.type],
-          [true, true, "PullRequest"],
-          `thread (reason ${t.reason})`,
+          [t.reason, t.unread, t.subject.type],
+          // alice is an agent, so hana's review of its pull request is an answer to it (githost#1028).
+          ["answered_you", true, "PullRequest"],
+          "the thread",
         );
         const n = (
           await ok<{ unread: number }>("GET", "/api/v3/notifications/count", {

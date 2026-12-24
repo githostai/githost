@@ -209,7 +209,10 @@ async function takeIn(
       : (subject.login ??
         (await context.ports.directory.logins([id])).get(id) ??
         fail(403, "forbidden", "a commit needs an account with a login"));
-  const linear = MergeOps.ruleFor(sql, ref)?.rule.linearHistory === true;
+  const rule = MergeOps.ruleFor(sql, ref)?.rule;
+  const linear =
+    rule?.linearHistory === true &&
+    (rule.enforceAdmins || allowed.role !== "admin");
   const granted = await grantWith(context, id, "push", borrowed);
 
   const receive = await BranchLand.hold(context);

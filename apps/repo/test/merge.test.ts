@@ -517,6 +517,25 @@ describe("merge: the gate", () => {
     });
     expect(lax.blockers).toEqual([]);
     expect(lax.bypassed.map((b) => b.rule)).toEqual(["required_status_checks"]);
+    // A lock holds everyone the rule holds, and skips like the rest of it for an administrator it doesn't.
+    const locked = (enforceAdmins: boolean) =>
+      evaluate({
+        ...base,
+        protection: protectedBy({
+          ...Protection.MIGRATED,
+          enforceAdmins,
+          reviews: null,
+          lock: true,
+        }),
+        who: {
+          acting: acting(OWNER, "admin"),
+          bypass: true,
+          reviewers: ALL_WRITE,
+        },
+      });
+    expect(locked(true).blockers.map((b) => b.rule)).toEqual(["lock_branch"]);
+    expect(locked(false).blockers).toEqual([]);
+    expect(locked(false).bypassed.map((b) => b.rule)).toEqual(["lock_branch"]);
     const passing = evaluate({
       ...base,
       protection: rule,

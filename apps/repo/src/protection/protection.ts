@@ -46,6 +46,12 @@ interface ProtectionBypassTeam {
   readonly slug: string;
 }
 
+/** A rule switched off: who did it and when. It's kept whole, and nothing in it is applied (githost#603). */
+interface ProtectionOff {
+  readonly byId: Repo.AccountId | null;
+  readonly at: Repo.Millis;
+}
+
 interface ProtectionRule {
   readonly reviews: ProtectionReviews | null;
   readonly checks: ProtectionRequiredChecks | null;
@@ -62,6 +68,8 @@ interface ProtectionRule {
   readonly bypassTeams: readonly ProtectionBypassTeam[];
   /** Merges into the branch go through its merge queue, or null. */
   readonly mergeQueue: ProtectionQueueConfig | null;
+  /** Null while the rule is on. Off, its pattern is as if it had no rule, so a broader one may cover it. */
+  readonly off: ProtectionOff | null;
 }
 
 interface ProtectionRef {
@@ -99,6 +107,8 @@ interface ProtectionRuleWrite {
   readonly deletions: boolean;
   /** Absent: as the pattern's rule has it, off for a new one. */
   readonly blockCreations?: boolean | undefined;
+  /** Whether the rule applies. Absent: as the pattern's rule has it, on for a new one. */
+  readonly on?: boolean | undefined;
   readonly lock: boolean;
   readonly conversationResolution: boolean;
   readonly bypass: readonly Repo.AccountId[];
@@ -117,9 +127,9 @@ interface ProtectionSummary extends ProtectionRef {
   readonly pr: boolean;
   readonly bypass: readonly Repo.AccountId[];
   readonly bypassTeams: readonly number[];
-  /** Off: repository admins bypass too. */
+  /** Off: the rule doesn't hold repository admins at all. */
   readonly enforceAdmins: boolean;
-  /** Nothing changes the ref. */
+  /** Nobody held to the rule changes the ref. */
   readonly lock: boolean;
   readonly deletions: boolean;
   /** Creating the ref is refused, except for a bypass. */
@@ -150,6 +160,7 @@ const MIGRATED: ProtectionRule = {
   bypass: [],
   bypassTeams: [],
   mergeQueue: null,
+  off: null,
 };
 
 function protectionSummary(v: ProtectionVal): ProtectionSummary {
@@ -169,11 +180,16 @@ function protectionSummary(v: ProtectionVal): ProtectionSummary {
   };
 }
 
+/** The approvals a rule asks for: that somebody other than the last pusher approves asks for one, whatever the count. */
+const approvalsOf = (r: ProtectionReviews | null): number =>
+  r === null ? 0 : Math.max(r.count, r.lastPush ? 1 : 0);
+
 export type {
   ProtectionRef as Ref,
   ProtectionVal as Val,
   ProtectionRules as Rules,
   ProtectionRule as Rule,
+  ProtectionOff as Off,
   ProtectionRuleWrite as RuleWrite,
   ProtectionReviews as Reviews,
   ProtectionRequiredChecks as RequiredChecks,
@@ -181,4 +197,10 @@ export type {
   ProtectionBypassTeam as BypassTeam,
   ProtectionSummary as Summary,
 };
-export { MAX_RULES, MAX_BYPASS, MIGRATED, protectionSummary as summary };
+export {
+  MAX_RULES,
+  MAX_BYPASS,
+  MIGRATED,
+  approvalsOf,
+  protectionSummary as summary,
+};
