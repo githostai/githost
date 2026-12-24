@@ -55,8 +55,9 @@ pub struct Limits {
     pub ignored: usize,
     /// How much goes in one push.
     pub sizes: Sizes,
-    /// Go on past a file that can't be read, and say so in [`Kept::unread`]. Otherwise nothing is saved, and the folder
-    /// is there to try again.
+    /// This is the last try, so what can't be read now isn't waited for. Otherwise a disk that failed to read a file
+    /// makes this a failed save, though all the rest is saved: the folder stays, to try that file again. One that
+    /// nobody but its owner may read holds up nothing either way.
     pub past_unread: bool,
 }
 
@@ -175,13 +176,17 @@ pub struct Kept {
     /// Why it failed, where somebody can do something about it (auth's codespace.ts CodespaceUnsavedFor).
     #[serde(skip)]
     pub because: Option<&'static str>,
-    /// The files left out for their size, or past the caps, as people read them. An answer says how many, and its
-    /// notes name the first few.
+    /// The files left out, as people read them: for their size, past the caps, or as they couldn't be read. An answer
+    /// says how many, and its notes name the first few.
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "counted")]
     pub left_out: Vec<String>,
     /// The files and folders in it that couldn't be read, by where each is in the clone as [`name_of`] writes it.
     #[serde(skip)]
     pub unread: Vec<String>,
+    /// What of those another try may read, and why not now: the save isn't done until they are, though all the rest is
+    /// saved. An answer says it, so that the next try looks at this clone again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub again: Option<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
@@ -198,11 +203,7 @@ pub struct Kept {
 pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
     if all {
         "saved"
-    } else if !kept.is_empty()
-        && kept
-            .iter()
-            .all(|k| k.elsewhere || matches!(k.result, "kept" | "nothing"))
-    {
+    } else if !kept.is_empty() && kept.iter().all(|k| k.elsewhere || k.is_done()) {
         "left"
     } else {
         "later"
@@ -213,6 +214,11 @@ pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
 pub const TOO_MANY: &str = "there are too many folders to look in all of them for clones";
 
 impl Kept {
+    /// Whether another try has nothing to add.
+    pub fn is_done(&self) -> bool {
+        matches!(self.result, "kept" | "nothing") && self.again.is_none()
+    }
+
     /// Whether it's to be named once its folder is asked about again: it's on a branch, or some of it isn't saved.
     pub fn stays_named(&self) -> bool {
         self.result == "kept"
@@ -235,6 +241,7 @@ impl Kept {
             because: None,
             left_out: Vec::new(),
             unread: Vec::new(),
+            again: None,
             remote: None,
             commits: 0,
             holds: None,
@@ -595,6 +602,29 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
 /// How a note says files of a repository weren't saved with the rest of its work.
 const LEFT_OUT: &str = "file(s) left out";
 
+/// The same of files that couldn't be read, after how many. The person's page reads it (left-work.ts `leftOutWords`).
+const UNREAD: &str = "file(s) left out, or folder(s), as they couldn't be read";
+
+/// How many files and folders one of `notes` says couldn't be read.
+pub fn unread_in<'a>(notes: impl IntoIterator<Item = &'a str>) -> u64 {
+    notes
+        .into_iter()
+        .filter_map(|n| {
+            n.split_once(' ')
+                .filter(|(_, rest)| rest.starts_with(UNREAD))
+        })
+        .filter_map(|(count, _)| count.parse::<u64>().ok())
+        .sum()
+}
+
+/// Whether no other try will read it, while it is as it is: somebody closed it to this user, or its path is too long.
+/// githost-runner never opens one for itself, with `sudo` or a change of its mode: who may read it is somebody's word,
+/// and a save goes where many can (githost#985).
+fn shut(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{InvalidFilename, PermissionDenied};
+    matches!(e.kind(), PermissionDenied | InvalidFilename)
+}
+
 /// Whether a repository's note says some of its files weren't saved, though the rest was.
 pub fn says_left_out(note: &str) -> bool {
     note.contains(LEFT_OUT)
@@ -763,6 +793,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         because: None,
         left_out: Vec::new(),
         unread: Vec::new(),
+        again: None,
         remote: None,
         commits: 0,
         // Before anything is read to save: what changes meanwhile then differs from it.
@@ -771,7 +802,11 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
             .and_then(|until| crate::clone_state::digest(workdir, repo_dir, until)),
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
-        Ok(()) => {}
+        Ok(()) => {
+            if let Some(why) = &k.again {
+                k.notes.insert(0, why.clone());
+            }
+        }
         Err(m) => {
             if k.result != "skipped" {
                 k.result = "failed";
@@ -1127,7 +1162,7 @@ fn keep_inner(
         let sent = to_lfs(repo_dir, &large, &snap.left_out, ctx, &url, http);
         let (whole, late) = (sent.whole, sent.late);
         unsent = late;
-        if !sent.there.is_empty() {
+        if !sent.looked.is_empty() {
             noted.clear();
             // Before the next is made: each may hold half a gigabyte.
             snap.data.clear();
@@ -1136,7 +1171,7 @@ fn keep_inner(
                 repo_dir,
                 &apart,
                 ctx.limits,
-                Reads::All(&was, &sent.there),
+                Reads::All(&was, &sent.looked),
                 &mut noted,
             )?;
         }
@@ -1155,8 +1190,23 @@ fn keep_inner(
     }
     k.notes.append(&mut noted);
     let left_out = std::mem::take(&mut snap.left_out);
-    k.left_out = left_out.iter().map(|n| said_path(n)).collect();
     k.unread = std::mem::take(&mut snap.unread);
+    if !k.unread.is_empty() {
+        let goes = if ctx.agents_own {
+            ", and go with the machine"
+        } else {
+            ""
+        };
+        let names: Vec<String> = k.unread.iter().map(|n| said_path(n)).collect();
+        k.notes
+            .push(format!("{} {UNREAD}{goes}: {}", names.len(), named(&names)));
+    }
+    k.left_out = left_out
+        .iter()
+        .chain(&k.unread)
+        .map(|n| said_path(n))
+        .collect();
+    k.again = snap.again.take().filter(|_| !ctx.limits.past_unread);
     let mut left = Beside {
         large: Vec::new(),
         changed: snap
@@ -1323,6 +1373,7 @@ fn keep_inner(
                 next: &next,
                 branch: &mut branch,
                 parts: &mut parts,
+                again: k.again.is_some(),
             },
             ready,
             &advertised,
@@ -1700,10 +1751,14 @@ fn within(workdir: &Path, at: &Path) -> Option<String> {
     name_of(at.strip_prefix(workdir.real().ok()?).ok()?)
 }
 
+/// Files that were read whole for Git LFS, by name: the pointer of each that's there now, which is taken for it, or
+/// why it couldn't be read.
+type Looked = BTreeMap<String, std::io::Result<crate::lfs::Pointer>>;
+
 /// What became of a clone's uncommitted files that belong in Git LFS.
 struct ToLfs {
-    /// The pointer each has there now.
-    there: BTreeMap<String, crate::lfs::Pointer>,
+    /// Those that are there, and those too large to go whole that couldn't be read.
+    looked: Looked,
     /// Those that aren't there.
     whole: Vec<String>,
     /// Why one that can't go whole with the rest isn't there yet.
@@ -1724,7 +1779,7 @@ fn to_lfs(
     let refname = format!("refs/heads/{}", ctx.branch);
     let left = ctx.until.saturating_duration_since(Instant::now());
     let mut out = ToLfs {
-        there: BTreeMap::new(),
+        looked: BTreeMap::new(),
         whole: Vec::new(),
         late: None,
     };
@@ -1744,7 +1799,16 @@ fn to_lfs(
             .into_iter()
             .filter_map(|name| {
                 let at = repo_dir.join(path_of(name));
-                let is = crate::lfs::Pointer::of(open_itself(&at).ok()?).ok()?;
+                let is = match open_itself(&at).and_then(crate::lfs::Pointer::of) {
+                    Ok(is) => is,
+                    Err(e) => {
+                        // One that goes whole is read again for that, which says so.
+                        if left_out.contains(name) {
+                            out.looked.insert(name.clone(), Err(e));
+                        }
+                        return None;
+                    }
+                };
                 let at = vec![at];
                 Some((
                     name,
@@ -1761,7 +1825,7 @@ fn to_lfs(
         for (name, f) in files {
             match not.get(&f.is.oid) {
                 None => {
-                    out.there.insert(name.clone(), f.is);
+                    out.looked.insert(name.clone(), Ok(f.is));
                 }
                 Some(Not::Yet(why, said)) if left_out.contains(name) => {
                     more(&mut why_late, *why, said);
@@ -1991,6 +2055,8 @@ struct Sending<'a, N> {
     branch: &'a mut String,
     /// The parts of it on githost once this ends.
     parts: &'a mut usize,
+    /// Whether the same is to be saved again, for a file that couldn't be read ([`Kept::again`]).
+    again: bool,
 }
 
 /// Why a try at sending ended.
@@ -2017,10 +2083,10 @@ fn send<N: Fn(&[(String, ObjectId)]) -> String>(
 ) -> Res<ObjectId> {
     let what = ready.what();
     if let Some(half) = Halfway::read(to.git_dir, to.url) {
-        // Asked again for another clone's sake, a codespace's keep has this one saved. A public repository doesn't say
-        // so to a push, and it would go to a branch of its own each time. One deleted since stays deleted.
-        if !to.ctx.bundle
-            && half.whole.as_deref() == Some(&what)
+        // Asked again for another clone's sake, or for a file that couldn't be read, a save has this saved. A public
+        // repository doesn't say so to a push, and it would go to a branch of its own each time. One deleted since
+        // stays deleted.
+        if half.whole.as_deref() == Some(&what)
             && let Ok(at) = ObjectId::from_hex(half.sent.as_bytes())
         {
             *to.branch = half.branch;
@@ -2142,7 +2208,7 @@ fn one_try<N>(
             Ok(())
         },
     )?;
-    if to.ctx.bundle {
+    if to.ctx.bundle && !to.again {
         Halfway::done(to.git_dir);
     } else {
         Halfway {
@@ -2593,8 +2659,10 @@ struct Snap {
     left_out: Vec<String>,
     /// New and changed files that its `.gitattributes` keep in Git LFS, and that aren't pointers.
     large: Vec<String>,
-    /// As in [`Kept::unread`].
+    /// As in [`Kept::unread`], outermost only.
     unread: Vec<String>,
+    /// As in [`Kept::again`].
+    again: Option<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -2607,8 +2675,8 @@ pub const RUNNERS_OWN: &str = ".xdg";
 /// taken as that, at any size, and counts toward no limit, since it's in the clone's history already.
 #[derive(Clone, Copy)]
 enum Reads<'a> {
-    /// With the files that are in Git LFS already, by name: each is taken as its pointer.
-    All(&'a Files, &'a BTreeMap<String, crate::lfs::Pointer>),
+    /// With what came of sending files to Git LFS.
+    All(&'a Files, &'a Looked),
     Names(&'a Files),
 }
 
@@ -2688,8 +2756,8 @@ fn snapshot(
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
     let none = BTreeMap::new();
-    let (was, reads, in_lfs) = match reads {
-        Reads::All(was, in_lfs) => (was, true, in_lfs),
+    let (was, reads, looked) = match reads {
+        Reads::All(was, looked) => (was, true, looked),
         Reads::Names(was) => (was, false, &none),
     };
     let mut attributes = repo
@@ -2716,6 +2784,7 @@ fn snapshot(
         left_out: Vec::new(),
         large: Vec::new(),
         unread: Vec::new(),
+        again: None,
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -2740,12 +2809,23 @@ fn snapshot(
     let mut skipped_cap = Vec::new();
     // Files and folders that are there and can't be read: said, as what they hold is only on this disk.
     let unread = std::cell::RefCell::new(Vec::new());
+    let again = std::cell::RefCell::new(None);
     // Whether it's there.
     let missed = |rel: &str, e: &std::io::Error| {
         use std::io::ErrorKind::{NotADirectory, NotFound};
-        let there = !matches!(e.kind(), NotFound | NotADirectory);
+        // A link in its path that leads round to itself is no file either.
+        #[cfg(unix)]
+        let round = e.raw_os_error() == Some(libc::ELOOP);
+        #[cfg(windows)]
+        let round = false;
+        let there = !round && !matches!(e.kind(), NotFound | NotADirectory);
         if there {
             unread.borrow_mut().push(rel.to_string());
+            if !shut(e) {
+                again.borrow_mut().get_or_insert_with(|| {
+                    format!("{} couldn't be read just now: {e}", said_path(rel))
+                });
+            }
         }
         there
     };
@@ -2754,20 +2834,29 @@ fn snapshot(
 
     let mut read_file = |rel: &str, snap: &mut Snap, total: &mut u64| -> Res<()> {
         let path = root.join(path_of(rel));
+        // One that's there and can't be read stays as it was last committed: nobody deleted it.
+        let as_it_was = |snap: &mut Snap, e: &std::io::Error| {
+            if missed(rel, e)
+                && let Some(before) = was.get(rel)
+            {
+                snap.files.insert(rel.to_string(), *before);
+            }
+        };
         let md = match std::fs::symlink_metadata(&path) {
             Ok(md) => md,
             Err(e) => {
-                if missed(rel, &e)
-                    && let Some(as_it_was) = was.get(rel)
-                {
-                    snap.files.insert(rel.to_string(), *as_it_was);
-                }
+                as_it_was(snap, &e);
                 return Ok(());
             }
         };
         let (mode, data) = if md.file_type().is_symlink() {
-            let t = std::fs::read_link(&path).map_err(e)?;
-            (0o120000, t.as_os_str().as_encoded_bytes().to_vec())
+            match std::fs::read_link(&path) {
+                Ok(t) => (0o120000, t.as_os_str().as_encoded_bytes().to_vec()),
+                Err(e) => {
+                    as_it_was(snap, &e);
+                    return Ok(());
+                }
+            }
         } else if md.is_file() {
             // Windows keeps no executable bit: every file there is a plain one.
             #[cfg(unix)]
@@ -2788,13 +2877,28 @@ fn snapshot(
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());
             }
-            if let Some(p) = in_lfs.get(rel) {
-                let data = p.text().into_bytes();
-                let id = hash(Kind::Blob, &data)?;
-                snap.files.insert(rel.to_string(), (mode, id));
-                snap.data.insert(id, data);
-                return Ok(());
+            match looked.get(rel) {
+                Some(Ok(p)) => {
+                    let data = p.text().into_bytes();
+                    let id = hash(Kind::Blob, &data)?;
+                    snap.files.insert(rel.to_string(), (mode, id));
+                    snap.data.insert(id, data);
+                    return Ok(());
+                }
+                Some(Err(e)) => {
+                    as_it_was(snap, e);
+                    return Ok(());
+                }
+                None => {}
             }
+            // Before its size: one that can't be opened can't be downloaded either.
+            let mut file = match open_itself(&path) {
+                Ok(f) => f,
+                Err(e) => {
+                    as_it_was(snap, &e);
+                    return Ok(());
+                }
+            };
             if reads && md.len() > 0 && keeps_in_lfs(rel) && !is_pointer(&path, md.len()) {
                 snap.large.push(rel.to_string());
             }
@@ -2819,17 +2923,9 @@ fn snapshot(
                 return Ok(());
             }
             let mut data = Vec::new();
-            match open_itself(&path).and_then(|mut f| f.read_to_end(&mut data)) {
-                Ok(_) => {}
-                Err(x) if lim.past_unread => {
-                    if missed(rel, &x)
-                        && let Some(as_it_was) = was.get(rel)
-                    {
-                        snap.files.insert(rel.to_string(), *as_it_was);
-                    }
-                    return Ok(());
-                }
-                Err(x) => return Err(e(x)),
+            if let Err(e) = file.read_to_end(&mut data) {
+                as_it_was(snap, &e);
+                return Ok(());
             }
             (mode, data)
         } else {
@@ -2965,13 +3061,19 @@ fn snapshot(
             names(&skipped_cap)
         ));
     }
-    snap.unread = unread.into_inner();
-    if !snap.unread.is_empty() {
-        notes.push(format!(
-            "{} {LEFT_OUT}, or folder(s), as they couldn't be read",
-            snap.unread.len()
-        ));
-    }
+    let mut unread: Vec<String> = unread.into_inner();
+    unread.sort();
+    unread.dedup();
+    // A folder says it for all that's in it.
+    snap.unread = unread
+        .iter()
+        .filter(|n| {
+            !n.match_indices('/')
+                .any(|(at, _)| unread.iter().any(|u| *u == n[..at]))
+        })
+        .cloned()
+        .collect();
+    snap.again = again.into_inner();
     if !nested.is_empty() {
         let shown: Vec<String> = nested
             .iter()
@@ -3058,6 +3160,64 @@ fn build_tree<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// githost/githost#985
+    #[test]
+    fn a_save_waits_for_a_file_another_try_may_read_and_for_no_other() {
+        // Refused by its mode, and a path too long to open.
+        #[cfg(unix)]
+        for (no, never) in [
+            (libc::EACCES, true),
+            (libc::EPERM, true),
+            (libc::ENAMETOOLONG, true),
+            (libc::EIO, false),
+            (libc::EMFILE, false),
+            (libc::ESTALE, false),
+        ] {
+            let error = std::io::Error::from_raw_os_error(no);
+            assert_eq!(shut(&error), never, "{error}");
+        }
+        let kept = |again: Option<&str>| Kept {
+            result: "kept",
+            again: again.map(str::to_string),
+            ..Kept::folder_failed(String::new())
+        };
+        let (done, waits) = (kept(None), kept(Some("a.bin couldn't be read just now")));
+        assert!(done.is_done() && !waits.is_done());
+        assert_eq!(work_of(&[done, waits], false), "later");
+    }
+
+    /// One is opened and never read to its end before it's sent, so a disk that fails partway shows only then.
+    #[test]
+    fn a_large_file_that_fails_partway_is_named_as_one_that_couldnt_be_read_and_holds_up_nothing() {
+        let root = std::env::temp_dir().join(format!("githostd-partway-{}", std::process::id()));
+        let repo = gix::init(&root).unwrap();
+        std::fs::write(root.join("a.bin"), [0; 64]).unwrap();
+        std::fs::write(root.join("notes.md"), "notes").unwrap();
+        let lim = Limits {
+            file_bytes: 32,
+            ..Limits::default()
+        };
+        let before = (0o100644, ObjectId::null(gix::hash::Kind::Sha1));
+        let was = Files::from([("a.bin".to_string(), before)]);
+        let look = |looked: &Looked| {
+            let mut notes = Vec::new();
+            let snap = snapshot(&repo, &root, &[], lim, Reads::All(&was, looked), &mut notes);
+            (snap.unwrap(), notes)
+        };
+        let (snap, notes) = look(&Looked::new());
+        assert_eq!(snap.left_out, ["a.bin"]);
+        assert!(snap.again.is_none() && says_left_out(&notes[0]));
+        let failed = std::io::Error::other("the disk said no");
+        let (snap, notes) = look(&Looked::from([("a.bin".to_string(), Err(failed))]));
+        assert!(snap.left_out.is_empty() && notes.is_empty(), "{notes:?}");
+        assert_eq!(snap.unread, ["a.bin"]);
+        let again = snap.again.unwrap();
+        assert!(again.contains("a.bin couldn't be read just now"), "{again}");
+        assert_eq!(snap.files["a.bin"], before);
+        assert!(snap.files.contains_key("notes.md"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn work_waits_only_for_what_githost_could_still_take() {

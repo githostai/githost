@@ -717,7 +717,12 @@ function leftOf(
   if (
     kept === undefined ||
     save_failed === undefined ||
-    !kept.some((k) => k.result === "failed" || k.result === "skipped")
+    !kept.some(
+      (k) =>
+        k.result === "failed" ||
+        k.result === "skipped" ||
+        k.left_out !== undefined,
+    )
   )
     return kept;
   // First: a move too big for a message loses its last entries (outbox-actor.ts).
