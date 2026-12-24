@@ -293,7 +293,8 @@ it. So nothing ends a question the person can't have seen. Home's **Answer** ope
 since the page may show others. The agent's delivery names the message a person's words are about (`about_message`), and a
 closing quotes the question. An agent with no session, such as one that works with only a token, has no rest to keep a question on.
 Its row takes the oldest open one to a person from the home's messages (`ListingSql.asksMoved`), and so does its page
-(`asks` in the timeline's answer). So does one whose session ended with a question open
+(`asks` in the timeline's answer). Of one whose session ended, only
+the question that still waited as it ended and those asked since: an earlier one may have been answered in the agent's own window
 ([#1017](https://githost.ai/githost/githost/issues/1017)). A `covers` of 0 answers none. `asks: false` in a message takes back all that the
 agent had asked them in messages, and **Close without answering** ends only the question shown, by its id, settled as the button is pressed. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
 past the questions from before it, until it ends: the person may have answered in the agent's own window, which githost

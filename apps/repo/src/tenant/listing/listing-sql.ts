@@ -54,6 +54,7 @@ import type * as Ingest from "../ingest/ingest.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import { isObject } from "../tenant-parse.ts";
 import * as Status from "../status/status.ts";
+import * as Waiting from "../waiting/waiting.ts";
 import * as WaitingSql from "../waiting/waiting-sql.ts";
 import * as Listing from "./listing.ts";
 import * as ListingGoal from "./listing-goal.ts";
@@ -1283,27 +1284,46 @@ const ASKS_NOBODY: RunAsks = {
   machineName: null,
 };
 
-/** The most open questions looked through for one to a person: the rest are to agents. */
+/** The most open questions looked through for the one to show: it's the oldest that fits. */
 const MAX_LOOKED = 20;
 
-/** The oldest question it asked a person in a message that nobody has answered. */
-const openQuestion = (
-  sql: SqlStorage,
-  accountId: number,
-): ReturnType<typeof WaitingSql.selectQuestions>[number] | undefined =>
-  WaitingSql.selectQuestions(sql, accountId, MAX_LOOKED).find(
-    ({ otherId }) => !isAgentId(otherId),
-  );
+/**
+ * Whether an agent with no session still asks a question of its in a message that nobody has answered. One that never
+ * had a session does. Of one whose session has ended, only the question that was still said to wait as it ended (`thing`, as its
+ * row has it) and those asked since. An earlier one left Home as a later turn began, and its person may have answered
+ * it where the agent ran, which githost doesn't hear.
+ */
+const stillAsks =
+  (run: Pick<Listing.Run, "since" | "last">, thing: string | null) =>
+  ({ id, at }: { readonly id: string; readonly at: number }): boolean =>
+    run.last === null ||
+    thing === Waiting.messageThing(id) ||
+    (run.since !== null && at > run.since);
 
 /**
  * What an agent with no session asks (githost#1017). Its account keeps whom it asks on its live session, so of one that
- * has none, as one that works with only a token, it says nothing. The messages here do.
+ * has none it says nothing, as of one that works with only a token. The messages here do: the oldest to a person that
+ * it still asks.
  */
-function openAsk(sql: SqlStorage, accountId: number): RunAsks {
-  const q = openQuestion(sql, accountId);
+function openAsk(
+  sql: SqlStorage,
+  accountId: number,
+  run: Pick<Listing.Run, "since" | "last">,
+  held: Pick<Row, "runAsksThing">,
+): RunAsks {
+  const asks = stillAsks(run, held.runAsksThing);
+  const q = WaitingSql.selectQuestions(sql, accountId, MAX_LOOKED).find(
+    (it) => !isAgentId(it.otherId) && asks(it),
+  );
   return q === undefined
     ? ASKS_NOBODY
-    : { ...ASKS_NOBODY, account: q.otherId, at: q.at, on: "message" };
+    : {
+        ...ASKS_NOBODY,
+        account: q.otherId,
+        at: q.at,
+        on: "message",
+        thing: Waiting.messageThing(q.id),
+      };
 }
 
 const asksColumns = (asks: RunAsks, saidAt: number): Patch => ({
@@ -1325,20 +1345,48 @@ const asksColumns = (asks: RunAsks, saidAt: number): Patch => ({
 const hasNoSession = (state: string): boolean =>
   state === "none" || state === "ended";
 
-/** The same for the agent's own page: undefined where it has a session, or its row is gone. */
-function selectOpenAsk(
+/** The questions it asked `person` in messages and still asks, the oldest first: of its oldest `limit` open ones. */
+function selectAskedOf(
   sql: SqlStorage,
   accountId: number,
-): ReturnType<typeof openQuestion> {
+  person: number,
+  limit: number,
+): ReturnType<typeof WaitingSql.selectQuestionsTo> {
+  const open = WaitingSql.selectQuestionsTo(sql, accountId, person, limit);
+  if (open.length === 0) return open;
   const row = sql
-    .exec<{ state: string }>(
-      "SELECT run_state AS state FROM agent_listing WHERE account_id = ?",
+    .exec<Pick<Row, "runState" | "runSince" | "runLast" | "runAsksThing">>(
+      "SELECT run_state AS runState, run_since AS runSince, run_last AS runLast, run_asks_thing AS runAsksThing " +
+        "FROM agent_listing WHERE account_id = ?",
       accountId,
     )
     .toArray()[0];
-  return row !== undefined && hasNoSession(row.state)
-    ? openQuestion(sql, accountId)
-    : undefined;
+  return row === undefined || !hasNoSession(row.runState)
+    ? open
+    : open.filter(
+        stillAsks({ since: row.runSince, last: row.runLast }, row.runAsksThing),
+      );
+}
+
+/** The question in a message that its row says it asks, for its own page: undefined for none, or where it has a session. */
+function selectOpenAsk(
+  sql: SqlStorage,
+  accountId: number,
+):
+  | { readonly id: string; readonly otherId: number; readonly at: number }
+  | undefined {
+  const row = sql
+    .exec<Pick<Row, "runState" | "runAsks" | "runAsksAt" | "runAsksThing">>(
+      "SELECT run_state AS runState, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_thing AS runAsksThing " +
+        "FROM agent_listing WHERE account_id = ?",
+      accountId,
+    )
+    .toArray()[0];
+  if (row === undefined || !hasNoSession(row.runState)) return undefined;
+  const id = Waiting.messageIn(row.runAsksThing);
+  return id === null || row.runAsks === null || row.runAsksAt === null
+    ? undefined
+    : { id, otherId: row.runAsks, at: row.runAsksAt };
 }
 
 /** In the write that asks, answers or ends a question of its in a message: its row says so, where it has no session to. */
@@ -1348,7 +1396,15 @@ function asksMoved(sql: SqlStorage, accountId: number, at: number): void {
     accountId,
     (held) =>
       hasNoSession(held.runState)
-        ? asksColumns(openAsk(sql, accountId), held.saidAt)
+        ? asksColumns(
+            openAsk(
+              sql,
+              accountId,
+              { since: held.runSince, last: held.runLast },
+              held,
+            ),
+            held.saidAt,
+          )
         : {},
     () => false,
     at,
@@ -1375,10 +1431,6 @@ function setRun(
   window: Listing.WindowKept | null,
   at: number,
 ): boolean {
-  const asks =
-    told.account === null && hasNoSession(run.state)
-      ? openAsk(sql, accountId)
-      : told;
   let changed = false;
   patch(
     sql,
@@ -1412,7 +1464,12 @@ function setRun(
         run_cause: run.cause,
         run_last: run.last,
         run_unbegun: run.unbegun === true ? 1 : null,
-        ...asksColumns(asks, held.saidAt),
+        ...asksColumns(
+          told.account === null && hasNoSession(run.state)
+            ? openAsk(sql, accountId, run, held)
+            : told,
+          held.saidAt,
+        ),
         run_answered: wroteBack?.account ?? null,
         run_answered_at: wroteBack?.at ?? null,
         goal,
@@ -2100,6 +2157,7 @@ export {
   selectWorkingFor,
   selectAsk,
   selectOpenAsk,
+  selectAskedOf,
   selectWaitersOn,
   stoppedAgain,
   tellPerson,
