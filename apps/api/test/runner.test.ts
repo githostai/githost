@@ -318,6 +318,7 @@ describe("the runner protocol's calls", () => {
         machine: { state: "ShuttingDown", since: 5, idle_timeout_minutes: 30 },
         claude_signed_in: false,
         disk_total: 9e9,
+        disk_largest: [{ path: "~/harbor/target", bytes: 5e9 }, { bytes: 5 }],
       },
     });
     expect(r.status).toBe(200);
@@ -327,6 +328,7 @@ describe("the runner protocol's calls", () => {
         machine: { state: "ShuttingDown", idle_timeout_minutes: 30 },
         claude_signed_in: false,
         disk_total: 9e9,
+        disk_largest: [{ path: "~/harbor/target", bytes: 5e9 }],
       }),
     );
   });
