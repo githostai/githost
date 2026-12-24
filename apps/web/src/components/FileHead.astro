@@ -37,7 +37,7 @@ const { repo, ref, path, view, previews = false, blame = true, meta, raw = { nam
 const file = path.split("/").at(-1) ?? path;
 const codeHref = previews ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(repo, ref, path);
 ---
-<div class="fh" data-file-bar data-outlined={outline === undefined ? undefined : ""}>
+<div class="fh" data-file-bar data-previews={previews ? "" : undefined} data-outlined={outline === undefined ? undefined : ""}>
   <p class="fh-where"><a href={repoPath(repo)}>{repo}</a><span aria-hidden="true">/</span><span class="fh-file">{file}</span></p>
   <nav class="subnav fh-views" aria-label="View">
     <ul>
@@ -49,7 +49,7 @@ const codeHref = previews ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(re
   {meta && <p class="fh-meta"><span>{meta}</span></p>}
   <div class="fh-actions">
     {history && <a class="btn btn-sm" href={commitsPath(repo, { ref: ref || null, path })}><Icon name="history" />History</a>}
-    <a class="btn btn-sm" href={raw.href}>{raw.name}</a>
+    <a class="btn btn-sm fh-raw" href={raw.href}>{raw.name}</a>
     <slot />
     {outline !== undefined && <OutlineButton for={outline} />}
   </div>
@@ -91,13 +91,16 @@ const codeHref = previews ? `${blobPath(repo, ref, path)}&plain=1` : blobPath(re
     .fh { gap: var(--space-inline); }
     /* The views in words, so the bar holds them, Raw, the pencil and the outline. */
     .fh-views :global(svg) { display: none; }
-    .fh-views :global(a) { padding-inline: var(--space-inline); }
     .fh-actions { gap: var(--space-pair); }
     .fh-actions > :global(.btn-invisible) { inline-size: var(--control-sm); padding-inline: 0; justify-content: center; }
     .fh-meta, .fh[data-stuck] .fh-where { display: none; }
   }
-  /* The narrowest phones, and a document with an outline: Delete is a press further, in the editor. */
+  /* A document's outline takes Raw's place on a phone: its Code view has Raw. */
+  @media (max-width: 47.99rem) {
+    .fh[data-outlined] .fh-raw { display: none; }
+  }
+  /* The narrowest phones, where three views and Raw fill the bar: Delete is a press further, in the editor. */
   @media (max-width: 23.99rem) {
-    .fh[data-outlined] .fh-actions > :global([data-delete]) { display: none; }
+    .fh[data-previews]:not([data-outlined]) .fh-actions > :global([data-delete]) { display: none; }
   }
 </style>
