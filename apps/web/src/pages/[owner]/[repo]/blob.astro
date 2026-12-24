@@ -18,7 +18,7 @@ import { cloneUrl, deletePath, editPath, framePath, linkRef, newBranchPath, shor
 import { indentStyle } from "../../../lib/diff";
 import { markedHtml } from "../../../lib/unseen-in-code";
 import Hl from "../../../components/Hl.astro";
-import TurnsNote from "../../../components/TurnsNote.astro";
+import HiddenNote from "../../../components/HiddenNote.astro";
 import { blobPath, branchesPath, bytes, commitsPath, rawPath, refName, treePath, repoParam } from "../../../lib/format";
 import { frontMatter, outline, splitTitle } from "../../../lib/doc";
 import { lfsPointer } from "@githost/lib/lfs";
@@ -183,7 +183,7 @@ const note = flash(Astro.url);
       ) : (
         <>
           <h2 class="sr-only">Contents</h2>
-          {lines && <TurnsNote lines={lines.map((text, i) => ({ n: i + 1, text }))} />}
+          {lines && <HiddenNote lines={lines.map((text, i) => ({ n: i + 1, text }))} />}
           <div class="body" tabindex="0" role="region" aria-label="File contents, scrollable">
             {lines ? (
               <table class="code hl lines"><tbody>{html
