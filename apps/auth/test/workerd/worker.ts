@@ -401,18 +401,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     }
     // What of a repository's own runs unasked, as a start reads it: the devcontainer.json's part and whose files they
     // are, as a test stored them (`devcontainer`, `stranger`), else none. `devcontainerFor` keeps whom it was read for.
-    // `older`: a repository still on 59, with the route it had, which answers the first of the two alone.
-    const older = (await this.ctx.storage.get<boolean>("older")) === true;
-    if (
-      request.method === "GET" &&
-      (url.pathname === "/starts/unasked" ||
-        url.pathname === "/starts/devcontainer")
-    ) {
-      if (older === (url.pathname === "/starts/unasked"))
-        return Response.json(
-          { type: "not-found", message: "No such route" },
-          { status: 404 },
-        );
+    if (request.method === "GET" && url.pathname === "/starts/unasked") {
       await this.ctx.storage.put("devcontainerFor", {
         owner: url.searchParams.get("owner"),
         chain: url.searchParams.get("chain"),
@@ -424,7 +413,6 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         );
       const devcontainer =
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null;
-      if (older) return Response.json(devcontainer);
       return Response.json({
         devcontainer,
         stranger: (await this.ctx.storage.get<unknown>("stranger")) ?? null,

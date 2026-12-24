@@ -3706,7 +3706,7 @@ async function withDevcontainer(
   const url = reposOf([of], null, context.env.PUBLIC_ORIGIN)?.[0]?.url;
   const only = spec.repos?.length === 1 && spec.repos[0]?.url === url;
   const begun: PrepareJob =
-    url === undefined || !only || read.stranger === undefined
+    url === undefined || !only
       ? job
       : {
           ...job,
