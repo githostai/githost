@@ -252,17 +252,50 @@ describe("a Claude limit that may have lifted", () => {
     expect(told()).toEqual([1]);
     await run(1, null, { since: Date.now() });
     await answered(1, until);
+    expect(told()).toEqual([]);
+    await later(LimitLiftedActor.HOLDS_MS);
     expect(told()).toEqual([2, 3]);
     // Each of them says the same as it gets through: nobody is told again.
     await run(2, null, { since: Date.now() });
     await answered(2, until);
+    await later(LimitLiftedActor.HOLDS_MS);
     expect(told()).toEqual([]);
   });
 
-  it("has the others go on at once where the one Claude answered had waited as they do", async () => {
+  it("tells nobody where the one Claude answered is asleep on its limit again by then", async () => {
+    for (const n of [1, 2, 3]) await run(n, until);
+    await run(1, null, { since: Date.now() });
+    // A small model answered, and then its own was refused.
+    await answered(1, until);
+    await run(1, until, { since: Date.now() });
+    await later(LimitLiftedActor.HOLDS_MS);
+    expect(told()).toEqual([]);
+  });
+
+  it("has one try at the hour's end, where another got through within an hour of all being told", async () => {
+    for (const n of [1, 2, 3, 4]) await run(n, until);
+    await run(1, null, { since: Date.now() });
+    await answered(1, until);
+    await later(LimitLiftedActor.HOLDS_MS);
+    expect(told()).toEqual([2, 3, 4]);
+    // All refused; then the limit lifts, and one that its person wrote to gets through.
+    for (const n of [2, 3, 4]) await run(n, until, { since: Date.now() - 1 });
+    await run(2, null, { since: Date.now() });
+    await answered(2, until);
+    await later(30 * MINUTE);
+    expect(told()).toEqual([]);
+    // An hour goes by for their waits as well, which began before that answer.
+    for (const n of [3, 4])
+      await run(n, until, { since: Date.now() - 62 * MINUTE });
+    await later(31 * MINUTE);
+    expect(told()).toEqual([3]);
+  });
+
+  it("has the others go on where the one Claude answered had waited as they do", async () => {
     for (const n of [1, 2, 3]) await run(n, until);
     await run(1, null, { since: Date.now() });
     await answered(1, until);
+    await later(LimitLiftedActor.HOLDS_MS);
     expect(told()).toEqual([2, 3]);
   });
 
@@ -293,10 +326,19 @@ describe("a Claude limit that may have lifted", () => {
     await run(9, null);
     // One for each reset, on that sign-in alone.
     await answered(9, null);
-    expect(told()).toEqual([1, 2]);
+    expect(told().toSorted((a, b) => a - b)).toEqual([1, 2]);
     await run(1, null, { since: Date.now() });
     await answered(1, until);
+    await later(LimitLiftedActor.HOLDS_MS);
     expect(told()).toEqual([]);
+  });
+
+  it("isn't kept from a week's limit by many that each wait an hour of their own", async () => {
+    await run(1, until);
+    for (let n = 2; n <= 7; n++) await run(n, Date.now() + HOUR + n * MINUTE);
+    await run(9, null);
+    await answered(9, null);
+    expect(told()).toContain(1);
   });
 
   it("leaves those who began to wait after that answer, and a wait that's nearly over", async () => {
@@ -351,6 +393,7 @@ describe("a Claude limit that may have lifted", () => {
     for (let n = 1; n <= count; n++) await run(n, until);
     await run(99, null, { since: Date.now() });
     await answered(99, until);
+    await later(LimitLiftedActor.HOLDS_MS);
     expect(new Set(told()).size).toBe(count);
   });
 });

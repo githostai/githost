@@ -32,7 +32,9 @@ interface LimitTellMessage extends LimitLiftedSql.Ref {
   readonly type: "limit/tell";
   /** When Claude answered, ms: one that began to wait since was refused after it. */
   readonly at: number;
-  /** The last agent told. */
+  /** The agent it answered. */
+  readonly by: number;
+  /** The last agent told; 0 before the first. */
   readonly after: number;
 }
 
@@ -49,6 +51,12 @@ const EVERY_MS = 60 * 60_000;
 
 /** A reset nearer than this wakes them soon enough. As auth has it (session-ops.ts SOON_OVER_MS). */
 const SOON_OVER_MS = 5 * 60_000;
+
+/**
+ * How long after an answer the others are told. Claude Code may have a small model answer something before the agent's
+ * own model is refused, and by then such an agent is asleep on its limit again.
+ */
+const HOLDS_MS = 2 * 60_000;
 
 /** How long an agent asked to try has to come up before it's passed over. */
 const COMES_UP_MS = 10 * 60_000;
@@ -90,7 +98,7 @@ const FOREGROUND = { priority: Queue.PRIORITY_FOREGROUND } as const;
  */
 function hear(
   sql: SqlStorage,
-  { about, waited, answeredAt }: Ingest.AccountAnsweredEvent,
+  { accountId, about, waited, answeredAt }: Ingest.AccountAnsweredEvent,
   now: number,
 ): void {
   LimitLiftedSql.removePast(sql, now);
@@ -107,20 +115,21 @@ function hear(
     const { triedAt, toldAt } = LimitLiftedSql.answered(sql, ref, answeredAt);
     const holdsUntil = (last: number | null): number =>
       last === null ? now : Math.max(now, last + EVERY_MS);
-    if (waited === until) {
-      // It waited as they do and got through. A limit that lets one small answer by would wake them all again and again.
-      if (holdsUntil(toldAt) > now) continue;
-      LimitLiftedSql.setTold(sql, ref, now);
+    // It waited as they do and got through. Told already within the hour, they aren't all woken again: one tries after it.
+    if (waited === until && holdsUntil(toldAt) === now)
       QueueSql.enqueue<LimitTellMessage>(
         sql,
-        { type: "limit/tell", ...ref, at: answeredAt, after: 0 },
-        FOREGROUND,
+        { type: "limit/tell", ...ref, at: answeredAt, by: accountId, after: 0 },
+        { ...FOREGROUND, scheduled: now + HOLDS_MS },
       );
-    } else
+    else
       QueueSql.ensure<LimitTryMessage>(
         sql,
         { type: "limit/try", ...ref },
-        { ...FOREGROUND, scheduled: holdsUntil(triedAt) },
+        {
+          ...FOREGROUND,
+          scheduled: holdsUntil(waited === until ? toldAt : triedAt),
+        },
       );
   }
 }
@@ -188,14 +197,15 @@ async function receiveLook(
   if (row === undefined) return;
   const { run } = row;
   const moved = run.state !== "asleep" || (run.since ?? 0) >= at;
-  // How often a try is refused says whether an hour between them is right.
+  // How often a try is refused says whether an hour between them is right. One that its machine couldn't bring up is
+  // asleep again too.
   console.info(
     "limit-lifted: tried",
     agent,
     !moved
       ? "never came up"
       : run.state === "asleep" && run.cause === "limit"
-        ? "refused"
+        ? "asleep on a limit again"
         : "got through or still at it",
   );
   if (moved) return;
@@ -213,7 +223,22 @@ async function receiveTell(
   { env, sql }: Tenant.Context,
   message: LimitTellMessage,
 ): Promise<void> {
-  const { until, at, after } = message;
+  const { until, at, by, after } = message;
+  if (after === 0) {
+    const now = Date.now();
+    const limit = LimitLiftedSql.select(sql, message);
+    if (limit === undefined) return;
+    if (limit.toldAt !== null && now < limit.toldAt + EVERY_MS) return;
+    const run = ListingSql.select(sql, by)?.run;
+    // Refused after all: that answer proved nothing.
+    if (
+      run?.state === "asleep" &&
+      run.cause === "limit" &&
+      (run.since ?? 0) >= at
+    )
+      return;
+    LimitLiftedSql.setTold(sql, message, now);
+  }
   const waiting = ListingSql.selectLimitWaits(sql, message, after, PAGE);
   const last = waiting.at(-1);
   if (last === undefined) return;
@@ -248,6 +273,7 @@ export type { LimitLiftedMessage as Message };
 export {
   COMES_UP_MS,
   EVERY_MS,
+  HOLDS_MS,
   PAGE,
   hear,
   limitLiftedPolicies as policies,

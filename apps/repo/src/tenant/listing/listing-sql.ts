@@ -348,7 +348,10 @@ interface LimitWait {
   readonly until: number;
 }
 
-/** The resets after `from` that agents on one sign-in wait for, the nearest first, a read of the index each. */
+/**
+ * The resets after `from` that agents on one sign-in wait for, the furthest first, a read of the index each: a limit
+ * that didn't say when it resets has each agent wait an hour of its own, and those mustn't crowd out a week's.
+ */
 function selectLimitResets(
   sql: SqlStorage,
   about: string,
@@ -356,20 +359,21 @@ function selectLimitResets(
   limit: number,
 ): readonly number[] {
   const resets: number[] = [];
-  let past = from;
+  let before = Number.MAX_SAFE_INTEGER;
   while (resets.length < limit) {
     const next = sql
       .exec<{ until: number | null }>(
         "SELECT incident_until AS until" +
           LIMIT_WAITS +
-          "AND incident_until > ? ORDER BY incident_until LIMIT 1",
+          "AND incident_until > ? AND incident_until < ? ORDER BY incident_until DESC LIMIT 1",
         about,
-        past,
+        from,
+        before,
       )
       .toArray()[0]?.until;
     if (next === undefined || next === null) break;
     resets.push(next);
-    past = next;
+    before = next;
   }
   return resets;
 }
