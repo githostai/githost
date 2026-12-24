@@ -5783,7 +5783,7 @@ export function register(on) {
       );
       expect(
         asks.html.includes("whatLanded") &&
-          asks.html.includes("Take out Read what landed each Monday?") &&
+          asks.html.includes("Take out “Read what landed each Monday”?") &&
           !asks.html.includes(`${P}/mods/what-landed"`),
         "an added mod isn't listed, can't be taken out, or is still offered",
       );

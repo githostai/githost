@@ -30,6 +30,7 @@ interface Props {
 const { mod: m, repo, ref, allRuns, here, takeOut } = Astro.props;
 /** What it's called on this page, and so in what takes it out. */
 const called = m.title ?? m.file;
+const quoted = m.title === null ? m.file : `“${m.title}”`;
 const file = blobPath(repo, ref, m.path);
 const branch = refName(ref);
 const only = m.hooks.length === 1 ? m.hooks[0] : undefined;
@@ -58,11 +59,11 @@ const outside = m.hooks.some((h) => h.outside);
       {m.by === null ? "githost has no record of who put it in place." : <><Who name={m.by} kind={m.by.includes("/") ? "agent" : "user"} /> put it in place{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}.</>}{m.can !== null && ` ${m.can}`}
       {outside && <span class="mod-file-outside">It may send what it sees to any public https address.</span>}
     </p>
-    {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${called}`}>Take out</Button>}
+    {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${quoted}`}>Take out</Button>}
   </div>
   {takeOut?.asking === true && (
-    <Confirm id="take-out" level={3} title={`Take out ${called}?`} action={here} value="take-out" confirm={`Take out ${called}`} cancel={`${here}#${row}`}>
-      {takeOut.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {m.title === null ? m.file : `“${m.title}”`}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
+    <Confirm id="take-out" level={3} title={`Take out ${quoted}?`} action={here} value="take-out" confirm={`Take out ${quoted}`} cancel={`${here}#${row}`}>
+      {takeOut.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
       <Fragment slot="fields"><input type="hidden" name="file" value={m.file} /><input type="hidden" name="bundle" value={m.bundle} /></Fragment>
     </Confirm>
   )}
