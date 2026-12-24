@@ -130,6 +130,10 @@ export async function seedDirectory(mf: Miniflare): Promise<void> {
     db.prepare(
       "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at) VALUES (1099511627818, 101, 'tern', 'tern', 0, 1793664000000)",
     ),
+    // Started once, in a codespace deleted before it began there: plover (auth's mock has that session, githost#983).
+    db.prepare(
+      "INSERT OR IGNORE INTO agents (id, owner_id, name, name_lc, revoked, created_at) VALUES (1099511627819, 101, 'plover', 'plover', 0, 1793664000000)",
+    ),
     // builder-1 reaches 2 repositories as its home counted them (repo's agent_reach); old-bot
     // isn't counted yet.
     db.prepare(

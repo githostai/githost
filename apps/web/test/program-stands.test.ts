@@ -61,6 +61,7 @@ const stands = (is: LeadIs, goal: Read | null) =>
     started: false,
     question: false,
     told: false,
+    wrote: true,
     wraps: false,
   });
 
@@ -69,6 +70,25 @@ void test("an asleep lead is never said to be working", () => {
   assert.equal(stands("asleep", held("idle")), "asleep");
   assert.equal(stands("asleep", null), "asleep");
   assert.equal(stands("working", held("working")), "working");
+});
+
+void test("one that stopped without a word is never said to be reading", () => {
+  const quiet = (is: LeadIs, told = false, started = false) =>
+    standsOf({
+      is,
+      goal: held("working"),
+      viewerId: ME,
+      started,
+      question: false,
+      told,
+      wrote: false,
+      wraps: false,
+    });
+  assert.equal(quiet("asleep"), "silent");
+  assert.equal(quiet("reading"), "reading");
+  // Told to go on, or resting on what will wake it, it isn't stuck.
+  assert.equal(quiet("asleep", true), "told");
+  assert.equal(quiet("asleep", false, true), "waits");
 });
 
 void test("one that says it's done waits for its person, its session over or not", () => {
@@ -91,6 +111,7 @@ void test("called done in the middle of a turn it's finished at once, and the pa
       started: false,
       question: false,
       told: false,
+      wrote: true,
       wraps: true,
     });
   assert.equal(wraps(met), "finished");
@@ -136,6 +157,7 @@ void test("one that goes on by itself says what for, and one with nothing to wai
       started: true,
       question: false,
       told: false,
+      wrote: true,
       wraps: false,
     }),
     "waits",
@@ -151,6 +173,7 @@ void test("a question open in its session is theirs, though its turn goes on", (
       started: false,
       question: true,
       told: false,
+      wrote: true,
       wraps: false,
     });
   assert.equal(asked("working"), "asks");
@@ -182,6 +205,7 @@ void test("once its person has spoken, the next move is the lead's, and the page
       started: false,
       question: false,
       told: true,
+      wrote: true,
       wraps: false,
     });
   // Its question, answered; a finished one, told what's next; one at rest.
@@ -222,6 +246,7 @@ void test("a question is said while the lead works on, until its person answers"
       started: false,
       question: false,
       told: false,
+      wrote: true,
       wraps: false,
     });
   assert.equal(during(resting("mention", ME)), "works-and-asks");

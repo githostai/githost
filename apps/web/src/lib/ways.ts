@@ -37,6 +37,9 @@ export const secretPath = (name: string): string =>
 export const orgSecretPath = (org: string, name: string): string =>
   `/orgs/${encodeURIComponent(org)}/settings/secrets/codespaces/${encodeURIComponent(name)}`;
 
+/** Between this browser's tabs: "who" is starting something and came for a way to run it, and "here", from the page that is. */
+export const STARTING = "githost:starting";
+
 /** One way: where the agent would run, how it uses Claude there, and the page that sets it up. */
 export interface Way {
   readonly icon: "device-desktop" | "terminal" | "key";

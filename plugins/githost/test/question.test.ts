@@ -251,14 +251,34 @@ void test("nothing is sent where nobody can be asked, nor where what's said may 
   );
   assert.deepEqual(g.opened, []);
   for (const goes of [
-    { rule: "held", shared: true },
-    { rule: "unknown", shared: true },
     { rule: "clear", shared: false },
     { rule: "clear", shared: undefined },
+    { rule: "held", shared: false },
+    { rule: "held", shared: undefined },
+    { rule: "unknown", shared: false },
+    { rule: "unknown", shared: undefined },
   ] as const) {
     const h = githost(goes);
     assert.equal(await h.step("t1", { command: "x" }), undefined);
     assert.deepEqual(h.opened, []);
+  }
+});
+
+void test("kept here by a data rule, or by nobody saying whether one applies: githost hears only that, and allows nothing", async () => {
+  for (const [rule, hidden] of [
+    ["held", "rule"],
+    ["unknown", "unsaid"],
+  ] as const) {
+    const g = githost({ rule, shared: true });
+    const held = g.step("t1", { command: "cat secret-plan" }, { helper: "h1" });
+    assert.equal(await waits(held), true);
+    // Not the tool, the folder or the helper either.
+    assert.deepEqual(g.opened, [
+      { step: "t1", tool: "", input: "", digest: sha(""), hidden },
+    ]);
+    g.answer("q1", { allow: true });
+    assert.equal(await held, undefined);
+    assert.deepEqual(g.over, [["q1", "only_there"]]);
   }
 });
 
@@ -281,15 +301,15 @@ void test("not known yet whether it may go, as a session begins: it goes once th
     g.answer("q1", { allow: true });
     assert.deepEqual(await held, { behavior: "allow" });
   }
-  // Known to be a no, it isn't asked about again.
+  // Known to be under a rule, it isn't asked about again.
   let asked = 0;
   const g = githost(() =>
     ++asked === 1
       ? { rule: "unknown", shared: true }
       : { rule: "held", shared: true },
   );
-  assert.equal(await g.step("t1", { command: "ls" }), undefined);
-  assert.deepEqual([asked, g.opened], [2, []]);
+  assert.equal(await waits(g.step("t1", { command: "ls" })), true);
+  assert.deepEqual([asked, g.opened.map((o) => o["hidden"])], [2, ["rule"]]);
 });
 
 void test("what's masked or too long is never allowed from githost, whatever it answers", async () => {
