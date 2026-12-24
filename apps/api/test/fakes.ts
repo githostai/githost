@@ -1161,6 +1161,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         chain: [101],
         ownerId: 101,
         retired: null,
+        revokedAt: 1_700_000_000_000,
         cascade: null,
         stopped: null,
       } satisfies Agents.Tree,

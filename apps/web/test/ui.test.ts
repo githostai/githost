@@ -3035,6 +3035,49 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a comparison's colors that aren't ready don't hold up its page, which says where the rest are", async () => {
+    const query = "base=main&head=topic%2F000";
+    const read = async (path: string): Promise<Response> =>
+      fetch(`${base}/acceptance/atlas/${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    /** Where a page says its colors are, as a browser reads it. */
+    const colorsOf = (html: string): string | undefined =>
+      /data-colors="\/acceptance\/atlas\/([^"]*)"/
+        .exec(html)?.[1]
+        ?.replaceAll(/&(?:amp|#38);/g, "&");
+    const page = await (await read(`compare?${query}`)).text();
+    assert.equal(colorsOf(page), `compare-colors?${query}`);
+    assert.match(page, /Commas inside quotes/);
+    assert.doesNotMatch(page, /class="t-k"/);
+    const colors = await read(`compare-colors?${query}`);
+    assert.equal(colors.status, 200);
+    const html = await colors.text();
+    assert.match(html, /class="t-k"/);
+    // The diff alone: no page around it, and nothing more to ask for.
+    assert.doesNotMatch(html, /<header|data-colors=/);
+    // One file of it, a pull request's heads and the reader's own view all go along.
+    for (const more of [
+      "&file=src%2Fparse.ts",
+      "&w=1&diff=split",
+      "&file=src%2Fparse.ts&w=1&diff=split",
+    ])
+      assert.equal(
+        colorsOf(await (await read(`compare?${query}${more}`)).text()),
+        `compare-colors?${query}${more}`,
+      );
+    assert.equal(
+      colorsOf(await (await read(`compare?pull=7&onto=main&${query}`)).text()),
+      `compare-colors?pull=7&onto=main&${query}`,
+    );
+    // A comparison with nothing changed has none to wait for.
+    assert.equal(
+      colorsOf(await (await read("compare?base=main&head=main")).text()),
+      undefined,
+    );
+    assert.equal((await read("compare-colors?base=main")).status, 404);
+  });
+
   void test("a post that isn't a form, to a page that reads one, is a 400 that says so", async () => {
     const text = (value: string): Uint8Array<ArrayBuffer> =>
       new TextEncoder().encode(value);
@@ -3380,10 +3423,10 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(pull.status, 303);
-    // A review requested opens where it's reviewed: the pull request's changes.
+    // A review requested opens the conversation, where what the change is for is (githost#157).
     assert.match(
       pull.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/pull\/3\/files$/,
+      /^\/acceptance\/atlas\/pull\/3$/,
     );
     const notice = await fetch(`${base}/notifications/44`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -7338,7 +7381,7 @@ void describe("server rendering", () => {
     assert.match(one, /value="rename"/);
     assert.equal(
       await told({ action: "rename", name: "Studio" }),
-      "This computer is called Studio on githost.",
+      "This computer is called “Studio” on githost.",
     );
     assert.equal(
       await told({ action: "rename", name: "rack" }),
@@ -8714,6 +8757,33 @@ void describe("server rendering", () => {
     assert.match(page, /id="write-text"/);
   });
 
+  void test("opened to answer one question, an agent's page quotes it above the box, which answers it alone (githost#955)", async () => {
+    const box = async (query: string): Promise<string> => {
+      const page = await (
+        await fetch(`${base}/agents/ada/builder-1${query}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      return page.slice(
+        page.indexOf('id="write"'),
+        page.indexOf("</form>", page.indexOf('id="write"')),
+      );
+    };
+    const one = await box("?answer=b0a5ced1");
+    assert.match(
+      one,
+      /builder-1 asked you:<\/b> <q[^>]*>Should distances be in meters or feet\?<\/q>[\s\S]*?href="\/agents\/ada\/builder-1#write"[^>]*>Write about something else</,
+    );
+    assert.match(one, /name="answers" value="b0a5ced1"/);
+    assert.doesNotMatch(one, /name="shown"/);
+    // Answered already, unknown, or none: the box is for anything, and covers all that the page shows.
+    for (const query of ["?answer=b0a5ced2", "?answer=nope", ""]) {
+      const plain = await box(query);
+      assert.match(plain, /name="shown"/);
+      assert.doesNotMatch(plain, /name="answers"|asked you:/);
+    }
+  });
+
   void test("a goal says whether the agent has read it, and leads to the ones it had before", async () => {
     const get = async (path: string) =>
       (
@@ -9175,7 +9245,7 @@ void describe("server rendering", () => {
       await sentAt(Date.parse("2020-01-01")),
       /Wrote to you<\/a>[\s\S]*?class="sr-act"[^>]*>Answer/,
     );
-    const plain = await boxOf("ada/scribe");
+    const plain = await boxOf("ada/builder-1");
     assert.match(plain, /data-write-box/);
     assert.doesNotMatch(plain, /name="answers"/);
     assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
@@ -9194,6 +9264,12 @@ void describe("server rendering", () => {
       inComment,
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Answer there/,
     );
+    // It asked in a message too: each question has its words above its own button (githost#944).
+    assert.match(
+      inComment,
+      /Wrote to you<\/a>[\s\S]*?<q[^>]*>How many boats tie up there at once\?<\/q>[\s\S]*?>Answer<span[\s\S]*?Asked you on [\s\S]*?<q[^>]*>Which format should the export use\?<\/q>[\s\S]*?>Answer there</,
+    );
+    assert.equal(inComment.split(">Answer there<").length, 2);
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting

@@ -444,7 +444,7 @@ async function mergePull(
     old: pre.tip,
     new: made.oid,
     admin: as.acting.role === "admin",
-    pack: made.pack === null ? null : key,
+    packs: made.pack === null ? [] : [key],
     given: made.hooks,
   });
   if ("refused" in judged)
@@ -976,7 +976,7 @@ async function queueGroup(
     new: out.oid,
     // As the enqueuer, never as admin: no one pushes past the hooks through the queue.
     admin: false,
-    pack: pack === null ? null : key,
+    packs: pack === null ? [] : [key],
     given: out.hooks ?? null,
   });
   if ("refused" in judged)

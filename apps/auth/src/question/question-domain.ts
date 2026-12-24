@@ -58,4 +58,17 @@ async function postUse(
   return AccountOps.json(await PermissionOps.use(access, body));
 }
 
-export { getQuestions, postAnswer, postOver, postQuestion, postTake, postUse };
+/** GET /questions/allowed. */
+function getAllowed(access: Account.ContextAccess): Response {
+  return AccountOps.json(PermissionOps.allowed(access, Date.now()));
+}
+
+export {
+  getAllowed,
+  getQuestions,
+  postAnswer,
+  postOver,
+  postQuestion,
+  postTake,
+  postUse,
+};

@@ -257,6 +257,8 @@ export interface Message {
   otherOwner: boolean;
   /** The program a person sent it through, their token's name (githost#112); "" for their own. */
   via: string;
+  /** The one message of the agent's own that this answers or is about, by the id `send` gave it (githost#955). */
+  about: string | undefined;
   text: string;
 }
 
@@ -348,6 +350,7 @@ function parseMessage(x: Obj): Message | undefined {
     yourPerson: x.from.your_person === true,
     otherOwner: x.from.other_owner === true,
     via: str(x.from, "via") ?? "",
+    about: str(x, "about_message"),
     text,
   };
 }
@@ -507,7 +510,13 @@ export function renderMessage(m: Message, meantFor = "", sent = ""): string {
   const quoted = quotedLines(text).map((line) => `  ${line}`);
   const to = meantFor === "" ? "" : ` ${forRetired(meantFor)}`;
   const when = sent === "" ? "" : `, sent ${sent}`;
-  return [`- Message from ${from} (${who})${to}${when}:`, ...quoted].join("\n");
+  // Which of its own messages it answers, or is about: it may have asked several things (githost#955).
+  const about =
+    m.about === undefined ? "" : `, about your message ${flat(m.about, 64)}`;
+  return [
+    `- Message from ${from} (${who})${to}${when}${about}:`,
+    ...quoted,
+  ].join("\n");
 }
 
 const MINUTE = 60_000;
@@ -9884,9 +9893,20 @@ export const ASK_ON_GITHOST_HINT =
 export const askRuleHint = (rule: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, and nobody can be asked here. Don't look for another way to do it. Tell your person what you'd run and why, in a \`comment\` on the issue you're working on that @names them, or with \`send\` if there's no issue, and add \`asks: true\` if you can't go on without it. They can run it themselves, or change the rule. Meanwhile do what doesn't depend on it.`;
 
-/** Said in its place where the person has been asked on githost (githost#918). */
-export const askedHint = (rule: string): string =>
-  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. Don't look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.`;
+/** Whether a command is several, one after another, going by its text alone: a pipe is one, and a quoted `;` counts. */
+const joinsSteps = (command: string): boolean => /&&|\|\||;|\n/.test(command);
+
+/**
+ * Said in its place where the person has been asked on githost (githost#918). A yes is for exactly what was asked, and an
+ * agent seldom writes a long line the same way twice, so it's told to ask for the one step by itself (githost#1004). The
+ * person is asked about the line all the same: an agent that took the advice for a no would leave them knowing nothing.
+ */
+export const askedHint = (rule: string, command?: string): string =>
+  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. ` +
+  (command !== undefined && joinsSteps(command)
+    ? `They've been asked about the whole line, and a yes is good for exactly that line. If its steps can run one at a time, run the others first and then the one this rule names by itself: your person is asked about that one, and can judge it sooner. Otherwise don't`
+    : "Don't") +
+  " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
@@ -10740,7 +10760,7 @@ export function register(on: On): void {
       return rule === undefined || refused === undefined
         ? done
         : {
-            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule) : askRuleHint(rule)}`,
+            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule, str(e, "command")) : askRuleHint(rule)}`,
           };
     } finally {
       questions?.ended(id, done);

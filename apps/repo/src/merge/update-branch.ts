@@ -281,7 +281,7 @@ async function takeIn(
       new: out.oid,
       admin: allowed.role === "admin",
       paths: null,
-      pack: receive.key,
+      packs: [receive.key],
     });
     if ("refused" in judged) return fail(422, "hooks", judged.refused);
     const visible = visibleAmong(context, [ours, theirs]);

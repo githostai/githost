@@ -1,6 +1,6 @@
 ---
 /**
- * A repository's side column, on its Overview and Code's front page: About (its description, and
+ * A repository's side column, on its Overview and Code's front page: About (its description and website, and
  * on the Overview a quiet Clone, since Code has its own in the file toolbar), recent ref updates once there are any,
  * who's added directly, and open pull requests. What a page adds goes first, in the default slot;
  * what belongs with About (the Overview's "Mods") just after it, in `about-after`.
@@ -23,8 +23,10 @@ import { refLimitWords } from "../../lib/access";
 import { workRef } from "../../lib/queueref";
 import { kindOf } from "../../lib/collab";
 import type * as GithubImport from "@githost/repo/github-import";
+import { websiteLink } from "../../lib/repo/website";
 import { missingLine } from "../../lib/repo/github-import-words";
 import { branchesPath, describeUpdate, forksPath, githubImportPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, repoSettingsPath, settingsPath, teamPath } from "../../lib/format";
+import { tokenAskQuery } from "../../lib/tokens";
 interface Props {
   name: string;
   repo: RepoDetail;
@@ -58,6 +60,7 @@ const tags = refs.filter((r) => r.name.startsWith("refs/tags/"));
 // Until something is pushed there's no branch to name, protect or count: About is the description alone.
 const pushedTo = branches.length > 0 || tags.length > 0;
 const described = description !== undefined && description !== null && description !== "";
+const website = websiteLink(repo.homepage);
 // Nothing describes it yet: whoever can is offered to.
 const describe = description !== undefined && !described && viewerCan(repo, "administration:write");
 // The totals past a page (repo's GET /refs/counts, read when a page is capped); without them "100+".
@@ -86,22 +89,24 @@ const reviews = pulls ? openPulls.items.slice(0, REVIEWS_SHOWN) : [];
 const moreReviews = openPulls.items.length > REVIEWS_SHOWN;
 // How git signs in, for whom it asks: anyone may clone a public repository, so there only a push does.
 const anyoneClones = repo.visibility === "public";
-const asks = Astro.locals.me !== null && (!anyoneClones || viewerCan(repo, "contents:write"));
+const writes = viewerCan(repo, "contents:write");
+const asks = Astro.locals.me !== null && (!anyoneClones || writes);
 // The sidebar names the first few grants; Everyone with access (People) has the rest, so a
 // repository sixty agents work in doesn't fill the side with them.
 const ACCESS_SHOWN = 8;
 ---
 <slot />
-{(pushedTo || described || describe || repo.topics.length > 0 || maker !== undefined || copied?.state === "done") && <section class="panel panel-pad stack" aria-labelledby="about-h">
+{(pushedTo || described || website !== undefined || describe || repo.topics.length > 0 || maker !== undefined || copied?.state === "done") && <section class="panel panel-pad stack" aria-labelledby="about-h">
   <h2 id="about-h">About</h2>
   {described && <p class="about-desc">{description}</p>}
   {describe && <p class="about-desc"><a href={`${repoSettingsPath(name)}#about-description`}>Add a description</a></p>}
+  {website !== undefined && <p class="about-desc about-site"><a href={website.href} rel="nofollow noopener">{website.text}</a></p>}
   <Topics topics={repo.topics} />
   {repo.topics.length === 0 && described && viewerCan(repo, "administration:write") && <p class="small"><a href={`${repoSettingsPath(name)}#about-topics`}>Add topics</a></p>}
   {url !== undefined && (
     <div class="about-clone">
       <CloneUrl id="about-clone" url={url} label="Clone" />
-      {asks && <p class="small muted">{anyoneClones ? "To push, git asks for your name and a token:" : "git asks for your name and a token:"} <a href={`${settingsPath("tokens")}?new=1#new`}>make one</a> if you have none.</p>}
+      {asks && <p class="small muted">{anyoneClones ? "To push, git asks for your name and a token:" : "git asks for your name and a token:"} <a href={`${settingsPath("tokens")}?${tokenAskQuery({ repo: name, permissions: writes ? { contents: "write", workflows: "write" } : { contents: "read" } })}#new`}>make one</a> if you have none.</p>}
     </div>
   )}
   {(pushedTo || maker !== undefined) && <dl class="facts">
@@ -176,6 +181,7 @@ const ACCESS_SHOWN = 8;
   .panel > :is(h2, .section-head) + :is(ul, p, .about-clone, .facts) { margin-top: var(--gap-rows); }
   .about-clone + .facts { margin-top: var(--gap-rows); }
   .about-desc { margin: 0; }
+  .about-site { overflow-wrap: anywhere; }
   /* An offer in a sentence's place: a link in prose, underlined (ui.md). */
   .about-desc a { color: var(--fg-accent); text-decoration: underline; }
   .about-clone { display: flex; flex-direction: column; gap: var(--space-pair); }

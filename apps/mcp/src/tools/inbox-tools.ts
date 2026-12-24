@@ -41,6 +41,7 @@ import {
   tellAnswered,
   tellAsked,
 } from "./asks-kit.ts";
+import { ALLOWED_PURPOSE, withWholeSteps } from "./allowed-kit.ts";
 import * as IssuesClient from "@githost/repo/issues-client";
 import {
   COLLAB_PURPOSE,
@@ -389,11 +390,11 @@ const takeDelivery: Tool = {
   ),
   annotations: { title: "Take a delivery", ...READ },
   purpose: INBOX_PURPOSE,
-  otherPurposes: [ASKS_PURPOSE],
+  otherPurposes: [ASKS_PURPOSE, ALLOWED_PURPOSE],
   // The Inbox's take (or its channel, to wait on), then the directory batch that names its lines, and
   // beside it, for a person which senders are their own agents (githost#287), or for an agent its
-  // account, told what others wrote (asks-kit.ts).
-  bound: 3,
+  // account, told what others wrote (asks-kit.ts) and, for a yes, asked what it's to (allowed-kit.ts).
+  bound: 4,
   write: false,
   async handler(a, ctx) {
     const wait = int(a, "wait", 0, WAIT_MAX_S);
@@ -410,10 +411,12 @@ const takeDelivery: Tool = {
       ),
     );
     const [named] = await Promise.all([
-      namedDelivery(
-        { directory: ctx.directory, origin: ctx.links },
-        answer,
-        inboxOf(ctx).accountId,
+      withWholeSteps(ctx, answer.delivery).then((delivery) =>
+        namedDelivery(
+          { directory: ctx.directory, origin: ctx.links },
+          { ...answer, delivery },
+          inboxOf(ctx).accountId,
+        ),
       ),
       tellAnswered(ctx, answer.delivery),
     ]);
@@ -557,6 +560,8 @@ const send: Tool = {
     const at = Date.now();
     const asks = typeof a.asks === "boolean" ? a.asks : undefined;
     const asked: Goal.Ask[] = [];
+    /** Whom it reached: a retired agent's stand-in was asked nothing. */
+    const reached: number[] = [];
     for (const login of to) {
       const id = ids.get(login.toLowerCase());
       if (id === undefined) {
@@ -595,6 +600,7 @@ const send: Tool = {
           },
           spare > 0 ? 2 : 1,
         );
+        if (answer.to === undefined) reached.push(id);
         // A retired agent's question is with who stands in for it, and it answers none.
         if (asks !== undefined && answer.to === undefined)
           asked.push({
@@ -664,11 +670,7 @@ const send: Tool = {
         ? said
         : said + ". " + late.join(", ") + " may not read this right away") +
       [...had, ...waiting].map((w) => ". " + w).join("") +
-      standsWords(
-        ctx,
-        asks,
-        asked.map((a) => a.account),
-      );
+      standsWords(ctx, asks, reached, text);
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,

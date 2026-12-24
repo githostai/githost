@@ -676,7 +676,7 @@ async function commitFiles(
               new: out.commit,
               admin: answer.role === "admin",
               paths: req.edits.map((e) => e.path),
-              pack: key,
+              packs: [key, ...[...staged.values()].map((s) => s.packKey)],
             });
       if (judged !== null && "refused" in judged)
         fail(422, "hooks", judged.refused);

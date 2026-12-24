@@ -11,6 +11,8 @@ interface Offer {
   readonly href: string;
   /** The comment's first picture that's stored here, by its path; null for none. */
   readonly image: { readonly src: string; readonly alt: string } | null;
+  /** The comment says more than that sentence: what it took to get there, or what doesn't work any more (githost/githost#157). */
+  readonly more: boolean;
 }
 
 /** The most of a sentence that's shown, and of what a picture shows. */
@@ -119,8 +121,8 @@ function withoutPictures(text: string): string {
   return kept + text.slice(at);
 }
 
-/** The first paragraph that isn't a heading or only a picture, on one line. */
-function firstWords(markdown: string): string {
+/** Its paragraphs with words, each on one line, without a heading or a picture. */
+function* paragraphsIn(markdown: string): Generator<string> {
   for (const block of markdown.replaceAll("\r\n", "\n").split(/\n[ \t]*\n/)) {
     const lines = block.trim().split("\n");
     const first = lines.findIndex((l) => !HEADING.test(l));
@@ -128,9 +130,8 @@ function firstWords(markdown: string): string {
     const words = withoutPictures(
       lines.slice(first).join(" ").slice(0, PARAGRAPH_MAX),
     ).trim();
-    if (words !== "") return words.replace(BEFORE, "");
+    if (words !== "") yield words;
   }
-  return "";
 }
 
 /** The first picture stored on this githost. */
@@ -145,7 +146,8 @@ function imageIn(markdown: string, origin: string): Offer["image"] {
 
 /** What `markdown`, a comment on this githost at `origin`, offers its reader to try; null for nothing. */
 function offerOf(markdown: string, origin: string): Offer | null {
-  const paragraph = firstWords(markdown);
+  const [first = "", second] = paragraphsIn(markdown);
+  const paragraph = first.replace(BEFORE, "");
   if (!OFFERS.test(paragraph.replace(/^\[/, ""))) return null;
   // The words as they're shown, and where in them each link starts: a stop inside an address ends no sentence.
   let words = "";
@@ -166,10 +168,15 @@ function offerOf(markdown: string, origin: string): Offer | null {
     const href = addressOf(link.href, origin);
     if (href === null || (href.startsWith("/") && ABOUT_IT.test(href)))
       continue;
+    const sentence = words.slice(0, end).replace(/\s+/g, " ").trim();
     return {
-      words: cut(words.slice(0, end).replace(/\s+/g, " ").trim(), WORDS_MAX),
+      words: cut(sentence, WORDS_MAX),
       href,
       image: imageIn(markdown, origin),
+      more:
+        second !== undefined ||
+        /\w/.test(words.slice(end)) ||
+        sentence.length > WORDS_MAX,
     };
   }
   return null;

@@ -541,6 +541,7 @@ async function restoreKept(
     old: current?.oid ?? ZERO_OID,
     new: kept.oid,
     admin: answer.role === "admin",
+    packs: [],
   });
   const claims = decidingClaims(access.claims);
   const subject = answer.subject;
@@ -741,6 +742,7 @@ async function deleteRef(
     old: current.oid,
     new: ZERO_OID,
     admin: answer.role === "admin",
+    packs: [],
     paths: [],
   });
   const claims = decidingClaims(access.claims);

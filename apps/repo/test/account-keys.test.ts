@@ -1448,7 +1448,10 @@ describe("an ask by an agent that's gone (githost#873)", () => {
           .toArray(),
       ),
     ).toEqual([{ id: "later-1" }]);
-    expect(told()[2]?.[1]).toMatch(/closed your question in a message/);
+    // With a later question open, the agent is told which one it was, in its own words (githost#955).
+    expect(told()[2]?.[1]).toMatch(
+      /closed your question in a message, “[^”]+”, without an answer\. If you needed a yes/,
+    );
     expect(
       await inTenant((sql) =>
         sql

@@ -134,6 +134,21 @@ async function endQuestion(
   await Client.callAccount(access, ref, "POST", at(id, "over"), { json: body });
 }
 
+/** `GET /questions/allowed`: the agent itself, for the yeses that wait for it (githost/githost#1004). */
+async function listAllowed(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<Question.AllowedList> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/questions/allowed",
+    null,
+  );
+  return response.json<Question.AllowedList>();
+}
+
 /** `POST /questions/use`: the agent's plugin, for a yes that waits for this step (githost/githost#918). */
 async function useYes(
   access: Client.AccountAccess,
@@ -153,6 +168,7 @@ async function useYes(
 export {
   answerQuestion,
   endQuestion,
+  listAllowed,
   listQuestions,
   openQuestion,
   takeAnswer,

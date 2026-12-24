@@ -39,6 +39,9 @@ const ASKED = {
 } as const;
 type Asked = keyof typeof ASKED;
 
+/** A review the reader gave, back with them: not a first request (githost#157). What was said is on its page. */
+const REPLIED = "its author replied to your review";
+
 /** The kinds Home asks for. */
 const KINDS = Object.keys(ASKED);
 
@@ -102,7 +105,7 @@ export interface Question {
   readonly href: string;
 }
 
-/** An unread mention nobody says they wait on. */
+/** Something unread for them that nobody says they wait on. */
 export interface News {
   readonly who: string;
   readonly quote: string;
@@ -114,7 +117,7 @@ export interface News {
 export interface Ready {
   readonly lines: readonly ReadyLine[];
   readonly more: boolean;
-  /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
+  /** On how many issues and pull requests something is unread for them, a mention or anything on one assigned to them, where nobody says they wait for an answer. */
   readonly mentioned: number;
   /** The newest of those, each with who wrote and how their words begin: a question may be among them. */
   readonly news: readonly News[];
@@ -250,7 +253,9 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           words:
             kind === "transcripts"
               ? computerWords(a.by, isAnother(a.subject.title))
-              : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
+              : a.replied
+                ? REPLIED
+                : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
           title:
             kind === "transcripts" ? titleOf(a.subject.title) : a.subject.title,
           who: by === viewer ? null : by,
@@ -265,10 +270,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           href:
             kind === "mention" && a.mention !== null
               ? localOf(a.mention.html_url)
-              : // A review is given on the pull request's changes.
-                kind === "review" && /\/pull\/\d+$/.test(page)
-                ? page + "/files"
-                : page,
+              : page,
         },
       ];
     });

@@ -12,9 +12,9 @@
 import CouldntRead from "../CouldntRead.astro";
 import { failure } from "../../lib/collab-forms";
 import { bodies } from "../../lib/repo/collab";
-import { PAST_DAYS, refusedOf, type Tried, type Would } from "../../lib/repo/mods-offered";
+import type { Tried } from "../../lib/repo/mods-offered";
 import { OFFERED, tryOffered } from "../../lib/repo/offered";
-import Time from "../Time.astro";
+import ModTried from "./ModTried.astro";
 
 interface Props {
   repoId: number;
@@ -39,43 +39,8 @@ const got: Answer = me === null || mod === undefined ? null : await tryOffered(s
     return null;
   }
 });
-const past = got !== null && "past" in got ? got.past : null;
-const did: readonly Would[] = got !== null && "did" in got ? got.did : [];
+const did = got !== null && "did" in got ? got.did : [];
 const html = await bodies(services, { repoId, full: name }, did.map((d) => (d.markdown ? d.text : null))).catch((): undefined[] => []);
-const failed = got === null ? null : "refused" in got ? got.refused : got.failed;
-const shown: { title: string | null; items: readonly Would[] } | null =
-  did.length > 0 ? { title: past !== null && past.times > 1 ? "The latest" : null, items: did } : mod !== undefined ? { title: mod.starts ? "An example of what it starts" : mod.refuses ? "An example of what whoever pushes is told" : "An example of what it writes", items: [mod.example] } : null;
+const example = mod === undefined ? undefined : { title: mod.starts ? "An example of what it starts" : mod.refuses ? "An example of what whoever pushes is told" : "An example of what it writes", would: mod.example };
 ---
-{got === null ? <CouldntRead what="what it would do" href={page} /> : (
-  <div class="trials">
-    {failed !== null ? (
-      <div class="trial-failed">
-        <p>githost couldn't try it here. Added now, it would likely fail the same way.</p>
-        <details><summary>What went wrong</summary><p class="trial-text">{failed}</p></details>
-      </div>
-    ) : past !== null ? (
-      <p>{mod?.refuses === true ? refusedOf(past) : <>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`}</>} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.</p>
-    ) : did.length === 0 && <p>Nothing today: there's nothing here for it to act on, so it would write nothing.</p>}
-    {shown !== null && (
-      <div class="trial-items">
-        {shown.title !== null && <p class="trial-eg">{shown.title}</p>}
-        {shown.items.map((d, i) => (
-          <div class="trial">
-            <p class="trial-what">{d.what}{d.about !== undefined && <span class="trial-on facts-line">{d.about.title !== null && <span>{d.about.title}</span>}<span><Time at={d.about.at} /></span></span>}</p>
-            {d.text !== null && (html[i] !== undefined ? <div class="md" set:html={html[i]} /> : <p class="trial-text">{d.text}</p>)}
-          </div>
-        ))}
-      </div>
-    )}
-    {"more" in got && got.more && <p class="trial-more">A trial stops at the first thing a mod writes, so it may go on to do more.</p>}
-  </div>
-)}
-<style>
-  .trials, .trial-items { display: flex; flex-direction: column; gap: var(--space-parts); }
-  .trials p { margin: 0; }
-  .trial { display: flex; flex-direction: column; gap: var(--space-line); padding-inline-start: var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
-  .trial-what { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-  .trial-on { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
-  .trial-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .trial-eg, .trial-more { font-size: var(--text-sm); color: var(--fg-muted); }
-</style>
+{got === null ? <CouldntRead what="what it would do" href={page} /> : <ModTried tried={got} html={html} refuses={mod?.refuses === true} fails="githost couldn't try it here. Added now, it would likely fail the same way." example={example} />}

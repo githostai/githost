@@ -23,6 +23,8 @@ export interface LastRun {
   /** It didn't do what it was meant to: said in the row, with why. */
   readonly trouble: boolean;
   readonly why: string | null;
+  /** What whoever pushed was told, where it refused: for a reader who can write here, since it may quote what it kept out. */
+  readonly told: string | null;
   /** Set off and not finished: waiting its turn, or running now. */
   readonly running: boolean;
   /** It called githost for something other than a read, so it may have changed something. */
@@ -70,6 +72,8 @@ export interface ModHook {
   readonly next: number | null;
   /** Null: no run of it is known. */
   readonly last: LastRun | null;
+  /** What its last run was about; null: nothing with a page, or this reader isn't told. */
+  readonly lastOn: Failed["on"];
   /** It may call this repository's API as it runs (its matcher's `fetch`). */
   readonly calls: boolean;
   /** It may call addresses outside githost as it runs. */
@@ -305,6 +309,15 @@ export function saidOf(
   return { line: at + 1, says: firstWords(above) };
 }
 
+/** The most of a refusal's words a row shows: enough for what and why. */
+const TOLD_MAX = 300;
+
+/** `text` on one line, ended with an ellipsis past `most` characters. */
+const cut = (text: string, most: number): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= most ? line : `${line.slice(0, most).trimEnd()}…`;
+};
+
 const WORDS: Readonly<Record<string, string>> = {
   pass: "ran",
   refuse: "refused a push",
@@ -380,6 +393,10 @@ function lastOf(
     word: WORDS[outcome] ?? "failed",
     trouble: !well || said !== null || refused.startRefused,
     why,
+    told:
+      words && outcome === "refuse" && message !== null && message !== ""
+        ? cut(message, TOLD_MAX)
+        : null,
     running,
     wrote: refused.wrote,
   };
@@ -409,7 +426,7 @@ export function canOf(
 ): string | null {
   const issues = permissions["issues"] === "write";
   const pulls = permissions["pull_requests"] === "write";
-  if (!issues && !pulls) return "It can't comment here.";
+  if (!issues && !pulls) return "It never comments here.";
   const base = issues ? null : "It can comment on pull requests, not issues.";
   if (!calls) return base;
   const what =
@@ -510,7 +527,12 @@ export function modsOf(
       ran.at === run?.at &&
       run.startRefused &&
       (run.outcome === "pass" || run.outcome === "refuse");
-    const last = lastToo ? { ...ran, why: null } : ran;
+    const came = lastToo ? { ...ran, why: null } : ran;
+    // "Ran" doesn't say what a mod that judges pushes decided, and one that let through what it should have refused looks well.
+    const last =
+      came !== null && came.word === WORDS["pass"] && h.event === "pre-receive"
+        ? { ...came, word: "let a push through" }
+        : came;
     return {
       id: h.name,
       name,
@@ -529,6 +551,10 @@ export function modsOf(
           : { why: ofAgent(problem, starts.get(h.name)?.agent), lastToo },
       next: plan?.next ?? null,
       last,
+      lastOn:
+        last !== null && last.at === run?.at
+          ? (run.cause?.subject ?? null)
+          : null,
       calls: h.fetch?.includes("githost") === true,
       outside: h.fetch?.includes("https") === true,
       stopped:

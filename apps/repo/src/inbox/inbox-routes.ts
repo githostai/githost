@@ -361,9 +361,10 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "What's ready for the owner, a person's or an agent's, from the slots' index of live asks (slots/ready-ops.ts), whatever its kind (the account's own notices, a failed build, a review, a run to approve, a key, an invitation, an assignment, a mention, anything else whose reason wakes): the newest asked first, each saying whether it's been read. At most 3 of one kind in one repository, saying whether more wait there, and ?limit= (at most 20) in all; ?since= only what became ready after it; ?times=1 says since when; ?kinds= keeps only those kinds. Never a count. Within a narrowed token's repositories.",
     // Its items are the kinds it's asked for: a page of the index each, at most (ready-ops.ts LOOKED).
-    // Besides, two rows for each ask it opens (OPENED).
+    // Besides, two rows for each ask it opens (OPENED), and with ?waiting=1 an index entry, a thread and a slot
+    // for each of the LOOKED moved last (SlotsSql.unreadAssigned).
     rows: {
-      read: 120,
+      read: 420,
       written: 0,
       each: { read: 101, written: 0, most: ASK_KINDS },
     },
@@ -464,7 +465,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "asleep")],
     subrequests: 0,
     summary:
-      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it.",
+      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it, and is refused no more if it was (this one was to go on from it, and didn't start, githost#1018).",
     // Each line is an item, as an end's are.
     rows: {
       read: 20,
