@@ -325,6 +325,7 @@ async function listedOf(
           access,
           rows.filter((r) => !answers.has(r.accountId)),
         );
+  const organization = entity.kind === "Organization" ? entity.tenantId : null;
   return rows.map((row) => {
     const reads = answers.has(row.accountId);
     // One that never said anything has no words to withhold; it says so only to who reads the agent's.
@@ -347,16 +348,12 @@ async function listedOf(
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
-      asks: told
-        ? Listing.asksHeardBy(
-            row.asks,
-            reader,
-            entity.kind === "Organization" ? entity.tenantId : null,
-          )
-        : null,
+      asks: told ? Listing.asksHeardBy(row.asks, reader, organization) : null,
       wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
-      offline: told ? row.offline : null,
+      offline: told
+        ? Listing.offlineHeardBy(row.offline, reader, organization)
+        : null,
       trying: told ? row.trying : undefined,
       window: told ? Listing.windowHeardBy(row.window, reader) : undefined,
       readyForYou: told && row.readyForYou,
@@ -521,16 +518,21 @@ async function said(
     !waitsOnCaller(r) &&
     r.changedAt < now - Listing.QUIET_MS;
   // A computer closed overnight is nobody's concern; one gone a day, with something of the caller's on it, may be.
-  const away = scanned.flatMap((r): Listing.Away[] =>
-    r.offline !== null &&
-    r.offline.since < now - Listing.QUIET_MS &&
-    readsStatus(access, r.accountId) &&
-    (r.held?.state === "working" ||
-      r.held?.state === "idle" ||
-      unreadFrom(access, r.accountId))
-      ? [{ accountId: r.accountId, ...r.offline }]
-      : [],
-  );
+  const away = scanned.flatMap((r): Listing.Away[] => {
+    const offline = Listing.offlineHeardBy(
+      r.offline,
+      caller,
+      entity.kind === "Organization" ? entity.tenantId : null,
+    );
+    return offline !== null &&
+      offline.since < now - Listing.QUIET_MS &&
+      readsStatus(access, r.accountId) &&
+      (r.held?.state === "working" ||
+        r.held?.state === "idle" ||
+        unreadFrom(access, r.accountId))
+      ? [{ accountId: r.accountId, ...offline }]
+      : [];
+  });
   const rank = (r: Listing.Row): number =>
     waitsOnCaller(r) ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
   const shown = scanned

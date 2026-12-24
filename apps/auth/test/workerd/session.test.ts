@@ -2109,6 +2109,38 @@ describe("starting", () => {
     return { sent, ask };
   };
 
+  it("names a person's computer that's offline to that person alone (githost#994)", async () => {
+    await world();
+    await lostOnLaptop(60_000);
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("rr1"),
+      (_i, state) =>
+        state.storage.put("placement", {
+          online: false,
+          room: 2,
+          cannotStart: null,
+          gone: { name: "laptop", at: 1_000 },
+        }),
+    );
+    const read = async (as: FixtureAccount): Promise<unknown> =>
+      (await call(AGENT, await seal(as), "GET", "/session/list", null)).body;
+    const computer = { account: ACCOUNTS.person, computer: "laptop" };
+    expect(await read("person")).toMatchObject({
+      lost: computer,
+      offline: computer,
+      sessions: [{ wakeRefused: "machine-lost: laptop went offline" }],
+    });
+    // The agent itself hears whose it is, and that it's gone.
+    const unnamed = { ...computer, computer: null };
+    const heard = await read("agent");
+    expect(heard).toMatchObject({
+      lost: unnamed,
+      offline: unnamed,
+      sessions: [{ wakeRefused: "machine-lost: its computer went offline" }],
+    });
+    expect(JSON.stringify(heard)).not.toContain("laptop");
+  });
+
   it("something that wakes an agent whose computer has just gone offline waits for it 15 minutes, then moves it, as woken by whoever did (githost#237)", async () => {
     await world();
     const lost = await lostOnLaptop(60_000);
@@ -2131,6 +2163,7 @@ describe("starting", () => {
       return s;
     });
     expect(await lostSaid()).toEqual({
+      account: ACCOUNTS.person,
       computer: "laptop",
       // Both from when the computer left, not from when githost gave the session up (githost#926).
       since: offlineAt,
@@ -2219,7 +2252,11 @@ describe("starting", () => {
       return Reflect.get(Object(body), "offline");
     };
     // Nothing has woken it, and its page can say why a message will wait.
-    expect(await said()).toEqual({ computer: "laptop", since: 1_000 });
+    expect(await said()).toEqual({
+      account: ACCOUNTS.person,
+      computer: "laptop",
+      since: 1_000,
+    });
     expect(await lostSaid()).toBeNull();
     // Woken, and its computer's queue says why nothing came of that.
     await move(
@@ -2277,6 +2314,7 @@ describe("starting", () => {
     };
     expect(await said(true, null)).toBeNull();
     expect(await said(false, { name: "laptop", at: 1_000 })).toEqual({
+      account: ACCOUNTS.person,
       computer: "laptop",
       since: 1_000,
     });
@@ -2299,7 +2337,7 @@ describe("starting", () => {
       cause: "machine-lost",
       // For a home that doesn't know `offline` yet; one that does keeps only that.
       stopped: { cause: "machine-lost" },
-      offline: { computer: "laptop", since: 1_000 },
+      offline: { account: ACCOUNTS.person, computer: "laptop", since: 1_000 },
     });
     const back = async (runner: string, leftAt: number): Promise<void> => {
       const { status } = await call(
