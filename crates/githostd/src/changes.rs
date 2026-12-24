@@ -1185,7 +1185,7 @@ mod tests {
         // git itself ran them just now, so the look starts with no trace of it.
         let _ = std::fs::remove_file(&ran);
         assert_eq!(changes(&t)["clones"].as_array().unwrap().len(), 1);
-        assert!(diff(&t, "acme/app", "a.txt").is_some());
+        assert!(diff(&t, "acme/app", "a.txt", false).is_some());
         assert!(!ran.exists());
     }
 
@@ -1293,7 +1293,7 @@ mod tests {
         let files = v["clones"][0]["files"].as_array().unwrap();
         let x = files.iter().find(|f| f["path"] == "in/x.txt").unwrap();
         assert_eq!((&x["gone"], &x["added"]), (&true.into(), &0.into()));
-        let (d, _) = diff(&t, "acme/app", "in/x.txt").unwrap();
+        let (d, _) = diff(&t, "acme/app", "in/x.txt", false).unwrap();
         assert!(!String::from_utf8(d).unwrap().contains("not its own"));
     }
 
