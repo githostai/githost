@@ -870,12 +870,15 @@ pub(crate) fn kept_from_model(conversation: &Path) -> bool {
     last_records(conversation)
         .into_iter()
         .find(is_said)
-        .is_some_and(|last| {
-            last["type"] == "assistant"
-                && last["message"]["content"][0]["text"]
-                    .as_str()
-                    .is_some_and(|t| t.starts_with(GITHOST_UNHEARD))
-        })
+        .is_some_and(|last| in_models_place(&last))
+}
+
+/// Whether a record is githost's plugin answering so, and not the agent.
+pub(crate) fn in_models_place(record: &serde_json::Value) -> bool {
+    record["type"] == "assistant"
+        && record["message"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|t| t.starts_with(GITHOST_UNHEARD))
 }
 
 /// The error type githost's model gateway is to answer with once the agent's budget is spent

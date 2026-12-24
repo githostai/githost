@@ -3015,11 +3015,12 @@ fn latest(dir: &Path, time: fn(&Path) -> Option<i64>) -> Option<i64> {
     last
 }
 
-/// Whether Claude has answered in the conversation since `at`, be it with an error.
+/// Whether Claude has answered in the conversation since `at`, be it with an error. What githost's plugin answered
+/// in its place, for want of githost, is no answer: Claude never heard what was said (githost#1009).
 fn answered_since(conversation: &Path, at: i64) -> bool {
     crate::harness::last_records(conversation)
         .iter()
-        .find(|v| v["type"] == "assistant")
+        .find(|v| v["type"] == "assistant" && !crate::harness::in_models_place(v))
         .and_then(|v| v["timestamp"].as_str())
         // Unreadable, it counts as not answered: held at most `begin_most_secs`, where a lost word is never
         // heard of again.
@@ -6416,13 +6417,12 @@ impl Runner {
             .is_some_and(|p| crate::harness::kept_from_model(&p))
     }
 
-    /// What a session was launched with and hasn't answered, as its conversation has it. An answer githost's
-    /// plugin gave in its model's place is none.
+    /// What a session was launched with and hasn't answered, as its conversation has it.
     fn unheard<'a>(&self, s: &'a Session) -> Option<&'a Words> {
         s.unheard.as_ref().filter(|w| {
             !self
                 .transcript_path(s)
-                .is_some_and(|p| answered_since(&p, w.at) && !crate::harness::kept_from_model(&p))
+                .is_some_and(|p| answered_since(&p, w.at))
         })
     }
 
@@ -18653,6 +18653,15 @@ mod tests {
         let told = 1_797_383_322; // 01:08:42
         assert!(answered_since(&p, told));
         assert!(!answered_since(&p, told + 1));
+        // githost's plugin answering in its place is no answer, and hides none from before it.
+        let kept = r#"{"type":"assistant","timestamp":"2026-12-16T01:09:00.000Z","message":{"content":[{"type":"text","text":"githost hasn't said what this agent may still spend, so nothing was sent to the model."}]}}"#;
+        std::fs::write(&p, [&at("2026-12-16T01:08:42.886Z"), kept].join("\n")).unwrap();
+        assert!(answered_since(&p, told));
+        assert!(!answered_since(&p, told + 1));
+        assert!(crate::harness::kept_from_model(&p));
+        // Told to go on once githost answered, it isn't kept from its model any more.
+        std::fs::write(&p, [kept, said].join("\n")).unwrap();
+        assert!(!crate::harness::kept_from_model(&p));
         // Asking, and asking again.
         let ask = r#"{"type":"api-request","params":{}}"#;
         std::fs::write(&p, [ask, answered, said, ask, after, ask, ask].join("\n")).unwrap();
