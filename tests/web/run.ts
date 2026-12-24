@@ -12514,17 +12514,15 @@ export function register(on) {
   );
 
   await check(
-    "Computers says agents run on githost on a Codespaces secret, with its form a link away, and takes no key itself; axe-clean",
+    "Computers says agents run on githost with a plan or key saved in Keys, a link away, and takes no key itself; axe-clean",
     async () => {
       const page = "/settings/runners";
       const me = browser(adaClaimed.session);
       const r = await me.get(page);
       expect(
         r.status === 200 &&
-          r.html.includes(
-            "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY",
-          ),
-        `${page}: no link to the secret's form (${r.status})`,
+          /API key you save in <a href="\/settings\/keys"/.test(r.html),
+        `${page}: its words don't lead to Keys (${r.status})`,
       );
       expect(!r.html.includes('id="claude-key"'), "it still asks for a key");
       const v = await audit(page, r.html);
