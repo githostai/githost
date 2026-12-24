@@ -61,11 +61,16 @@ void test("ended: kept on a branch of their own, or only on that computer", () =
     `When it ended, 1 file wasn't pushed. githost kept it on ${ref}.`,
   );
   assert.equal(
-    say({ at: 1, where: { kind: "only-there" } }),
+    say({ at: 1, where: { kind: "only-there", githosts: false } }),
     "When it ended an hour ago, 4 files weren't pushed, and keeping them was refused: they're only on its computer.",
   );
+  // githost's own machine is gone by then.
   assert.equal(
-    say({ files: 0, where: { kind: "only-there" } }),
+    say({ where: { kind: "only-there", githosts: true } }),
+    "When it ended, 4 files weren't pushed, and couldn't be saved.",
+  );
+  assert.equal(
+    say({ files: 0, where: { kind: "only-there", githosts: false } }),
     "When it ended, everything it changed was pushed.",
   );
   // The moment and the branch come as their own parts, for a page to write as <Time> and code.
@@ -121,7 +126,7 @@ void test("where they are: its computer, the one branch they were kept on, or on
       kept("a"),
       { ref: "b", result: "failed", leftOut: 0 },
     ]),
-    { kind: "only-there" },
+    { kind: "only-there", githosts: false },
   );
   // All pushed by the end, or on branches the page lists one by one: the sentence would add nothing true.
   assert.equal(notPushedWhere(false, [nothing]), null);
@@ -137,27 +142,14 @@ void test("where they are: its computer, the one branch they were kept on, or on
   });
 });
 
-void test("ended with files too large to save: never said to be kept (githost#237)", () => {
-  const saved = (leftOut: number) => ({
-    kind: "saved" as const,
-    ref: "ended/a",
-    leftOut,
-  });
+// The runner may not have counted one it couldn't read, so "2 files, except 1" would have one of the two not saved.
+void test("ended with files that couldn't be saved: never said to be kept, nor on a computer that's gone (githost#237, githost#985)", () => {
   assert.equal(
-    say({ where: saved(1) }),
-    "When it ended, 4 files weren't pushed. githost kept them on ended/a, except 1 that is only on its computer.",
+    say({ files: 2, where: { kind: "saved", ref: "ended/a", leftOut: 1 } }),
+    "When it ended, 2 files weren't pushed. githost kept what it could on ended/a.",
   );
   assert.equal(
-    say({ where: saved(2) }),
-    "When it ended, 4 files weren't pushed. githost kept them on ended/a, except 2 that are only on its computer.",
-  );
-  // The branch has its commits, and none of these.
-  assert.equal(
-    say({ files: 1, where: saved(1) }),
-    "When it ended, 1 file wasn't pushed, and couldn't be saved: it's only on its computer.",
-  );
-  assert.equal(
-    say({ files: 2, where: { kind: "left-out" } }),
-    "When it ended, 2 files weren't pushed, and couldn't be saved: they're only on its computer.",
+    say({ files: 1, where: { kind: "left-out" } }),
+    "When it ended, 1 file wasn't pushed, and couldn't be saved.",
   );
 });

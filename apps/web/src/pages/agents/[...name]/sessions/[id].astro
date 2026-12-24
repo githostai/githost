@@ -22,7 +22,7 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { askedThere } from "../../../../lib/account/questions";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
-import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
+import { CLOSED_THERE, asleepOff, offOf, offWas, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { pressWikiLeft, readWikiLeft } from "../../../../lib/account/wiki-left";
@@ -125,7 +125,7 @@ const held =
 const isLive = s.state !== "ended";
 // What it changed and hasn't pushed, as its runner last saw it (githost#709): only where there's some.
 const unpushed = read.notPushed === null ? null : notPushedOf(read.notPushed.clones);
-const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept);
+const unpushedWhere = unpushed === null || unpushed.files === 0 ? null : notPushedWhere(isLive, s.kept, s.place === "githost");
 // Its current session: live, and not renewed by another (a renewed one may still be stopping).
 const isCurrent = isLive && read.renewedBy === null;
 // The agent's budget is the agent's: it shows on its live session only.
@@ -256,7 +256,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
           {asleep && !s.queued && !(inHeader && head.state.lost !== undefined) && (offThere
-            ? <span>{offWords(off ?? "", s.asleepWhy !== null && read.runners.some((r) => r.id === s.runner && r.owner === me?.name)).goesOn}.</span>
+            ? <span>{offWords(off ?? "", offWas(s, read.runners.some((r) => r.id === s.runner && r.owner === me?.name))).goesOn}.</span>
             : s.asleepWhy === null && closedThere(s)
             ? <span>{CLOSED_THERE}.</span>
             : s.asleepWhy === null

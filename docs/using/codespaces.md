@@ -92,6 +92,25 @@ Rust, pnpm and a headless Chrome. So does one that names another image, a Docker
 `dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
 codespace keeps the image it was made on.
 
+### Add Git LFS to an older codespace
+
+If `git lfs version` isn't found in a codespace on one of these images, it was made before githost added git-lfs to them.
+Run this once in its terminal, and it stays there:
+
+```sh
+sudo git config --system --remove-section filter.lfs
+sudo apt-get update && sudo apt-get install -y git-lfs
+```
+
+The first line takes out a setting of githost's that the package would stop at. A clone that's already there still has
+pointers in place of its large files, and `git lfs pull` in it brings them.
+
+If you installed the package without the first line, it ended in an error, and so does each `apt-get install` since. This puts it right:
+
+```sh
+sudo git lfs install --system --skip-repo --force && sudo dpkg --configure -a
+```
+
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
