@@ -2810,7 +2810,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "{tag_name, target_commitish?, previous_tag_name?}: {name, body}, a release's notes from the pull requests merged since the one before it; nothing is saved (contents:write): the repository (1), what they cover (1), its commits (≤2), their pull requests (1), the people (1) (rest generateNotes).",
+      "{tag_name, target_commitish?, previous_tag_name?}: {name, body}, a release's notes from the pull requests merged since the one before it and the issues its commits name; nothing is saved (contents:write): the repository (1), what they cover (1), its commits (≤2), their pull requests and issues (1), the people (1) (rest generateNotes).",
   },
   {
     aspect: "rest",

@@ -1,10 +1,11 @@
 // A release's notes written from what's merged since the one before it, as GitHub's "Generate release
 // notes" writes them: each pull request with its author and link, newest first, then the full
-// comparison. What's in a release is what its commits say: the pull requests that merged as one of the
+// comparison. Between them, what GitHub's don't have: the issues its commits name, so whoever keeps an
+// issue finds the work that may finish it. What's in a release is what its commits say: the pull requests that merged as one of the
 // commits the release has and the previous one lacks, on whatever branch.
 //
-// However long the history, it reads the newest MAX_COMMITS commits and lists MAX_NOTED pull requests,
-// and says when there are more.
+// However long the history, it reads the newest PAGES of commits and lists MAX_NOTED pull requests and
+// MAX_NOTED_ISSUES issues, and says when there are more.
 import type { CodeActions } from "@githost/engine/contract";
 import { repoByName, type DirectoryRepo } from "@githost/directory/read";
 import { codeClient } from "@githost/repo/code-client";
@@ -12,7 +13,9 @@ import {
   releaseNotesPulls,
   releaseNotesSpan,
 } from "@githost/repo/releases-client";
+import { MAX_NOTED_ISSUES, MAX_NOTED_NUMBERS } from "@githost/repo/releases";
 import type * as Releases from "@githost/repo/releases";
+import { namedIn, subjectOf } from "@githost/repo/releases-named";
 import { invalid, text, type Body } from "./body.ts";
 import { listed, MAX_WALK } from "./commits.ts";
 import type { Deps } from "./deps.ts";
@@ -40,8 +43,92 @@ export interface Notes {
 export interface Written extends Notes {
   /** How many pull requests they list. */
   readonly pulls: number;
+  /** How many issues the release's commits name. */
+  readonly issues: number;
   /** The previous release's tag; null for the first. */
   readonly since: string | null;
+}
+
+type Commit = CodeActions["log"]["answer"][number];
+
+/** Commits listed under one issue; the rest are counted. */
+const COMMITS_EACH = 3;
+/** More issues than this are folded, so whoever reads what changed can pass them by. */
+const UNFOLDED = 10;
+/** The most characters the issues take of the notes, whose own bound is 125,000. */
+const ISSUES_CHARS = 40_000;
+
+const counted = (n: number, one: string): string =>
+  `${String(n)} ${one}${n === 1 ? "" : "s"}`;
+
+/** An issue's lines: its title, link and assignees, then the commits that name it. */
+function issueLines(
+  i: Releases.NotedIssue,
+  commits: readonly Commit[],
+  at: string,
+  login: (id: number) => string,
+): string {
+  // The same work landed twice, as a branch made again brings it, is said once.
+  const bySubject = new Map(
+    [...commits].reverse().map((c) => [subjectOf(c), c]),
+  );
+  const said = commits.filter((c) => bySubject.get(subjectOf(c)) === c);
+  const rest = said.length - COMMITS_EACH;
+  return [
+    `* ${i.title} in ${at}/issues/${String(i.number)}` +
+      (i.assignees.length === 0
+        ? ""
+        : `, assigned to ${i.assignees.map((a) => "@" + login(a)).join(", ")}`),
+    ...said
+      .slice(0, COMMITS_EACH)
+      .map(
+        (c) =>
+          `  * [${c.oid.slice(0, 7)}](${at}/commit/${c.oid}) ${subjectOf(c)}, by ${c.author.name}`,
+      ),
+    ...(rest > 0 ? [`  * and ${counted(rest, "more commit")}`] : []),
+  ].join("\n");
+}
+
+/** The issues, those still open first; undefined when the commits name none. */
+export function issuesSection(
+  issues: Releases.NotedIssues,
+  named: ReadonlyMap<number, readonly Commit[]>,
+  at: string,
+  login: (id: number) => string,
+): string | undefined {
+  if (issues.items.length === 0) return undefined;
+  const groups: Record<Releases.NotedIssue["state"], string[]> = {
+    open: [],
+    closed: [],
+  };
+  let chars = 0;
+  let listed = 0;
+  for (const i of issues.items) {
+    const lines = issueLines(i, named.get(i.number) ?? [], at, login);
+    chars += lines.length + 1;
+    if (chars > ISSUES_CHARS) break;
+    groups[i.state].push(lines);
+    listed += 1;
+  }
+  const rest = issues.total - listed;
+  const open = issues.items.filter((i) => i.state === "open").length;
+  const folded = issues.total > UNFOLDED;
+  return [
+    "## Issues its commits name",
+    ...(folded
+      ? [
+          `<details><summary>${counted(issues.total, "issue")}, ${open === MAX_NOTED_ISSUES ? "at least " : ""}${String(open)} open when these notes were written</summary>`,
+        ]
+      : []),
+    ...(groups.open.length === 0
+      ? []
+      : ["Open when these notes were written:", groups.open.join("\n")]),
+    ...(groups.closed.length === 0
+      ? []
+      : ["Closed:", groups.closed.join("\n")]),
+    ...(rest > 0 ? [`And ${counted(rest, "more issue")}.`] : []),
+    ...(folded ? ["</details>"] : []),
+  ].join("\n\n");
 }
 
 /** The commits the release has and the previous one lacks, newest first; `more` when there are others. */
@@ -49,11 +136,11 @@ async function commitsOf(
   deps: Deps,
   d: Named,
   span: Releases.NotesSpan,
-): Promise<{ readonly oids: readonly string[]; readonly more: boolean }> {
-  const oids: string[] = [];
+): Promise<{ readonly items: readonly Commit[]; readonly more: boolean }> {
+  const items: Commit[] = [];
   const code = await deps.code();
   for (let page = 0; page < PAGES; page++) {
-    const after = oids.at(-1);
+    const after = items.at(-1)?.oid;
     const found = listed<CodeActions["log"]["answer"]>(
       await codeClient.read(code, {
         repo: { owner: d.owner, name: d.name },
@@ -66,10 +153,10 @@ async function commitsOf(
         },
       }),
     );
-    oids.push(...found.map((c) => c.oid));
-    if (found.length < MAX_WALK) return { oids, more: false };
+    items.push(...found);
+    if (found.length < MAX_WALK) return { items, more: false };
   }
-  return { oids, more: true };
+  return { items, more: true };
 }
 
 /** The notes for a release of `ask.tag`. Calls: NOTES_CALLS. */
@@ -80,35 +167,46 @@ export async function notesFor(
 ): Promise<Written> {
   const span = await releaseNotesSpan(deps.collab, d.id, ask);
   const commits = await commitsOf(deps, d, span);
-  const { items, more } = await releaseNotesPulls(
+  const named = namedIn(commits.items, d.owner, d.name);
+  const { items, more, issues } = await releaseNotesPulls(
     deps.collab,
     d.id,
-    commits.oids,
+    commits.items.map((c) => c.oid),
+    [...named.keys()].slice(0, MAX_NOTED_NUMBERS),
   );
   const names = await namesOf(
     deps,
     [],
-    items.map((p) => p.authorId),
+    [
+      ...items.map((p) => p.authorId),
+      ...(issues?.items ?? []).flatMap((i) => i.assignees),
+    ],
   );
+  const login = (id: number): string =>
+    names.accounts.get(id)?.login ?? "ghost";
   const at = `${deps.origin}/${d.owner}/${d.name}`;
   const tag = encodeURIComponent(ask.tag).replaceAll("%2F", "/");
   const list = items.map(
     (p) =>
-      `* ${p.title} by @${names.accounts.get(p.authorId)?.login ?? "ghost"} in ${at}/pull/${String(p.number)}`,
+      `* ${p.title} by @${login(p.authorId)} in ${at}/pull/${String(p.number)}`,
   );
+  const about =
+    issues === undefined ? undefined : issuesSection(issues, named, at, login);
   const changes =
     span.previous === null
       ? `${at}/commits/${tag}`
       : `${at}/compare/${encodeURIComponent(span.previous.tag).replaceAll("%2F", "/")}...${tag}`;
   return {
     pulls: items.length,
+    issues: issues?.total ?? 0,
     since: span.previous?.tag ?? null,
     name: ask.tag,
     body: [
       ...(list.length === 0 ? [] : [["## What's Changed", ...list].join("\n")]),
+      ...(about === undefined ? [] : [about]),
       ...(more || commits.more
         ? [
-            "These are the newest pull requests in this release. The full changelog has the rest.",
+            "These are from the newest commits in this release. The full changelog has the rest.",
           ]
         : []),
       `**Full Changelog**: ${changes}`,

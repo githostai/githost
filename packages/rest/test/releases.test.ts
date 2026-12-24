@@ -13,8 +13,15 @@ import {
   type AssetPartUpload,
   type AssetUpload,
 } from "../src/releases.ts";
-import { BOUNDS as NOTES_BOUNDS, generateNotes } from "../src/release-notes.ts";
+import {
+  BOUNDS as NOTES_BOUNDS,
+  generateNotes,
+  issuesSection,
+} from "../src/release-notes.ts";
+import { COMMIT } from "./code-fake.ts";
 import { textOf } from "../src/rendered.ts";
+import { namedIn } from "@githost/repo/releases-named";
+import { HEAD } from "./code-fake.ts";
 import { KIOSK, MONA, ORIGIN, mona, stranger, within, world } from "./fakes.ts";
 
 const status = (n: number) => (e: unknown) =>
@@ -112,10 +119,27 @@ void describe("releases", () => {
   void it("writes a release's notes from what's merged since the one before, alone or as it's made", async () => {
     const { deps, counts, collabCalls } = world(mona);
     const at = ORIGIN + "/mona/kiosk";
+    const commit = (i: number): string => {
+      const oid = String(i).padStart(40, "0");
+      return `[${oid.slice(0, 7)}](${at}/commit/${oid})`;
+    };
     const notes =
       "## What's Changed\n* Wrap the header by @mona in " +
       at +
-      "/pull/7\n\n**Full Changelog**: " +
+      "/pull/7\n\n" +
+      [
+        "## Issues its commits name",
+        "Open when these notes were written:",
+        `* Header too wide in ${at}/issues/3, assigned to @mona\n` +
+          `  * ${commit(1)} Narrow the header (#3), by Mona\n` +
+          `  * ${commit(2)} Header: wrap long names, by Mona\n` +
+          `  * ${commit(4)} Header: keep the search box (kiosk#3), by Mona\n` +
+          "  * and 1 more commit",
+        "Closed:",
+        `* Hours are wrong in ${at}/issues/2\n` +
+          `  * ${commit(5)} Right hours on Sundays, by Mona`,
+      ].join("\n\n") +
+      "\n\n**Full Changelog**: " +
       at +
       "/compare/v1.0.0...v2";
     assert.deepEqual(
@@ -126,6 +150,14 @@ void describe("releases", () => {
     within(counts, NOTES_BOUNDS.generateNotes, 5);
     const asked = collabCalls.at(-1);
     assert.equal(asked?.path, "/releases/notes/pulls");
+    // What the commits name here, a pull request's number too: the repository says which are issues.
+    assert.deepEqual(asked.body, {
+      commits: [
+        HEAD,
+        ...[1, 2, 3, 4, 5, 6].map((i) => String(i).padStart(40, "0")),
+      ],
+      issues: [3, 7, 2],
+    });
     await createRelease(deps, "mona", "kiosk", {
       tag_name: "v2",
       body: "The second.",
@@ -343,5 +375,73 @@ void describe("releases", () => {
       ),
       status(401),
     );
+  });
+});
+
+void describe("the issues commits name", () => {
+  const named = (message: string, parents: readonly string[] = ["p"]) => [
+    ...namedIn([{ message, parents }], "githost", "githost").keys(),
+  ];
+
+  void it("reads #n, and this repository's name in front of it, whatever its case", () => {
+    assert.deepEqual(named("Fix login (#12)"), [12]);
+    assert.deepEqual(named("#12, #13 and #12 again"), [12, 13]);
+    assert.deepEqual(named("githost#14: words"), [14]);
+    assert.deepEqual(named("GitHost/githost#15"), [15]);
+  });
+
+  void it("leaves another repository's, and what only looks like one", () => {
+    assert.deepEqual(named("program#191 and other/githost#5"), []);
+    assert.deepEqual(named("mona/githost.old#5, a/githost/githost#5"), []);
+    assert.deepEqual(named("https://x.test/a#12 &#39; C#7 `#8` #0 #9a"), []);
+    assert.deepEqual(named("```\n#12\n```\n"), []);
+  });
+
+  void it("counts a merge only for what no other commit names", () => {
+    const own = { message: "Fix (#1)", parents: ["a"] };
+    const merge = { message: "Merge #1 and #2", parents: ["a", "b"] };
+    assert.deepEqual(
+      [...namedIn([merge, own], "githost", "githost")],
+      [
+        [1, [own]],
+        [2, [merge]],
+      ],
+    );
+  });
+
+  void it("folds a long list, and says work that landed twice once", () => {
+    const issue = (number: number) => ({
+      number,
+      title: `Issue ${String(number)}`,
+      state: number > 4 ? ("open" as const) : ("closed" as const),
+      assignees: [],
+    });
+    const commit = (oid: string, message: string) => ({
+      ...COMMIT,
+      oid: oid.repeat(40),
+      message,
+    });
+    const named = new Map([
+      [12, [commit("a", "Again"), commit("b", "Again"), commit("c", "Once")]],
+    ]);
+    const section = (n: number) =>
+      issuesSection(
+        {
+          items: Array.from({ length: n }, (_, i) => issue(n - i)),
+          total: n,
+        },
+        named,
+        "https://x.test/a/b",
+        String,
+      ) ?? "";
+    assert.match(
+      section(12),
+      /^## Issues its commits name\n\n<details><summary>12 issues, 8 open when these notes were written<\/summary>\n\nOpen when [\s\S]+\n\n<\/details>$/,
+    );
+    assert.match(
+      section(12),
+      /\/issues\/12\n {2}\* \[aaaaaaa\]\(\S+\) Again, by Mona\n {2}\* \[ccccccc\]\(\S+\) Once, by Mona\n\* /,
+    );
+    assert.ok(!section(10).includes("<details>"));
   });
 });

@@ -335,10 +335,27 @@ an issue, `"issues.labeled"` that one.
   });
   ```
 
-  A hook notifies at most 5 times a run, so tell the newest five, or gather the rest in one notice.
+  A run tells any one person at most 5 times, and one person may have pushed all of the work, so tell the newest five, or
+  gather the rest in one notice.
   It earns its place where work is merged by hand. Where every merge already goes through a queue that
   merges the default branch in and checks again (githost's own repository does this), the notice
   only repeats what the queue is about to do. Don't run both.
+
+- **`release.published` also has `e.issues`:** the issues here that the release's commits name, open ones first and then
+  the newest, at most 100: `[{number, title, state, assignees, commits}]`. `assignees` are logins, and `commits` are
+  those that name the issue, newest first, at most 10: `{sha, title, author: {name, login}}`, with `login` null for an
+  address that isn't an account's here. The release's commits are the ones the release before it doesn't have, the
+  newest 1,000. A commit names an issue as `#12`, or with this repository's name in front of it; `other#12` is another
+  repository's. `e.issues_truncated` is true when something was left out. **Generate release notes** lists the same
+  issues.
+
+  ```ts
+  // Tell whoever an issue is assigned to that work on it is out.
+  on("release.published", {}, function workIsOut($, e) {
+    for (const i of e.issues.filter((i) => i.state === "open" && i.assignees.length > 0).slice(0, 5))
+      $.notify(i.assignees, `${e.release.tag_name} has work on #${i.number}. Close it if it's done.`);
+  });
+  ```
 
 - **Saved work sets nothing off:** a push to `ended/…`, where a stopped agent's unfinished work is kept.
 - **A draft release is heard only with `contents: write`** in the file's permissions (see "Who it acts
@@ -491,9 +508,10 @@ an issue, `"issues.labeled"` that one.
   it 30 seconds before you call it lost), and what it asked for is done just after that. If a try fails
   (githost couldn't read the push, say), it runs again, up to 11 tries; after the last, its run records
   `threw`, saying so. However often it runs, what each hook asks for about one event is done once.
-- **Caps are errors, never cuts:** at most 5 notices each time a hook runs, 50 logins a notice, 500
-  characters of text and 100 of `key`; at most 3 comments of 8,192 characters. Going past one
-  throws from `$` (`$.notify: at most 50 recipients a notice (51 given)`), and the hook does
+- **Caps are errors, never cuts:** each time a hook runs, its notices tell at most 250 people in all, and
+  any one person at most 5 times. A notice has at most 500 characters of text and 100 of `key`. A run makes at most 3
+  comments of 8,192 characters. Going past one
+  throws from `$` (`$.notify: at most 5 notices a run to any one person`), and the hook does
   nothing. githost checks the same caps again on what comes back from the sandbox.
 - **A build is many events, so it has a limit of its own:** over all of one commit's builds and checks,
   a hook can notify and comment at most 50 times. Past that, its runs say so and do nothing.

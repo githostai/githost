@@ -2524,6 +2524,20 @@ function purgeMilestones(
   return numbers.length > page;
 }
 
+/** Which of `numbers` are issues here, not pull requests: open ones first, then newest first. */
+function selectNamed(
+  sql: SqlStorage,
+  numbers: readonly number[],
+): { number: number; title: string; state: "open" | "closed" }[] {
+  return sql
+    .exec<{ number: number; title: string; state: "open" | "closed" }>(
+      "SELECT i.number, i.title, i.state FROM json_each(?) n CROSS JOIN issues i ON i.number = n.value " +
+        "WHERE i.is_pull = 0 ORDER BY i.state = 'open' DESC, i.number DESC",
+      JSON.stringify(numbers),
+    )
+    .toArray();
+}
+
 // ---- assignees and mentions ----
 
 function selectAssignees(sql: SqlStorage, number: number): Repo.AccountId[] {
@@ -5426,6 +5440,7 @@ export {
   markMilestoneDeleted,
   purgeMilestones,
   selectAssignees,
+  selectNamed,
   insertAssignee,
   selectSubscribedBy,
   selectSubscribers,
