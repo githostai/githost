@@ -10770,7 +10770,7 @@ export function register(on: On): void {
     for (const id of ids) unsettled.delete(id);
     const said = await next(e);
     if (rules.size === 0) return said;
-    const theirs =
+    const theirs: unknown[] =
       isObj(said) && Array.isArray(said.additionalContext)
         ? said.additionalContext
         : [];
