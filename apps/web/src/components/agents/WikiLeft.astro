@@ -2,9 +2,9 @@
 /**
  * The wiki pages an agent left unpublished, on its session's page (lib/account/wiki-left.ts, githost#968): what each
  * would change, with Publish and Discard… for whoever may. Pages that changed on the wiki since, in the same lines,
- * are shown both ways, with asking the agent to bring its own up to date.
+ * are shown both ways, with asking the agent to bring its own up to date, and that it was asked.
  *
- * @example <WikiLeft left={left} short="scout" here="/agents/mona/scout/sessions/1" discarding={false} canAsk published={[]} />
+ * @example <WikiLeft left={left} short="scout" here="/agents/mona/scout/sessions/1" discarding={false} canAsk published={[]} merging={null} messages="/agents/mona/scout/messages" />
  */
 import { askToMerge, type WikiLeft } from "../../lib/account/wiki-left-words";
 import { blobPath, comparePath, counted } from "../../lib/format";
@@ -12,6 +12,7 @@ import { bareName, isPageFile, PUBLISH_GUIDE, titleOf, wikiPath, wikiRecentPath 
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Flash from "../Flash.astro";
+import Time from "../Time.astro";
 
 interface Props {
   left: WikiLeft;
@@ -24,8 +25,12 @@ interface Props {
   canAsk: boolean;
   /** The files of the pages a Publish just published, as its answer's address names them. */
   published: readonly string[];
+  /** When the viewer asked the agent to merge them (ms), or that it was just now; null: they haven't. */
+  merging: number | "now" | null;
+  /** What the viewer and the agent have written to each other. */
+  messages: string;
 }
-const { left, short, here, discarding, canAsk } = Astro.props;
+const { left, short, here, discarding, canAsk, merging, messages } = Astro.props;
 const published = Astro.props.published.filter(isPageFile);
 const { clash } = left;
 const changes = comparePath(left.wiki, left.into, left.branch);
@@ -60,10 +65,16 @@ const them = left.total === 1 ? "it" : "them";
           </ul>}
           {canAsk ? (
             <form method="post" action={here}>
+              <input type="hidden" name="merge" value="1" />
               <input type="hidden" name="text" value={askToMerge(left, clash)} />
               <Button type="submit" name="action" value="message">Ask {short} to merge and publish {them}</Button>
             </form>
           ) : <p class="wl-line"><a href={PUBLISH_GUIDE}>How to merge {them} yourself</a></p>}
+        </Flash>
+      )}
+      {merging !== null && clash === null && (
+        <Flash title={`You asked ${short} to merge and publish ${them}.`}>
+          {merging !== "now" && <>That was <Time at={merging} />. </>}Once {short} has, this page says so. <a href={messages}>Your messages with {short}</a>
         </Flash>
       )}
       {left.mayDiscard && discarding ? (
@@ -79,7 +90,7 @@ const them = left.total === 1 ? "it" : "them";
           <input type="hidden" name="tip" value={left.tip} />
           {left.pages.filter((p) => p.reads).map((p) => <input type="hidden" name="page" value={p.path} />)}
           {/* Refused a moment ago: it would be again, until the two are merged. */}
-          {clash === null && <Button type="submit" name="action" value="publish-wiki">Publish</Button>}
+          {clash === null && <Button type="submit" name="action" value="publish-wiki" {...(merging === null ? {} : { variant: "invisible" as const })}>{merging === null ? "Publish" : "Try publishing again"}</Button>}
           {left.mayDiscard && <a href={`${here}?confirm=discard-wiki#wiki-left`}>Discard…</a>}
         </form>
       )}
