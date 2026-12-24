@@ -1211,6 +1211,8 @@ fn bare_runner(
             &port.to_string(),
             "--session",
             &format!("s-{login}"),
+            // An agent that can't sign in to githost there does nothing (githost#997).
+            "--signed-in",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1665,7 +1667,13 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     c.others.push(
         Command::new("node")
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/githost/test/stub.ts"))
-            .args(["--port", &port.to_string(), "--session", &session])
+            .args([
+                "--port",
+                &port.to_string(),
+                "--session",
+                &session,
+                "--signed-in",
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()
