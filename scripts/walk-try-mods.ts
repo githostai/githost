@@ -11,9 +11,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(mods);
   await shot("mods-1440-light");
-  const files = await page
-    .locator(".mod-file")
-    .evaluateAll((rows) => rows.map((r) => r.id.replace(/^mod-/, "")));
+  const files = await page.evaluate<string[]>(
+    `[...document.querySelectorAll(".mod-file")].map((r) => r.id.replace(/^mod-/, ""))`,
+  );
   check("there are mods to try", files.length > 1, files);
   for (const [i, file] of files.entries()) {
     const dark = i % 2 === 1;
@@ -45,9 +45,9 @@ export default async function walk(w: Walk): Promise<void> {
       "document.documentElement.scrollWidth - innerWidth",
     );
     check(`${file}'s trial fits a phone`, wide <= 0, wide);
-    await panel.evaluate((e) => {
-      e.scrollIntoView({ block: "start" });
-    });
+    await page.evaluate(
+      `document.querySelector(".mod-file-try").scrollIntoView({ block: "start" })`,
+    );
     await shot(`${file}-390-${dark ? "dark" : "light"}`);
   }
   // Closing it comes back to the same row.
