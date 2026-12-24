@@ -1,7 +1,7 @@
 ---
 title: "Required checks hold for files saved on the page"
 date: "2026-12-24"
-order: 9
+order: 10
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "Require a check"
