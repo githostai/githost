@@ -67,6 +67,9 @@ mod imp {
     /// Where this program and its libraries are in memory.
     static PROGRAM: OnceLock<Vec<Range<usize>>> = OnceLock::new();
 
+    /// How many times in a row a Mac's page is put in place.
+    const MOST: u32 = 10_000;
+
     struct Before(libc::sigaction);
     // SAFETY: plain values, only ever read.
     unsafe impl Send for Before {}
@@ -78,9 +81,10 @@ mod imp {
         static FAILED: Cell<bool> = const { Cell::new(false) };
         /// [`ELSEWHERE`] as the innermost [`read`] began.
         static BEGAN: Cell<usize> = const { Cell::new(0) };
-        /// The page last put in place, and how many times in a row: one that goes on failing isn't one this can mend.
-        /// Twice may be another file, mapped where the first was.
-        static LAST: Cell<(usize, u8)> = const { Cell::new((0, 0)) };
+        /// The page last put in place, and how many times in a row. Most often that's the same file mapped again where it
+        /// was, as gix does each time it's asked for an object. Linux says whether it is ([`in_a_file`]). On a Mac, one
+        /// that goes on and on isn't a page this can mend.
+        static LAST: Cell<(usize, u32)> = const { Cell::new((0, 0)) };
     }
 
     /// Leaves a [`read`] however it ends, with what the one around it knew: a page that failed here failed there too.
@@ -284,11 +288,11 @@ mod imp {
                 let size = PAGE.load(Ordering::SeqCst);
                 let page = at & !(size - 1);
                 let times = match LAST.get() {
-                    (last, times) if last == page => times + 1,
+                    (last, times) if last == page => times.saturating_add(1),
                     _ => 1,
                 };
                 LAST.set((page, times));
-                if page != 0 && times < 3 {
+                if page != 0 && (cfg!(not(target_os = "macos")) || times < MOST) {
                     let put = libc::mmap(
                         page as *mut libc::c_void,
                         size,
@@ -373,6 +377,33 @@ mod imp {
             assert!(!has(own));
             assert!(in_a_file(cut().as_ptr() as usize));
             assert_eq!(in_a_file(own), cfg!(target_os = "macos"));
+        }
+
+        /// gix maps a loose object each time it's asked for it, most often where it was the last time.
+        #[test]
+        fn a_file_mapped_again_where_it_was_fails_as_the_first_time() {
+            let dir = crate::util::TestDir::new("pages-again");
+            std::fs::write(dir.join("cut"), "short").unwrap();
+            let file = std::fs::File::open(dir.join("cut")).unwrap();
+            const LEN: usize = 1 << 18;
+            let again = |at: *mut libc::c_void| {
+                let there = if at.is_null() { 0 } else { libc::MAP_FIXED };
+                // SAFETY: a new mapping of an open file, or one in place of the last, which nothing holds.
+                let at = unsafe {
+                    let how = libc::MAP_PRIVATE | there;
+                    libc::mmap(at, LEN, libc::PROT_READ, how, file.as_raw_fd(), 0)
+                };
+                assert_ne!(at, libc::MAP_FAILED);
+                // SAFETY: mapped just now, and not again until this is read.
+                sum(unsafe { std::slice::from_raw_parts(at.cast::<u8>().add(LEN / 2), 1) });
+                at
+            };
+            let past = past(|| {
+                let first = again(std::ptr::null_mut());
+                (0..20).fold(first, |at, _| again(at));
+                failed()
+            });
+            assert_eq!(past, Some(true));
         }
 
         #[test]
