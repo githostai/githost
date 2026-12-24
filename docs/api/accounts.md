@@ -46,7 +46,8 @@ leave an organization with nobody to run it. A site administrator's part, on the
   "complete"}`: what revoking this person would leave without an owner. The revoke's own answer
   ([`POST /api/admin/accounts/:name/revoke`](auth.md#post-apiadminaccountsnamerevoke-admin)) says it too.
 - `GET /api/admin/orgs/without-owner?cursor=` → `{"organizations": [{"id", "login"}], "next",
-  "complete"}`: every organization that has none, newest first, 100 a page.
+  "complete"}`: every organization that has none, newest first, 100 a page. A deleted one is in neither answer:
+  nobody can be named its owner.
 - `PUT /api/v3/orgs/:org/memberships/:username` `{"role": "admin", "reason"?}` names an owner. They own it at
   once, with no invitation to accept, and the organization's audit log says who named them and
   why. An administrator may name themselves. Where any owner can act, the administrator is
