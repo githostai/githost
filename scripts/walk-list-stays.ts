@@ -44,10 +44,11 @@ export default async function walk(w: Walk): Promise<void> {
         { answered, quiet },
       );
       await held.waitFor();
+      const changed = await held.innerText();
       check(
         "and the button says that something changed",
-        /^\d+ changed$/.test(await held.innerText()),
-        await held.innerText(),
+        /^\d+ changed$/.test(changed),
+        changed,
       );
       await shot(`changed-${String(width)}-${colorScheme}`);
       const at = await page.evaluate<number>(
@@ -104,6 +105,7 @@ export default async function walk(w: Walk): Promise<void> {
         );
         await shot("pressed-waiting-1440-dark");
       } else {
+        const said = await held.innerText();
         await held.click();
         const after = await names();
         check(
@@ -114,9 +116,91 @@ export default async function walk(w: Walk): Promise<void> {
         const on = await page.evaluate<string | null>(
           `document.activeElement.dataset.liveKey ?? null`,
         );
-        check("and it's at the row that changed", on === quiet, { on, quiet });
+        // The made-up team goes on meanwhile. Where another changed too, the first of them in the new order has it.
+        check(
+          "and it's at the row that changed",
+          said === "1 changed"
+            ? on === quiet
+            : on !== null && after.indexOf(on) <= after.indexOf(quiet),
+          { said, on, quiet },
+        );
         await shot(`pressed-${String(width)}-${colorScheme}`);
       }
       check("and the button's gone", !(await held.isVisible()));
     }
+
+  // Home's "Waiting for you": the row she'd press stays where it is while the one above it is seen to in another tab.
+  for (const [width, colorScheme] of [
+    [390, "light"],
+    [1440, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(base);
+    await page.locator("[data-live-page][data-live]").waitFor();
+    const before = await names();
+    // The first may wait for something else than an answer, such as a computer.
+    const close = { name: /^Close without answering/ };
+    const asking = await page
+      .locator("[data-live-row]")
+      .filter({ has: page.getByRole("button", close) })
+      .all();
+    const asks = await Promise.all(
+      asking.map(
+        async (row) => (await row.getAttribute("data-live-key")) ?? "",
+      ),
+    );
+    const closed = asks.find((k) => before.indexOf(k) < before.length - 1);
+    if (closed === undefined) {
+      check(`Home has rows to try this on, at ${String(width)}`, false, before);
+      return;
+    }
+    const below = before[before.indexOf(closed) + 1] ?? "";
+    const second = page.locator(`[data-live-key="${below}"]`);
+    await second.scrollIntoViewIfNeeded();
+    const y = async (): Promise<number> =>
+      Math.round((await second.boundingBox())?.y ?? -1);
+    const was = await y();
+    const also = await page.locator("[data-live-also]").allInnerTexts();
+    const other = await page.context().newPage();
+    await other.goto(base);
+    await other
+      .locator(`[data-live-key="${closed}"]`)
+      .getByRole("button", close)
+      .click();
+    await other.waitForLoadState();
+    await other.close();
+    await held.waitFor({ timeout: 90_000 });
+    check(
+      `Home's rows stay where they were, at ${String(width)}`,
+      JSON.stringify(await names()) === JSON.stringify(before) &&
+        Math.abs((await y()) - was) <= 1,
+      { closed, below, was, now: await y(), said: await held.innerText() },
+    );
+    // The next one moves up from "Also waiting for you" into the room: it waited all along.
+    const says = await held.innerText();
+    const named = / is waiting for you$/.test(says)
+      ? says.replace(/ is waiting for you$/, "")
+      : undefined;
+    check(
+      "and the button names nobody who already waited",
+      named === undefined || !also.join(" ").includes(named),
+      { says, also },
+    );
+    const who = await page
+      .locator("[data-live-also] a[href^='/agents/']")
+      .allInnerTexts();
+    check(
+      "and each that also waits is named once",
+      new Set(who).size === who.length,
+      who,
+    );
+    await shot(`home-held-${String(width)}-${colorScheme}`);
+    await held.click();
+    check(
+      "pressed, the one that was seen to is gone",
+      !(await names()).includes(closed),
+    );
+    await shot(`home-pressed-${String(width)}-${colorScheme}`);
+  }
 }

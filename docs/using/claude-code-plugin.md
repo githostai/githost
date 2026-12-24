@@ -239,8 +239,9 @@ repository's settings.
   conversation you haven't said yes to sharing, nothing of it is sent. While answering from githost is off, githost
   hears that something is asked, and not what.
 - **With an API key or through a gateway, you may have to answer at the computer.** Claude Code may not say there whether
-  a data rule applies, and the plugin then sends nothing of what's asked. The agent's page still says that it's waiting
-  for you.
+  a data rule applies, and the plugin then sends nothing of what's asked.
+- **Where only the computer can take your answer, the agent's page says why,** and you're told all the same that
+  something waits there.
 - **Only commands, edits, new files and the agent's own questions,** for now. Whatever else Claude Code asks is answered
   where it asks it.
 

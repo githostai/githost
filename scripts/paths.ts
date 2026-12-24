@@ -16,7 +16,8 @@ const PLACEHOLDER = String.raw`(?:<[^>\s]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\{[^}
 /** What a hit looks like: [what it is, pattern]. */
 export const RULES: [what: string, re: RegExp][] = [
   // A segment that starts with <, $ or { is a placeholder: the name class can't begin with one.
-  ["home path", /\/(?:Users|home)\/[A-Za-z0-9._-]+\//],
+  // Under /home a slash has to follow the name: folders of ours are called home (src/components/home/…).
+  ["home path", /\/Users\/[A-Za-z0-9._-]+|\/home\/[A-Za-z0-9._-]+\//],
   [
     "Windows profile path",
     new RegExp(String.raw`[A-Za-z]:\\Users\\(?!${PLACEHOLDER})`, "i"),

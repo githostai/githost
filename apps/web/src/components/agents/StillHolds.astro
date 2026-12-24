@@ -1,0 +1,40 @@
+---
+/**
+ * What an agent still has, once its goal was called done, and the way to retire it (githost#908). It leads to the question
+ * on the agent's page, which says what retiring ends and hands on. Nothing where there's nothing to say. It's a server
+ * island: Done has counted, and its page is there at once, whatever this reads.
+ *
+ * Subrequests, at most 13: the shell's two, and lib/account/still-holds.ts's 11.
+ */
+import { readStillHeld } from "../../lib/account/still-holds";
+import { agentPath } from "../../lib/format";
+
+interface Props {
+  /** The agent, `owner/name`. */
+  agent: string;
+  /** How the page names it, as a sentence starts: "scout", "Your lead". */
+  short: string;
+  /** The same inside one. */
+  within?: string | undefined;
+}
+const { agent, short, within = short } = Astro.props;
+// What a viewer can read differs by viewer: never shared from a cache.
+Astro.response.headers.set("cache-control", "private, no-store");
+const held = await readStillHeld(Astro.locals.services, agent).catch((e: unknown) => {
+  console.error("still holds: couldn't be read", e);
+  return undefined;
+});
+const retire = `${agentPath(agent)}?confirm=retire#retire`;
+---
+{held === undefined && <div class="holds"><p>What {within} still has couldn't be read just now.</p><a class="btn btn-sm" href={retire}>Retire…</a></div>}
+{held != null && (
+  <div class="holds">
+    <p>{held.words !== "" && <><strong>{short} still has {held.words}.</strong> </>}If you won't need {within} again, retire it.{held.lost !== null && ` ${held.lost}`}</p>
+    <a class="btn btn-sm" href={retire}>Retire…<span class="sr-only"> {within}</span></a>
+  </div>
+)}
+<style>
+  .holds { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); margin-top: var(--space-parts); max-width: 40rem; font-size: var(--text-sm); color: var(--fg-muted); }
+  .holds p { margin: 0; overflow-wrap: anywhere; }
+  .holds strong { font-weight: var(--fw-medium); color: var(--fg-default); }
+</style>

@@ -398,7 +398,7 @@ function world(opts: {
       );
     },
     redact,
-    home: async () => "/Users/ada",
+    home: async () => "/Users/ada", // paths-ok
     rules: async () => state.rules,
     current: async () => open,
     store: {
@@ -1023,7 +1023,7 @@ void describe("sending a session's transcript", () => {
       ["$OWN", `ghm_${SECRET}.1.4242`],
       ["$KEY", ANTHROPIC],
       ["$STANDIN", "githostStandIn" + "x7Q2".repeat(10)],
-      ["$HOME", "/Users/ada"],
+      ["$HOME", "/Users/ada"], // paths-ok
     ].reduce(
       (text, [name = "", value = ""]) => text.replaceAll(name, value),
       readFileSync(
@@ -1100,15 +1100,15 @@ void describe("sending a session's transcript", () => {
       }),
     );
     assert.equal(
-      hideHome("/Users/adam /Users/ada.", "/Users/ada"),
-      "/Users/adam ~.",
+      hideHome("/Users/adam /Users/ada.", "/Users/ada"), // paths-ok
+      "/Users/adam ~.", // paths-ok
     );
     assert.equal(
       hideHome("a -root flag, /root/x", "/root"),
       "a -root flag, ~/x",
     );
     for (const path of ["%2FUsers%2Fada", "\\/Users\\/ada"])
-      assert.equal(hideHome(path + "/x", "/Users/ada"), "~/x");
+      assert.equal(hideHome(path + "/x", "/Users/ada"), "~/x"); // paths-ok
     const win = "C:\\Users\\ada";
     assert.equal(hideHome(JSON.stringify(win + "\\x"), win), '"~\\\\x"');
     const device = "\\\\?\\C:\\Users\\ada\\x";
@@ -1120,8 +1120,9 @@ void describe("sending a session's transcript", () => {
     assert.equal(hideHome("/a", ""), "/a");
     // Nested JSON doubles its backslashes at every level: a long run mustn't stall the session.
     const run = "\\".repeat(300_000) + "%5c".repeat(100_000);
+    const mac = "/Users/ada"; // paths-ok
     const began = performance.now();
-    for (const home of ["/Users/ada", win, share])
+    for (const home of [mac, win, share])
       assert.equal(hideHome(run + "x", home), run + "x");
     assert.equal(
       hideHome("\\".repeat(300_000) + "/Users/ada/x", "/Users/ada"), // paths-ok: a made-up home, what hideHome masks
@@ -1138,7 +1139,7 @@ void describe("sending a session's transcript", () => {
     const input = {
       "/Users/ada/x": 1, // paths-ok: a made-up home, what hideHome masks
       nested: JSON.stringify({ "/Users/ada/y": 'said "/Users/ada"' }), // paths-ok: a made-up home, what hideHome masks
-      lines: "a\n/Users/ada\\/Users/ada",
+      lines: "a\n/Users/ada\\/Users/ada", // paths-ok
     };
     w.write(
       line("assistant", {

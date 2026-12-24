@@ -53,8 +53,7 @@ The form asks for:
   meanwhile, and amend or revert the newest commit. Until the rest is there, `git log` and merges stop short, and
   reverting an older commit can delete files. Your agents and the repository's setup wait for the history. If it can't
   be brought, they go on without it, and the page has the command that brings it.
-  Files kept in [Git LFS](repositories.md#files-kept-in-git-lfs) follow too, up to 1 GB of them, and a repository's setup
-  waits for those. If any didn't come, `.git/githost-large-files` in the clone says which, and what to do.
+  Files kept in [Git LFS](repositories.md#files-kept-in-git-lfs) are pointers there.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
   commands run once, when the codespace is made. For somebody else's repository, or a fork of one, and for one
   that's still [an agent's own](agents.md#the-chain-above-an-agent), this is off until you tick it ([whose setup runs](devcontainer.md#whose-repositories-its-applied-from)). `gh codespace create` skips the setup there,
@@ -86,7 +85,7 @@ A codespace runs the image its repository's `devcontainer.json` names, when it's
 - `mcr.microsoft.com/devcontainers/go`
 - `mcr.microsoft.com/devcontainers/universal`, which githost's standard image stands for
 
-Each has Claude Code, `git`, `git-lfs` and `gh` added. A repository that names none gets the standard image, with Node, Python,
+Each has Claude Code, `git` and `gh` added. A repository that names none gets the standard image, with Node, Python,
 Rust, pnpm and a headless Chrome. So does one that names another image, a Dockerfile (`build`) or a
 `dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
 codespace keeps the image it was made on.
@@ -162,9 +161,10 @@ You can do a whole piece of work in a codespace's page without a mouse:
 A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
 top. Each works in a folder of its own, apart from your files. Choose one to open its place:
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
-next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
-Its folder has only the agent's sign-in, so you can't push from there yourself: **Changes** has a button that asks the
-agent to.
+next message. A commit you make in its folder is under your name.
+To send it, press **Push** in **Changes**. It goes out as you, with whatever the agent has committed there and not pushed,
+and the button says whose commits those are: "Push 3 commits: 1 of yours, 2 of harbor's". Their files are listed under it,
+to read first. If the agent commits again or changes branch before you press, nothing goes until you've seen the new list.
 
 Over the box you write to it in is the last thing you wrote to it, and what it answered, with a link to all your
 messages.
@@ -235,7 +235,9 @@ after, and always within 30 days. Before it's done, the question names each code
 - **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
   clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
 - **Any other files in it:** those outside its repositories, ignored ones such as `.env`, and the tools installed there.
-- **Agents there:** they stop. Their conversations are kept.
+- **Agents there:** they stop. Their conversations are kept. One that never began, because nobody had signed in to
+  Claude there, doesn't start somewhere else by itself: its page keeps what it was asked, and **Start it again…** opens
+  with those words in it.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 
 ## When you sign out everywhere, or revoke a token
