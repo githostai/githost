@@ -718,7 +718,13 @@ function neededBy(r: Row): Pick<Standing.Stands<number>, "need" | "who"> {
   // The row's own word for since when its goal is idle: `held` has it only once this has said it's what it needs.
   const held =
     row.held === null ? null : { ...row.held, idleSince: r.goalIdleSince };
-  return Standing.ofRow({ ...row, held, machine: null }, UNTIMED);
+  const stands = Standing.ofRow({ ...row, held, machine: null }, UNTIMED);
+  // A computer that's offline, or a try githost makes by itself: nothing went wrong and nobody has anything to do, so
+  // the lists of what needs somebody leave it out (githost#944). What would need them otherwise, as a goal not done,
+  // doesn't yet either.
+  const quiet =
+    stands.need === "waits" && row.incident === null && row.asks === null;
+  return quiet ? { need: null, who: null } : stands;
 }
 
 function fromRow(r: Row): Listing.Row {
