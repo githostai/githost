@@ -1213,10 +1213,15 @@ function restsOf(
     ),
   );
   const [who] = whose;
+  // Nor is a kind whose every asker's question they've answered, as its page says (web's rest-words.ts).
+  const over = (kind: string): boolean => {
+    const on = waits?.what.filter((w) => w.on === kind) ?? [];
+    return on.length > 0 && on.every((w) => w.answeredAt !== undefined);
+  };
   return {
     rests: {
       ...(whose.size === 1 && who !== undefined ? { who } : {}),
-      on: waits?.on.filter((k) => !TOLD_APART.has(k)) ?? [],
+      on: waits?.on.filter((k) => !TOLD_APART.has(k) && !over(k)) ?? [],
       until: wakeAt,
       // A plugin that said only that something still runs didn't count it: one at least.
       started:

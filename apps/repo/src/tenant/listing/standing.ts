@@ -19,7 +19,7 @@ interface RowFacts {
   readonly retiredAt: number | null;
   readonly run: Pick<
     Listing.Run,
-    "state" | "since" | "resting" | "rests" | "last"
+    "state" | "since" | "resting" | "rests" | "last" | "unbegun"
   >;
   readonly asks: Pick<Listing.Asks, "account" | "at" | "on" | "thing"> | null;
   readonly held: {
@@ -148,7 +148,9 @@ function factsOf(r: RowFacts): StandingFacts<number> {
       state:
         run.state === "none" && run.last === null && r.status == null
           ? "never"
-          : SESSION[run.state],
+          : run.state === "none" && run.unbegun === true
+            ? "unbegun"
+            : SESSION[run.state],
       since: run.since,
     },
     // A rest is told once it has lasted most of a minute, so a turn just over still reads as one here. An unheard
