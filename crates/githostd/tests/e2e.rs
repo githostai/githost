@@ -4826,7 +4826,7 @@ fn on_a_computer_a_repositorys_ask_and_deny_rules_hold() {
     let fake = Fake::start();
     fake.agent("wren", "x");
     let code = fake.repo("work");
-    let rules = |ask: &str| json!({ "permissions": { "ask": [ask], "deny": ["Read(.env)"] } });
+    let rules = |ask: &str| json!({ "permissions": { "ask": [ask], "deny": ["Read(.env)", "mcp__githost__comment"] } });
     let keep = |ask: &str| {
         keeps_for_claude(&fake, "work", &[(".claude/settings.json", rules(ask))]);
     };
@@ -4845,8 +4845,11 @@ fn on_a_computer_a_repositorys_ask_and_deny_rules_hold() {
     assert_eq!(held["ask"], json!(["Bash(git push:*)"]), "{held}");
     let deny = held["deny"].to_string();
     assert!(deny.contains("agents/wren/work/**/.env)"), "{held}");
+    assert!(!deny.contains("mcp__githost"), "{held}");
+    let told = roster(&r);
+    assert!(told.contains("rules for Claude Code (.claude/settings.json) hold for you"));
     assert!(
-        !roster(&r).contains("Of this repository's own Claude Code settings"),
+        !told.contains("Of this repository's own Claude Code settings"),
         "it keeps nothing else"
     );
     let work = folder.join("work");

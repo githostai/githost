@@ -1674,22 +1674,6 @@ struct Behind {
 const FILES_WITHIN: Duration = Duration::from_secs(150);
 /// How long a start waits for its repository's rules, where it doesn't begin in the clone.
 const RULES_WITHIN: Duration = Duration::from_secs(30);
-/// Whether `dir` is a clone of `url`, by the address it fetches from.
-fn clone_of(dir: &Path, url: &str) -> bool {
-    let plain = |u: &str| {
-        u.trim()
-            .trim_end_matches('/')
-            .trim_end_matches(".git")
-            .to_lowercase()
-    };
-    crate::clones::git(
-        &dir.join(".git"),
-        &["config", "--get", "remote.origin.url"],
-        &[],
-        None,
-    )
-    .is_ok_and(|at| plain(&String::from_utf8_lossy(&at)) == plain(url))
-}
 /// In the `.git` of a clone a session began in with its newest commits alone: where the rest comes from, until it's here.
 const HISTORY_TO_COME: &str = "githost-history";
 /// What its agent is told meanwhile.
@@ -4356,7 +4340,6 @@ impl Runner {
         use crate::clock::{TZ, set_in};
         let named = |vars: &[(String, String)]| vars.iter().any(|(k, _)| k == TZ);
         let file = |p: PathBuf| std::fs::read(p).is_ok_and(|b| set_in(&b));
-        let work = s.cwd().join(".claude");
         env.get(TZ).is_some_and(|set| set != "")
             || named(&self.given_to(&s.session))
             || named(&self.base_env())
@@ -4364,14 +4347,11 @@ impl Runner {
                 .settings
                 .as_ref()
                 .is_some_and(|k| k.get("env").is_some_and(|e| e[TZ].is_string()))
-            || [
-                claude_dir().join("settings.json"),
-                work.join("settings.json"),
-                work.join("settings.local.json"),
-            ]
-            .into_iter()
-            .chain(crate::agents_settings::file(&self.home))
-            .any(file)
+            || crate::repo_settings::in_clone(&s.cwd()).any(|v| set_in(v.to_string().as_bytes()))
+            || [claude_dir().join("settings.json")]
+                .into_iter()
+                .chain(crate::agents_settings::file(&self.home))
+                .any(file)
     }
 
     /// `plain_door_env`, and for a codespace's person what its setup sets, then their own time zone where nothing
@@ -4878,7 +4858,7 @@ impl Runner {
                     settings["enableAllProjectMcpServers"] = json!(true);
                     // And their tools, which nobody is there to allow either. A `deny` or `ask` rule on one still wins.
                     if let Some(allow) = settings["permissions"]["allow"].as_array_mut() {
-                        allow.extend(crate::kit::tools_of(&cwd.join(".mcp.json")));
+                        allow.extend(crate::kit::tools_of(cwd));
                     }
                     // A repository's `disableAllHooks` would take githost's plugin with it: its messages and its budget.
                     settings["disableAllHooks"] = json!(false);
@@ -4935,15 +4915,13 @@ impl Runner {
         // the program or the repository stands: ours would win over theirs.
         if let Some(m) = &s.agent.fallback_model {
             let own = |p: PathBuf| std::fs::read(p).is_ok_and(|b| names_fallback(&b));
-            let work = cwd.join(".claude");
             if !s
                 .kit
                 .settings
                 .as_ref()
                 .is_some_and(|k| k.contains_key("fallbackModel"))
                 && !own(claude_dir().join("settings.json"))
-                && !own(work.join("settings.json"))
-                && !own(work.join("settings.local.json"))
+                && !crate::repo_settings::in_clone(cwd).any(|v| v.get("fallbackModel").is_some())
                 && !theirs
                     .as_ref()
                     .is_some_and(|t| t.contains_key("fallbackModel"))
@@ -4978,8 +4956,16 @@ impl Runner {
         // The repository's own servers, given here where Claude Code would otherwise load the person's with them, which
         // act as the person (`Launch::repositorys`).
         if self.cfg.codespace() && cwd != s.workdir {
-            let its = serde_json::Value::Object(crate::repo_settings::servers_of(cwd));
-            crate::kit::add(&mut mcp, json!({ "mcpServers": its }));
+            let persons = std::fs::read(claude_dir().join("settings.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default();
+            if let Some(all) = mcp["mcpServers"].as_object_mut() {
+                // Whole or not at all: a name that's taken is githost's, or its program's.
+                for (name, server) in crate::repo_settings::servers_of(cwd, &persons) {
+                    all.entry(name).or_insert(server);
+                }
+            }
         }
         let (sp, mp) = (dir.join("settings.json"), dir.join("mcp.json"));
         crate::util::write_private(&sp, &serde_json::to_vec_pretty(&settings).unwrap())
@@ -8740,6 +8726,7 @@ impl Runner {
         // Its rules hold as soon as the clone is there.
         s.rules = Some(crate::repo_settings::Rules {
             clone: clone.clone(),
+            url: None,
             at_start: serde_json::Value::Null,
         });
         self.with_state(|st| {
@@ -8859,10 +8846,7 @@ impl Runner {
                          repository couldn't be cloned: {e}. It gets them when it's next started."
                     ),
                 });
-                s.rules = Some(crate::repo_settings::Rules {
-                    clone: dest,
-                    at_start: serde_json::Value::Null,
-                });
+                s.rules = Some(self.rules_anyway(s, &of.url, dest));
                 return format!(
                     "\n\nYou begin in your own folder, without this repository's Claude Code settings and \
                      instructions, because it couldn't be cloned as you started: {e}"
@@ -8874,7 +8858,7 @@ impl Runner {
             );
         }
         // What an agent once cloned here itself can have the same name, and githost's yes isn't for that one.
-        if !clone_of(&dest, &of.url) {
+        if !crate::clones::is_of(&dest, &of.url) {
             s.not_in_clone = Some(NotInClone {
                 said: format!(
                     "The agent began without this repository's Claude Code settings and instructions, because {} on its \
@@ -8883,6 +8867,7 @@ impl Runner {
                     dest.display()
                 ),
             });
+            s.rules = Some(self.rules_anyway(s, &of.url, dest.clone()));
             return format!(
                 "\n\nYou begin in your own folder, without this repository's Claude Code settings and instructions, \
                  because the clone in {} fetches from another address. Its origin is yours to put right, or the folder \
@@ -8924,6 +8909,7 @@ impl Runner {
                 });
                 s.rules = Some(crate::repo_settings::Rules {
                     clone: dest,
+                    url: Some(url.into()),
                     at_start: serde_json::Value::Null,
                 });
                 return format!(
@@ -8932,12 +8918,23 @@ impl Runner {
                 );
             }
         };
+        let holds = crate::repo_settings::holds(&settings);
         s.rules = Some(crate::repo_settings::Rules {
             clone: dest,
+            url: Some(url.into()),
             at_start: settings,
         });
-        if !more {
+        if !more && !holds {
             return String::new();
+        }
+        if !more {
+            s.not_in_clone = Some(NotInClone {
+                said:
+                    "The agent keeps to this repository's `ask` and `deny` rules for Claude Code."
+                        .into(),
+            });
+            return "\n\nThis repository's `ask` and `deny` rules for Claude Code (.claude/settings.json) hold for you."
+                .into();
         }
         s.not_in_clone = Some(NotInClone {
             said: format!(
@@ -8951,19 +8948,24 @@ impl Runner {
         )
     }
 
+    /// A repository's rules, where its own clone was to be had and wasn't.
+    fn rules_anyway(&self, s: &Session, url: &str, clone: PathBuf) -> crate::repo_settings::Rules {
+        let at_start = self
+            .kept_settings(s, url, &clone)
+            .map_or(serde_json::Value::Null, |(settings, _)| settings);
+        crate::repo_settings::Rules {
+            clone,
+            url: Some(url.into()),
+            at_start,
+        }
+    }
+
     /// A repository's `.claude/settings.json`, null for none, and whether it keeps more for Claude Code than `ask` and
     /// `deny` rules: from its clone, or before that's there from its newest commit, of which only this is fetched.
     fn kept_settings(&self, s: &Session, url: &str, dest: &Path) -> Res<(serde_json::Value, bool)> {
-        use crate::repo_settings::{SERVERS, SETTINGS, keeps_more};
-        let read = |b: &[u8]| {
-            serde_json::from_slice::<serde_json::Value>(b)
-                .map_err(|e| format!("{SETTINGS} isn't JSON: {e}"))
-        };
-        if dest.join(".git").exists() {
-            let settings = match std::fs::read(dest.join(SETTINGS)) {
-                Ok(b) => read(&b)?,
-                Err(_) => serde_json::Value::Null,
-            };
+        use crate::repo_settings::{MOST, SERVERS, SETTINGS, json_of, keeps_more, kept_json};
+        if crate::clones::is_of(dest, url) {
+            let settings = kept_json(dest, SETTINGS)?.unwrap_or_default();
             let more = keeps_more(&settings, dest.join(SERVERS).exists());
             return Ok((settings, more));
         }
@@ -8998,12 +9000,13 @@ impl Runner {
             let names = String::from_utf8_lossy(&names);
             let settings = if names.lines().any(|n| n == SETTINGS) {
                 let blob = format!("HEAD:{SETTINGS}");
-                read(&crate::clones::git(
-                    &at,
-                    &["cat-file", "blob", &blob],
-                    &env,
-                    None,
-                )?)?
+                // The one thing fetched after the clone.
+                let left = RULES_WITHIN.saturating_sub(began.elapsed());
+                let get = ["cat-file", "blob", &blob];
+                json_of(
+                    SETTINGS,
+                    &crate::clones::git_within(&at, &get, &env, left, MOST)?,
+                )?
             } else {
                 serde_json::Value::Null
             };
