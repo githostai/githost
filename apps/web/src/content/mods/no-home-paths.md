@@ -1,6 +1,6 @@
 ---
 title: "Keep your computer's paths out"
-does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ana, before it's published with their name."
+does: "Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published."
 writes: "Which file and line each is in, and what to write there instead. It reads files as a push leaves them, so a path that one commit adds and a later one in the same push takes out goes in unseen, and stays in the history."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses the push"
@@ -11,7 +11,7 @@ order: 0
 ```ts
 // Keep your computer's paths out
 //
-// Refuses a push that adds a line with somebody's home folder in it, such as /Users/ana, before it's published with their name.
+// Refuses a push that adds a line with somebody's home folder in it, such as /Users/ and their name, before it's published.
 // It reads files as a push leaves them: a path that one commit adds and a later one in the same push takes out goes in unseen.
 
 // Folders that are nobody's: a machine's own accounts, and words that stand for a name. A line that says paths-ok passes too.
