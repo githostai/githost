@@ -125,6 +125,9 @@ const news = seen !== undefined ? active : active.filter((r) => r.said.at > hour
 const newsExact = !(othersToo && (seen !== undefined || (home.readBackTo ?? 0) > hourAgo));
 const newsWords = news.length > 0 && newsExact ? `${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
 const latest = newsExact ? undefined : news[0];
+/** What got done since then says more than who spoke. Counted here only where the page says since when. */
+const finished = home.finished.count === 0 ? "" : `${home.finished.more ? "more than " : ""}${plural(home.finished.count, "thing")} ${home.finished.count === 1 ? "was" : "were"} finished`;
+const sinceWords = finished !== "" ? finished : newsWords;
 
 // Somebody who works with people and has no agents (githost#388): what's ready for them, then their own pull
 // requests and repositories, and an agent as an offer beside them. Asked only then (tests/web/budget.ts).
@@ -151,27 +154,30 @@ const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !min
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
-  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", spends: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, waiting: {
+  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", spends: "" }
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.length, waiting: {
     names: waiting.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: waiting.every((w) => w.who === w.key),
     yours: waiting.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
     others: agentRows.some((r) => !waiting.some((w) => w.key === r.login)) || atWork.length > 0,
     whole: home.waitingWhole,
   } });
+/** Ready to try stands in one of two places, by the page's width (ToTry.astro): a link to each, and one shows. */
+const TRY = "#try-h";
 /**
- * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do, and
- * spend that's high is one to who spent it: beside a link, a newcomer pressed it and nothing happened (githost#388).
+ * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do; so is
+ * what's ready to try, and spend that's high is one to who spent it: beside a link, a newcomer pressed it and nothing happened (githost#388).
  */
-const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }) => {
+const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }, k) => {
   const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
-  let parts = [plain(text)];
-  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"]] as const)
+  let parts = [plain(k > 0 && text !== "" ? ` ${text}` : text)];
+  for (const [words, href] of [[answer.spends, "/agents/spend"], [answer.waits, "#waiting-h"], [answer.tries, TRY]] as const)
     parts = parts.flatMap((p) => {
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];
     });
-  return parts.map((p) => ({ ...p, words: p.words.trim() })).filter((p) => p.words !== "");
+  // Each number stays on a line with the word after it, so the eye finds the counts (githost#157).
+  return parts.filter((p) => p.words !== "").map((p) => ({ ...p, words: p.words.replace(/(\d) (?=\p{L})/gu, "$1\u00a0") }));
 });
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
@@ -184,12 +190,12 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   <header class="hm-head">
     <div class="hm-live" data-live-part="answer">
     {firstRun || answer === null ? <h1>Home</h1> : (
-      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.href !== null ? <a class="hm-waits" href={p.href}>{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
+      <h1 class="hm-answer">{answerParts.map((p) => <>{p.href === TRY ? <><a class="hm-waits hm-one" href={TRY}>{p.words}</a><a class="hm-waits hm-two" href="#try-beside-h">{p.words}</a></> : p.href !== null ? <a class="hm-waits" href={p.href}>{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
     )}
     </div>
-    {!firstRun && mine === null && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
+    {!firstRun && mine === null && (seen === undefined ? newsWords : sinceWords) + (latest?.login ?? "") !== "" && (
       <p class="hm-lede">
-        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : latest !== undefined || home.agentsUnread ? "." : <>, no agent said what it's on.</>}</>}
+        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{sinceWords !== "" ? <>, {sinceWords}.</> : "."}</>}
         {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
         {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
@@ -360,7 +366,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       )}
 
-      {mine === null && totals !== null && <Spend spend={totals.spend} machines={totals.machines} />}
+      {/* Somebody with no agents may still have workflows or codespaces on cloud machines (githost#919). */}
+      {totals !== null && <Spend spend={totals.spend} machines={totals.machines} />}
 
       {mine === null && !goalsFirst && (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
@@ -394,6 +401,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-head { display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-head h1 { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
   .hm-answer { max-width: 26em; text-wrap: pretty; overflow-wrap: anywhere; }
+  .hm-two { display: none; }
+  @media (min-width: 64rem) { .hm-one { display: none; } .hm-two { display: inline; } }
   .hm-rest { color: var(--fg-subtle); }
   /* A link in a heading has no underline (base.css); this one is the one thing here only the reader can do, so it shows. */
   .hm-head .hm-answer .hm-waits { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .16em; text-decoration-color: var(--border-control); }

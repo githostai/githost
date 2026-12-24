@@ -80,12 +80,14 @@ async function requireRoomToWake(
     message:
       limit.account +
       "'s cloud machines have reached their limit for the month, so none starts until " +
-      new Date(limit.until).toLocaleDateString("en-US", {
-        timeZone: "UTC",
-        month: "long",
-        day: "numeric",
-      }) +
-      " (UTC), or until the limit is raised",
+      (limit.until === null
+        ? ""
+        : new Date(limit.until).toLocaleDateString("en-US", {
+            timeZone: "UTC",
+            month: "long",
+            day: "numeric",
+          }) + " (UTC), or until ") +
+      "the limit is raised",
   });
 }
 

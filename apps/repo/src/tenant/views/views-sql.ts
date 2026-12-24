@@ -669,6 +669,18 @@ function latestActed(
   return { lastAt: latest(null), lastPushAt: latest("refs.pushed") };
 }
 
+/** When it last left something on githost, at any Tenant, in the feed's 90 days: one row. */
+function lastActed(sql: SqlStorage, accountId: number): number | null {
+  return (
+    sql
+      .exec<{ readonly at: number }>(
+        "SELECT at FROM actor_feed WHERE account_id = ? ORDER BY at DESC LIMIT 1",
+        accountId,
+      )
+      .toArray()[0]?.at ?? null
+  );
+}
+
 /** How many grants another Tenant told this home of, counted to at most `cap`. */
 function countGrants(sql: SqlStorage, accountId: number, cap: number): number {
   return sql
@@ -830,6 +842,7 @@ function selectPublicWorkedIn(
 export {
   anyOut,
   REWORD_ACTED,
+  lastActed,
   latestActed,
   rewordActed,
   countGrants,

@@ -486,6 +486,13 @@ export const findAgentsPath = (name: string): string =>
 /** Just the agents that need one thing, for one cause: GET /user/home/needs' own `need` and `why` (pages/agents/needs.astro). */
 export const needsPath = (need: string, why: string | null): string =>
   `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;
+
+/** Those one press restarted, by login, while they come back (pages/agents/restarted.astro); `since`, when it was pressed. */
+export const restartedPath = (
+  logins: readonly string[],
+  since: { readonly since: string },
+): string =>
+  `/agents/restarted?${new URLSearchParams([...logins.map((l): [string, string] => ["agent", l]), ["since", since.since]]).toString()}`;
 /** Target: your repositories (GitHub: `/<login>?tab=repositories`). */
 export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */
@@ -884,8 +891,12 @@ export function branchesPath(repo: string): string {
   return `${repoPath(repo)}/branches`;
 }
 /** New branch, from `from`, going on to its files: the branches page's form (the branch picker's link). */
-export function newBranchPath(repo: string, from: string): string {
-  return `${branchesPath(repo)}?${new URLSearchParams({ new: "1", next: "files", from })}`;
+export function newBranchPath(
+  repo: string,
+  from: string,
+  name?: string,
+): string {
+  return `${branchesPath(repo)}?${new URLSearchParams({ new: "1", next: "files", ...(name === undefined ? {} : { name }), from })}`;
 }
 
 /** The Tags page: tags newest first, each with its commit and release. */

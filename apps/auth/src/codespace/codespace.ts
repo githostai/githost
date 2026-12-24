@@ -150,6 +150,12 @@ interface CodespaceKeepAnswer {
   readonly failed?: string | undefined;
 }
 
+/** The same, for a job that asked for downloads: what was sent (codespace-last-ops.ts `sentOf`); `failed`: not all. */
+interface CodespaceLastAnswer {
+  readonly downloads: readonly unknown[];
+  readonly failed?: string | undefined;
+}
+
 /** How keeping a codespace's work stands (CodespaceVal's `save`). */
 interface CodespaceSave {
   readonly failed: string | null;
@@ -341,6 +347,18 @@ const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
  */
 const EXPIRE_GRACE_MS = 60_000;
 
+/** How long past its time one waits, at most, for its files to be saved (codespace-last-ops.ts). */
+const LAST_MOST_MS = 30 * 24 * 60 * 60_000;
+/** How long its machine has to send them, from when it's asked. */
+const LAST_ASKED_MS = 2 * 60 * 60_000;
+/** How long after a try that wasn't whole the next is, `tries` made: a day, then twice as long each time. */
+const lastAgainMs = (tries: number): number =>
+  24 * 60 * 60_000 * 2 ** Math.max(0, tries - 1);
+/** How long a download stays once its person was told of it. */
+const DOWNLOAD_KEPT_MS = 30 * 24 * 60 * 60_000;
+/** Most downloads one codespace makes (crates/githostd/src/last_zips.rs MOST). */
+const MAX_DOWNLOADS = 100;
+
 /**
  * Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other; lib's
  * app-address.ts reads a name by these 16 and MAX_SLUG (isCodespaceName).
@@ -470,6 +488,9 @@ interface CodespaceVal extends CodespaceSettings {
   readonly crashes: readonly MachineCrash[];
   /** Its disk can't be saved now, so it stays up; null: it can, or it's down. */
   readonly unsaved: MachineUnsaved | null;
+  /** Its machine is up only so that its files are saved before it's deleted (codespace-last-ops.ts). Its object's
+   * own to go by; absent from one on the release before. */
+  readonly saving?: boolean | undefined;
 }
 
 /**
@@ -558,6 +579,50 @@ function shutBy(
 ): "access-ended" | "locked" | undefined {
   if (c.accessEndedAt !== null) return "access-ended";
   return c.locked === null ? undefined : "locked";
+}
+
+/**
+ * Why its machine is given nothing and nobody gets in, though it may be up: it's shut (`shutBy`), or it's up only so that
+ * githost can save its files before it's deleted. Its person's start waits for that to be over, and then it's theirs.
+ */
+function closedBy(
+  c: Pick<CodespaceVal, "accessEndedAt" | "locked" | "saving">,
+): "access-ended" | "locked" | "saving" | undefined {
+  return shutBy(c) ?? (c.saving === true ? "saving" : undefined);
+}
+
+/** A download of what only a codespace had, as its person's object keeps it (codespace-last-ops.ts). */
+interface CodespaceDownload {
+  readonly id: number;
+  /** The codespace's runner, whose saved folder it's in. */
+  readonly runner: string;
+  /** What its person called the codespace. */
+  readonly codespace: string;
+  /** Its object's, there. */
+  readonly name: string;
+  readonly bytes: number;
+  readonly files: number;
+  readonly commits: number;
+  /** Files and folders that couldn't be read, so they aren't in it. */
+  readonly missing: number;
+  /** A clone whose commits couldn't be read, so it has its files alone. */
+  readonly filesOnly: boolean;
+  /** The clone's folder; null for files in no repository. */
+  readonly path: string | null;
+  /** The agent whose it was; null for its person's own. */
+  readonly agent: string | null;
+  /** The clone's repository, as it was called then; null where it had none on githost. */
+  readonly repository: string | null;
+  readonly repoId: number | null;
+  readonly repoOwnerId: number | null;
+  readonly madeAt: number;
+  /** Null until its person was told of it. */
+  readonly goesAt: number | null;
+}
+
+/** One as its person's list has it. `there`: the codespace's name, while it isn't deleted yet and opening it keeps it. */
+interface CodespaceDownloadSeen extends CodespaceDownload {
+  readonly there: string | null;
 }
 
 /** POST /codespaces/save: what saves a retired agent's work, the one ref it creates, and when it ends. */
@@ -737,6 +802,8 @@ type CodespaceRow = {
   readonly keepId: string | null;
   readonly keepFailed: string | null;
   readonly keepClones: string | null;
+  readonly lastAskedUntil: number | null;
+  readonly lastClosingUntil: number | null;
   readonly orgSecrets: string;
   readonly setup: string | null;
   readonly unpushed: string | null;
@@ -820,6 +887,9 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
             unkept: unkeptOf(row.keepClones),
             left: leftIn(clonesIn(row.keepClones)),
           },
+    // Answered, the same machine may be up a moment more.
+    saving:
+      row.lastAskedUntil !== null || (row.lastClosingUntil ?? 0) > Date.now(),
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
     setup,
     imageMissing:
@@ -927,6 +997,8 @@ export type {
   CodespaceUse as Use,
   CodespaceTold as Told,
   CodespaceCount as Count,
+  CodespaceDownload as Download,
+  CodespaceDownloadSeen as DownloadSeen,
   CodespaceCredential as Credential,
   CodespaceGit as Git,
   CodespaceHeld as Held,
@@ -935,6 +1007,7 @@ export type {
   CodespaceOn as On,
   CodespaceOpened as Opened,
   CodespaceKeepAnswer as KeepAnswer,
+  CodespaceLastAnswer as LastAnswer,
   CodespaceSaveCredential as SaveCredential,
   CodespaceKeepClone as KeepClone,
   CodespaceKeepWhere as KeepWhere,
@@ -965,6 +1038,11 @@ export {
   COUNTED,
   ENDED_KEPT_MS,
   EXPIRE_GRACE_MS,
+  DOWNLOAD_KEPT_MS,
+  LAST_ASKED_MS,
+  lastAgainMs,
+  LAST_MOST_MS,
+  MAX_DOWNLOADS,
   FIRST_NUMBER,
   IDLE_MINUTES,
   LOOK_DOWN_MS,
@@ -988,4 +1066,5 @@ export {
   newNumber,
   parseCursor,
   shutBy,
+  closedBy,
 };
