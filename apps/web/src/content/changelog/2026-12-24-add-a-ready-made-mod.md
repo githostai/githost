@@ -8,6 +8,6 @@ docs:
   href: "/docs/using/mods#see-a-repositorys-mods"
 ---
 
-A repository's **Mods** page now offers five mods that are ready to add, such as one that keeps large files out and one that
-opens an issue each Monday with what landed. Each shows what it would do in your repository before you add it. If you
-change your mind, take it out again on the same page.
+A repository's **Mods** page now offers mods that are ready to add, such as one that keeps large files out and one that
+starts an agent of yours when the build breaks. Each shows what it would have done in your repository before you add it,
+and you can take it out again there.
