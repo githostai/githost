@@ -1533,6 +1533,9 @@ fn a_file_git_refuses_to_add_without_git_lfs_is_saved_as_git_lfs_would() {
     let add = std::process::Command::new("git")
         .args(["add", "a.png"])
         .current_dir(&repo)
+        // As a session's: a computer's own settings may call its git-lfs.
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&add.stderr);
