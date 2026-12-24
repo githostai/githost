@@ -1997,7 +1997,7 @@ fn not_given(env: &mut serde_json::Value, had: &BTreeSet<String>, base: &[(Strin
 
 /// The machine image's own ENV, `NAME=value` with a NUL after each, written as it's built (Dockerfile). A
 /// person's computer has none.
-pub(crate) const IMAGE_ENV: &str = "/opt/githost/image-env";
+const IMAGE_ENV: &str = "/opt/githost/image-env";
 
 /// Of what an image's build had in its environment (`said`), what a shell or a session here needs too, such as
 /// where its Rust or Java is: not what every shell sets for itself, what githostd or Claude Code is told, what

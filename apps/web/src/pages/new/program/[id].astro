@@ -107,7 +107,9 @@ const made = evidence.find((e) => e.ref.startsWith("https://"));
 const pointed = evidence.filter((e) => e !== made);
 // While it waits for Done or Not yet, those are what's asked: a message would wake it and leave this still asking.
 const retired = now?.retired === true;
-const telling = unsent !== null || !(retired || (stands === "says-done" && goal?.mayCall === true));
+// A retired lead goes on with nothing, so there's no Not yet to send it, whatever its goal still says.
+const answering = !retired && stands === "says-done" && goal?.mayCall === true;
+const telling = unsent !== null || !(retired || answering);
 const given = now?.spent?.of ?? plan.budget / 1_000_000;
 const limit = amountWords(given);
 const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} spent${now.spent.given > 0 ? `, and ${usd(now.spent.given)} given to the agents it started` : ""}`;
@@ -243,6 +245,8 @@ const progress =
                 <div class="fm-stands">
                   <h2>{standing[0]}</h2>
                   {standing[1] !== null && <p>{standing[1]}</p>}
+                  {/* Done on this page closes it; Done on the lead's own page, or with work under it still open, doesn't. */}
+                  {stands === "finished" && now.issueNow?.open === true && <p><a href={issuePath(full, now.issue)}>Your issue</a> is still open.</p>}
                   {now.doing !== null && <LeadDoing doing={now.doing} within={full} />}
                   {spent !== null && stands !== "needs" && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
                   {now.tasks !== null && <HelpersAtWork tasks={now.tasks} />}
@@ -253,7 +257,7 @@ const progress =
               {stands === "finished" && <LeadMade made={made} pointed={pointed} first />}
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
               {stands !== "finished" && <LeadMade made={made} pointed={pointed} />}
-              {stands === "says-done" && goal !== null && goal.mayCall && (
+              {answering && goal !== null && (
                 <GoalForms of="program" reads={reads} closes={doneCloses(now.issueNow)} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
             </div></section>
