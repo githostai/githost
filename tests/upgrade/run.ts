@@ -16,7 +16,8 @@
 // 4. On a copy each, a deploy's first minutes: every Worker is this checkout's, and some of the object classes are
 //    still the older version's, six mixes that between them have each class older while each other one is newer
 //    (mixes.ts). Each answers the same, opens a person's pages (pages.ts) and takes new work, which is there once
-//    every object is this one's.
+//    every object is this one's. Then once the other way round, as it is for some seconds: every object is this
+//    checkout's, and the Workers' own code in front of them the older version's.
 // 5. This checkout is served on the same folder, at the same address, and the same reader reads
 //    everything again: each thing the older version answered is answered the same, and this one may add to it.
 // 6. The instance goes on being used, since some faults show only on the next write (carry-on.ts).
@@ -53,7 +54,7 @@ import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
 import { seedImages } from "./images.ts";
 import { differing, shapes } from "./objects.ts";
-import { mixed, mixes, sharedClasses } from "./mixes.ts";
+import { behind, mixed, mixes, sharedClasses } from "./mixes.ts";
 import { makeProject, projectFacts } from "./project.ts";
 import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
@@ -390,7 +391,8 @@ async function main(): Promise<void> {
             base: mid.base,
             admin: before.admin,
             adminSession: before.adminSession,
-            workers: label === "partway" ? "older" : "newer",
+            workers:
+              label === "partway" || label === "behind" ? "older" : "newer",
           }),
         );
         written = await read(`snap-${label}-on`);
@@ -523,6 +525,14 @@ async function main(): Promise<void> {
     );
     rmSync(dir, { recursive: true });
   }
+  const late = join(work, "built-behind");
+  behind({ older, newer, dir: late, workers: WORKERS });
+  await during(
+    "behind",
+    "in a deploy's first seconds, with every object newer than the Workers in front",
+    late,
+  );
+  rmSync(late, { recursive: true });
   check(
     "no store failed on its SQL",
     served
