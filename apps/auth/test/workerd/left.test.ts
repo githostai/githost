@@ -74,11 +74,11 @@ const FILES = kept("/files", {
 /** What the machine answered, noted; then the agent's queue runs what's due. */
 async function noted(
   list: readonly Inbound.KeptWork[] | null,
-  saved = false,
+  rest: "saved" | "none" | "unsaved" = "unsaved",
 ): Promise<boolean> {
   const again = await inAccount("agent", (c) =>
     c.storage.transactionSync(() =>
-      LeftOps.note(c, "r1", list, "it was cut off", saved),
+      LeftOps.note(c, "r1", list, "it was cut off", rest),
     ),
   );
   await settled();
@@ -250,9 +250,9 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
         tries: 1,
       },
     ]);
-    expect(await noted([kept("site", { ...branch, result: null })], true)).toBe(
-      false,
-    );
+    expect(
+      await noted([kept("site", { ...branch, result: null })], "saved"),
+    ).toBe(false);
     expect(await rows()).toEqual([]);
   });
 
@@ -441,18 +441,29 @@ describe("a person's agent, retired with work that couldn't be saved", () => {
     expect((await rows()).map((r) => r.folder)).toEqual(["site"]);
   });
 
+  it("saved, naming nothing, leaves only what can be downloaded; with no folder there, what was named stays", async () => {
+    await noted(null);
+    await noted(null, "none");
+    expect(await rows()).toEqual([]);
+    await noted([kept("site"), kept("docs", { download: zip(0) })]);
+    await noted(null, "none");
+    expect((await rows()).map((r) => r.folder)).toEqual(["docs", "site"]);
+    await noted(null, "saved");
+    expect((await rows()).map((r) => r.folder)).toEqual(["docs"]);
+  });
+
   it("has nothing left once a later try saves it", async () => {
     await noted([kept("site")]);
-    expect(await noted([kept("site", { result: null })], true)).toBe(false);
+    expect(await noted([kept("site", { result: null })], "saved")).toBe(false);
     expect(await rows()).toEqual([]);
     await noted([kept("site", { download: zip(0) })]);
-    await noted([kept("site", { result: null })], true);
+    await noted([kept("site", { result: null })], "saved");
     expect(await rows()).toEqual([]);
     expect(await asked()).toEqual(["DELETE /left/left-0.zip", "DELETE /left"]);
   });
 
   it("notes nothing where everything was saved", async () => {
-    expect(await noted([kept("site", { result: null })], true)).toBe(false);
+    expect(await noted([kept("site", { result: null })], "saved")).toBe(false);
     expect(await rows()).toEqual([]);
     expect((await page("person")).left).toEqual([]);
   });
@@ -601,7 +612,7 @@ describe("an organization's agent", () => {
           "r1",
           [kept("site", { repository: "octo-org/gone", download: zip(0) })],
           "it was cut off",
-          false,
+          "unsaved",
         );
       });
       c.sql.exec("DELETE FROM actor_queue WHERE type = 'left/tell'");

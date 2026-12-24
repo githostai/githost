@@ -1448,6 +1448,17 @@ interface AnswerView extends AnswerAsk {
  */
 interface Answers {
   readonly answers: readonly AnswerView[];
+  /** The last thing it said in the session asked for, where there is one this reader may read. */
+  readonly last?: LastWords | undefined;
+}
+
+/** What the agent said last in a session, to whomever: where it stopped, it may say why. */
+interface LastWords extends AnswerWords {
+  readonly session: string;
+  /** How they end, where they're `cut`: what's between the two is in the session. */
+  readonly end?: string | undefined;
+  /** When githost asked it to say its status, after these words: one it has said since is part of the same ending. */
+  readonly remindedAt?: number | undefined;
 }
 
 /**
@@ -2403,6 +2414,7 @@ export type {
   AnswerView,
   AnswerWords,
   Answers,
+  LastWords,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,

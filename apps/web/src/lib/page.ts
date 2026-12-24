@@ -51,8 +51,14 @@ export function loadFound<T>(
   return load(Astro, () => alreadyFound(Astro.locals.me !== null, what, fn));
 }
 
+/** The result of a form POST. */
+export interface Note {
+  readonly kind: "ok" | "bad";
+  readonly text: string;
+}
+
 /** The result of a form POST, carried across the redirect in the query string. */
-export function flash(url: URL): { kind: "ok" | "bad"; text: string } | null {
+export function flash(url: URL): Note | null {
   const ok = url.searchParams.get("done");
   const bad = url.searchParams.get("failed");
   if (bad !== null && bad !== "") return { kind: "bad", text: bad };

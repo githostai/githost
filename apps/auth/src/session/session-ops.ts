@@ -5590,6 +5590,9 @@ const savesThere = (context: Account.Context, session: Session.Val): boolean =>
 const UNSAVED_WHY =
   "retired; its machine didn't say it saved what it hadn't pushed";
 
+/** Why it isn't on githost, as the agent's page says it: "It wasn't pushed: …" (web's left-words.ts). */
+const UNANSWERED_WHY = "its machine didn't answer";
+
 const SAVING_WHY = "retired; what it hadn't pushed is being saved";
 
 /**
@@ -5641,10 +5644,34 @@ function endOverdue(
       cause: "stop-unconfirmed",
     });
     askLeft(context, session, now);
+    // One it left has an hour of its own to be saved in (askFolder), which says so if nothing answers then either.
+    if (session.leftAt === null) noteUnanswered(context, session, now);
   }
   recompact(context);
   TranscriptOps.sessionEnded(context, session.id, now);
   endSeals(context, now);
+}
+
+/**
+ * In the caller's transaction: nothing answered a retired agent's retire on githost's own machine in its hour, so its
+ * folder is there still, and nobody knows what was saved. Its page says so, and its machine is asked again a day on, as
+ * for any it couldn't save. A late answer still settles it (noteSaved).
+ */
+function noteUnanswered(
+  context: Account.Context,
+  session: Session.Val,
+  now: number,
+): void {
+  const { entity, sql } = context;
+  if (
+    entity.type !== "Bot" ||
+    entity.retiredAt === null ||
+    session.place !== "githost" ||
+    !SessionSql.everRan(sql, session.accountId)
+  )
+    return;
+  if (LeftOps.note(context, session.runner, null, UNANSWERED_WHY, "unsaved"))
+    askSaved(context, session, now + SAVE_AGAIN_MS);
 }
 
 /**
@@ -6382,6 +6409,7 @@ async function tellRetire(
     readonly session: string;
     readonly by?: string | undefined;
     readonly over?: boolean | undefined;
+    readonly again?: boolean | undefined;
     readonly attempt?: number | undefined;
   },
 ): Promise<void> {
@@ -6394,6 +6422,14 @@ async function tellRetire(
   const retired = agent.retiredAt !== null;
   const waits = session.retiredWork === "later";
   if (!retired && (agent.revokedAt !== null || !waits)) return;
+  // Answered since, or deleted by its person: its machine isn't started for nothing.
+  if (
+    message.again === true &&
+    retired &&
+    session.place === "githost" &&
+    !LeftOps.asksAgain(context)
+  )
+    return;
   const saving = session.place === "githost" && waits;
   const why = retired ? UNSAVED_WHY : null;
   // It wasn't saved, and nobody goes on asking: a live agent hears it, as it was told it would be.
@@ -6406,7 +6442,11 @@ async function tellRetire(
           "gone",
           retired ? GONE_UNSAVED_WHY : null,
         );
-      else endSaving(context, session, why, Date.now());
+      else {
+        const now = Date.now();
+        endSaving(context, session, why, now);
+        noteUnanswered(context, session, now);
+      }
     });
     if (!retired)
       await TellingOps.tellSaved(context, agent, session, work, null);
@@ -6472,6 +6512,7 @@ async function tellRetire(
         type: "session/retire",
         session: message.session,
         by: message.by,
+        again: message.again,
         attempt: attempt + 1,
       },
       {
@@ -9765,7 +9806,7 @@ function noteSaved(
         session.runner,
         body.kept,
         body.why ?? "retired",
-        saved,
+        !saved ? "unsaved" : work === "saved" ? "saved" : "none",
       )
     )
       askSaved(context, session, now + SAVE_AGAIN_MS);
@@ -9853,15 +9894,18 @@ function noteDeleted(
     : undefined;
 }
 
-/** In the caller's transaction: its codespace is asked, at `at`, to save what its agent left there. */
+/**
+ * In the caller's transaction: its machine is asked again, at `at`, to save what its agent left there. One ask waits at
+ * a time: an answer that comes after its hour ran out moves the one that's waiting (noteUnanswered).
+ */
 function askSaved(
   context: Account.Context,
   session: Session.Ref,
   at: number,
 ): void {
-  QueueSql.enqueue(
+  QueueSql.replace(
     context.sql,
-    { type: "session/retire", session: session.id },
+    { type: "session/retire", session: session.id, again: true },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
   );
 }

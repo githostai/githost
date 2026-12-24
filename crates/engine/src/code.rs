@@ -1623,7 +1623,8 @@ fn entry_json(g: &gix::Repository, name: &str, path: &str, mode: gix::objs::tree
 /// `{type: "dir", path, oid, entries, truncated, total}` (at most `limit` entries, default and
 /// most `MAX_TREE`; `total` counts them all without reading the objects past the limit),
 /// `{type: "file"|"symlink", path, oid, mode, size, content (base64, absent past 1 MiB),
-/// target (symlinks)}`, `{type: "submodule", path, oid}`.
+/// target (symlinks)}`, `{type: "submodule", path, oid}`. All but a dir say `twice`, `{folder, name}`, where
+/// the path is in doubt (`twice_on`): the answer is then the first of the two.
 fn contents(g: &gix::Repository, o: &Value) -> Res<Out> {
     let commit = api::oid(o, "commit")?;
     let path = api::clean_path(o);
@@ -1652,7 +1653,7 @@ fn contents(g: &gix::Repository, o: &Value) -> Res<Out> {
             "truncated": total > entries.len(), "total": total})));
     }
     if mode.is_commit() {
-        return Ok(Out::Json(200, json!({"type": "submodule", "name": name, "path": path, "oid": id.to_string()})));
+        return Ok(Out::Json(200, said_twice(&g.objects, root.id, &path, json!({"type": "submodule", "name": name, "path": path, "oid": id.to_string()}))?));
     }
     let size = g.find_header(id)?.size();
     let mut v = json!({"type": if mode.is_link() { "symlink" } else { "file" }, "name": name, "path": path,
@@ -1664,7 +1665,38 @@ fn contents(g: &gix::Repository, o: &Value) -> Res<Out> {
         }
         v["content"] = json!(base64(&b.data));
     }
-    Ok(Out::Json(200, v))
+    Ok(Out::Json(200, said_twice(&g.objects, root.id, &path, v)?))
+}
+
+/// The first folder on the way to `path` that lists the next name twice, as "" for the root, and that name. Git
+/// itself makes no such folder, and its commands disagree on which of the two is meant.
+fn twice_on(db: &impl gix::objs::Find, root: ObjectId, path: &str) -> Res<Option<(String, String)>> {
+    let (mut at, mut folder, mut buf) = (root, String::new(), Vec::new());
+    for name in path.split('/') {
+        let Some(data) = db.try_find(&at, &mut buf)? else { return Ok(None) };
+        let mut named = Vec::new();
+        for e in gix::objs::TreeRefIter::from_bytes(data.data, gix::hash::Kind::Sha1) {
+            let e = e?;
+            if e.filename == name.as_bytes().as_bstr() {
+                named.push((e.oid.to_owned(), e.mode));
+            }
+        }
+        match named[..] {
+            [(id, mode)] if mode.is_tree() => at = id,
+            [] | [_] => return Ok(None),
+            _ => return Ok(Some((folder, name.to_owned()))),
+        }
+        folder = if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
+    }
+    Ok(None)
+}
+
+/// `contents`' answer, saying `twice` where its path is in doubt.
+pub(crate) fn said_twice(db: &impl gix::objs::Find, root: ObjectId, path: &str, mut v: Value) -> Res<Value> {
+    if let Some((folder, name)) = twice_on(db, root, path)? {
+        v["twice"] = json!({"folder": folder, "name": name});
+    }
+    Ok(v)
 }
 
 /// Paths one `blobs` call reads, at most; asking more is a 422.
@@ -3072,6 +3104,28 @@ mod tests {
         // Directories still pick their README.
         let (s, v) = ask("", true);
         assert_eq!((s, v["path"].as_str()), (200, Some("README.md")));
+    }
+
+    #[test]
+    fn a_file_whose_path_is_listed_twice_says_so() {
+        let r = crate::merge::tests::Repo::new("contents-twice");
+        let base = r.commit("README.md", "# r\n", "base");
+        let (one, two) = (r.blob("one\n"), r.blob("two\n"));
+        let g = r.open();
+        let read = |c: ObjectId, path: &str| {
+            let Out::Json(200, v) = contents(&g, &json!({"commit": c.to_string(), "path": path})).unwrap() else { panic!("{path}") };
+            v
+        };
+        let sound = r.folder(&[("a.ts", one), ("b.ts", two)]);
+        let twice = r.folder(&[("a.ts", one), ("a.ts", two), ("b.ts", two)]);
+        let c = r.commit_of(&[(".githost", r.folder(&[("mods", twice)])), ("d", sound), ("d", twice)], base);
+        let v = read(c, ".githost/mods/a.ts");
+        assert_eq!((&v["twice"], &v["oid"]), (&json!({"folder": ".githost/mods", "name": "a.ts"}), &json!(one.to_string())));
+        assert_eq!(read(c, "d/b.ts")["twice"], json!({"folder": "", "name": "d"}));
+        // Its neighbor is in no doubt, nor is a folder's own listing, which shows both.
+        assert_eq!(read(c, ".githost/mods/b.ts").get("twice"), None);
+        assert_eq!(read(c, ".githost/mods").get("twice"), None);
+        assert_eq!(read(base, "README.md").get("twice"), None);
     }
 
     #[test]

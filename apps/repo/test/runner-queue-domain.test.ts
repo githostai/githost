@@ -9370,6 +9370,33 @@ describe("a container runner", () => {
     expect(f.forgets.length).toBe(2);
   });
 
+  it("asked again of an agent whose folder is gone already, says there was none, not that it wasn't saved (githost/githost#1036)", async () => {
+    const f = await retired(true);
+    await later(0);
+    await later(0);
+    const again = async (forgotten: true | undefined): Promise<unknown> => {
+      f.booted = {
+        kind: "refused",
+        error: "this agent is retired, and its saved folder deleted",
+        ...(forgotten === undefined ? {} : { forgotten }),
+      };
+      await ok(CN, "POST", "/jobs", session("session"), {
+        ...firstJob("c-1"),
+        spec: { ...firstJob("c-1").spec, kind: "retire" },
+      });
+      await later(0);
+      await later(0);
+      return f.sent.at(-1);
+    };
+    expect(await again(true)).toMatchObject({
+      state: "ended",
+      cause: "retired",
+      work: "none",
+    });
+    // Refused for anything else, its folder is there still.
+    expect(await again(undefined)).toMatchObject({ work: "later" });
+  });
+
   it("keeps a folder whose work couldn't be pushed until the agent's account says it may go", async () => {
     const f = await retired(false);
     await later(365 * 24 * 60 * 60_000);

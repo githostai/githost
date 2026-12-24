@@ -260,6 +260,27 @@ void test("a turn Claude refused leads to Wake on the agent's page, never to sta
   ]);
 });
 
+void test("an agent a message wakes leads to Wake, which has what it was asked, never to starting another session (githost#1009)", () => {
+  for (const cause of ["githost-away", "harness-failed", "provider-away"])
+    assert.deepEqual(
+      troublesOf(one("jun/fixer", cause), "jun", when).map((t) => [
+        t.act,
+        t.detail,
+      ]),
+      [
+        [
+          { kind: "wake", agent: "jun/fixer" },
+          "Wake, or a message, has fixer try again in the same conversation.",
+        ],
+      ],
+      cause,
+    );
+  assert.deepEqual(
+    troublesOf(one("jun/fixer", "no-githost"), "jun", when).map((t) => t.act),
+    [{ kind: "wake", agent: "jun/fixer" }],
+  );
+});
+
 void test("a session its computer won't wake for want of the plugin leads to Renew, never to starting it again (githost#468)", () => {
   const acts = (of: Needs): unknown[] =>
     troublesOf(of, "jun", when).map((t) => [t.title, t.act, t.detail]);

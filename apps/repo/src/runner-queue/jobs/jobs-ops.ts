@@ -970,7 +970,7 @@ function ack(
 /**
  * The jobs waiting to be taken fail with `why`, as the runner's own answer would: nothing will come
  * for them (boot-actor.ts). At most TAKEABLE a call. `nothingRuns`: the container isn't up, so a stop is done
- * already. A retire isn't: nobody kept its work. In a codespace it waits for the next start, as the disk has it still.
+ * already. A retire isn't: nobody kept its work, unless its folder went once that was done (`forgotten`). In a codespace it waits for the next start, as the disk has it still.
  */
 function failWaiting(
   context: Ctx.Context,
@@ -979,6 +979,7 @@ function failWaiting(
   now: number,
   /** Why, as a key of lib's causes table, where it's known; each job's kind's own otherwise. */
   cause?: Cause,
+  forgotten = false,
 ): void {
   const held = endsOnly(context);
   const waits = context.entity.kind === "codespace";
@@ -991,7 +992,9 @@ function failWaiting(
       job,
       nothingRuns && job.kind === "stop"
         ? { ok: true }
-        : { ok: false, error: why, cause },
+        : forgotten && job.kind === "retire"
+          ? { ok: true, work: "none" }
+          : { ok: false, error: why, cause },
       now,
       false,
     );

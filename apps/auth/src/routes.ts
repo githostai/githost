@@ -2871,12 +2871,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/answers",
     accepts: [principal, service(FRONTS, "session")],
     // Whether the reader is still in the organization (1, once for all of them), and two lines from R2 for each
-    // of MAX_ANSWERS messages.
+    // of MAX_ANSWERS messages. The last words take one message's place.
     subrequests: 17,
     // Measured (answers.test.ts): each message's session, who may read it, its conversation, its row and two parts.
     rows: { read: 20, written: 0, each: { read: 16, written: 0, most: 8 } },
     summary:
-      "?of=<session>.<delivery>,…, at most 8: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept. Where the conversation has stayed on its computer, one with no answer here says so (`keptBack`, or `keptBackIn` with from when to when).",
+      "?of=<session>.<delivery>,…, at most 8: what the agent answered to messages people sent it, each by the session that took it in and the delivery it came in (a message's `heard`): what it said first, what it said last once that turn is over, cut to 1,200 characters, and where in the transcript. Read from the transcript, by whoever may read that session's (as GET /transcripts/:session): one they may not is left out, as is one that isn't kept. Where the conversation has stayed on its computer, one with no answer here says so (`keptBack`, or `keptBackIn` with from when to when). With `last=<session>`, which counts as one of the 8, also the last thing it said there, to whomever, read the same way: whole up to 1,200 characters, else how it begins (`text`) and how it ends (`end`); absent where there's none, or where it may have said more since that isn't here.",
   },
   {
     aspect: "transcript",
