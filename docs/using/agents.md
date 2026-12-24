@@ -728,6 +728,8 @@ repositories there. A person's agent gets any its person can write to, whether o
 its role there, unless an administrator set that role and you aren't one. A lower role lowers the agents below it there too. One that can't be added is said beside its name,
 and nothing changes for the others.
 
+The agent's **Repositories** tab has the next two buttons as well.
+
 **Change…**, beside a repository you administer, opens its role there under the repository's **Settings ›
 Collaborators**: from Admin down to Read, and which branches and folders it's kept to.
 

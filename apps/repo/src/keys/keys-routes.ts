@@ -14,6 +14,17 @@ const COLLAB = service(FRONTS, "collab");
 const KEYS_ROUTES: readonly Route[] = [
   {
     aspect: "keys",
+    method: "GET",
+    path: "/names",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Rows: The saved keys and the secrets kept here, at most 100 of each.
+    rows: { read: 210, written: 0 },
+    summary:
+      "The names of the keys and secrets kept here, and each key's number: SavedNames.InKeys. For a repository's telling its owner's home (saved-names), and an account's Tenant for its own.",
+  },
+  {
+    aspect: "keys",
     method: "POST",
     path: "/asks",
     accepts: [MANAGE],

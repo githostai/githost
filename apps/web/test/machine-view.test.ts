@@ -13,6 +13,7 @@ import {
   machineUrl,
   placeInCodespace,
   refusalOf,
+  tellsOf,
   whoseKey,
 } from "../src/lib/machine-view.ts";
 
@@ -200,4 +201,13 @@ void test("a program's own files outside every clone aren't work, and a clone's 
   assert.equal(isWork("notes.md", clones), true);
   assert.equal(isWork("shop/.github/workflows/ci.yml", clones), true);
   assert.equal(isWork(".github/workflows/ci.yml", [{ path: "" }]), true);
+});
+
+void test("messages an agent read together are each found in what its machine tells", () => {
+  const told = "Run it once.\n\nThank you, that's all.";
+  assert.equal(tellsOf(told, "Thank you, that's all.\n"), true);
+  assert.equal(tellsOf(told, "Run it once."), true);
+  assert.equal(tellsOf(told, told), true);
+  // Words inside a longer message are another message's.
+  assert.equal(tellsOf(told, "Thank you"), false);
 });

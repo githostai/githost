@@ -314,7 +314,7 @@ function heldPieces(
 
 /**
  * What a pull request's Next line says when the move is `shown`'s and `shown` can't make it for now (githost#842):
- * out of budget, stopped, held where it starts, or waiting on a usage limit, with what gets it going and then what it can do (`todo`, "address the
+ * out of budget, stopped, never started, held where it starts, or waiting on a usage limit, with what gets it going and then what it can do (`todo`, "address the
  * review comments"). Null where it can go on, or where the viewer isn't told how it stands: the line stays as it is.
  */
 export function nextPieces(
@@ -344,6 +344,14 @@ export function nextPieces(
     return [
       { text: `${shown} isn't running yet. ` },
       ...heldPieces(r.held, r.state, viewer),
+    ];
+  // No session, and none on its way: what's written to it wakes nothing, so the move is whoever's who may start it.
+  if (r.state === "stopped" && !r.starting)
+    return [
+      {
+        text: `${shown} isn't running. Once ${r.manage || r.owner === viewer ? "you start" : `${r.owner} starts`} it, ${shown} can ${todo}.`,
+      },
+      ...(r.manage ? startIt(r.login) : []),
     ];
   if (r.state === "asleep" && r.limited_until !== null)
     return [

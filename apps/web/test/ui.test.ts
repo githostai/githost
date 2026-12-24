@@ -74,6 +74,8 @@ declare const document: {
 declare const getComputedStyle: (el: unknown) => {
   outlineStyle: string;
   position: string;
+  color: string;
+  backgroundImage: string;
 };
 declare const axe: {
   run(context: unknown, options: object): Promise<AxeResult>;
@@ -1812,11 +1814,27 @@ void describe("server rendering", () => {
     const repos = await (
       await get("/agents/ada/builder-1?tab=repositories")
     ).text();
-    assert.match(repos, /href="\/ada\/notes"[\s\S]*?Writes/);
+    assert.match(repos, /href="\/ada\/notes"[\s\S]*?Write</);
     assert.match(
       repos,
-      /href="\/acceptance\/atlas"[\s\S]*?Reads · <a href="\/acceptance\/atlas\/people"[^>]*>granted/,
+      /href="\/acceptance\/atlas"[\s\S]*?Read · <a href="\/acceptance\/atlas\/people"[^>]*>granted/,
     );
+    // Where each is changed, as under "What it may do" (githost#902).
+    assert.match(
+      repos,
+      /href="\/agents\/ada\/builder-1\?tab=repositories&(?:amp;|#38;)confirm=take-away&(?:amp;|#38;)repo=ada%2Fnotes#take-away"[^>]*aria-label="Take away… ada\/notes from builder-1"/,
+    );
+    // Asked in that row, on the tab it was pressed on, and Cancel stays there too.
+    const taking = await (
+      await get(
+        "/agents/ada/builder-1?tab=repositories&confirm=take-away&repo=ada%2Fnotes",
+      )
+    ).text();
+    assert.match(
+      taking,
+      /href="\/acceptance\/atlas"[\s\S]*?Take ada\/notes away from builder-1\?[\s\S]*?and every agent below it[\s\S]*?name="from" value="repositories"[\s\S]*?href="\/agents\/ada\/builder-1\?tab=repositories"[^>]*>\s*Cancel/,
+    );
+    assert.doesNotMatch(taking, /What it may do/);
     // Its sessions, and its budget's ledger.
     const sessions = await (
       await get("/agents/ada/builder-1?tab=sessions")
@@ -1895,7 +1913,7 @@ void describe("server rendering", () => {
       /laptop[\s\S]*?href="\/settings\/tokens"/,
     );
     const adaRepos = await (await get("/ada?tab=repositories")).text();
-    assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Administers/);
+    assert.match(adaRepos, /href="\/ada\/notes"[\s\S]*?Admin/);
     // An administrator on another person's profile reads their tokens, and their repositories'
     // count; ending the tokens from there isn't offered.
     const grace = await (await get("/grace")).text();
@@ -11152,6 +11170,86 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a repository's secrets pages name its organization's that come there, and which of its own is used instead", async () => {
+    const page = async (path: string) => {
+      const res = await fetch(base + path, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      assert.equal(res.status, 200, path);
+      return (await res.text()).replaceAll("&#39;", "'");
+    };
+    const jobs = await page("/acceptance/atlas/settings/secrets/actions");
+    assert.match(jobs, /Organization secrets/);
+    assert.match(jobs, /Set by acceptance\. Jobs in this repository/);
+    assert.match(jobs, /PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS/);
+    assert.match(
+      jobs,
+      /Not used here: this repository has its own NPM_TOKEN\./,
+    );
+    assert.match(jobs, /1 not used here/);
+    // An owner of the organization is given the way to change them.
+    assert.match(
+      jobs,
+      /href="\/orgs\/acceptance\/settings\/secrets\/actions"[^>]*>Manage acceptance's secrets</,
+    );
+    // What deleting the repository's own leaves its jobs with.
+    assert.match(
+      await page(
+        "/acceptance/atlas/settings/secrets/actions?confirm=delete&name=NPM_TOKEN",
+      ),
+      /Jobs that start from now on get acceptance's NPM_TOKEN instead/,
+    );
+    const machines = await page(
+      "/acceptance/atlas/settings/secrets/codespaces",
+    );
+    assert.match(machines, /SENTRY_AUTH_TOKEN/);
+    assert.match(
+      machines,
+      /For agents only\. People's codespaces don't get it\./,
+    );
+    // None is said, and a failed read is never taken for none.
+    const none = await page(
+      "/acceptance/empty-repo/settings/secrets/codespaces",
+    );
+    assert.match(none, /No organization secrets come here\./);
+    const unread = await page(
+      "/acceptance/empty-repo/settings/secrets/actions",
+    );
+    assert.match(
+      unread,
+      /Couldn't read which of acceptance's secrets come here just now/,
+    );
+    assert.doesNotMatch(unread, /No organization secrets come here/);
+    assert.match(unread, /DEPLOY_TOKEN/);
+    // Nor in what a delete says it leaves.
+    for (const query of [
+      "?confirm=delete&name=NPM_TOKEN",
+      "?did=deleted&secret=NPM_TOKEN",
+    ])
+      assert.match(
+        await page(`/acceptance/empty-repo/settings/secrets/actions${query}`),
+        /don't get it, unless acceptance has one of the same name that comes here/,
+        query,
+      );
+    // Not knowing whether the viewer owns the organization costs only the link, never the page.
+    const which = ["t1", "POST", "/reach/members/which"] as const;
+    await failRead(...which, 503);
+    try {
+      const unsure = await page("/acceptance/atlas/settings/secrets/actions");
+      assert.match(unsure, /DEPLOY_TOKEN/);
+      assert.match(unsure, /PAGERDUTY_INTEGRATION_KEY_FOR_ESCALATIONS/);
+      assert.match(unsure, /Only acceptance's owners can change them\./);
+      assert.doesNotMatch(unsure, /Manage acceptance's secrets/);
+    } finally {
+      await failRead(...which, null);
+    }
+    // A person's repository has no organization to name.
+    assert.doesNotMatch(
+      await page("/ada/notes/settings/secrets/actions"),
+      /Organization secrets/,
+    );
+  });
+
   void test("a new secret never takes a name that's set, and a link asking for one opens its form", async () => {
     const cookie = `githost_session=${SESSION}`;
     const save = (path: string, name: string, more = {}) =>
@@ -11453,13 +11551,13 @@ void describe("server rendering", () => {
         headers: { cookie },
       })
     ).text();
-    assert.match(stopped, /What your lead said last, <time/);
+    assert.match(stopped, /What your lead said, <time/);
     assert.match(stopped, /the March file has two totals/);
     assert.match(stopped, />See it in its session</);
     assert.match(stopped, /Your lead has stopped\./);
     assert.match(stopped, />What should your lead do next\?</);
     assert.doesNotMatch(stopped, /hasn't started on what you asked/);
-    assert.doesNotMatch(going, /What your lead said last/);
+    assert.doesNotMatch(going, /What your lead said,/);
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {
@@ -13641,6 +13739,69 @@ void describe("in a browser", () => {
       assert.equal(
         await page.locator(".sr-back").first().textContent(),
         "Waiting for you",
+      );
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  void test("a web page shows the pictures and styles beside it that its source names, and nothing a script asks for (githost#1054)", async (t) => {
+    if (browser === undefined) return t.skip(browserError);
+    const ctx = await signedIn("light", 390);
+    const page = await ctx.newPage();
+    try {
+      const read: string[] = [];
+      page.on("request", (r) => {
+        const at = new URL(r.url());
+        if (at.pathname === "/acceptance/atlas/raw")
+          read.push(at.searchParams.get("path") ?? "");
+      });
+      await page.goto(`${base}/acceptance/atlas/blob?path=site%2Findex.html`);
+      const shown = page.frameLocator("[data-page] iframe");
+      const width = (id: string): Promise<number> =>
+        shown.locator(id).evaluate(async (e) => {
+          if (!(e instanceof HTMLImageElement)) return -1;
+          await e.decode().catch(() => undefined);
+          return e.naturalWidth;
+        });
+      const styled = (
+        id: string,
+        what: "color" | "backgroundImage",
+      ): Promise<string> =>
+        shown.locator(id).evaluate((e, w) => getComputedStyle(e)[w], what);
+      await shown.locator("#boat[src^='blob:']").waitFor();
+      await shown.locator("#gone[data-failed]").waitFor();
+      assert.equal(await width("#boat"), 40);
+      assert.notEqual(await width("#sized"), 0);
+      // A stylesheet's own pictures count from its folder, and one it imports is in it.
+      assert.equal(await styled("#h", "color"), "rgb(1, 2, 3)");
+      for (const id of ["#h", "#own"])
+        assert.match(
+          await styled(id, "backgroundImage"),
+          /^url\("data:image\/png;base64,/,
+        );
+      // Each once, and never the one only a script names; a script in a file of its own isn't run.
+      assert.deepEqual(read.toSorted(), [
+        "site/index.html",
+        "site/look/colors.css",
+        "site/look/site.css",
+        "site/pictures/boat.png",
+        "site/pictures/dot.png",
+        "site/pictures/gone.png",
+      ]);
+      assert.equal(await width("#added img"), 0);
+      const says = await page.locator("[data-says]").textContent();
+      assert.match(
+        says ?? "",
+        /^This page (?:has a script in a file of its own, menu\.js|asks for gone\.png, which isn't in the repository at this version|asks for a picture in another file, secret\.png)/,
+      );
+      // Its copy for the printer has the picture too, in itself.
+      await shown.locator("#print").click();
+      const copied = page.frameLocator(".rp-copy").locator("#boat");
+      await copied.waitFor({ state: "attached" });
+      assert.match(
+        (await copied.getAttribute("src")) ?? "",
+        /^data:image\/png;base64,/,
       );
     } finally {
       await ctx.close();

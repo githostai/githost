@@ -5978,8 +5978,7 @@ export function register(on) {
           "Looks after the tables.",
           "tables.ts",
           "Every day",
-          "Before a push",
-          "can refuse it",
+          "Can refuse a commit or a push",
           `datetime="${new Date(next).toISOString()}"`,
           "answers for what it does",
         ])
@@ -13407,8 +13406,8 @@ export function register(on) {
       // record loads nothing.
       expect(
         text(one.html).includes("Nothing has used it yet") &&
-          text(one.html).includes("Not used yet"),
-        "the key's page doesn't say nothing has used it",
+          text(one.html).includes("Hasn't used it since getting it"),
+        "the key's page doesn't say nothing has used it, and since when",
       );
       const record = await get(`${page}?uses=1`);
       expect(
@@ -13791,6 +13790,10 @@ export function register(on) {
       expect(
         gone.status === 303 && gone.location!.includes("did=removed"),
         `remove: ${gone.status}`,
+      );
+      expect(
+        gone.location!.includes("worksat=upload.tidewater.example"),
+        `the list isn't told where the removed key still works: ${gone.location}`,
       );
       expect(
         (await get(page)).status === 303,

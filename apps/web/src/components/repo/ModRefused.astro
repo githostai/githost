@@ -1,0 +1,27 @@
+---
+/**
+ * What a page says where a mod refused the change somebody just made there: the mod's words, then who set it up, whom to
+ * ask, and the mod's own page, as git says after a refused push (repo's askLines). Somebody it stops may never have
+ * heard of mods. From a page that keeps what they wrote, the mod's page leads `back` there. The upload page can't be come back to with its files
+ * still chosen, so from there it opens `beside`.
+ *
+ * @example <Flash variant="danger" title="Not committed." focus><ModRefused refusal={refusal} repo="acme/web" back={here} /></Flash>
+ */
+import Who from "../Who.astro";
+import { modPath } from "../../lib/format";
+import type { RefusedHere } from "../../lib/repo/mods-here";
+
+interface Props {
+  refusal: RefusedHere;
+  /** owner/name. */
+  repo: string;
+  /** The page's own address, with its query. */
+  back?: string;
+  /** The mod's page opens in a tab of its own: leaving this one would lose what was chosen here. */
+  beside?: boolean;
+}
+const { refusal: { why, file, by }, repo, back, beside = false } = Astro.props;
+const byViewer = by !== null && by.toLowerCase() === Astro.locals.me?.name.toLowerCase();
+const page = `${modPath(repo, file)}${back === undefined ? "" : `?${new URLSearchParams({ back })}`}`;
+---
+{why} <span class="ink-links">{by !== null && (byViewer ? "You set this mod up. " : <><Who name={by} kind={by.includes("/") ? "agent" : "user"} /> set this mod up, so ask there if it's wrong about this. </>)}<a href={page} target={beside ? "_blank" : undefined} rel={beside ? "noopener" : undefined}>See what it does</a>{beside && " (it opens beside this page)"}</span>

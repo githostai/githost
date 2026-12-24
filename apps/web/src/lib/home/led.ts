@@ -27,6 +27,7 @@ import {
   type StatusRef,
   refKey,
   statusRefs,
+  type SaidStatus,
 } from "../status-refs.ts";
 
 /**
@@ -101,7 +102,22 @@ export interface NotAtWork {
   readonly since: number;
   /** `words` say something that happened then; otherwise it has gone on since. */
   readonly happened: boolean;
+  /** `words` say that it waits for the reader. */
+  readonly forReader: boolean;
+  /** It has ended a turn, whose last words are on its page: not one that hasn't begun, for want of a place. */
+  readonly ended: boolean;
+  /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
+  readonly wrote: Standing.WroteIn | null;
 }
+
+/**
+ * How one rests that waited for the reader, once nothing in all that waits for them is its: they've done what it asked,
+ * and it hasn't taken that in yet. The page says that nobody waits for them, so its row can't say it does (githost#981).
+ */
+export const onceDone = <T extends Pick<LedAgent, "rests">>(a: T): T =>
+  a.rests?.forReader === true
+    ? { ...a, rests: { ...a.rests, words: "Resting", forReader: false } }
+    : a;
 
 /** Those a row says nothing of beside its status: it's at work, or something else on the row has said it. */
 const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
@@ -132,9 +148,22 @@ function notAtWork(
       words: "Waiting for a place to run",
       since: a.machine.since,
       happened: false,
+      forReader: false,
+      ended: false,
+      wrote: null,
     };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
+  const wrote = Standing.wroteTo(a, viewerId, now);
+  if (wrote !== null)
+    return {
+      words: "Wrote to you, then ended its turn with its goal not done",
+      since: stands.since,
+      happened: true,
+      forReader: false,
+      ended: true,
+      wrote,
+    };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
   return {
     words:
@@ -143,6 +172,10 @@ function notAtWork(
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,
+    forReader:
+      stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
+    ended: true,
+    wrote: null,
   };
 }
 
@@ -239,6 +272,10 @@ export function openedReadable(
 export const waitsSince = (
   a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped">,
 ): number | null => (a.stopped !== null ? null : (a.asksYou ?? a.saysDone));
+
+/** It wrote to the viewer and stopped there: nothing but a word from them gets it going (githost#1041). */
+const wroteFirst = (a: Pick<LedAgent, "rests" | "stopped">): boolean =>
+  a.stopped === null && a.rests !== null && a.rests.wrote !== null;
 
 /** Whether it asked the viewer something and goes on working, so no time is lost until they answer. */
 export const goesOn = (
@@ -386,7 +423,7 @@ const MOST_SINCE = 2;
  * stays up long after its reader has (githost#157). An agent seldom says more once that's done.
  */
 export const doneSince = (
-  said: LedAgent["said"],
+  said: (SaidStatus & { readonly at: number }) | null,
   links: RefsNow,
 ): readonly DoneSince[] =>
   said === null
@@ -646,7 +683,7 @@ export function ledOf(
       };
     })
     // Those waiting for the viewer's answer first, the longest waiting first: that's what needs them. After those that
-    // have stopped for it, those that asked and go on. Then
+    // have stopped for it, those that asked and go on. Then those that wrote to the viewer and stopped (githost#1041), then
     // those at work, then the rest: agents here seldom say what they're on, so when they last spoke alone
     // would put one stopped days ago before those working now (githost#157).
     .sort((a, b) =>
@@ -656,11 +693,13 @@ export function ledOf(
           goesOn(a) !== goesOn(b)
           ? Number(goesOn(a)) - Number(goesOn(b))
           : (waitsSince(a) ?? Infinity) - (waitsSince(b) ?? Infinity)
-        : a.working !== b.working
-          ? Number(b.working) - Number(a.working)
-          : a.saidAt === b.saidAt
-            ? b.agentId - a.agentId
-            : b.saidAt - a.saidAt,
+        : wroteFirst(a) !== wroteFirst(b)
+          ? Number(wroteFirst(b)) - Number(wroteFirst(a))
+          : a.working !== b.working
+            ? Number(b.working) - Number(a.working)
+            : a.saidAt === b.saidAt
+              ? b.agentId - a.agentId
+              : b.saidAt - a.saidAt,
     );
   return {
     agents: all.slice(0, shown),

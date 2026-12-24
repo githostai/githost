@@ -16,6 +16,7 @@ import migration0013 from "../../migrations/transcript/0013-answers.sql";
 import migration0014 from "../../migrations/transcript/0014-tasks.sql";
 import migration0015 from "../../migrations/transcript/0015-kept-back.sql";
 import migration0016 from "../../migrations/transcript/0016-last-words.sql";
+import migration0017 from "../../migrations/transcript/0017-given.sql";
 import goes0001 from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Transcript from "./transcript.ts";
 import type { LastSaid } from "./transcript-answers.ts";
@@ -44,6 +45,7 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 14, name: "tasks", sql: migration0014 },
   { aspect: "transcript", version: 15, name: "kept-back", sql: migration0015 },
   { aspect: "transcript", version: 16, name: "last-words", sql: migration0016 },
+  { aspect: "transcript", version: 17, name: "given", sql: migration0017 },
   // When one is let go, if ever (githost#765): a column of Transcript, an aspect of its own.
   { aspect: "transcript-goes", version: 1, name: "goes-at", sql: goes0001 },
 ];
@@ -121,29 +123,38 @@ function selectLastWords(sql: SqlStorage, ref: Transcript.Ref): LastSaid {
       length: number | null;
       remindedAt: number | null;
       inReminder: number;
+      givenAt: number | null;
     }>(
-      "SELECT wordsAt AS at, wordsStart AS start, wordsLength AS length, remindedAt, inReminder FROM Transcript " +
+      "SELECT wordsAt AS at, wordsStart AS start, wordsLength AS length, remindedAt, inReminder, givenAt FROM Transcript " +
         "WHERE accountId = ? AND session = ? AND deletedAt IS NULL",
       ref.accountId,
       ref.session,
     )
     .toArray()[0];
   if (row === undefined) return NOTHING_SAID;
-  const { at, start, length } = row;
   return {
     words:
-      at === null || start === null || length === null
+      row.at === null || row.start === null || row.length === null
         ? undefined
-        : { at, start, length },
+        : { at: row.at, start: row.start, length: row.length },
     remindedAt: row.remindedAt ?? undefined,
-    inReminder: row.inReminder === 1,
+    inReminder: REMINDERS[row.inReminder],
+    givenAt: row.givenAt ?? undefined,
   };
 }
+
+/** What `inReminder` says, by its number. */
+const REMINDERS: readonly LastSaid["inReminder"][] = [
+  undefined,
+  "status",
+  "goal",
+];
 
 const NOTHING_SAID: LastSaid = {
   words: undefined,
   remindedAt: undefined,
-  inReminder: false,
+  inReminder: undefined,
+  givenAt: undefined,
 };
 
 /** What stayed on the session's computer: from when, and until; `to` null while it stays still. */
@@ -207,7 +218,7 @@ function appendPart(
   /** When its newest line was written; undefined where none in it says. */
   lastSaidAt: number | undefined,
   /** What the agent said last once this is in it. */
-  { words, remindedAt, inReminder }: LastSaid,
+  { words, remindedAt, inReminder, givenAt }: LastSaid,
 ): number {
   if (part.length > 0)
     sql
@@ -226,14 +237,15 @@ function appendPart(
     .exec<Transcript.Val>(
       "INSERT INTO Transcript (" +
         COLUMNS +
-        ", tail, tailAt, lastSaidAt, wordsAt, wordsStart, wordsLength, remindedAt, inReminder) " +
-        "VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        ", tail, tailAt, lastSaidAt, wordsAt, wordsStart, wordsLength, remindedAt, inReminder, givenAt) " +
+        "VALUES (?, ?, ?, 0, ?, ?, NULL, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (accountId, session) DO UPDATE SET " +
         "bytes = bytes + excluded.bytes, parts = parts + excluded.parts, finalAt = coalesce(finalAt, excluded.finalAt), " +
         "tail = CASE WHEN excluded.tailAt IS NULL THEN tail ELSE excluded.tail END, " +
         "tailAt = coalesce(excluded.tailAt, tailAt), lastSaidAt = coalesce(excluded.lastSaidAt, lastSaidAt), " +
         "wordsAt = excluded.wordsAt, wordsStart = excluded.wordsStart, wordsLength = excluded.wordsLength, " +
-        "remindedAt = excluded.remindedAt, inReminder = excluded.inReminder " +
+        "remindedAt = excluded.remindedAt, inReminder = excluded.inReminder, " +
+        "givenAt = excluded.givenAt " +
         "RETURNING " +
         COLUMNS,
       ref.accountId,
@@ -248,7 +260,8 @@ function appendPart(
       words?.start ?? null,
       words?.length ?? null,
       remindedAt ?? null,
-      inReminder ? 1 : 0,
+      REMINDERS.indexOf(inReminder),
+      givenAt ?? null,
     )
     .one();
   // Keep the newest MAX_BYTES: the oldest parts go, their keys to the gone list.

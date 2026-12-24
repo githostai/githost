@@ -834,14 +834,6 @@ pub(crate) mod tests {
         assert_eq!((c.capacity, c.claude.as_str()), (7, "/opt/claude"));
         // Its folders are its own, never the person's.
         assert_eq!(c.root(&home), home.join("agents"));
-        if cfg!(unix) {
-            let sock = c.helper(&home);
-            assert!(
-                sock.starts_with(&own.display().to_string())
-                    && sock.len() < own.display().to_string().len() + 20,
-                "{sock}"
-            );
-        }
         let theirs = Config::load(&own).unwrap();
         assert_eq!(theirs.root(&own), PathBuf::from("/elsewhere"));
         // A home too deep for a socket has it in a short place, the same one each time and no other home's.
@@ -855,6 +847,9 @@ pub(crate) mod tests {
             let in_project = project_home(&deep("a"), &harbor);
             assert!(c.helper(&in_project).len() <= SOCKET_PATH_MOST);
             assert_eq!(c.helper(Path::new("/srv/r")), "/srv/r/githostd.sock");
+            // A project's is in the person's home. Not asked of `own`: a Mac's temporary folder may be too deep itself.
+            let sock = c.helper(&project_home(Path::new("/srv/r"), &harbor));
+            assert!(sock.starts_with("/srv/r/p-") && sock.len() < 27, "{sock}");
         }
         let _ = std::fs::remove_dir_all(&base);
     }

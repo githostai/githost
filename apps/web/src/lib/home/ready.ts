@@ -108,13 +108,17 @@ export interface Question {
   readonly login: string;
   readonly title: string;
   readonly href: string;
+  /** It asks for a look at this pull request, and no question. */
+  readonly review?: true | undefined;
 }
 
 /** Something unread for them that nobody says they wait on. */
 export interface News {
   readonly who: string;
-  /** Null where they only assigned it to the reader. */
+  /** Null where they only assigned it, or wrote words that don't name the reader. */
   readonly quote: string | null;
+  /** They only assigned it to the reader. */
+  readonly assigned: boolean;
   readonly title: string;
   readonly href: string;
 }
@@ -168,17 +172,44 @@ export async function readReady(
   });
 }
 
-/** What agents asked the viewer and can't go on without, for a list of agents (3); "unread" where that failed. */
+/**
+ * What agents asked the viewer and can't go on without, for a list of agents (3); "unread" where that failed. A review
+ * that an agent of `reader`'s own asks for, or an organization's, is among them, as in Home's Waiting for you
+ * (githost#981). Another person's agent may only want an opinion.
+ */
 export async function readQuestions(
   s: Services,
+  reader: string,
 ): Promise<readonly Question[] | "unread"> {
   try {
-    return (await readReady(s, null)).asking;
+    const { asking, lines } = await readReady(s, null);
+    return [...asking, ...reviewsIn(lines, reader)];
   } catch (e) {
     if (e instanceof SubrequestBudgetExceeded) throw e;
     console.error(failureLine("agents: what's asked of the viewer failed", e));
     return "unread";
   }
+}
+
+/** The first review each of `reader`'s own agents asks for, or an organization's. */
+export function reviewsIn(
+  lines: readonly Pick<
+    ReadyLine,
+    "kind" | "who" | "organizations" | "title" | "href"
+  >[],
+  reader: string,
+): readonly Question[] {
+  const mine = `${reader}/`.toLowerCase();
+  const first = new Map<string, Question>();
+  for (const { kind, who, organizations, title, href } of lines)
+    if (
+      kind === "review" &&
+      who?.includes("/") === true &&
+      (organizations === true || who.toLowerCase().startsWith(mine)) &&
+      !first.has(who)
+    )
+      first.set(who, { login: who, title, href, review: true });
+  return [...first.values()];
 }
 
 /** The computer's name in its question, as auth titles it (auth's machine-actor.ts), or did before it asked whose the computer is. */
@@ -351,6 +382,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
     news: (answer.news ?? []).map((n) => ({
       who: n.author,
       quote: n.quote === null ? null : withoutMention(n.quote, viewer ?? ""),
+      assigned: n.assigned,
       title: n.title,
       href: localOf(n.html_url),
     })),

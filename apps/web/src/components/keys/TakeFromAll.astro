@@ -3,7 +3,7 @@
  * The question before a key is taken from everyone who has it, in one press: the way to cut a key off that leaves it
  * saved, to give again to those who need it (githost#902).
  *
- * @example <TakeFromAll here="/settings/keys/3" name="SITE_TOKEN" from={["12 agents", "workflows"]} lately={4} />
+ * @example <TakeFromAll here="/settings/keys/3" name="SITE_TOKEN" from={["12 agents", "workflows"]} lately="ada/scribe used it in the last 7 days." />
  */
 import Confirm from "../Confirm.astro";
 
@@ -13,8 +13,8 @@ interface Props {
   name: string;
   /** Who has it now, in words, counted where there are many. */
   from: readonly string[];
-  /** How many of the agents that have it by name used it in the last week: those whose work stops. Undefined where there are none, or it isn't known. */
-  lately?: number | undefined;
+  /** Which agents used it in the last week, whose work stops (lib/keys-held.ts latelyText). Undefined where no agent has it. */
+  lately?: string | undefined;
   /** Other keys of the same name some of them use instead, by whose they are: this leaves those alone. */
   others?: readonly string[];
 }
@@ -22,7 +22,7 @@ const { here, name, from, lately, others = [] } = Astro.props;
 const list = new Intl.ListFormat("en");
 ---
 <Confirm id="take" title={`Take ${name} from everyone?`} action={here} value="take-all" confirm={`Take ${name} from everyone`} cancel={`${here}#who`}>
-  The next use of it fails for {list.format(from)}, in work that's running too.{lately !== undefined && ` Of the agents that have it by name, ${lately === 0 ? "none" : String(lately)} used it in the last 7 days.`} The key stays saved here, and you can give it again to each one that needs it. If somebody may have the key itself, end it at the service too.
+  The next use of it fails for {list.format(from)}, in work that's running too.{lately !== undefined && ` ${lately}`} The key stays saved here, and you can give it again to each one that needs it. If somebody may have the key itself, end it at the service too.
   {others.length > 0 && <Fragment slot="facts"><li><strong>Not taken:</strong> {list.format(others.map((o) => `${o}'s ${name}`))}, {others.length === 1 ? "a key" : "keys"} of the same name that some of them use instead.</li></Fragment>}
   <Fragment slot="fields"><input type="hidden" name="was" value={name} /></Fragment>
 </Confirm>

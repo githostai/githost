@@ -3,7 +3,7 @@
 // seeded team: an agent of harbor's made to work in harbor/host; under What it may do, Add a repository…; a name
 // harbor has no repository by, refused beside its box; then harbor/books, added, and its Repositories tab lists it.
 // Then taken away: the confirmation in place, then its role there removed, and gone from its Repositories tab. Last,
-// ines, who can push to harbor/trials and doesn't administer it, takes it away from her own agent there, and adds it
+// ines, who can push to harbor/trials and doesn't administer it, takes it away from her own agent on its Repositories tab, and adds it
 // to another of hers to read, then to write (#894).
 // Only made-up people and repositories.
 import { signInByLink } from "../tests/signin/claim.ts";
@@ -26,12 +26,13 @@ export default async function walk(w: Walk): Promise<void> {
     }
     await says(what, re);
   };
-  const four = async (name: string): Promise<void> => {
+  const four = (name: string): Promise<void> => fourOf("#may-h", name);
+  const fourOf = async (at: string, name: string): Promise<void> => {
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme });
-        await page.locator("#may-h").scrollIntoViewIfNeeded();
+        await page.locator(at).scrollIntoViewIfNeeded();
         await shot(`${name}-${String(width)}-${colorScheme}`);
         const over = await page.evaluate(
           "document.documentElement.scrollWidth - innerWidth",
@@ -230,10 +231,21 @@ export default async function walk(w: Walk): Promise<void> {
     await main(),
   );
   if ((await hers.count()) === 1) {
+    // On its Repositories tab, and asked there (githost#902). Her own list hears of it from harbor's a moment later:
+    // the page after the press must not show what it says is gone.
+    await page.goto(`${base}/agents/ines/kit?tab=repositories`);
     await hers.click();
     await page.waitForLoadState("load");
+    await fourOf("#take-away", "tab-asks");
     await page.getByRole("button", { name: "Take harbor/trials away" }).click();
     await page.waitForLoadState("load");
+    check(
+      "the answer comes back to the Repositories tab",
+      page.url().includes("tab=repositories"),
+      page.url(),
+    );
+    check("harbor/trials isn't listed under it", (await hers.count()) === 0);
+    await fourOf("#repos-h", "tab-taken");
     await says(
       "its own person, not an administrator there, takes it away",
       /kit has no role in harbor\/trials now\. Add it again/,

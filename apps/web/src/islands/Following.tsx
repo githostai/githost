@@ -18,6 +18,7 @@ import {
   type AgentStands,
   type AskedHere,
   type SaidBefore,
+  tellsOf,
   isPersons,
   machineUrl,
   shutFor,
@@ -754,8 +755,7 @@ function WordsSaid({
     }[]
   >([]);
   const waiting = sent.filter(
-    (m) =>
-      !said.some((w) => w.by !== "agent" && w.text.trim() === m.text.trim()),
+    (m) => !said.some((w) => w.by !== "agent" && tellsOf(w.text, m.text)),
   );
   const untilOver =
     inCommand &&
@@ -779,7 +779,9 @@ function WordsSaid({
   const earlier = (before?.said ?? []).filter(
     (b) =>
       ![...said.map((w) => w.text), question?.text ?? ""].some(
-        (text) => text !== "" && text.trim().startsWith(b.text.trim()),
+        (text) =>
+          text !== "" &&
+          (text.trim().startsWith(b.text.trim()) || tellsOf(text, b.text)),
       ),
   );
   /** Among what the machine tells, by when each was said: what it last said may be from before the reader's last words. */

@@ -9,7 +9,7 @@
 // Of one that has left, the folder it left there, where its person works as themselves.
 //
 // Calls: 9 at most beyond the page's own: 1, 1 for whether a limit stops it, 2 for its repository's name, 2 for who's there with
-// what agentsThere adds (lib/own-codespace.ts), and 3 for what the person and the agent last said, or 1 for an agent that isn't there.
+// what agentsThere adds (lib/own-codespace.ts), and 3 for what the person and the agent last said, or 2 for an agent that isn't there.
 import { HttpError } from "@githost/lib/http-error";
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
@@ -23,7 +23,7 @@ import { agentPath } from "../../lib/format";
 import { placeInCodespace } from "../../lib/machine-view";
 import { TOP_LEVEL } from "../../lib/nav";
 import { safeNext } from "../../lib/next";
-import { agentsThere, ownCodespace, repoOf, standInOf } from "../../lib/own-codespace";
+import { agentsThere, couldntStart, ownCodespace, repoOf, standInOf } from "../../lib/own-codespace";
 import "../../styles/components/machine.css";
 import "../../styles/components/workspace.css";
 
@@ -66,6 +66,7 @@ const home = `/codespaces/${encodeURIComponent(codespace.name)}`;
 const left = folder === undefined || folder.session ? undefined : {
   login: folder.agent,
   ended,
+  failed: gone !== undefined && ended === undefined && (await couldntStart(services, gone)),
   there: leftThere(folder, { codespace: short, up: codespace.state === "Available" }),
   settings: `${home}/settings#folder-${folder.agent}`,
 };
