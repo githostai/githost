@@ -16,8 +16,11 @@ import type { CodeSearch, SearchCommit, SearchIssue, SearchPage } from "../../..
 import { HttpError } from "@githost/lib/http-error";
 import { CANNOT, MAX_PER_PAGE, MAX_REPO_QUALIFIERS, TERM, reposNamed } from "@githost/rest/search";
 import { inRepo } from "../../../lib/code/reads";
-import { commitsPath, repoParam, repoPath, repoSearchPath, searchPath } from "../../../lib/format";
+import { commitsPath, repoParam, repoPath, repoSearchPath, repoSettingsPath, searchPath } from "../../../lib/format";
+import { nameTyped } from "../../../lib/account/find-agents";
+import { viewerCan } from "../../../lib/can";
 import { repoPage } from "../../../lib/repo/page";
+import { secretNamed } from "../../../lib/search/secret-named";
 import { issueQuery, leftOut, searchIssues } from "../../../lib/search/read";
 import { loadFound } from "../../../lib/page";
 import { wikiRepo, wikiPath } from "../../../lib/wiki";
@@ -166,6 +169,9 @@ const K = KINDS.find((k) => k.key === type) ?? KINDS[0]!;
   >
     {isCode && <p slot="start" class="sr-start-links"><a href={repoPath(name)}>Browse the code</a> · <a href={commitsPath(name)}>Commit history</a></p>}
     {isWiki && <p slot="start" class="sr-start-links"><a href={wikiPath(name)}>Open the wiki</a></p>}
+    {secretNamed(q)
+      ? <p slot="none" class="sr-none">Search doesn't look in keys or secrets. {viewerCan(repo, "secrets:write") ? <>This repository's are in its <a href={repoSettingsPath(name, "keys")}>Settings</a>, under Keys, Actions and Codespaces.</> : "They're in the repository's Settings, for those who may manage them."}</p>
+      : nameTyped(q) !== undefined && <p slot="none" class="sr-none">Looking for an agent or a repository? <a href={searchPath(q, "repositories")}>Search all of githost</a>.</p>}
     {unknown.length > 0 && (
       <p slot="lines" class="sr-line" role="status">
         Nothing matches {unknown.map((t, i) => <>{i > 0 && ", "}<span class="mono">{t}</span></>)}: {unknown.length === 1 ? "nothing here goes by that name." : "nothing here goes by those names."}

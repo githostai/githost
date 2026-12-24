@@ -207,6 +207,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
           <Icon name="search" size={24} />
           <p class="sr-start-h">{early ? "Nothing found yet" : `No ${K.noun[1]} matched`}</p>
           <p class="sr-start-t">{early && pages === null ? <><span class="mono">{q}</span> may be in the code that's still being indexed.</> : early ? <>The pages read so far don't have <span class="mono">{q}</span>.</> : q ? <>Nothing matched <span class="mono">{q}</span>.</> : "Nothing here yet."} {!early && (code !== null || commits !== null) && "Indexing runs a few seconds after each push to a default branch."}</p>
+          {!early && <slot name="none" />}
         </div>
       )}
 
@@ -328,6 +329,8 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   :global(.sr-line + .sr-line) { padding-top: 0; }
   :global(.sr-line a) { color: var(--fg-default); font-weight: var(--fw-medium); }
   :global(.sr-line) + :is(.sr-files, .sr-rows, .sr-list, .sr-start) { border-top: 1px solid var(--border-muted); }
+  /* Where else to look when nothing matched: under it, as quiet. */
+  :global(.sr-none) { margin: 0; font-size: var(--text-sm); max-width: 34rem; }
   :global(.sr-scope) { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   :global(.sr-scope strong) { color: var(--fg-default); font-weight: var(--fw-medium); }
   .sr { display: flex; flex-direction: column; gap: var(--gap-rows); }
