@@ -1,6 +1,10 @@
 // The agents the viewer leads directly, as Home shows them, with no reads (./agents.ts reads): each with
 // its newest words, the goal it was set, and why it isn't working where it has stopped.
-import { Listing } from "@githost/repo/tenant";
+import {
+  standingWords,
+  type Standing as StandingName,
+} from "@githost/lib/standing";
+import { Listing, Standing } from "@githost/repo/tenant";
 import { conditionOf } from "../account/condition.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
@@ -75,7 +79,49 @@ export const saysDoneWords = ({
     ? `says it's done with “${sentence}”`
     : `says its goal is done: “${sentence}”`;
 
+/** How one that isn't at work stands, and since when: its status is from before that, however fresh it reads (githost#157). */
+export interface NotAtWork {
+  readonly words: string;
+  readonly since: number;
+  /** `words` say something that happened then; otherwise it has gone on since. */
+  readonly happened: boolean;
+}
+
+/** Those a row says nothing of beside its status: it's at work, or something else on the row has said it. */
+const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
+  "working",
+  "starting",
+  "stuck",
+  "stopped",
+  "revoked",
+  "retired",
+  "unavailable",
+  // It may be at work with a token alone, where githost has no session of its to go by.
+  "not-started",
+]);
+
+/** Null for one at work, and where nothing says since when. */
+function notAtWork(
+  a: Listing.Listed,
+  viewerId: number | null,
+  now: number,
+): NotAtWork | null {
+  const stands = Standing.ofRow(a, now);
+  if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
+  const happened = stands.is === "goal-not-done" || stands.is === "ended";
+  return {
+    words:
+      stands.is === "goal-not-done"
+        ? "Ended its turn with its goal not done"
+        : standingWords(stands, viewerId).label,
+    since: stands.since,
+    happened,
+  };
+}
+
 export interface LedAgent extends AgentSaid {
+  /** How it stands where it isn't at work; null where it is, or `stopped` says it. */
+  readonly rests: NotAtWork | null;
   /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
   readonly opened: Opened | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
@@ -335,12 +381,39 @@ export function awayOf(
     .toSorted((a, b) => a.since - b.since);
 }
 
+/**
+ * How many of `agents` work and how many don't, of those that don't wait for the viewer, and when one last stopped.
+ * Undefined where one can't be told: it may be at work with a token alone.
+ */
+export function movingOf(agents: readonly LedAgent[]):
+  | {
+      readonly working: number;
+      readonly not: number;
+      readonly last: number | null;
+    }
+  | undefined {
+  let working = 0;
+  const stopped: (number | null)[] = [];
+  for (const a of agents.filter((x) => waitsSince(x) === null))
+    if (a.stopped !== null) stopped.push(a.stopped.since);
+    else if (a.rests !== null) stopped.push(a.rests.since);
+    else if (a.working) working++;
+    else return undefined;
+  const known = stopped.flatMap((at) => at ?? []);
+  return {
+    working,
+    not: stopped.length,
+    last: known.length === 0 ? null : Math.max(...known),
+  };
+}
+
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
 export function ledOf(
   pages: readonly Listing.Led[],
   viewer: string | null,
   viewerId: number | null = null,
   shown = LED_SHOWN,
+  now = Date.now(),
 ): {
   readonly agents: readonly LedAgent[];
   readonly more: boolean;
@@ -394,6 +467,7 @@ export function ledOf(
             ? null
             : { id: a.wroteBack.account, at: a.wroteBack.at },
         stopped: stoppedOf(a, viewer),
+        rests: notAtWork(a, viewerId, now),
         working:
           Listing.isLiveRun(a.run.state) &&
           (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),

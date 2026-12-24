@@ -10,6 +10,7 @@ import {
   LED_SHOWN,
   leadWords,
   ledOf,
+  movingOf,
   openedReadable,
   waitsSince,
 } from "../src/lib/home/led.ts";
@@ -696,4 +697,68 @@ void test("one that has said nothing says what it opened, where the viewer reads
   assert.equal(read?.repo, "sam/tide-times");
   assert.equal(read.title, "Show the tides in meters");
   assert.equal(openedReadable(a.opened, new Map()), null);
+});
+
+void test("one that isn't at work says so, and since when: its status is from before that (githost#157)", () => {
+  const now = 10 * 60_000;
+  const at = (
+    run: Partial<Listing.Listed["run"]>,
+    more: Partial<Listing.Listed> = {},
+  ) => {
+    const a = row(1, 5, more);
+    const page = {
+      agents: [{ ...a, run: { ...a.run, ...run } }],
+      more: false,
+      quiet: 0,
+      away: [],
+      opened: [],
+    };
+    return ledOf([page], "ada", 1, LED_SHOWN, now).agents[0]?.rests;
+  };
+  assert.equal(at({}), null);
+  const rests = { words: "Resting", since: 60_000, happened: false };
+  assert.deepEqual(at({ resting: 60_000 }), rests);
+  assert.deepEqual(at({ state: "asleep", since: 60_000 }), rests);
+  assert.deepEqual(at({ state: "none", since: 60_000, last: "s" }), {
+    words: "Session ended",
+    since: 60_000,
+    happened: true,
+  });
+  // Never started by githost, it may be at work with a token of its own.
+  assert.equal(at({ state: "none", since: null, last: null }), null);
+});
+
+void test("how many work is counted of those that don't wait for the viewer, and not where one can't be told (githost#157)", () => {
+  const run = (over: Partial<Listing.Listed["run"]>) => ({
+    run: { ...row(1, 5).run, ...over },
+  });
+  const count = (...rows: Partial<Listing.Listed>[]) => {
+    const agents = rows.map((r, i) => row(i + 2, 5, r));
+    const page = { agents, more: false, quiet: 0, away: [], opened: [] };
+    return movingOf(ledOf([page], "ada", 1, LED_SHOWN, 10 * 60_000).agents);
+  };
+  const waits = {
+    asks: {
+      account: 1,
+      at: 5,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+      machineName: null,
+    },
+  } satisfies Partial<Listing.Listed>;
+  assert.deepEqual(
+    count(
+      {},
+      run({ resting: 60_000 }),
+      run({ state: "asleep", since: 90_000 }),
+      {
+        ...waits,
+        ...run({ resting: 99_000 }),
+      },
+    ),
+    { working: 1, not: 2, last: 90_000 },
+  );
+  assert.equal(count({}, run({ state: "none", since: null })), undefined);
 });

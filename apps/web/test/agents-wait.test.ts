@@ -8,6 +8,7 @@ const at = {
   asksYou: null,
   saysDone: null,
   stopped: null,
+  rests: null,
   goal: null,
   ask: null,
   asleep: false,

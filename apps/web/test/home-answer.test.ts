@@ -1,5 +1,5 @@
 // Home's opening line (lib/home/answer.ts): what's the reader's to put right first, one entry a cause, in every
-// organization, and never "none is stuck" from something that couldn't be read or wasn't heard from.
+// organization, and never "none waits" from something that couldn't be read or wasn't heard from.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -139,7 +139,6 @@ const waiting = (
     names,
     agents: true,
     yours: true,
-    others: true,
     whole: true,
     ...over,
   },
@@ -407,26 +406,29 @@ void test("what goes on by itself is news with its end, asks nothing, and comes 
   );
 });
 
-void test("beside agents that wait for a limit, it isn't said that none is stuck (githost#157)", () => {
+void test("beside agents that wait for a limit, it isn't said that none waits (githost#157)", () => {
   const limit = group("limit", 1, { need: "waits", until: SINCE });
-  assert.doesNotMatch(say(needs([limit]), null, waiting([])), /stuck/);
+  assert.doesNotMatch(say(needs([limit]), null, waiting([])), /None/);
 });
 
-void test("none is said to be stuck only when all of them were counted and heard from (githost#157)", () => {
+void test("none is said to wait only when all of them were counted and heard from (githost#157)", () => {
   assert.equal(
     say(needs([])),
-    "None of your agents is stuck.|Spend is within the usual.",
+    "None of your agents is waiting for you.|Spend is within the usual.",
   );
-  assert.equal(say(needs([]), null), "None of your agents is stuck.|");
+  assert.equal(
+    say(needs([]), null),
+    "None of your agents is waiting for you.|",
+  );
   assert.equal(
     say(needs([]), spend(WEEK, 14.1)),
-    "Spend is three times the usual.|None of your agents is stuck.",
+    "Spend is three times the usual.|None of your agents is waiting for you.",
   );
   assert.equal(
     say(needs([]), null, { anyAgents: false }),
     "No agents at work yet.|",
   );
-  // A newcomer's first agent has nothing to be stuck on. One that waits for them is still what comes first.
+  // A newcomer's first agent has nothing to ask yet. One that waits for them is still what comes first.
   assert.equal(
     say(needs([]), null, { unstarted: ["tide-reader"] }),
     "githost hasn't started tide-reader yet.|",
@@ -438,11 +440,11 @@ void test("none is said to be stuck only when all of them were counted and heard
   assert.match(say(null), /^Home couldn't read how your agents are doing/);
   assert.equal(
     say(needs([], [], true), null),
-    "None of the agents counted here is stuck.|",
+    "None of the agents counted here is waiting for you.|",
   );
   assert.equal(
     say(needs([]), null, waiting([], { whole: false })),
-    "None of the agents counted here is stuck.|",
+    "None of the agents counted here is waiting for you.|",
   );
   const silent = { need: "unheard" as const };
   assert.equal(
@@ -483,7 +485,7 @@ void test("none is said to be stuck only when all of them were counted and heard
   );
   assert.equal(
     say(needs([group("recent", 3, silent)]), null, waiting([])),
-    "3 agents just stopped getting messages.|Nothing else is stuck.",
+    "3 agents just stopped getting messages.|",
   );
 });
 
@@ -720,20 +722,13 @@ void test("a refused key says what's true of the agents it stopped, and where a 
 void test("one that waits for the reader leads, and none is said to be free of it (githost#388)", () => {
   const says = (names: (string | null)[], over = {}) =>
     say(needs([]), null, waiting(names, over));
+  assert.equal(says(["scout"]), "scout is waiting for you.|");
   assert.equal(
-    says(["scout"]),
-    "scout is waiting for you.|Nothing else is stuck.",
-  );
-  assert.equal(
-    says(["scout"], { others: false }),
-    "scout is waiting for you.|",
-  );
-  assert.equal(
-    says(["scout", "lead"], { others: false }),
+    says(["scout", "lead"]),
     "2 of your agents are waiting for you.|",
   );
   assert.equal(
-    says(["scout", "tide"], { yours: false, others: false }),
+    says(["scout", "tide"], { yours: false }),
     "2 agents are waiting for you.|",
   );
   assert.equal(says(["scout"], { whole: false }), "scout is waiting for you.|");
@@ -742,7 +737,7 @@ void test("one that waits for the reader leads, and none is said to be free of i
     "2 agents are out of budget.|scout is waiting for you.",
   );
   // With a review or a person's question among them, it counts what the list holds.
-  const mixed = { agents: false, yours: false, others: false };
+  const mixed = { agents: false, yours: false };
   assert.equal(
     says(["scout", "nora", null], mixed),
     "3 things are waiting for you.|",
@@ -778,7 +773,7 @@ void test("what's ready to try is said beside who waits, and then nothing of the
   );
   assert.equal(
     says([], 1),
-    "None of your agents is stuck.|1 thing is ready to try.",
+    "None of your agents is waiting for you.|1 thing is ready to try.",
   );
   assert.equal(
     say(needs([group("budget", 2)]), null, { ...waiting([]), tries: 3 }),
@@ -961,4 +956,56 @@ void test("every cause that needs somebody is said, for one agent and for severa
     for (const title of [t!.title, many!.title])
       assert.doesNotMatch(title, /can't go on$/, cause);
   }
+});
+
+void test("whether anything is moving is said after who waits, and never that none is stuck (githost#157)", () => {
+  const says = (
+    working: number,
+    not: number,
+    {
+      names = [],
+      ...more
+    }: { names?: string[]; only?: string; last?: null } = {},
+  ) =>
+    say(needs([]), null, {
+      ...waiting(names),
+      moving: { working, not, last: "20 minutes ago", only: null, ...more },
+    });
+  const none = "None of your agents is waiting for you";
+  assert.equal(says(3, 2), `${none}.|3 are working now, and 2 aren't.`);
+  assert.equal(says(1, 1), `${none}.|1 is working now, and 1 isn't.`);
+  assert.equal(says(5, 0), `${none}.|All 5 are working now.`);
+  assert.equal(
+    says(0, 2),
+    `${none}, and none is working now.|The last one stopped 20 minutes ago.`,
+  );
+  assert.equal(
+    says(0, 2, { last: null }),
+    `${none}, and none is working now.|`,
+  );
+  const only = "quayside";
+  assert.equal(
+    says(1, 0, { only }),
+    "quayside is working, and isn't waiting for you.|",
+  );
+  assert.equal(
+    says(0, 1, { only }),
+    "quayside isn't working now, and isn't waiting for you.|It stopped 20 minutes ago.",
+  );
+  // Beside one that waits, the same of the others.
+  const names = ["scout"];
+  const waits = "scout is waiting for you.";
+  assert.equal(
+    says(2, 1, { names }),
+    `${waits}|Of the others, 2 are working now, and 1 isn't.`,
+  );
+  assert.equal(
+    says(0, 1, { names }),
+    `${waits}|The other one isn't working now.`,
+  );
+  assert.equal(
+    says(0, 3, { names }),
+    `${waits}|None of the others is working now.`,
+  );
+  assert.equal(says(3, 0, { names }), `${waits}|The others are working now.`);
 });

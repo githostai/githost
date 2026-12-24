@@ -687,7 +687,7 @@ void describe("server rendering", () => {
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
     }
-    // And when that read fails, the heading says so and never that none is stuck (githost#157).
+    // And when that read fails, the heading says so and never that none waits (githost#157).
     await failRead("t101", "GET", "/views/needs", 503);
     try {
       const says = await heading();
@@ -695,7 +695,7 @@ void describe("server rendering", () => {
         says,
         /Home couldn(?:'|&#39;)t read how your agents are doing just now\./,
       );
-      assert.doesNotMatch(says, /is stuck/);
+      assert.doesNotMatch(says, /None of/);
     } finally {
       await failRead("t101", "GET", "/views/needs", null);
     }

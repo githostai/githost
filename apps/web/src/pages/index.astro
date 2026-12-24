@@ -28,12 +28,12 @@ import Waiting from "../components/home/Waiting.astro";
 import { answerOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
-import { waitsSince } from "../lib/home/led";
+import { movingOf, waitsSince } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, repoPath, soonAt, searchPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullPath, pullsPath, relativeWords, repoPath, soonAt, searchPath } from "../lib/format";
 import { flash } from "../lib/page";
 import { STUCK_PAGE } from "../lib/stuck";
 import { STUCK_SAYS } from "@githost/lib/stuck-words";
@@ -146,20 +146,23 @@ const troubles = needs === null ? [] : troublesOf(needs, me?.name ?? null, soonA
 /** The repositories the work is in whose default branch is failing (lib/home/failing.ts). */
 const failing = home.failing === UNREAD ? [] : home.failing;
 /** Every agent they have, where githost has started none of them yet: a newcomer's first. */
-const unstarted = !home.led.more && home.led.quiet === 0 && led.every((a) => a.unstarted) && home.agents.every((a) => led.some((l) => l.agentId === a.agentId))
-  ? led.map((a) => { const { login } = home.who(a.agentId); return agentShown(login, ownerOfLogin(login)); })
-  : [];
+const nameOf = (a: { agentId: number }): string => { const { login } = home.who(a.agentId); return agentShown(login, ownerOfLogin(login)); };
+/** Home read all of them, so how many work can be said. */
+const readAll = !home.led.more && home.led.quiet === 0 && !home.agentsUnread && home.agents.every((a) => led.some((l) => l.agentId === a.agentId));
+const unstarted = readAll && led.every((a) => a.unstarted) ? led.map(nameOf) : [];
+const counted = readAll ? movingOf(led) : undefined;
+const [first] = led;
+const moving = counted === undefined ? undefined : { ...counted, last: counted.last === null ? null : relativeWords(counted.last), only: led.length === 1 && first !== undefined ? nameOf(first) : null };
 /** New agent, with their one repository already in the form: there's nowhere else it could work. */
 const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !mine.moreRepos ? mine.repos[0]?.name : undefined;
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", spends: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.length, waiting: {
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.length, moving, waiting: {
     names: waiting.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: waiting.every((w) => w.who === w.key),
     yours: waiting.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
-    others: agentRows.some((r) => !waiting.some((w) => w.key === r.login)) || atWork.length > 0,
     whole: home.waitingWhole,
   } });
 /** Ready to try stands in one of two places, by the page's width (ToTry.astro): a link to each, and one shows. */

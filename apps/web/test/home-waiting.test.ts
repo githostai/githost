@@ -74,6 +74,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   inTurn: false,
   working: false,
   stopped: null,
+  rests: null,
   ...over,
 });
 const line = (
@@ -403,14 +404,26 @@ void test("a step an agent asks to be allowed is under what stops others while i
     stopped.words,
     "Asks to run a command, and has done what it could without it.",
   );
-  // One row an agent; a command of many lines is on one, and cut.
+  // One row an agent. A command of many lines shows its first, a long one its start, and either says so.
   const both = waitingOf(
     from({ ready: [line("mention", { who: "mara/scout" }), step(false)] }),
   );
   assert.equal(both.length, 1);
   assert.equal(
-    waitingOf(from({ ready: [step(false, "a &&\n  b")] }))[0]?.step,
-    "a && b",
+    waitingOf(from({ ready: [step(false, "make deploy")] }))[0]?.words,
+    "Asks to run a command, and goes on with other work meanwhile.",
+  );
+  const [lines] = waitingOf(
+    from({ ready: [step(true, "publish.sh hours.html\nrm -r photos")] }),
+  );
+  assert.equal(lines?.step, "publish.sh hours.html");
+  assert.match(
+    lines.words,
+    /This is only the start of it: its page has the rest\.$/,
+  );
+  assert.match(
+    waitingOf(from({ ready: [step(false, "a\u202eb")] }))[0]?.step ?? "",
+    /^a.*202E.*b$/i,
   );
   assert.match(
     waitingOf(from({ ready: [step(false, "x".repeat(500))] }))[0]?.step ?? "",

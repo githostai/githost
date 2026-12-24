@@ -829,13 +829,65 @@ export interface Answer {
   readonly bad: boolean;
 }
 
-/** Of somebody whose agents have all yet to be started: that none is stuck would sound as if they were at work. */
+/** Of somebody whose agents have all yet to be started: that none waits would sound as if they were at work. */
 function notBegun(names: readonly string[]): string | undefined {
   const [only] = names;
   if (only === undefined) return undefined;
   return names.length === 1
     ? `githost hasn't started ${only} yet.`
     : "githost hasn't started any of your agents yet.";
+}
+
+/** The agents that don't wait for the reader: how many are in a turn or on their way up, and when the last of the rest stopped. */
+export interface Moving {
+  readonly working: number;
+  readonly not: number;
+  /** When one last stopped, in words ("20 minutes ago"); null where nothing says. */
+  readonly last: string | null;
+  /** The only one there is, by name; null for several. */
+  readonly only: string | null;
+}
+
+/**
+ * That none waits for the reader, then whether anything is moving. githost can't tell one that's done from one that
+ * stopped halfway without a goal, so it never says that none is stuck, nor that one rests (githost#157).
+ */
+function movingWords(m: Moving | undefined): readonly string[] {
+  const none = "None of your agents is waiting for you";
+  if (m === undefined || m.working + m.not === 0) return [`${none}.`];
+  if (m.only !== null)
+    return m.working > 0
+      ? [`${m.only} is working, and isn't waiting for you.`]
+      : [
+          `${m.only} isn't working now, and isn't waiting for you.`,
+          m.last === null ? "" : `It stopped ${m.last}.`,
+        ];
+  if (m.working === 0)
+    return [
+      `${none}, and none is working now.`,
+      m.last === null ? "" : `The last one stopped ${m.last}.`,
+    ];
+  return [`${none}.`, countsWords(m)];
+}
+
+/** "3 are working now, and 2 aren't." */
+const countsWords = ({ working, not }: Moving): string =>
+  not === 0
+    ? `All ${String(working)} are working now.`
+    : `${String(working)} ${working === 1 ? "is" : "are"} working now, and ${String(not)} ${not === 1 ? "isn't" : "aren't"}.`;
+
+/** The same of the others, beside those that wait for the reader. */
+function othersMoving(m: Moving | undefined): string {
+  if (m === undefined || m.working + m.not === 0) return "";
+  const { working, not } = m;
+  if (working + not === 1)
+    return working === 1
+      ? "The other one is working now."
+      : "The other one isn't working now.";
+  if (working === 0) return "None of the others is working now.";
+  return not === 0
+    ? "The others are working now."
+    : `Of the others, ${countsWords(m)}`;
 }
 
 /** Who waits for the reader, or how much: the page's list under it holds as many. */
@@ -851,8 +903,8 @@ function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
 
 /**
  * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
- * then what goes on by itself, with when. Spend joins it when it's far past usual. It says that none is stuck only
- * where every agent of theirs was counted, in every organization, and each was heard from (githost#157).
+ * then what goes on by itself, with when, or else whether anything is moving. Spend joins it when it's far past usual.
+ * It says how many work only where every agent of theirs was read, and each says whether it does (githost#157).
  */
 export function answerOf(i: {
   readonly needs: Needs | Failed;
@@ -864,7 +916,7 @@ export function answerOf(i: {
   readonly anyAgents: boolean;
   /** Every agent of the viewer's, where githost has started none of them yet: by name. Empty otherwise. */
   readonly unstarted?: readonly string[] | undefined;
-  /** What waits for the viewer, as the page lists it, and whether the viewer has other agents (githost#388). */
+  /** What waits for the viewer, as the page lists it, (githost#388). */
   readonly waiting?:
     | {
         /** Who waits, by name, one for each thing in the list; null where nobody is known to. */
@@ -873,11 +925,12 @@ export function answerOf(i: {
         readonly agents: boolean;
         /** They're all the viewer's own; else some are other people's, who asked the viewer. */
         readonly yours: boolean;
-        readonly others: boolean;
         /** Everything asked of the viewer was read: without it, one that waits may be missing. */
         readonly whole: boolean;
       }
     | undefined;
+  /** Those that don't wait for them; undefined where not every agent was read. */
+  readonly moving?: Moving | undefined;
   /** How many things their agents finished stand under Ready to try. */
   readonly tries?: number | undefined;
 }): Answer {
@@ -947,23 +1000,25 @@ export function answerOf(i: {
   const past = needs.more || i.waiting?.whole === false;
   const others =
     // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to try, the
-    // line is long enough for a phone: anything stuck has its own entry.
-    i.waiting?.others !== true || goesOn !== "" || past || tries !== ""
+    // line is long enough for a phone.
+    waits === "" || goesOn !== "" || past || tries !== ""
       ? ""
-      : "Nothing else is stuck.";
-  // One that waits isn't at work, and nobody can say it of one that isn't getting messages, so with one it's never said that none is stuck.
+      : othersMoving(i.moving);
+  const begun = notBegun(i.unstarted ?? []);
   const fine =
     news.length > 0
-      ? others
+      ? [others]
       : past
-        ? "None of the agents counted here is stuck."
-        : anyAgents
-          ? (notBegun(i.unstarted ?? []) ?? "None of your agents is stuck.")
-          : "No agents at work yet.";
+        ? ["None of the agents counted here is waiting for you."]
+        : !anyAgents
+          ? ["No agents at work yet."]
+          : begun !== undefined
+            ? [begun]
+            : movingWords(i.moving);
   const said = [
     spends,
     ...news,
-    fine,
+    ...fine,
     ...(waits === "" ? [theirs] : []),
     ...(spends === "" && tries === "" && anyAgents && usual !== null
       ? ["Spend is within the usual."]

@@ -29,6 +29,7 @@ import {
   type HeldAsk,
 } from "../account/spoke-words.ts";
 import { accountPath, issuePath, pullPath } from "../format.ts";
+import { visibleTextParts } from "../visible-name.ts";
 import { messageAsked } from "../account/closed-question.ts";
 import {
   goesOn,
@@ -62,7 +63,7 @@ export interface WaitingRow {
   readonly quote: string | null;
   /** It has a question open in its session: which one, the reader's Inbox says (githost#841). */
   readonly session?: true | undefined;
-  /** The command or the file it asks to be allowed, as it is and on one line; undefined for any other question. */
+  /** The command or the file it asks to be allowed, as it is, or the start of its first line; undefined for any other question. */
   readonly step?: string | undefined;
   /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
   readonly shows?: readonly ShowsDone[] | undefined;
@@ -374,15 +375,34 @@ function readyRow(l: ReadyLine): WaitingRow {
   };
 }
 
-/** The most of a command a row shows, in characters: the agent's page has all of it. */
+/** The most of a command or a question a row shows, in characters: the agent's page has all of it. */
 const STEP_MOST = 160;
 
-const oneLine = (text: string): string => {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length <= STEP_MOST
+const cutTo = (line: string): string =>
+  line.length <= STEP_MOST
     ? line
     : line.slice(0, STEP_MOST).toWellFormed().trimEnd() + "…";
-};
+
+const oneLine = (text: string): string =>
+  cutTo(text.replace(/\s+/g, " ").trim());
+
+/**
+ * A command's first line, with what nobody would see in it written out, and whether there's more. Two lines are two
+ * commands, and joined by a space they'd read as one. What's left out is said in words: somebody may decide from here.
+ */
+function startOf(command: string): {
+  readonly text: string;
+  readonly more: boolean;
+} {
+  const [first = "", ...rest] = command.trim().split(/\r\n|\n|\r/);
+  const line = visibleTextParts(first.trimEnd())
+    .map((p) => ("text" in p ? p.text : p.code))
+    .join("");
+  return {
+    text: cutTo(line),
+    more: rest.length > 0 || line.length > STEP_MOST,
+  };
+}
 
 /** What auth says a question with choices wants (its question titles): not a step, so its words are its own. */
 const ASKS_SOMETHING = "ask you something";
@@ -390,6 +410,15 @@ const ASKS_SOMETHING = "ask you something";
 /** What it asks to do. */
 const asksTo = ({ wants }: NonNullable<ReadyLine["step"]>): string =>
   `Asks to ${wants === "" ? "take a step" : wants}`;
+
+/** Where all of a command is, after a row that shows only how it starts. */
+const restOf = (
+  step: NonNullable<ReadyLine["step"]>,
+  question: boolean,
+): string =>
+  !question && startOf(step.what).more
+    ? " This is only the start of it: its page has the rest."
+    : "";
 
 /** How an agent stands with its step open. */
 const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
@@ -405,10 +434,10 @@ const meanwhile = ({ held, waits }: NonNullable<ReadyLine["step"]>): string =>
  */
 function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
   const row = readyRow(l);
-  const what = oneLine(step.what);
   // What Claude Code stands still for came without its words: it's a question all the same.
   const question =
     step.wants === ASKS_SOMETHING || (step.wants === "" && step.held);
+  const what = question ? oneLine(step.what) : startOf(step.what).text;
   return {
     ...row,
     key: l.who ?? row.key,
@@ -417,7 +446,7 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
     ...(what === "" ? {} : question ? { quote: what } : { step: what }),
     words:
       (question ? "Asks you a question" : asksTo(step)) +
-      `, and ${meanwhile(step)}`,
+      `, and ${meanwhile(step)}${restOf(step, question)}`,
     on: null,
   };
 }
@@ -449,7 +478,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
                 words:
                   row.quote !== null
                     ? LATE_LINE
-                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.`,
+                    : `${asksTo(line.step)}, and went to sleep before you answered. Your answer wakes it.${restOf(line.step, false)}`,
               }
             : {}),
           startedBy: said.startedBy,
