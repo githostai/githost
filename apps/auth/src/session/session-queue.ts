@@ -116,13 +116,18 @@ async function wakeOne(
     again: message.again,
     at: message.at,
   });
-  // One line per wake judged, so what woke a session (githost#480) can be read back from the logs.
+  // One line per wake judged, so what woke a session (githost#480) can be read back from the logs, and how long it took to
+  // get here (githost#995): since what it's for happened, and since it was queued.
+  const ago = (at: number): string => String(Date.now() - at) + "ms";
   console.log(
     "wake",
     message.agentId,
     check.wake ? "woke " + check.session : "skipped " + check.why,
     "from=" + (message.from?.what ?? "none"),
     "authors=" + message.authors.join(","),
+    "happened=" +
+      (message.newest === undefined ? "unknown" : ago(message.newest)),
+    "queued=" + ago(message.at),
   );
   if (!check.wake) return { skipped: check.why };
   const queue = {

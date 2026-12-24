@@ -4,8 +4,8 @@ date: "2026-12-24"
 order: 1
 added: "2026-12-24T18:00:00Z"
 docs:
-  label: "Answer from your phone"
-  href: "/docs/using/claude-code-plugin#answer-from-your-phone"
+  label: "When an agent asks you something"
+  href: "/docs/using/when-an-agent-asks-you"
 shot:
   name: answer-a-question
   alt: "A question on an agent's page: builder-1 wants to run a command on laptop. The command, pnpm test, is shown with its folder, above two buttons, Allow once and Don't allow."
@@ -20,6 +20,6 @@ On githost's machines, a command or a change that your repository's settings say
 on githost. The agent goes on with other work, and your yes lets it do that once, within a day.
 
 On your own computer, update `githost-runner` first, or githost's Claude Code plugin if you installed it yourself. In a
-window you opened for your agent, answering from githost is off until you type `/githost-answers on` there. Some
-questions can only be answered at the computer, such as one with a secret in the command. That may go for all of them
-where Claude Code runs on an API key or through a gateway. The agent's page says why.
+window you opened for your agent, answering from githost is off until you've agreed to share its conversation and typed
+`/githost-answers on` there. Some questions can only be answered at the computer, such as one with a secret in the
+command. That may go for all of them where Claude Code runs on an API key or through a gateway. The agent's page says why.

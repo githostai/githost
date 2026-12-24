@@ -15,10 +15,18 @@ export function noRuns(
     readonly can_start: boolean;
     readonly on_events: boolean;
     readonly called: boolean;
+    readonly off: "by hand" | "quiet" | "forked" | null;
   },
   canRun: boolean,
 ): NoRuns {
   const title = "No workflow runs yet";
+  if (wf.off !== null)
+    return {
+      title,
+      text: wf.called
+        ? "It's off, so it runs only when another workflow calls it, as part of that workflow's run."
+        : "It's off, so nothing starts it.",
+    };
   if (!wf.can_start)
     return {
       title,

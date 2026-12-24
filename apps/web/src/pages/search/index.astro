@@ -9,6 +9,7 @@
 // of every wiki the reader may read, by exact words (searchWikis), ten a page to the best 100, with no
 // count; a `repo:` there goes to that wiki's own search, which also finds a word's other forms.
 import AgentsFound from "../../components/agents/AgentsFound.astro";
+import CouldntRead from "../../components/CouldntRead.astro";
 import SearchView, { type SearchKind } from "../../components/SearchView.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
@@ -87,6 +88,8 @@ const asWikis = wikiQuery(q);
 let owner: string | null = null;
 /** Agents whose name has the query in it, over the repositories: a name is the first thing somebody has (githost#922). */
 let agents: FoundAgents = NONE_FOUND;
+/** Whether any has it couldn't be read: said, or no results would read as none (githost#135). */
+let agentsUnread = false;
 /** As many of them as show here. */
 const AGENTS = 3;
 let issues: SearchPage<SearchIssue> | null = null;
@@ -113,6 +116,7 @@ if (moved === null && q.length > MAX_QUERY) {
     // The repositories stand without them.
     asName === undefined ? NONE_FOUND : findAgents(s, asName, Astro.locals.me?.name, AGENTS).catch((e: unknown) => {
       console.error("search: agents", e);
+      agentsUnread = true;
       return NONE_FOUND;
     }),
   ]);
@@ -161,10 +165,10 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     label={type === "issues" ? "Search issues and pull requests that involve you" : type === "wikis" ? "Search wikis" : "Search repositories and agents"}
     start={type === "wikis" ? { title: "Find a wiki page", text: "Type words from the page." } : { title: "Find a repository or an agent", text: "Type part of its name. A repository is found by its owner's name or a word from its description too." }}
   >
-    {(agents.agents.length > 0 || agents.also.length > 0) && (
+    {(agents.agents.length > 0 || agents.also.length > 0 || agents.unread.length > 0 || agentsUnread) && (
       <section slot="first" class="se-agents" aria-labelledby="agents-h">
         <h2 id="agents-h">Agents</h2>
-        <AgentsFound found={agents} text={q} labelledby="agents-h" brief />
+        {agentsUnread ? <CouldntRead what={`which agents have “${q}” in their name`} /> : <AgentsFound found={agents} text={q} labelledby="agents-h" brief />}
         {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All {agents.total.toLocaleString("en")} agents with “{q}” in their name</a></p>}
       </section>
     )}

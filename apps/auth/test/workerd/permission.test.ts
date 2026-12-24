@@ -292,7 +292,8 @@ describe("a question nothing holds", () => {
   it("is asked only on githost's own machine, and only for what can be allowed there whole", async () => {
     for (const more of [
       { hidden: "masked" },
-      { tool: "mcp__bank__pay" },
+      // No yes is taken to a tool whose question can't show all it does.
+      { tool: "Skill" },
       { input: '{"command":7}' },
       { tool: "AskUserQuestion", input: '{"questions":[]}' },
     ])
@@ -307,6 +308,32 @@ describe("a question nothing holds", () => {
       status: 409,
       body: { type: "held-there" },
     });
+  });
+
+  it("can be about a connected server's tool, with what the server says it does (githost#918)", async () => {
+    const input = '{"amount":7}';
+    const reason = "Pays a bill.";
+    await asked({ tool: "mcp__bank__pay", input, reason });
+    expect(await list()).toMatchObject({
+      open: [{ tool: "mcp__bank__pay", input, reason, held: false }],
+    });
+  });
+
+  it("names a page by its address, and any other tool by its name and what it was given, to the agent", async () => {
+    const page = '{"url":"https://harbor.example/tides","prompt":"When?"}';
+    // A field called `command` is a server's own word, not what Claude Code would run.
+    const pay = '{"command":"pay","amount":7}';
+    for (const [tool, input] of [
+      ["WebFetch", page],
+      ["mcp__bank__pay", pay],
+    ] as const) {
+      const id = await asked({ step: "toolu_" + tool, tool, input });
+      await press(id, "no", { digest: await digestOf(input) });
+    }
+    expect(await saying()).toEqual([
+      "No to `https://harbor.example/tides`.",
+      "No to `mcp__bank__pay " + pay + "`.",
+    ]);
   });
 
   it("is closed by a no, which the agent hears with its words, and which is said when it asks again", async () => {
