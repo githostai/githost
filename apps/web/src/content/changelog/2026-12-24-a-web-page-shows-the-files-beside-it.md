@@ -1,7 +1,7 @@
 ---
 title: "A web page shows the pictures and styles beside it"
 date: "2026-12-24"
-order: 6
+order: 8
 added: "2026-12-25T03:00:00Z"
 docs:
   label: "Open a web page"

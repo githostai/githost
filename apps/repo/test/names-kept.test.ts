@@ -1,0 +1,378 @@
+// Every place an account saves one name, for its owner after a leak (githost/githost#1058): what each repository told its
+// owner's home, and the account's own. Here the home's half: a repository's stream is played by hand. Every key is made up.
+import { env } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import type { DurableObjectState } from "@cloudflare/workers-types";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as KeysClient from "../src/keys/keys-client.ts";
+import type * as SavedNames from "../src/saved-names/saved-names.ts";
+import * as NamesKept from "../src/tenant/names-kept/names-kept.ts";
+import { sealValue } from "../src/ci/secret-seal.ts";
+import { TEST_KEYS } from "./keys.ts";
+import {
+  actorFor,
+  call,
+  ok,
+  ORG,
+  OWNER,
+  person,
+  sealOf,
+  setUp,
+  tenantOf,
+  VALUE,
+  WHERE,
+  WRITER,
+} from "./keys-world.ts";
+import { OBJECT_ROUTES } from "../src/routes.ts";
+import { ownRowsOf } from "./rows-of.ts";
+import { testSeal } from "./seal.ts";
+
+beforeAll(setUp);
+
+const ask = async (
+  name: string,
+  { of = ORG, by = person(OWNER), except = "" } = {},
+) =>
+  call<NamesKept.Answer>(
+    tenantOf(of),
+    await sealOf(by),
+    "GET",
+    "/account-keys/names/" + name + (except === "" ? "" : "?except=" + except),
+  );
+const answer = async (
+  ...asked: Parameters<typeof ask>
+): Promise<NamesKept.Answer> => ok(ask(...asked));
+
+let next = 770_000;
+const seqs = new Map<number, number>();
+/** A repository's stream to `to`. */
+async function stream(
+  repoId: number,
+  events: readonly Record<string, unknown>[],
+  to = ORG,
+) {
+  const from = seqs.get(repoId) ?? 0;
+  seqs.set(repoId, from + events.length);
+  const token = await testSeal({
+    iss: "repo",
+    key: TEST_KEYS.repoPrivate,
+    sub: { kind: "service", purpose: "replication", anonymous: true },
+  });
+  return ok(
+    call<{ acked: number; refused: readonly number[] }>(
+      tenantOf(to),
+      token,
+      "POST",
+      "/replication/deliver",
+      {
+        stream: { kind: "repo", id: repoId, epoch: 0 },
+        events: events.map((e, i) => ({
+          repoId,
+          at: 1,
+          ...e,
+          seq: from + i + 1,
+        })),
+      },
+    ),
+  );
+}
+const created = (repoId: number) => ({
+  type: "repo/created",
+  name: "n-" + String(repoId),
+  ownerId: ORG,
+  visibility: "private",
+});
+const told = (
+  names: readonly SavedNames.Saved[],
+  missing: readonly SavedNames.Kind[] = [],
+) => ({ type: "repo/saved-names", names, missing });
+const one = (
+  kind: SavedNames.Kind,
+  name: string,
+  place = "",
+): SavedNames.Saved => ({ kind, name, place });
+
+async function listed(...then: readonly Record<string, unknown>[]) {
+  const repoId = next++;
+  await stream(repoId, [created(repoId), ...then]);
+  return repoId;
+}
+
+const rowsOf = (repoId: number, at = ORG) =>
+  runInDurableObject(
+    tenantOf(at),
+    (_: unknown, { storage: { sql } }: DurableObjectState) => ({
+      names: sql
+        .exec<{ name: string }>(
+          "SELECT name FROM names_kept WHERE repo_id = ?",
+          repoId,
+        )
+        .toArray()
+        .map((r) => r.name),
+      told:
+        sql.exec("SELECT 1 FROM names_told WHERE repo_id = ?", repoId).toArray()
+          .length > 0,
+    }),
+  );
+const unheard = async (repoId: number) =>
+  (await answer("ANY")).unknown.repositories.some((r) => r.repoId === repoId);
+
+describe("where a name is saved", () => {
+  it("is every repository's place of it and the organization's own, whatever its capitals", async () => {
+    const repoId = await listed(
+      told([
+        one("key", "LEAKED", "7"),
+        one("actions", "Leaked"),
+        one("codespaces", "LEAKED"),
+        one("environment", "LEAKED", "production"),
+        one("actions", "ANOTHER"),
+      ]),
+    );
+    const key = await ok(
+      call<{ number: number }>(
+        tenantOf(ORG),
+        await sealOf(person(OWNER)),
+        "POST",
+        "/account-keys",
+        { name: "LEAKED", value: VALUE, where: WHERE },
+      ),
+    );
+    const repository = { repoId, name: "n-" + String(repoId) };
+    const none = { number: null, environment: null };
+    const found = await answer("leaked");
+    expect(found).toMatchObject({ name: "LEAKED", total: 5 });
+    expect(found.places).toEqual([
+      {
+        ...none,
+        kind: "key",
+        repository: null,
+        number: key.number,
+      },
+      { ...none, kind: "actions", repository },
+      { ...none, kind: "codespaces", repository },
+      { ...none, kind: "environment", repository, environment: "production" },
+      { ...none, kind: "key", repository, number: 7 },
+    ]);
+    // The key looked at, or just removed, isn't "also" anywhere: only that one, by its whole id.
+    const keysLeft = async (except: string) =>
+      (await answer("LEAKED", { except })).places
+        .filter((p) => p.kind === "key")
+        .map((p) => p.repository?.repoId ?? "own");
+    expect(await keysLeft("r" + String(repoId) + ".7")).toEqual(["own"]);
+    expect(await keysLeft(`a${String(ORG)}.${String(key.number)}`)).toEqual([
+      repoId,
+    ]);
+    expect(JSON.stringify(found)).not.toContain(VALUE);
+  });
+
+  it("includes the organization's Actions and Codespaces secrets, and says when one of its lists didn't answer", async () => {
+    for (const scope of ["a", "o"]) {
+      const stub = env.KeysDomain.getByName(scope + String(ORG)) as never;
+      const token = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose: "codespaces", for: ORG },
+      });
+      const { key, keyId } = await ok(
+        call<{ key: string; keyId: string }>(
+          stub,
+          token,
+          "GET",
+          "/codespaces/public-key",
+        ),
+      );
+      await ok(
+        call(stub, token, "PUT", "/codespaces/secrets/OWN_SECRET", {
+          value: { encrypted: sealValue("made-up", key), keyId },
+          actor: actorFor(OWNER),
+        }),
+      );
+    }
+    const found = await answer("OWN_SECRET");
+    expect(found.places.map((p) => p.kind)).toEqual(["codespaces", "actions"]);
+    expect(found.unknown.own).toEqual([]);
+    const silent = vi
+      .spyOn(KeysClient, "names")
+      .mockRejectedValue(new Error("nobody answered"));
+    onTestFinished(() => silent.mockRestore());
+    expect((await answer("OWN_SECRET")).unknown.own).toEqual([
+      "key",
+      "codespaces",
+      "actions",
+    ]);
+  });
+
+  it("is only for whoever's keys they are, in person", async () => {
+    // Somebody outside it, then the same person as a member who isn't an owner.
+    expect((await ask("LEAKED", { by: person(WRITER) })).status).toBe(404);
+    const { inviteId } = await ok(
+      call<{ inviteId: string }>(
+        tenantOf(ORG),
+        await sealOf(person(OWNER)),
+        "POST",
+        "/reach/invitations",
+        { kind: "org", inviteeId: WRITER, role: "member" },
+      ),
+    );
+    await ok(
+      call(
+        tenantOf(ORG),
+        await sealOf(person(WRITER)),
+        "POST",
+        "/reach/invitations/" + inviteId + "/accept",
+      ),
+    );
+    expect((await ask("LEAKED", { by: person(WRITER) })).status).toBe(403);
+    const agent = {
+      ...person(2 ** 40 + 1),
+      kind: "agent" as const,
+      owner: ORG,
+      chain: [OWNER],
+      grantVersion: 0,
+    };
+    expect((await ask("LEAKED", { by: agent })).status).not.toBe(200);
+    // A person's own answer is about theirs.
+    expect((await ask("LEAKED", { of: OWNER })).body).toMatchObject({
+      places: [],
+      unknown: { own: [] },
+    });
+  });
+});
+
+describe("a repository that hasn't said", () => {
+  it("is named, and isn't once it has told, though it has none", async () => {
+    const repoId = await listed();
+    expect(await unheard(repoId)).toBe(true);
+    await stream(repoId, [told([])]);
+    expect(await unheard(repoId)).toBe(false);
+  });
+
+  it("is one that couldn't tell all of them: what it couldn't read stays as it was", async () => {
+    const repoId = await listed(
+      told([one("key", "KEPT", "1"), one("actions", "GONE")]),
+    );
+    await stream(repoId, [
+      told([one("actions", "NEW")], ["key", "codespaces"]),
+    ]);
+    expect(await unheard(repoId)).toBe(true);
+    expect((await rowsOf(repoId)).names.toSorted()).toEqual(["KEPT", "NEW"]);
+  });
+
+  it("is one whose names the home couldn't take, which keeps none of them", async () => {
+    const repoId = await listed(told([]));
+    const spoilt = { type: "repo/saved-names", names: ["SPOILT"], missing: 1 };
+    expect((await stream(repoId, [spoilt])).refused).toHaveLength(1);
+    expect(await unheard(repoId)).toBe(true);
+    const kept = await runInDurableObject(
+      tenantOf(ORG),
+      (_: unknown, { storage: { sql } }: DurableObjectState) =>
+        JSON.stringify(
+          sql
+            .exec("SELECT * FROM rejected WHERE stream_id = ?", repoId)
+            .toArray(),
+        ),
+    );
+    expect(kept).toContain("repo/saved-names");
+    expect(kept).not.toContain("SPOILT");
+  });
+});
+
+describe("the names a home keeps", () => {
+  it("change only where they differ", async () => {
+    const repoId = await listed(
+      told([one("actions", "A"), one("actions", "B"), one("actions", "C")]),
+    );
+    const inHome = <T>(f: (sql: DurableObjectState["storage"]["sql"]) => T) =>
+      runInDurableObject(
+        tenantOf(ORG),
+        (_: unknown, { storage }: DurableObjectState) => f(storage.sql),
+      );
+    await inHome((sql) => {
+      sql.exec(
+        "CREATE TABLE test_writes (name TEXT);" +
+          "CREATE TRIGGER test_ai AFTER INSERT ON names_kept BEGIN INSERT INTO test_writes VALUES ('+' || new.name); END;" +
+          "CREATE TRIGGER test_ad AFTER DELETE ON names_kept BEGIN INSERT INTO test_writes VALUES ('-' || old.name); END;",
+      );
+    });
+    await stream(repoId, [
+      told([one("actions", "A"), one("actions", "C"), one("actions", "D")]),
+    ]);
+    expect(
+      await inHome((sql) =>
+        sql
+          .exec("SELECT name FROM test_writes")
+          .toArray()
+          .map((r) => r["name"]),
+      ),
+    ).toEqual(["-B", "+D"]);
+    await inHome((sql) => {
+      sql.exec("DROP TRIGGER test_ai; DROP TRIGGER test_ad");
+      sql.exec("DROP TABLE test_writes");
+    });
+  });
+
+  it("go with a repository that's moved away or purged, and none are taken from it after", async () => {
+    const repoId = await listed(told([one("actions", "MOVED")]));
+    await stream(repoId, [
+      { type: "repo/removed", why: "repository-transferred", cause: null },
+    ]);
+    expect(await rowsOf(repoId)).toEqual({ names: [], told: false });
+    await stream(repoId, [told([one("actions", "LATE")])]);
+    expect(await rowsOf(repoId)).toEqual({ names: [], told: false });
+  });
+
+  it("aren't shown while it's deleted, and are again once it's restored", async () => {
+    const repoId = await listed(told([one("actions", "BACK_AGAIN")]));
+    await stream(repoId, [{ type: "repo/deleted" }]);
+    expect((await answer("BACK_AGAIN")).total).toBe(0);
+    await stream(repoId, [created(repoId)]);
+    expect((await answer("BACK_AGAIN")).total).toBe(1);
+  });
+});
+
+describe("an organization with very many repositories", () => {
+  it("answers in the same two calls: the first places and repositories, and how many there are", async () => {
+    const names = vi.spyOn(KeysClient, "names");
+    onTestFinished(() => names.mockRestore());
+    const fill = (from: number, to: number) =>
+      runInDurableObject(
+        tenantOf(ORG),
+        (_: unknown, { storage }: DurableObjectState) =>
+          storage.transactionSync(() => {
+            for (let i = from; i < to; i++) {
+              storage.sql.exec(
+                "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (?1, 'm-' || ?1, ?2, 'private')",
+                900_000 + i,
+                ORG,
+              );
+              storage.sql.exec(
+                "INSERT INTO names_kept (repo_id, kind, place, name) VALUES (?, 'actions', '', 'MANY')",
+                900_000 + i,
+              );
+            }
+          }),
+      );
+    const before = (await answer("MANY")).unknown.total ?? 0;
+    names.mockClear();
+    await fill(0, 150);
+    const some = await answer("MANY");
+    expect(names).toHaveBeenCalledTimes(2);
+    expect(some.places).toHaveLength(NamesKept.MAX_PLACES);
+    expect(some.total).toBe(150);
+    expect(some.unknown.repositories).toHaveLength(NamesKept.MAX_UNKNOWN);
+    expect(some.unknown.total).toBe(before + 150);
+    await fill(150, NamesKept.MAX_LOOKED + 1);
+    let most = await answer("MANY");
+    const { rows } =
+      OBJECT_ROUTES["TenantDomain"]?.find(
+        (r) => r.path === "/account-keys/names/:name",
+      ) ?? {};
+    const used = await ownRowsOf(tenantOf(ORG), async () => {
+      most = await answer("MANY");
+    });
+    expect(used.read).toBeLessThanOrEqual(rows?.read ?? 0);
+    expect(used.written).toBe(0);
+    expect(most.total).toBeNull();
+    expect(most.unknown.total).toBeNull();
+  });
+});

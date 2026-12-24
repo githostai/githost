@@ -1973,7 +1973,7 @@ async function profileOf(
               until: soonest([waits.until, settledBy(stopped, read)]),
             },
             stopped,
-            last: wordsToShow(said.last, stopped, latestRead, under),
+            last: wordsToShow(said.last, stopped, latestRead),
           },
   };
 }

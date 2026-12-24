@@ -127,6 +127,11 @@ export default async function walk(w: Walk): Promise<void> {
     const box = page.locator(".review-form textarea[name=body]");
     const send = page.locator(".review-form .rf-send");
     // By keyboard throughout: a mouse press lands nowhere in this WebKit on macOS 26.4.
+    // The box is folded until it's asked for, on a pull request of your own agent's (githost#1038).
+    const folded = page.locator(
+      ".review-form details.rf-again:not([open]) > summary",
+    );
+    if ((await folded.count()) > 0) await folded.press("Enter");
     await page.locator('.review-form input[value="APPROVE"]').press("Space");
     await box.focus();
     await box.fill("Reads well. One question about the tide table:");
@@ -195,7 +200,10 @@ export default async function walk(w: Walk): Promise<void> {
         await page.locator(".station").innerText(),
       ),
     );
-    await page.locator(".station .btn-merge").scrollIntoViewIfNeeded();
+    // Not green while there's something to know first, so it's found by its name.
+    await page
+      .locator(".station button", { hasText: "Merge into" })
+      .scrollIntoViewIfNeeded();
     await shot(`review-merge-${name}`);
     const line = page.locator(".review-form", {
       hasText: "You approved an earlier commit",
