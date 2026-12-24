@@ -156,6 +156,36 @@ export default async function walk(w: Walk): Promise<void> {
       .getByRole("link", { name: "Back to the file you were writing" })
       .count()) === 0,
   );
+  // Refused as an upload: the mod's page opens beside it, so the chosen file stays.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/harbor/host/upload?ref=main&path=migrations`);
+  await page.locator("#up-files").setInputFiles({
+    name: "0026-drop.sql",
+    mimeType: "text/plain",
+    buffer: Buffer.from("DROP TABLE old_26;\n"),
+  });
+  await page.locator("[data-commit-go]").click();
+  await page.locator(".flash-danger", { hasText: "0026-drop.sql" }).waitFor();
+  await shot("upload-refused-390", true);
+  const [beside] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page
+      .locator(".flash-danger")
+      .getByRole("link", { name: "See what it does" })
+      .click(),
+  ]);
+  await beside.waitForLoadState();
+  check(
+    "from a refused upload, the mod's page opens beside it",
+    /0026-drop\.sql/.test(await text(".alone-yours", beside)),
+  );
+  await beside.close();
+  check(
+    "and the file is still chosen, ready to commit",
+    (await text("[data-file-chooser]")).includes("0026-drop.sql") &&
+      (await page.locator("[data-commit-go]").isEnabled()),
+  );
+
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${base}/harbor/host`);
@@ -201,7 +231,7 @@ export default async function walk(w: Walk): Promise<void> {
   console.log("a stranger reads: " + told);
   check(
     "a stranger learns that it refused, and not what, whose or where",
-    told.includes("5 pushes in all") &&
+    told.includes("6 pushes in all") &&
       !/drop\.sql|drops data, so|harbor\/lead|to main/.test(told),
     told,
   );
