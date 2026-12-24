@@ -1,0 +1,148 @@
+// Two ready-made mods added from a phone, and each one doing what it says, on a deployed githost (githost#881). It makes
+// a repository of its own, adds both on their pages, pushes what each refuses and what it lets in, and deletes it all.
+//
+//   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-mods-live.ts
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { LiveWalk } from "./live.ts";
+
+const NAME = `walk-60-ui-${Date.now().toString(36)}`;
+
+export default async function walk(w: LiveWalk): Promise<void> {
+  const { page, base, step, check, shot, api } = w;
+  page.setDefaultTimeout(30_000);
+  const said = (body: unknown, field: string): string =>
+    String((body as Record<string, unknown> | undefined)?.[field]);
+  const me = said((await api("GET", "/user")).body, "login");
+  const repo = `${me}/${NAME}`;
+  const folder = mkdtempSync(join(tmpdir(), "walk-mods-"));
+  let key: number | undefined;
+  try {
+    step("makes a repository");
+    const made = await api("POST", "/user/repos", {
+      name: NAME,
+      private: true,
+      auto_init: true,
+    });
+    check("it's made", made.status === 201, made.status);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const mod of ["no-large-files", "no-home-paths"]) {
+      step(`adds ${mod} on its page`);
+      await page.goto(`${base}/${repo}/mods/${mod}`);
+      await page.locator(".offer").first().waitFor();
+      await shot(`${mod}-offer`);
+      const wide = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`${mod}'s page fits a phone`, wide <= 0, wide);
+      await page.locator(".offer-add button:visible").first().click();
+      await page.waitForURL(
+        (u) => u.pathname.includes("/compare/") || u.searchParams.has("did"),
+      );
+      await shot(`${mod}-added`);
+      await page.getByRole("link", { name: "See it below" }).click();
+      await page.waitForTimeout(700);
+      const top =
+        (await page.locator(`[id="mod-${mod}.ts"]`).boundingBox())?.y ?? -1;
+      check(
+        `See it below brings ${mod} onto the screen`,
+        top >= 0 && top < 700,
+        top,
+      );
+      await shot(`${mod}-row`);
+    }
+
+    step("pushes what each refuses");
+    const token = await api("POST", "/user/tokens", {
+      name: NAME,
+      permissions: { contents: "write", workflows: "write" },
+      repositories: [repo],
+    });
+    key = Number(said(token.body, "id"));
+    const secret = said(token.body, "token");
+    check("a key to push with is made", token.status === 201, token.status);
+    const git = (...args: string[]): { ok: boolean; out: string } => {
+      const env = {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        WALK_KEY: secret,
+      };
+      const helper = `!f() { echo username=${me}; echo "password=$WALK_KEY"; }; f`;
+      try {
+        const out = execFileSync(
+          "sh",
+          [
+            "-c",
+            'exec git -c credential.helper= -c credential.helper="$0" -c user.name=walk -c user.email=walk@example.com "$@" 2>&1',
+            helper,
+            ...args,
+          ],
+          { cwd: folder, env, encoding: "utf8" },
+        );
+        return { ok: true, out };
+      } catch (error) {
+        return {
+          ok: false,
+          out: (error as { stdout?: string }).stdout ?? "",
+        };
+      }
+    };
+    const words = (out: string): string =>
+      out.replaceAll(secret, "(key)").replace(/\s+/g, " ").slice(0, 900);
+    const clone = git("clone", "-q", `${base}/${repo}.git`, ".");
+    check("it's cloned", clone.ok, clone.ok ? undefined : words(clone.out));
+    /** Commits `path` on what's there, pushes it, and puts the clone back where it was. */
+    const push = (
+      path: string,
+      content: string | Buffer,
+    ): { ok: boolean; out: string } => {
+      writeFileSync(join(folder, path), content);
+      git("add", "-A");
+      git("commit", "-qm", `Add ${path}`);
+      const pushed = git("push", "origin", "HEAD");
+      if (!pushed.ok) git("reset", "-q", "--hard", "@{u}");
+      return pushed;
+    };
+    const large = push("map.bin", Buffer.alloc(12_000_000, 7));
+    console.log(`large says: ${words(large.out)}`);
+    check(
+      "a 12 MB file is refused, by name",
+      !large.ok && large.out.includes("map.bin"),
+    );
+    const mine = ["", "Users", "ana", "tides", "run.sh"].join("/");
+    const path = push("setup.md", `Run it with ${mine}\n`);
+    console.log(`path says: ${words(path.out)}`);
+    check(
+      "a path into somebody's home folder is refused, with its line",
+      !path.ok && path.out.includes("setup.md:1"),
+    );
+    const fine = push("setup.md", "Run it with ./run.sh\n");
+    check(
+      "the same file without the path goes in",
+      fine.ok,
+      fine.ok ? undefined : words(fine.out),
+    );
+
+    step("looks at what the Mods page says of it");
+    await page.goto(`${base}/${repo}/mods`);
+    await shot("mods-after", true);
+    console.log(
+      `mods says: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`,
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`${base}/${repo}/mods`);
+    await shot("mods-after-1440-dark", true);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    if (key !== undefined && Number.isInteger(key)) {
+      const ended = await api("DELETE", `/user/tokens/${String(key)}`);
+      check("the key is ended", ended.status === 204, ended.status);
+    }
+    const gone = await api("DELETE", `/repos/${repo}`);
+    check("the repository is deleted", gone.status === 204, gone.status);
+  }
+}
