@@ -13,9 +13,11 @@
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
 //     503            not now: why
-//   POST /left, the same body and {name, drop?}: a download of what a retired agent's machine couldn't save
+//   POST /left, the same body and {name, drop?}: a download of what a retired agent's machine couldn't save, or of
+//                  what only a codespace had that nobody had used for a month. `drop` and no name: all of them go
 //   POST /forget, the same body    the agent is retired, or the codespace deleted, which its body says
-//                  (`deleted: true`): end it for good and delete its saved folder
+//                  (`deleted: true`): end it for good and delete its saved folder. One deleted as nobody used it
+//                  (`why: unused`) leaves its person's downloads, which /left drops
 //     202            taken; the alarm does it, a page of the folder at a time
 //     409            a codespace, and the body doesn't say it was deleted: nothing is done, and repo asks again
 //   GET|PUT /machine/<op>?…        a person in the agent's machine (machine-door.ts), under repo's seal
@@ -1006,15 +1008,23 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       ctx.id.name ??
       ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of.runnerId;
     if (name === undefined) throw new Error("ContainerDomain: no name");
-    const { objects } = await env.folders.list({
+    const { objects, truncated } = await env.folders.list({
       prefix: prefixOf(name),
       limit: FORGET_PAGE,
     });
-    if (objects.length === 0) {
+    // Of what a codespace that nobody used had, its person has these to download, a hundred or so (githost#925).
+    const spares = ctx.storage.kv.get(FORGOTTEN_WHY) === "unused";
+    const gone = objects
+      .map((object) => object.key)
+      .filter(
+        (key) =>
+          !(spares && Inbound.LEFT_NAME.test(key.slice(prefixOf(name).length))),
+      );
+    if (gone.length === 0 && !truncated) {
       ctx.storage.kv.put(FORGOTTEN, "done");
       return;
     }
-    await env.folders.delete(objects.map((object) => object.key));
+    await env.folders.delete(gone);
     await ctx.storage.setAlarm(Date.now());
   }
 
@@ -1035,23 +1045,33 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return new Response(null, { status: 204 });
   }
 
-  /** A download of what a retired agent's machine couldn't save, or its deletion (one R2 call). It starts nothing. */
+  /**
+   * A download of what a retired agent's machine couldn't save, or of what only a codespace had, or its deletion (one
+   * R2 call), or all of theirs (two). It starts nothing.
+   */
   private async left(request: Request): Promise<Response> {
     const { of, body } = await this.sealed(request, LEFT);
     const name: unknown = Reflect.get(Object(body), "name");
-    if (
-      !("agentId" in of) ||
-      typeof name !== "string" ||
-      !Inbound.LEFT_NAME.test(name)
-    )
+    const drop = Reflect.get(Object(body), "drop") === true;
+    const { folders } = this.env;
+    if (drop && name === undefined) {
+      // A machine sends a hundred at most (crates/githostd/src/last_zips.rs), so they're one page.
+      const { objects } = await folders.list({
+        prefix: prefixOf(of.runnerId) + "left-",
+        limit: FORGET_PAGE,
+      });
+      if (objects.length > 0)
+        await folders.delete(objects.map((object) => object.key));
+      return new Response(null, { status: 204 });
+    }
+    if (typeof name !== "string" || !Inbound.LEFT_NAME.test(name))
       throw new HttpError({
         status: 400,
         type: "contract",
-        message: "A download is an agent's, by name",
+        message: "A download is asked for by name",
       });
     const key = prefixOf(of.runnerId) + name;
-    const { folders } = this.env;
-    if (Reflect.get(Object(body), "drop") === true) {
+    if (drop) {
       await folders.delete(key);
       return new Response(null, { status: 204 });
     }

@@ -240,6 +240,7 @@ const ECHOED: &[&str] = &[
     "clone_bytes_later",
     "clone_back",
     "clones_back",
+    "history_back",
     "at",
 ];
 

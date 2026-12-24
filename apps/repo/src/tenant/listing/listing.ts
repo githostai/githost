@@ -210,6 +210,8 @@ interface ListingSpendTold extends ListingSpend {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /** When it last used Claude; absent where that isn't known. */
+  readonly usedAt?: number | undefined;
   /** What it spent since it last told, by what for (ingest.ts). */
   readonly on: readonly Spent.On[];
 }

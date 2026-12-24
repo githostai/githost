@@ -159,9 +159,7 @@ function refusedNow(
 ): MachineTime.Refused | null {
   const refused = refusal(context, now, starts);
   if (refused?.planLimit === undefined) return null;
-  const { planLimit, message } = refused;
-  const until = planLimit.until ?? MachineTimeOps.monthEnd(now);
-  return { message, limit: { ...planLimit, until } };
+  return { message: refused.message, limit: refused.planLimit };
 }
 
 /** As refusal(), for a run that would start, or a job that would. In the caller's transaction. */

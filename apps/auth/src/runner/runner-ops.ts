@@ -1983,7 +1983,7 @@ function offer(context: Account.Context, id: string, now: number): void {
   storage.transactionSync(() => {
     const c = CodespaceSql.selectById(sql, id);
     if (c === undefined || c.standingBy) return;
-    CodespaceActOps.askUp(sql, c, { standing: true }, now);
+    CodespaceActOps.askUp(context, c, { standing: true }, now);
   });
 }
 
