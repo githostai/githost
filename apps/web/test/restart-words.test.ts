@@ -221,7 +221,7 @@ void test("a restart that failed says where and why, and what to do where the ne
     ),
     {
       lead: "The restart on studio failed",
-      why: "Claude Code has stopped answering on studio, so no agent can start there. Restart studio, then start the agent again",
+      why: "Claude Code has stopped answering on studio, so no agent can start there. Restart the computer studio, then start the agent again",
       next: null,
     },
   );
@@ -230,7 +230,7 @@ void test("a restart that failed says where and why, and what to do where the ne
     "failed: it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: Starting background service\u2026 / Couldn't reach";
   assert.equal(
     of(ended, "studio").why,
-    "it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on studio, so no agent can start there. Restart studio, then start the agent again",
+    "it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on studio, so no agent can start there. Restart the computer studio, then start the agent again",
   );
   assert.equal(
     of(ended).why,
@@ -242,7 +242,7 @@ void test("a restart that failed says where and why, and what to do where the ne
   assert.deepEqual(of(still, "studio"), {
     lead: "The restart on studio failed",
     why: "its computer couldn't stop its current session",
-    next: "If the next one fails too, restart studio first.",
+    next: "If the next one fails too, restart the computer studio first.",
   });
   assert.deepEqual(of(still), {
     lead: "The restart failed",

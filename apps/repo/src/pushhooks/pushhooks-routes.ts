@@ -27,7 +27,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 30, written: 0 },
     summary:
-      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, mods, origins, updatedAt}], eachMod: true}, at most 20.",
+      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, mods, origins, updatedAt}]}, at most 20.",
   },
   {
     aspect: "pushhooks",
