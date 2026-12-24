@@ -3516,7 +3516,11 @@ function readPullPage(
 ): Pulls.PageRead {
   const pull = mustPull(access, number);
   const issueRow = mustIssueRow(access, number);
-  const page = readIssuePage(access, acting, number, params);
+  // Who heard each comment, as on an issue's page.
+  const page = IssuesSql.withMentionedPage(
+    access.context.sql,
+    readIssuePage(access, acting, number, params),
+  );
   const own =
     acting === null ? undefined : pendingReview(access, acting, number);
   const threads = newestThreads(access, number);

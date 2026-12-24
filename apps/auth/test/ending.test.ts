@@ -2,7 +2,7 @@
 // writes today reads as a plain sentence with a fixed cause and the act beside it, and the
 // runner's text stays as detail.
 
-import { causeRow, COMMAND_STOPPED } from "@githost/lib/causes";
+import { causeRow, COMMAND_STOPPED, waitWords } from "@githost/lib/causes";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "@githost/lib/causes";
@@ -627,6 +627,32 @@ void describe("ending: a failure in a notice, in plain words", () => {
     );
     assert.equal(none?.cause, "wake-refused");
     assert.equal(none.next, "restart");
+  });
+  void it("says it couldn't sign in to githost where it runs, for its person to put right (githost#1009)", () => {
+    const refused = asleep({
+      wakeRefused: "its githost tools didn't answer, on a second try too",
+      cause: "no-githost",
+    });
+    for (const [place, on] of [
+      ["computer", "its computer"],
+      ["codespace", "its codespace"],
+      [null, "its machine"],
+    ] as const) {
+      const e = endingOf({ ...refused, place });
+      assert.equal(e?.cause, "no-githost");
+      assert.equal(e.why, "couldn't sign in to githost on " + on);
+      assert.equal(e.next, "restart");
+    }
+    // Its maker can't put a machine right, and a message would only start it on the same trouble.
+    assert.equal(causeRow("no-githost").move, "person");
+    assert.equal(
+      waitWords("no-githost"),
+      "isn't running: it reads this when it's started again",
+    );
+    assert.equal(
+      toldOf({ cause: "no-githost", detail: null }, true).act,
+      "start",
+    );
   });
   void it("says there's no Claude secret it can use, after a turn, a wake or a start was refused for it", () => {
     for (const why of [
