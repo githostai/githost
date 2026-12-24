@@ -1,13 +1,74 @@
 // Trying the mods a repository already has, each from its own row (githost#881): what it would do is said under the
-// row, on the screen, by keyboard and on a phone, and so is what a trial leaves out.
+// row, on the screen, by keyboard and on a phone, and so is what a trial leaves out. Before that, one that isn't added
+// yet, where somebody has just committed a photo and a long page.
 //
 //   node scripts/look.ts --walk scripts/walk-try-mods.ts
+import { randomBytes } from "node:crypto";
 import type { Walk } from "./look.ts";
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(30_000);
   const mods = `${base}/harbor/host/mods`;
+  // A photo's text is never shown to a mod, and that's no trial gone wrong (githost#881).
+  for (const [path, bytes] of [
+    ["site/beans.jpg", randomBytes(200_000)],
+    ["site/seeds.html", Buffer.from("<p>beans</p>\n".repeat(60_000))],
+  ] as const) {
+    const put = await fetch(
+      `${base}/api/v3/repos/harbor/host/contents/${path}`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          message: `Add ${path}`,
+          content: bytes.toString("base64"),
+        }),
+      },
+    );
+    check(`${path} is committed`, put.status === 201, put.status);
+  }
+  for (const [width, colorScheme] of [
+    [390, "light"],
+    [1440, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${mods}/no-home-paths`);
+    await page.locator(".trials").first().waitFor();
+    const says = (await page.locator(".trials").first().innerText()).replace(
+      /\s+/g,
+      " ",
+    );
+    console.log(`with a photo pushed: ${says}`);
+    check(
+      "a photo and a long page pushed leave the count, and what wasn't seen",
+      says.includes("It would have refused") &&
+        says.includes("It saw only part of") &&
+        !says.includes("couldn't try"),
+      says,
+    );
+    await shot(`photo-${String(width)}-${colorScheme}`, true);
+  }
+  const box = page.locator("#made-up");
+  if ((await box.locator("#made-text").isVisible()) === false)
+    await box.locator("summary").click();
+  await box.locator("#made-path").fill("site/seeds.html");
+  await box.locator("#made-text").fill("<p>beans</p>\n".repeat(50_000));
+  await box.getByRole("button", { name: "Try it on this file" }).click();
+  const answer = page.locator(".made-says");
+  await answer.waitFor();
+  const made = (await answer.innerText()).replace(/\s+/g, " ");
+  check(
+    "a long made-up page would go in without being read whole",
+    made.includes("without reading all of it"),
+    made,
+  );
+  await shot("made-up-long", true);
+  await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(mods);
   await shot("mods-1440-light");
