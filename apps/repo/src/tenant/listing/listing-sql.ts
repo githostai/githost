@@ -799,7 +799,8 @@ function fromRow(r: Row): Listing.Row {
       session: r.runSession,
       // Between turns is said of a running session alone.
       resting: state === "running" ? r.runResting : null,
-      ...(state === "running" && r.runResting !== null && r.runRests !== null
+      // What it waits on still stands once it's asleep (githost#981).
+      ...(restsAt(state, r) && r.runRests !== null
         ? { rests: Listing.restsOf(JSON.parse(r.runRests)) }
         : {}),
       cause: isCause(r.runCause) ? r.runCause : null,
@@ -1404,7 +1405,8 @@ function setRun(
         run_session: run.session,
         run_resting: run.resting,
         run_rests:
-          run.resting === null || run.rests === undefined
+          run.rests === undefined ||
+          (run.resting === null && run.state !== "asleep")
             ? null
             : JSON.stringify(run.rests),
         run_cause: run.cause,

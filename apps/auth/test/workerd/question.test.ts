@@ -1249,6 +1249,36 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       expect(await saying()).toHaveLength(1);
     });
 
+    it("answered, the agent waits for nobody, though its computer went saying that it does", async () => {
+      const says = (kind: string) =>
+        inAgent((c) => {
+          const live = SessionSql.selectLive(c.sql, AGENT);
+          if (live === undefined) throw new Error("no live session");
+          SessionSql.setAsking(c.sql, live, { for: kind, since: Date.now() });
+        });
+      const one = await own({ noRule: true });
+      const other = ASKS.replace("Which regions?", "Where?");
+      const two = await own({ noRule: true, step: "toolu_2", input: other });
+      await says("input needed");
+      await moveTo("asleep");
+      expect((await reply(one, GOOD)).status).toBe(200);
+      // The other still waits.
+      expect(await askingOf("person")).toMatchObject({ for: "input needed" });
+      expect(await asksNow()).toBe("late");
+      const digest = (await kept(two))?.digest;
+      expect((await press(two, { digest, answer: "no" })).status).toBe(200);
+      expect(await askingOf("person")).toBeNull();
+      expect(await asksNow()).toBeNull();
+
+      // Nobody signed in to Claude there is no question, and no answer ends it.
+      await moveTo("running");
+      const three = await own({ noRule: true, step: "toolu_3" });
+      await says("sign-in");
+      await moveTo("asleep");
+      await reply(three, GOOD);
+      expect(await askingOf("person")).toMatchObject({ for: "sign-in" });
+    });
+
     it("is closed without a word to the agent, and with the person's words when there are some", async () => {
       const silent = await slept();
       expect(await no(silent)).toMatchObject({

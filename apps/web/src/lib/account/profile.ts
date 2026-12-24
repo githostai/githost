@@ -97,7 +97,13 @@ import {
   savedOn,
   type LeftWork,
 } from "./left-work";
-import { answeredOf, askedBy, askedWords, NOTHING_ASKED } from "./asked-there";
+import {
+  answeredOf,
+  askedBy,
+  askedWords,
+  NOTHING_ASKED,
+  onceAnswered,
+} from "./asked-there";
 import {
   restAsLeft,
   restIds,
@@ -1417,7 +1423,7 @@ async function profileOf(
       : inInbox.messages.get(answer);
   /** One below it as the viewer left it: what they've answered, it asks no more, read or not (githost#981). */
   const asLeft = <T extends (typeof below)[number]>(m: T): T =>
-    answeredOf(m, s.viewerId, inInbox) ? { ...m, asks: null } : m;
+    answeredOf(m, s.viewerId, inInbox) ? onceAnswered(m) : m;
   const standsOfMade = (m: (typeof below)[number]): StartedAgent["stands"] => {
     const stands = Tenant.Standing.ofRow(asLeft(m), now);
     return m.statusWithheld && stands.is === "not-started"

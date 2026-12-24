@@ -183,7 +183,8 @@ const aboutOf = (
   SaidAbout.about(
     text,
     originOf(call.env, call.url),
-    () => Promise.resolve(undefined),
+    // Not asked here, so a #12 alone is only words.
+    () => Promise.resolve({ kind: "unknown" }),
     async (names) => readable((await depsFor(call, caller)).reads, { names }),
   );
 

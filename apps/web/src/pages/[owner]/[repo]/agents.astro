@@ -69,7 +69,7 @@ const none = said.length === 0 && done.length === 0;
   <PageHeader title="Agents at work">
     <Fragment slot="description">
       {none ? (
-        <>No agent has worked on {name} lately. When one does, it says what it's doing here.</>
+        <>No agent has worked on {name} lately. An agent shows here when what it says it's doing names an issue or pull request here.</>
       ) : (
         <>
           {aboutLine} Each agent here says what it's doing in its own words{owners.length <= NAMED && (
@@ -88,7 +88,7 @@ const none = said.length === 0 && done.length === 0;
         <ol class="said-list" aria-label="What each agent last said">
           {first.map((a) => <AgentStatus agent={a} viewer={null} links={links} within={name} mentionHref={mentionHref} whose={several ? ownerOf(a.login) : null} restUnderMore />)}
         </ol>
-      ) : !none && <p class="aw-still">No agent has said anything here in the last day.</p>}
+      ) : !none && <p class="aw-still">No agent has said it's on an issue or pull request here in the last day.</p>}
     </div>
     <div data-aw-done>
       {done.length > 0 && (

@@ -65,8 +65,8 @@ interface ListingRun {
    */
   readonly resting: number | null;
   /**
-   * While it's `resting`: what it waits on. Absent where that isn't known, which isn't a no (githost#981), and while
-   * it isn't resting. Withheld, as `asks` is, from whoever isn't told why it waits.
+   * While it's `resting` or asleep: what it waits on. Absent where that isn't known, which isn't a no (githost#981),
+   * and in any other state. Withheld, as `asks` is, from whoever isn't told why it waits.
    */
   readonly rests?: ListingRests | undefined;
   /**
