@@ -2168,12 +2168,26 @@ async function main(): Promise<void> {
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
   };
-  const leave = (...more: string[]) =>
-    spawnSync(githostd, ["leave", "--home", home, ...more], {
+  // Not spawnSync: beside a running githostd it waits a minute, and a walk that hears nothing for that long goes on to
+  // use a connection githost has closed meanwhile.
+  const leave = async (
+    ...more: string[]
+  ): Promise<{ status: number | null; stdout: string; stderr: string }> => {
+    const c = spawn(githostd, ["leave", "--home", home, ...more], {
       env: leaveEnv,
-      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
       timeout: 180_000,
     });
+    let stdout = "";
+    let stderr = "";
+    c.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+    c.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+    const status = await new Promise<number | null>((done, failed) => {
+      c.on("close", done);
+      c.on("error", failed);
+    });
+    return { status, stdout, stderr };
+  };
   let secondSession = "";
   let neverRun = "";
 
@@ -2301,7 +2315,7 @@ async function main(): Promise<void> {
           !readFileSync(join(home, "records.jsonl"), "utf8").includes(neverRun),
         `the start stopped while the computer was off ran: ${JSON.stringify(stopped)}`,
       );
-      const r = leave();
+      const r = await leave();
       must(
         r.status === 2 &&
           r.stderr.includes("githost-runner is still running with"),
@@ -2327,7 +2341,7 @@ async function main(): Promise<void> {
   await check(
     "leave: the session ended with its work saved, the computer removed itself, and what githostd put here is gone",
     async () => {
-      const r = leave();
+      const r = await leave();
       must(
         r.status === 0 && r.stdout.includes(`took this computer off ${BASE}`),
         `leave: ${String(r.status)}\n${r.stdout}\n${r.stderr}`,
@@ -2413,7 +2427,7 @@ async function main(): Promise<void> {
         ) && r.stdout.includes("The agents' folders are still in"),
         "the agent's folder, or where it is, wasn't kept",
       );
-      const twice = leave();
+      const twice = await leave();
       must(
         twice.status === 2 &&
           twice.stderr.includes("hasn't joined a githost yet"),
@@ -2586,7 +2600,8 @@ async function main(): Promise<void> {
             )
           : spawn(
               "script",
-              ["-qec", [githostd, ...args].join(" "), "/dev/null"],
+              // `exec`: a plain sh would stay above it, and end with Ctrl-C's 130 whatever it said.
+              ["-qec", ["exec", githostd, ...args].join(" "), "/dev/null"],
               {
                 env: joinEnv(second),
               },
