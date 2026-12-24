@@ -208,6 +208,14 @@ void test("what the reader wrote stands by a question only if the agent had read
   assert.equal(about(note("waits", null)), null);
   assert.equal(about(note("another's", NOW - 5, "ines")), null);
   assert.equal(about(), null);
+  // An answer quotes what was asked: the agent's words, not theirs.
+  assert.equal(
+    about(
+      note('> Which database?\n\nChose: "SQLite"\n\nKeep it small.', NOW - 5),
+    ),
+    'Chose: "SQLite"\n\nKeep it small.',
+  );
+  assert.equal(about(note("> only a quote", NOW - 5)), "> only a quote");
 });
 
 const waits = (id: string, more: Partial<Question.View> = {}): Question.View =>

@@ -6267,7 +6267,8 @@ const TENANTS: Record<
             }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
-              held: { ...held, sentence: "The ledger adds up every night" },
+              // Set from an issue, whose title Home says (githost#157).
+              held: { ...held, sentence: "acceptance/atlas#3" },
               spend: {
                 spent: 5_000_000,
                 budget: 5_000_000,
@@ -7241,6 +7242,47 @@ const unlisted = [
   }),
 ];
 const threads = [
+  // builder-1 mentioned ada, and grace wrote there after it: the line is builder-1's words, so it's named (#157).
+  {
+    ...thread(48, {
+      repo: true,
+      subject: {
+        type: "Issue",
+        number: 6,
+        title: "Choose the export columns",
+        url: "/repos/7/issues/6",
+      },
+      reason: "mention",
+      unread: true,
+      ago: 1,
+      actor: 102,
+    }),
+    change: {
+      by: [BUILDER, 102],
+      items: [
+        {
+          kind: "wrote",
+          what: "comment",
+          id: 61,
+          by: BUILDER,
+          words: "The columns are in.",
+          more: true,
+          passages: ["@ada should the first column be the date?"],
+          at: now - 2 * H,
+        },
+        {
+          kind: "wrote",
+          what: "comment",
+          id: 62,
+          by: 102,
+          words: "I'd like that too.",
+          more: false,
+          passages: [],
+          at: now - H,
+        },
+      ],
+    },
+  },
   thread(41, {
     repo: true,
     subject: {
@@ -7625,7 +7667,19 @@ export class InboxDomain {
       request.method === "POST" &&
       (path === "/threads/read" || /^\/threads\/\d+\/(read|done)$/.test(path))
     )
-      return json({});
+      return json({ at: now });
+    // Only the last one can be undone: any other `at` came before it.
+    if (request.method === "POST" && path === "/threads/unread")
+      return ((await request.json()) as { at: number }).at === now
+        ? new Response(null, { status: 204 })
+        : json(
+            {
+              type: "conflict",
+              message:
+                "That can't be undone any more: something was marked read after it, or it's undone already.",
+            },
+            409,
+          );
     return json({ type: "not-found", message: "Not Found" }, 404);
   }
 }

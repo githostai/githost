@@ -16,7 +16,11 @@ interface LeftDownload {
   readonly name: string;
   readonly bytes: number;
   readonly files: number;
+  /** What should be in it and isn't; null where its machine told of nothing. */
+  readonly missing: LeftMissing | null;
 }
+
+type LeftMissing = NonNullable<Inbound.LeftDownload["missing"]>;
 
 interface LeftVal {
   /** What a page and a request name it by. */
@@ -48,6 +52,8 @@ interface LeftView {
   readonly why: string | null;
   readonly bytes: number | null;
   readonly files: number | null;
+  /** What its download lacks, for whoever may download it: the names are the agent's files'. */
+  readonly missing: LeftMissing | null;
   readonly goesAt: number | null;
   /** Whether its reader may download it, and delete it. */
   readonly may: boolean;
@@ -91,6 +97,7 @@ const isLoose = (left: Pick<LeftVal, "folder">): boolean =>
 export type {
   LeftDownload as Download,
   LeftHas as Has,
+  LeftMissing as Missing,
   LeftNotice as Notice,
   LeftPage as Page,
   LeftReads as Reads,

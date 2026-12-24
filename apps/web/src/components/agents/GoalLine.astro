@@ -21,6 +21,7 @@ import type { AgentProfile } from "../../lib/account/profile";
 import type { GoalActed } from "../../lib/account/goal-row";
 import { issuePath, profilePath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
+import ShownDone from "./ShownDone.astro";
 import { showsDone } from "../../lib/account/shows-done";
 import { readmeHtml } from "@githost/lib/project-markdown";
 
@@ -131,7 +132,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}{leftOpen !== null && <>{stop(callLead)} <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
 )}
 {toCheck !== null && toCheck.length > 0 && (
-  <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} {toCheck.map((x, i) => <>{i > 0 && (i === toCheck.length - 1 ? " and " : ", ")}{x.before !== null && `${x.before} `}{x.href === null ? x.name : <a href={x.href}>{x.name}</a>}{x.after !== null && ` (${x.after})`}</>)}.</p>
+  <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} <ShownDone shows={toCheck} />.</p>
 )}
 {claims && shows !== null && shows.length === 0 && <p class="goal-line goal-call">{short} gave nothing that shows it.</p>}
 <style>

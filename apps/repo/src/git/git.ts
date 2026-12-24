@@ -10,6 +10,7 @@ import type {
   FlightPlan,
   GrantScope,
   LfsTold,
+  ListedTwice,
   PathsOutside,
   ProtectCheck,
   ReceiveHead as EngineReceiveHead,
@@ -231,6 +232,8 @@ type ReceiveOutcome =
       readonly sessionsIgnored: number;
       /** The files its Git LFS pointers stand for, which didn't come with it (the engine's lfs.rs); null: none. */
       readonly lfs: LfsTold | null;
+      /** Its folders that list one name twice, which git shows one of and checks out the other; null: none. */
+      readonly twice: ListedTwice | null;
       /** The default branch, when the push changes its `.githost/` (the engine's hooks.githost); else null. */
       readonly githost: string | null;
       /** githost's own tokens the refused push held (leaked.rs Found, never a token); [] for none. */

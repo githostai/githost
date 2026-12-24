@@ -34,6 +34,7 @@ import type {
   GrantScope,
   Command as EngineCommand,
   LfsTold,
+  ListedTwice,
   TokensFound,
   TokensRule,
 } from "@githost/engine/contract";
@@ -1491,6 +1492,7 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
+    const twice = o.twice === null ? [] : [twiceLine(o.twice)];
     const took = applied.length + proposed.heads.length > 0;
     let lfs: string[] = [];
     if (o.lfs !== null && took) {
@@ -1526,6 +1528,7 @@ function applyReceive(
         fanout.lines.length +
         ignored.length +
         lfs.length +
+        twice.length +
         refusedLines.length +
         gone.length ===
       0
@@ -1534,6 +1537,8 @@ function applyReceive(
             messages: [
               // What didn't come, and why, before anything about what did.
               ...refusedLines,
+              // A rule that can't be checked may be for this.
+              ...twice,
               ...gone.map(() => "warning: deleting a non-existent ref"),
               ...bypassed,
               ...closing,
@@ -1572,6 +1577,15 @@ function lfsLines(lfs: LfsTold, here: LfsSql.Named, url: string): string[] {
       ").",
     `To send ${one ? "it" : "them"}, run git lfs fetch --all, then git lfs push --all ${url}`,
   ];
+}
+
+/**
+ * Folders that list one name twice, as only a damaged history or an unusual tool makes them: git's own commands
+ * disagree about which entry is meant, and a rule here can't be checked against one.
+ */
+function twiceLine(t: ListedTwice): string {
+  const one = `folder ${t.folder.slice(0, 10)} lists ${t.name} twice`;
+  return `warning: ${t.folders === 1 ? one : `${String(t.folders)} folders list a name twice (${one})`}. git show gives one of the two and a clone the other. git fsck finds every such folder.`;
 }
 
 /** Pull requests of one deleted branch named to whoever deleted it. */
