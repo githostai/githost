@@ -1979,3 +1979,48 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     });
   });
 });
+
+describe("how a step went, once it was allowed here (githost#948)", () => {
+  const went = async (id: string, body: object) =>
+    (await send(await plugin(), "POST", "/questions/" + id + "/over", body))
+      .status;
+
+  it("is said after how it ended, or in its place, and only of one that was allowed here", async () => {
+    const id = await asked();
+    await press(id);
+    await take(id);
+    expect(await over(id, "allowed")).toBe(204);
+    expect(await kept(id)).toMatchObject({ ended: "allowed", result: null });
+    expect(await went(id, { how: "allowed", result: "failed" })).toBe(204);
+    expect(await kept(id)).toMatchObject({
+      ended: "allowed",
+      result: "failed",
+    });
+    // The first word of it stands.
+    expect(await went(id, { how: "allowed", result: "finished" })).toBe(204);
+    expect(await kept(id)).toMatchObject({ result: "failed" });
+
+    // The word that it ended was lost, or comes second.
+    const quick = await asked({ step: "toolu_q" });
+    await press(quick);
+    await take(quick);
+    expect(await went(quick, { how: "allowed", result: "finished" })).toBe(204);
+    expect(await kept(quick)).toMatchObject({
+      ended: "allowed",
+      result: "finished",
+    });
+
+    const there = await asked({ step: "toolu_t" });
+    expect(await over(there, "allowed_there")).toBe(204);
+    expect(await went(there, { how: "allowed", result: "finished" })).toBe(204);
+    expect(await kept(there)).toMatchObject({
+      ended: "allowed_there",
+      result: null,
+    });
+    for (const bad of [
+      { how: "allowed", result: "well" },
+      { how: "refused", result: "failed" },
+    ])
+      expect(await went(there, bad), JSON.stringify(bad)).toBe(422);
+  });
+});

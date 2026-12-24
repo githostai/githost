@@ -6,6 +6,7 @@ import {
   NEXT,
   answeredFor,
   goesWith,
+  inOwnFolder,
   looksAgainAt,
   mayHaveAsked,
   readBefore,
@@ -35,6 +36,7 @@ const open = (
   through: null,
   answeredAt: null,
   takenAt: null,
+  result: null,
   session: "5c8d15a04e8d25ff3c7a",
   missedAt: null,
   held: true,
@@ -147,8 +149,22 @@ void test("allowed is said only once the step started, by whom and through what"
       kind: "allowed",
       at: NOW - 1_000,
       by: { you: true, through: "with the token laptop-gh" },
+      result: null,
     },
   );
+  // How it went, for a yes the agent waited for and for one that waited for the agent.
+  for (const [held, kind] of [
+    [true, "allowed"],
+    [false, "ran"],
+  ] as const) {
+    const s = stands(
+      over("a", "allowed", { ...given, held, result: "failed" }),
+    );
+    assert.deepEqual(
+      [s?.kind, s !== undefined && "result" in s && s.result],
+      [kind, "failed"],
+    );
+  }
   assert.equal(stands(open("a", { state: "missed" }))?.kind, "unreached");
   assert.equal(stands(over("a", "not_run"))?.kind, "not-run");
   assert.equal(stands(over("a", "only_there"))?.kind, "only-there");
@@ -521,4 +537,28 @@ void test("an agent at work is looked up where its session says so, on githost's
     mayHaveAsked({ ...working, newest: undefined, named: true }),
     true,
   );
+});
+
+void test("a folder is said short only where it's the one its runner keeps for that agent", () => {
+  const mine = (folder: string): string | null =>
+    inOwnFolder(folder, "ada/scout");
+  const [home, mac] = ["/home/node", "/Users/ada"]; // paths-ok: made up
+  const kept = ".githost-runner/agents/ada";
+  assert.equal(mine(`${home}/${kept}/scout/harbor`), "harbor");
+  assert.equal(
+    mine(`${home}/.githostd/agents/ada/scout/harbor/tides`),
+    "harbor/tides",
+  );
+  assert.equal(mine(`${mac}/${kept}/scout/harbor`), "harbor");
+  assert.equal(mine(`/root/${kept}/scout/harbor`), "harbor");
+  assert.equal(mine(`${home}/${kept}/scout`), "");
+  // Another agent's, a person's own, one made to look like it, and one that climbs out.
+  for (const other of [
+    `${home}/${kept}/other/harbor`,
+    `${home}/${kept}/scout-2/harbor`,
+    `${home}/${kept}/scout/../../../../x`,
+    `${mac}/harbor`,
+    `${mac}/Documents/${kept}/scout/harbor`,
+  ])
+    assert.equal(mine(other), null, other);
 });

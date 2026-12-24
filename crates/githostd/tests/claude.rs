@@ -1763,6 +1763,65 @@ fn a_repositorys_settings_hold_wherever_its_agent_works() {
         ]
     );
     assert!(there.hooks.contains(&"first".into()) && there.hooks.contains(&"changed".into()));
+
+    println!("a conversation begun in the agent's own folder, gone on with in the clone");
+    let job = |j: Value| {
+        let id = j["id"].as_str().unwrap().to_string();
+        let a = answer(&fake, &id, || fake.push_job(j));
+        if a["ok"] != true {
+            last_of(&b.base.join("codespace.log"), 30);
+        }
+        assert_eq!(a["ok"], true, "{a}");
+        a
+    };
+    let agent =
+        json!({ "login": "spaced", "name": "spaced", "email": "2+spaced@noreply.githost.test" });
+    let stop = |id: &str, session: &str| {
+        job(json!({ "id": id, "kind": "stop", "agent": agent, "session": session, "by": "ada" }));
+    };
+    stop("stop-spaced", "s-spaced");
+    // As a githost from before #1034 started it: nothing says to begin in the clone.
+    let mut native = Value::Null;
+    let begun = [
+        run("echo said-before; pwd"),
+        run("echo again"),
+        run("echo last"),
+    ];
+    makes(&b.seen, &said, &begun, || {
+        let a = job(
+            json!({ "id": "start-older", "kind": "start", "session": "s-spaced-2", "message": TRIES,
+            "by": "ada", "agent": agent, "repos": [{ "url": url }] }),
+        );
+        native = a["native_id"].clone();
+    });
+    let was_in = b.seen.lock().unwrap().answers[0].clone().unwrap();
+    assert!(!was_in.contains("spaced/work"), "{was_in}");
+    stop("stop-older", "s-spaced-2");
+    // Its earlier steps are in the conversation, so these are counted on from them.
+    let mut goes_on = begun.to_vec();
+    goes_on.extend([run("pwd"), run("touch asked.txt && echo it-ran")]);
+    let there = makes(&b.seen, &said, &goes_on, || {
+        let a = job(
+            json!({ "id": "resume-older", "kind": "resume", "session": "s-spaced-3", "resumes": "s-spaced-2",
+            "native_id": native, "message": TRIES, "by": "ada", "agent": agent, "repos": [{ "url": url }],
+            "begins_in": { "url": url } }),
+        );
+        assert_eq!(a["resumed"], true, "{a}");
+    });
+    assert_eq!(
+        there.refused[3..],
+        [Some(false), None],
+        "the last step waits"
+    );
+    assert_eq!(there.servers, BTreeSet::from(["notes".to_string()]));
+    let m = b.seen.lock().unwrap();
+    let is_in = m.answers[3].clone().unwrap();
+    assert!(is_in.contains("spaced/work"), "{is_in}");
+    let before = m.answers[0].clone().unwrap_or_default();
+    assert!(
+        before.contains("said-before"),
+        "it lost what was said before"
+    );
 }
 
 fn plugin_here() -> PathBuf {

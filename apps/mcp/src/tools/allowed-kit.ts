@@ -5,6 +5,7 @@
 import { failureLine } from "@githost/lib/failure-line";
 import * as QuestionClient from "@githost/auth/question-client";
 import { yesIn, type Allowed } from "@githost/auth/question";
+import { fromElsewhere } from "@githost/lib/asked-tool";
 import type { Taken } from "@githost/repo/inbox";
 import type { ToolContext } from "./tool.ts";
 
@@ -24,22 +25,31 @@ export function wholeStep(step: Allowed): string | undefined {
     unknown
   >;
   if (typeof command !== "string" || command.length > MOST) return undefined;
+  // What's in the block is what gets run, as it stands: two of two small models ran the command alone, from the folder
+  // they had woken in, and their person was asked again.
+  const run =
+    step.folder === null
+      ? undefined
+      : fromElsewhere(step.tool, step.input, step.folder);
+  const shown = run ?? command;
   // Longer than any run of backticks in it, so the command can't end its own block.
-  const runs = command.match(/`+/g) ?? [];
+  const runs = shown.match(/`+/g) ?? [];
   const fence = "`".repeat(Math.max(3, ...runs.map((r) => r.length + 1)));
   // What it's for can change, and the yes still fits (sameStep).
   const given = Object.entries(rest).flatMap(([name, v]) =>
     name === "description" ? [] : ["`" + name + ": " + JSON.stringify(v) + "`"],
   );
   const where =
-    step.folder === null
+    step.folder === null || run !== undefined
       ? ""
       : ", in the folder " + JSON.stringify(step.folder);
   return (
-    "The whole command:\n\n" +
+    (run === undefined
+      ? "The whole command:\n\n"
+      : "Run it with this one command, which goes to its folder first:\n\n") +
     fence +
     "\n" +
-    command +
+    shown +
     "\n" +
     fence +
     "\n\n" +
@@ -47,9 +57,9 @@ export function wholeStep(step: Allowed): string | undefined {
       ? "The yes is for exactly this"
       : "The yes is for exactly this, with " + given.join(" and ")) +
     where +
-    (step.folder === null
+    (step.folder === null || run !== undefined
       ? ""
-      : ". If you're in another folder now, go to that one first, in a step by itself") +
+      : ". You may be in another folder now: go to that one first, with a `cd` in a step by itself") +
     ". If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it."
   );
 }

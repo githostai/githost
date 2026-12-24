@@ -21,12 +21,13 @@ import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
 import CommitBox from "../../../components/repo/CommitBox.astro";
 import FileEditor from "../../../components/repo/FileEditor.astro";
+import ModRefused from "../../../components/repo/ModRefused.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import OverlapNotice from "../../../components/repo/OverlapNotice.astro";
 import type * as Commits from "@githost/repo/commits";
 import { failure } from "../../../lib/collab-forms";
-import { modRefused } from "../../../lib/repo/mods-here";
+import { modRefused, type RefusedHere } from "../../../lib/repo/mods-here";
 import { blobPath, comparePath, deletePath, refName, repoParam, repoPath, shortRef, treePath } from "../../../lib/format";
 import { ApiError } from "../../../lib/api-error";
 import { load } from "../../../lib/page";
@@ -75,6 +76,7 @@ let eol: Eol = "lf";
 let mixed = false;
 let stop: "no-branch" | "binary" | "large" | undefined;
 let error: string | null = null;
+let refusal: RefusedHere | undefined;
 let gone = false;
 let overlap: { by: Editor | undefined; mine: boolean; passages: readonly Commits.Passage[] } | undefined;
 let preview: string | undefined;
@@ -142,7 +144,8 @@ if (posted) {
       } catch (e) {
         // Whatever went wrong, the text comes back.
         try {
-          error = (await modRefused(s, found.repoId, e)) ?? failure(e);
+          refusal = await modRefused(s, found.repoId, e);
+          if (refusal === undefined) error = failure(e);
         } catch (fault) {
           console.error(failureLine("edit: the commit failed", fault));
           error = "Something went wrong on our side, and nothing was lost: your text is below. Try again in a moment.";
@@ -191,6 +194,7 @@ const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.n
         {/* Enter in a field commits: a form's first submit button decides, and that would be Edit. */}
         <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true" data-commit>Commit</button>
         {error && <Flash variant="danger" title="Not committed." focus>{error}</Flash>}
+        {refusal !== undefined && <Flash variant="danger" title="Not committed." focus><ModRefused refusal={refusal} repo={name} back={Astro.url.pathname + Astro.url.search} /></Flash>}
         {gone && <Flash variant="attention" title="Not committed yet." focus>{asked} was deleted or moved while you were editing it. Your text is below: committing now creates the file again.</Flash>}
         {overlap !== undefined && (
           <OverlapNotice by={overlap.by} passages={overlap.passages} labels={[overlap.mine ? "Committed" : "Theirs", "Yours"]} href={blobPath(name, branch, asked)} link="Open the file as it is now">

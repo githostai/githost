@@ -68,6 +68,9 @@ const SAID = [
   "only_there",
 ] as const;
 type QuestionSaid = (typeof SAID)[number];
+/** How a step allowed on githost went, once it had run: said only by the plugin that ran it (githost/githost#948). */
+const RESULTS = ["finished", "failed"] as const;
+type QuestionResult = (typeof RESULTS)[number];
 type QuestionEnded =
   | QuestionSaid
   | "left"
@@ -112,6 +115,11 @@ interface QuestionOpenBody extends QuestionFrom {
   readonly rule: string | null;
   /** Held, and the plugin knows to come for a yes that waits already (`use`): one that doesn't is asked for anew. */
   readonly uses: boolean;
+  /**
+   * The plugin can read `run`, and hasn't told the agent yet where this very command is allowed. Without it, as from a
+   * plugin before this or once it has told it, the person is asked.
+   */
+  readonly points: boolean;
 }
 
 /** `moved`: the agent isn't live there any more, and nothing was kept. */
@@ -124,6 +132,8 @@ type QuestionOpened =
       readonly held: boolean;
       /** Whether a yes is waiting for the same step already, to be used: `id` is that yes's. */
       readonly allowed: boolean;
+      /** The same command is allowed in another folder, and hasn't run: what runs it there. Nobody is asked, and `id` is that yes's. */
+      readonly run?: string | undefined;
     };
 
 /** POST /questions/use: the step Claude Code would ask about, whole. */
@@ -144,7 +154,7 @@ interface QuestionAllowed {
   readonly id: string;
   readonly tool: string;
   readonly input: string;
-  /** Where it's good, where its message doesn't say: on somebody's own computer. */
+  /** Where it's good. */
   readonly folder: string | null;
 }
 
@@ -168,6 +178,8 @@ interface QuestionTaken {
 /** POST /questions/:id/over: how it ended, as the plugin saw it. */
 interface QuestionOverBody extends QuestionFrom {
   readonly how: QuestionSaid;
+  /** With `allowed`: how the step went. It may come after how it ended, or in its place. */
+  readonly result: QuestionResult | null;
 }
 
 /** POST /questions/:id/answer: a person who may type where the agent runs. */
@@ -229,6 +241,8 @@ interface QuestionVal {
   /** What stands for the step (PermissionOps.sameOf), and the id of the computer it was asked on. */
   readonly same: string | null;
   readonly runner: string | null;
+  /** How its step went, once it ran. */
+  readonly result: QuestionResult | null;
 }
 
 /** Whom the agent's question was told to, or is to be, until they've heard that it's over. */
@@ -350,6 +364,7 @@ export type {
   QuestionOverBody as OverBody,
   QuestionPress as Press,
   QuestionReply as Reply,
+  QuestionResult as Result,
   QuestionSaid as Said,
   QuestionState as State,
   QuestionTaken as Taken,
@@ -369,6 +384,7 @@ export {
   MAX_REASON,
   MAX_WORDS,
   OPEN_FOR_MS,
+  RESULTS,
   SAID,
   SAID_AS,
   TAKE_WITHIN_MS,
