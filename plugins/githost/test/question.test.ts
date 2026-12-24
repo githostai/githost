@@ -57,13 +57,27 @@ function githost(
   /** The yeses that wait, by their questions, and each step that came for one. */
   const yeses: string[] = [];
   const used: Record<string, unknown>[] = [];
-  const down = { open: 0, take: 0, use: 0, refuse: false, starting: 0 };
+  /** `ended`: a yes that waits is over by the time a step comes for it. `first`: what happens just as one does. */
+  const use = { ended: false, first: (): void => undefined };
+  const down = {
+    ...{ open: 0, take: 0, use: 0, over: 0, refuse: false, starting: 0 },
+    /** So many comings for a yes find that githost hasn't heard yet that the session is at work. */
+    waking: 0,
+    /** What happens here just as githost is asked. */
+    asking: (): void => undefined,
+    /** What the next asking of githost hangs on. */
+    hang: undefined as Promise<void> | undefined,
+  };
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
     goes: async () => (typeof goes === "function" ? goes() : goes),
     isOn: async () => choice.on && choice.offAfter-- > 1,
     open: async (args) => {
+      down.asking();
+      const { hang } = down;
+      down.hang = undefined;
+      await hang;
       if (down.open-- > 0) throw new Error("unreachable");
       if (down.refuse) throw new Refused("no", 409);
       if (down.starting-- > 0)
@@ -72,6 +86,8 @@ function githost(
         opened.push(args);
         return { id: "n1", held: false, allowed: yeses.length > 0 };
       }
+      if (args["uses"] === true && yeses[0] !== undefined)
+        return { moved: false, id: yeses[0], held: true, allowed: true };
       const same = kept.get(args["step"]);
       if (same !== undefined) return { moved: false, id: same };
       opened.push(args);
@@ -82,6 +98,10 @@ function githost(
     use: async (args) => {
       used.push(args);
       if (down.use-- > 0) throw new Error("unreachable");
+      if (down.waking-- > 0)
+        throw new Refused("isn't at work", 409, "not-running");
+      use.first();
+      if (use.ended) yeses.length = 0;
       const yes = yeses.shift();
       return { yes: yes === undefined ? null : { id: yes } };
     },
@@ -100,7 +120,11 @@ function githost(
             },
           };
     },
-    over: async (q, how) => over.push([q, how]),
+    over: async (q, how) => {
+      if (down.over-- > 0) throw new Error("unreachable");
+      if (yeses[0] === q) yeses.shift();
+      return over.push([q, how]);
+    },
     redact: async (t) => mask(t),
     sleep: async () => undefined,
   };
@@ -126,7 +150,7 @@ function githost(
   };
   return {
     ...{ questions, opened, kept, over, down, choice, step, answer },
-    ...{ yeses, used },
+    ...{ yeses, used, use },
   };
 }
 
@@ -149,6 +173,7 @@ void test("a yes on githost allows the step, once it's exactly what was shown", 
       input: JSON.stringify(input),
       digest: sha(JSON.stringify(input)),
       folder: "/w",
+      uses: true,
     },
   ]);
   g.answer("q1", { allow: true });
@@ -697,6 +722,186 @@ void test("several choices are joined as Claude Code joins them, and words alone
     ]),
     { ...input, answers: { "Where?": "East, West", "Where else?": "Nowhere" } },
   );
+});
+
+void test("a yes that waited for the step, given while its computer slept, allows it with nobody asked again", async () => {
+  const g = githost();
+  g.yeses.push("y1");
+  const input = { command: "pnpm build" };
+  assert.deepEqual(await g.step("t1", input), { behavior: "allow" });
+  assert.deepEqual(g.opened, []);
+  assert.deepEqual(g.used, [
+    { step: "t1", tool: "Bash", input: JSON.stringify(input), folder: "/w" },
+  ]);
+  g.questions.ran("t1");
+  g.questions.ended("t1", {});
+  await settled();
+  assert.deepEqual(g.over, [["y1", "allowed"]]);
+  // Once: the next is asked about.
+  const next = g.step("t2", input);
+  assert.equal(await waits(next), true);
+  assert.equal(g.opened.length, 1);
+});
+
+void test("a yes that waited is used by nothing where it no longer counts, and its person is asked anew", async () => {
+  // It ended just before it was used.
+  const g = githost();
+  g.yeses.push("y1");
+  const { use } = g;
+  use.ended = true;
+  const held = g.step("t1", { command: "pnpm build" });
+  assert.equal(await waits(held), true);
+  assert.equal(g.opened[0]?.["uses"], false);
+  // Turned off here since it was given.
+  const off = githost(undefined, undefined, false);
+  off.yeses.push("y1");
+  assert.equal(await waits(off.step("t1", { command: "x" })), true);
+  assert.deepEqual([off.used, off.opened[0]?.["hidden"]], [[], "off"]);
+  // Not all of it can be shown, and a question of the agent's own has nothing to allow.
+  const masked = githost(undefined, (t) => t.replace("KEY", "[masked]"));
+  masked.yeses.push("y1");
+  void masked.step("t1", { command: "echo KEY" });
+  void masked.step("t2", DATABASE, OWN);
+  await settled();
+  assert.deepEqual(masked.used, []);
+  assert.deepEqual(
+    masked.opened.map((o) => o["uses"]),
+    [undefined, undefined],
+  );
+});
+
+void test("answered at the terminal as a yes that waited arrives: that yes ends with it", async () => {
+  // Before githost had heard of the step: it's used up all the same, and nothing ran on it.
+  const g = githost();
+  g.yeses.push("y1");
+  const held = g.step("t1", { command: "x" });
+  g.questions.refusedThere("Bash", undefined, { command: "x" });
+  assert.equal(await held, undefined);
+  await settled();
+  assert.deepEqual([g.yeses, g.over], [[], [["y1", "not_run"]]]);
+  // On its way to be used.
+  const late = githost();
+  late.yeses.push("y1");
+  late.use.first = () => {
+    late.questions.refusedThere("Bash", undefined, { command: "x" });
+  };
+  assert.equal(await late.step("t1", { command: "x" }), undefined);
+  await settled();
+  assert.deepEqual(late.over, [["y1", "not_run"]]);
+  // Allowed there: it doesn't run a second time on the one from githost.
+  const ran = githost();
+  ran.yeses.push("y1");
+  void ran.step("t1", { command: "x" });
+  ran.questions.ran("t1");
+  await settled();
+  assert.deepEqual(ran.over, [["y1", "allowed"]]);
+});
+
+void test("a no at the terminal ends the yes that waited, however little of the question githost had heard", async () => {
+  const input = { command: "x" };
+  /** Refused there while githost can't be told, is told no, or doesn't have the session at work yet. */
+  const cases: ((g: ReturnType<typeof githost>, no: () => void) => void)[] = [
+    (g, no) => Object.assign(g.down, { open: 1, asking: no }),
+    (g, no) => Object.assign(g.down, { refuse: true, asking: no }),
+    (g, no) => Object.assign(g.down, { starting: 1, waking: 3, asking: no }),
+    // Reached, but not for the yes.
+    (g, no) => Object.assign(g.use, { first: no }),
+    (g, no) => {
+      Object.assign(g.down, { use: 1 });
+      const asked = g.used.push.bind(g.used);
+      g.used.push = (u) => {
+        no();
+        return asked(u);
+      };
+    },
+  ];
+  for (const [n, set] of cases.entries()) {
+    const g = githost();
+    g.yeses.push("y1");
+    set(g, () => {
+      g.questions.refusedThere("Bash", undefined, input);
+    });
+    assert.equal(await g.step("t1", input), undefined, String(n));
+    await settled();
+    assert.deepEqual(
+      [g.yeses, g.over],
+      [[], [["y1", "not_run"]]],
+      `case ${String(n)}`,
+    );
+  }
+  // Refused by githost first, and there afterwards.
+  const g = githost();
+  g.yeses.push("y1");
+  g.down.refuse = true;
+  const held = g.step("t1", input);
+  await settled();
+  g.questions.refusedThere("Bash", undefined, input);
+  assert.equal(await held, undefined);
+  await settled();
+  assert.deepEqual(g.over, [["y1", "not_run"]]);
+});
+
+void test("until githost has heard a no at the terminal, no yes that waits is used, and it hears once it's back", async () => {
+  const input = { command: "x" };
+  const g = githost();
+  const held = g.step("t1", input);
+  await settled();
+  // The laptop is offline: its question has been allowed on githost meanwhile, and is refused on the screen.
+  g.down.over = Infinity;
+  g.yeses.push("q1");
+  g.questions.refusedThere("Bash", undefined, input);
+  assert.equal(await held, undefined);
+  await settled();
+  assert.deepEqual([g.yeses, g.over], [["q1"], []]);
+  assert.equal(await waits(g.step("t2", input)), true);
+  assert.deepEqual([g.used, g.opened[1]?.["uses"]], [[], false]);
+  // Back in reach: that alone ends it, and nobody is asked again for it.
+  g.down.over = 0;
+  g.questions.back();
+  await settled();
+  assert.deepEqual([g.yeses, g.over], [[], [["q1", "refused_there"]]]);
+  assert.equal(g.opened.length, 2);
+  void g.step("t3", { command: "y" });
+  await settled();
+  assert.equal(g.opened[2]?.["uses"], true);
+});
+
+void test("a no at the terminal counts from the moment it's given, while githost is still being asked", async () => {
+  const input = { command: "x" };
+  const g = githost();
+  g.yeses.push("y1");
+  let go: () => void = () => undefined;
+  g.down.hang = new Promise((ok) => {
+    go = ok;
+  });
+  const held = g.step("t1", input);
+  await settled();
+  g.questions.refusedThere("Bash", undefined, input);
+  assert.equal(await held, undefined);
+  // The agent does the same again at once.
+  assert.equal(await waits(g.step("t2", input)), true);
+  assert.deepEqual([g.used, g.opened[0]?.["uses"]], [[], false]);
+  // The first asking came to nothing.
+  g.down.open = 1;
+  go();
+  await settled();
+  assert.deepEqual([g.yeses, g.over], [[], [["y1", "not_run"]]]);
+  void g.step("t3", { command: "y" });
+  await settled();
+  assert.equal(g.opened[1]?.["uses"], true);
+});
+
+void test("a no given while answers from githost are off isn't undone by a yes once they're on", async () => {
+  const input = { command: "x" };
+  const g = githost(undefined, undefined, false);
+  g.yeses.push("y1");
+  const held = g.step("t1", input);
+  g.questions.refusedThere("Bash", undefined, input);
+  assert.equal(await held, undefined);
+  await settled();
+  g.choice.on = true;
+  assert.equal(await waits(g.step("t2", input)), true);
+  assert.deepEqual([g.used, g.opened[0]?.["uses"]], [[], false]);
 });
 
 const inW = async (): Promise<string> => "/w";

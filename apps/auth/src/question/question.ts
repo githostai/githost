@@ -110,6 +110,8 @@ interface QuestionOpenBody extends QuestionFrom {
   /** Whether Claude Code stands still for the answer. Where it doesn't, what in the settings had it asked. */
   readonly held: boolean;
   readonly rule: string | null;
+  /** Held, and the plugin knows to come for a yes that waits already (`use`): one that doesn't is asked for anew. */
+  readonly uses: boolean;
 }
 
 /** `moved`: the agent isn't live there any more, and nothing was kept. */
@@ -120,7 +122,7 @@ type QuestionOpened =
       readonly id: string;
       /** As it was asked: a release that keeps none that nothing holds doesn't say false. */
       readonly held: boolean;
-      /** For one nothing holds, asked for before: whether its yes is waiting already. */
+      /** Whether a yes is waiting for the same step already, to be used: `id` is that yes's. */
       readonly allowed: boolean;
     };
 
@@ -142,6 +144,7 @@ interface QuestionAllowed {
   readonly id: string;
   readonly tool: string;
   readonly input: string;
+  /** Where it's good, where its message doesn't say: on somebody's own computer. */
   readonly folder: string | null;
 }
 
@@ -181,8 +184,8 @@ interface QuestionAnswerBody {
 /**
  * Where a question stands: nobody has answered (`open`), an answer is on its way (`sending`) or wasn't taken in
  * time (`missed`, and it can be answered again), the plugin has it (`taken`), or it's `over`. One nothing holds is
- * `allowed` while its yes waits to be used. `late`: the agent's own question, whose session fell asleep on it. Nothing
- * waits there any more, and it can still be answered (githost/githost#1004).
+ * `allowed` while its yes waits to be used. `late`: its session fell asleep on it. Nothing waits there any more, and it
+ * can still be answered (githost/githost#1004).
  */
 type QuestionState =
   | "open"
@@ -223,6 +226,9 @@ interface QuestionVal {
   readonly whose: number | null;
   /** When it was answered late (`told`), or closed then. */
   readonly lateAt: number | null;
+  /** What stands for the step (PermissionOps.sameOf), and the id of the computer it was asked on. */
+  readonly same: string | null;
+  readonly runner: string | null;
 }
 
 /** Whom the agent's question was told to, or is to be, until they've heard that it's over. */
@@ -237,7 +243,7 @@ interface QuestionNotice {
 /** One as a person who may answer it reads it. */
 interface QuestionView extends Omit<
   QuestionVal,
-  "live" | "step" | "words" | "digest" | "whose" | "lateAt"
+  "live" | "step" | "words" | "digest" | "whose" | "lateAt" | "same" | "runner"
 > {
   /** Answered after its session fell asleep: the id of the message to the agent that the answer became. */
   readonly message: string | null;

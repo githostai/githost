@@ -413,10 +413,10 @@ async function mergeUpstream(
       paths: null,
       // A fast-forward writes no pack (nothing the fork lacks to carry): none to name, or the engine
       // answers 404 for a key that was never stored.
-      pack:
+      packs:
         r.value.pack !== undefined && r.value.pack.objects > 0
-          ? receive.key
-          : null,
+          ? [receive.key]
+          : [],
     });
     if ("refused" in judged) {
       context.storage.transactionSync(() => {
@@ -446,6 +446,8 @@ async function mergeUpstream(
       linear: linear ? "rebase this branch onto its parent's instead" : null,
       verdict,
       forced: false,
+      skipped: allowed.skipped,
+      bypasser: allowed.bypasser,
       from: parentId,
       conflicts:
         "There are merge conflicts with the parent's branch: merge it by hand",

@@ -79,7 +79,7 @@ describe("a registered hook's every field, and what its file declares", () => {
 });
 
 describe("a push whose file's size couldn't be read", () => {
-  it("is refused for a hook that would have seen it, content or not, unless it takes part of a push", async () => {
+  it("is refused for a hook that would have seen it, content or not, one that takes part of a push as well (githost#1020)", async () => {
     const hook: RegisteredHook = {
       name: "sizes/small",
       event: "pre-receive",
@@ -137,13 +137,18 @@ describe("a push whose file's size couldn't be read", () => {
         isPublic: false,
         registering: { count: 0, limit: 100, resets: 0 },
       });
-    const blind = await verdictOf(false);
-    expect(blind.runs.map((r) => r.outcome)).toEqual(["cut"]);
-    expect(blind.lines.join()).toContain("big.bin couldn't be read");
+    for (const partial of [false, true]) {
+      const blind = await verdictOf(partial);
+      expect(blind.runs.map((r) => r.outcome)).toEqual(["cut"]);
+      expect(blind.lines.join("\n")).toContain(
+        "githost couldn't read big.bin, so this couldn't be checked",
+      );
+      expect(blind.lines.join("\n")).not.toContain("partial");
+    }
     expect(asked).toEqual([]);
-    // Its text alone, which this hook never asked for, or a hook that takes part of a push: they're run.
+    // Its text alone, which this hook never asked for: it's run.
     await verdictOf(false, 5);
-    await verdictOf(true);
+    await verdictOf(true, 5);
     expect(asked).toHaveLength(2);
   });
 });
