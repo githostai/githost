@@ -392,7 +392,6 @@ async function allowOnLaptop(who: number): Promise<void> {
         allowedId: who,
         change: "added",
         changedBy: ACCOUNTS.person,
-        through: "session",
         at: Date.now(),
       },
     );
@@ -7607,6 +7606,7 @@ describe("a container's disk filling", () => {
   const disk = async (
     says: Inbound.RunnerDiskMessage["says"],
     free: number,
+    largest?: Inbound.RunnerDiskMessage["largest"],
   ): Promise<void> => {
     const answer = await call(
       AGENT,
@@ -7620,6 +7620,7 @@ describe("a container's disk filling", () => {
         runner: "r1",
         free,
         total: 8_000_000_000,
+        largest,
         at: Date.now(),
       },
     );
@@ -7651,6 +7652,27 @@ describe("a container's disk filling", () => {
     // The next time is news again.
     await disk("still-low", 900_000_000);
     expect(await told(ACCOUNTS.person)).toHaveLength(3);
+  });
+
+  it("names the largest folders to both, where they were counted", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    const target = { path: "~/harbor/target", bytes: 5_400_000_000 };
+    await disk("low", 300_000_000, [target]);
+    expect(await told(AGENT)).toEqual([
+      expect.stringContaining(
+        "(3%). Its largest folder is ~/harbor/target (5.4 GB). Free space now: ",
+      ),
+    ]);
+    await disk("still-low", 300_000_000, [
+      target,
+      { path: "~/.cache", bytes: 1_200_000_000 },
+    ]);
+    expect(await told(ACCOUNTS.person)).toEqual([
+      expect.stringContaining(
+        "hasn't freed enough. Its largest folders are ~/harbor/target (5.4 GB) and ~/.cache (1.2 GB). To give it more, ",
+      ),
+    ]);
   });
 
   it("is never told to whoever made it when the agent made room by itself", async () => {
@@ -11619,6 +11641,57 @@ describe("the owner's list", () => {
     await inAccount(AGENT, (c) => StreamOps.deliverNow(c, "test"));
     return (await runsTold()).at(-1);
   };
+
+  it("tells its home that its last session went with its codespace before it began, and not of one that began (githost#981)", async () => {
+    const deleted = {
+      why: "person" as const,
+      at: 9,
+      found: {
+        lookedAt: 7,
+        commits: 0,
+        files: 0,
+        stashes: 0,
+        loose: 1,
+        whole: true,
+      },
+    };
+    const gone = { why: "its codespace was deleted", deleted } as const;
+    await world();
+    const never = await started({ runner: "r1" });
+    await move(
+      moveOf(never, 1, "ended", {
+        ...gone,
+        cause: "codespace-deleted",
+        nativeId: null,
+      }),
+    );
+    expect(await lastRun()).toMatchObject({
+      state: "none",
+      last: never,
+      unbegun: true,
+    });
+    // Ended first, and deleted afterwards: its home hears again.
+    const stopped = await started({ runner: "r1" });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+    await move(
+      moveOf(stopped, 1, "ended", {
+        why: "stopped",
+        cause: "stopped",
+        nativeId: null,
+      }),
+    );
+    expect(await lastRun()).toMatchObject({ state: "none", last: stopped });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+    await move(moveOf(stopped, 2, "ended", { ...gone, nativeId: null }));
+    expect(await lastRun()).toMatchObject({ last: stopped, unbegun: true });
+    const began = await started({ runner: "r1" });
+    await move(moveOf(began, 1, "running"));
+    await move(
+      moveOf(began, 2, "ended", { ...gone, cause: "codespace-deleted" }),
+    );
+    expect(await lastRun()).toMatchObject({ state: "none", last: began });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+  });
 
   it("names an organization's computer that holds its start to all who read its sessions (githost#763)", async () => {
     await world();

@@ -319,6 +319,7 @@ fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
     assert_eq!(
         beside,
         ended::Beside {
+            large: Vec::new(),
             changed: vec!["README.md".into(), "notes.md".into()],
             ignored: vec!["secrets/".into()],
         },
@@ -1082,6 +1083,37 @@ fn what_a_revoked_agent_left_on_its_own_machine_is_bundled_and_nothing_is_pushed
     }
 }
 
+/// A folder's name can hold what a branch's may not, or be longer than one may be.
+#[test]
+fn a_worktree_in_a_folder_of_any_name_is_kept_on_a_branch_githost_takes() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-names");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let long = "a".repeat(250);
+    for (folder, named) in [("作業", ""), ("仕事", "-2"), (&long, &long[..100])] {
+        let beside = wd.join(folder);
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                beside.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(beside.join("wip.txt"), folder).unwrap();
+        let c = ctx(&fake, "t1", "ended/alice/20261216T150000Z");
+        let k = ended::keep(&wd, &beside, &c, &http());
+        assert_eq!(k.result, "kept", "{k:?}");
+        let on = format!("ended/alice/20261216T150000Z-{named}");
+        assert_eq!(k.ref_name, Some(on));
+    }
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
 /// Agents make linked worktrees, to work on several branches at once: beside the clone, or inside
 /// it. Each is found from the repository it shares, and keeps its own work on an ended branch named
 /// for its folder; one whose git folder is outside the agent's is refused. (githost.ai, prod-status:
@@ -1212,7 +1244,7 @@ fn a_file_kept_in_git_lfs_is_work_only_once_somebody_changes_it() {
     let k = keep("ended/alice/20261213T000001Z");
     assert_eq!(k.result, "nothing", "{k:?}");
 
-    // As long as it was, and not what it was.
+    // As long as it was, and not what it was. No attribute keeps it in Git LFS here.
     std::fs::write(repo.join("a.png"), "jello").unwrap();
     let branch = "ended/alice/20261213T000002Z";
     let k = keep(branch);
@@ -1224,34 +1256,297 @@ fn a_file_kept_in_git_lfs_is_work_only_once_somebody_changes_it() {
     let _ = std::fs::remove_dir_all(&wd);
 }
 
-/// The commit is saved with its pointer alone, so the file on disk may be the only one there is (githost#975).
+/// A clone whose pictures are kept in Git LFS, as `.gitattributes` on githost says.
+fn pictures(fake: &Fake, name: &str, wd: &Path) -> PathBuf {
+    let url = fake.repo(name);
+    let repo = clone(fake, &url, wd, "alice", "t1");
+    std::fs::write(
+        repo.join(".gitattributes"),
+        "*.png filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    git(&repo, &["add", ".gitattributes"]);
+    git(&repo, &["commit", "-qm", "pictures in Git LFS"]);
+    push(&repo, &url);
+    repo
+}
+
+fn push(repo: &Path, url: &str) {
+    let authed = url.replacen("http://", "http://alice:t1@", 1);
+    git(repo, &["push", "-q", &authed, "main"]);
+}
+
+/// What git-lfs would have in a commit for a file that holds `holds`, and its SHA-256.
+fn large(holds: &[u8]) -> (String, String) {
+    let p = githostd::lfs::Pointer::of(holds).unwrap();
+    (p.text(), p.oid)
+}
+
+/// `name` committed as git-lfs does it: its pointer in git, a copy of git-lfs's own, and the file in its place.
+fn commit_large(repo: &Path, name: &str, holds: &[u8]) -> String {
+    let p = githostd::lfs::Pointer::of(holds).unwrap();
+    std::fs::write(repo.join(name), p.text()).unwrap();
+    // No filter is set here, so git takes the pointer as it is.
+    git(repo, &["add", name]);
+    git(repo, &["commit", "-qm", &format!("{name} once more")]);
+    let copy = repo.join(".git/lfs").join(p.within());
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::write(copy, holds).unwrap();
+    std::fs::write(repo.join(name), holds).unwrap();
+    p.oid
+}
+
+fn state(fake: &Fake) -> std::sync::MutexGuard<'_, support::State> {
+    fake.state.0.lock().unwrap()
+}
+
+/// A commit has only a pointer to each, and the disk may go once its work counts as saved (githost#975).
 #[test]
-fn a_file_kept_in_git_lfs_is_saved_whole_while_githost_hasnt_its_commit() {
+fn every_version_of_a_file_kept_in_git_lfs_reaches_githost_with_its_commit() {
+    for through in [false, true] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        state(&fake).lfs_through = through;
+        let wd = tmp("wd");
+        let repo = pictures(&fake, "art", &wd);
+        let first = commit_large(&repo, "a.png", b"the first version");
+        let second = commit_large(&repo, "a.png", b"the second");
+        // And one that isn't committed, over what a push takes of one file.
+        std::fs::write(repo.join("new.png"), vec![3; 5000]).unwrap();
+        // As it's committed whole, and has no change.
+        std::fs::write(repo.join("notes.md"), "notes").unwrap();
+        let branch = "ended/alice/20261213T000001Z";
+        let limits = Limits {
+            file_bytes: 4000,
+            ..Limits::default()
+        };
+        let k = ended::keep(
+            &wd,
+            &repo,
+            &Ctx {
+                limits,
+                ..ctx(&fake, "t1", branch)
+            },
+            &http(),
+        );
+        assert_eq!(k.result, "kept", "{k:?}");
+        assert!(k.left_out.is_empty() && k.notes.is_empty(), "{k:?}");
+        assert_eq!(fake.large("art", &first).unwrap(), b"the first version");
+        assert_eq!(fake.large("art", &second).unwrap(), b"the second");
+        let show = |of: &str| git(&fake.bare("art"), &["show", &format!("{branch}:{of}")]);
+        assert_eq!(show("a.png"), large(b"the second").0.trim_end());
+        let (pointer, new) = large(&[3; 5000]);
+        assert_eq!(show("new.png"), pointer.trim_end());
+        assert_eq!(fake.large("art", &new).unwrap(), vec![3; 5000]);
+        assert_eq!(show("notes.md"), "notes");
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
+/// Nothing of it counts as saved until all of it is there. The next try sends only what's left.
+#[test]
+fn a_save_whose_large_files_dont_all_arrive_fails_and_the_next_goes_on() {
     let fake = Fake::start();
     fake.agent("alice", "t1");
-    let url = fake.repo("lfs-new");
     let wd = tmp("wd");
-    let repo = clone(&fake, &url, &wd, "alice", "t1");
-    let pointer = "version https://git-lfs.github.com/spec/v1\n\
-                   oid sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\nsize 5\n";
-    std::fs::write(repo.join("a.png"), pointer).unwrap();
-    git(&repo, &["add", "a.png"]);
-    git(&repo, &["commit", "-qm", "a picture"]);
-    std::fs::write(repo.join("a.png"), "hello").unwrap();
-    let branch = "ended/alice/20261213T000001Z";
-    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
-    assert_eq!(k.result, "kept", "{k:?}");
-    assert_eq!(
-        git(&fake.bare("lfs-new"), &["show", &format!("{branch}:a.png")]),
-        "hello"
+    let repo = pictures(&fake, "half", &wd);
+    let all: Vec<String> = (0..5)
+        .map(|n| {
+            commit_large(
+                &repo,
+                &format!("{n}.png"),
+                format!("picture {n}").as_bytes(),
+            )
+        })
+        .collect();
+    let there = || {
+        all.iter()
+            .filter(|o| fake.large("half", o).is_some())
+            .count()
+    };
+    let keep = |branch: &str| ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    let branches = || {
+        git(
+            &fake.bare("half"),
+            &["for-each-ref", "--format=%(refname)", "refs/heads/ended"],
+        )
+    };
+
+    state(&fake).lfs_takes = Some(3);
+    let k = keep("ended/alice/20261213T000001Z");
+    assert_eq!(k.result, "failed", "{k:?}");
+    assert!(
+        k.notes[0].contains("2 file(s) kept in Git LFS couldn't be sent to githost"),
+        "{k:?}"
     );
+    assert_eq!((there(), branches().as_str()), (3, ""));
+    // The commits are in a bundle, and beside it, where the files are.
+    let bundle = wd.join(k.bundle.unwrap());
+    let beside: ended::Beside =
+        serde_json::from_slice(&std::fs::read(ended::beside(&bundle)).unwrap()).unwrap();
+    assert_eq!(beside.large.len(), 5, "{beside:?}");
+    for at in &beside.large {
+        assert!(std::fs::read(wd.join(at)).unwrap().starts_with(b"picture"));
+    }
+
+    // Exactly what's left: one more would be refused.
+    state(&fake).lfs_takes = Some(2);
+    let k = keep("ended/alice/20261213T000002Z");
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(there(), 5);
     let _ = std::fs::remove_dir_all(&wd);
 }
 
-/// As on githost's own machines: git refuses to add the file, so it's never committed, and a save takes it whole
-/// (githost#975).
 #[test]
-fn a_file_git_refuses_to_add_without_git_lfs_is_saved_whole() {
+fn large_files_with_no_storage_left_say_so_and_an_uncommitted_one_goes_whole() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "full", &wd);
+    state(&fake).lfs_full = true;
+    // Whole is better than lost.
+    std::fs::write(repo.join("new.png"), "a new picture").unwrap();
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert!(k.notes[0].contains("belong in Git LFS are whole"), "{k:?}");
+    assert_eq!(
+        git(&fake.bare("full"), &["show", &format!("{branch}:new.png")]),
+        "a new picture"
+    );
+    // A committed one is only here, and somebody can make room for it.
+    commit_large(&repo, "a.png", b"a picture");
+    let k = ended::keep(
+        &wd,
+        &repo,
+        &ctx(&fake, "t1", "ended/alice/20261213T000002Z"),
+        &http(),
+    );
+    assert_eq!((k.result, k.because), ("failed", Some("storage")), "{k:?}");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// No other try would bring it, so it holds up nothing.
+#[test]
+fn a_large_file_nobody_has_is_named_and_the_rest_is_saved() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "gone", &wd);
+    // Never brought here, and on githost: a branch somebody else made, say.
+    let (pointer, there) = large(b"theirs");
+    state(&fake)
+        .lfs
+        .insert(("gone.git".into(), there), (b"theirs".to_vec(), true));
+    std::fs::write(repo.join("theirs.png"), pointer).unwrap();
+    std::fs::write(repo.join("lost.png"), large(b"lost").0).unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "two"]);
+    // Written over since, so it's not the file its name says.
+    let spoiled = commit_large(&repo, "spoiled.png", b"spoiled");
+    let copy = githostd::lfs::Pointer::of(&b"spoiled"[..])
+        .unwrap()
+        .within();
+    std::fs::write(repo.join(".git/lfs").join(copy), "SPOILED").unwrap();
+    std::fs::write(repo.join("spoiled.png"), large(b"spoiled").0).unwrap();
+    let k = ended::keep(
+        &wd,
+        &repo,
+        &ctx(&fake, "t1", "ended/alice/20261213T000001Z"),
+        &http(),
+    );
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert!(
+        k.notes.iter().any(|n| n.contains("2 file(s)")
+            && n.contains("lost.png")
+            && n.contains("spoiled.png")
+            && !n.contains("theirs.png")),
+        "{k:?}"
+    );
+    assert!(fake.large("gone", &spoiled).is_none());
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// `git push --no-verify` sends the commits and no file.
+#[test]
+fn a_large_file_a_push_left_behind_is_sent_though_nothing_is_unpushed() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "skipped", &wd);
+    let oid = commit_large(&repo, "a.png", b"a picture");
+    push(&repo, &format!("{}/skipped.git", fake.url));
+    let keep = |branch: &str| ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    state(&fake).lfs_takes = Some(0);
+    let k = keep("ended/alice/20261213T000001Z");
+    assert_eq!(k.result, "failed", "{k:?}");
+    state(&fake).lfs_takes = None;
+    let k = keep("ended/alice/20261213T000002Z");
+    assert_eq!(k.result, "nothing", "{k:?}");
+    assert_eq!(fake.large("skipped", &oid).unwrap(), b"a picture");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+#[test]
+fn a_large_file_githost_never_takes_is_bundled_and_the_rest_is_saved() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "most", &wd);
+    state(&fake).lfs_most = Some(10);
+    commit_large(&repo, "a.png", b"a picture past the most");
+    let k = ended::keep(
+        &wd,
+        &repo,
+        &ctx(&fake, "t1", "ended/alice/20261213T000001Z"),
+        &http(),
+    );
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(k.left_out, ["a.png"], "{k:?}");
+    assert!(k.notes.iter().any(|n| ended::says_left_out(n)), "{k:?}");
+    let bundle = wd.join(k.bundle.unwrap());
+    let beside: ended::Beside =
+        serde_json::from_slice(&std::fs::read(ended::beside(&bundle)).unwrap()).unwrap();
+    assert_eq!(beside.large.len(), 1);
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// It can send nothing any more, so all of it is in its folder: the commits in a bundle, the files beside them.
+#[test]
+fn a_revoked_agents_large_files_are_named_beside_its_bundle() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "revoked", &wd);
+    commit_large(&repo, "a.png", b"the first version");
+    commit_large(&repo, "a.png", b"the second");
+    let k = ended::keep(
+        &wd,
+        &repo,
+        &Ctx {
+            token: None,
+            agents_own: true,
+            ..ctx(&fake, "t1", "ended/alice/20261213T000001Z")
+        },
+        &http(),
+    );
+    assert_eq!(k.result, "failed", "{k:?}");
+    let bundle = wd.join(k.bundle.unwrap());
+    let beside: ended::Beside =
+        serde_json::from_slice(&std::fs::read(ended::beside(&bundle)).unwrap()).unwrap();
+    let mut held: Vec<Vec<u8>> = beside
+        .large
+        .iter()
+        .map(|at| std::fs::read(wd.join(at)).unwrap())
+        .collect();
+    held.sort();
+    assert_eq!(held, [&b"the first version"[..], b"the second"]);
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// Where there's no git-lfs, git refuses to add the file. A save sends it to Git LFS itself (githost#975).
+#[test]
+fn a_file_git_refuses_to_add_without_git_lfs_is_saved_as_git_lfs_would() {
     let fake = Fake::start();
     fake.agent("alice", "t1");
     let url = fake.repo("lfs-refused");
@@ -1287,6 +1582,173 @@ fn a_file_git_refuses_to_add_without_git_lfs_is_saved_whole() {
         &fake.bare("lfs-refused"),
         &["show", &format!("{branch}:a.png")],
     );
-    assert!(saved == picture.trim_end(), "{} bytes", saved.len());
+    let (pointer, oid) = large(picture.as_bytes());
+    assert_eq!(saved, pointer.trim_end());
+    assert!(
+        fake.large("lfs-refused", &oid)
+            .is_some_and(|f| f == picture.as_bytes())
+    );
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// It can't go whole, and another try may send it: the disk has the only one (githost#975).
+#[test]
+fn an_uncommitted_file_too_large_to_go_whole_fails_the_save_until_its_sent() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "over", &wd);
+    std::fs::write(repo.join("film.png"), vec![5; 5000]).unwrap();
+    let keep = |branch: &str| {
+        let limits = Limits {
+            file_bytes: 4000,
+            ..Limits::default()
+        };
+        let c = Ctx {
+            limits,
+            ..ctx(&fake, "t1", branch)
+        };
+        ended::keep(&wd, &repo, &c, &http())
+    };
+    state(&fake).lfs_takes = Some(0);
+    let k = keep("ended/alice/20261213T000001Z");
+    assert_eq!(k.result, "failed", "{k:?}");
+    assert!(k.notes.iter().any(|n| n.contains("film.png")), "{k:?}");
+    state(&fake).lfs_takes = None;
+    let k = keep("ended/alice/20261213T000002Z");
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert!(k.left_out.is_empty(), "{k:?}");
+    assert!(fake.large("over", &large(&[5; 5000]).1).is_some());
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// It's here, and may be the only one there is, so it isn't one that nobody has.
+#[test]
+fn a_large_file_that_cant_be_read_fails_the_save() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "closed", &wd);
+    commit_large(&repo, "a.png", b"a picture");
+    std::fs::write(repo.join("a.png"), large(b"a picture").0).unwrap();
+    let p = githostd::lfs::Pointer::of(&b"a picture"[..]).unwrap();
+    let copy = repo.join(".git/lfs").join(p.within());
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Whoever may read anything, as root may, can't try this.
+    if std::fs::read(&copy).is_err() {
+        let branch = "ended/alice/20261213T000001Z";
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        assert_eq!(k.result, "failed", "{k:?}");
+        assert!(k.notes[0].contains("it couldn't be read"), "{k:?}");
+        assert!(!k.notes.iter().any(|n| n.contains("neither")), "{k:?}");
+    }
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// githost answers once for each file, however many paths hold it.
+#[test]
+fn the_same_large_file_at_two_paths_is_sent_once_and_both_are_saved() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "twice", &wd);
+    std::fs::write(repo.join("a.png"), "one picture").unwrap();
+    std::fs::write(repo.join("b.png"), "one picture").unwrap();
+    state(&fake).lfs_takes = Some(1);
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    for at in ["a.png", "b.png"] {
+        assert_eq!(
+            git(&fake.bare("twice"), &["show", &format!("{branch}:{at}")]),
+            large(b"one picture").0.trim_end()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// An administrator removed it there, and the clone still has it: a save doesn't put it back.
+#[test]
+fn a_large_file_removed_from_githost_stays_removed_unless_new_work_has_it() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "removed", &wd);
+    let oid = commit_large(&repo, "a.png", b"a picture");
+    push(&repo, &format!("{}/removed.git", fake.url));
+    state(&fake).lfs_removed.insert(oid.clone());
+    let keep = |branch: &str| ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    let k = keep("ended/alice/20261213T000001Z");
+    assert_eq!(k.result, "nothing", "{k:?}");
+    assert!(
+        k.notes
+            .iter()
+            .any(|n| n.contains("a.png") && n.contains("removed from githost")),
+        "{k:?}"
+    );
+    assert!(fake.large("removed", &oid).is_none());
+    // A commit of its own that names it, as a push of it would send it.
+    std::fs::rename(repo.join("a.png"), repo.join("b.png")).unwrap();
+    commit_large(&repo, "b.png", b"a picture");
+    std::fs::write(repo.join("c.png"), "another").unwrap();
+    commit_large(&repo, "c.png", b"another");
+    let k = keep("ended/alice/20261213T000002Z");
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert!(fake.large("removed", &large(b"another").1).is_some());
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// What stopped a save is known by what githost answered, and not by a word in a file's name.
+#[test]
+fn a_file_named_storage_isnt_taken_for_storage_that_ran_out() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "named", &wd);
+    commit_large(&repo, "storage limit.png", b"a picture");
+    state(&fake).lfs_takes = Some(0);
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!((k.result, k.because), ("failed", None), "{k:?}");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// One that arrives too slowly has the time its size takes, and is then said to be what's slow.
+#[test]
+fn a_large_file_that_runs_out_of_time_says_so_and_holds_up_no_smaller_one() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "slow", &wd);
+    let small = commit_large(&repo, "small.png", b"small");
+    commit_large(&repo, "film.png", &[7; 9000]);
+    state(&fake).lfs_slow_over = Some(1000);
+    let c = Ctx {
+        until: Instant::now() + Duration::from_secs(2),
+        ..ctx(&fake, "t1", "ended/alice/20261213T000001Z")
+    };
+    let k = ended::keep(&wd, &repo, &c, &http());
+    assert_eq!((k.result, k.because), ("failed", Some("slow")), "{k:?}");
+    assert!(k.notes[0].contains("film.png"), "{k:?}");
+    assert!(!k.notes[0].contains("small.png"), "{k:?}");
+    assert!(fake.large("slow", &small).is_some());
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+/// Side by side on a slow connection, none might finish in a try, and the next would begin each again.
+#[test]
+fn large_files_go_one_after_another() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let wd = tmp("wd");
+    let repo = pictures(&fake, "alone", &wd);
+    for n in 0..3u8 {
+        commit_large(&repo, &format!("{n}.png"), &vec![n; (8 << 20) + 1]);
+    }
+    let branch = "ended/alice/20261213T000001Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(state(&fake).lfs_large_now, (0, 1));
     let _ = std::fs::remove_dir_all(&wd);
 }

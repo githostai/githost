@@ -3,6 +3,7 @@
  * What an agent said back to a message, under it (githost#874), as a message of its own: who, when, the words,
  * and the way to where they are in its session, where one that's cut goes on. While it has said nothing yet, that it's
  * working on it, or has just finished and its words may still come; once all of that turn is here with nothing said, that.
+ * Where what it says stays on its own computer (githost#987), that, by the computer's name, and the way to why.
  *
  * @example <Answer under={under.get(note.id)} of={note.id} login="ines/builder-7" short="builder-7" />
  */
@@ -20,9 +21,12 @@ interface Props {
   login: string;
   /** How it goes by in sentences. */
   short: string;
+  /** The computers its sessions run on, by the session's id; "its computer" for one left out. */
+  computers?: Readonly<Record<string, string>> | undefined;
 }
-const { under, of, login, short } = Astro.props;
+const { under, of, login, short, computers = {} } = Astro.props;
 const session = under.kind === "with" ? "" : under.session;
+const computer = computers[session] ?? "its computer";
 const at = (w: { readonly at: number | null }): string =>
   w.at === null ? sessionPath(login, session) : sessionAtPath(login, session, w.at, "answer");
 ---
@@ -35,6 +39,7 @@ const at = (w: { readonly at: number | null }): string =>
         {w.cut && <p class="an-more"><a href={at(w)}>Read the rest</a></p>}
       </article>
     ))}
+    {under.more && <p class="an-none">Anything more {short} said stays on {computer}. <a href={sessionPath(login, under.session)}>Why it stays there</a></p>}
   </div>
 ) : under.kind === "with" ? (
   <p class="an-none"><a href={`#answer-${under.by}`}>Answered with the next message</a></p>
@@ -42,6 +47,8 @@ const at = (w: { readonly at: number | null }): string =>
   <p class="an-none" data-answer>{short} is working on it. <a href={sessionPath(login, under.session)}>Watch</a></p>
 ) : under.kind === "arriving" ? (
   <p class="an-none" data-answer>{short} has finished. What it said may still be on its way. <a href={sessionPath(login, under.session)}>See its session</a></p>
+) : under.kind === "stays" ? (
+  <p class="an-none" data-answer>{under.done ? `${short} has finished. What it says` : `What ${short} says`} stays on {computer}. <a href={sessionPath(login, under.session)}>Why it stays there</a></p>
 ) : under.kind === "yet" ? (
   <p class="an-none" data-answer>{short} hasn't said anything here yet. <a href={sessionPath(login, under.session)}>See its session</a></p>
 ) : (

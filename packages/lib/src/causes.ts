@@ -19,7 +19,7 @@ type CauseConclusion = "cancelled" | "failure" | null;
 type CauseMove = "person" | "maker" | "nobody" | "none";
 
 /** The one act a person sees beside the reason. */
-type CauseNext = "restart" | "fund" | "wait" | "none";
+type CauseNext = "restart" | "renew" | "fund" | "wait" | "none";
 
 interface CauseRow {
   /** Someone asked for it (a stop, a retire, a renewal): it's never folded with others, and has no fix. */
@@ -154,6 +154,12 @@ const CAUSE_TABLE = {
   unanswered: { ...waits, messageWakes: true, needsNews: true },
   /** There's no model by the name it was started with, or none it can use: it's started again on another. */
   "no-model": waits,
+  /**
+   * Its session came up without githost's plugin, which is what keeps it to its budget on a person's own computer, so
+   * the computer won't wake it (githost#468). The same session would come up the same way: a fresh one has the plugin.
+   * A computer with no plugin at all says so in its own words, as `wake-refused`: a fresh session there is refused too.
+   */
+  "no-plugin": { ...waits, next: "renew" },
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
   "no-key": { ...waits, move: "person", onceGiven: true },
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
@@ -282,6 +288,8 @@ function waitWords(cause: string, on?: string): string | undefined {
   if (row.messageWakes === true) return undefined;
   if (row.next === "fund")
     return "is out of budget: it reads this once it's funded";
+  if (row.next === "renew")
+    return "needs a fresh session: it reads this once it's renewed";
   switch (cause) {
     case "limit":
     case "machine-limit":

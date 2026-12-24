@@ -2380,16 +2380,27 @@ void describe("server rendering", () => {
     assert.match(week, /Tidy the &lt;docs/);
     assert.match(
       week,
-      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+      /2 other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
     );
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);
     // How many agents it was, those not named included.
     assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
+    // Who is spending now: the first few by name, the rest by a press, the one nobody names counted, and on its row.
+    assert.match(
+      week
+        .slice(week.indexOf('class="sp-now'), week.indexOf("</details>"))
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .replaceAll(" ,", ","),
+      /6 agents are spending now ?: ledger-bot, tern, plover and 3 others knot, dunlin and 1 more/,
+    );
+    assert.equal(week.match(/>spending now</g)?.length, 1);
     // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
     assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /No agent is spending now</);
     assert.match(today, /last spent <[^>]*>6\shours ago</);
     assert.match(today, />A usual day is about \$4\.00</);
     assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);
@@ -3494,9 +3505,10 @@ void describe("server rendering", () => {
     // identify, the unread count, the repository (2), the workflows and runs, their people.
     assert.equal(list.headers.get("x-githost-web-subrequests"), "8");
     // A workflow named by its file, as GitHub's workflow URL does.
-    const byFile = await (
-      await get("/acceptance/atlas/actions?workflow=ci.yml")
-    ).text();
+    const oneWorkflow = await get("/acceptance/atlas/actions?workflow=ci.yml");
+    // Two more to somebody who writes here and pays: its file, and what it cost.
+    assert.equal(oneWorkflow.headers.get("x-githost-web-subrequests"), "10");
+    const byFile = await oneWorkflow.text();
     assert.match(byFile, /\.githost\/workflows\/ci\.yml/);
     // What it cost its account this month, to one of its administrators, and the way to the rest of the month.
     assert.match(
@@ -6727,6 +6739,13 @@ void describe("server rendering", () => {
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
     );
+    // What it did, by its id too: a newer agent can have its name.
+    assert.match(
+      studio,
+      new RegExp(
+        `href="/settings/security-log\\?by=ada%2F[^"&]+&(?:amp;|#38;)?id=${String(2 ** 40 + 3)}"`,
+      ),
+    );
     // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
     assert.match(studio, /id="transcripts"/);
     assert.doesNotMatch(studio, /No transcripts from/);
@@ -7832,6 +7851,8 @@ void describe("server rendering", () => {
       "hopper got Read on acceptance/atlas by accepting an invitation",
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
+      "You added the computer sams-laptop",
+      "The computer sams-laptop was removed, from the computer itself",
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
@@ -8580,7 +8601,7 @@ void describe("server rendering", () => {
     );
     // Nothing has come, so there's nothing to delete.
     assert.doesNotMatch(there, /Delete this transcript/);
-    // Just funded and resumed (the Fund form's redirect says when), scout reads Working, in its
+    // Just funded and resumed (the Fund form's redirect says when), scout reads Starting, in its
     // header and its session's row, never Out of budget beside a Wake; an old one doesn't.
     const stateOf = (html: string): string =>
       html.split('class="ah-state"')[1]?.split("</span></span>")[0] ?? "";
@@ -8589,7 +8610,7 @@ void describe("server rendering", () => {
         `/agents/acceptance/scout?tab=sessions&funded=${String(Date.now())}`,
       )
     ).text();
-    assert.match(stateOf(funded), />Working</);
+    assert.match(stateOf(funded), />Starting</);
     assert.doesNotMatch(funded, />Out of budget</);
     assert.doesNotMatch(funded, /value="wake"/);
     const stale = await (
@@ -11482,10 +11503,13 @@ void describe("server rendering", () => {
         /can(?:'|&#39;)t start until this month(?:'|&#39;)s limit lifts\./,
       );
       assert.doesNotMatch(settings, /name="action" value="(?:start|stand-by)"/);
-      // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
+      // Her agent is out of minutes until the month turns: whose ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();
-      assert.match(waits, /id="ah-state"[\s\S]{0,1500}?Waiting</);
+      assert.match(
+        waits,
+        /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Out of machine minutes</,
+      );
       assert.match(
         waits,
         /<p class="ah-need[^>]*>\s*You(?:'|&#39;)ve used December(?:'|&#39;)s machine minutes\. It carries on by itself on <time[^>]*>Dec 31 at 4:00.PM<\/time>, or as soon as there are more minutes\.\s*<a href="\/settings\/billing\/plan"[^>]*>Get more minutes<\/a>/,

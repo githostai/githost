@@ -198,7 +198,9 @@ export function suggestionSegments(text: string): string[] {
 /**
  * Which of `logins` exist, lowercased, and their kind: one directory batch, or none. People and
  * organizations by login (an old login follows its rename); owned agents by `owner/name` (the
- * directory's agents index, live agents only), as `Bot`.
+ * directory's agents index), as `Bot`. A retired agent keeps its page, so what was written to it still leads there.
+ * But its owner's repositories read a bare `@name` as `owner/name`, and a retired one doesn't take that from a
+ * person called so.
  */
 async function accountKinds(
   r: Reads,
@@ -209,11 +211,17 @@ async function accountKinds(
   if (plain.length === 0 && owned.length === 0) return {};
   const [people, agents] = await batch(r, [
     accountsByLoginsQuery(plain),
-    agentsByLoginsQuery(owned),
+    agentsByLoginsQuery(owned, "retired-too"),
   ]);
+  const persons = new Set(people.map((a) => a.asked));
+  const linked = agents.filter(
+    (g) =>
+      g.retired_at === null ||
+      !persons.has(g.asked.slice(g.asked.indexOf("/") + 1)),
+  );
   return Object.fromEntries([
     ...people.map((a) => [a.asked, a.type] as const),
-    ...agents.map((g) => [g.asked, "Bot"] as const),
+    ...linked.map((g) => [g.asked, "Bot"] as const),
   ]);
 }
 

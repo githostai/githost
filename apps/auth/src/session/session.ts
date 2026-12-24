@@ -449,6 +449,8 @@ interface SessionRun extends SessionCompact {
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, the run that ended; null otherwise, or when it has had none. */
   readonly last: string | null;
+  /** That one went with its codespace before a conversation began in it, so it didn't start (githost#983). */
+  readonly unbegun?: true | undefined;
 }
 
 /** The run its home was last told, with the computer its live session was on then (SessionState's told columns). */
@@ -1402,6 +1404,18 @@ interface AnswerView extends AnswerAsk {
   readonly last?: AnswerWords | undefined;
   /** The turn that read it, or its session, has ended, and what it said has had time to arrive: no more comes. */
   readonly over: boolean;
+  /**
+   * After what's here, the conversation stayed on the computer it runs on (githost/githost#987): anything more it said
+   * in that turn is there. What stayed may begin with the next message, so there may be no more.
+   */
+  readonly keptBack?: true | undefined;
+  /**
+   * githost has no line of the message, and between these times the conversation stayed on its computer, still
+   * where `to` is null: one read then has its answer there. For one read at any other time, this says nothing.
+   */
+  readonly keptBackIn?:
+    | { readonly from: number; readonly to: number | null }
+    | undefined;
 }
 
 /**

@@ -28,6 +28,9 @@ interface Props {
   takeOut: { asking: boolean; pull: boolean } | undefined;
 }
 const { mod: m, repo, ref, allRuns, here, takeOut } = Astro.props;
+/** What it's called on this page, and so in what takes it out. */
+const called = m.title ?? m.file;
+const quoted = m.title === null ? m.file : `“${m.title}”`;
 const file = blobPath(repo, ref, m.path);
 const branch = refName(ref);
 const only = m.hooks.length === 1 ? m.hooks[0] : undefined;
@@ -39,13 +42,13 @@ const outside = m.hooks.some((h) => h.outside);
 <li class="mod-file" id={row}>
   {only !== undefined ? (
     <ModHookRow hook={only} only repo={repo} allRuns={allRuns} file={file}>
-      <h2 class="mod-file-name"><a class="item-title" href={file}>{m.title ?? m.file}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
+      <h2 class="mod-file-name"><a class="item-title" href={file}>{called}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
       {says !== null && <p class="mod-file-says">{says}</p>}
     </ModHookRow>
   ) : (
     <>
     <div class="mod-file-top">
-      <h2 class="mod-file-name"><a class="item-title" href={file}>{m.title ?? m.file}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
+      <h2 class="mod-file-name"><a class="item-title" href={file}>{called}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
       {says !== null && <p class="mod-file-says">{says}</p>}
     </div>
     <ul class="mod-file-hooks">{m.hooks.map((h) => <ModHookRow hook={h} repo={repo} allRuns={allRuns} file={file} />)}</ul>
@@ -56,18 +59,20 @@ const outside = m.hooks.some((h) => h.outside);
       {m.by === null ? "githost has no record of who put it in place." : <><Who name={m.by} kind={m.by.includes("/") ? "agent" : "user"} /> put it in place{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}.</>}{m.can !== null && ` ${m.can}`}
       {outside && <span class="mod-file-outside">It may send what it sees to any public https address.</span>}
     </p>
-    {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${m.file}`}>Take out</Button>}
+    {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${quoted}`}>Take out</Button>}
   </div>
   {takeOut?.asking === true && (
-    <Confirm id="take-out" level={3} title={`Take out ${m.file}?`} action={here} value="take-out" confirm={`Take out ${m.file}`} cancel={`${here}#${row}`}>
-      {takeOut.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {m.file}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
+    <Confirm id="take-out" level={3} title={`Take out ${quoted}?`} action={here} value="take-out" confirm={`Take out ${quoted}`} cancel={`${here}#${row}`}>
+      {takeOut.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
       <Fragment slot="fields"><input type="hidden" name="file" value={m.file} /><input type="hidden" name="bundle" value={m.bundle} /></Fragment>
     </Confirm>
   )}
 </li>
 <style>
-  .mod-file { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline); }
+  .mod-file { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline); scroll-margin-top: var(--space-5); }
   .mod-file + :global(.mod-file) { border-top: 1px solid var(--border-muted); } /* global: the next row is another instance of this component */
+  /* Come to from "See it below", or back from the question that takes it out. */
+  .mod-file:target { background: var(--bg-subtle); }
   .mod-file-top { display: flex; flex-direction: column; gap: var(--space-line); }
   .mod-file-name { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); overflow-wrap: anywhere; }
   .mod-file-path { font-size: var(--text-meta); font-weight: var(--fw-normal); color: var(--fg-muted); }

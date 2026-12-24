@@ -3298,6 +3298,8 @@ fn a_session_without_a_sign_of_its_plugin_is_stopped_and_refused_only_after_the_
         said.contains("came up twice without githost's plugin"),
         "{a}"
     );
+    // So githost offers a fresh session (githost#468).
+    assert_eq!(a["cause"], "no-plugin", "{a}");
 }
 
 /// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes
@@ -5678,6 +5680,29 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
         fake.state.0.lock().unwrap().jobs.len(),
         1,
         "a job taken after a keep"
+    );
+}
+
+/// What was saved before a delete is answered too late, and refused: its machine, which nobody pays for, takes nothing
+/// after it all the same (githost#925).
+#[test]
+fn a_save_whose_answer_is_refused_leaves_its_machine_to_sleep() {
+    let fake = Fake::start();
+    fake.state.0.lock().unwrap().keeps_refused = true;
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    let _c = Contained::start_as(&fake, &home(), &[("GITHOST_MACHINE", "codespace")]);
+    fake.push_job(json!({ "id": "k1", "kind": "keep", "downloads": "Quiet harbor", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
+    let answer = fake.wait_call(120, |c| c.1 == "/api/runner/keep/k1").2;
+    assert!(answer["downloads"].is_array(), "{answer}");
+    fake.push_job(json!({ "id": "j2", "kind": "start", "agent": { "login": "kim", "name": "kim" }, "session": "s-kim" }));
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(fake.calls("/api/runner/keep/k1").len(), 1, "asked again");
+    assert_eq!(
+        fake.state.0.lock().unwrap().jobs.len(),
+        1,
+        "a job taken after a save"
     );
 }
 

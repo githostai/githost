@@ -35,6 +35,7 @@ import WriteBox from "./WriteBox.astro";
 import type { Question } from "../../lib/home/ready";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
+import type { rowSays } from "../../lib/account/restart-words";
 import StatusLinks from "../statuses/StatusLinks.astro";
 import Time from "../Time.astro";
 
@@ -65,8 +66,11 @@ interface Props {
   restUnderMore?: boolean;
   /** The viewer may start and fund it. */
   mayAct?: boolean;
-  /** Just restarted for not getting messages: where it doesn't get them again, it won't come back by itself. */
-  restarted?: boolean;
+  /**
+   * Just restarted for not getting messages: how it stands leads the row, and what it said before that is quieter.
+   * Where it doesn't get them again, it won't come back by itself.
+   */
+  restarted?: ReturnType<typeof rowSays>;
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
   goals?: { readonly viewer: string; readonly action: string; readonly acted: GoalActed | null } | undefined;
   /**
@@ -78,7 +82,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: Sent | null }
     | undefined;
 }
-const { agent: a, inboxAsk, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, restarted = false, goals, steer } = Astro.props;
+const { agent: a, inboxAsk, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, restarted, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -94,7 +98,7 @@ const named = said === null ? 0 : statusLinks(said, links).length;
 const namedInView = said === null ? 0 : statusLinks(said, links, inView).length;
 // Running and not getting what's sent: starting it again is the way out until a session can recover by itself (#470).
 /** It stopped hearing only minutes ago. */
-const soon = !restarted && trouble?.kind === "unheard" && trouble.since !== null && unheardWhy(trouble.since, Date.now()) === "recent";
+const soon = restarted === undefined && trouble?.kind === "unheard" && trouble.since !== null && unheardWhy(trouble.since, Date.now()) === "recent";
 const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : trouble?.kind === "unheard" ? "renew" : "wait";
 // Starting it again on the key Claude refused would be refused again: a new one comes first, and wakes one that's asleep.
 const keyRefused = trouble?.kind === "fault" && trouble.cause === "key-refused";
@@ -146,9 +150,9 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       {(whose !== null || a.working || a.waiting || asksMe || inboxAsk !== undefined || asksOther || heldOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
-          {a.working && <span class="sr-on">{a.starting ? "starting" : "working"}</span>}
-          {heldOther && <span>waiting to start</span>}
-          {a.waiting && <span>waiting for a place</span>}
+          {a.working && restarted === undefined && <span class="sr-on">{a.starting ? "starting" : "working"}</span>}
+          {heldOther && restarted === undefined && <span>waiting to start</span>}
+          {a.waiting && restarted === undefined && <span>waiting for a place</span>}
           {(asksMe || inboxAsk !== undefined) && !goesOn && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
           {asksOther && <span class="sr-asks-other">waiting for an answer</span>}
           {trouble?.kind === "unavailable" && <span>not available</span>}
@@ -159,12 +163,13 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   </div>
   <div class:list={["sr-said", { "sr-writes": writable }]}>
     {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
+    {restarted !== undefined && <p class:list={["sr-since", `sr-since-${restarted.tone}`]}>{restarted.tone === "good" && <Icon name="check" />}{restarted.text}</p>}
     {a.withheld ? (
       <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
       !asksMe && !answered && a.wroteBack === null && inboxAsk === undefined && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : <>It hasn't said anything yet.</>}</p>
     ) : (
-      <div class:list={["sr-words", { "sr-past": a.retired }]}>
+      <div class:list={["sr-words", { "sr-past": a.retired || restarted !== undefined }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
         {rest !== "" && (restUnderMore && lead !== ""
           ? <details class="sr-later"><summary>More<span class="sr-only"> of what {shown} said</span></summary><div class="sr-rest markdown status-md" set:html={rest} /></details>
@@ -208,6 +213,8 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           ? <a class="sr-act" href={`${sessionsPath(a.login, { fund: "1" })}#fund`}>Add to its budget…<span class="sr-only"> {shown}</span></a>
           : act === "wake"
           ? <a class="sr-act" href={agentPath(a.login)}>Wake…<span class="sr-only"> {shown}</span></a>
+          : act === "start-fresh"
+          ? <a class="sr-act" href={`${sessionsPath(a.login, { confirm: "renew" })}#renew`}>Renew…<span class="sr-only"> {shown}</span></a>
           : act === "renew"
           ? <a class="sr-act" href={agentPath(a.login)}>Restart…<span class="sr-only"> {shown}</span></a>
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Restart…<span class="sr-only"> {shown}</span></a>)}
@@ -264,7 +271,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   .sr-asked p { max-inline-size: var(--measure); color: var(--fg-muted); overflow-wrap: anywhere; }
   .sr-asked q { color: var(--fg-default); }
   .sr-asked .sr-act { margin-left: 0; }
-  .sr-meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-inline); color: var(--fg-muted); }
+  .sr-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); color: var(--fg-muted); }
   .sr-on { color: var(--fg-success); white-space: nowrap; }
   /* Its answer is what it waits for: in attention's ink, as "Waiting for you" is on its own page. */
   .sr-on::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: var(--radius-full); background: currentColor; vertical-align: 1px; } /* spacing: sets it on the line beside it by eye */
@@ -279,10 +286,14 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   .sr-said:has(.sr-box) :global(.st-who) { display: none; }
   .sr-start { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-words { max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
+  .sr-since { display: flex; gap: var(--space-pair); align-items: center; font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); }
+  .sr-since-good { color: var(--fg-success); }
+  .sr-since-late { color: var(--fg-attention); }
+  .sr-since:not(:last-child) { margin-block-end: var(--space-line); }
   .sr-lead { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); letter-spacing: -0.005em; }
   .sr-rest { font-size: var(--text-body); line-height: 1.55; }
-  /* A retired agent's words are its last, never what it's on: plain and quiet. */
-  .sr-past .sr-lead { font-weight: var(--fw-normal); color: var(--fg-muted); }
+  /* A retired agent's words are its last, never what it's on, and one's from before a restart are old: plain and quiet. */
+  .sr-past :is(.sr-lead, .sr-rest) { font-size: var(--text-body); font-weight: var(--fw-normal); line-height: 1.55; letter-spacing: normal; color: var(--fg-muted); }
   .sr-lead + .sr-rest { margin-top: var(--space-line); }
   .sr-later > summary { width: fit-content; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   .sr-later[open] > summary { margin-block-end: var(--space-line); }

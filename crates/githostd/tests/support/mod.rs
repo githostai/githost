@@ -100,6 +100,8 @@ pub struct State {
     pub takes: BTreeMap<String, usize>,
     /// Whether every session's token is refused (`refuse_tokens`).
     pub no_tokens: bool,
+    /// Whether every keep's answer is refused, as one that's asked for no more.
+    pub keeps_refused: bool,
     /// Whether githost is away to whoever asks for a session's token (a 503).
     pub tokens_away: bool,
     /// Whether a session's token waits until its agent's secrets have been asked for, 10 seconds at most: `LATE` in
@@ -145,6 +147,23 @@ pub struct State {
     pub agents_secrets: BTreeMap<String, (u16, serde_json::Value)>,
     /// What it answers for a saved key given to an agent at work, by the key's id; not given, for any other.
     pub agent_keys: BTreeMap<String, serde_json::Value>,
+    /// The files kept in Git LFS here, by repository (`<name>.git`) and SHA-256, and whether each was said to have
+    /// arrived: until then githost only expects it.
+    pub lfs: BTreeMap<(String, String), (Vec<u8>, bool)>,
+    /// How many more of those files arrive before each is answered 500; no end to them, unless set.
+    pub lfs_takes: Option<usize>,
+    /// The owner's storage is full: a batch that names a file githost hasn't got is refused, in the plan's words.
+    pub lfs_full: bool,
+    /// The most one of those files may be.
+    pub lfs_most: Option<u64>,
+    /// Files pass through githost, as where it can't sign an address in its storage.
+    pub lfs_through: bool,
+    /// Files an administrator removed, by SHA-256: a batch says so of each it wants again.
+    pub lfs_removed: std::collections::BTreeSet<String>,
+    /// A file over this many bytes is never answered: what sends it waits until its time is up.
+    pub lfs_slow_over: Option<usize>,
+    /// Files over 8 MiB arriving now, and the most there were at once.
+    pub lfs_large_now: (usize, usize),
 }
 
 pub struct Fake {
@@ -294,6 +313,15 @@ impl Fake {
             .unwrap_or_else(PoisonError::into_inner)
             .too_large
             .insert(format!("{name}.git"));
+    }
+
+    /// The file kept in Git LFS that `name` has as `oid`, once it was said to have arrived.
+    pub fn large(&self, name: &str, oid: &str) -> Option<Vec<u8>> {
+        let g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.lfs
+            .get(&(format!("{name}.git"), oid.to_string()))
+            .filter(|(_, said)| *said)
+            .map(|(held, _)| held.clone())
     }
 
     /// Take `n` more pushes to `name`, and then none until it's told again.
@@ -476,6 +504,27 @@ impl Fake {
     }
 }
 
+/// Whether githost takes `refname` from `login`, as repo's can.ts has it (`checkEnded`, and `keepRole` for a codespace's
+/// save, whose name has the codespace in it): under `ended/`, a time, and a folder after it where there's more than one.
+fn takes_ended_name(login: &str, refname: &str) -> bool {
+    let Some(rest) = refname.strip_prefix("refs/heads/ended/") else {
+        return true;
+    };
+    let Some((whose, name)) = rest.rsplit_once('/') else {
+        return false;
+    };
+    let (time, folder) = name.split_once('-').unwrap_or((name, ""));
+    let shape: String = time
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '0' } else { c })
+        .collect();
+    (whose == login || whose.contains('/'))
+        && ["00000000T0000Z", "00000000T000000Z"].contains(&shape.as_str())
+        && folder
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 fn basic_login(rq: &tiny_http::Request) -> Option<(String, String)> {
     let h = rq
         .headers()
@@ -561,6 +610,84 @@ fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOn
     until(&mut ws);
     let _ = ws.close(None);
     let _ = ws.flush();
+}
+
+/// A file sent to be kept in Git LFS: none if githost takes no more, or it isn't the one it was named as.
+fn lfs_put(g: &mut State, repo: &str, oid: &str, body: Vec<u8>) -> u16 {
+    use sha2::Digest;
+    if githostd::util::hex(&sha2::Sha256::digest(&body)) != oid {
+        return 400;
+    }
+    match &mut g.lfs_takes {
+        Some(0) => return 500,
+        Some(left) => *left -= 1,
+        None => {}
+    }
+    g.lfs.insert((repo.into(), oid.into()), (body, false));
+    200
+}
+
+/// git-lfs's API, as apps/git's lfs.ts answers it to somebody who may push, and may be let read nothing.
+fn lfs(rq: tiny_http::Request, g: &mut State, repo: &str, what: &str, body: Vec<u8>) {
+    use serde_json::{Value, json as j};
+    if what.len() == 64 {
+        let status = lfs_put(g, repo, what, body);
+        return json(rq, status, j!({}));
+    }
+    let asked: Value = serde_json::from_slice(&body).unwrap();
+    let key = |o: &Value| (repo.to_string(), o["oid"].as_str().unwrap().to_string());
+    if what == "verify" {
+        return match g.lfs.get_mut(&key(&asked)) {
+            Some((held, said)) if held.len() as u64 == asked["size"].as_u64().unwrap() => {
+                *said = true;
+                json(rq, 200, j!({}))
+            }
+            _ => json(rq, 422, j!({ "message": "This file didn't arrive whole." })),
+        };
+    }
+    if asked["operation"] != "upload" || !asked["ref"]["name"].is_string() {
+        return json(rq, 403, j!({ "message": "This agent was stopped" }));
+    }
+    let port = rq
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Host"))
+        .and_then(|h| h.value.as_str().rsplit(':').next().map(str::to_string))
+        .unwrap();
+    let mut objects = Vec::new();
+    // Each once, as githost answers one that's named twice.
+    let mut named = std::collections::BTreeSet::new();
+    for o in asked["objects"].as_array().unwrap() {
+        if !named.insert(key(o)) {
+            continue;
+        }
+        let (oid, size) = (&o["oid"], o["size"].as_u64().unwrap());
+        if g.lfs.get(&key(o)).is_some_and(|(_, said)| *said) {
+            objects.push(j!({ "oid": oid, "size": size }));
+        } else if g.lfs_full {
+            let why = "This upload would add 1 MB to mona's 5 GB of storage, past 5 GB. Nothing of it was kept.";
+            return json(rq, 403, j!({ "message": why }));
+        } else if g.lfs_most.is_some_and(|most| size > most) {
+            objects.push(j!({ "oid": oid, "size": size, "error": { "code": 422, "message": "This file is too large" } }));
+        } else {
+            let at = format!("http://127.0.0.1:{port}/{repo}/info/lfs/objects");
+            let oid = oid.as_str().unwrap();
+            let to = if g.lfs_through {
+                format!("{at}/{oid}")
+            } else {
+                format!("http://localhost:{port}/storage/{repo}/{oid}")
+            };
+            let mut told = j!({ "oid": oid, "size": size, "actions": {
+                "upload": { "href": to, "header": { "x-signed": "yes" } },
+                "verify": { "href": format!("{at}/verify") },
+            } });
+            if g.lfs_removed.contains(oid) {
+                told["removed"] = true.into();
+            }
+            objects.push(told);
+        }
+    }
+    json(rq, 200, j!({ "transfer": "basic", "objects": objects }));
 }
 
 fn handle(
@@ -679,6 +806,15 @@ fn handle(
                     g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
                 }
             });
+        }
+        if rest.starts_with("keep/") {
+            let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+            if g.keeps_refused {
+                g.calls.push((method.clone(), path.clone(), v.clone()));
+                cv.notify_all();
+                drop(g);
+                return json(rq, 404, serde_json::json!({"error": "no such keep"}));
+            }
         }
         if rest == "jobs/take" {
             let wait = v["wait"].as_u64().unwrap_or(0).min(5);
@@ -999,6 +1135,34 @@ fn handle(
         return json(rq, 200, serde_json::json!({"recorded": 1}));
     }
 
+    // githost's storage, at an address of its own that needs no credential, and is given none.
+    if let Some((repo, oid)) = path
+        .strip_prefix("/storage/")
+        .and_then(|at| at.split_once('/'))
+    {
+        let has = |name: &'static str| rq.headers().iter().any(|h| h.field.equiv(name));
+        let status = if has("Authorization") || !has("x-signed") {
+            403
+        } else {
+            let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if g.lfs_slow_over.is_some_and(|most| body.len() > most) {
+                drop(g);
+                std::thread::sleep(Duration::from_secs(25));
+                return;
+            }
+            if body.len() > 8 << 20 {
+                g.lfs_large_now.0 += 1;
+                g.lfs_large_now.1 = g.lfs_large_now.1.max(g.lfs_large_now.0);
+                drop(g);
+                std::thread::sleep(Duration::from_millis(500));
+                g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+                g.lfs_large_now.0 -= 1;
+            }
+            lfs_put(&mut g, repo, oid, body)
+        };
+        return respond(rq, status, "text/plain", vec![]);
+    }
+
     // Git over smart HTTP: /<name>.git/info/refs?service=… and /<name>.git/git-…-pack.
     let Some((login, pass)) = basic_login(&rq) else {
         let h =
@@ -1043,6 +1207,10 @@ fn handle(
             }
             g.held -= 1;
         }
+    }
+    if let Some(what) = op.strip_prefix("info/lfs/objects/") {
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        return lfs(rq, &mut g, repo, what, body);
     }
     let service = if op == "info/refs" {
         query.strip_prefix("service=").unwrap_or("").to_string()
@@ -1127,16 +1295,20 @@ fn handle(
         }
         // The first command: a length, the old id, the new one and the ref.
         let command = String::from_utf8_lossy(&body[..body.len().min(400)]).into_owned();
-        if g.ruled.contains(repo) && !command[4..].starts_with(&"0".repeat(40)) {
+        let refname = command.split([' ', '\0']).nth(2).unwrap_or("");
+        let no = if g.ruled.contains(repo) && !command[4..].starts_with(&"0".repeat(40)) {
+            Some("protected: merge commits are not allowed (required_linear_history)")
+        } else if !takes_ended_name(&login, refname) {
+            Some("refs/heads/ended/* takes only an agent's own ended work")
+        } else {
+            None
+        };
+        if let Some(no) = no {
             drop(g);
-            let refname = command.split([' ', '\0']).nth(2).unwrap_or("");
-            let report: String = [
-                "unpack ok\n".to_string(),
-                format!("ng {refname} protected: merge commits are not allowed (required_linear_history)\n"),
-            ]
-            .iter()
-            .map(|l| format!("{:04x}{l}", l.len() + 4))
-            .collect();
+            let report: String = ["unpack ok\n".to_string(), format!("ng {refname} {no}\n")]
+                .iter()
+                .map(|l| format!("{:04x}{l}", l.len() + 4))
+                .collect();
             return respond(
                 rq,
                 200,

@@ -1,6 +1,7 @@
 // The notify recorder (event-path D) over real DO SQL: an issue's events, appended by the issues
 // aspect's own ops, recorded against a fake outbox (piece A's writer stands in), and the rule's
 // edges in the pure recipients function.
+import { MODS_ID } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
@@ -624,6 +625,39 @@ describe("notify at ingest: the recorder", () => {
     ).toBe(JSON.stringify({ from: "private" }));
     const late = out.late.find((e) => e.type === "issues.comment_created");
     expect(told(late?.puts ?? [])["inbox:" + String(AGENT)]).toBeUndefined();
+  });
+
+  it("tells nobody that a mod's list named an issue, though its timeline says so", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const opened = (title: string, body: string, by: typeof owner) =>
+        IssuesOps.openIssue(
+          access,
+          by,
+          { create: { title, body }, mentions: [] },
+          T0,
+        ).number;
+      const b = opened("Cron", "", person);
+      const after = EventsSql.lastSeq(sql);
+      opened("What landed", `- #${String(b)} Cron`, {
+        ...owner,
+        actor: { accountId: MODS_ID, ownerId: null },
+      });
+      const named = recordAll(access, after).filter(
+        (e) => e.type === "issues.cross_referenced",
+      );
+      return {
+        puts: named.flatMap((e) => e.puts),
+        named: named.length,
+        listed: IssuesSql.hasCrossReference(
+          sql,
+          b,
+          access.context.entity.repoId,
+          b + 1,
+        ),
+      };
+    });
+    expect(out).toEqual({ puts: [], named: 1, listed: true });
   });
 
   it("quotes a comment by its author, and the passage that mentions someone, from the row", async () => {

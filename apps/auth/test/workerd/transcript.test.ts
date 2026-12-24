@@ -2501,6 +2501,53 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       expect((await ask(of)).status).toBe(422);
   });
 
+  it("says where the conversation stays on its computer, from when to when, for a message it has no line of (githost#987)", async () => {
+    await world();
+    await doing("working");
+    const write = writer();
+    const stays = (why: string): string =>
+      JSON.stringify({ type: "githost", kept: why }) + "\n";
+    await write(woke(0, words(1, "Hello")) + says(2, "Hello."));
+    expect((await answersTo([2]))[0]).toBeUndefined();
+    await write(stays("data-rule"));
+    // The turn it began in is the first message's, and more of what was said in it may have stayed.
+    expect(await answersTo([2, 1])).toMatchObject([
+      { over: false, keptBackIn: { from: AT + 2000, to: null } },
+      { first: { text: "Hello." }, keptBack: true },
+    ]);
+    await doing("idle");
+    expect((await answersTo([2]))[0]?.over).toBe(true);
+    // It comes again, and what came between stays there.
+    await write(woke(60, words(3, "And now?")) + says(61, "Now I can."));
+    expect(await answersTo([3, 2])).toMatchObject([
+      { first: { text: "Now I can." } },
+      { keptBackIn: { from: AT + 2000, to: AT + 60_000 } },
+    ]);
+    expect((await answersTo([3]))[0]?.keptBack).toBeUndefined();
+    expect(await answersTo([2], "stranger")).toEqual([]);
+  });
+
+  it("says that all of it stays there, where nothing else ever came, and nothing for what was kept from before a yes", async () => {
+    await world();
+    await doing("idle");
+    const write = writer();
+    await write('{"type":"githost","kept":"before-yes"}\n');
+    expect(await answersTo([1])).toEqual([]);
+    await inAgent((c) => {
+      c.sql.exec("DELETE FROM TranscriptPart");
+      c.sql.exec("DELETE FROM Transcript");
+    });
+    await writer()('{"kept":"rules-unknown","type":"githost"}\n');
+    expect(await answersTo([1])).toEqual([
+      {
+        session: "s1",
+        delivery: ringOf(1),
+        over: true,
+        keptBackIn: { from: 0, to: null },
+      },
+    ]);
+  });
+
   it("costs an append two rows more, and a page's messages, each in a session of its own, no more than their route says", async () => {
     await world();
     await setChain("agent", ["admin", "person"]);

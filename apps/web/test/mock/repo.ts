@@ -6816,10 +6816,12 @@ function agentsSpent(url: URL): Response {
           ...one,
           below: 0,
           lastAt: Date.now() - 6 * 3_600_000 - 60_000,
+          now: false,
           on: [{ goal: "", ...one }],
         },
       ],
       agentsCount: 1,
+      spendingNow: { agents: 0, more: false, who: [] },
       goals: [{ goal: "", ...one }],
     });
   }
@@ -6845,6 +6847,7 @@ function agentsSpent(url: URL): Response {
         ...spent(12),
         below: 5_000_000,
         lastAt: Date.now(),
+        now: true,
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6857,10 +6860,19 @@ function agentsSpent(url: URL): Response {
         ...spent(5, 1),
         below: 0,
         lastAt: null,
+        now: false,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],
     agentsCount: 4,
+    // Those not in the list are, too.
+    spendingNow: {
+      agents: 6,
+      more: false,
+      who: ["ledger-bot", "tern", "plover", "knot", "dunlin"].map(
+        (login, i) => ({ accountId: i === 0 ? 201 : 210 + i, login }),
+      ),
+    },
     goals: [
       { goal: issue, ...spent(9) },
       { goal: '"Tidy the <docs>"', ...spent(5, 1) },
@@ -8002,7 +8014,7 @@ function auditPage(now: number, by: string | null): Audit.Page {
     entry: {
       v: 1,
       act,
-      at: now - (5 - seq) * H,
+      at: now - (7 - seq) * H,
       by: {
         kind: "user",
         id: act === "accept" ? 103 : 101,
@@ -8016,8 +8028,25 @@ function auditPage(now: number, by: string | null): Audit.Page {
     },
   });
   const hopper = { kind: "account", id: 103 } as const;
+  const laptop = { kind: "computer", id: "d03051aa6c7643e3" } as const;
+  const added = { name: "sams-laptop", kind: "local", createdBy: 101 };
+  const { entry: left, ...leftIn } = entry(7, "leave", {
+    what: "computer",
+    who: null,
+    on: laptop,
+    before: { ...added, removedAs: "self" },
+    after: null,
+  });
   return {
     entries: [
+      { ...leftIn, entry: { ...left, by: null, through: null } },
+      entry(6, "join", {
+        what: "computer",
+        who: null,
+        on: laptop,
+        before: null,
+        after: added,
+      }),
       entry(5, "admin", {
         what: "role",
         who: hopper,

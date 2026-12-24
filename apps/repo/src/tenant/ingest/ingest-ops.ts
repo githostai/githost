@@ -533,6 +533,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             // A cause this table doesn't have yet is read as none.
             cause: causeOfWire(v.cause),
             last: v.last,
+            ...(v.unbegun === true ? { unbegun: true } : {}),
             asks: v.asks,
             asksAt: v.asks === null ? null : v.asksAt,
             asksOn: v.asks === null ? null : v.asksOn,
@@ -1104,7 +1105,7 @@ function applyEvent(
       ListingSql.setNames(sql, e.accountId, { name: e.name });
       return true;
     case "account/run": {
-      const run = {
+      const run: Listing.Run = {
         state: e.state,
         since: e.since,
         session: e.session,
@@ -1112,6 +1113,7 @@ function applyEvent(
         rests: e.rests,
         cause: e.cause,
         last: e.state === "none" ? e.last : null,
+        ...(e.state === "none" && e.unbegun === true ? { unbegun: true } : {}),
       };
       if (e.asks !== null && e.asksAt !== null)
         WaitingActor.askedOne(sql, e.accountId, e.asks, e.asksAt);

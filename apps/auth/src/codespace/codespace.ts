@@ -87,13 +87,15 @@ interface CodespaceLeft {
 
 /**
  * Why a clone's work couldn't be saved, where somebody can do something about it: its owner's storage is used up, or
- * it holds keys push protection refuses. `parts`: nothing is wrong, and it's so large that the next try goes on with it.
+ * it holds keys push protection refuses. `slow`: a file kept in Git LFS had all the time one its size is given, and
+ * didn't arrive. `parts`: nothing is wrong, and it's so large that the next try goes on with it.
  */
-type CodespaceUnsavedFor = "storage" | "secrets" | "parts";
+type CodespaceUnsavedFor = "storage" | "secrets" | "slow" | "parts";
 
 const UNSAVED_FOR: readonly CodespaceUnsavedFor[] = [
   "storage",
   "secrets",
+  "slow",
   "parts",
 ];
 
@@ -1025,8 +1027,28 @@ export type {
   CodespaceStop as Stop,
   CodespaceVal as Val,
 };
+/**
+ * What a notice of its delete says of its agents that never began, for want of a Claude sign-in there; else empty
+ * (githost/githost#983). Only where its machine said that nobody is signed in: not known is not a no.
+ */
+function unbegunWords(
+  c: Pick<CodespaceVal, "agents" | "signedIn" | "everSignedIn">,
+): string {
+  if (c.agents === 0 || c.signedIn !== false || c.everSignedIn) return "";
+  return (
+    (c.agents === 1
+      ? " An agent there hasn't begun"
+      : " " + String(c.agents) + " agents there haven't begun") +
+    ", as you never signed in to Claude there. What " +
+    (c.agents === 1
+      ? "the agent was asked stays on its page."
+      : "they were asked stays on their pages.")
+  );
+}
+
 export {
   SAVE_WHY_MAX,
+  unbegunWords,
   keepCloneName,
   leftIn,
   leftNames,
