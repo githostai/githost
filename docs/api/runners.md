@@ -803,7 +803,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
   `cut` says how.
 - `fresh`: renew: end the live session `ends` and start the new one `session` in the same folder.
 - `stop`: end the session, keeping its work. Work it hadn't pushed goes to a new branch,
-  `ended/<agent>/<time>` (a time such as `20261214T231507Z`). An agent may create its own
+  `ended/<agent>/<time>` (a time such as `20261214T231507Z`). Work in another worktree or clone of the same
+  repository goes to `ended/<agent>/<time>-<folder>`. An agent may create its own
   ended branch in any repository it may write to, even outside its ref scope, but never update,
   force or delete one, nor touch another's. Branch protection and path limits still apply.
   If githost says to wait, the runner waits as long as it's told and tries again, for up to five

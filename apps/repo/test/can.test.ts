@@ -905,6 +905,42 @@ describe("can: an agent's ended work", () => {
     ).toEqual(refused(403, "forbidden"));
   });
 
+  it("creates one more for each other worktree or clone of the repository, named for its folder (githost#989)", async () => {
+    const at = "refs/heads/ended/builder-7/20261213T231507Z";
+    const answer = (ref: string, how: Parameters<typeof push>[1]) =>
+      decide({
+        claims: agent(),
+        action: "contents:write",
+        params: push(ref, how),
+        reach,
+      });
+    for (const ref of [
+      at,
+      at + "-gh-fix",
+      at + "-gh_fix-2",
+      at + "-",
+      at + "--2",
+    ])
+      expect(await answer(ref, { create: true }), ref).toMatchObject({
+        ok: true,
+      });
+    for (const ref of [
+      at + "/x",
+      at + "-gh/fix",
+      at + "x",
+      at + "-gh.fix",
+      "refs/heads/ended/builder-7/gh-fix",
+      "refs/heads/ended/other/20261213T231507Z-gh-fix",
+    ])
+      expect(await answer(ref, { create: true }), ref).toEqual(
+        refused(403, "forbidden"),
+      );
+    for (const how of [{}, { force: true }, { delete: true }])
+      expect(await answer(at + "-gh-fix", how), JSON.stringify(how)).toEqual(
+        refused(403, "forbidden"),
+      );
+  });
+
   it("is an administrator's to update, force or delete, audited, and still no one's to make for another", async () => {
     const skipped: (readonly string[])[] = [];
     const tell = (a: Answer) => {

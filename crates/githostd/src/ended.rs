@@ -1206,12 +1206,16 @@ fn keep_inner(
 
     // A linked worktree shares its repository's remote, and so would its ended branch, as does
     // another clone of the same repository: each gets one of its own, named for its folder.
-    let folder = file_name(
+    let folder: String = file_name(
         &repo_dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-    );
+    )
+    .chars()
+    // With the time before it, one a disk still takes as a file's name, as a clone keeps a branch.
+    .take(100)
+    .collect();
     let first = if linked(repo_dir) {
         format!("{}-{folder}", ctx.branch)
     } else {
