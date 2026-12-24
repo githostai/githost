@@ -103,6 +103,9 @@ The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
     omitted?}`. `status` is `A`, `M`, `D` or `R` (a rename of the same content, with `from`). `size` is the file's
     size in bytes after the push, however large it is; a deleted file and a submodule have none. So a change that isn't `D` and has
     neither `size` nor `omitted` leaves a submodule there, at the commit in `newOid`.
+  - `changes` is the difference between `old` and `new`, and says nothing of the commits in between. A file that one commit
+    adds and a later one in the same push deletes isn't in it, though it's in the history from then on, and in every clone. So
+    a hook that keeps something out, such as a key or a large file, should say to change the commit that adds it.
   - Return nothing to pass, or `{refuse: "message"}` to refuse. Say what to do instead: the
     message is all the pusher sees.
   - `next(e)` runs the hooks beneath this one and resolves to their answer: `null` for a pass, or
