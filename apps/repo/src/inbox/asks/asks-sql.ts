@@ -4,11 +4,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/asks/0001-asks.sql";
+import migration0002 from "../../../migrations/asks/0002-lane.sql";
 import { isInt } from "../../tenant/tenant-parse.ts";
 import { parseText } from "../inbox-json.ts";
 
 const asksMigrations: readonly Migration[] = [
   { aspect: "asks", version: 1, name: "asks", sql: migration0001 },
+  { aspect: "asks", version: 2, name: "lane", sql: migration0002 },
 ];
 
 interface Ask {

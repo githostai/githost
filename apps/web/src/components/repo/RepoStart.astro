@@ -18,6 +18,7 @@ import { COPY } from "../../lib/brand-copy";
 import { viewerCan } from "../../lib/can";
 import { addFilePath, settingsPath } from "../../lib/format";
 import type { SavedWork } from "../../lib/repo/saved";
+import { tokenAskQuery } from "../../lib/tokens";
 import SavedStart from "./SavedStart.astro";
 import RepoStarting from "./RepoStarting.astro";
 import { AGENT_IS, SIGN_IN_AS_YOU } from "../../lib/start";
@@ -57,8 +58,8 @@ const admin = viewerCan(repo, "administration:write");
   {writer && (<>
     <Steps>
       <Step n={1} title="Make a token">
-        <p>{SIGN_IN_AS_YOU} If you joined with GitHub, Google or single sign-on, you have none yet: make one under Settings › Tokens, with Contents read and write. It's shown once.</p>
-        <Button slot="action" href={`${settingsPath("tokens")}?new=1#new`} icon="id-badge">New token</Button>
+        <p>{SIGN_IN_AS_YOU} If you joined with GitHub, Google or single sign-on, you have none yet. The form opens filled in for this repository, and shows the token once. To bring all of a repository's branches and tags, add Administration there, read and write.</p>
+        <Button slot="action" href={`${settingsPath("tokens")}?${tokenAskQuery({ repo: name, permissions: { contents: "write", workflows: "write" } })}#new`} icon="id-badge">New token</Button>
       </Step>
       <Step n={2} title="Push the first commit">
         <p>From a repository of your own with a commit in it:</p>

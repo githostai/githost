@@ -67,9 +67,9 @@ const readPolicy: Queue.TypePolicy = {
     "Someone marked everything read: what one request didn't reach would stay unread with nothing to " +
     "mark it later. Queued because it's a page at a time; it can throw only on a bug.",
   cost: 0,
-  // A page of READ_PAGE threads and their slots, and the next turn queued: measured, 451 read and
-  // 102 written.
-  rows: { read: 480, written: 110 },
+  // A page of READ_PAGE threads and their slots, and the next turn queued: measured, 501 read and
+  // 202 written.
+  rows: { read: 530, written: 210 },
 };
 
 /**

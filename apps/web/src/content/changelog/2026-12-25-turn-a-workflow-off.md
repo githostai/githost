@@ -1,7 +1,7 @@
 ---
 title: "Turn a workflow off from its page"
 date: "2026-12-25"
-order: 4
+order: 9
 added: "2026-12-25T18:00:00Z"
 docs:
   label: "Turn a workflow off"

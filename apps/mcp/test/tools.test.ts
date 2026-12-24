@@ -13,6 +13,7 @@ import {
   SUPERVISOR_TOOLS,
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
+import { endsAsking } from "../src/tools/asks-kit.ts";
 import { type Tool, named, object } from "../src/tools/tool.ts";
 import { ASKED } from "./asked.ts";
 import type * as Account from "@githost/auth/account";
@@ -33,7 +34,7 @@ import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Projects from "@githost/repo/projects";
 import type * as PushHooks from "@githost/repo/pushhooks";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
@@ -4182,6 +4183,14 @@ describe("the issue tools", () => {
       expect(at(refused.body, "result", "isError")).toBe(true);
     }
     expect(repoWork(w)).toHaveLength(1);
+    // The same words unmarked: only the agent knows whether it's stuck, so it's told while it can say so.
+    const unmarked = await comment({
+      markdown: "@mona, may I have write here?",
+      asks: undefined,
+    });
+    expect(JSON.stringify(at(unmarked.body, "result", "content"))).toContain(
+      "If you can't, ask it again with asks: true",
+    );
   });
 
   it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
@@ -4960,6 +4969,30 @@ describe("the pull request tools", () => {
     });
     expect(at(out, "head")).toEqual({ ref: "fix", sha: HEAD, repo_id: 501 });
     expect(at(out, "url")).toMatch(/\/mona\/kiosk\/pull\/7$/);
+  });
+
+  it("pull_request names no source repository where it was copied from GitHub, from a fork there (githost#605)", async () => {
+    const w = fakeWorld({
+      repo: (sent) =>
+        sent.path === "/pulls/7"
+          ? {
+              status: 200,
+              body: {
+                ...PULL,
+                head: { ...PULL.head, repoId: Pulls.NEVER_HERE, goneAt: 1 },
+              } satisfies Pulls.Stored,
+            }
+          : repoAnswer(sent),
+    });
+    const r = await callTool(w, w.accounts.person.token, "pull_request", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    expect(at(r.body, "result", "structuredContent", "head")).toEqual({
+      ref: "fix",
+      sha: HEAD,
+      repo_id: null,
+    });
   });
 
   it("pull_request says that approving it merges it, and what base its reader last read it on (githost#971, githost#972)", async () => {
@@ -7615,6 +7648,22 @@ describe("send", () => {
         },
       },
     ]);
+    // Left unmarked, a question to a person is said to leave their list (githost#157): not one to an agent.
+    const saysOf = async (to: string, text: string): Promise<string> => {
+      const plain = fakeWorld({ inbox: answerFor });
+      const sent = await callTool(plain, plain.accounts.agent.token, "send", {
+        to,
+        text,
+      });
+      return String(at(sent.body, "result", "structuredContent", "says"));
+    };
+    expect(await saysOf("mona", "Feet or meters?")).toContain(
+      "If you can go on without their answer, there's nothing to do",
+    );
+    expect(await saysOf("mona/scout", "Feet or meters?")).toBe(
+      "sent to mona/scout",
+    );
+    expect(await saysOf("mona", "I used meters.")).toBe("sent to mona");
     // Taken back, the answer says so too (githost#886).
     const gone = fakeWorld({ inbox: answerFor });
     const back = await callTool(gone, gone.accounts.agent.token, "send", {
@@ -9077,6 +9126,26 @@ describe("carry_question", () => {
       { open: { ...question, tool: "" } },
     ])
       expect(await send(bad)).toMatchObject({ isError: true });
+  });
+
+  it("says in its text that the session isn't at work yet, by the type the plugin asks again on", async () => {
+    const w = fakeWorld({
+      account: () => ({
+        status: 409,
+        body: { type: "not-running", message: "The session isn't at work" },
+      }),
+    });
+    const { body } = await callTool(
+      w,
+      w.accounts.agent.token,
+      "carry_question",
+      { open: question },
+    );
+    // Claude Code leaves an error's structured content out, so the last line is what the plugin reads (errorOf).
+    const text = at(at(at(at(body, "result"), "content"), 0), "text");
+    expect(
+      JSON.parse(String(text).split("\n").at(-1) ?? "") as unknown,
+    ).toMatchObject({ status: 409, type: "not-running" });
   });
 
   it("says whether its token is a runner's session's, and asks nobody", async () => {
@@ -11522,5 +11591,26 @@ describe("ask_for_key", () => {
     const r = await callTool(w, w.accounts.agent.token, "ask_for_key", rest);
     expect(at(r.body, "result", "isError")).toBe(true);
     expect(repoWork(w)).toEqual([]);
+  });
+});
+
+describe("whether a text ends in a question", () => {
+  it.each([
+    ["Feet or meters?", true],
+    [
+      "The table is ready.\n\n@mona, **may I delete the old charts?** They're two years old.",
+      true,
+    ],
+    ["Should it read `tides.csv`?", true],
+    ["Is it [this one](https://harbor.example/a?b=1)?", true],
+    ["Feet or meters?\n\nI'm going on with meters.", false],
+    ["> Feet or meters?\n\nMeters.", false],
+    ["Meters.\n\n> Feet or meters?", false],
+    ["See https://harbor.example/tides?", false],
+    ["Run this:\n\n```sh\ncurl 'x?'\nwhat now?\n```", false],
+    ["Done.", false],
+    ["", false],
+  ])("%j: %s", (text, asks) => {
+    expect(endsAsking(text)).toBe(asks);
   });
 });

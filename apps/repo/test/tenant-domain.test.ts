@@ -11933,7 +11933,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       );
   });
 
-  it("ranks an outsider on at most 50 repositories a page, beside events in 100 and in 600", async () => {
+  it("ends an outsider's page at once beside events in 100 repositories, and stops at 50 of them beside 600 or 700", async () => {
     const t = tenantName("org");
     const stub = env.TenantDomain.getByName(t);
     /** Private repositories `from`..`to` of org's, an event in each. */
@@ -11969,11 +11969,15 @@ describe("the feed and reviews, as a reader sees them", () => {
     const few = await page();
     await more(100, 600);
     const many = await page();
-    console.info(JSON.stringify({ few, many }));
-    // It stops after 50 repositories, with a cursor: the events of the 51st on are the next page's.
-    expect(few).toMatchObject({ shown: 0, cursor: "51" });
+    await more(600, 700);
+    const most = await page();
+    console.info(JSON.stringify({ few, many, most }));
+    // Up to 500 repositories are ranked, so it knows that nothing in them is the reader's.
+    expect(few).toMatchObject({ shown: 0, cursor: null });
+    // Past those it stops after 50, with a cursor: the events of the 51st on are the next page's.
     expect(many).toMatchObject({ shown: 0, cursor: "551" });
-    expect(many.read).toBeLessThanOrEqual(few.read + 2);
+    expect(most).toMatchObject({ shown: 0, cursor: "651" });
+    expect(most.read).toBeLessThanOrEqual(many.read + 2);
   });
 
   it("reads an outsider's page at both caps at once: 1,000 events over 50 repositories, then 60", async () => {
@@ -12023,10 +12027,12 @@ describe("the feed and reviews, as a reader sees them", () => {
     console.info(JSON.stringify({ fifty, more60 }));
     // The feed that's followed all day is held here: its routes declare what one actor's events
     // read (feed-actor.test.ts), ten times as much.
-    for (const way of ["page", "tail"] as const) {
-      expect(more60[way].read, way).toBeLessThanOrEqual(fifty[way].read + 2);
-      expect(fifty[way].read, way).toBeLessThanOrEqual(1_500);
-    }
+    expect(more60.tail.read).toBeLessThanOrEqual(fifty.tail.read + 2);
+    expect(fifty.tail.read).toBeLessThanOrEqual(1_500);
+    // A page that finds nothing goes on to ask which repositories are the reader's: a few rows for
+    // each, in 500 at most.
+    expect(fifty.page.read).toBeLessThanOrEqual(1_800);
+    expect(more60.page.read).toBeLessThanOrEqual(fifty.page.read + 60 * 8);
   });
 
   it("pages the events a member reads, newest first, and shows an outsider none", async () => {
@@ -14978,17 +14984,39 @@ describe("the feed and reviews, as a reader sees them", () => {
       cause: "limit",
       at: ago(40),
     });
-    // Back at work, then a plain sleep and wake between turns, which the history doesn't keep.
+    // Back at work, then a plain sleep and wake between turns: the history doesn't keep them, and where it
+    // stands says each all the same (githost#910).
     await deliver(home, agentStream, [
       run(n(8), 20, "running", "s-new"),
       run(n(9), 15, "asleep", "s-new"),
-      run(n(10), 12, "running", "s-new"),
     ]);
+    const sleeps = { state: "asleep", cause: null, at: ago(15) };
+    const slept = (await list()).find((x) => x.text === "Landing the fix");
+    expect(slept?.sessionNow).toEqual(sleeps);
+    expect(slept?.agentNow).toEqual({ session: "s-new", ...sleeps });
+    for (const path of [
+      "/feed/agents",
+      "/feed/agents/now?ids=" + String(A.agent),
+    ]) {
+      const answer = (await ok(home, "GET", path, as("person"))) as {
+        agents: { agentId: number; now: unknown }[];
+      };
+      expect(
+        answer.agents.find((a) => a.agentId === A.agent)?.now,
+        path,
+      ).toEqual({ session: "s-new", ...sleeps });
+    }
+    await deliver(home, agentStream, [run(n(10), 12, "running", "s-new")]);
     now1 = byText(await list());
-    expect(now1.get("Landing the fix")).toMatchObject({
+    expect(now1.get("Landing the fix")).toEqual({
       state: "running",
       cause: null,
-      at: ago(20),
+      at: ago(12),
+    });
+    // The old session's end stands, whatever the newer one does.
+    expect(now1.get("Waiting for its deploy")).toMatchObject({
+      state: "none",
+      cause: "machine-lost",
     });
     // A failed turn leaves it asleep for its cause: the owner's list of agents says so.
     await deliver(home, agentStream, [
@@ -16234,7 +16262,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(tail.events.map((e) => e.kind)).toEqual(["issues.commented"]);
   });
 
-  it("answers a cursor past a full scan that found nothing the reader sees, never a false end", async () => {
+  it("ends the feed for a reader who sees none of it, however much there is, and pages it for a member", async () => {
     const t = tenantName("org");
     // 2,100 events on org's private repository: the stranger sees none of them.
     for (let b = 0; b < 21; b++)
@@ -16249,23 +16277,8 @@ describe("the feed and reviews, as a reader sees them", () => {
       await ok(t, "GET", "/feed/events?limit=10", as("stranger")),
     );
     expect(first.events).toEqual([]);
-    // The scan stopped at 1,000 rows (seqs 2,100 down to 1,101): the cursor resumes below them.
-    expect(first.cursor).toBe("1101");
-    const last = eventsOf(
-      await ok(
-        t,
-        "GET",
-        "/feed/events?limit=10&cursor=" + String(first.cursor),
-        as("stranger"),
-      ),
-    );
-    // The next 1,000 (1,100 down to 101), then the last hundred and the end.
-    expect(last).toEqual({ events: [], cursor: "101" });
-    expect(
-      eventsOf(
-        await ok(t, "GET", "/feed/events?limit=10&cursor=101", as("stranger")),
-      ),
-    ).toEqual({ events: [], cursor: null });
+    // The end, not a cursor for a scan that ran out: there's nothing of theirs to page to.
+    expect(first.cursor).toBeNull();
     // A member who reads the repository gets full pages.
     const member = eventsOf(
       await ok(t, "GET", "/feed/events?limit=10", as("member")),
@@ -19478,7 +19491,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         [below, [0, { every: null, highest: null }]],
       ]),
     );
-    // Elsewhere the one above's role isn't its own, and its own may not have been heard of here: it isn't told.
+    // Elsewhere too, the one above's role isn't its own, nor is its repository counted (githost#1003).
     await runInDurableObject(
       env.TenantDomain.getByName(home),
       (_: TenantDomain, state: DurableObjectState) => {
@@ -19492,7 +19505,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await stands()).toEqual(
       new Map([
         [A.agent, [2, { every: null, highest: "admin" }]],
-        [below, [1, { every: null, highest: null }]],
+        [below, [0, { every: null, highest: null }]],
       ]),
     );
     await runInDurableObject(
@@ -19519,7 +19532,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await stands()).toEqual(
       new Map([
         [A.agent, [Feed.REPOS_COUNTED, { every: null, highest: null }]],
-        [below, [Feed.REPOS_COUNTED, { every: null, highest: null }]],
+        [below, [0, { every: null, highest: null }]],
       ]),
     );
   });
@@ -22050,6 +22063,72 @@ describe("an agent an agent made", () => {
     // What its maker is given after it was made isn't its own.
     await give(home, REPOS.personRepo, A.agent, "write");
     expect(await role(home, REPOS.personRepo)).toBe(null);
+  });
+
+  it("shows its own roles at another owner's, as that owner tells its home, and not its maker's (githost#1003)", async () => {
+    const drainOrg = (): Promise<void> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(org),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await instance.alarm();
+        },
+      );
+    // person's agents, which org's Tenant holds no row for: their owner from the directory's id blocks.
+    await env.directory
+      .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+      .bind(blockOf(A.agent), A.person)
+      .run();
+    const elsewhere = async (id: number): Promise<unknown> => {
+      const answer = await ok(
+        home,
+        "GET",
+        "/views/repos?accountId=" + String(id),
+        as("person"),
+      );
+      const rows: unknown = Reflect.get(Object(answer), "repos");
+      const all: readonly unknown[] = Array.isArray(rows) ? rows : [];
+      return all
+        .filter((r) => Reflect.get(Object(r), "tenantId") === A.org)
+        .map((r): unknown[] => [
+          Reflect.get(Object(r), "repoId"),
+          Reflect.get(Object(r), "role"),
+        ]);
+    };
+    const sources = async (
+      id: number,
+      chain: readonly number[],
+    ): Promise<unknown> =>
+      (await asWorker(home, "/views/sources", id, chain)).body;
+    await give(org, REPOS.orgRepo, A.agent, "write");
+    await drainOrg();
+    // A lead that writes there makes a helper that reads.
+    await made(WORKER, chainOf(WORKER), { role: "read", repos: "all" });
+    expect(await elsewhere(WORKER)).toEqual([]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({ total: 0 });
+    await drainHome();
+    await drainOrg();
+    expect(await elsewhere(A.agent)).toEqual([[REPOS.orgRepo, "write"]]);
+    expect(await elsewhere(WORKER)).toEqual([[REPOS.orgRepo, "read"]]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({
+      sources: [{ sourceId: A.org, role: null }],
+      total: 1,
+    });
+    // One the helper makes has the helper's there: its home knows where the helper has any.
+    await made(CHILD, chainOf(CHILD));
+    await drainHome();
+    await drainOrg();
+    expect(await elsewhere(CHILD)).toEqual([[REPOS.orgRepo, "read"]]);
+    // Raised by hand there, past its lead's own.
+    await give(org, REPOS.orgRepo, WORKER, "admin");
+    await drainOrg();
+    expect(await elsewhere(WORKER)).toEqual([[REPOS.orgRepo, "admin"]]);
+    // Where it was given nothing, or is taken off, its lead's role isn't shown as its own.
+    await takeOff(org, REPOS.orgRepo, WORKER);
+    await drainOrg();
+    expect(await elsewhere(WORKER)).toEqual([]);
+    expect(await elsewhere(A.agent)).toEqual([[REPOS.orgRepo, "write"]]);
+    expect(await sources(WORKER, chainOf(WORKER))).toMatchObject({ total: 0 });
   });
 
   it("gives an agent a person made nothing through that person", async () => {

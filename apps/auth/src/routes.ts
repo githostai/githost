@@ -3148,7 +3148,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Taken away from three funders, measured at 51 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
     // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
-    // for an open question (githost#841) and for one that nothing holds (githost#918).
+    // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
+    // answered late (githost#1004).
     rows: { read: 51, written: 22 },
   },
   {

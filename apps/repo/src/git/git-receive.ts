@@ -89,7 +89,9 @@ import * as ObjectsSql from "../objects/objects-sql.ts";
 import { readPrefixes, storageKey } from "./git-fetch.ts";
 import {
   pathRefusal,
+  type RefRefusal,
   skippedRules,
+  toldOnce,
   bypassLines,
   unmetChecks,
   growRefusal,
@@ -1124,7 +1126,7 @@ function applyReceive(
     const changed = facts.changed;
     const stored = ProtectionSql.list(sql);
     const rules = stored.map(Protection.summary);
-    const refusals: RefReport[] = [];
+    const refused: RefRefusal[] = [];
     const going: Refs.Command[] = [];
     const bypass = new Set(req.bypass);
     const bypassers = new Set(req.bypassers);
@@ -1149,7 +1151,7 @@ function applyReceive(
       }
       if (c.ref.startsWith(FOR)) {
         if (facts.tips.get(c.new)?.kind === "commit") proposing.push(c);
-        else refusals.push({ ref: c.ref, error: NOT_A_COMMIT });
+        else refused.push({ ref: c.ref, error: NOT_A_COMMIT });
         continue;
       }
       const grow = addsTo(c)
@@ -1205,7 +1207,7 @@ function applyReceive(
         own ?? held ?? (hook === undefined ? null : { error: hook });
       const pastChecks = unmet.length > 0;
       if (pastChecks) unmetAt.set(c.ref, unmet);
-      if (refusal !== null) refusals.push({ ref: c.ref, ...refusal });
+      if (refusal !== null) refused.push({ ref: c.ref, ...refusal });
       else
         going.push({
           name: c.ref,
@@ -1223,17 +1225,15 @@ function applyReceive(
           title: facts.tips.get(c.new)?.subject,
         });
     }
+    const { refs: refusals, lines: refusedLines } = toldOnce(refused);
     if (
       going.length + proposing.length + gone.length === 0 ||
       (req.atomic && refusals.length > 0)
     )
-      return end(
-        "push refused",
-        "atomic push failed",
-        "ok",
-        refusals,
-        hookLines,
-      );
+      return end("push refused", "atomic push failed", "ok", refusals, [
+        ...hookLines,
+        ...refusedLines,
+      ]);
 
     const session = recordedSession(
       context.env.PUBLIC_ORIGIN,
@@ -1526,6 +1526,7 @@ function applyReceive(
         fanout.lines.length +
         ignored.length +
         lfs.length +
+        refusedLines.length +
         gone.length ===
       0
         ? {}
@@ -1539,6 +1540,7 @@ function applyReceive(
               ...ignored,
               ...lfs,
               ...told.lines,
+              ...refusedLines,
             ],
           }),
       ...(told.link === null ? {} : { link: told.link }),
