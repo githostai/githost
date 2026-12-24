@@ -84,7 +84,7 @@ function told(ctx: ToolContext, login: string, q: Question.View): string {
       ? []
       : [
           (runs.kind === "server"
-            ? "What the server says the tool does:\n"
+            ? `What ${runs.server ?? "the server"} says the tool does:\n`
             : "What the agent says it's for, in its own words:\n") +
             quoted(reason),
         ]),

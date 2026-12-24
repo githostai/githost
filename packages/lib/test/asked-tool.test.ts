@@ -222,3 +222,15 @@ void test("two steps are the same by what they do, not by how the agent describe
   );
   assert.equal(sameStep("Bash", "make deploy"), undefined);
 });
+
+void test('a server\'s tool names its server, and one named like githost is only "the server" (githost/githost#948)', () => {
+  const server = (tool: string) => askedTool(tool, "{}").server;
+  assert.equal(server("mcp__linear__create_issue"), "linear");
+  assert.equal(
+    server("mcp__claude_ai_Linear__create_issue"),
+    "claude.ai Linear",
+  );
+  assert.equal(server("mcp__githost__send"), "the server");
+  assert.equal(server("mcp__Git_Host__send"), "the server");
+  assert.equal(server("Bash"), null);
+});

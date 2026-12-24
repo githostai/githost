@@ -120,7 +120,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   {!asks && !untold && (runs.shown.length > 0 || shows) && <div class="ask-body">
     {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
     {/* The server's word for it, which githost can't check: never put as the agent's or as githost's. */}
-    {runs.kind === "server" && open && (serverSays === null || serverSays === "" ? <p class="ask-about">githost wasn't given the server's own description of this.</p> : <><p class="ask-label">What the server says this does</p><blockquote class="ask-says">{serverSays}</blockquote></>)}
+    {runs.kind === "server" && open && (serverSays === null || serverSays === "" ? <p class="ask-about">githost wasn't given {visibleName(runs.server ?? "the server")}'s own description of this.</p> : <><p class="ask-label">What {visibleName(runs.server ?? "the server")} says this does</p><blockquote class="ask-says">{serverSays}</blockquote></>)}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}
     {runs.shown.map((t) => (
       <>
