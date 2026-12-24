@@ -1626,8 +1626,8 @@ export default function Transcript(p: Props) {
                     : state === "running"
                       ? "Still going. Reload for more of it."
                       : "Reload for anything after this.";
-  // Starting (or being woken) with nothing said yet, the box says so itself: "It worked, and no
-  // transcript was received" over "Starting…" read as two states. The bar then only announces it.
+  // Starting (or being woken) with nothing said yet, the box says so itself: that a conversation
+  // hasn't reached githost, over "Starting…", read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";
   const earlier = p.first.before !== null && (
     <>
@@ -1683,7 +1683,7 @@ export default function Transcript(p: Props) {
                             ? "Nothing after this yet."
                             : "That's the end of the conversation."
                         : p.reported
-                          ? "It worked, and no transcript was received."
+                          ? "This session did some work, but its conversation hasn't reached githost."
                           : live
                             ? "Nothing here yet: its computer sends the conversation at each turn's end."
                             : "This session left no transcript."}
