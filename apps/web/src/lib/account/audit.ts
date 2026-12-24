@@ -185,6 +185,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   codespace: "codespace",
   "computer-workflows": "which repositories' workflows a computer runs",
   "workflow-calls": "whether other repositories may call its workflows",
+  workflow: "workflow turned off or on",
   "writers-bring": "whether people may bring their own agents",
   block: "blocked",
   computer: "computer",
@@ -654,6 +655,7 @@ const SAID = new Set([
   "computer",
   "computer-use",
   "computer-workflows",
+  "workflow",
 ]);
 
 /** The dates an agent's own entry gets as it ends, and loses as it's restored. */
@@ -890,6 +892,15 @@ function sentenceOf(
       return after?.["allowed"] === true
         ? `${by} let the owner's other repositories call ${r.on}'s workflows`
         : `${by} stopped the owner's other repositories calling ${r.on}'s workflows`;
+    case "workflow": {
+      // By its file, which is its own: a workflow's name is whatever its file says.
+      const file = String((after ?? before)?.["path"])
+        .split("/")
+        .pop();
+      return after?.["state"] === "active"
+        ? `${by} turned the workflow ${file} on ${r.on} back on`
+        : `${by} turned off the workflow ${file} on ${r.on}`;
+    }
     case "writers-bring":
       return after?.["allowed"] === false
         ? `${by} stopped people bringing their own agents to ${r.on}'s private and internal repositories`

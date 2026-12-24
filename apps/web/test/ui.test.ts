@@ -3589,6 +3589,50 @@ void describe("server rendering", () => {
     assert.match(idle, /Nothing starts this workflow\./);
     assert.doesNotMatch(idle, /billing#machines/);
     assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
+    // Somebody who writes here turns CI off, sees who did, and turns it back on; each button says which way.
+    const turn = (cookie: string, action: string) =>
+      fetch(`${base}/acceptance/atlas/actions?workflow=1`, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${cookie}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: `action=${action}`,
+      });
+    assert.match(byFile, /name="action" value="off"/);
+    assert.match(
+      (await turn(SESSION, "off")).headers.get("location") ?? "",
+      /^\/acceptance\/atlas\/actions\?workflow=1&done=CI\+is\+off\./,
+    );
+    const offPage = await get("/acceptance/atlas/actions?workflow=1");
+    // Its file isn't read: there's no running it by hand.
+    assert.equal(offPage.headers.get("x-githost-web-subrequests"), "9");
+    const isOff = await offPage.text();
+    assert.match(isOff, /This workflow is off: nothing starts it\./);
+    assert.match(isOff, /Turned off by/);
+    assert.match(isOff, /name="action" value="on"/);
+    assert.doesNotMatch(isOff, /name="action" value="off"|Run workflow/);
+    // What it cost this month is still so.
+    assert.match(isOff, /billing#machines/);
+    const readerSees = await fetch(
+      `${base}/acceptance/atlas/actions?workflow=1`,
+      { headers: { cookie: `githost_session=${AGENT_SESSION}` } },
+    );
+    const seen = await readerSees.text();
+    assert.match(seen, /This workflow is off: nothing starts it\./);
+    assert.doesNotMatch(seen, /name="action" value="o/);
+    // Nobody who only reads turns it, whatever they send.
+    await turn(AGENT_SESSION, "on");
+    assert.match(
+      await (await get("/acceptance/atlas/actions?workflow=1")).text(),
+      /This workflow is off/,
+    );
+    assert.match(
+      (await turn(SESSION, "on")).headers.get("location") ?? "",
+      /done=CI\+is\+on\+again\./,
+    );
     // And one that isn't among the workflows listed, with its runs.
     const beyond = await (
       await get("/acceptance/atlas/actions?workflow=past-the-page.yml")

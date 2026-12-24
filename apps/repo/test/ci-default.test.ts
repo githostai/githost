@@ -260,7 +260,7 @@ const stateOf = (w: World, path: string) =>
 
 const set = (w: World, path: string, enabled: boolean, now: number) =>
   withAccess(w, (a) =>
-    CiControlOps.enableWorkflow(a, { workflow: path, enabled }, now),
+    CiControlOps.enableWorkflow(a, { workflow: path, enabled }, who(78), now),
   );
 
 /** A new pull's event of `type`, and every dispatch but a push's there is after it, in order. */
@@ -1291,6 +1291,20 @@ describe("the default branch's events", () => {
     for (const p of ["nightly.yml", TRIAGE, "ci.yml"])
       await set(w, p, false, t0);
     expect(await stateOf(w, ci)).toBe("disabled_manually");
+    // Who did and when is kept with it, and each is in the audit log, once however often it's asked.
+    await set(w, "ci.yml", false, at("2031-03-01T01:00:00Z"));
+    const kept = await withAccess(w, ({ context: { sql } }) => ({
+      turned: CiRunsSql.workflowAt(sql, w.repoId, ci)?.turned,
+      entries: sql
+        .exec<{ entry: string }>("SELECT entry FROM audit_log")
+        .toArray()
+        .filter((r) => r.entry.includes("disabled_manually"))
+        .map((r) => r.entry.includes(ci)),
+    }));
+    expect(kept).toEqual({
+      turned: { by: who(78), at: t0 },
+      entries: [false, false, true],
+    });
     await drain(w, at("2031-03-02T00:00:00Z"));
     await open(w, "It breaks");
     await drain(w, at("2031-03-02T00:00:00Z"));

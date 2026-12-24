@@ -2180,7 +2180,14 @@ const ciWorkflow = {
   updatedAt: now - 72 * H,
   canStart: true,
   unsupportedEvents: [],
+  turned: null,
 };
+/** Who turned CI off, while it is: a PUT turns it, as repo does. */
+let ciTurned: object | null = null;
+const ciNow = () =>
+  ciTurned === null
+    ? ciWorkflow
+    : { ...ciWorkflow, state: "disabled_manually", turned: ciTurned };
 /** One nothing starts: its file asks only for what another workflow does. */
 const ciIdle = {
   ...ciWorkflow,
@@ -2446,7 +2453,7 @@ const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
 function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
   if (p === "/ci/workflows")
-    return json({ items: [ciWorkflow, ciIdle], next: null });
+    return json({ items: [ciNow(), ciIdle], next: null });
   // One past the list's first page: only asking for it finds it.
   if (p === "/ci/workflows/files/past-the-page.yml")
     return json({
@@ -3037,6 +3044,21 @@ export class RepoDomain {
         request.method,
         url.pathname.slice("/codespaces".length),
       );
+    if (request.method === "PUT" && url.pathname === "/ci/workflows/enabled") {
+      const ask = (await request.json()) as {
+        workflow: string;
+        enabled: boolean;
+      };
+      if (ask.workflow !== "1")
+        return json({ type: "not-found", message: "workflow not found" }, 404);
+      ciTurned = ask.enabled
+        ? null
+        : {
+            by: { accountId: ciRuns[0]?.actor.accountId, ownerId: null },
+            at: now,
+          };
+      return json(ciNow());
+    }
     if (url.pathname.startsWith("/ci/")) {
       const ci = ciAnswer(url);
       if (ci !== undefined) return ci;
