@@ -14,6 +14,7 @@ import * as NetworkClient from "../network/network-client.ts";
 import type { Env } from "../cloudflare.ts";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { Conflict, Refused, type Reads } from "@githost/directory/d1";
+import { commitPeople } from "@githost/directory/people";
 import * as DirectoryRead from "@githost/directory/read";
 import {
   claimWiki,
@@ -537,6 +538,19 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
       const out = new Map<number, string>();
       for (const [id, a] of named.accounts) out.set(id, a.login);
       for (const [id, g] of named.agents) out.set(id, g.login);
+      return out;
+    },
+    async authors(emails) {
+      const { MAX_LOOKUP } = DirectoryRead;
+      const out = new Map<string, string>();
+      for (let i = 0; i < emails.length; i += MAX_LOOKUP) {
+        const asked = emails.slice(i, i + MAX_LOOKUP);
+        const by = await commitPeople(r, env.PUBLIC_ORIGIN, asked);
+        for (const e of asked) {
+          const login = by(e)?.login;
+          if (login !== undefined) out.set(e, login);
+        }
+      }
       return out;
     },
     async rename(repoId, name) {

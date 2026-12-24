@@ -140,6 +140,8 @@ interface SessionRetireMessage {
   readonly by?: string | undefined;
   /** Asks nothing: the hour its work had to be saved in is up (SessionOps.askFolder). */
   readonly over?: boolean | undefined;
+  /** Asked again after a try that couldn't save it all (askSaved). */
+  readonly again?: boolean | undefined;
   readonly attempt?: number | undefined;
 }
 

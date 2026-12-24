@@ -838,7 +838,9 @@ async function followed(
             text: e.text,
             key: e.key,
             unheard: e.to.filter(
-              (l) => looked.includes(low(l)) && !readers.has(low(l)),
+              (l) =>
+                low(l) === quiet?.toLowerCase() ||
+                (looked.includes(low(l)) && !readers.has(low(l))),
             ),
             unchecked: e.to.filter(
               (l) => wanted.includes(low(l)) && !looked.includes(low(l)),

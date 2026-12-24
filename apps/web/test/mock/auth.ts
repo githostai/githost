@@ -2853,7 +2853,7 @@ async function sessionRoutes(
     const asked = (new URL(request.url).searchParams.get("of") ?? "").split(
       ",",
     );
-    const at = Date.now() - 8 * 60_000;
+    const answeredAt = Date.now() - 8 * 60_000;
     const answers: Session.Answers = {
       answers: asked.flatMap((key) => {
         const [session = "", delivery = ""] = key.split(".");
@@ -2865,13 +2865,13 @@ async function sessionRoutes(
                 first: {
                   text: "I'll start with March.",
                   cut: false,
-                  at,
+                  at: answeredAt,
                   from: 10,
                 },
                 last: {
                   text: "March is **balanced**. Its largest line is",
                   cut: true,
-                  at: at + 60_000,
+                  at: answeredAt + 60_000,
                   from: 900,
                 },
                 over: true,
@@ -2880,7 +2880,24 @@ async function sessionRoutes(
           : [];
       }),
     };
-    return json(JSON.stringify(answers));
+    // The last thing ledger-bot said in its session, where the page asks: once it has stopped.
+    const last = new URL(request.url).searchParams.get("last");
+    return json(
+      JSON.stringify({
+        ...answers,
+        ...(last === null || at.name !== `a${String(2 ** 40 + 5)}`
+          ? {}
+          : {
+              last: {
+                session: last,
+                text: "I've stopped there: the March file has two totals, and I can't tell which is right.\n\nThe rest of the quarter **balances**. If you say which total to use, I'll finish the report.",
+                cut: false,
+                at: Date.now() - 60_000,
+                from: 4_000,
+              },
+            }),
+      }),
+    );
   }
   if (method === "GET" && path.startsWith("/session/")) {
     const one = byId[decodeURIComponent(path.slice("/session/".length))];
