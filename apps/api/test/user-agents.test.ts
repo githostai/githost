@@ -351,6 +351,7 @@ describe("GET /api/v3/user/home/stops", () => {
           usd: 2.5,
           below_usd: 0.75,
           last_spent_at: "2026-12-23T18:30:00Z",
+          spending_now: true,
           goals: [
             {
               on: { kind: "issue", repository: "mona/site", number: 12 },
@@ -361,6 +362,7 @@ describe("GET /api/v3/user/home/stops", () => {
         },
         { agent: { login: null, html_url: null }, usd: 0.5, goals: [] },
       ],
+      spending_now: { agents_count: 2, more: false },
       agents_count: 4,
       agents_rest_usd: 1,
       goals: [

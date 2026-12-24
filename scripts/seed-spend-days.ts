@@ -2,7 +2,7 @@
 // Everything a seed's agents spend, they spend now, so the page that says where the money went
 // (/agents/spend) and Home's bars show one day. scripts/demo-team.ts runs this after seed-team-clock.ts, with
 // serve stopped, where SEED_SPEND_DAYS says how many days. The amounts, and what they were for, are what
-// githost's routes counted; only their days move. It also makes up what githost's machines cost this month. It isn't the usual demo: the rest of the story is a day long.
+// githost's routes counted; only their days move, back to when each agent's own page says it stopped or came to rest. It also makes up what githost's machines cost this month. It isn't the usual demo: the rest of the story is a day long.
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -26,8 +26,19 @@ function weight(agent: number, back: number): number {
   return ((agent * 7 + back * 13) % 5) + (back % 7 === 3 ? 0 : 1);
 }
 
-/** How long ago an agent stopped spending, in quarter hours: two hours for one in four, and the rest are still at it. */
-const stopped = (agent: number): number => (agent % 4 === 1 ? 8 : 0);
+const QUARTER_MS = 900_000;
+/** When each agent that isn't at work last was, as its own row says; those at work are left out. */
+const ended = new Map<number, number>();
+/** Since when each agent's open session has been between turns, as its account says: its row hears it most of a minute later. */
+const idle = new Map<number, number>();
+/** How long ago an agent stopped spending, in quarter hours. */
+const stopped = (agent: number): number =>
+  Math.max(
+    0,
+    Math.ceil((Date.now() - (ended.get(agent) ?? Date.now())) / QUARTER_MS),
+  );
+/** Those at work go on spending in the story, though nothing runs them: for as long as somebody may look at it. */
+const LOOKED_AT_MS = 6 * 3_600_000;
 
 /** `quarters` spread over the days, to the micro-dollar. */
 function spread(agent: number, quarters: Quarters): Quarters {
@@ -73,6 +84,21 @@ function spreadIn(db: DatabaseSync): number {
     pending: number;
     pendingOn: string | null;
   }[];
+  for (const { id, at } of db
+    .prepare(
+      "SELECT a.account_id AS id, coalesce(a.retired_at, l.revoked_at, l.run_resting, l.stopped_at, l.exhausted_at, l.run_since) AS at " +
+        "FROM accounts a LEFT JOIN agent_listing l ON l.account_id = a.account_id WHERE a.chain IS NOT NULL " +
+        "AND NOT coalesce(l.run_state = 'running' AND l.run_resting IS NULL AND l.stopped_at IS NULL " +
+        "AND l.revoked_at IS NULL AND l.exhausted_at IS NULL, 0)",
+    )
+    .all() as { id: number; at: number | null }[])
+    // One nobody dates never ran, as far as its row knows: a while ago.
+    ended.set(
+      id,
+      Math.min(at ?? Number.POSITIVE_INFINITY, Date.now() - 60_000),
+    );
+  for (const [id, at] of idle)
+    if (!ended.has(id)) ended.set(id, Math.min(at, Date.now() - 60_000));
   /** The agents above each, one retired since included: its creator first, a person last, who has none. */
   const above = new Map(
     (
@@ -131,11 +157,18 @@ function spreadIn(db: DatabaseSync): number {
       below.set(up, plus(below.get(up) ?? {}, q));
   db.exec("DELETE FROM agent_spent; DELETE FROM agent_spent_on");
   const putOwn = db.prepare(
-    "INSERT INTO agent_spent (account_id, quarters, kept, recent, last_day, below) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO agent_spent (account_id, quarters, kept, recent, last_day, below, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
   for (const id of new Set([...own.keys(), ...below.keys()])) {
     const under = below.get(id) ?? {};
-    putOwn.run(id, ...kept(own.get(id) ?? {}, under), JSON.stringify(under));
+    putOwn.run(
+      id,
+      ...kept(own.get(id) ?? {}, under),
+      JSON.stringify(under),
+      id === 0 || !own.has(id)
+        ? null
+        : (ended.get(id) ?? Date.now() + LOOKED_AT_MS),
+    );
   }
   const putOn = db.prepare(
     "INSERT INTO agent_spent_on VALUES (?, ?, ?, ?, ?, ?)",
@@ -193,8 +226,27 @@ function machinesIn(db: DatabaseSync, agents: readonly number[]): void {
 
 let agents = 0;
 const root = join(stateDir, "workers", "do");
-for (const f of readdirSync(root, { recursive: true, encoding: "utf8" })) {
-  if (!f.endsWith(".sqlite")) continue;
+const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
+  (f) => f.endsWith(".sqlite"),
+);
+for (const f of files) {
+  const db = new DatabaseSync(join(root, f));
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('Session') WHERE name = 'activitySince'",
+      )
+      .get() !== undefined
+  )
+    for (const { id, at } of db
+      .prepare(
+        "SELECT accountId AS id, activitySince AS at FROM Session WHERE endedAt IS NULL AND activity = 'idle'",
+      )
+      .all() as { id: number; at: number }[])
+      idle.set(id, at);
+  db.close();
+}
+for (const f of files) {
   const db = new DatabaseSync(join(root, f));
   const has = db
     .prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_spent_on'")
