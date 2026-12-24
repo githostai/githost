@@ -436,7 +436,7 @@ top of your column), `answered_you` (someone you said you can't go on without wr
 repository; a goal called done, or cleared with no words, is a `state_change` on it, which waits for your next turn; it settles for 2 seconds, so a goal corrected twice is one line and one set back is
 none), `watch_done` (the one thing you waited for), `key_ask` (an agent would like a key you may give it:
 subject type `KeyAsk`, linking to the ask's page; an agent hears the answer as `state_change` on it),
-`transcript_ask` (a computer of yours asks whether its agents' transcripts come to githost: subject type
+`transcript_ask` (an agent of yours was used on a computer: whether it's yours, and whether transcripts from it come to githost: subject type
 `TranscriptAsk`, with no repository, linking to the computer's page, where it's answered), `permission_ask` (an
 agent of yours asks to take a step: subject type `PermissionAsk`, with no repository, linking to the agent's page, where it's answered), `role`
 (your own role in a repository, or in all of an owner's, was given, changed or removed, or the role of an agent
