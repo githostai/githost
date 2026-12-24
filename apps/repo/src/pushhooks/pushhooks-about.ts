@@ -270,13 +270,13 @@ function modLine(mod: ModLine, hook: string): string {
   return `**Automatic message, ${login === null ? "and githost didn't see who set it up" : `set up by ${escaped(login)}`}** · mod ${name}`;
 }
 
-/** "ana answers for it", as plain text. */
-function answersFor(mod: ModLine): string {
+/** "set up by ana", as plain text: for a notice, in the words modLine uses. */
+function setUpBy(mod: ModLine): string {
   const login = mod.landed?.login ?? null;
   return login === null
-    ? "githost didn't see who put it in place"
-    : `${login} answers for it`;
+    ? "githost didn't see who set it up"
+    : `set up by ${login}`;
 }
 
 export type { About, ModLine };
-export { aboutOf, answersFor, modLine, modOf, nameOf, senderOf };
+export { aboutOf, modLine, modOf, nameOf, senderOf, setUpBy };
