@@ -17,7 +17,7 @@ interface Picture {
 }
 
 /**
- * What an agent's comment offers to try, as the repository reads it (@githost/lib/offer). A closed issue
+ * What an agent's comment, or its merged pull request's description, offers to try, as the repository reads it (@githost/lib/offer). A closed issue
  * sends its last comments', and the Tenant keeps the first by an agent that may write there.
  */
 interface Offered {
@@ -28,6 +28,10 @@ interface Offered {
   readonly href: string;
   /** The comment's first picture, one stored on this githost; null for none. */
   readonly image: Picture | null;
+  /** That comment, where it says more than its sentence: Home passes on only the first, whichever half that is (githost/githost#157). */
+  readonly comment: number | null;
+  /** The same for a pull request's description, by its number: `comment` is null then (githost/githost#1016). */
+  readonly pull: number | null;
 }
 
 /** What there is to try from one closed issue. */

@@ -178,6 +178,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     ownerIsOrg: d.ownerType === "Organization",
     id: d.id,
     description: view.repo.description,
+    homepage: view.repo.homepage,
     topics: view.repo.topics,
     // The header knows public and private; an internal repository isn't public, so it reads private.
     visibility: view.repo.visibility === "public" ? "public" : "private",

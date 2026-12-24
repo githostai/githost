@@ -1038,6 +1038,22 @@ interface SessionMoveSaid {
 }
 
 /**
+ * Whether its plugin said what the session is doing while it was still coming up, for its first time or for a wake. Its
+ * runner says that it runs only afterward, so a short turn can be over by then (githost#981).
+ */
+function saidComingUp(s: Session.Val): boolean {
+  if (s.doing === null) return false;
+  if (s.state === "starting") return s.doing.activitySince >= s.startedAt;
+  // A wake asked since it went to sleep: what it was doing before that sleep isn't of this time.
+  return (
+    s.state === "asleep" &&
+    s.wokenAt !== null &&
+    s.wokenAt > s.since &&
+    s.doing.activitySince >= s.wokenAt
+  );
+}
+
+/**
  * Move a session. Ended is final, and stopping goes only to ended (a late start's answer notes its
  * native id and workdir). The session after, or undefined when nothing changed. Ending lets its
  * guide's text go; which role, program and commit stay.
@@ -1067,6 +1083,8 @@ function moveSession(
       : null;
   const { said } = move;
   const asleep = to === "asleep";
+  // It counts from when the session is up, as everything heard of it since then does.
+  const doingSince = to === "running" && saidComingUp(before);
   const written = sql
     .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       // Untold: its home hears of it from the session/told pass, or the next recompact (session-ops.ts).
@@ -1084,6 +1102,7 @@ function moveSession(
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         // How its last turn failed is of the session while it's up: asleep, wakeRefused says it.
         (to === before.state ? "" : "failedTurn = NULL, ") +
+        (doingSince ? "activitySince = ?, " : "") +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
@@ -1103,6 +1122,7 @@ function moveSession(
       kept,
       ...(to === "stopping" ? [now, move.stopsBy ?? null] : []),
       said?.seq ?? null,
+      ...(doingSince ? [now] : []),
       said === undefined ? 0 : 1,
       asleep ? (said?.until ?? null) : null,
       said !== undefined && asleep ? 1 : 0,

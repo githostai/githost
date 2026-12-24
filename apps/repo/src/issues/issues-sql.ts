@@ -2807,16 +2807,41 @@ function selectLatestTexts(
   number: number,
   until: number,
   limit: number,
-): { readonly authorId: number; readonly body: string }[] {
+): {
+  readonly id: number;
+  readonly authorId: number;
+  readonly body: string;
+}[] {
   return sql
-    .exec<{ authorId: number; body: string }>(
-      "SELECT author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
+    .exec<{ id: number; authorId: number; body: string }>(
+      "SELECT comment_id AS id, author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
         "AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?",
       number,
       until,
       limit,
     )
     .toArray();
+}
+
+/** The merged pull request whose merge closed issue `number` last; undefined where anything else did. */
+function selectClosingPull(
+  sql: SqlStorage,
+  number: number,
+):
+  | {
+      readonly number: number;
+      readonly authorId: number;
+      readonly body: string;
+    }
+  | undefined {
+  return sql
+    .exec<{ number: number; authorId: number; body: string }>(
+      "SELECT p.number, p.author_id AS authorId, p.body FROM (SELECT json_extract(data, '$.pull') AS pull " +
+        "FROM issue_events INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ? " +
+        "ORDER BY event_id DESC LIMIT 1) e JOIN issues p ON p.number = e.pull AND p.is_pull = 1 AND p.merged_at IS NOT NULL",
+      number,
+    )
+    .toArray()[0];
 }
 
 type CommentInsert = Omit<Issues.CommentDef, "author"> & {
@@ -5358,6 +5383,7 @@ export {
   updateIssue as update,
   selectCommentBodies,
   selectLatestTexts,
+  selectClosingPull,
   selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,

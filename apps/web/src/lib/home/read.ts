@@ -71,7 +71,7 @@ export interface Home {
   readonly waiting: readonly WaitingRow[];
   /** More may wait than those: the rest are on Notifications. */
   readonly waitingMore: boolean;
-  /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
+  /** On how many issues and pull requests something is unread for them, a mention or anything on one assigned to them, where nobody says they wait for an answer. */
   readonly mentioned: number;
   /** The newest of those, in the words that mention them. */
   readonly news: readonly News[];
