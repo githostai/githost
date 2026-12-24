@@ -56,6 +56,8 @@ export interface WaitingRow {
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
   readonly others: number;
   readonly on: { readonly title: string; readonly href: string } | null;
+  /** It asks about a computer, first used `since`; undefined for anything else (githost#916). */
+  readonly computer?: true | undefined;
   /** `owner/name`, where the reader's Inbox says whose thing it is. */
   readonly repo: string | null;
   /** The way to do it; null where nothing here would. */
@@ -308,18 +310,22 @@ export const placesAsked = (needs: Needs): On[] =>
 /** What the reader's Inbox holds: a review, an invitation, a question of a person's or of an agent with no session. */
 function readyRow(l: ReadyLine): WaitingRow {
   const quoted = l.quote !== null;
+  // Which agent was used on the computer is in the words: it isn't the one that waits.
+  const computer = l.kind === "transcripts";
+  const who = computer ? null : l.who;
   const on =
     // With nobody to name, its title is where a name would be.
     l.title === "" ? null : { title: l.title, href: l.href };
   return {
     key: `${l.kind} ${l.href}`,
-    who: l.who,
+    who,
+    ...(computer ? { computer } : {}),
     startedBy: null,
     since: l.since,
     going: false,
     stands: l.kind === "mention" ? "until-you" : "asked",
     quote: l.quote,
-    words: l.who === null ? l.words : quoted ? "On" : ASKED[l.kind],
+    words: who === null ? l.words : quoted ? "On" : ASKED[l.kind],
     on,
     repo: l.repo,
     others: 0,

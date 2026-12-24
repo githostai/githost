@@ -959,6 +959,10 @@ export function blobPath(repo: string, ref: string, path: string): string {
 export function editPath(repo: string, branch: string, path: string): string {
   return `${repoPath(repo)}/edit?${new URLSearchParams({ ref: branch, path })}`;
 }
+/** Delete `path` from `branch` (pages/[owner]/[repo]/delete.astro). */
+export function deletePath(repo: string, branch: string, path: string): string {
+  return `${repoPath(repo)}/delete?${new URLSearchParams({ ref: branch, path })}`;
+}
 /** "Add file" › "Create new file": the editor on a new file in the folder `dir` at `branch`. */
 export function addFilePath(
   repo: string,

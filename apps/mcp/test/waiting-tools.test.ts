@@ -255,17 +255,17 @@ describe("waiting_for_me", () => {
           repoId: null,
           more: false,
           asks: [
-            from(3, "Transcripts from laptop"),
-            from(2, "Transcripts from desk"),
-            from(1, "Transcripts from laptop"),
+            from(3, "Is laptop yours?"),
+            from(2, "Is desk yours?"),
+            from(1, "Is laptop yours?"),
           ],
         },
       ],
       more: false,
     });
     expect(text.split("\n").filter((l) => l.startsWith("- "))).toEqual([
-      "- 2 alike. Asks to read transcripts: Transcripts from laptop",
-      "- Asks to read transcripts: Transcripts from desk",
+      "- 2 alike. An agent was used on a computer: Is laptop yours?",
+      "- An agent was used on a computer: Is desk yours?",
     ]);
     for (const n of [1, 2, 3])
       expect(text).toContain("/settings/computers/" + String(n));

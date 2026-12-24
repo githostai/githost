@@ -404,3 +404,13 @@ void test("a step an agent asks to be allowed is under what stops others while i
     /^x{160}…$/,
   );
 });
+
+void test("a computer's question is the computer's, though it says which agent was used there (githost#916)", () => {
+  const [row] = waitingOf(
+    from({ ready: [line("transcripts", { who: "mara/scout", since: 5 })] }),
+  );
+  // scout is named in the words, and has no row of its own for it: it isn't what waits.
+  assert.equal(row?.who, null);
+  assert.equal(row.computer, true);
+  assert.equal(row.since, 5);
+});
