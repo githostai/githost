@@ -400,6 +400,25 @@ function selectQuestionTo(
     .toArray()[0];
 }
 
+/** Whether agent `accountId` hasn't heard the newest message `other` sent it: one index seek (timeline_message_way). */
+function unheardFrom(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM (SELECT heard_at FROM timeline_message INDEXED BY timeline_message_way " +
+          "WHERE account_id = ? AND other_id = ? AND direction = 'received' ORDER BY at DESC, seq DESC LIMIT 1) " +
+          "WHERE heard_at IS NULL",
+        accountId,
+        other,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The message `id` agent `accountId` sent, its text cut to `max`: one index seek. */
 function selectSent(
   sql: SqlStorage,
@@ -465,6 +484,7 @@ export {
   endQuestions,
   selectQuestionTo,
   selectSent,
+  unheardFrom,
   selectRuns,
   selectActsOf,
   selectMessages,

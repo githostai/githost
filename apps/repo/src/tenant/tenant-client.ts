@@ -2406,7 +2406,7 @@ async function tenantHome(
   month: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
-  return (
+  const home = await (
     await callTenant(
       access,
       ref,
@@ -2418,7 +2418,9 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Listing.Home>();
+  ).json<Older<Listing.Home, "failing">>();
+  // 60 doesn't say: Home then shows those that agents' words name, as it did.
+  return { ...home, failing: home.failing ?? [] };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */

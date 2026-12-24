@@ -147,12 +147,15 @@ const list = async () =>
     open: Record<string, unknown>[];
     ended: Record<string, unknown>[];
   };
-/** What's on its way to the agent as its person's message, oldest first. */
+/**
+ * What's on its way to the agent as its person's message, oldest first. Not by when each is due: one that was tried and
+ * waits to be tried again is due later, whichever was first.
+ */
 const saying = () =>
   inAgent((c) =>
     c.sql
       .exec<{ payload: string }>(
-        "SELECT payload FROM actor_queue WHERE type = 'question/said' ORDER BY scheduled, messageId",
+        "SELECT payload FROM actor_queue WHERE type = 'question/said' ORDER BY messageId",
       )
       .toArray()
       .map(

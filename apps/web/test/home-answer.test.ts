@@ -14,6 +14,7 @@ import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
   failingTitle,
+  issueAbout,
   type Failing,
 } from "../src/lib/home/failing.ts";
 
@@ -590,7 +591,7 @@ void test("one failing branch is said whole, several are counted, and beside any
   );
 });
 
-void test("only a failing branch is news: passing and not known yet show nothing, the longest failing first", () => {
+void test("only a failing branch is news: passing and not known yet show nothing, one that nobody is on first", () => {
   const repo = (name: string, checks: unknown) =>
     ({
       repoId: 1,
@@ -638,14 +639,50 @@ void test("only a failing branch is news: passing and not known yet show nothing
   assert.deepEqual(
     found.map((f) => [f.repo, f.branch, f.checking, f.on?.number ?? null]),
     [
-      ["harbor/first", "trunk", false, 7],
       ["harbor/later", "trunk", true, null],
+      ["harbor/first", "trunk", false, 7],
     ],
   );
   assert.equal(
-    failingTitle(found[0]!),
+    failingTitle(found[1]!),
     "harbor/first's trunk branch is failing",
   );
+  // The issue it offers names the commit, which is what says afterward that somebody's on it.
+  const issue = new URL(
+    issueAbout(found[0]!, "https://githost.ai/harbor/later/commit/b"),
+    "https://githost.ai",
+  );
+  assert.equal(issue.pathname, "/harbor/later/issues/new");
+  assert.equal(issue.searchParams.get("title"), "trunk is failing: lint");
+  assert.equal(
+    issue.searchParams.get("body"),
+    "`lint` failed on `trunk`, at b: https://githost.ai/harbor/later/commit/b",
+  );
+});
+
+void test("one that its lead left stopped says whose it was, and one that's anybody else's doesn't", () => {
+  const left = (why: string, by: string | null) =>
+    troublesOf(
+      needs(
+        [group(why, 1)],
+        [
+          agent("harbor/scout", why, {
+            started_by: by === null ? null : bot(by),
+          }),
+        ],
+      ),
+      "mara",
+      when,
+    )[0];
+  assert.equal(
+    left("machine-lost", "harbor/lead")?.detail,
+    "The computer stopped answering. lead, which started it, hasn't put it right.",
+  );
+  for (const said of [
+    left("machine-lost", null),
+    left("no-key", "harbor/lead"),
+  ])
+    assert.doesNotMatch(said?.detail ?? "", /hasn't put it right/);
 });
 
 void test("a refused key says what's true of the agents it stopped, and where a new one is saved", () => {
