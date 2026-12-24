@@ -139,7 +139,12 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
     // The engine's log and the directory's owner login. At most 15 read past a message's floor in the
     // rows and system suites: the pack list it reads is kept in memory until something writes packs.
     cost: 2,
-    rows: { read: 30 + LISTED_MOST, written: 6 },
+    // Its items are the issues the commits name, CLOSES_PER_STEP a step: closing one is about 70 read and 16 written.
+    rows: {
+      read: 30 + LISTED_MOST,
+      written: 6,
+      each: { read: 75, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
+    },
   },
   "issues/pull-closes": {
     kind: "must-not-be-lost",
