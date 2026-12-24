@@ -1,7 +1,7 @@
 ---
 title: "See which pushes a mod would refuse, before it refuses any"
 date: "2026-12-24"
-order: 31
+order: 36
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "Try it before it runs"
