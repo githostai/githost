@@ -4827,7 +4827,7 @@ fn in_a_codespace_a_session_begins_in_the_clone() {
         "the clone's own settings hold the rest"
     );
     assert_eq!(settings["disableAllHooks"], false, "{settings}");
-    let state = std::fs::read_to_string(person.join(".claude.json")).unwrap();
+    let state = std::fs::read_to_string(person.join(".claude/.claude.json")).unwrap();
     let state: serde_json::Value = serde_json::from_str(&state).unwrap();
     assert_eq!(
         state["projects"][work.to_str().unwrap()]["hasTrustDialogAccepted"],
