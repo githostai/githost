@@ -237,9 +237,15 @@ function askLines(
             `githost: ${by} set up the mod ${file} here, so ask ${by} if it's wrong about this.`,
           ];
   });
-  return files.size === 0 || page === null
-    ? lines
-    : [...lines, `githost: what mods do here: ${page}/mods`];
+  const [only = "", ...others] = files;
+  if (only === "" || page === null) return lines;
+  // One mod's page starts with what it told whoever it stopped; of several, the list has them all.
+  return [
+    ...lines,
+    others.length === 0
+      ? `githost: what this mod does: ${page}/mods/${encodeURIComponent(only)}`
+      : `githost: what mods do here: ${page}/mods`,
+  ];
 }
 
 export {

@@ -10,6 +10,7 @@ import {
   saidOf,
   leadOf,
   opensWith,
+  refusedOf,
   whenOf,
 } from "../src/lib/repo/mods-words.ts";
 import { rulesShown, startingHooks } from "../src/lib/repo/rules-shown.ts";
@@ -845,4 +846,51 @@ void test("a secret is named where a mod writes its placeholder, not where a com
   assert.deepEqual(linesNaming(source, "CHAT_TOKEN"), [2, 3]);
   assert.deepEqual(linesNaming(source, "OTHER"), [3]);
   assert.deepEqual(linesNaming(source, "GONE"), []);
+});
+
+void test("a mod's page puts the reader's own latest refusal first, and the rest after it", () => {
+  const push = (seq: number, agent: string, message: string | null): Run =>
+    run(seq, "keep", {
+      agent,
+      ref: agent === "" ? "" : "refs/heads/main",
+      event: "pre-receive",
+      outcome: "refuse",
+      message,
+    });
+  const latest = [
+    push(9, "acme/lead", "too large: b"),
+    push(8, "mara", "too large: a"),
+    push(7, "mara", "too large: old"),
+  ];
+  const r = refusedOf({ latest, count: 1200, more: false, since: 5 }, "Mara");
+  assert.deepEqual(r.yours, {
+    at: 8000,
+    by: "mara",
+    to: "main",
+    words: "too large: a",
+  });
+  assert.deepEqual(
+    r.others.map((x) => x.words),
+    ["too large: b", "too large: old"],
+  );
+  assert.equal(r.many, "1,200 pushes");
+  // Nobody else's is called the reader's, and one who isn't told has none of their own.
+  assert.equal(
+    refusedOf({ latest, count: 1000, more: true, since: 5 }, "ines").yours,
+    null,
+  );
+  assert.equal(
+    refusedOf({ latest, count: 1000, more: true, since: 5 }, undefined).many,
+    "more than 1,000 pushes",
+  );
+  const unsaid = [push(9, "", null)];
+  const stranger = refusedOf(
+    { latest: unsaid, count: 1, more: false, since: 5 },
+    "mara",
+  );
+  assert.deepEqual(stranger.yours, null);
+  assert.deepEqual(stranger.others, [
+    { at: 9000, by: null, to: null, words: null },
+  ]);
+  assert.equal(stranger.many, "1 push");
 });
