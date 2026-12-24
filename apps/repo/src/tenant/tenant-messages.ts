@@ -6,6 +6,7 @@ import * as FactsActor from "./facts/facts-actor.ts";
 import * as FeedTitles from "./feed/feed-titles.ts";
 import * as IngestActor from "./ingest/ingest-actor.ts";
 import * as KeyGivenActor from "./key-given/key-given-actor.ts";
+import * as LimitLiftedActor from "./limit-lifted/limit-lifted-actor.ts";
 import * as ListingActor from "./listing/listing-actor.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as NeedsActor from "./needs/needs-actor.ts";
@@ -30,6 +31,7 @@ type TenantMessage =
   | FeedTitles.Message
   | IngestActor.Message
   | KeyGivenActor.Message
+  | LimitLiftedActor.Message
   | ListingActor.Message
   | MachineTimeActor.Message
   | NeedsActor.Message
@@ -69,6 +71,10 @@ async function receiveTenantMessage(
       return;
     case "key/given":
       return KeyGivenActor.receive(access, message);
+    case "limit/try":
+    case "limit/look":
+    case "limit/tell":
+      return LimitLiftedActor.receive(access, message);
     case "listing/spend":
       ListingActor.receive(access, message);
       return;
@@ -143,6 +149,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...FeedTitles.policies,
   ...IngestActor.policies,
   ...KeyGivenActor.policies,
+  ...LimitLiftedActor.policies,
   ...ListingActor.policies,
   ...MachineTimeActor.policies,
   ...NeedsActor.policies,

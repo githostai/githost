@@ -22,6 +22,7 @@ import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-caus
 import listingRunCause0002 from "../../../migrations/listing-run-cause/0002-fill.sql";
 import listingClaudeWaits0001 from "../../../migrations/listing-claude-waits/0001-index.sql";
 import listingClaudeWaits0002 from "../../../migrations/listing-claude-waits/0002-saved-sign-in.sql";
+import listingLimitWaits0001 from "../../../migrations/listing-limit-waits/0001-index.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingAsks0002 from "../../../migrations/listing-asks/0002-machine.sql";
 import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql";
@@ -129,6 +130,13 @@ const listingMigrations: readonly Migration[] = [
     version: 2,
     name: "saved-sign-in",
     sql: listingClaudeWaits0002,
+  },
+  // Those asleep on a Claude limit, by whose sign-in: an index of agent_listing's incident columns.
+  {
+    aspect: "listing-limit-waits",
+    version: 1,
+    name: "index",
+    sql: listingLimitWaits0001,
   },
   // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
   {
@@ -327,6 +335,92 @@ function selectClaudeWaits(
     )
     .toArray()
     .map((r) => r.id);
+}
+
+/** The agents asleep on a Claude limit: agent_listing_limit_waits' condition (migrations/listing-limit-waits), as it's written there. */
+const LIMIT_WAITS =
+  " FROM agent_listing INDEXED BY agent_listing_limit_waits WHERE incident_cause = 'limit' AND run_state = 'asleep' " +
+  "AND stopped_at IS NULL AND revoked_at IS NULL AND incident_about = ? ";
+
+/** A Claude limit agents sleep on: whose sign-in it's on, as `incident_about` has it, and the reset they wait for, ms. */
+interface LimitWait {
+  readonly about: string;
+  readonly until: number;
+}
+
+/** The resets after `from` that agents on one sign-in wait for, the nearest first, a read of the index each. */
+function selectLimitResets(
+  sql: SqlStorage,
+  about: string,
+  from: number,
+  limit: number,
+): readonly number[] {
+  const resets: number[] = [];
+  let past = from;
+  while (resets.length < limit) {
+    const next = sql
+      .exec<{ until: number | null }>(
+        "SELECT incident_until AS until" +
+          LIMIT_WAITS +
+          "AND incident_until > ? ORDER BY incident_until LIMIT 1",
+        about,
+        past,
+      )
+      .toArray()[0]?.until;
+    if (next === undefined || next === null) break;
+    resets.push(next);
+    past = next;
+  }
+  return resets;
+}
+
+/** The agents asleep on one limit, past `after`. */
+function selectLimitWaits(
+  sql: SqlStorage,
+  { about, until }: LimitWait,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ id: number }>(
+      "SELECT account_id AS id" +
+        LIMIT_WAITS +
+        "AND incident_until = ? AND account_id > ? ORDER BY account_id LIMIT ?",
+      about,
+      until,
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
+/** How many of those asleep on a limit are looked at for one that can try it. */
+const MAX_TRIERS = 20;
+
+/**
+ * One of the agents asleep on a limit since before `at`, past `after`, that can try it: not on a computer that's
+ * offline, nor out of budget.
+ */
+function selectLimitTrier(
+  sql: SqlStorage,
+  { about, until }: LimitWait,
+  at: number,
+  after: number,
+): number | undefined {
+  return sql
+    .exec<{ id: number }>(
+      "SELECT id FROM (SELECT account_id AS id, run_offline, exhausted_at, run_since" +
+        LIMIT_WAITS +
+        "AND incident_until = ? AND account_id > ? ORDER BY account_id LIMIT ?) " +
+        "WHERE run_offline IS NULL AND exhausted_at IS NULL AND run_since < ? ORDER BY id LIMIT 1",
+      about,
+      until,
+      after,
+      MAX_TRIERS,
+      at,
+    )
+    .toArray()[0]?.id;
 }
 
 /**
@@ -2178,9 +2272,13 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
 
 export type { BudgetsAbove };
 export {
+  MAX_TRIERS,
   teamOf,
   asksMoved,
   selectClaudeWaits,
+  selectLimitResets,
+  selectLimitTrier,
+  selectLimitWaits,
   beforeOf,
   deletionCounts,
   bumpCreated,
