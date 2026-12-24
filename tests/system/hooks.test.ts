@@ -1074,12 +1074,12 @@ export function register(on) {
     ok(paths.ok, paths.said);
     const named = await push(adas, "topic-3", {
       "notes.md": "More\nIn /Users/zoe/web/\n", // paths-ok
-      "run.sh": "cd ~/web\ncd /home/zoe/web/\n", // paths-ok
+      "run.sh": "cd ~/web\ncd /Users/zoe\n", // paths-ok
     });
     ok(!named.ok, named.said);
     match(
       named.said,
-      /run\.sh:2 names a folder on somebody's computer\. Write ~\/ there/,
+      /run\.sh:2 names a folder on somebody's computer\. Write ~\/ there, or a path from the top of the repository, in the commit that adds it/,
     );
     ok(!named.said.includes("zoe"), named.said);
     const passes = await push(adas, "topic-4", {

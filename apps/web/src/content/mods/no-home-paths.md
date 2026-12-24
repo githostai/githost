@@ -4,7 +4,7 @@ does: "Refuses a push that adds a line with somebody's home folder in it, such a
 writes: "Which file and line each is in, and what to write there instead."
 skip: "When your code or guides are full of example paths, such as a home folder for a made-up person."
 example_what: "Refuses the push"
-example: "notes/setup.md:12 names a folder on somebody's computer. Write ~/ there, or a path from the top of the repository, and push again. If the folder is nobody's, write paths-ok on that line."
+example: "notes/setup.md:12 names a folder on somebody's computer. Write ~/ there, or a path from the top of the repository, in the commit that adds it, since a new commit on top would leave the path in the history. Then push again. If the folder is nobody's, write paths-ok on that line."
 order: 0
 ---
 
@@ -18,8 +18,9 @@ const PASS = new Set(
   "agent app circleci codespace coder debian deploy ec2-user linuxbrew me name node public runner runneradmin shared ubuntu user username vagrant vscode you your-name".split(" "),
 );
 
-// macOS, Linux and Windows, whose backslashes are doubled inside a string. As they're written: /users/ is a web address's.
-const HOME = /(?:\/(?:Users|home)\/|\b[A-Za-z]:\\{1,2}Users\\{1,2})([\w.-]+)(?=[/\\])/g;
+// macOS, Linux and Windows, whose backslashes are doubled inside a string. /users/, and a /home/
+// with nothing after the name, are more often a web address's.
+const HOME = /(?:\/Users\/|\/home\/(?=[\w.-]+\/)|\b[A-Za-z]:\\{1,2}Users\\{1,2})(\w[\w.-]*)/g;
 // A page of a website whose address has /home/ in it.
 const WEB = /\bhttps?:\/\/[\w.-]+\.[a-z]{2,}(?:\/(?!home\/)[\w.~%-]+)*\/home\//gi;
 
@@ -30,7 +31,7 @@ export function register(on) {
   on("pre-receive", { paths: ["**"], content: true, partial: true }, function noHomePaths($, e, next) {
     const names = (line: string) =>
       !line.includes("paths-ok") &&
-      [...line.replace(WEB, "/").matchAll(HOME)].some((m) => !PASS.has(m[1].toLowerCase()));
+      [...line.replace(WEB, "/").matchAll(HOME)].some((m) => !PASS.has(m[1].toLowerCase().replace(/[.-]+$/, "")));
     const found: string[] = [];
     for (const c of e.changes) {
       if (c.new === undefined || c.binary) continue;
@@ -44,7 +45,7 @@ export function register(on) {
     const places = found.slice(0, 5).join(", ") + (found.length > 5 ? `, and ${found.length - 5} more files` : "");
     const each = found.length === 1 ? "names a folder" : "each name a folder";
     return {
-      refuse: `${places} ${each} on somebody's computer. Write ~/ there, or a path from the top of the repository, and push again. If the folder is nobody's, write paths-ok on that line.`,
+      refuse: `${places} ${each} on somebody's computer. Write ~/ there, or a path from the top of the repository, in the commit that adds it, since a new commit on top would leave the path in the history. Then push again. If the folder is nobody's, write paths-ok on that line.`,
     };
   });
 }
