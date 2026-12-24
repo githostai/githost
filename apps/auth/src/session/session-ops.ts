@@ -7336,8 +7336,9 @@ async function codespaceFor(
 }
 
 /**
- * Whether its machine is one anybody could start or open: it comes with a session, so an agent whose last one ended,
- * a revoked or retired one's included, has none, as no list of codespaces has it (listing-sql.ts WITH_MACHINE, githost#1012).
+ * Whether its machine is one anybody could start or open: it comes with a session, one still stopping included. So an
+ * agent whose last one ended, revoked and retired agents' included, has none, and no list of codespaces has it
+ * (listing-sql.ts WITH_MACHINE, githost#1012).
  */
 function hasSession(
   context: Account.Context,
@@ -7345,7 +7346,7 @@ function hasSession(
 ): boolean {
   return (
     agent.retiredAt === null &&
-    SessionSql.selectLive(context.sql, agent.accountId) !== undefined
+    SessionSql.selectOpen(context.sql, agent.accountId) !== undefined
   );
 }
 

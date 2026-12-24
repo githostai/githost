@@ -441,7 +441,7 @@ describe("a person's agent revoked and restored", () => {
       });
       // A DELETE reads as if the agent were gone, so the answer says it isn't (githost#1012).
       expect(String(Reflect.get(Object(r.body), "message"))).toMatch(
-        /is revoked, not deleted.*\/restore brings it back.*\/users\/acceptance\/scout\/retire ends it for good/,
+        /is revoked, not deleted, and so are the agents it made\..*\/restore brings it back alone.*\/users\/acceptance\/scout\/retire ends it for good/,
       );
     }
     expect(

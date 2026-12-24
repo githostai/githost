@@ -321,8 +321,8 @@ const STOPPED =
   "OR exhausted_at IS NOT NULL OR incident_cause IS NOT NULL)";
 
 /**
- * An agent with a machine: what a start left it, while a session of its is live. The condition of agent_listing_machine
- * and agent_listing_machine_repo (migrations/listing-machine-live), repeated for the same reason.
+ * An agent with a machine: what a start left it, while a session of its is live. The condition of agent_listing_machine_live
+ * and agent_listing_machine_live_repo (migrations/listing-machine-live), repeated for the same reason.
  */
 const WITH_MACHINE = "machine_size IS NOT NULL AND run_state <> 'none'";
 
@@ -1790,7 +1790,7 @@ function page(
         ? sql.exec<Row>(
             "SELECT " +
               COLUMNS +
-              " FROM agent_listing INDEXED BY agent_listing_machine WHERE " +
+              " FROM agent_listing INDEXED BY agent_listing_machine_live WHERE " +
               WITH_MACHINE +
               " AND account_id > ? ORDER BY account_id LIMIT ?",
             Number(q.after ?? 0),
@@ -1799,7 +1799,7 @@ function page(
         : sql.exec<Row>(
             "SELECT " +
               COLUMNS +
-              " FROM agent_listing INDEXED BY agent_listing_machine_repo WHERE " +
+              " FROM agent_listing INDEXED BY agent_listing_machine_live_repo WHERE " +
               WITH_MACHINE +
               " AND machine_repo_id = ? AND account_id > ? ORDER BY account_id LIMIT ?",
             q.repo,

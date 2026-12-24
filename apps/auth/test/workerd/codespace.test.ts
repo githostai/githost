@@ -522,6 +522,15 @@ describe("an agent's codespace (program#394)", () => {
       });
     const answers = async (): Promise<number> =>
       (await call("agent", "person", "GET", "/codespace")).status;
+    // While its session stops, its machine is saving its work, and the list still has it.
+    await inAccount(AGENT, ({ sql }) => {
+      sql.exec(
+        "UPDATE Session SET state = 'stopping', stoppingAt = ? WHERE accountId = ?",
+        Date.now(),
+        AGENT,
+      );
+    });
+    expect(await answers()).toBe(200);
     await ended(Date.now());
     for (const [method, path] of [
       ["GET", "/codespace"],

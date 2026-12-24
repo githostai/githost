@@ -284,10 +284,11 @@ export async function revokeOwnAgent(deps: Deps, login: string) {
     // Asked with a DELETE, which reads as if it were gone (githost#1012).
     message:
       key.login +
-      " is revoked, not deleted: it can do nothing, and its name, roles and any files githost has of it are kept. " +
+      " is revoked, not deleted, and so are the agents it made. It can do nothing, and its name, roles and any files " +
+      "githost has of it are kept. " +
       "POST /api/v3/user/agents/" +
       encodeURIComponent(key.login) +
-      "/restore brings it back, and POST /api/v3/users/" +
+      "/restore brings it back alone, and POST /api/v3/users/" +
       key.login +
       "/retire ends it for good.",
   };
