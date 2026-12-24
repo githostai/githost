@@ -7338,7 +7338,7 @@ async function codespaceFor(
   const { context } = access;
   const { sql } = context;
   const machine = machineNow(sql, agent.accountId);
-  if (machine === null || agent.retiredAt !== null) throw notFound();
+  if (machine === null || !hasSession(context, agent)) throw notFound();
   return {
     agentId: agent.accountId,
     ownerId: agent.ownerId,
@@ -7358,6 +7358,21 @@ async function codespaceFor(
 }
 
 /**
+ * Whether its machine is one anybody could start or open: it comes with a session, one still stopping included. So an
+ * agent whose last one ended, revoked and retired agents' included, has none, and no list of codespaces has it
+ * (listing-sql.ts WITH_MACHINE, githost#1012).
+ */
+function hasSession(
+  context: Account.Context,
+  agent: ReturnType<typeof refreshAgent>,
+): boolean {
+  return (
+    agent.retiredAt === null &&
+    SessionSql.selectOpen(context.sql, agent.accountId) !== undefined
+  );
+}
+
+/**
  * The agent's codespace, for one who may open its machine (requireMachineOpener), asked before anything
  * else a codespace call does: 404 while it has none, so a start, a stop and a read agree on whether a
  * codespace is there, whatever its agent is doing.
@@ -7368,7 +7383,7 @@ async function requireCodespace(
   const opener = await requireMachineOpener(access);
   const { agent } = opener;
   if (
-    agent.retiredAt !== null ||
+    !hasSession(access.context, agent) ||
     machineNow(access.context.sql, agent.accountId) === null
   )
     throw notFound();

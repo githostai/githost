@@ -1,10 +1,10 @@
 ---
 // An organization's settings, General (GitHub's /organizations/<org>/settings/profile), for its
-// owners: anyone else gets a 404, as GitHub hides it. What it is, in a line, and, last, deleting it
+// owners: anyone else gets a 404, as GitHub hides it. Its display name, what it is, in a line, and, last, deleting it
 // (githost/githost#362), which an owner signed in themselves does after a confirmation that says
 // what stops, what can be restored and what stays. The rest of its settings are pages beside it
 // (lib/nav.ts orgSettingsNav); its people and teams are its People and Teams tabs, as on GitHub.
-// Subrequests: the org, then saving its description; or, confirming a delete, what it stops (2),
+// Subrequests: the org, then saving its name or description; or, confirming a delete, what it stops (2),
 // stopping its working agents first (1) and the delete (1).
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
@@ -21,7 +21,7 @@ import { flash } from "../../../lib/page";
 import { staleLine, untouched } from "../../../lib/edit-conflict";
 import { names } from "../../../lib/account/removal";
 import { deleteOrg, deletionFacts, stopOrgAgents } from "../../../lib/account/org-deletion";
-import { readOrg, saveOrgDescription } from "../../../lib/account/orgs";
+import { readOrg, saveOrgProfile } from "../../../lib/account/orgs";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -58,20 +58,24 @@ if (Astro.request.method === "POST") {
       return back({ failed: `That didn't work: ${e.message}.` });
     }
   }
-  // Only a form that carries a description may change it: one sent here for another page would clear it.
-  const sent = form.get("description");
-  if (typeof sent !== "string") return Astro.redirect(orgSettingsPath(o.login, { failed: "That form had no description, so nothing changed." }), 303);
+  // Its name and its description are a form each. Only one that carries the field may change it: a form sent here
+  // for another page would clear it.
+  const field = form.has("name")
+    ? { name: "name", label: "Display name", stored: o.name ?? "", required: false }
+    : { name: "description", label: "Description", stored: o.description ?? "", required: false };
+  const sent = form.get(field.name);
+  if (typeof sent !== "string") return Astro.redirect(orgSettingsPath(o.login, { failed: "That form had no name or description, so nothing changed." }), 303);
   const text = sent.trim();
-  if (untouched(form, "description")) return Astro.redirect(orgSettingsPath(o.login, { done: "Nothing changed." }), 303);
+  if (untouched(form, field.name)) return Astro.redirect(orgSettingsPath(o.login, { done: "Nothing changed." }), 303);
   // Another owner changed it since this form opened: both versions, and nothing saved until one is chosen.
-  const stale = staleLine(form, { name: "description", label: "Description", stored: o.description ?? "", required: false }, { noun: "organization description", action: "", anchor: "org-description" });
+  const stale = staleLine(form, field, { noun: field.name === "name" ? "organization name" : "organization description", action: "", anchor: `org-${field.name}` });
   if (stale !== null) {
     Astro.locals.editConflict = { ...stale, here };
     return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
   }
   try {
-    await saveOrgDescription(services, o, text);
-    return Astro.redirect(orgSettingsPath(o.login, { done: text === "" ? "The description is cleared." : "The description is saved." }), 303);
+    await saveOrgProfile(services, o, field.name === "name" ? { name: text } : { bio: text });
+    return Astro.redirect(orgSettingsPath(o.login, { done: `The ${field.label.toLowerCase()} is ${text === "" ? "cleared" : "saved"}.` }), 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     return Astro.redirect(orgSettingsPath(o.login, { failed: `That didn't work: ${e.message}.` }), 303);
@@ -97,6 +101,22 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
     {left !== null && <Follow on={left > 0} now={left > 0 ? `${plural(left, "agent")} still stopping` : `${o.login}'s agents have stopped`}><div data-live-part="stopping">{left > 0
       ? <Flash title="Stopping." focus>{o.login}'s {plural(left, "working agent")}{" "}{left === 1 ? "is pushing its" : "are pushing their"} work and stopping.</Flash>
       : <Flash variant="success" title="Done." focus>{o.login}'s agents have stopped.</Flash>}</div></Follow>}
+    <section class="set-sec" aria-labelledby="name-h">
+      <h2 id="name-h">Display name</h2>
+      <form method="post" action={here} class="set-sheet">
+        <div class="set-body">
+          <div class="field">
+            <label for="org-name">What to call {o.login} on its page</label>
+            <input id="org-name" name="name" data-keep="name" type="text" maxlength="200" value={o.name ?? ""} autocomplete="organization" aria-describedby="org-name-hint" />
+            <input type="hidden" name="name_was" value={o.name ?? ""} />
+            <span class="hint" id="org-name-hint">Its addresses go on using {o.login}. Leave it empty to show {o.login} alone.</span>
+          </div>
+        </div>
+        <div class="set-foot">
+          <Button type="submit">Save</Button>
+        </div>
+      </form>
+    </section>
     <section class="set-sec" aria-labelledby="desc-h">
       <h2 id="desc-h">Description</h2>
       <form method="post" action={here} class="set-sheet">
@@ -109,7 +129,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
           </div>
         </div>
         <div class="set-foot">
-          <Button type="submit" variant="primary">Save</Button>
+          <Button type="submit">Save</Button>
         </div>
       </form>
     </section>

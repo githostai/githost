@@ -5,29 +5,37 @@
  * put it in place, and what it can do that the page doesn't say of them all. Whoever can
  * write here can take it out, which asks first and is one commit; the page owns the POST.
  *
- * @example <ModFile mod={m} repo="acme/web" ref="main" allRuns={true} here="/acme/web/mods" takeOut={{ asking: false, pull: false }} />
+ * They can also press Try it, which shows under the row what it would do here, with nothing done (LateModHere).
+ *
+ * @example <ModFile mod={m} repo="acme/web" repoId={7} ref="main" allRuns={true} here="/acme/web/mods" acts={{ takingOut: false, trying: false, pull: false }} />
  */
 import Button from "../Button.astro";
+import Coming from "../Coming.astro";
 import Confirm from "../Confirm.astro";
 import Who from "../Who.astro";
 import { blobPath, pullPath, refName } from "../../lib/format";
+import { tryPlan } from "../../lib/repo/mods-offered";
 import type { Mod } from "../../lib/repo/mods-words";
+import LateModHere from "./LateModHere.astro";
 import ModHookRow from "./ModHookRow.astro";
 
 interface Props {
   mod: Mod;
   /** owner/name. */
   repo: string;
+  repoId: number;
   /** The default branch, which its file is on. */
   ref: string;
   /** Every run the repository keeps was read: a hook without a run hasn't run yet. */
   allRuns: boolean;
   /** The Mods page, which takes the POST. */
   here: string;
-  /** Undefined: this reader can't. `pull`: the default branch is protected, so it goes by a pull request. */
-  takeOut: { asking: boolean; pull: boolean } | undefined;
+  /** What whoever can write here is asked or shown of it; undefined: this reader can't. `pull`: the default branch is
+      protected, so taking it out goes by a pull request. */
+  acts: { takingOut: boolean; trying: boolean; pull: boolean } | undefined;
 }
-const { mod: m, repo, ref, allRuns, here, takeOut } = Astro.props;
+const { mod: m, repo, repoId, ref, allRuns, here, acts } = Astro.props;
+const trying = acts?.trying === true;
 /** What it's called on this page, and so in what takes it out. */
 const called = m.title ?? m.file;
 const quoted = m.title === null ? m.file : `“${m.title}”`;
@@ -59,11 +67,26 @@ const outside = m.hooks.some((h) => h.outside);
       {m.by === null ? "githost has no record of who put it in place." : <><Who name={m.by} kind={m.by.includes("/") ? "agent" : "user"} /> put it in place{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}.</>}{m.can !== null && ` ${m.can}`}
       {outside && <span class="mod-file-outside">It may send what it sees to any public https address.</span>}
     </p>
-    {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${quoted}`}>Take out</Button>}
+    {acts?.takingOut === false && (
+      <div class="mod-file-acts">
+        {!trying && <Button size="sm" href={`${here}?${new URLSearchParams({ try: m.file })}#${row}`} aria-label={`Try ${quoted}`}>Try it</Button>}
+        <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${quoted}`}>Take out</Button>
+      </div>
+    )}
   </div>
-  {takeOut?.asking === true && (
+  {trying && (
+    <section class="mod-file-try" aria-label={`What ${quoted} would do`}>
+      <div class="mod-file-try-top">
+        <h3>What it would do here</h3>
+        <Button size="sm" href={`${here}#${row}`}>Close</Button>
+      </div>
+      <p class="sec-sub">githost tries it as it is now on what happened here lately, and changes nothing.</p>
+      <LateModHere server:defer repoId={repoId} name={repo} file={m.file} plan={tryPlan(m.hooks)} page={`${here}?${new URLSearchParams({ try: m.file })}`}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModHere>
+    </section>
+  )}
+  {acts?.takingOut === true && (
     <Confirm id="take-out" level={3} title={`Take out ${quoted}?`} action={here} value="take-out" confirm={`Take out ${quoted}`} cancel={`${here}#${row}`}>
-      {takeOut.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
+      {acts.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
       <Fragment slot="fields"><input type="hidden" name="file" value={m.file} /><input type="hidden" name="bundle" value={m.bundle} /></Fragment>
     </Confirm>
   )}
@@ -79,7 +102,11 @@ const outside = m.hooks.some((h) => h.outside);
   .mod-file-says { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .mod-file-hooks { list-style: none; display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; padding: 0 0 0 var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
   .mod-file-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-inline) var(--gap-columns); }
-  .mod-file-foot > :global(.btn) { flex: none; } /* global: Button's own element */
+  .mod-file-acts { display: flex; flex: none; gap: var(--space-inline); }
+  .mod-file-try { display: flex; flex-direction: column; gap: var(--space-inline); padding: var(--pad-inline); border: 1px solid var(--border-muted); border-radius: var(--radius-control); background: var(--bg-canvas); }
+  .mod-file-try-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline); }
+  .mod-file-try h3, .mod-file-try > p { margin: 0; }
+  .mod-file-try h3 { font-size: inherit; font-weight: var(--fw-semibold); }
   .mod-file-by { flex: 0 1 var(--measure); margin: 0; max-width: var(--measure); font-size: var(--text-sm); color: var(--fg-muted); }
   .mod-file-outside { color: var(--fg-default); font-weight: var(--fw-medium); }
 </style>
