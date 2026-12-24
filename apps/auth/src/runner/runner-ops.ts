@@ -585,7 +585,7 @@ function requireNameFree(
   const same = name.toLowerCase();
   if (same === Runner.CONTAINER_RUNNER || same === Runner.CODESPACES_RUNNER)
     throw invalid(
-      name + " already means githost's own machines. Choose another name.",
+      `The name "${name}" already means githost's own machines. Choose another name.`,
     );
   const taken = RunnerSql.listLive(context.sql, context.entity.accountId).some(
     (r) => r.id !== besides && r.name.trim().toLowerCase() === same,
