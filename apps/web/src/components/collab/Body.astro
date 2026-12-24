@@ -10,6 +10,7 @@
  */
 import { inline, splitBody, SUGGESTION_MARK, type BodyPart } from "../../lib/markdown";
 import { nested } from "../../lib/nest";
+import { shownHtml } from "../../lib/shown-html";
 import { issuePath, profilePath } from "../../lib/format";
 import type { Tokens } from "../../lib/diff";
 import type { DiffLine } from "../../lib/diff";
@@ -32,7 +33,7 @@ const written = splitBody(text ?? "");
 // The rendered HTML, cut where each suggestion stood; used when its cuts match the text's
 // suggestions (else the text is shown as written). Headings nest under the page's (nest.ts).
 const suggestions = written.filter((p) => p.k === "suggestion");
-const segs = html?.split(SUGGESTION_MARK);
+const segs = html === undefined ? undefined : shownHtml(html).html.split(SUGGESTION_MARK);
 type Part = BodyPart | { k: "html"; html: string };
 const parts: Part[] =
   segs !== undefined && segs.length === suggestions.length + 1

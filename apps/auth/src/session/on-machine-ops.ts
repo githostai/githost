@@ -196,6 +196,7 @@ async function beginOrLeave(
     pictures,
     subagents,
     yes,
+    called = null,
   } = await MachineOps.askPerson(access, asked, askedId, body.machine);
   // After the await: what the record holds now decides.
   const agent = SessionOps.requireRunnable(context, budget);
@@ -215,6 +216,7 @@ async function beginOrLeave(
           session,
           machineId: body.machine.id,
           name: body.machine.name,
+          called,
           transcripts,
           askedId,
         },
