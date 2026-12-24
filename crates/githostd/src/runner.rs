@@ -1121,11 +1121,6 @@ fn clone_may_pass(err: &str) -> bool {
         .any(|w| e.contains(w))
 }
 
-/// How long one launched with words, or woken, may be listed with no process before it counts as gone: a busy
-/// machine took more than `LAUNCH_SECS`, and the words, or the turn it was woken for, were lost with the
-/// container.
-const BEGIN_LISTED_SECS: i64 = 60;
-
 /// Tries in a row without an answer before a report says so: about half a minute of them.
 const UNANSWERED: usize = 6;
 
@@ -1523,6 +1518,8 @@ pub struct Runner {
     largest: Arc<Mutex<Largest>>,
     /// Per session: when its process was last listed as alive (`coming_up`).
     listed_alive: Mutex<HashMap<String, i64>>,
+    /// When each session's last launch was seen to have signed in to githost.
+    connected: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
     stayed_up: Mutex<HashMap<String, crate::cause::KeptUp>>,
     /// A turn has ended since the last save, in a container.
@@ -3320,6 +3317,7 @@ impl Runner {
             up_since: Mutex::default(),
             largest: Arc::default(),
             listed_alive: Mutex::default(),
+            connected: Mutex::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
@@ -6363,22 +6361,37 @@ impl Runner {
         });
     }
 
-    /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
-    /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
-    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone, and one
-    /// githostd stopped itself isn't waited for at all.
-    fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
-        let seen = self
-            .listed_alive
+    /// Whether Claude Code has listed a session's process as alive since its last wake.
+    fn seen_up(&self, s: &Session) -> bool {
+        self.listed_alive
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&s.session)
-            .is_some_and(|at| *at >= s.woken);
+            .is_some_and(|at| *at >= s.woken)
+    }
+
+    /// Whether a session woken for a message is still to hear it. Such a wake says nothing to it (its plugin fetches
+    /// the message), so it has no words to be waited for by: it's waited for until it finishes a turn, or githostd
+    /// stops it itself.
+    fn yet_to_hear(&self, s: &Session) -> bool {
         let finished = || {
             self.transcript_path(s)
                 .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
         };
-        s.woken + BEGIN_LISTED_SECS > listed_at && !s.stopped_here && !seen && !finished()
+        s.woken > 0 && !s.stopped_here && self.unheard(s).is_none() && !finished()
+    }
+
+    /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since.
+    /// For a while it may only not be listed yet. After that, for as long as an agent launched with words is given, it's
+    /// slow if something of it runs, and calling it gone would end that and lose the message it was woken for
+    /// (githost#1015). With nothing there it has failed, and githost wakes it again. Once seen up, it's gone as soon as
+    /// it's listed as gone.
+    fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
+        let within = |secs: u64| s.woken + i64::try_from(secs).unwrap_or(i64::MAX / 2) > listed_at;
+        !self.seen_up(s)
+            && self.yet_to_hear(s)
+            && (within(self.cfg.listed_secs)
+                || within(self.cfg.begin_secs) && sweep::started(&s.nonce))
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -11053,7 +11066,8 @@ impl Runner {
                 // githostd started (`note_cut_off`): its process is known to be gone.
                 let launching = !s.cut
                     && (s.launched_at.is_some_and(|at| at + LAUNCH_SECS > listed_at)
-                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at)
+                        || unheard_at
+                            .is_some_and(|at| at + self.cfg.listed_secs as i64 > listed_at)
                         || self.coming_up(&s, listed_at));
                 let mut gave_up = false;
                 // Not while githostd stops: what it ran is going with it.
@@ -11141,6 +11155,9 @@ impl Runner {
                 let idle = if s.state == "running"
                     && alive
                     && !beginning
+                    // Not in touch with githost yet, it hasn't heard what it was woken for. What becomes of one
+                    // that never is, the time it has to sign in says.
+                    && !(s.launched_at.is_some() && self.yet_to_hear(&s))
                     // Someone in its session, partway through what they're writing.
                     && !self.has_company(&s)
                     && let Some(idle_after) =
@@ -11339,9 +11356,11 @@ impl Runner {
                     // called one without the plugin, it would be stopped and never woken again. Its time
                     // counts from when it begins, and one that never does is tried again above.
                     let awake = self.awake.load(Ordering::Relaxed);
-                    let not_begun = self
-                        .unheard(&s)
-                        .is_some_and(|w| self.begun(&s, w) != Begun::Asked);
+                    let not_begun = self.unheard(&s).map_or_else(
+                        // Woken for a message, its time counts from when it's up.
+                        || self.yet_to_hear(&s) && !self.seen_up(&s),
+                        |w| self.begun(&s, w) != Begun::Asked,
+                    );
                     let mut time_to_reach = self.time_to_reach.lock().unwrap();
                     let counts = time_to_reach
                         .entry(s.session.clone())
@@ -11352,6 +11371,10 @@ impl Runner {
                     let waited = awake - counts.1;
                     drop(time_to_reach);
                     if asked.map(|h| h >= at).unwrap_or(false) {
+                        self.connected
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .insert(s.session.clone(), now());
                         self.with_state(|st| {
                             if let Some(x) = st.sessions.get_mut(&s.session) {
                                 x.launched_at = None;
@@ -11885,10 +11908,21 @@ impl Runner {
     /// githostd last knew the id of: a respawn, a resume that continues as a copy, or a turn from the
     /// Claude app under Remote Control can write a file under an id githostd hasn't recorded, and
     /// an older file's time read as the session's made one that had just answered look long idle
-    /// and put it to sleep mid-conversation (#145). Its launch or wake counts too.
+    /// and put it to sleep mid-conversation (#145). Its launch or wake counts too,
+    /// and when it first reached githost after that: a slow computer may take most of the quiet time to get there.
     fn quiet_for(&self, s: &Session) -> (i64, bool) {
         let said = self.project_dir(s).and_then(|d| last_said(&d));
-        let last = said.unwrap_or(0).max(s.woken).max(s.started);
+        let connected = self
+            .connected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&s.session)
+            .copied();
+        let last = said
+            .unwrap_or(0)
+            .max(s.woken)
+            .max(s.started)
+            .max(connected.unwrap_or(0));
         (now() - last, said.is_some())
     }
 

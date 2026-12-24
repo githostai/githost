@@ -3402,6 +3402,75 @@ fn a_woken_session_slow_to_be_listed_isnt_taken_for_asleep() {
     );
 }
 
+/// githost#1015: woken for a message on a machine where Claude Code is slow to come up, an agent is waited for while its
+/// process is there. Not called asleep, which would end that process, nor started again for being slow to sign in. One
+/// whose process has gone is asleep soon, so githost can try again.
+#[test]
+fn a_slow_wake_for_a_message_is_waited_for_and_a_failed_one_isnt() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "listed_secs": 3, "wake_check_secs": 5, "begin_secs": 60 }),
+        json!({}),
+    );
+    std::fs::create_dir_all(r.home.join("agents/wren")).unwrap();
+    let script = |idle: u64| {
+        std::fs::write(
+            r.home.join("agents/wren/.fake-claude.json"),
+            json!({ "idleMs": idle }).to_string(),
+        )
+        .unwrap();
+    };
+    let knobs = |v: serde_json::Value| {
+        std::fs::write(r.home.join("claude/fake/knobs.json"), v.to_string()).unwrap();
+    };
+    let path = "/api/runner/sessions/s-wren-1/state";
+    let asleep = || {
+        let calls = fake.calls(path);
+        calls.iter().filter(|c| c.2["state"] == "asleep").count()
+    };
+    let wait_asleep = |n: usize| {
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while asleep() < n {
+            assert!(Instant::now() < deadline, "never asleep {n}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    let agent = json!({ "login": "wren" });
+    script(500);
+    fake.push_job(json!({ "id": "w1", "kind": "start", "agent": agent,
+        "session": "s-wren-1", "message": "Count the nests", "by": "owner" }));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    wait_asleep(1);
+
+    // Slow, and silent about githost for all of it.
+    knobs(json!({ "resumeQuiet": true, "listedAfterMs": 15_000, "skipMcp": true }));
+    script(17_000);
+    fake.push_job(json!({ "id": "w2", "kind": "wake", "agent": agent, "session": "s-wren-1" }));
+    assert_eq!(ack_of(&fake, "w2", 60)["ok"], true);
+    let woke = Instant::now();
+    while woke.elapsed() < Duration::from_secs(14) {
+        assert_eq!(asleep(), 1, "asleep {:?} after its wake", woke.elapsed());
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(roster_of(&r)[0]["runs"], 2, "started again for being slow");
+    wait_asleep(2);
+
+    // Gone before it was ever listed.
+    knobs(json!({ "resumeQuiet": true, "listedAfterMs": 60_000, "skipMcp": true }));
+    script(200);
+    fake.push_job(json!({ "id": "w3", "kind": "wake", "agent": agent, "session": "s-wren-1" }));
+    assert_eq!(ack_of(&fake, "w3", 60)["ok"], true);
+    let woke = Instant::now();
+    wait_asleep(3);
+    assert!(
+        woke.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        woke.elapsed()
+    );
+}
+
 /// Silent for longer than a session has to ask for its token, it isn't taken for one without the plugin,
 /// which an agent with a budget would be stopped for and never woken: it has spent nothing.
 #[test]
