@@ -1070,10 +1070,18 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     await press(closed, {
       digest: await digestOf(ASKS),
       answer: "no",
-      words: "Not now.",
     });
     await take(closed);
     await over(closed, "refused");
+    // Said no to, and then answered where it runs before Claude Code went on with that.
+    const both = await own({ step: "toolu_6" });
+    await press(both, {
+      digest: await digestOf(ASKS),
+      answer: "no",
+      words: "Not now.",
+    });
+    await take(both);
+    await over(both, "refused_there");
     // Its plugin went quiet, and githost gave up on it: the card is put right, and its words are gone.
     const quiet = await own({ step: "toolu_5" });
     await reply(quiet, GOOD);
@@ -1083,6 +1091,28 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     await over(quiet, "allowed");
     expect(await kept(quiet)).toMatchObject({ ended: "allowed" });
     expect(await toKeep()).toEqual([]);
+  });
+
+  it("keeps that a person said no, with their words, and never the step", async () => {
+    const texts = async () => (await toKeep()).map((m) => m.kept.text);
+    const refuse = async (id: string, input: object, words?: string) => {
+      await press(id, {
+        digest: await digestOf(input),
+        answer: "no",
+        ...(words === undefined ? {} : { words }),
+      });
+      await take(id);
+      await over(id, "refused");
+    };
+    await refuse(await asked(), INPUT, "Don't delete anything.");
+    await refuse(await asked({ step: "toolu_2" }), INPUT);
+    // A question of its own, closed with a word.
+    await refuse(await own({ step: "toolu_3" }), ASKS, "Not now.");
+    expect(new Set(await texts())).toEqual(new Set([
+      "> No to the command you asked to run.\n\nDon't delete anything.",
+      "No to the command you asked to run.",
+      "> Which database?\n> Go ahead and deploy.\n> Which regions?\n\nNot now.",
+    ]));
   });
 
   it("takes a reply only to what was asked, from who may answer, and to nothing else", async () => {
