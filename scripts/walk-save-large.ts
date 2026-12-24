@@ -6,8 +6,8 @@
 //   cargo build -p githostd --example save
 //   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-save-large.ts
 //
-// It opens no page beside where live.ts starts, and starts no agent. The private repository it makes and its token are
-// deleted at the end. It needs git and git-lfs.
+// It opens no page beside where live.ts starts. The agent it makes, whose save it is, is never started. The private
+// repository is deleted and the agent retired at the end. It needs git and git-lfs.
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -38,7 +38,9 @@ export default async function walk({
   const login = field((await api("GET", "/user")).body, "login");
   const repo = `${login}/${name}`;
   const folder = await mkdtemp(join(tmpdir(), "save-walk-"));
-  let token: { readonly id: string; readonly secret: string } | undefined;
+  // Only an agent may add a branch under ended/, so the save is one's own. It's never started.
+  const agent = `${login}/${name}`;
+  let token: string | undefined;
 
   /** A program's output, or a failure in words of ours: its own could quote an address with a credential. */
   const run = (
@@ -58,8 +60,8 @@ export default async function walk({
             GIT_CONFIG_NOSYSTEM: "1",
             GIT_CONFIG_GLOBAL: join(folder, "gitconfig"),
             GIT_TERMINAL_PROMPT: "0",
-            SAVE_LOGIN: login,
-            SAVE_TOKEN: token?.secret ?? "",
+            SAVE_LOGIN: agent,
+            SAVE_TOKEN: token ?? "",
           },
         },
         (error, out) => {
@@ -70,21 +72,31 @@ export default async function walk({
     });
 
   try {
-    step("makes a private repository and a token for it");
+    step("makes a private repository, and an agent that may write there");
     const made = await api("POST", "/user/repos", {
       name,
       private: true,
       auto_init: true,
     });
     check("the repository is made", made.status === 201, made.status);
-    const t = await api("POST", "/user/tokens", {
-      name: "walk 975 save",
-      permissions: { contents: "write" },
+    const t = await api("POST", "/user/agents", {
+      name,
       repositories: [repo],
-      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      role: "write",
+      budget_usd: 1,
     });
-    check("the token is made", t.status === 201, t.status);
-    token = { id: field(t.body, "id"), secret: field(t.body, "token") };
+    check("the agent is made", t.status === 201, t.status);
+    token = field(t.body, "token");
+    const from = Date.now();
+    let reads = false;
+    while (!reads && Date.now() - from < 60_000) {
+      const r = await fetch(`${base}/api/v3/repos/${repo}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      reads = r.ok;
+      if (!reads) await new Promise((done) => setTimeout(done, 1_000));
+    }
+    check("the agent reaches the repository", reads);
     await writeFile(
       join(folder, "gitconfig"),
       `[user]
@@ -106,7 +118,7 @@ export default async function walk({
       method: "POST",
       headers: {
         authorization:
-          "Basic " + Buffer.from(`${login}:${token.secret}`).toString("base64"),
+          "Basic " + Buffer.from(`${agent}:${token}`).toString("base64"),
         "content-type": "application/vnd.git-lfs+json",
       },
       body: JSON.stringify({
@@ -145,17 +157,20 @@ export default async function walk({
     );
 
     step("saves the clone as an agent's end does");
-    const branch = `walk/${name}`;
+    const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
+    const branch = `${agent}/${stamp}`;
     const out: unknown = JSON.parse(
-      await run(SAVE, [base, login, folder, work, branch], folder),
+      await run(SAVE, [base, agent, folder, work, branch], folder),
     );
     check("it's kept", field(out, "result") === "kept", out);
+    // Its own name: a clone that isn't the folder's root adds the clone's name to the branch.
+    const saved = field(out, "ref").replace(/^refs\/heads\//, "");
 
     step("fetches it all with a new clone");
     const clone = join(folder, "clone");
     await run(
       "git",
-      ["clone", "-q", "-b", `ended/${branch}`, `${base}/${repo}.git`, "clone"],
+      ["clone", "-q", "-b", saved, `${base}/${repo}.git`, "clone"],
       folder,
     );
     const at = (path: string): Promise<Buffer> => readFile(join(clone, path));
@@ -179,8 +194,12 @@ export default async function walk({
     const gone = await api("DELETE", `/repos/${repo}`);
     check("the repository is deleted", gone.status === 204, gone.status);
     if (token !== undefined) {
-      const ended = await api("DELETE", `/user/tokens/${token.id}`);
-      check("the token has ended", ended.status === 204, ended.status);
+      const ended = await api(
+        "POST",
+        `/users/${encodeURIComponent(agent)}/retire`,
+        {},
+      );
+      check("the agent is retired", ended.status < 300, ended.status);
     }
     await rm(folder, { recursive: true, force: true });
   }
