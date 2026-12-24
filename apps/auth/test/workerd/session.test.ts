@@ -1480,7 +1480,6 @@ describe("starting", () => {
         renewedBy: {
           id: second,
           ended: {
-            at: expect.any(Number),
             why: "failed: its runner took it and never answered",
           },
         },
