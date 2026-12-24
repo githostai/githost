@@ -206,6 +206,18 @@ interface ListingLed {
    * caller's waiting there: a goal still open, or a message they haven't read (githost#944).
    */
   readonly away: readonly ListingAway[];
+  /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
+  readonly opened: readonly ListingOpened[];
+}
+
+/** An issue or a pull request an agent opened: its newest open pull request, or else the newest it opened. */
+interface ListingOpened {
+  readonly accountId: number;
+  readonly repoId: number;
+  readonly number: number;
+  readonly kind: "issue" | "pull";
+  readonly title: string;
+  readonly at: number;
 }
 
 /** The window an agent is asleep in: whose computer it's on, by account id, and that computer's name. */
@@ -805,6 +817,7 @@ export type {
   ListingHome as Home,
   ListingSaid as Said,
   ListingLed as Led,
+  ListingOpened as Opened,
   ListingSpending as Spending,
   ListingStatus as Status,
   ListingStartableAnswer as StartableAnswer,

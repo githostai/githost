@@ -43,7 +43,7 @@ import type { WhereCodespace } from "../where";
 import type { HeaderFacts } from "./agent-header";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
 import { restingSince } from "./agent-state";
-import { isCurrent, sessionIds } from "./page-parts";
+import { isCurrent, restartFailedOf, sessionIds } from "./page-parts";
 import { countedFrom, spentFrom } from "./team";
 import { listPlaces } from "./runners";
 import { alsoRepos, wokenFromOf, wokenOn } from "./woken-from";
@@ -383,6 +383,7 @@ export function sessionFrom(
             cause: d.stopCause,
           }),
     refused: refusedOf(d),
+    restartFailed: restartFailedOf(d),
     wokeUnread: wokeUnread(d, Date.now()),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),

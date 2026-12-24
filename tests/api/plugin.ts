@@ -927,8 +927,11 @@ export async function run(t: Helpers): Promise<void> {
       }>("GET", "/api/v3/notifications?wait=0", {
         auth: bearer({ token: own }),
       });
+      // The line about the role the test gave it comes along where that was still settling (githost#1019).
       assert.deepEqual(
-        taken.delivery?.lines.map((l) => l.reason),
+        taken.delivery?.lines
+          .map((l) => l.reason)
+          .filter((reason) => reason !== "role"),
         ["assign"],
       );
     },

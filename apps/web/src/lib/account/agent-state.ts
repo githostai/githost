@@ -480,7 +480,7 @@ export function workingSince(
 const SAID_THERE = 400;
 
 /** A runner's own words as the end of a sentence: one line, with no period of their own. */
-function saidThere(detail: string): string {
+export function saidThere(detail: string): string {
   const line = detail.replace(/\s+/g, " ").trim().replace(/\.$/, "");
   return line.length <= SAID_THERE ? line : `${line.slice(0, SAID_THERE)}…`;
 }

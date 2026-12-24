@@ -95,17 +95,14 @@ const NAMED_FIRST = 3;
 
 /**
  * Who is spending now, for the line under the amount: "12 agents are spending now", the first few by name, those that
- * open behind "and 9 others", and how many of them nobody names. Undefined where nobody said.
+ * open behind "and 9 others", and how many of them nobody names.
  */
-export function spendingNow(spent: Pick<Spent, "spending_now">):
-  | {
-      readonly text: string;
-      readonly logins: readonly string[];
-      readonly folded: readonly string[];
-      readonly unnamed: number;
-    }
-  | undefined {
-  if (spent.spending_now === null) return undefined;
+export function spendingNow(spent: Pick<Spent, "spending_now">): {
+  readonly text: string;
+  readonly logins: readonly string[];
+  readonly folded: readonly string[];
+  readonly unnamed: number;
+} {
   const { agents_count: count, more, agents } = spent.spending_now;
   if (count === 0)
     return {

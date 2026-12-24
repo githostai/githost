@@ -1,6 +1,7 @@
 // What an agent's Claude Code asks, answered on githost (githost/githost#841): who may read and answer it, that a
 // yes is to the words shown, and that an answer counts only while whoever gave it can be told so.
 import * as ChainSince from "@githost/lib/chain-since";
+import type * as InboxClient from "@githost/repo/inbox";
 import { reads } from "@githost/directory/d1";
 import {
   env,
@@ -10,13 +11,14 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as PermissionLineOps from "../../src/question/permission-line-ops.ts";
 import * as PermissionSql from "../../src/question/permission-sql.ts";
 import * as Question from "../../src/question/question.ts";
-import * as QuestionNoticeOps from "../../src/question/question-notice-ops.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
+import * as StreamOps from "../../src/stream/stream-ops.ts";
 import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -689,57 +691,77 @@ describe("an agent's question, answered on githost", () => {
   });
 });
 
-interface Heard {
-  readonly subject: {
-    readonly id?: string;
-    readonly title: string;
-    readonly url: string;
-  };
-  readonly push?: string;
-  readonly settled: boolean;
-}
-
-/** What somebody was told of the agent's questions, oldest first, once what's queued to tell them has run. */
+/** What somebody's Inbox was told of the agent's questions, oldest first, once what's queued to tell it has run. */
 const heard = async (who: number = ACCOUNTS.person) => {
   await runInDurableObject(stubOf("agent"), async (instance, state) => {
     if (!(instance instanceof AccountDomain)) throw new Error("no context");
     const context = instance.view(reads(env.directory), reads(env.signin));
     if (context === undefined) throw new Error("no context");
     const { sql } = state.storage;
-    const tells = sql
+    const sends = sql
       .exec<{ payload: string }>(
-        "SELECT payload FROM actor_queue WHERE type = 'question/tell'",
+        "SELECT payload FROM actor_queue WHERE type = 'question/line'",
       )
       .toArray()
-      .map((r) => JSON.parse(r.payload) as QuestionNoticeOps.Tell);
-    sql.exec("DELETE FROM actor_queue WHERE type = 'question/tell'");
-    for (const told of tells) await QuestionNoticeOps.tell(context, told);
+      .map((r) => JSON.parse(r.payload) as PermissionLineOps.Send);
+    sql.exec("DELETE FROM actor_queue WHERE type = 'question/line'");
+    for (const one of sends) await PermissionLineOps.send(context, one);
   });
   return (await sentTo(env.InboxDomain, "i" + String(who)))
     .filter((s) => s.path === "/deliver")
-    .map((s) => s.body as Heard)
-    .filter((d) => d.subject.id?.startsWith("question:") === true)
+    .map((s) => s.body as InboxClient.Delivery)
+    .filter((d) => d.subject.type === "PermissionAsk")
     .map((d) => ({
       title: d.subject.title,
       url: d.subject.url,
-      push: d.push ?? null,
-      settled: d.settled,
+      now: d.state?.now,
+      rings: d.quiet !== true,
     }));
 };
 const WAITS = {
-  title: "It wants to run a command",
+  title: "mona/scout asks to run a command",
   url: "/agents/mona/scout#question",
-  push: "mona/scout is waiting for you",
-  settled: false,
+  now: {
+    ask: "1",
+    wants: "run a command",
+    step: "rm -rf build && pnpm build",
+    waits: "held",
+  },
+  rings: true,
 };
+/** What a tool with nothing here to read of it is told as. */
+const about = (title: string, wants: string, step = "") => ({
+  ...WAITS,
+  title: "mona/scout " + title,
+  now: { ...WAITS.now, wants, step },
+});
 const OVER = {
-  title: "mona/scout isn't waiting for you any more",
+  title: "mona/scout needs no answer from you any more",
   url: "/agents/mona/scout",
-  push: null,
-  settled: true,
+  now: { ask: "0", wants: "", step: "", waits: "0" },
+  rings: false,
 };
 
-describe("the notice that an agent waits for its person", () => {
+/** What the agent's home last heard that it asks somebody: which kind, or null for nothing. */
+const asksNow = async () => {
+  await runInDurableObject(stubOf("agent"), async (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("no context");
+    const c = instance.view(reads(env.directory), reads(env.signin));
+    if (c === undefined) throw new Error("no context");
+    await StreamOps.deliverNow(c, "test");
+  });
+  const events = (
+    await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
+  ).flatMap(
+    (sent) =>
+      (sent.body as { events?: Record<string, unknown>[] } | null)?.events ??
+      [],
+  );
+  const last = events.findLast((e) => e["type"] === "account/run");
+  return last?.["asks"] === null ? null : last?.["asksThing"];
+};
+
+describe("the line that says an agent waits for its person", () => {
   it("is sent once a question has stood 30 seconds, once for all of them, and is over with the last", async () => {
     const one = await asked();
     await lookIn(29_000);
@@ -752,7 +774,10 @@ describe("the notice that an agent waits for its person", () => {
     await lookIn(62_000);
     // Its line is about the one that's left, and nothing rings.
     await over(one, "allowed_there");
-    const left = { ...WAITS, title: "It wants to write a file", push: null };
+    const left = {
+      ...about("asks to write a file", "write a file"),
+      rings: false,
+    };
     expect(await heard()).toEqual([WAITS, left]);
     await over(two, "refused_there");
     expect(await heard()).toEqual([WAITS, left, OVER]);
@@ -763,7 +788,7 @@ describe("the notice that an agent waits for its person", () => {
       WAITS,
       left,
       OVER,
-      { ...WAITS, title: "It wants to use a tool" },
+      about("asks to use a tool", "use pay on bank"),
     ]);
     await moveTo("asleep");
     expect((await heard()).at(-1)).toEqual(OVER);
@@ -779,7 +804,7 @@ describe("the notice that an agent waits for its person", () => {
     await over(two, "allowed_there");
     expect(await heard()).toEqual([
       WAITS,
-      { ...WAITS, title: "It wants to use a tool", push: null },
+      { ...about("asks to use a tool", "use pay on bank"), rings: false },
     ]);
   });
 
@@ -859,9 +884,7 @@ describe("a question asked in a window on a person's own computer", () => {
       helper: null,
     });
     await lookIn(31_000);
-    expect(await heard()).toEqual([
-      { ...WAITS, title: "It's asking something on studio" },
-    ]);
+    expect(await heard()).toEqual([about("is asking something on studio", "")]);
     expect(
       (
         await send(seal, "POST", "/questions/" + unshared + "/over", {
@@ -895,7 +918,7 @@ describe("a question asked in a window on a person's own computer", () => {
     await allowed("githost");
     await lookIn(31_000);
     expect((await heard()).slice(told)).toEqual([
-      { ...WAITS, title: "It wants to run a command on Boat shed" },
+      { ...WAITS, title: "mona/scout asks to run a command on Boat shed" },
     ]);
     // Whose computer it is, and not whoever the agent answers to.
     await inAgent((c) =>
@@ -1256,9 +1279,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         open: [{ id, state: "open", held: true }],
       });
       await lookIn(31_000);
-      expect(
-        (await heard()).slice(rang).filter((n) => n.push !== null),
-      ).toEqual([]);
+      expect((await heard()).slice(rang).filter((n) => n.rings)).toEqual([]);
       await moveTo("asleep");
       await reply(id, GOOD);
       await moveTo("running");
@@ -1458,6 +1479,19 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         });
       });
 
+      it("keeps its line while it can be allowed, and a yes ends that and its ask", async () => {
+        const id = await sleptOn();
+        await lookIn(31_000);
+        expect((await heard()).at(-1)).toEqual({
+          ...WAITS,
+          now: { ...WAITS.now, waits: "1" },
+        });
+        expect(await asksNow()).toBe("late");
+        expect((await allow(id)).status).toBe(200);
+        expect((await heard()).at(-1)).toEqual(OVER);
+        expect(await asksNow()).toBeNull();
+      });
+
       it("runs nowhere else: on another computer, in another folder, or on one that's somebody else's by then", async () => {
         const id = await sleptOn();
         await allow(id);
@@ -1526,6 +1560,38 @@ describe("a question of the agent's own (githost/githost#948)", () => {
           expect(await yesOf(id)).toMatchObject({ ended: how, usedAt: null });
           expect(await use()).toBeNull();
         }
+      });
+
+      it("isn't asked for any more once it's answered at the computer itself, before anybody answered here", async () => {
+        const step = await sleptOn();
+        await moveTo("running");
+        // The laptop woke with both on its screen, and its plugin hasn't asked githost again yet.
+        const question = await own({ noRule: true, step: "toolu_2" });
+        await moveTo("asleep");
+        for (const [id, how] of [
+          [step, "refused_there"],
+          [question, "allowed_there"],
+        ] as const) {
+          expect(await kept(id)).toMatchObject({ ended: "left" });
+          expect(await over(id, how)).toBe(204);
+          expect(await kept(id)).toMatchObject({ ended: how, input: null });
+        }
+        expect((await listed()).open).toEqual([]);
+        expect(await allow(step)).toMatchObject({
+          status: 409,
+          body: { type: "over" },
+        });
+        expect(await saying()).toEqual([]);
+      });
+
+      it("ends its line and its ask once it's answered at the computer itself", async () => {
+        const id = await sleptOn();
+        await lookIn(31_000);
+        expect((await heard()).at(-1)).toMatchObject({ now: { waits: "1" } });
+        expect(await asksNow()).toBe("late");
+        expect(await over(id, "refused_there")).toBe(204);
+        expect((await heard()).at(-1)).toEqual(OVER);
+        expect(await asksNow()).toBeNull();
       });
 
       it("ends when a plugin that can't use it asks its person anew", async () => {
@@ -1620,7 +1686,10 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       const id = await own({ noRule: true });
       await lookIn(Question.OPEN_FOR_MS + 1);
       expect(await kept(id)).toMatchObject({ ended: "expired", input: ASKS });
-      // The agent stands still for it, and hasn't gone to sleep.
+      // The agent stands still for it, and hasn't gone to sleep: their phone rang for it once, and the line says so still.
+      expect(await heard()).toMatchObject([
+        { now: { ask: "1", waits: "held" }, rings: true },
+      ]);
       expect((await listed()).open).toMatchObject([
         { id, state: "open", held: true, can: ["reply", "no"] },
       ]);
@@ -1724,17 +1793,62 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       expect((await listed()).open).toEqual([]);
     });
 
+    it("is told of in the line where a notice from the release before stood, which ends, and rings nobody again", async () => {
+      await own({ noRule: true });
+      await inAgent((c) => {
+        QuestionSql.setNotice(c.sql, {
+          person: ACCOUNTS.person,
+          at: Date.now(),
+          title: "It asks: Which database?",
+          sent: true,
+          over: false,
+        });
+      });
+      await lookIn(31_000);
+      expect(await heard()).toMatchObject([
+        { now: { ask: "1", waits: "held" }, rings: false },
+      ]);
+      expect(await runDurableObjectAlarm(stubOf("agent"))).toBe(true);
+      expect(await inAgent((c) => QuestionSql.selectNotices(c.sql))).toEqual(
+        [],
+      );
+      const told = (
+        await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
+      )
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body as InboxClient.Delivery & { settled?: boolean })
+        .filter((d) => d.subject.type !== "PermissionAsk");
+      expect(told).toMatchObject([
+        {
+          subject: { title: "mona/scout isn't waiting for you any more" },
+          settled: true,
+        },
+      ]);
+    });
+
+    it("is an ask its agent's home hears of, for as long as it can be answered", async () => {
+      const id = await slept();
+      expect(await asksNow()).toBe("late");
+      expect((await no(id)).status).toBe(200);
+      expect(await asksNow()).toBeNull();
+    });
+
     it("rings once and keeps its line until it's answered", async () => {
       const id = await own({ noRule: true });
       await lookIn(31_000);
       const [first, ...more] = await heard();
       expect(more).toEqual([]);
-      expect(first).toMatchObject({ push: expect.anything() as unknown });
+      expect(first).toMatchObject({ rings: true });
       await moveTo("asleep");
       await lookIn(HOUR);
+      // Its session has gone to sleep on it: nothing stands still there now, and it can still be answered.
+      expect((await heard()).at(-1)).toMatchObject({
+        now: { ask: "1", waits: "1", step: first?.now?.["step"] },
+        rings: false,
+      });
       const since = (await heard()).slice(1);
       expect(since).not.toContainEqual(OVER);
-      expect(since.filter((n) => n.push !== null)).toEqual([]);
+      expect(since.filter((n) => n.rings)).toEqual([]);
       await reply(id, GOOD);
       expect((await heard()).at(-1)).toEqual(OVER);
     });
@@ -1742,8 +1856,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
     it("rings again when the agent, woken for something else, stands still for another question", async () => {
       await slept();
       await lookIn(31_000);
-      const pushed = async () =>
-        (await heard()).filter((n) => n.push !== null).length;
+      const pushed = async () => (await heard()).filter((n) => n.rings).length;
       expect(await pushed()).toBe(1);
       await moveTo("running");
       const next = await own({

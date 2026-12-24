@@ -2524,6 +2524,20 @@ function purgeMilestones(
   return numbers.length > page;
 }
 
+/** Which of `numbers` are issues here, not pull requests: open ones first, then newest first. */
+function selectNamed(
+  sql: SqlStorage,
+  numbers: readonly number[],
+): { number: number; title: string; state: "open" | "closed" }[] {
+  return sql
+    .exec<{ number: number; title: string; state: "open" | "closed" }>(
+      "SELECT i.number, i.title, i.state FROM json_each(?) n CROSS JOIN issues i ON i.number = n.value " +
+        "WHERE i.is_pull = 0 ORDER BY i.state = 'open' DESC, i.number DESC",
+      JSON.stringify(numbers),
+    )
+    .toArray();
+}
+
 // ---- assignees and mentions ----
 
 function selectAssignees(sql: SqlStorage, number: number): Repo.AccountId[] {
@@ -2823,8 +2837,8 @@ function selectLatestTexts(
     .toArray();
 }
 
-/** The merged pull request whose merge closed issue `number` last; undefined where anything else did. */
-function selectClosingPull(
+/** Pull request `number` as whoever merged it left it: who opened it, and its description. Undefined unless it's merged. */
+function selectMerged(
   sql: SqlStorage,
   number: number,
 ):
@@ -2836,9 +2850,7 @@ function selectClosingPull(
   | undefined {
   return sql
     .exec<{ number: number; authorId: number; body: string }>(
-      "SELECT p.number, p.author_id AS authorId, p.body FROM (SELECT json_extract(data, '$.pull') AS pull " +
-        "FROM issue_events INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ? " +
-        "ORDER BY event_id DESC LIMIT 1) e JOIN issues p ON p.number = e.pull AND p.is_pull = 1 AND p.merged_at IS NOT NULL",
+      "SELECT number, author_id AS authorId, body FROM issues WHERE number = ? AND is_pull = 1 AND merged_at IS NOT NULL",
       number,
     )
     .toArray()[0];
@@ -5383,7 +5395,7 @@ export {
   updateIssue as update,
   selectCommentBodies,
   selectLatestTexts,
-  selectClosingPull,
+  selectMerged,
   selectCommentsAfter,
   selectIssueRow as selectRow,
   selectSubKeys,
@@ -5452,6 +5464,7 @@ export {
   markMilestoneDeleted,
   purgeMilestones,
   selectAssignees,
+  selectNamed,
   insertAssignee,
   selectSubscribedBy,
   selectSubscribers,
