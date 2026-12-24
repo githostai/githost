@@ -7604,7 +7604,7 @@ void describe("server rendering", () => {
       new URL(both.headers.get("location") ?? "", base).searchParams.get(
         "done",
       ),
-      "ada/builder-1 can't start agents on this computer anymore. The agent they started was asked to stop, and pushes its work first. It leaves Sessions, below, once it has stopped.",
+      "ada/builder-1 is off the list. It's still at work here, under Sessions, below, and can start others until its own session ends. The agent it started was asked to stop, and pushes its work first. It leaves Sessions once it has stopped.",
     );
     const rack = rackPage.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(rack, /have sessions on this computer\./);

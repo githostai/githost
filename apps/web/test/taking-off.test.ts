@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   idsOf,
+  offWords,
   sentences,
   stoppedWords,
   theirsOf,
@@ -78,9 +79,25 @@ void test("says so of an agent githost doesn't know the starter of, and of the o
 
 void test("after: how many were asked to stop", () => {
   assert.match(
-    stoppedWords("maya", 0),
-    /Nothing they started was left to stop/,
+    stoppedWords("maya", false, 0),
+    /^maya can't start agents on this computer anymore\. Nothing they started was left to stop/,
   );
-  assert.match(stoppedWords("maya", 1), /The agent they started was asked/);
-  assert.match(stoppedWords("maya", 3), /The 3 agents they started were asked/);
+  assert.match(
+    stoppedWords("maya", false, 1),
+    /The agent they started was asked/,
+  );
+  assert.match(
+    stoppedWords("maya", false, 3),
+    /The 3 agents they started were asked/,
+  );
+});
+
+void test("after: an agent still at work there isn't said to be unable to start others", () => {
+  const off =
+    "ada/lead is off the list. It's still at work here, under Sessions, below, and can start others until its own session ends.";
+  assert.equal(offWords("ada/lead", true), off);
+  assert.equal(
+    stoppedWords("ada/lead", true, 3),
+    `${off} The 3 agents it started were asked to stop, and push their work first. Each leaves Sessions once it has stopped.`,
+  );
 });

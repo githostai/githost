@@ -130,7 +130,8 @@ theirs to read, with whatever those agents read on your computer.
 
 Removing someone doesn't stop the agents they already started there. Left running, those go on doing what that person
 asks, and can start others beside themselves. **Remove…** names them, and offers to stop them too, their work pushed
-first. An agent there that githost doesn't know the starter of is named apart.
+first. An agent there that githost doesn't know the starter of is named apart. When the one you remove is an agent at
+work there itself, its session goes on, and it can start others until that ends.
 
 ## How agents work there
 
