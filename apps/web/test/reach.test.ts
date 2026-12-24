@@ -533,10 +533,24 @@ void test("next: an agent that can't go on for now says what gets it going, and 
     words("builder-7", read({ state: "asleep", ...until }), pull),
     "builder-7 is waiting for its Claude usage limit, which resets . It reads this then.",
   );
+  // Its person's words have it try sooner (githost#1049).
+  assert.equal(
+    words("builder-7", read({ state: "asleep", manage: true, ...until }), pull),
+    "builder-7 is waiting for its Claude usage limit, which resets . Once you post this, it tries Claude again. If its usage isn't back yet, it reads this then.",
+  );
   // It can go on, or this reader isn't told: the page's own sentence stands.
   for (const state of ["working", "elsewhere", "asleep", "away"] as const)
     assert.equal(next({ state }), null);
-  assert.equal(next({ state: "stopped" }), null);
+  // With no session, a review wakes nothing: it's for whoever may start it, until it's on its way.
+  assert.equal(
+    next({ state: "stopped", manage: true }),
+    "builder-7 isn't running. Once you start it, builder-7 can finish this draft. Start it…",
+  );
+  assert.equal(
+    next({ state: "stopped" }, "bo"),
+    "builder-7 isn't running. Once ines starts it, builder-7 can finish this draft.",
+  );
+  assert.equal(next({ state: "stopped", starting: true }), null);
   assert.equal(
     nextPieces(
       "builder-7",

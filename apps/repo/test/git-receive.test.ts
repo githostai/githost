@@ -5092,8 +5092,7 @@ describe("push hooks on a push", () => {
       "triage.ts: looked at 1 file",
       "mod triage/no-secrets refused refs/heads/topic:",
       "  a secret in x.env",
-      "githost: acme set up the mod triage here, so ask acme if it's wrong about this.",
-      `githost: what this mod does: ${env.PUBLIC_ORIGIN}/acme/${r.name}/mods/triage`,
+      `githost: acme set up this mod, so ask acme if it's wrong about this. What this mod does: ${env.PUBLIC_ORIGIN}/acme/${r.name}/mods/triage`,
     ]);
     const after = await sql(r.repoId, (s) => ({
       ref: RefsSql.select(s, "refs/heads/topic"),
@@ -5883,6 +5882,111 @@ describe("a stopped agent's push", () => {
     const saved = { report: { refs: [{ ref: SAVED, ok: true }] } };
     expect(await to(SAVED, ZERO_OID, A)).toMatchObject(saved);
     expect(await to(SAVED, A, B)).toMatchObject(saved);
+  });
+
+  /** Rules that each turn away some write to a branch they cover, by what they ask. */
+  const REFUSING = [
+    ["new branches refused", { blockCreations: true }],
+    ["a locked branch", { lock: true }],
+    ["changes by pull request", { reviews: Protection.MIGRATED.reviews }],
+    ["no merge commits", { linearHistory: true }],
+  ] as const;
+  /** Takes a save and what's added to it, each a merge commit's, and says how each push went. */
+  const savedUnder = async (
+    pattern: string,
+    asks: Partial<Protection.Rule>,
+    { admin = false, addedAfter = 0 } = {},
+  ): Promise<{ made: unknown; added: unknown; forced: unknown }> => {
+    const r = await repository("private", [["refs/heads/main", C]]);
+    await sql(r.repoId, (q) =>
+      Rules.put(
+        q,
+        pattern,
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          blockCreations: false,
+          enforceAdmins: true,
+          ...asks,
+        },
+        null,
+        1,
+      ),
+    );
+    if (admin) r.tenant.role = "admin";
+    const send = async (old: string, next: string, forced = false) => {
+      const { engine } = fakeEngine((h) =>
+        stored(h, {
+          protected: h.commands
+            .filter((c) => c.old !== ZERO_OID)
+            .map((c) => ({ ref: c.ref, forced, merges: true })),
+        }),
+      );
+      return await push(
+        await pushClaim(helper),
+        r.name,
+        [{ ref: SAVED, old, new: next }],
+        engine,
+      );
+    };
+    const made = await send(ZERO_OID, A);
+    // As if the save had been made that long ago.
+    await sql(r.repoId, (q) =>
+      q.exec("UPDATE ref_log SET at = at - ? WHERE ref = ?", addedAfter, SAVED),
+    );
+    return {
+      made,
+      added: await send(A, B),
+      forced: await send(B, C, true),
+    };
+  };
+  const TAKEN = { report: { refs: [{ ref: SAVED, ok: true }] } };
+
+  it.each(REFUSING)(
+    "saves its work, and adds to it, under a rule on every branch: %s (githost#1051)",
+    async (_, asks) => {
+      for (const admin of [false, true]) {
+        const got = await savedUnder("**", asks, { admin });
+        expect(got.made, String(admin)).toMatchObject(TAKEN);
+        expect(got.added, String(admin)).toMatchObject(TAKEN);
+        // More than adding to it isn't saving: the rule holds an administrator's agent there as anywhere.
+        expect(got.forced, String(admin)).not.toMatchObject(TAKEN);
+      }
+    },
+  );
+
+  it.each(REFUSING.slice(1, 3))(
+    "never lets an administrator's agent rewrite its save past a rule that allows force pushes: %s (githost#1051)",
+    async (_, asks) => {
+      const got = await savedUnder(
+        "**",
+        { ...asks, forcePushes: true },
+        { admin: true },
+      );
+      expect(got.added).toMatchObject(TAKEN);
+      expect(got.forced).not.toMatchObject(TAKEN);
+    },
+  );
+
+  it("holds an administrator's agent to a locked branch once its save is over a day old (githost#1051)", async () => {
+    const after = async (hours: number) =>
+      await savedUnder(
+        "**",
+        { lock: true },
+        { admin: true, addedAfter: hours * 3_600_000 },
+      );
+    expect((await after(23)).added).toMatchObject(TAKEN);
+    expect((await after(25)).added).not.toMatchObject(TAKEN);
+  });
+
+  it("is held by a rule written for saved work by name (githost#1051)", async () => {
+    const none = await savedUnder("ended/**", { blockCreations: true });
+    expect(none.made).not.toMatchObject(TAKEN);
+    const once = await savedUnder("ended/**", {
+      reviews: Protection.MIGRATED.reviews,
+    });
+    expect(once.made).toMatchObject(TAKEN);
+    expect(once.added).not.toMatchObject(TAKEN);
   });
 
   it("saves its work to its own ended/ branch, kept in the log, and that sets off no workflow, push hook or webhook", async () => {

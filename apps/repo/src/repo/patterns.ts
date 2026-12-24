@@ -1,4 +1,5 @@
 // Ref patterns for writer scoping and protected refs (docs/api/repositories.md, "Ref patterns").
+import { ENDED } from "../refs/refs.ts";
 import { utf8Length } from "./utf8.ts";
 
 /**
@@ -101,6 +102,15 @@ export function covering<T extends Covering>(
     })
     .map(({ r }) => r);
 }
+
+/**
+ * Of `rules`, those that hold an agent's own save, made or added to (refs.ts ENDED): the ones written for saved
+ * work by name (`ended/**`). A wider one, such as `**`, is about the branches people work on, and holding a save
+ * to it would lose the work (githost#1051).
+ */
+export const holdingSaves = <T extends { readonly pattern: string }>(
+  rules: readonly T[],
+): T[] => rules.filter((r) => normalizePattern(r.pattern).startsWith(ENDED));
 
 /** "rule for main", "rules for main and release/*": how a refusal names the rules that hold a branch. */
 export function rulesNamed(rules: readonly Pick<Covers, "pattern">[]): string {

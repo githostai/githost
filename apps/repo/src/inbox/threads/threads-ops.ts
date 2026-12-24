@@ -795,7 +795,11 @@ function message(
           messageId: id,
           ...(sender.id === context.entity.accountId
             ? {}
-            : WakeOps.waits(context, sender.id)),
+            : WakeOps.waits(
+                context,
+                sender.id,
+                answersTo(context, sender, how.home),
+              )),
         };
   const before =
     given === null

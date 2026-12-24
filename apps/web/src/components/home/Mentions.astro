@@ -1,7 +1,7 @@
 ---
 /**
  * What's unread for the reader, on Home, where nobody says they wait: a mention, or something written on an issue
- * assigned to them. How many places, and the newest few, each with who wrote and how their words begin, or who assigned them what. Only the reader can tell a question among them (githost#157).
+ * assigned to them. How many places, and the newest few, each with who wrote and how their words begin, or who assigned them what, or wrote where. Only the reader can tell a question among them (githost#157).
  *
  * @example <Mentions count={home.mentioned} news={home.news} also={false} />
  */
@@ -23,7 +23,7 @@ const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? lo
   <p class="hint">You {also && "also "}have something unread in <a href="/notifications">{plural(count, "place")}</a>{news.length === 0 ? "." : news.length < count ? ". The newest:" : ":"}</p>
   {news.length > 0 && (
     <ul>
-      {news.map((n) => <li><a href={n.href} title={n.title}>{n.quote === null ? <><b>{nameOf(n.who)}</b> assigned you {n.title}</> : <><b>{nameOf(n.who)}:</b> {askShown(statusWords(n.quote))}<span class="sr-only">, on {n.title}</span></>}</a></li>)}
+      {news.map((n) => <li><a href={n.href} title={n.title}>{n.quote === null ? <><b>{nameOf(n.who)}</b> {n.assigned ? "assigned you" : "wrote on"} {n.title}</> : <><b>{nameOf(n.who)}:</b> {askShown(statusWords(n.quote))}<span class="sr-only">, on {n.title}</span></>}</a></li>)}
     </ul>
   )}
 </div>

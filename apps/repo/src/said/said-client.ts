@@ -3,7 +3,6 @@
 import { failureLine } from "@githost/lib/failure-line";
 import { pathSegment as seg, queryString as query } from "../client-url.ts";
 import { HttpError } from "@githost/lib/http-error";
-import type { Older } from "@githost/lib/older";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Status from "../tenant/status/status.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
@@ -230,9 +229,8 @@ async function issuesSaid(
   const path = "/statuses/issues?" + q.toString();
   const { issues: now } = await (
     await callRepo(access, repoId, "GET", path)
-  ).json<{ readonly issues: readonly Older<Said.IssueNow, "closedAt">[] }>();
-  // One on the version before doesn't say when (githost#157).
-  return now.map((x) => ({ ...x, closedAt: x.closedAt ?? null }));
+  ).json<{ readonly issues: readonly Said.IssueNow[] }>();
+  return now;
 }
 
 /** `DELETE /statuses/:homeId/:statusId` (the agent, or triage here): gone here and at its home. */
