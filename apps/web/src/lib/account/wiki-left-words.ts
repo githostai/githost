@@ -146,3 +146,32 @@ export const askToMerge = (
   clash: readonly string[],
 ): string =>
   `The wiki pages you left on ${left.branch} in ${left.wiki} can't be published as they are: ${clash.length === 0 ? "some of them" : new Intl.ListFormat("en-US").format(clash)} changed on the wiki since, in the same lines. Please merge ${left.into} into that branch's work, keeping what both changes say, and push the result to ${left.into}, which publishes it.`;
+
+/** The pages named in a sentence; the rest are counted. */
+const PAGES_NAMED = 3;
+
+/** What saved work changes in a wiki, in a few words: "1 page: Draft", "5 pages: Home, Setup, Status, and 2 more". */
+export function changedWords(
+  cmp: Pick<Compare, "files" | "totalFiles">,
+): string {
+  const files = cmp.files ?? [];
+  const total = cmp.totalFiles ?? files.length;
+  // More than were read: nobody knows how many of them are pages.
+  if (total > files.length) return counted(total, "file");
+  const titles = files
+    .filter((f) => isPageFile(f.path))
+    .map((f) => titleOfFile(f.path));
+  const others = total - titles.length;
+  const more = titles.length - PAGES_NAMED;
+  const named = new Intl.ListFormat("en-US").format(
+    more > 1
+      ? [...titles.slice(0, PAGES_NAMED), `${String(more)} more`]
+      : titles,
+  );
+  const pages =
+    titles.length === 0 ? "" : `${counted(titles.length, "page")}: ${named}`;
+  if (others === 0) return pages;
+  return pages === ""
+    ? counted(others, "file")
+    : `${pages}, and ${counted(others, "other file")}`;
+}

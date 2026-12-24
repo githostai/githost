@@ -1,5 +1,6 @@
 // What a session's title says it was for, shared by its page and the agent's list of sessions.
 import { cutTo } from "@githost/auth/ending";
+import { newestWords } from "@githost/lib/start-words";
 import { goalWords } from "./goal.ts";
 import type { AgentSession } from "./sessions.ts";
 
@@ -16,8 +17,8 @@ export function sessionWords(
   short: string,
 ): { readonly words: string; readonly said: boolean } {
   if (s.goal !== null) return { words: goalWords(s.goal), said: false };
-  const line = s.message
-    ?.split("\n")
+  const line = (s.message === null ? "" : newestWords(s.message))
+    .split("\n")
     .map((l) => l.trim())
     .find((l) => l !== "");
   return line === undefined

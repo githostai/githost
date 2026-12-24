@@ -2140,6 +2140,28 @@ describe("a turn its computer stopped under", () => {
     await ackOk(job);
   });
 
+  it("a renewal's job says that its agent worked before, as the one that asked said (githost#913)", async () => {
+    await buildWorld();
+    await ackOk(await handed());
+    const renewal = {
+      agentId: A.agent,
+      ownerId: A.person,
+      spec: {
+        kind: "fresh",
+        agent,
+        session: "s-2",
+        ends: "s-1",
+        worked_before: true,
+      },
+    };
+    await ok(RN1, "POST", "/jobs", session("session"), renewal);
+    expect(await handed()).toMatchObject({
+      kind: "fresh",
+      session: "s-2",
+      worked_before: true,
+    });
+  });
+
   it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
     const f = await buildWorld();
     await ackOk(await handed());

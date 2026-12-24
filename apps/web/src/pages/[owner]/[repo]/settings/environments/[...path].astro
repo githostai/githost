@@ -271,7 +271,7 @@ const teams = view?.teams ?? [];
         </div>
         <div class="set-sheet">
           <div class="set-row env-row">
-            <p class="env-names">{view.secrets.length === 0 ? "Only a job that deploys here gets its secrets, once these rules let it go. One named as the repository's takes its place." : <span class="mono">{view.secrets.join(", ")}</span>}</p>
+            <p class="env-names">{view.secrets.length === 0 ? "Only a job that deploys here gets its secrets, once these rules let it go. One with the same name as a repository secret takes its place here." : <span class="mono">{view.secrets.join(", ")}</span>}</p>
             <Button size="sm" href={`${here}/secrets`}>{view.secrets.length === 0 ? "Add secrets" : "Change secrets"}</Button>
           </div>
         </div>
@@ -297,7 +297,7 @@ const teams = view?.teams ?? [];
           ) : (
             <div class="set-row env-row">
               <p class="env-names">Its rules and secrets go with it. Its past deployments stay.</p>
-              <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete {view.name}</Button>
+              <Button size="sm" icon="trash" href={`${here}?confirm=delete#delete`}>Delete {view.name}…</Button>
             </div>
           )}
         </div>

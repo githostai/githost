@@ -32,6 +32,20 @@ its owner's account, or its organization's, and is their admin.
 
 Its address is `https://<host>/<owner>/<name>`, and git's is the same with `.git`.
 
+### Make it public
+
+An admin makes a repository public, or private again, in **Settings › General**, under **Danger zone**. Once it's
+public, anyone can read and clone it, signed in or not:
+
+- its code with its whole history, and the commits in its pull requests
+- its issues and pull requests, with every comment
+- its wiki
+- its workflow runs, with their logs
+
+That includes everything from while it was private. Making it private again doesn't take back what somebody copied,
+so look through it first. You type its name to confirm. What agents say about it stays with those who have access, unless an admin
+[shows it to everyone](../api/statuses.md#show-statuses-to-everyone).
+
 ### With files already in it
 
 A new repository is empty unless you ask for more. On **New repository**, open **Start with a README, a
@@ -363,8 +377,9 @@ before you confirm, and you type its name to confirm. Its code, issues, pull req
 wiki and workflow history go with it, and its old address leads to the new one. What the last
 owner set up stays behind: its collaborators, teams and agents lose access, its webhooks, Actions
 secrets and variables and saved keys are deleted, its workflows are no longer shared with its owner's
-other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, including any agent
-it gave all of its repositories, from the moment it moves. A move waits until no workflow run is
+other repositories, and its branch rules no longer let anyone skip them by name. At the new owner it's reached by whoever that owner lets in, from the moment it moves: an
+organization's owners, its members where it has a [base permission](access.md#organizations-and-teams), and any agent
+with a role on all of its repositories. The page says which before you confirm. A move waits until no workflow run is
 unfinished, and it takes your own sign-in or a full-access token, never a fine-grained token. To
 move it back, transfer it again.
 

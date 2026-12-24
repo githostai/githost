@@ -6951,9 +6951,9 @@ void describe("server rendering", () => {
     );
     assert.match(madeHtml, new RegExp(`data-join-wait="${joinPath}"`));
     assert.doesNotMatch(made.headers.get("location") ?? "", /7QK2/);
-    // As the page reads (7: the person's Claude Code computers, and who added or used each, among them), and auth's
-    // code (1).
-    assert.equal(made.headers.get("x-githost-web-subrequests"), "8");
+    // As the page reads (9: the person's Claude Code computers, who added or used each, and the organizations they own,
+    // among them), and auth's code (1).
+    assert.equal(made.headers.get("x-githost-web-subrequests"), "10");
     // The computer that answered, as it says it is, its words, and both answers as easy as each other.
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
@@ -7648,7 +7648,7 @@ void describe("server rendering", () => {
     assert.match(asks, /name="agents" value="keep" checked/);
     assert.match(
       asks,
-      /your agents, your runners and the people given access[\s\S]*href="\/docs\/using\/access#if-a-token-leaks"/,
+      /your agents, your computers and the people given access[\s\S]*href="\/docs\/using\/access#if-a-token-leaks"/,
     );
     const choose = await post("/settings/tokens", {
       action: "revoke",
@@ -9592,7 +9592,12 @@ void describe("server rendering", () => {
     );
     assert.match(asked, /Goes with it:<\/strong> any private forks of it\./);
     assert.match(
-      where(await post("/ada/notes/settings", { action: "visibility" })),
+      where(
+        await post("/ada/notes/settings", {
+          action: "visibility",
+          verify: "ada/notes",
+        }),
+      ),
       /done=ada\/notes is now public\./,
     );
     // Another name comes back to the same question, holding what was typed, with why beside it.

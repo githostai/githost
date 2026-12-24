@@ -794,7 +794,33 @@ fn unsaved_note(root: &Path, unsaved: &BTreeMap<String, crate::memory::Unsaved>)
 struct Largest {
     /// How many marks the free space was under when this was counted, or began to be.
     mark: usize,
+    counting: bool,
+    /// Counted, and githost hasn't been told.
+    due: bool,
     folders: Vec<(PathBuf, u64)>,
+}
+
+impl Largest {
+    /// The free space is under `mark` marks: whether they're to be counted now. One count at a time: a mark passed
+    /// meanwhile is counted after it.
+    fn falls_under(&mut self, mark: usize) -> bool {
+        if self.counting {
+            return false;
+        }
+        if mark == 0 {
+            *self = Largest::default();
+        }
+        let more = mark > self.mark;
+        if more {
+            self.mark = mark;
+            self.counting = true;
+        }
+        more
+    }
+
+    fn counted(&mut self, folders: Vec<(PathBuf, u64)>) {
+        (self.counting, self.due, self.folders) = (false, true, folders);
+    }
 }
 
 /// How many of repo's marks `free` is under: 15%, 5% and 1% of the disk.
@@ -6367,6 +6393,9 @@ impl Runner {
                 .flatten();
             p += &goal_line(g, by);
         }
+        if job.worked_before {
+            p += &worked_line(job.moved_from.is_some() || job.stopped_on.is_some());
+        }
         // In a container nobody answers this session's terminal (the first run's turns ended in
         // questions and sat blocked). On a person's computer, they may be watching it in their own
         // Claude Code (`claude attach`) and type into it (#164), but nothing says they are.
@@ -6818,30 +6847,39 @@ impl Runner {
         );
     }
 
-    /// On a machine of githost's whose disk is nearly full, its largest folders (githost#891): whoever is told the disk
-    /// is low sees what could go. Counted apart from the report, which doesn't wait for it: the next one says it.
-    fn disk_largest(&self, free: u64, total: u64) -> Option<serde_json::Value> {
+    /// On a machine of githost's, whether its disk is newly nearly full and its largest folders are counted, so githost is
+    /// told now (githost#891): the first word of it names what could go, and an agent that fills a disk in a minute hears
+    /// before it's full. The count is its own thread's, since a full disk's may take a while.
+    fn disk_due(&self) -> bool {
         const COUNTS: Duration = Duration::from_secs(30);
-        self.cfg.container.as_ref()?;
-        let mark = disk_mark(free, total);
-        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
-        if mark == 0 {
-            *last = Largest::default();
-            return None;
+        if self.cfg.container.is_none() {
+            return false;
         }
-        let home = person_home();
-        if mark > last.mark {
-            last.mark = mark;
-            let (to, home) = (self.largest.clone(), home.clone());
+        let root = self.root();
+        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.falls_under(disk_mark(disk::free(&root), disk::total(&root))) {
+            let to = self.largest.clone();
             std::thread::spawn(move || {
-                let found = disk::largest(&home, 3, 100 << 20, Instant::now() + COUNTS);
+                let found = disk::largest(&person_home(), 3, 100 << 20, Instant::now() + COUNTS);
                 let mut to = to.lock().unwrap_or_else(PoisonError::into_inner);
-                // Room was made meanwhile, or a later mark is being counted.
-                if to.mark == mark {
-                    to.folders = found.unwrap_or_default();
-                }
+                to.counted(found.unwrap_or_default());
             });
         }
+        last.due
+    }
+
+    /// What a report says of the disk: nothing while its largest folders are being counted, and them once they are.
+    fn say_disk(&self, body: &mut serde_json::Value) {
+        self.disk_due();
+        let mut last = self.largest.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.counting {
+            return;
+        }
+        last.due = false;
+        let root = self.root();
+        body["disk_free"] = json!(disk::free(&root));
+        body["disk_total"] = json!(disk::total(&root));
+        let home = person_home();
         let said: Vec<_> = last
             .folders
             .iter()
@@ -6852,7 +6890,9 @@ impl Runner {
                 json!({ "path": format!("~/{}", at.display()), "bytes": bytes })
             })
             .collect();
-        (!said.is_empty()).then(|| json!(said))
+        if !said.is_empty() {
+            body["disk_largest"] = json!(said);
+        }
     }
 
     fn left_no_app(&self, s: &Session) -> bool {
@@ -8783,7 +8823,7 @@ impl Runner {
             );
         }
         let fresh = |why: String| -> Res<serde_json::Value> {
-            let mut v = self.start(job)?;
+            let mut v = self.start(&begun_anew(job))?;
             v["resumed"] = json!(false);
             v["why"] = json!(why);
             Ok(v)
@@ -11168,7 +11208,7 @@ impl Runner {
                 || !self.unresumable.lock().unwrap().is_empty()
                 || self.folders.lock().unwrap().1
         };
-        if keepalive || changed {
+        if keepalive || changed || self.disk_due() {
             let _ = self.report();
         }
     }
@@ -11456,12 +11496,8 @@ impl Runner {
                 ));
             }
         }
-        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
-        if let Some(largest) =
-            self.disk_largest(disk::free(&self.root()), disk::total(&self.root()))
-        {
-            body["disk_largest"] = largest;
-        }
+        let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "cannot_start": said["cannot_start"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
+        self.say_disk(&mut body);
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
         for k in ["claude_signed_in", "setup"] {
@@ -13373,6 +13409,33 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
     )
 }
 
+/// A `resume` whose conversation can't go on here, as the start it becomes: told as one, and not that its conversation
+/// goes on. With no `native_id`, that conversation never began, so there's nothing from it to tell of.
+fn begun_anew(job: &Job) -> Job {
+    Job {
+        kind: "start".into(),
+        worked_before: job.native_id.as_ref().is_some_and(|n| !n.is_empty()),
+        ..job.clone()
+    }
+}
+
+/// What an agent that begins without the conversation it had is told: what stands on githost under its name is its
+/// own. Without it, a renewed agent did its goal a second time, and took its own true status for unproven or wrong
+/// (githost#913, tried with Claude Haiku 5.5). `said`: a line after it says that this is a new conversation, and why.
+fn worked_line(said: bool) -> String {
+    format!(
+        "\n{}Before you act on your goal, see how far you had come: `statuses` shows what you said, `timeline` with \
+         `agent` set to your own login shows what you sent and did, and `agents` lists whoever works below you. Then \
+         go on from there. What stands there under your name is your own, even though you don't remember it. That's no \
+         reason to doubt it: correct it only where something you find shows that it's wrong.",
+        if said {
+            ""
+        } else {
+            "You've worked under this name before, in another conversation, and this one begins without it. "
+        }
+    )
+}
+
 /// What a stopped agent that's started again on another machine is told: nothing it said or did there
 /// came with it.
 fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
@@ -13942,6 +14005,44 @@ mod tests {
         let said = taken_line(&taken);
         assert!(said.contains("You answer to kim now"), "{said}");
         assert!(said.contains("go by kim."), "{said}");
+    }
+
+    #[test]
+    fn an_agent_that_begins_anew_is_told_that_its_earlier_words_are_its_own() {
+        let renewed = worked_line(false);
+        assert!(
+            renewed.starts_with("\nYou've worked under this name before"),
+            "{renewed}"
+        );
+        assert!(renewed.contains("is your own"), "{renewed}");
+        assert!(renewed.contains("`agents` lists"), "{renewed}");
+        assert_eq!(renewed.matches('\n').count(), 1, "{renewed}");
+        // Moved or started again elsewhere, its own line says that the conversation is new.
+        assert!(worked_line(true).starts_with("\nBefore you act on your goal"));
+        // A job from a githost that doesn't say, and one that does.
+        let job = |more: serde_json::Value| {
+            let mut j = json!({ "id": "1", "kind": "fresh", "agent":
+                { "login": "ada/wren", "name": "wren", "email": "w@x" } });
+            j.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            serde_json::from_value::<Job>(j).unwrap().worked_before
+        };
+        assert!(!job(json!({})));
+        assert!(job(json!({ "worked_before": true })));
+        // Asked to go on with a conversation that isn't here any more, it begins anew too.
+        let resume = |native: &str| {
+            begun_anew(
+                &serde_json::from_value(
+                    json!({ "id": "1", "kind": "resume", "native_id": native, "agent":
+                    { "login": "ada/wren", "name": "wren", "email": "w@x" } }),
+                )
+                .unwrap(),
+            )
+        };
+        assert_eq!(resume("n1").kind, "start");
+        assert!(resume("n1").worked_before);
+        assert!(!resume("").worked_before);
     }
 
     #[test]
@@ -16241,8 +16342,20 @@ mod tests {
         assert_eq!(disk_mark(0, 0), 0);
         // A person's own computer is theirs to look after.
         let h = holding("largest-own", "http://127.0.0.1:9", json!({}), "");
-        assert_eq!(h.r.disk_largest(1, 1000), None);
-        assert_eq!(h.r.largest.lock().unwrap().mark, 0);
+        assert!(!h.r.disk_due());
+        // Counted as the free space falls under a mark, and once: a report waits for it to say how much is free.
+        let mut l = Largest::default();
+        assert!(!l.falls_under(0));
+        assert!(l.falls_under(1));
+        assert!(l.counting && !l.due);
+        assert!(!l.falls_under(2), "one count at a time");
+        l.counted(vec![(PathBuf::from("target"), 5)]);
+        assert!(l.due && !l.counting);
+        assert!(!l.falls_under(1));
+        assert!(l.falls_under(2), "passed while the other went on");
+        l.counted(Vec::new());
+        assert!(!l.falls_under(0));
+        assert!(!l.due && l.mark == 0, "there's room");
     }
 
     #[test]
