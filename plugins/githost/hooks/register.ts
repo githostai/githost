@@ -3324,7 +3324,8 @@ function mergedLine(old: Line, now: Line): Line {
  *   next step, or as a turn of its own;
  * - **in it** waits for the next turn that starts anyway (the person's or an agent's message, a task
  *   returning), and goes in beside that prompt as one summary; if none starts for about a minute
- *   (PILE_MS), the plugin submits it itself;
+ *   (PILE_MS), the plugin submits it itself. In a session githost has just started or woken, it goes in
+ *   at once: that may be all it was woken for, as a merge is;
  * - **machinery** is dropped where the agent's setting says (the default), else it waits as in it.
  *
  * githost keeps each delivery leased for two minutes, longer than anything waits here, and offers it
@@ -3509,6 +3510,8 @@ export class Courier {
   refused = false;
   /** What piled up is out, going into the session. */
   private out = false;
+  /** githost started or woke this session, and no turn has started in it yet. */
+  justUp = false;
   /** The session's goal has been said, or needed no saying, since this copy started. */
   private begun = false;
   /** What the conversation lost since it was acknowledged has been looked for, once, as this copy started. */
@@ -3930,7 +3933,11 @@ export class Courier {
     }
     this.keep(d, lines);
     if (!begun) return;
-    if (lines.some((l) => l.tier === "ready_for_you") || this.refused) {
+    if (
+      this.justUp ||
+      this.refused ||
+      lines.some((l) => l.tier === "ready_for_you")
+    ) {
       this.refused = false;
       if (await this.flush()) this.counts.atOnce++;
     }
@@ -10666,6 +10673,7 @@ export function register(on: On): void {
         )
         .catch(() => 0);
       const session = (await $.env.get("GITHOST_SESSION")) ?? "";
+      c.justUp = session !== "" && !turning;
       if (asks(await $.env.get("GITHOST_STATUS_REMINDER"), session)) {
         const n = new Nudge(
           () => callWithin($, ANSWER_MS, SINCE, {}),
@@ -10839,6 +10847,7 @@ export function register(on: On): void {
   on("turn.start", async (_$, e, next) => {
     if (isMain(e)) {
       turning = true;
+      if (courier !== undefined) courier.justUp = false;
       void purse?.meter.started();
       goalCheck?.turn(true);
       now?.turn(true);

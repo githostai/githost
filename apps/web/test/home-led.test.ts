@@ -827,6 +827,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     since: 60_000,
     happened: false,
     forReader: false,
+    ended: true,
   };
   assert.deepEqual(at({ resting: 60_000 }), rests);
   assert.deepEqual(at({ state: "asleep", since: 60_000 }), rests);
@@ -835,6 +836,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     since: 60_000,
     happened: true,
     forReader: false,
+    ended: true,
   });
   // Never started by githost, it may be at work with a token of its own.
   assert.equal(at({ state: "none", since: null, last: null }), null);
@@ -852,6 +854,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     since: 60_000,
     happened: false,
     forReader: false,
+    ended: false,
   });
   assert.equal(
     at({ state: "starting" }, { machine: { ...machine, state: "Starting" } }),

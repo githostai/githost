@@ -5183,18 +5183,11 @@ impl Runner {
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
         // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
         // before each launch since it can become one between two. Any other needs no line of its own in
-        // the person's file (tried with Claude Code 2.1.348 on Linux and a Mac). `.git` is a file in a
-        // worktree.
+        // the person's file (tried with Claude Code 2.1.348 on Linux and a Mac). Another session may
+        // write that line away before Claude Code reads it: `Claude::launches` sees to that.
         if let Err(e) = std::fs::create_dir_all(&s.workdir)
             .map_err(|e| e.to_string())
-            .and_then(|()| cwd.real().map_err(|e| e.to_string()))
-            .and_then(|dir| {
-                if dir.join(".git").symlink_metadata().is_ok() {
-                    crate::trust::trust(&crate::trust::state_file(), &dir).map(|_| ())
-                } else {
-                    Ok(())
-                }
-            })
+            .and_then(|()| crate::trust::trust_if_repository(&cwd))
         {
             record(
                 &self.home,
@@ -7625,6 +7618,11 @@ impl Runner {
     }
 
     pub fn handle(&self, job: &Job) -> serde_json::Value {
+        // Before the lock: a history that came back while this waited for the agent's last session to end would take
+        // the machine from its launch (githost#1044).
+        if matches!(job.kind.as_str(), "start" | "resume" | "wake" | "fresh") {
+            self.way.launching.store(true, Ordering::Relaxed);
+        }
         let lock = self.agent_lock(&job.agent.login);
         let _g = lock
             .lock()
@@ -7643,9 +7641,6 @@ impl Runner {
             });
         }
         self.take_idle_timeout(job);
-        if matches!(job.kind.as_str(), "start" | "resume" | "wake" | "fresh") {
-            self.way.launching.store(true, Ordering::Relaxed);
-        }
         let r = match job.kind.as_str() {
             "start" => self.start(job),
             "resume" => self.resume(job),
@@ -17148,6 +17143,36 @@ mod tests {
         assert!(!way.wants(&beside), "and not the one beside it");
         let _ = h.r.clones_back(&dir, || true);
         assert!(way.wants(&beside));
+    }
+
+    /// githost#1044: a start waits while the agent's last session is ended, and what makes way knows of it by then.
+    #[test]
+    fn a_start_that_waits_for_its_agent_is_made_way_for() {
+        let dir = crate::util::TestDir::new("waits-its-turn");
+        let h = holding(
+            "waits-its-turn-home",
+            "http://127.0.0.1:9",
+            json!({ "workdir": &*dir }),
+            "",
+        );
+        let job: Job = serde_json::from_value(json!({
+            "id": "j1", "kind": "resume", "agent": { "login": "a1" }, "session": "s2"
+        }))
+        .unwrap();
+        let lock = h.r.agent_lock("a1");
+        std::thread::scope(|t| {
+            let ending = lock.lock().unwrap();
+            let waits = t.spawn(|| h.r.answer(&job));
+            let until = Instant::now() + Duration::from_secs(10);
+            while !h.r.way.launching.load(Ordering::Relaxed) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let known = h.r.way.launching.load(Ordering::Relaxed);
+            let waited = !waits.is_finished();
+            drop(ending);
+            let _ = waits.join();
+            assert!(known && waited, "known: {known}, waited: {waited}");
+        });
     }
 
     /// githost#970: its process went by itself, so nothing had marked it stopped when what it left running was swept.

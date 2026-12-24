@@ -1248,7 +1248,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "{write, name?}: may the caller read or change this account's Codespaces secrets: the person itself or an org owner, on a full credential (whichMembers, 1); CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator (their Account, 1), the second only at a person's account. {token, by}: auth's `codespaces` claim for this account, for its keys object.",
+      "{write, name?}: may the caller read or change this account's Codespaces secrets, or an organization's Actions secrets or variables ({for}): the person itself or an org owner, on a full credential (whichMembers, 1); CLAUDE_CODE_OAUTH_TOKEN and REMOTE_CONTROL_CREDENTIALS_JSON only from a site administrator (their Account, 1), the second only at a person's account. {token, by}: auth's `codespaces` claim for this account, for its keys object.",
     // Rows: none of its own past the floor in auth's tests (codespaces.test.ts, claude.test.ts, claude-login.test.ts, GITHOST_ROW_METER); what it asks elsewhere is that route's. With room.
     rows: { read: 10, written: 0 },
   },

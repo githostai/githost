@@ -1,7 +1,7 @@
 ---
 title: "Choose what a new agent may do"
 date: "2026-12-24"
-order: 3
+order: 7
 added: "2026-12-24T23:30:00Z"
 docs:
   label: "Create an agent"

@@ -1243,6 +1243,51 @@ fn a_start_that_cant_go_on_with_a_conversation_keeps_it_and_leaves_a_persons_win
     );
 }
 
+/// Every Claude Code on a computer writes the person's `.claude.json` whole, from what it read earlier. One that's
+/// just starting can so write away the trust another agent's folder was given a moment before, and Claude Code
+/// refuses to start there. The folder is trusted again, and the launch asked again.
+#[test]
+fn a_launch_whose_folders_trust_was_written_away_is_asked_again() {
+    let fake = Fake::start();
+    fake.agent("vera", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    fake.push_job(
+        json!({ "id": "v1", "kind": "start", "agent": { "login": "vera" }, "session": "s-vera-1" }),
+    );
+    let first = ack_of(&fake, "v1", 60);
+    assert_eq!(first["ok"], true, "{first}");
+    fake.wait_call(40, |c| {
+        c.1 == "/api/runner/sessions/s-vera-1/state" && c.2["state"] == "asleep"
+    });
+    // A repository of its own takes no trust from the agents' folder.
+    git(&r.home.join("agents/vera"), &["init", "-q"]);
+    let lost = r.home.join("claude/fake/trust-lost");
+    let wake = |id: &str, times: usize| {
+        let _ = std::fs::remove_file(&lost);
+        std::fs::write(
+            r.home.join("claude/fake/knobs.json"),
+            json!({ "losesTrust": times }).to_string(),
+        )
+        .unwrap();
+        fake.push_job(json!({ "id": id, "kind": "wake", "agent": { "login": "vera" }, "session": "s-vera-1" }));
+        let a = ack_of(&fake, id, 60);
+        (a, std::fs::read(&lost).unwrap_or_default().len())
+    };
+    // Lost every time, it's a failure, and says what Claude Code said.
+    let (a, times) = wake("v2", 1000);
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"]
+            .as_str()
+            .unwrap()
+            .contains("Workspace not trusted"),
+        "{a}"
+    );
+    assert_eq!(times, 5, "{a}");
+    let (a, times) = wake("v3", 2);
+    assert_eq!((&a["ok"], times), (&json!(true), 2), "{a}");
+}
+
 #[test]
 fn a_finished_session_sleeps_once_idle_but_not_during_a_long_tool_call() {
     // Claude Code keeps a finished background session's process for about an hour; githostd

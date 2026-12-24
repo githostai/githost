@@ -3264,6 +3264,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/repos/:owner/:repo/actions/organization-secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {total_count, secrets}: its organization's Actions secrets that reach its jobs, names and dates only, a page by page/per_page with Link: directory repoByName (1), the Repo's GET /ci/organization-secrets, which decides who reads it (secrets:write) (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/repos/:owner/:repo/actions/caches",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -6131,6 +6140,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "Remove one. 204: the org's id from the directory (1), auth's POST /codespaces/claim, which decides (1), the keys object (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/codespaces/organization-secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own, in the shape of …/actions/organization-secrets: its organization's Codespaces secrets that reach it, names and dates only (secrets:write): directory repoByName (1), the Repo, which decides (1).",
   },
   {
     aspect: "rest",
