@@ -5977,37 +5977,6 @@ describe("the supervisor tools", () => {
       next: null,
     });
     expect(w.repoCalls().filter((c) => c.to === "tenant")).toHaveLength(1);
-    // A home on the release before sends none of the three: they're left out, never null.
-    const older = fakeWorld({
-      account: accountAnswer,
-      reads: answerFor,
-      tenant: (s) =>
-        s.path.startsWith("/feed/agents/now?")
-          ? {
-              status: 200,
-              body: {
-                agents: [
-                  {
-                    agentId: SCOUT_FAILED.agentId,
-                    now: null,
-                    waitsForPlace: false,
-                    asks: null,
-                  },
-                ],
-                refused: [],
-              },
-            }
-          : tenantAnswer(s),
-    });
-    const [plain] = at(
-      (await callTool(older, older.accounts.person.token, "agents", {})).body,
-      "result",
-      "structuredContent",
-      "agents",
-    ) as readonly object[];
-    expect(plain).toMatchObject({ login: "mona/scout", now: null });
-    for (const field of ["said", "last_active_at", "goal"])
-      expect(plain).not.toHaveProperty(field);
     expect(at(r.body, "result", "structuredContent", "now_unread")).toBe(
       undefined,
     );

@@ -15,6 +15,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import type * as Status from "../status/status.ts";
 import * as SpentOps from "../spent/spent-ops.ts";
 import * as SpentSql from "../spent/spent-sql.ts";
@@ -552,16 +553,43 @@ async function said(
   const shown = scanned
     .filter((r) => !quiet(r))
     // Stable: within a rank, the order they last said something in.
-    .toSorted((a, b) => rank(a) - rank(b));
+    .toSorted((a, b) => rank(a) - rank(b))
+    .slice(0, led);
   return {
     said: page,
     led: {
-      agents: await listedOf(access, shown.slice(0, led), false),
+      agents: await listedOf(access, shown, false),
       more: places.length > led,
       quiet: scanned.filter(quiet).length,
       away,
+      opened: openedBy(
+        access,
+        shown.filter((r) => r.status === null),
+      ),
     },
   };
+}
+
+/** What each of `rows` opened here, where the caller may read it now: a private title never leaves for anyone else. */
+function openedBy(
+  access: Tenant.ContextAccess,
+  rows: readonly Listing.Row[],
+): readonly Listing.Opened[] {
+  const opened = rows.flatMap(
+    (r) => ReviewsSql.newestOpenedBy(access.context.sql, r.accountId) ?? [],
+  );
+  if (opened.length === 0) return [];
+  const repoIds = [...new Set(opened.map((o) => o.repoId))];
+  const read = new Set(
+    DirectoryOps.readable(access.context, TenantAuth.readerOf(access), {
+      visits: false,
+      of: repoIds,
+      archived: null,
+      isPublic: null,
+      limit: repoIds.length,
+    }).map((r) => r.repoId),
+  );
+  return opened.filter((o) => read.has(o.repoId));
 }
 
 /**

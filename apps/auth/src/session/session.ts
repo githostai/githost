@@ -745,6 +745,14 @@ type SessionRenewedBy = {
   readonly id: string;
   readonly startedAt: number;
   readonly startedBy: number;
+  /**
+   * When and why it ended; null while it hasn't. Where the one it renewed is at work, its start failed, and this is
+   * what a page says of that restart (githost#981). Left out by an auth on the version before, and by sessions past.
+   */
+  readonly ended?:
+    | { readonly at: number; readonly why: string }
+    | null
+    | undefined;
 };
 
 /**

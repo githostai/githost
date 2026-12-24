@@ -8,6 +8,7 @@ import {
   LED_SHOWN,
   leadWords,
   ledOf,
+  openedReadable,
   waitsSince,
 } from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
@@ -60,8 +61,18 @@ const row = (
   ...more,
 });
 const one = (more: Partial<Listing.Listed>) =>
-  ledOf([{ agents: [row(1, 5, more)], more: false, quiet: 0, away: [] }], null)
-    .agents[0];
+  ledOf(
+    [
+      {
+        agents: [row(1, 5, more)],
+        more: false,
+        quiet: 0,
+        away: [],
+        opened: [],
+      },
+    ],
+    null,
+  ).agents[0];
 
 const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
   goal: "geo/orbit#4",
@@ -80,12 +91,19 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
 void test("every owner's are one list, whoever spoke last first, and say when there are more", () => {
   const two = ledOf(
     [
-      { agents: [row(1, 10), row(2, 30)], more: false, quiet: 0, away: [] },
+      {
+        agents: [row(1, 10), row(2, 30)],
+        more: false,
+        quiet: 0,
+        away: [],
+        opened: [],
+      },
       {
         agents: [row(3, 20, { status: null })],
         more: false,
         quiet: 0,
         away: [],
+        opened: [],
       },
     ],
     null,
@@ -100,11 +118,17 @@ void test("every owner's are one list, whoever spoke last first, and say when th
   );
   assert.equal(two.more, false);
   assert.equal(
-    ledOf([{ agents: [row(1, 1)], more: true, quiet: 0, away: [] }], null).more,
+    ledOf(
+      [{ agents: [row(1, 1)], more: true, quiet: 0, away: [], opened: [] }],
+      null,
+    ).more,
     true,
   );
   const many = Array.from({ length: LED_SHOWN + 1 }, (_, i) => row(i + 1, i));
-  const cut = ledOf([{ agents: many, more: false, quiet: 0, away: [] }], null);
+  const cut = ledOf(
+    [{ agents: many, more: false, quiet: 0, away: [], opened: [] }],
+    null,
+  );
   assert.equal(cut.agents.length, LED_SHOWN);
   assert.equal(cut.more, true);
 });
@@ -323,6 +347,7 @@ void test("those waiting for the viewer's answer come first, the longest waiting
         more: false,
         quiet: 0,
         away: [],
+        opened: [],
       },
     ],
     null,
@@ -377,6 +402,7 @@ void test("one waiting for the viewer carries what it waits for, its machine's n
         more: false,
         quiet: 0,
         away: [],
+        opened: [],
       },
     ],
     null,
@@ -450,6 +476,7 @@ void test("one that says its goal is done waits for whoever may say so, as one t
         more: false,
         quiet: 0,
         away: [],
+        opened: [],
       },
     ],
     null,
@@ -524,6 +551,7 @@ void test("one that asked and goes on comes after those that have stopped for th
         more: false,
         quiet: 0,
         away: [],
+        opened: [],
       },
     ],
     "ada",
@@ -570,6 +598,7 @@ void test("the agents of one computer that's been gone a day are one line, the l
     more: false,
     quiet: 0,
     away: of,
+    opened: [],
   });
   assert.deepEqual(
     ledOf(
@@ -613,4 +642,33 @@ void test("the agents of one computer that's been gone a day are one line, the l
       { name: null, of: 9, since: 50, agents: [2] },
     ],
   );
+});
+
+void test("one that has said nothing says what it opened, where the viewer reads it", () => {
+  const opened = {
+    accountId: 1,
+    repoId: 7,
+    number: 2,
+    kind: "pull" as const,
+    title: "Show the tides in meters",
+    at: 4,
+  };
+  const [a] = ledOf(
+    [
+      {
+        agents: [row(1, 5, { status: null })],
+        more: false,
+        quiet: 0,
+        away: [],
+        opened: [opened],
+      },
+    ],
+    null,
+  ).agents;
+  assert.equal(a?.said, null);
+  assert.equal(a.unstarted, false);
+  const read = openedReadable(a.opened, new Map([[7, "sam/tide-times"]]));
+  assert.equal(read?.repo, "sam/tide-times");
+  assert.equal(read.title, "Show the tides in meters");
+  assert.equal(openedReadable(a.opened, new Map()), null);
 });

@@ -238,7 +238,7 @@ const nextOf = (q: Question.Val, now: number): number => {
 
 /**
  * The open questions as they stand now, in the caller's transaction: what's over ends, an answer nobody took is
- * withdrawn, whoever may answer is told once it has stood a while (QuestionNoticeOps.look), and the session says since
+ * withdrawn, whoever may answer hears of it once it has stood a while (PermissionLineOps.look), and the session says since
  * when it waits for somebody. Whether that last changed, so the agent's home is
  * to hear. Called as the agent's run changes (SessionOps.recompact), and after each write here (`wrote`).
  */
@@ -250,7 +250,7 @@ function settle(
 ): boolean {
   const { sql } = context;
   const rows = QuestionSql.selectOpen(sql);
-  // Those nothing holds: a line in their person's Inbox says so (PermissionLineOps), and never that the session waits.
+  // Those nothing holds: a line in their person's Inbox says so too, and never that the session waits.
   const unheld = PermissionOps.settle(context, now);
   // With none open here and none just over, nobody has anything to be told.
   if (
@@ -298,19 +298,32 @@ function settle(
         scheduled: Math.min(...next),
       },
     );
+  // One that has only run out still holds the agent up in a window that has it open.
+  const ranOut = late.filter((q) => LateOps.ranOut(context, live, q));
   // The last one waiting ends it, whichever of the agent's helpers asked.
-  const waiting = left.filter((q) => q.takenAt === null);
-  QuestionNoticeOps.look(context, live, { waiting, late }, now);
-  PermissionLineOps.look(context, live, unheld.waiting, now);
+  const waiting = [...ranOut, ...left.filter((q) => q.takenAt === null)];
+  PermissionLineOps.look(
+    context,
+    live,
+    {
+      waiting,
+      late: late.filter((q) => !ranOut.includes(q)),
+      unheld: unheld.waiting,
+    },
+    now,
+  );
   return (
     live !== undefined &&
     SessionSql.setQuestionSince(sql, live, waiting[0]?.askedAt ?? null)
   );
 }
 
-/** After a write to a question, in its transaction. */
-function wrote(context: Account.Context, now: number): void {
-  if (settle(context, liveOf(context), now, true))
+/**
+ * After a write to a question, in its transaction. `late`: to one its session fell asleep on, so the agent's home hears
+ * whether any is still to be answered (SessionOps.recordRun).
+ */
+function wrote(context: Account.Context, now: number, late = false): void {
+  if (settle(context, liveOf(context), now, true) || late)
     SessionOps.recordNow(context);
 }
 
@@ -526,6 +539,12 @@ function over(
       return;
     }
     const q = itsOwn(access, id, body);
+    // Its laptop woke with it on the screen, and somebody answered it there first: nobody is asked for it any more.
+    if (LateOps.isLate(q)) {
+      QuestionSql.endThere(context.sql, id, body.how, now);
+      wrote(context, now, true);
+      return;
+    }
     if (q.endedAt !== null) {
       QuestionSql.setEnded(context.sql, id, body.how);
       return;

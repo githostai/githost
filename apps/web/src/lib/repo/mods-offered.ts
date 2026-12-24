@@ -26,7 +26,7 @@ export interface Offered {
   readonly starts: boolean;
   /** It answers a push before it lands, and may refuse it, so a trial counts pushes. */
   readonly refuses: boolean;
-  /** It's about what somebody outside does here, which nobody can in a private repository. */
+  /** It's about what somebody who doesn't work here does, which nobody can in a private repository. */
   readonly outside: boolean;
   /** The whole file, with whoever adds it still to be written in. */
   readonly code: string;
@@ -65,7 +65,9 @@ export function readOffered(id: string, raw: string): Offered {
     scheduled: code.includes('on("schedule"'),
     starts: code.includes(AN_AGENT),
     refuses: code.includes('on("pre-receive"'),
-    outside: field("does").includes("somebody outside"),
+    outside: field("does").includes(
+      "somebody who doesn't work in this repository",
+    ),
     code,
   };
 }

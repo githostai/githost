@@ -44,14 +44,14 @@ const questionPolicies: Queue.Policies<QuestionMessage> = {
   "question/tell": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "An agent stands still until its person answers, and this is all that tells somebody who isn't looking; lost once it's over, their list says for good that it waits. Ensured in the step that keeps whom to tell, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it was to be told, so a repeat lands once.",
+    why: "All that ends a notice from the release before the line; lost, their list says for good that the agent waits. Ensured in the step that marks it over, so a restart between them loses nothing. The receiver never throws: a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. A repeat finds the notice gone.",
     cost: 1,
     rows: { read: 10, written: 8 },
   },
   "question/line": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "All that puts a step an agent asked for before its person, and all that takes it away once it's answered; lost, nobody hears of it, or their Home asks for good for something that's over. Ensured in the step that keeps how the line stands, so a restart between them loses nothing. The receiver never throws: it says how the line stands as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. One that says it's over is let go only where there's no such Inbox. Its event is when the line came to stand so, so a repeat lands once.",
+    why: "All that puts what an agent asks before its person, who may be looking at nothing while it stands still, and all that takes it away once it's answered; lost, nobody hears of it, or their Home asks for good for something that's over. Ensured in the step that keeps how the line stands, so a restart between them loses nothing. The receiver never throws: it says how the line stands as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. One that says it's over is let go only where there's no such Inbox. Its event is when the line came to stand so, so a repeat lands once.",
     cost: 1,
     rows: { read: 10, written: 8 },
   },

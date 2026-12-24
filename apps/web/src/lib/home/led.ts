@@ -38,6 +38,16 @@ export function leadWords(text: string): string {
 /** The agents Home shows of those the viewer leads: the rest are on the Agents page. */
 export const LED_SHOWN = 6;
 
+/** An issue or a pull request an agent opened; `repo` is its name where the viewer reads it. */
+export interface Opened {
+  readonly repoId: number;
+  readonly repo: string | null;
+  readonly number: number;
+  readonly kind: "issue" | "pull";
+  readonly title: string;
+  readonly at: number;
+}
+
 /** The goal an agent was set, in the words it was set in. */
 export interface LedGoal {
   readonly sentence: string;
@@ -46,6 +56,8 @@ export interface LedGoal {
 }
 
 export interface LedAgent extends AgentSaid {
+  /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
+  readonly opened: Opened | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
   readonly saidAt: number;
   /** Null where it has none, or the viewer may not read it. */
@@ -57,7 +69,7 @@ export interface LedAgent extends AgentSaid {
   /** Its session is asleep. */
   readonly asleep: boolean;
   /**
-   * githost has never started it, and it has shown nothing: no words, goal or spend. It may still be at work
+   * githost has never started it, and it has shown nothing: no words, goal, spend or work opened. It may still be at work
    * somewhere else, on a token of its own, so nothing says it's idle.
    */
   readonly unstarted: boolean;
@@ -115,6 +127,15 @@ export function ledAsLeft(
         ask: null,
         wroteBack: { id: self, at: over.at, answered: over.answered },
       };
+}
+
+/** What it opened, by the name its repository has now; null where the viewer doesn't read that one. */
+export function openedReadable(
+  o: Opened | null,
+  names: ReadonlyMap<number, string>,
+): (Opened & { readonly repo: string }) | null {
+  const repo = o === null ? undefined : names.get(o.repoId);
+  return o === null || repo === undefined ? null : { ...o, repo };
 }
 
 /** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */
@@ -292,11 +313,18 @@ export function ledOf(
   readonly quiet: number;
   readonly away: readonly AwayComputer[];
 } {
+  const opened = new Map(
+    pages.flatMap((p) =>
+      p.opened.map(({ accountId, ...o }) => [accountId, o] as const),
+    ),
+  );
   const all = pages
     .flatMap((p) => p.agents)
     .map((a): LedAgent => {
       const st = a.status;
+      const o = opened.get(a.accountId);
       return {
+        opened: o === undefined ? null : { ...o, repo: null },
         agentId: a.accountId,
         said:
           st === null || st.text === ""
@@ -344,6 +372,7 @@ export function ledOf(
           a.run.state === "none" &&
           a.run.last === null &&
           st === null &&
+          o === undefined &&
           !a.statusWithheld &&
           !a.unavailable &&
           !a.creatorLeft &&

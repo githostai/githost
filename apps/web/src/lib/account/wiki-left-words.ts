@@ -140,12 +140,23 @@ export function leftPagesOf(
   };
 }
 
+/** How askToMerge begins: what tells it from anything else the viewer wrote the agent. */
+const asking = (left: Pick<WikiLeft, "wiki" | "branch">): string =>
+  `The wiki pages you left on ${left.branch} in ${left.wiki} can't be published as they are: `;
+
+/** When the viewer last asked the agent to merge what's on this branch (ms), from what they `wrote` it, oldest first; null: not yet. */
+export const askedToMergeAt = (
+  left: Pick<WikiLeft, "wiki" | "branch">,
+  wrote: readonly { readonly text: string; readonly at: number }[],
+): number | null =>
+  wrote.findLast((m) => m.text.startsWith(asking(left)))?.at ?? null;
+
 /** What's asked of the agent when the wiki has moved on in the same lines: `clash` as leftPagesOf checked it. */
 export const askToMerge = (
   left: Pick<WikiLeft, "wiki" | "branch" | "into">,
   clash: readonly string[],
 ): string =>
-  `The wiki pages you left on ${left.branch} in ${left.wiki} can't be published as they are: ${clash.length === 0 ? "some of them" : new Intl.ListFormat("en-US").format(clash)} changed on the wiki since, in the same lines. Please merge ${left.into} into that branch's work, keeping what both changes say, and push the result to ${left.into}, which publishes it.`;
+  `${asking(left)}${clash.length === 0 ? "some of them" : new Intl.ListFormat("en-US").format(clash)} changed on the wiki since, in the same lines. Please merge ${left.into} into that branch's work, keeping what both changes say, and push the result to ${left.into}, which publishes it.`;
 
 /** The pages named in a sentence; the rest are counted. */
 const PAGES_NAMED = 3;
