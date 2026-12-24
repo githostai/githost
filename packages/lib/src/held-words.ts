@@ -127,7 +127,7 @@ export function heldWords(h: Held): HeldWords {
         }
       : {
           head: `Waiting for room on ${n}`,
-          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when another agent there finishes or goes to sleep.`,
+          line: `Waiting for room on ${n}${h.back === true ? ", where its conversation is" : ""}${h.running !== undefined && h.capacity !== undefined ? `: ${String(h.running)} of ${String(h.capacity)} are running` : ""}. It starts by itself when another agent there finishes or has rested for a while.`,
         };
   if (h.shut === "access-ended")
     return {
@@ -173,7 +173,7 @@ export function heldWords(h: Held): HeldWords {
   if (h.full)
     return {
       head: `Waiting for room in ${n}`,
-      line: `Waiting for room in ${n}. It starts by itself when another agent there finishes or goes to sleep.`,
+      line: `Waiting for room in ${n}. It starts by itself when another agent there finishes or has rested for a while.`,
     };
   return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }
@@ -222,7 +222,7 @@ export function heldOnWords(h: {
   if (unnamed && h.reason === "full")
     return {
       head: "Waiting for room",
-      line: "Waiting for room where it runs. It starts by itself when another agent there finishes or goes to sleep.",
+      line: "Waiting for room where it runs. It starts by itself when another agent there finishes or has rested for a while.",
     };
   if (unnamed && h.reason === "setup")
     return {
