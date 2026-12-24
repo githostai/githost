@@ -1050,6 +1050,21 @@ describe("a role on every repository, seen and taken away (#906)", () => {
     );
     expect([...first.agents, ...rest.agents]).toEqual(whole.agents);
     expect(rest.next).toBe(null);
+    // One that's revoked keeps its role, and can do nothing with it until it's restored.
+    const revokedAt = (at: string) =>
+      rows(
+        `UPDATE accounts SET revoked_at = ${at} WHERE account_id = ${String(CHILD)}`,
+      );
+    await revokedAt("5");
+    const working = await read("limit=100&working=1");
+    expect(working.agents.map((a) => a.accountId)).toEqual([
+      MAKER,
+      THIRD,
+      FOURTH,
+    ]);
+    expect(working.total).toBe(3);
+    expect((await read("limit=100")).total).toBe(4);
+    await revokedAt("NULL");
     // Gone from it at once, with those below.
     await all("DELETE", CHILD);
     expect((await read("limit=100")).total).toBe(1);

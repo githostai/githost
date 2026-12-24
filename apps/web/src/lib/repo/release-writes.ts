@@ -16,6 +16,7 @@ import { notesFor } from "@githost/rest/release-notes";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import { failure } from "../collab-forms";
 import type { Services } from "../services/request";
+import { plural } from "../format";
 import { bodies, onRepo } from "./collab";
 import type { FoundRepo } from "./page";
 
@@ -368,9 +369,18 @@ async function withNotes(
             : "",
       },
       wrote:
-        notes.pulls === 0
+        notes.pulls === 0 && notes.issues === 0
           ? `No pull requests merged ${since}, so there's only a link to ${notes.since === null ? "the commits" : "the full comparison"}.`
-          : `Added ${notes.pulls === 1 ? "1 pull request" : `${String(notes.pulls)} pull requests`} merged ${since}.`,
+          : `Added ${[
+              ...(notes.pulls === 0
+                ? []
+                : [`${plural(notes.pulls, "pull request")} merged ${since}`]),
+              ...(notes.issues === 0
+                ? []
+                : [
+                    `${plural(notes.issues, "issue")} that commits ${since} name`,
+                  ]),
+            ].join(", and ")}.`,
     };
   } catch (e) {
     return { fields, opened, error: refusal(e, fields) };

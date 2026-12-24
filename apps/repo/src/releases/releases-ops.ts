@@ -19,6 +19,7 @@ import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import { reachOf } from "../objects/objects-own.ts";
+import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
@@ -43,6 +44,7 @@ import {
   MAX_ASSET_PARTS,
   MAX_ASSETS,
   MAX_NOTED,
+  MAX_NOTED_ISSUES,
   MAX_TAGS_ASKED,
   STALE_UPLOAD_MS,
 } from "./releases.ts";
@@ -472,23 +474,47 @@ function commitOf(sql: Repo.Context["sql"], tag: string): Repo.Oid | undefined {
   return ref === undefined ? undefined : (ref.peeled ?? ref.oid);
 }
 
+/** Which of `numbers` are issues here: a row read for each, and for each listed its assignees. */
+function notedIssues(
+  sql: Repo.Context["sql"],
+  numbers: readonly number[],
+): Releases.NotedIssues {
+  const found = IssuesSql.selectNamed(sql, numbers);
+  return {
+    items: found.slice(0, MAX_NOTED_ISSUES).map((i) => ({
+      ...i,
+      assignees: IssuesSql.selectAssignees(sql, i.number),
+    })),
+    total: found.length,
+  };
+}
+
 /**
- * `POST /releases/notes/pulls`: the pull requests that merged as one of `commits`. contents:write is
+ * `POST /releases/notes/pulls`: the pull requests that merged as one of `commits`, and which of `issues`
+ * are issues. contents:write is
  * enough, as on GitHub: a release workflow's token has only that, and who may write the release's
  * notes may read what they'd list.
  */
 async function notesPulls(
   access: Repo.ContextAccess,
-  commits: readonly Repo.Oid[],
+  ask: {
+    readonly commits: readonly Repo.Oid[];
+    readonly issues: readonly number[];
+  },
 ): Promise<Releases.NotedPulls> {
+  const { commits, issues } = ask;
   await can(access, "contents:write");
-  countItems(commits.length);
+  countItems(commits.length + issues.length);
   const found = PullsSql.selectNoted(
     access.context.sql,
     commits,
     MAX_NOTED + 1,
   );
-  return { items: found.slice(0, MAX_NOTED), more: found.length > MAX_NOTED };
+  return {
+    items: found.slice(0, MAX_NOTED),
+    more: found.length > MAX_NOTED,
+    issues: notedIssues(access.context.sql, issues),
+  };
 }
 
 /** `POST /releases`: 422 for a bad tag or target, or a tag that already has a release. */
@@ -1187,8 +1213,10 @@ async function downloadAsset(
 
 export {
   askingOnce,
+  commitOf,
   notesSpan,
   notesPulls,
+  notedIssues,
   ALREADY_EXISTS,
   BAD_TARGET,
   listReleases,
