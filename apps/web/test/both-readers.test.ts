@@ -230,14 +230,14 @@ const MOMENTS: Readonly<
   "its computer is offline, and it moves later": [
     account(session(ASLEEP), {
       lost: { computer: "studio", since: 380, movesAt: NOW * 2 },
-    } as Partial<AccountRead>),
+    }),
     row({ run: ASLEEP_RUN, offline: { since: 380 } }),
     "Waiting",
   ],
   "its computer is offline, with nowhere to move": [
     account(session(ASLEEP), {
       lost: { computer: "studio", since: 380, movesAt: null },
-    } as Partial<AccountRead>),
+    }),
     row({ run: ASLEEP_RUN, offline: { since: 380 } }),
     "Waiting",
   ],
