@@ -78,7 +78,7 @@ export interface ModHook {
   readonly says: string | null;
   /** Where it is in its file, by line; null: not found. */
   readonly line: number | null;
-  /** What sets it off: "every day", "when an issue is labeled", "before a push to main lands". */
+  /** What sets it off: "every day", "when an issue is labeled", "before a commit or a push to main goes in". */
   readonly when: string;
   readonly kind: "schedule" | "event" | "push";
   readonly starts: RuleHook["starts"] | null;
@@ -207,8 +207,10 @@ function pushed(h: Hook): string {
 /** What sets `h` off. */
 export function whenOf(h: Hook): string {
   if (h.schedule !== undefined) return EVERY[h.schedule.every];
-  if (h.event === "pre-receive") return `before a push${pushed(h)} lands`;
-  if (h.event === "push") return `after a push${pushed(h)}`;
+  // A file saved on the website is a push to a mod. Whoever is about to press Commit there doesn't know that.
+  if (h.event === "pre-receive")
+    return `before a commit or a push${pushed(h)} goes in`;
+  if (h.event === "push") return `after a commit or a push${pushed(h)}`;
   const [base = "", action] = h.event.split(".");
   const noun = NOUNS[base];
   const when =

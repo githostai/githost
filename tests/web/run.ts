@@ -5978,7 +5978,7 @@ export function register(on) {
           "Looks after the tables.",
           "tables.ts",
           "Every day",
-          "Before a push",
+          "Before a commit or a push",
           "can refuse it",
           `datetime="${new Date(next).toISOString()}"`,
           "answers for what it does",

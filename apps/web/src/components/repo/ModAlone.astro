@@ -27,8 +27,10 @@ interface Props {
   /** Every run the repository keeps was read: a hook without a run hasn't run yet. */
   allRuns: boolean;
   mayWrite: boolean;
+  /** The editor it was opened from, whose change it refused: its text is kept there. */
+  back?: string | undefined;
 }
-const { mod: m, refused: r, repo, ref, allRuns, mayWrite } = Astro.props;
+const { mod: m, refused: r, repo, ref, allRuns, mayWrite, back } = Astro.props;
 const list = modsPath(repo);
 const file = blobPath(repo, ref, m.path);
 const row = `mod-${m.file}`;
@@ -45,9 +47,10 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
     <section class="panel panel-pad alone-yours" aria-labelledby="yours">
       <h2 id="yours">It refused your push{r.yours.to !== null && <> to <code>{r.yours.to}</code></>} <Time at={r.yours.at} /></h2>
       <p class="alone-words">{r.yours.words}</p>
-      <p class="muted">Change that, then push again.</p>
+      {back !== undefined ? <div class="alone-acts"><Button size="sm" href={back}>Back to the file you were writing</Button></div> : <p class="muted">Change that, then commit or push again.</p>}
     </section>
   )}
+  {r?.yours == null && back !== undefined && <div class="alone-acts"><Button size="sm" href={back}>Back to the file you were writing</Button></div>}
   <section class="alone-sec" aria-labelledby="about">
     <h2 id="about">About this mod</h2>
     <p class="ink-links">

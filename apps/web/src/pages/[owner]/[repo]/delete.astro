@@ -22,11 +22,12 @@ import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Who from "../../../components/Who.astro";
 import CommitBox from "../../../components/repo/CommitBox.astro";
+import ModRefused from "../../../components/repo/ModRefused.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
-import { modRefused } from "../../../lib/repo/mods-here";
+import { modRefused, type RefusedHere } from "../../../lib/repo/mods-here";
 import { actionsPath, blobPath, bytes, comparePath, plural, refName, repoParam, shortRef, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { deletedPatch } from "../../../lib/repo/deleted-patch";
@@ -58,6 +59,7 @@ const code = await s.code();
 
 let fields = freshFields(me.name, offer.direct);
 let error: string | null = null;
+let refusal: RefusedHere | undefined;
 let changed: { readonly by: { readonly name: string; readonly kind: "agent" | "user" | undefined } | undefined } | undefined;
 /** The folder it was in, or the top where it was the folder's last file: git keeps no empty folder. */
 const folderLeft = async (): Promise<string> => {
@@ -89,7 +91,8 @@ if (posted) {
       } else if (!(e instanceof HttpError && e.status === 409 && e.type === "gone")) {
         // Gone needs no words of its own: the page finds no file, and says so.
         try {
-          error = (await modRefused(s, found.repoId, e)) ?? failure(e);
+          refusal = await modRefused(s, found.repoId, e);
+          if (refusal === undefined) error = failure(e);
         } catch (fault) {
           console.error(failureLine("delete: the commit failed", fault));
           error = "Something went wrong on our side, and nothing was deleted. Try again in a moment.";
@@ -129,6 +132,7 @@ const shown = text === null || lfs !== undefined ? undefined : deletedPatch(text
     ) : (
       <>
         {error !== null && <Flash variant="danger" title="Not deleted." focus>{error}</Flash>}
+        {refusal !== undefined && <Flash variant="danger" title="Not deleted." focus><ModRefused refusal={refusal} repo={name} /></Flash>}
         {changed !== undefined && <Flash variant="attention" title="Not deleted yet." focus>{changed.by === undefined ? "Somebody" : changed.by.name === me.name ? "You" : <Who name={changed.by.name} kind={changed.by.kind} size={16} />} changed this file while this page was open. Below is the file as it is now. Deleting it takes that version.</Flash>}
         {isWorkflow(path) && <p class="del-note">This is a workflow. Once it's deleted, nothing starts it on {branch} anymore. If another branch has the file, it can still run there. <a href={actionsPath(name, { workflow: file })}>Its runs</a> stay, and one that's still going carries on until you cancel it.{offersOff && <>{" "}To stop it on every branch and keep the file, <a href={actionsPath(name, { workflow: file })}>turn it off</a> instead.</>}</p>}
         {lfs !== undefined && <p class="del-note">This file is kept in Git LFS. Deleting it takes only its pointer.{inLfs && ` Its contents (${bytes(lfs.size)}) stay in storage, for the earlier commits.`}{inLfs && viewerCan(repo, "members:admin") && <>{" "}<a href={removeFilePath(name, branch, path, lfs.oid)}>Remove its contents for good</a>.</>}</p>}

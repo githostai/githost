@@ -273,12 +273,12 @@ void test("what sets a mod off, in words", () => {
   );
   assert.equal(
     w({ ref: ["refs/heads/main"], paths: ["migrations/**"] }),
-    "after a push to main that changes migrations/**",
+    "after a commit or a push to main that changes migrations/**",
   );
   // `**` is every path, so it narrows nothing, even beside another.
   assert.equal(
     w({ event: "pre-receive", paths: ["**", "docs/**"] }),
-    "before a push lands",
+    "before a commit or a push goes in",
   );
   // An event with no words here still says itself.
   assert.equal(

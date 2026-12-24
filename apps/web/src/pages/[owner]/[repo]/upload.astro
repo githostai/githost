@@ -18,11 +18,12 @@ import Time from "../../../components/Time.astro";
 import Who from "../../../components/Who.astro";
 import CommitBox from "../../../components/repo/CommitBox.astro";
 import FileChooser from "../../../components/repo/FileChooser.astro";
+import ModRefused from "../../../components/repo/ModRefused.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { ApiError } from "../../../lib/api-error";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
-import { modRefused } from "../../../lib/repo/mods-here";
+import { modRefused, type RefusedHere } from "../../../lib/repo/mods-here";
 import { blobPath, comparePath, refName, repoParam, shortRef, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { commitOffer, type Folder, freshFields, MAX_COMMIT_BYTES, MAX_FILE_BYTES, MAX_UPLOAD_FILES, messageOf, pathOf, postedFields, pullCommittedTo, targetOf, tipOf, uploadFiles } from "../../../lib/repo/file-writes";
@@ -70,6 +71,7 @@ const stagedOf = (v: FormDataEntryValue | null): { name: string; size: number; s
 };
 let fields = freshFields(me.name, offer.direct);
 let error: string | null = null;
+let refusal: RefusedHere | undefined;
 /** Files someone changed while the page was open, and for one, who last did and when. */
 let changed: { paths: string[]; by?: { name: string; kind: "agent" | "user" | undefined; at: number } } | undefined;
 if (posted) {
@@ -110,8 +112,9 @@ if (posted) {
       }
     } catch (e) {
       try {
-        const why = (await modRefused(s, found.repoId, e)) ?? failure(e);
-        const named = /^changed since you read it: (.*?)\.?$/s.exec(why)?.[1];
+        refusal = await modRefused(s, found.repoId, e);
+        const why = refusal === undefined ? failure(e) : null;
+        const named = why === null ? undefined : /^changed since you read it: (.*?)\.?$/s.exec(why)?.[1];
         if (named === undefined) error = why;
         else {
           const paths = named.split(", ").filter((p) => p !== "");
@@ -148,6 +151,7 @@ const parts = dir === "" ? [] : dir.split("/");
       <form method="post" enctype="multipart/form-data" class="stack" data-upload data-max-file={MAX_FILE_BYTES} data-max-files={MAX_UPLOAD_FILES} data-send={`/${name}/upload/file?${new URLSearchParams({ ref: branch })}`}>
         <div class="up-top" data-up-top>
           {error && <Flash variant="danger" title="Not committed." focus>{error}</Flash>}
+          {refusal !== undefined && <Flash variant="danger" title="Not committed." focus><ModRefused refusal={refusal} repo={name} /></Flash>}
           {changed !== undefined && (
             <Flash variant="attention" title="Not committed yet." focus>
               {changed.by !== undefined ? <><Who name={changed.by.name} kind={changed.by.kind} size={16} /> changed </> : "Someone changed "}
