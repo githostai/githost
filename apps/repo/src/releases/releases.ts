@@ -236,20 +236,43 @@ interface NotedPull {
   readonly authorId: Repo.AccountId;
 }
 
+/** An issue a release's commits name. */
+interface NotedIssue {
+  readonly number: number;
+  readonly title: string;
+  readonly state: "open" | "closed";
+  readonly assignees: readonly Repo.AccountId[];
+}
+
+/** Which of the numbers asked about are issues here: open ones first, then newest first, at most MAX_NOTED_ISSUES. */
+interface NotedIssues {
+  readonly items: readonly NotedIssue[];
+  /** How many there are, those past the most listed too. */
+  readonly total: number;
+}
+
 /** The pull requests that merged as one of the commits asked about, newest first; `more` past MAX_NOTED. */
 interface NotedPulls {
   readonly items: readonly NotedPull[];
   readonly more: boolean;
+  /** Absent only from a repository still on release 61: required once 62 is everywhere. */
+  readonly issues?: NotedIssues | undefined;
 }
 
 /** Pull requests one release's notes name, at most. */
 const MAX_NOTED = 200;
 /** Commits one ask for a release's pull requests names, at most. */
 const MAX_NOTED_COMMITS = 1000;
+/** Issues one release's notes list, or a mod hears of when it's published, at most. */
+const MAX_NOTED_ISSUES = 100;
+/** Numbers one ask may name: what's past it isn't looked up. */
+const MAX_NOTED_NUMBERS = 1000;
 
 export type {
   NotesAsk,
   NotesSpan,
+  NotedIssue,
+  NotedIssues,
   NotedPull,
   NotedPulls,
   ReleaseRef as Ref,
@@ -278,6 +301,8 @@ export type {
 export {
   MAX_NOTED,
   MAX_NOTED_COMMITS,
+  MAX_NOTED_ISSUES,
+  MAX_NOTED_NUMBERS,
   MAKE_LATEST,
   MAX_ASSETS,
   MAX_TAGS_ASKED,

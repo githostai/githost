@@ -452,7 +452,7 @@ describe("where the money went", () => {
       const s = await res.json<Spent.Val>();
       return {
         ...s.spendingNow,
-        who: s.spendingNow?.who.map((a) => a.login),
+        who: s.spendingNow.who.map((a) => a.login),
         rows: s.agents.filter((a) => a.now).map((a) => a.login),
       };
     };

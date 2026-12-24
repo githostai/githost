@@ -472,6 +472,7 @@ async function closesStep(
     fit += 1;
   }
   const handled = named.slice(0, fit);
+  countItems(refs);
   // This repository's owner's login, only when a reference is qualified: one directory read.
   let ownerLogin: string | null = null;
   if (

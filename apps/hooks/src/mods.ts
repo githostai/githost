@@ -16,6 +16,8 @@ import type {
   PreReceiveEvent,
   PushedPull,
   PushedWork,
+  ReleasedCommit,
+  ReleasedIssue,
   Schedule,
 } from "./types.ts";
 
@@ -25,6 +27,8 @@ export type {
   PreReceiveEvent,
   PushedPull,
   PushedWork,
+  ReleasedCommit,
+  ReleasedIssue,
   Schedule,
 };
 
@@ -35,7 +39,7 @@ export type ModPermissions = ModsPermissions;
 export interface Dollar {
   /** A line of the run's message: at most 20 a run. */
   log(...parts: unknown[]): void;
-  /** Tell people, by login, in their inbox: at most 5 notices a run, each to at most 50 people. */
+  /** Tell people, by login, in their inbox: at most 250 people a run, over all its notices, and 5 notices to any one. */
   notify(
     to: string | readonly string[],
     text: string,
@@ -125,7 +129,9 @@ type WholeName<N extends HappenedName> = N extends WebhookEventName
 /** What a hook on `N` is handed: the webhook's body, and the event's whole name. */
 export type EventOf<N extends HappenedName> = N extends "push"
   ? PushEvent
-  : BodyOf<N> & { readonly event: WholeName<N> };
+  : N extends "release.published"
+    ? ReleaseEvent
+    : BodyOf<N> & { readonly event: WholeName<N> };
 
 export type PushEvent = BodyOf<"push"> & {
   readonly event: "push";
@@ -135,6 +141,14 @@ export type PushEvent = BodyOf<"push"> & {
   readonly truncated: boolean;
   /** Open pull requests from the branch or into it, newest first, at most 20. */
   readonly pulls: readonly PushedPull[];
+};
+/** A release that's out. */
+export type ReleaseEvent = BodyOf<"release.published"> & {
+  readonly event: "release.published";
+  /** The issues its commits name, those past the last release: open ones first, at most 100. */
+  readonly issues: readonly ReleasedIssue[];
+  /** Some were left out: over 100 issues, or over 1,000 commits. */
+  readonly issues_truncated: boolean;
 };
 /** A push, for a hook with `work: true`. */
 export type PushWithWork = PushEvent & {

@@ -208,6 +208,15 @@ export const README = "# Kiosk\n";
 /** A commit of the log after HEAD: the i-th, its id made of i. */
 const nth = (i: number): string => i.toString(16).padStart(40, "0");
 
+/** What the log's commits after HEAD say: #3 four times, one of them a merge, and #2 and #7 once. */
+const SAID = [
+  "Narrow the header (#3)\n",
+  "Header: wrap long names\n\nPart of mona/kiosk#3 and other#9.\n",
+  "Wrap the header (#7)\n",
+  "Header: keep the search box (kiosk#3)\n",
+  "Right hours on Sundays\n\nFixes #2, and header words for #3. `#4` is code.\n",
+];
+
 /** When the newest of DATED was committed; each one after it is an hour older. */
 export const NEWEST = Date.UTC(2026, 11, 20);
 const HOUR = 3_600_000;
@@ -436,7 +445,11 @@ export function codeHandler(
     // Seven commits: HEAD, then the i-th; `after` resumes past the one it names.
     const all = [
       one,
-      ...[1, 2, 3, 4, 5, 6].map((i) => ({ ...one, oid: nth(i) })),
+      ...[1, 2, 3, 4, 5, 6].map((i) => ({
+        ...one,
+        oid: nth(i),
+        message: SAID[i - 1] ?? one.message,
+      })),
     ];
     const after = named["after"];
     const from =
