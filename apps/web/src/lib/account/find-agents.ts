@@ -53,6 +53,8 @@ export function nameTyped(text: string): string | undefined {
 /** One found, and whether the reader may start and fund it. */
 export interface FoundAgent {
   readonly agent: Spoke;
+  /** How it stands, as every page has it (lib's standing.ts); null where its owner has no row for it, or didn't say. */
+  readonly stands: Tenant.Standing.Stands<number> | null;
   readonly owner: string;
   readonly mayAct: boolean;
 }
@@ -179,14 +181,18 @@ export async function agentsShown(
       ),
     ),
   );
+  const now = Date.now();
   return {
     agents: listed.flatMap((a, i): FoundAgent[] => {
       const agent = agents[i];
+      const row = rows.get(a.id);
       return agent === undefined
         ? []
         : [
             {
               agent,
+              stands:
+                row === undefined ? null : Tenant.Standing.ofRow(row, now),
               owner: a.owner,
               mayAct: mine.get(a.ownerId) === true && !a.revoked,
             },
