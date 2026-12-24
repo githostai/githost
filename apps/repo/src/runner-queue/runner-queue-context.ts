@@ -62,6 +62,8 @@ type RunnerQueueBooted =
       readonly error: string;
       /** Why, as a key of lib's causes table, where the engine named one. */
       readonly cause?: Cause | undefined;
+      /** Its agent is retired and its saved folder deleted, which is done only once there's nothing in it to save. */
+      readonly forgotten?: true | undefined;
     };
 
 /** Its container has ended for good. `ran`: the end of its run, when nobody has said it yet. */

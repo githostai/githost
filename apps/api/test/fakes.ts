@@ -1934,6 +1934,22 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
   if (code !== undefined) return code;
   // The merged reads' `readable`, by id or by name: acceptance/pin (501) is public, and every reader
   // reads it.
+  // Who can be asked to review in acceptance/pin: mona's agent scout, by the start of its login or its own name.
+  if (s.method === "GET" && s.path.startsWith("/reads/assignable?")) {
+    const q = new URL("http://x" + s.path).searchParams.get("reviewers") ?? "";
+    return {
+      status: 200,
+      body: {
+        assignees: [],
+        reviewers:
+          "mona/scout".startsWith(q) || "scout".startsWith(q)
+            ? [{ id: 2 ** 40 + 1025, login: "mona/scout", type: "Bot" }]
+            : [],
+        teams: [],
+        more: false,
+      } satisfies Reads.AssignableAnswer,
+    };
+  }
   if (s.method === "POST" && s.path === "/reads/readable") {
     const ids = field(s.body, "ids");
     // As ReadsService does (readableBodyOf): one that can't be a repository's refuses them all.
@@ -3219,6 +3235,7 @@ const REPO_VIEW: Repo.View = {
     wikiOf: null,
     wikiId: null,
     madeBy: null,
+    gitBytes: 1_500_000,
     settings: {
       hasIssues: true,
       isTemplate: false,
