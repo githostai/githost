@@ -1192,16 +1192,10 @@ async function start(m: Member, answer = true): Promise<void> {
   sessions.set(m.name, id);
   if (!answer) return;
   if (m.end === "failed-start") {
-    await take(
-      id,
-      m.name === DOCK_CARDS
-        ? {
-            ok: false,
-            error: "the secrets chosen for it couldn't be read",
-            cause: "secrets-unread",
-          }
-        : { ok: false, error: "claude: not logged in on this machine" },
-    );
+    await take(id, {
+      ok: false,
+      error: "claude: not logged in on this machine",
+    });
     return;
   }
   const nativeId = native(m.name);
@@ -2476,8 +2470,8 @@ if (NIGHT) night();
 //   boat-pages  with SEED_BREAKFAST=2, in tide-board's place: it gave each boat a page at its name, at a quarter past one.
 //               It also took away the numbered addresses she had asked it to keep, since cards on the docks have them.
 //               Its own comment says so, in passing. Nobody has noticed.
-//   dock-cards  is lead's. mara wrote to it yesterday afternoon, before it was started, and at two in the morning it couldn't
-//               start: its secrets couldn't be read. So her message is unread, and nothing has come of it.
+//   dock-cards  is lead's. mara wrote to it yesterday afternoon, which starts it, and it couldn't start: its secrets couldn't
+//               be read. So her message is unread, and nothing has come of it.
 //   chart-tidy  wants to delete two folders of old charts, which its settings ask about, and stands still until she says.
 interface Finished {
   readonly name: string;
@@ -2623,10 +2617,18 @@ function breakfast(it: Finished): void {
         text: "Before you draw the new cards for the docks: Sam wants the emergency number at the top, and big enough to read from a boat. Show me one before you do the rest.",
       },
     );
+    // Her message starts it.
+    const { session } = await call(
+      "GET",
+      `/api/v3/users/${login(DOCK_CARDS)}/sessions`,
+      maraToken,
+    );
+    await take(String(session), {
+      ok: false,
+      error: "the secrets chosen for it couldn't be read",
+      cause: "secrets-unread",
+    });
   });
-  at(two + 5, "dock-cards can't start", () =>
-    start(mate(DOCK_CARDS, "lead", "failed-start")),
-  );
   at(75, "chart-tidy says what it's on", async () => {
     await crewSpend("chart-tidy", 2.8, 75);
     await says(
