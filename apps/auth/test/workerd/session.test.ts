@@ -9051,8 +9051,9 @@ describe("what a move writes (#373)", () => {
     // and the session's own row doesn't say there is one.
     // And for one that nothing holds, which stands after its session has gone (githost#918): 1 more.
     // And for one its session fell asleep on, which starts and ends with just these moves (githost#1004): 1 more.
+    // Asleep, its home is told whether that one can still be answered, and 1 more says so.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 21, written: 5 },
+      { read: 22, written: 5 },
       { read: 21, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session

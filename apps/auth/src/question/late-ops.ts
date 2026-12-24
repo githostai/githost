@@ -233,7 +233,7 @@ async function answer(
       through: QuestionOps.throughOf(principal),
       at: now,
     });
-    QuestionOps.wrote(context, now);
+    QuestionOps.wrote(context, now, true);
     return QuestionSql.select(sql, id) ?? q;
   });
 }

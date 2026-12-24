@@ -1276,15 +1276,16 @@ function questionOf(
   live: Session.Val | undefined,
 ): QuestionTold | null {
   if (live === undefined) return null;
+  const past =
+    live.state === "asleep"
+      ? QuestionSql.selectLate(context.sql).filter(LateOps.isLate)
+      : [];
+  if (past.length === 0 && live.asking === null) return null;
   const account = loginPersonOf(context);
   const late =
-    live.state !== "asleep" || account === undefined
+    account === undefined
       ? undefined
-      : LateOps.oldestFor(
-          context,
-          QuestionSql.selectLate(context.sql).filter(LateOps.isLate),
-          account,
-        );
+      : LateOps.oldestFor(context, past, account);
   if (late !== undefined && account !== undefined)
     return {
       account,

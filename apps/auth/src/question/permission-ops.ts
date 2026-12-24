@@ -538,7 +538,8 @@ function deletedWith(
   for (const q of its) PermissionSql.end(sql, q.id, "left", now);
   const late = QuestionSql.selectLate(sql).filter((q) => q.session === session);
   for (const q of late) QuestionSql.forget(sql, q.id);
-  if (its.length + late.length > 0) QuestionOps.wrote(context, now);
+  if (its.length + late.length > 0)
+    QuestionOps.wrote(context, now, late.length > 0);
 }
 
 /** As a person who may answer it reads it (QuestionOps.viewOf). */

@@ -3,7 +3,7 @@
 // screen shows it, and nothing in it is the agent's words. A question of the agent's own is the exception
 // (githost/githost#948): somebody decides from its words whether to open it now.
 //
-// Before the line there was a notice, one an agent. `tell` ends what's left of those, and can go in the release after.
+// Before the line there was a notice, one an agent. `tell` ends what's left of those, and can go once no agent has one.
 import { askedTool, type AskedQuestion } from "@githost/lib/asked-tool";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -15,6 +15,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as Session from "../session/session.ts";
 import * as TellingOps from "../session/telling-ops.ts";
 import * as Question from "./question.ts";
+import * as QuestionOps from "./question-ops.ts";
 import * as QuestionSql from "./question-sql.ts";
 
 /** The person it answers to, where they may be let into its machine as things stand here. */
@@ -133,7 +134,12 @@ async function tell(
   const notice = QuestionSql.selectNotices(sql).find(
     (n) => n.person === person,
   );
-  if (agent.type !== "Bot" || notice?.over !== true) return;
+  if (agent.type !== "Bot" || notice === undefined) return;
+  // Kept by the release before, and not sent yet: the line says it now.
+  if (!notice.over) {
+    QuestionOps.lookNow(context, Date.now());
+    return;
+  }
   try {
     // Settled whether or not its send was heard to arrive: where there's no notice, this makes none.
     await TellingOps.deliverAbout(

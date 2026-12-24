@@ -17,6 +17,7 @@ import * as QuestionOps from "../../src/question/question-ops.ts";
 import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
+import * as StreamOps from "../../src/stream/stream-ops.ts";
 import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -1478,6 +1479,31 @@ describe("a question of the agent's own (githost/githost#948)", () => {
           settled: true,
         },
       ]);
+    });
+
+    it("is an ask its agent's home hears of, for as long as it can be answered", async () => {
+      const asksNow = async () => {
+        await runInDurableObject(stubOf("agent"), async (instance) => {
+          if (!(instance instanceof AccountDomain))
+            throw new Error("no context");
+          const c = instance.view(reads(env.directory), reads(env.signin));
+          if (c === undefined) throw new Error("no context");
+          await StreamOps.deliverNow(c, "test");
+        });
+        const events = (
+          await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
+        ).flatMap(
+          (sent) =>
+            (sent.body as { events?: Record<string, unknown>[] } | null)
+              ?.events ?? [],
+        );
+        const last = events.findLast((e) => e["type"] === "account/run");
+        return last?.["asks"] === null ? null : last?.["asksThing"];
+      };
+      const id = await slept();
+      expect(await asksNow()).toBe("late");
+      expect((await no(id)).status).toBe(200);
+      expect(await asksNow()).toBeNull();
     });
 
     it("rings once and keeps its line until it's answered", async () => {

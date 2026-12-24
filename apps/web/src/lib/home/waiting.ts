@@ -19,7 +19,9 @@ import {
 } from "../account/ask-words.ts";
 import {
   heldAsk,
+  isLate,
   isQuestion,
+  LATE_LINE,
   questionLine,
   type HeldAsk,
 } from "../account/spoke-words.ts";
@@ -240,11 +242,11 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
   if (isQuestion(ask))
     return {
       ...itsPage("session"),
-      words: questionLine(a.asleep),
+      words: questionLine(a.asleep, ask),
       session: true as const,
       act: {
         label: "Answer",
-        href: page + (a.asleep ? "#write-text" : "#question"),
+        href: page + (a.asleep && !isLate(ask) ? "#write-text" : "#question"),
       },
     };
   const there = askedIn(
@@ -406,9 +408,12 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       const row = stepRow(line, line.step);
       const said = agents.get(row.key);
       // The question open in its session is this one, and only this says which (githost#841).
-      if (said?.session === true && line.step.held)
+      // One it stands still for no more is a question its session fell asleep on (githost#1004).
+      const late = !line.step.held && row.quote !== null;
+      if (said?.session === true && (line.step.held || late))
         agents.set(row.key, {
           ...row,
+          ...(late ? { words: LATE_LINE } : {}),
           startedBy: said.startedBy,
           since: said.since,
           others: said.others,
