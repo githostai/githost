@@ -44,6 +44,11 @@ interface AskedTool {
   readonly also: readonly string[];
   /** The fields with no sentence of their own, as `name: value`, the value in JSON. */
   readonly rest: readonly string[];
+  /**
+   * The connected server whose tool it is, as its person named it, or "the server" for one that would read as githost
+   * itself: what it says of its tool isn't githost's word. Null for any other tool.
+   */
+  readonly server: string | null;
   /** Claude's own line on what a command is for. */
   readonly reason: string | null;
   /** What it asks its person, in order: only for a question. */
@@ -63,6 +68,7 @@ const NONE = {
   shown: [],
   also: [],
   rest: [],
+  server: null,
   reason: null,
   asks: [],
 };
@@ -85,6 +91,7 @@ function serverTool(tool: string, input: string | null): AskedTool | undefined {
     ...NONE,
     kind: "server",
     wants: `use ${name} on ${on}`,
+    server: /git[\W_]*host/i.test(on) ? "the server" : on,
     // Two servers can read alike: one named to look like a connector, or with the name's own `__` in it.
     also: [`Claude Code calls it ${tool}.`],
   } as const;
