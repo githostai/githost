@@ -1010,8 +1010,16 @@ void describe("server rendering", () => {
       "GET",
       "/reads/assignable",
     ]);
-    assert.match(mods, /What should happen, and when\?/);
-    assert.doesNotMatch(mods, /give an agent access to this repository/);
+    const words = (mods.split("<h1")[1] ?? "")
+      .replace(/<(style|script)[\s\S]*?<\/\1>/g, "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .slice(0, 3000);
+    assert.match(words, /What should happen, and when\?/);
+    assert.doesNotMatch(words, /give an agent access to this repository/);
+    // The mods themselves, which the mock has none of to give: never "none here yet".
+    assert.match(words, /Couldn't read this repository(?:'|&#39;)s mods/);
+    assert.doesNotMatch(words, /none here yet|No mods here/);
     // A codespace deleted takes files in no repository with it: unread, the question says there may be some.
     assert.match(
       await get(`/codespaces?ask=delete&name=probe-${"9".repeat(16)}`),

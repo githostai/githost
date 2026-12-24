@@ -21,6 +21,7 @@
  */
 import Button from "../../../components/Button.astro";
 import Blankslate from "../../../components/Blankslate.astro";
+import CouldntRead from "../../../components/CouldntRead.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import ModAsk from "../../../components/repo/ModAsk.astro";
@@ -90,7 +91,9 @@ const called = mods.find((m) => m.file === file)?.title ?? OFFERED.find((o) => o
 const listed = mods.some((m) => m.file === file);
 const asking = mayWrite && q.get("confirm") === "take-out" ? file : null;
 const confirming = q.get("confirm") === "take-back" ? q.get("name") : null;
-const ready = mayWrite ? OFFERED.filter((o) => !mods.some((m) => m.file === o.file)) : [];
+/** Whoever reads the repository reads its mods, so refused is a read that failed, never "none here yet" (githost#135). */
+const unread = read.listing === null;
+const ready = mayWrite && !unread ? OFFERED.filter((o) => !mods.some((m) => m.file === o.file)) : [];
 // Told of only where it matters: a mod here could send one, or one is still granted.
 const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : null;
 ---
@@ -102,10 +105,11 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
   {mayTakeBack && did === "gone" && <Flash variant="default" title="Already taken back." focus>Mods here couldn't send {which}.</Flash>}
   {mods.length === 0 ? (
     <>
-      <PageHeader title="Mods" description={mayWrite ? "A mod is code in the repository that githost runs when something happens, or on a schedule. There are none here yet." : undefined} />
+      <PageHeader title="Mods" description={mayWrite ? `A mod is code in the repository that githost runs when something happens, or on a schedule.${unread ? "" : " There are none here yet."}` : undefined} />
       <div class="stack-lg mods">
+      {unread && <CouldntRead what="this repository's mods" />}
       {ready.length > 0 && <ModCards mods={ready} here={here} />}
-      {mayWrite ? <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} /> : <Blankslate level={2} icon="code" title="No mods here">
+      {mayWrite ? <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} /> : !unread && <Blankslate level={2} icon="code" title="No mods here">
         A mod is code in the repository that githost runs when something happens, or on a schedule. <a href="/docs/using/mods">How to write one</a>
       </Blankslate>}
       {shown !== null && <ModSecrets secrets={shown} repo={name} ref={ref} here={here} confirming={confirming} />}
