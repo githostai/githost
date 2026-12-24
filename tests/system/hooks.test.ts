@@ -968,7 +968,10 @@ export function register(on) {
     deepStrictEqual(field(none, "notices"), []);
 
     // An issue from somebody outside, one by somebody who works here, and one that's answered.
-    await call(max.token, "POST", `${V3}/issues`, { title: "It stops" });
+    await call(max.token, "POST", `${V3}/issues`, {
+      title: "It stops",
+      body: "After the second step.",
+    });
     await call(ada.token, "POST", `${V3}/issues`, { title: "Our own" });
     await call(max.token, "POST", `${V3}/issues`, { title: "Answered" });
     await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
@@ -994,7 +997,8 @@ export function register(on) {
         field(n, "to"),
         field(n, "text"),
       ]),
-      [[["ada"], "No answer in 0 days: #4 Help, #1 It stops"]],
+      // The newer one says nothing under its title, so it comes last.
+      [[["ada"], "No answer in 0 days: #1 It stops, #4 Help"]],
       JSON.stringify(told),
     );
     deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);
@@ -1193,10 +1197,8 @@ export function register(on) {
     await git(adas, "checkout", "-q", "-B", "main", "origin/main");
     writeFileSync(join(adas, "work.txt"), "Done.\n");
     await git(adas, "add", "-A");
-    const id = String(
-      field(await call(max.token, "GET", "/api/v3/user"), "id"),
-    );
-    const by = `Max <${id}+max@noreply.${new URL(base).host}>`;
+    // The address with no id in it, which the pages read as max's too (githost#881).
+    const by = `Max <max@noreply.${new URL(base).host}>`;
     const words = "Keep going (#1)\n\nPart of ada/offered#2. Not other#3.";
     const wrote = await git(adas, "commit", "-qm", words, "--author", by);
     ok(wrote.ok, wrote.said);
@@ -1229,15 +1231,19 @@ export function register(on) {
       list(field(out, "notices")).map((n) => [
         field(n, "to"),
         field(n, "text"),
+        field(n, "unheard"),
       ]),
+      // Whoever published it wouldn't be told.
       [
         [
           ["ada"],
           "v1 is out, with work on #2. Look at it, and close it if it's done.",
+          ["ada"],
         ],
         [
           ["max"],
           "v1 is out, with work on #1. Look at it, and close it if it's done.",
+          [],
         ],
       ],
       JSON.stringify(out),

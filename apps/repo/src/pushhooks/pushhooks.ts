@@ -273,7 +273,7 @@ interface TriedHook {
     readonly to: readonly string[];
     readonly text: string;
     readonly key: string;
-    /** Those of `to` who wouldn't hear: no such account, or they can't read this repository. */
+    /** Those of `to` who wouldn't hear: no such account, one that can't read this repository, or whoever set the hook off. */
     readonly unheard: readonly string[];
     /** Those a trial didn't look up, past the first 64. */
     readonly unchecked: readonly string[];

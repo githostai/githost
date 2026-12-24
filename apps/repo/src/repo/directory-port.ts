@@ -107,6 +107,12 @@ interface DirectoryPort {
    */
   logins(ids: readonly number[]): Promise<ReadonlyMap<number, string>>;
   /**
+   * The login of the account each commit address names, as the pages show a commit's author
+   * (@githost/directory/people): at most 2 D1 reads for each
+   * MAX_LOOKUP addresses. An address that names none is left out.
+   */
+  authors(emails: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /**
    * Whose the owner `names` are, for a workflow that calls another repository's (ci/ci-called-ops.ts), in
    * one D1 batch: ids by name lowercased, of `names` (an old one through its redirect) and of the
    * accounts `ids`, deleted ones too; whom `repoId` moved from, as far as its redirects still say; and
