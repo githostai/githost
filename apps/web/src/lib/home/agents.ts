@@ -12,7 +12,7 @@ import { isAgentId, namedByIds } from "@githost/directory/read";
 import { ownersIn, type Owners } from "@githost/rest/home";
 import type { Services } from "../services/request";
 import { onTenant } from "../account/on-tenant";
-import { ledOf, type AwayComputer, type LedAgent } from "./led";
+import { ledOf, type Led } from "./led";
 import { orgReads, ownersRead } from "./whose";
 
 /** The owners whose agents Home reads: the viewer's own, then organizations, in the order the Tenant keeps them. */
@@ -98,14 +98,7 @@ export async function readsOf(s: Services): Promise<{
 export interface AgentsSaid {
   readonly agents: readonly AgentSaid[];
   /** The ones that answer to the viewer directly now, whoever spoke last first: a few, and whether there are more. */
-  readonly led: {
-    readonly agents: readonly LedAgent[];
-    readonly more: boolean;
-    /** Stopped or done and still a day or more: counted, not shown. */
-    readonly quiet: number;
-    /** The computers their agents wait for, gone a day or more. */
-    readonly away: readonly AwayComputer[];
-  };
+  readonly led: Led;
   /**
    * A read the viewer is entitled to (their own Tenant, an org they're in, their own agents) was
    * refused or failed: the page says it couldn't read them, never that they're silent or absent

@@ -325,6 +325,18 @@ const SUITES: Suite[] = [
     prebuilt: true,
     after: "system",
   },
+  // Workflows as people bring them from GitHub, in the image a job runs in: Docker, setup actions, a browser's
+  // libraries. It ran only by hand, so for days nobody saw that it no longer built (githost/githost#1033). On GitHub's
+  // machines alone, as codespace is: it builds two images.
+  {
+    name: "job-image",
+    cmd: [
+      "sh",
+      "-c",
+      'if [ "$GITHUB_ACTIONS" != true ]; then echo "job-image: not checked here, only on GitHub\'s machines"; exit 0; fi; exec sh crates/runner/tests/image.sh',
+    ],
+    build: false,
+  },
   // githost-runner with a githost it's connected to: joining, sessions, what a computer loses and gets back, leaving. A
   // stand-in for Claude Code runs the turns. They ran only for a release and by hand, so five checks failed on main and
   // in two deploys with every suite passing (2026-12-22). Each builds a debug githostd, and its waits are timed.

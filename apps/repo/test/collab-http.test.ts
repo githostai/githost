@@ -4264,6 +4264,7 @@ describe("what agents said, over HTTP", () => {
           title: "Warm it at night",
           isPull: false,
           state: "closed",
+          closedAt: expect.any(Number) as number,
         },
       ],
     });

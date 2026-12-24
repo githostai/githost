@@ -33,6 +33,38 @@ const FROM_PERSON =
 /** Claude Code's own line where it goes on with a conversation cut off mid-turn, and not the agent's. */
 const NOTHING_ASKED = "No response requested.";
 
+/**
+ * What a call of the agent's comes back with where its person answered it on githost: their no (githost's plugin,
+ * register.ts `saidNo` and `ownDecision`), and Claude Code's own words with answers to its question. Whatever else
+ * begins so is noted for nothing: only an answer kept as a message is ever asked about, by its own call.
+ */
+const ANSWERED = [
+  "Your person said no to this on githost",
+  "Your person closed this question on githost",
+  "Your questions have been answered",
+  // One with words of the person's own.
+  "The user answered: ",
+];
+
+/**
+ * An answer that came as a call's own result has no delivery, so this stands for one, made from the call's id: the
+ * message it's kept as says the same (question-reply-ops.ts). FNV-1a, in a ring's 8 digits.
+ */
+function deliveryOfCall(call: string): string {
+  let h = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(call))
+    h = Math.imul(h ^ byte, 0x01000193) >>> 0;
+  return h.toString(16).padStart(RING_DIGITS, "0");
+}
+
+/** A tool's answer in words, by its start. */
+const beginningOf = (content: unknown): string =>
+  typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? textIn(content.filter(isObj))
+      : "";
+
 /** What a line of the conversation means for what's waiting for an answer. */
 type Step =
   | {
@@ -143,8 +175,20 @@ function stepsOf(
   // Its context was summarized, and the turn goes on.
   if (line["isCompactSummary"] === true) return [];
   const parts = partsOf(line["message"]);
-  // A tool's answer goes on with the turn, and may quote anything.
-  if (parts.some((p) => p["type"] === "tool_result")) return [];
+  // A tool's answer goes on with the turn, and may quote anything. A person's answer comes the same way.
+  const results = parts.filter((p) => p["type"] === "tool_result");
+  if (results.length > 0) {
+    const rings = results.flatMap(({ tool_use_id: call, content }) => {
+      const text = beginningOf(content);
+      return typeof call === "string" &&
+        ANSWERED.some((words) => text.startsWith(words))
+        ? [deliveryOfCall(call)]
+        : [];
+    });
+    return rings.length === 0
+      ? []
+      : [{ kind: "given", rings, byPerson: true, turn: false, at }];
+  }
   const prompt = inTurn ? attachment["prompt"] : undefined;
   const text = typeof prompt === "string" ? prompt : textIn(parts);
   if (text.startsWith(OVER)) return [];
@@ -172,7 +216,11 @@ function note(
   const text = new TextDecoder().decode(stored);
   const before = AnswersSql.selectOpen(sql, ref);
   // Most appends are of a turn no person's message is in.
-  if (before.length === 0 && !text.includes("githost delivery ")) return;
+  if (
+    before.length === 0 &&
+    !["githost delivery ", ...ANSWERED].some((words) => text.includes(words))
+  )
+    return;
   const open = new Map(before.map((a) => [a.delivery, a]));
   const changed = new Map<string, AnswersSql.Answer>();
   const put = (a: AnswersSql.Answer): void => {
@@ -301,4 +349,4 @@ async function wordsAt(
   return words === "" ? undefined : { ...cutTo(words), at, from: start };
 }
 
-export { keptBackBy, MAX_WORDS, note, wordsAt };
+export { deliveryOfCall, keptBackBy, MAX_WORDS, note, wordsAt };
