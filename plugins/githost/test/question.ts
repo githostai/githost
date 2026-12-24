@@ -51,6 +51,8 @@ interface Case {
   headless?: boolean;
   /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
   window?: boolean;
+  /** In a window: its person hasn't said yes to sharing its conversations. */
+  unshared?: boolean;
   /** In a window: the data rules there, or `unsaid` for what Claude Code itself says, which is nothing on a made-up sign-in. */
   rules?: readonly string[] | "unsaid";
   /** What it does instead of running a command. */
@@ -86,7 +88,7 @@ const KEY = "ghp_" + "a1B2c3D4e5F6".repeat(3);
 
 /** Nothing of what's asked left, a yes on githost ran nothing, and the terminal still has the question. */
 const staysHere =
-  (hidden: "rule" | "unsaid") =>
+  (hidden: "rule" | "unsaid" | "unshared") =>
   ({ stub, ran, screen }: Ended): void => {
     const [q] = stub.questions;
     assert.equal(q?.args.hidden, hidden);
@@ -348,12 +350,40 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "turned on in a conversation its person hasn't shared: the command says where to say yes",
+    window: true,
+    unshared: true,
+    keys: [
+      [22, "\r"],
+      [28, `/githost-answers on`],
+      [30, "\r"],
+    ],
+    seconds: 40,
+    holds: ({ stub, ran, screen }) => {
+      assert.equal(ran, true, "its person allowed it there");
+      assert.equal(stub.questions[0]?.over, "allowed_there");
+      // The terminal wraps it where it likes, and makes the address a link.
+      assert.match(
+        screen.replaceAll(/\s+/g, ""),
+        /On,onceyousayyestosharingthisconversation:.*\/settings\/runners\/computers\/[0-9a-f-]{36}/,
+      );
+    },
+  },
+  {
     name: "a data rule on what's said: githost hears that something is asked, and why it stays",
     window: true,
     rules: ["made-up"],
     answer: (stub, q) => stub.answer(q, true),
     seconds: 40,
     holds: staysHere("rule"),
+  },
+  {
+    name: "a conversation its person hasn't shared: githost hears that something is asked, and why it stays",
+    window: true,
+    unshared: true,
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 40,
+    holds: staysHere("unshared"),
   },
   {
     // Claude Code is asked for a minute first.
@@ -623,7 +653,7 @@ async function run(c: Case): Promise<string | undefined> {
     );
   }
   const stub = await startStub({
-    shared: c.window === true,
+    shared: c.window === true && c.unshared !== true,
     runner: c.window !== true,
     computer: c.window === true,
     older: c.older === true,

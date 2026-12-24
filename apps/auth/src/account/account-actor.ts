@@ -134,6 +134,7 @@ async function receiveAccountMessage(
     case "question/look":
     case "question/said":
     case "question/tell":
+    case "question/line":
       return await QuestionActor.receive(access, message);
     case "timer/look":
       return TimerActor.receive(access);
