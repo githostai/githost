@@ -140,6 +140,8 @@ pub struct State {
     pub wants_room: bool,
     /// What `POST /api/runner/credential` answers: a codespace's person's own credential, or why there's none.
     pub persons_credential: Option<serde_json::Value>,
+    /// Sessions githost has ended: it asks each report's sender to end them, and gives them no token.
+    pub stops: Vec<String>,
     /// What `GET /api/runner/codespace` answers: what a codespace is opened on; none, a 404.
     pub codespace: Option<serde_json::Value>,
     /// What the engine answers for an agent's secrets in a person's codespace, by session: a status and a
@@ -904,7 +906,7 @@ fn handle(
         }
         if let Some(s) = rest.strip_prefix("sessions/") {
             if let Some(sid) = s.strip_suffix("/token") {
-                if g.no_tokens {
+                if g.no_tokens || g.stops.iter().any(|s| s == sid) {
                     drop(g);
                     return json(
                         rq,
@@ -1015,11 +1017,12 @@ fn handle(
                 g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
             }
             let (stands, wants_room) = (g.standing_by.clone(), g.wants_room);
+            let stops = g.stops.clone();
             drop(g);
             return json(
                 rq,
                 200,
-                serde_json::json!({"stop": [], "unknown": [], "standing_by": stands, "wants_room": wants_room}),
+                serde_json::json!({"stop": stops, "unknown": [], "standing_by": stands, "wants_room": wants_room}),
             );
         }
         return json(rq, 200, serde_json::json!({}));

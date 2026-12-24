@@ -10,7 +10,8 @@
  * Nobody's typing is lost, and nobody's change is overwritten. The form carries the version that was
  * opened; if the file has changed since, other lines merge, and the same lines reopen the editor on
  * both edits (OverlapNotice). Every refusal comes back with the text in the editor, and the browser
- * keeps what isn't committed (lib/edit-draft.ts).
+ * keeps what isn't committed (lib/edit-draft.ts). Once it's committed, Back passes over the form, which is empty by then
+ * (lib/pass-over.ts).
  *
  * Calls: the repository (2), then the branch's tip and the file (2; 1 for a new one, none for a repository's first). A post makes
  * the save instead (1), the pull request it went to (1), and who else saved when the edits overlap (1); a preview renders (at most 3).
@@ -119,7 +120,7 @@ if (posted) {
           const said = `Committed ${path} to ${target.branch}, as ${done.commit.slice(0, 7)}.${done.merged ? " Someone else changed this file while you were editing, in other lines: it has both edits." : ""}`;
           const pull = await pullCommittedTo(s, { repoId: found.repoId, defaultBranch: found.view.repo.defaultBranch }, target);
           const to = target.kind === "branch" ? comparePath(name, branch, target.branch) : blobPath(name, branch, path);
-          return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: said, committed: "1", ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
+          return Astro.redirect(`${to}${to.includes("?") ? "&" : "?"}${new URLSearchParams({ done: said, committed: "1", ...(target.kind === "branch" ? {} : { files: "1" }), ...(pull === undefined ? {} : { to_pull: String(pull) }) })}`, 303);
         }
         if (creating) {
           // Two files by one name: never merged, since neither is an edit of the other.
@@ -185,7 +186,7 @@ const other = overlap === undefined ? "" : overlap.mine ? "You" : (overlap.by?.n
     ) : stop !== undefined ? (
       <Flash variant="attention" title="This file can't be edited here.">{stop === "binary" ? "It's a binary file." : "It's over 1 MB, too large to edit in the browser."} Change it with git.</Flash>
     ) : (
-      <form method="post" class="stack edit-form" data-edit-form data-was={creating ? "" : asked} data-login={me.name} data-posted={posted ? "" : undefined}>
+      <form method="post" class="stack edit-form" data-edit-form data-pass-over data-was={creating ? "" : asked} data-login={me.name} data-posted={posted ? "" : undefined}>
         {/* Enter in a field commits: a form's first submit button decides, and that would be Edit. */}
         <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true" data-commit>Commit</button>
         {error && <Flash variant="danger" title="Not committed." focus>{error}</Flash>}

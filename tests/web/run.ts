@@ -1394,6 +1394,9 @@ jobs:
   // any page check runs.
   if (selectsSome("page /")) await seedMq().catch(() => undefined);
   const pages: PageChecks = [
+    // The guide's tables are cards on a phone, and these two hold code wider than one: checksums, and long paths.
+    ["/docs/api/gh", ["GitHub CLI"]],
+    ["/docs/api/v3", ["PATCH /api/v3/repos/:owner/:repo"]],
     // The Overview links to the pull request's review ("Review"); it doesn't press a one-click verdict.
     ["/", ["hm-answer", "Queue: add b.txt", "Review<span"]],
     ["/repos", ["atlas", "builder"]],
@@ -6136,10 +6139,16 @@ export function register(on) {
         "it's still listed once taken back",
       );
       // One that's ready to add (githost#881): its page says what it writes, adding it is one press, and so is taking it out.
-      const offered = await owns.get(`${P}/mods`);
+      /** The mods under "Ready to add". One that's in place has a page too, linked from its row (ModFile.astro). */
+      const ready = async (): Promise<readonly string[]> => {
+        const { html } = await owns.get(`${P}/mods`);
+        const cards =
+          /aria-labelledby="mod-ready"[\s\S]*?<\/section>/.exec(html)?.[0] ??
+          "";
+        return [...cards.matchAll(/\/mods\/([\w-]+)"/g)].map((m) => m[1] ?? "");
+      };
       expect(
-        offered.html.includes("Ready to add") &&
-          offered.html.includes(`${P}/mods/unanswered-issues`),
+        (await ready()).includes("unanswered-issues"),
         "nothing is offered to whoever can write there",
       );
       expect(
@@ -6224,9 +6233,13 @@ export function register(on) {
         asks.html.includes("unansweredIssues") &&
           asks.html.includes(
             "Take out “Hear about issues nobody has answered”?",
-          ) &&
-          !asks.html.includes(`${P}/mods/unanswered-issues"`),
-        "an added mod isn't listed, can't be taken out, or is still offered",
+          ),
+        "an added mod isn't listed, or can't be taken out",
+      );
+      const left = await ready();
+      expect(
+        left.includes("fix-the-build") && !left.includes("unanswered-issues"),
+        `an added mod is still offered, or the others aren't: ${left.join(", ")}`,
       );
       const w4 = await audit(`${P}/mods?confirm=take-out`, asks.html);
       expect(w4.length === 0, w4.join("\n    "));
@@ -8616,7 +8629,9 @@ export function register(on) {
         }),
       );
       expect(
-        said(r, "done").endsWith("to editing: 2 files."),
+        /^Committed 2 files to editing, as [0-9a-f]{7}\.$/.test(
+          said(r, "done"),
+        ),
         `upload: ${r.status} ${r.location}`,
       );
       expect((await now("notes/hello.md")) === "Hello again.", "not replaced");

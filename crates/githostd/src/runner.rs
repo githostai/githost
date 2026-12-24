@@ -8443,9 +8443,12 @@ impl Runner {
 
     /// `clones_back` for a job that ends an agent, with the clones' histories: for ENDING_WAIT at most. None, when
     /// this githostd was told to stop with one that may still come: the job isn't answered (`LEFT_TO_NEXT`). A history
-    /// that won't come isn't said: the agent's work is all there without it.
-    fn clones_back_to_end(&self, path: &Path) -> Option<Vec<PathBuf>> {
-        self.way.all_wanted.store(true, Ordering::Relaxed);
+    /// that won't come isn't said: the agent's work is all there without it. Where nothing can be pushed (`pushes`),
+    /// nothing needs the histories, and they come while the agent's next session is at work.
+    fn clones_back_to_end(&self, path: &Path, pushes: bool) -> Option<Vec<PathBuf>> {
+        if pushes {
+            self.way.all_wanted.store(true, Ordering::Relaxed);
+        }
         let until = Instant::now() + ENDING_WAIT;
         let live = || !self.stopping.load(Ordering::Relaxed) && Instant::now() < until;
         let left = self.clones_back(path, live);
@@ -8458,7 +8461,7 @@ impl Runner {
                 .unwrap_or_default();
             to_come.retain(|p| p.starts_with(path) || path.starts_with(p));
             let wont = self.not_back.lock().unwrap_or_else(PoisonError::into_inner);
-            at_work && to_come.iter().any(|p| !wont.contains_key(p))
+            pushes && at_work && to_come.iter().any(|p| !wont.contains_key(p))
         };
         while histories() && live() {
             std::thread::sleep(Duration::from_millis(100));
@@ -9929,7 +9932,7 @@ impl Runner {
             .as_ref()
             .is_some_and(|c| c.paths().iter().any(around))
         {
-            let Some(left) = self.clones_back_to_end(&real) else {
+            let Some(left) = self.clones_back_to_end(&real, true) else {
                 return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
             };
             if left.iter().any(around) {
@@ -10233,7 +10236,7 @@ impl Runner {
             return Ok(v);
         }
         // Ended before this container came up: a clone put back after the folder went would stay.
-        let Some(left) = self.clones_back_to_end(&f.workdir) else {
+        let Some(left) = self.clones_back_to_end(&f.workdir, true) else {
             return Ok(json!({ "unanswered": LEFT_TO_NEXT }));
         };
         if !left.is_empty() {
@@ -10857,7 +10860,7 @@ impl Runner {
         when: &str,
     ) -> Option<(EndedFolder, Vec<Value>, &'static str)> {
         let login = &job.agent.login;
-        let missing = self.clones_back_to_end(&folder.workdir)?;
+        let missing = self.clones_back_to_end(&folder.workdir, true)?;
         // One with a file that another try may read is looked at again.
         let (waits, mut kept): (Vec<Value>, Vec<Value>) = folder
             .saved
@@ -10967,8 +10970,12 @@ impl Runner {
             }));
         }
         // Its work is in its clones, and a container that came up for this may still be putting them
-        // back. Cut off while it waits, it isn't ended here.
-        let Some(missing) = self.clones_back_to_end(&s.workdir) else {
+        // back. Cut off while it waits, it isn't ended here. One githost has ended already has no token to push with:
+        // its work stays in its folder, and a start that waits for this one goes on without the histories.
+        let over = matches!(cause, Cause::Stopped)
+            && !self.cfg.codespace()
+            && token.as_ref().is_err_and(|e| crate::api::Client::over(e));
+        let Some(missing) = self.clones_back_to_end(&s.workdir, !over) else {
             return Ok(json!({ "unanswered": LEFT_TO_NEXT, "swept": swept }));
         };
         let uncounted = self.count_rest(&s);

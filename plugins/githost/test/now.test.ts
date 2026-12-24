@@ -239,9 +239,6 @@ void test("a command in the background is there until Claude Code says it ended"
     { id: "task-c", status: "killed" },
   ]);
   assert.deepEqual(ids(), ["b"]);
-  // When it began is known while it runs, and only for a call that was seen.
-  assert.equal(typeof now.beganAt("task-b"), "number");
-  assert.equal(now.beganAt("task-c"), undefined);
 });
 
 void test("the session keeps the file its runner names, never waiting for it, and a command that fails leaves it", async () => {

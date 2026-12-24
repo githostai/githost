@@ -187,6 +187,30 @@ fn run(
     Ok(out.stdout)
 }
 
+/// Whether Git can be run here. If not, what to do about it. Asked as a computer joins. A Mac without Apple's command
+/// line tools has a `git` that only fails, and offers to install them.
+pub fn git_ready() -> Result<(), String> {
+    let ran = Command::new("git")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if ran.is_ok_and(|s| s.success()) {
+        return Ok(());
+    }
+    let how = if cfg!(target_os = "macos") {
+        "run `xcode-select --install`"
+    } else if cfg!(windows) {
+        "https://git-scm.com/downloads. Then open a new terminal"
+    } else {
+        "https://git-scm.com/downloads"
+    };
+    Err(format!(
+        "Git isn't installed on this computer, and agents need it for their repositories. To install it: {how}"
+    ))
+}
+
 /// git in `git_dir`, like [`git_to_its_end`], left running: to be asked one thing after another on its standard input.
 pub(crate) fn asking(git_dir: &Path, args: &[&str]) -> Res<std::process::Child> {
     Command::new("git")
