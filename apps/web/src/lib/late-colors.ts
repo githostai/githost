@@ -11,10 +11,14 @@ const cellsOf = (file: Element): HTMLElement[] => [
   ),
 ];
 
-/** Color the lines under `diff` that aren't yet, from the diff its `data-colors` address answers. */
-export async function colorLate(diff: HTMLElement): Promise<void> {
-  const from = diff.dataset.colors;
-  if (from === undefined) return;
+/**
+ * Color the lines of the files `shown` that aren't yet, from the diff that `from` answers: the address in
+ * `data-colors`, on a diff that came without all its colors. `shown` is read once the answer is there.
+ */
+export async function colorLate(
+  shown: () => Iterable<HTMLElement>,
+  from: string,
+): Promise<void> {
   const html = await fetch(from, { credentials: "same-origin" }).then(
     (res) => (res.ok ? res.text() : null),
     () => null,
@@ -28,7 +32,7 @@ export async function colorLate(diff: HTMLElement): Promise<void> {
     ].map((f) => [f.dataset.path, f]),
   );
   const selected = getSelection();
-  for (const file of diff.querySelectorAll<HTMLElement>(".file[data-path]")) {
+  for (const file of shown()) {
     const same = colored.get(file.dataset.path);
     if (same === undefined) continue;
     const with_ = cellsOf(same);

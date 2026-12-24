@@ -198,6 +198,7 @@ void test("refused a wake githost tries again by itself, it waits, with nothing 
     notHeard(over, 2),
     "Not read yet. It reads this when it's started again.",
   );
+  // One that couldn't sign in there tries once more for a message: its machine may only have been slow.
   const barred = asleep({
     cause: "no-githost",
     why: "couldn't sign in to githost on its computer",
@@ -205,7 +206,7 @@ void test("refused a wake githost tries again by itself, it waits, with nothing 
     until: null,
     next: "restart",
   });
-  assert.equal(barred.sendWaits, true);
+  assert.equal(barred.sendWaits, undefined);
   // Its provider was away: a message has it try again.
   assert.equal(
     asleep({

@@ -367,7 +367,8 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
       const loadDiff = async (a: HTMLAnchorElement, asked: boolean): Promise<boolean> => {
         if (a.dataset.loading !== undefined) return true;
         a.dataset.loading = "";
-        const body = a.closest(".file")?.querySelector(".body");
+        const file = a.closest<HTMLElement>(".file");
+        const body = file?.querySelector(".body");
         const path = a.dataset.loadDiff ?? "";
         try {
           const res = await fetch(a.href, { credentials: "same-origin" });
@@ -378,6 +379,9 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
           const filled = document.importNode(got, true);
           const held = asked || document.activeElement === a;
           body.replaceWith(filled);
+          // It came without all its colors: they follow, as a page's own do.
+          const from = got.closest<HTMLElement>("[data-colors]")?.dataset.colors;
+          if (file !== null && from !== undefined) void import("../lib/late-colors").then(({ colorLate }) => colorLate(() => [file], from));
           // The link is gone: focus goes to what it loaded.
           if (held) filled.focus({ preventScroll: true });
           return true;

@@ -452,6 +452,9 @@ describe("REST v3 an owned agent's account", () => {
     expect(joined.status, JSON.stringify(joined.body)).toBe(200);
     expect(split.status, JSON.stringify(split.body)).toBe(200);
     expect(split.body).toEqual(joined.body);
+    // Kept and restorable, so it's said apart from an end (githost#1012).
+    expect(joined.body).toMatchObject({ revoked_at: "2023-11-14T22:13:20Z" });
+    expect(joined.body).not.toHaveProperty("retired_at");
   });
 
   it("lists its repositories at /users/mona/scout/repos as at /users/mona%2Fscout/repos", async () => {

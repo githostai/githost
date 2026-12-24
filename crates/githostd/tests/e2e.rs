@@ -1670,6 +1670,41 @@ fn a_stop_is_done_only_once_the_session_is_gone() {
     assert!(!alive(late), "process {late} is still there: {a}");
 }
 
+/// With Claude Code's background service hung, a session can still be ended, though nothing starts until that service
+/// is gone. The failed start says so, and what to do on that computer (githost#1014).
+#[test]
+fn with_claude_codes_service_hung_a_session_ends_and_a_start_says_what_to_do() {
+    let fake = Fake::start();
+    fake.agent("dora", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/dora")).unwrap();
+    std::fs::write(
+        r.home.join("agents/dora/.fake-claude.json"),
+        json!({ "busyMs": 120000 }).to_string(),
+    )
+    .unwrap();
+    let job = |id: &str, kind: &str, session: &str| json!({ "id": id, "kind": kind, "agent": { "login": "dora" }, "session": session });
+    fake.push_job(job("h1", "start", "s-1"));
+    assert_eq!(ack_of(&fake, "h1", 60)["ok"], true);
+    std::fs::write(
+        r.home.join("claude/fake/knobs.json"),
+        json!({ "serviceHangs": true }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(job("h2", "stop", "s-1"));
+    let a = ack_of(&fake, "h2", 90);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.push_job(job("h3", "start", "s-2"));
+    let a = ack_of(&fake, "h3", 90);
+    assert_eq!(a["ok"], false, "{a}");
+    let said = a["error"].as_str().unwrap();
+    assert!(
+        said.contains("has stopped answering on this computer")
+            && said.contains("Restart the computer"),
+        "{a}"
+    );
+}
+
 #[test]
 fn refuses_to_start_on_a_full_disk_or_past_capacity() {
     let fake = Fake::start();

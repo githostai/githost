@@ -688,7 +688,7 @@ export function agentState(f: AgentStateFacts): AgentState {
           ? {
               keptFailing: true as const,
               first:
-                "Update githost-runner on that computer, then start it again.",
+                "Start it again. If this happens again, update githost-runner on that computer.",
             }
           : {}),
         ...(against.cause === "key-refused"
