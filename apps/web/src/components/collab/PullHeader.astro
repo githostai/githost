@@ -158,7 +158,7 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
             button for them; on Commits and Files changed it leads to them. */}
         {handOn !== null && <a slot="action" class="btn btn-sm" href={handOn.href}>{handOn.words}</a>}
         {but !== null && tab !== "conversation" && <a slot="action" class="btn btn-sm" href={`${pullPath(repo, n)}#checks`}>See its checks</a>}
-        {mine && tab !== "conversation" && <a slot="action" class="btn btn-sm" href={`${pullPath(repo, n)}${w.kind === "merger" || draft || look ? "#merge" : "#review"}`}>{draft ? "Ready for review" : w.kind === "merger" || look ? "Merge" : "Review"}</a>}
+        {mine && tab !== "conversation" && <a slot="action" class="btn btn-sm" href={`${pullPath(repo, n)}${w.kind === "merger" || draft || look ? "#merge" : "#review"}`}>{draft ? "Ready for review" : w.kind === "merger" || look ? "Merge…" : "Review"}</a>}
       </NextBand>
     )}
   </Fragment>
