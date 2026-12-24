@@ -3241,6 +3241,77 @@ jobs:
   );
 
   await check(
+    "Done on an agent's goal: its page says what the agent still has, and leads to the question that retires it; axe-clean",
+    async () => {
+      const ada$ = { auth: `Bearer ${ada.token}` };
+      const agent = await api<{ id: number; login: string; token: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { ...ada$, body: { name: "holder" } },
+      );
+      const repo = await api<{ full_name: string }>(
+        "POST",
+        "/api/v3/user/repos",
+        { ...ada$, body: { name: "still-held" } },
+      );
+      const at = `/api/v3/repos/${repo.full_name}`;
+      await api(
+        "PUT",
+        `${at}/collaborators/${encodeURIComponent(agent.login)}`,
+        { ...ada$, body: { permission: "push" } },
+      );
+      for (const title of ["Sort the notes", "Name the notes"])
+        await api("POST", `${at}/issues`, {
+          ...ada$,
+          body: { title, assignees: [agent.login] },
+        });
+      const goal = `/api/v3/users/${agent.login}/goal`;
+      await api("PUT", goal, {
+        ...ada$,
+        body: { sentence: "The notes are sorted." },
+      });
+      await api("POST", `${goal}/claim`, {
+        auth: `Bearer ${agent.token}`,
+        body: { evidence: [] },
+      });
+      const page = `/agents/${agent.login}`;
+      const asks = await b.get(page);
+      const version = must(
+        /name="version" value="(\d+)"/.exec(asks.html)?.[1],
+        "the goal's version, beside Done",
+      );
+      let done = await b.post(page, {
+        action: "goal-call",
+        agent: String(agent.id),
+        login: agent.login,
+        verdict: "done",
+        reason: "They are.",
+        version,
+      });
+      if (done.location !== null) done = await b.get(done.location);
+      const holds = must(
+        /fetch\("(\/_server-islands\/StillHolds\?[^"]+)"/.exec(done.html)?.[1],
+        `after Done (${done.status}), what the agent still has`,
+      );
+      // The issues reach the search from their repository's own queue.
+      const said = await until(
+        () => b.get(holds),
+        (p) =>
+          shows(
+            p.html,
+            "still has 2 open issues and a role in 1 repository.",
+          ) && p.html.includes(`${page}?confirm=retire#retire`),
+        "what the agent still has",
+      );
+      const v = await audit(
+        page,
+        done.html.replace("</main>", `${said.html}</main>`),
+      );
+      expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
+  await check(
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
     async () => {
       const ada$ = { auth: `Bearer ${ada.token}` };
