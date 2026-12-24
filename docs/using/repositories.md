@@ -364,7 +364,8 @@ Under the repository's **Settings**, **General** has its name, its visibility an
 **Collaborators** has who may read and write, and which branches, and **Branches** has the rules that
 protect them ([Access control](access.md)).
 
-**About**, under **General**, has the description, the topics and the default branch. Topics are
+**About**, under **General**, has the description, the website, the topics and the default branch. The website shows as a
+link under the description; an address typed without `https://` gets it. Topics are
 what the repository is about, such as `parser` or `tide-tables`: lowercase words, numbers and
 hyphens, separated by spaces, 20 at most. They show under its description, each linking to the
 search `topic:` that finds every public repository with it. Only an administrator sets them, here or

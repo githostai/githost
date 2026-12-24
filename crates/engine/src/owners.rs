@@ -322,6 +322,22 @@ mod tests {
         rules.iter().rev().find(|r| r.matches(path, &mut Budget::new(MAX_STEPS))).map(|r| r.owners.clone()).unwrap_or_default()
     }
 
+    /// A pull request's page and its code owners both go by these: a second entry of one name is a change.
+    #[test]
+    fn a_name_listed_twice_is_among_the_changes() {
+        let r = crate::merge::tests::Repo::new("owners-twice");
+        let base = r.commit("ci/a.yml", "one\n", "base");
+        let (one, two) = (r.blob("one\n"), r.blob("two\n"));
+        for (entries, shown) in [([("a.yml", one), ("a.yml", two)], two), ([("a.yml", two), ("a.yml", one)], two)] {
+            let head = r.commit_of(&[("ci", r.folder(&entries))], base);
+            let g = r.open();
+            assert!(changed_paths(&g, base, head, MAX_PATHS).unwrap().contains(&"ci/a.yml".to_owned()));
+            let tree = |c: ObjectId| g.find_commit(c).unwrap().tree_id().unwrap().detach();
+            let (list, _) = crate::api::tree_changes(&g, Some(tree(base)), tree(head), 10, "copied").unwrap();
+            assert!(list.iter().any(|c| c.path == "ci/a.yml" && c.new.0 == shown));
+        }
+    }
+
     #[test]
     fn changed_paths_say_when_there_is_no_merge_base() {
         let r = crate::merge::tests::Repo::new("owners-unrelated");

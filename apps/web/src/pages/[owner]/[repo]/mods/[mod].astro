@@ -60,7 +60,7 @@ if (Astro.request.method === "POST") {
   {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
   <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
   <PageHeader title={mod.title} description={mod.does} />
-  <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} accessHref={accessHref} />
+  <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} isPublic={found.detail.visibility === "public"} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} accessHref={accessHref} />
 </ModsFrame>
 <style>
   .offer-back { margin: 0 0 var(--space-pair); font-size: var(--text-sm); }

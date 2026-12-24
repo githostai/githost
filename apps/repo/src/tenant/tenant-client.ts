@@ -21,6 +21,7 @@ import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
+import type * as Outcomes from "./outcomes/outcomes.ts";
 import type * as Spent from "./spent/spent.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as Blocks from "./blocks/blocks.ts";
@@ -1414,7 +1415,12 @@ async function getTenantLosing(
 async function getTenantEverywhere(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  page: { readonly after: string | null; readonly limit: number },
+  page: {
+    readonly after: string | null;
+    readonly limit: number;
+    /** Not the revoked, which can do nothing until they're restored. */
+    readonly working?: boolean | undefined;
+  },
 ): Promise<Reach.EverywhereAnswer> {
   return (
     await callTenant(
@@ -1423,6 +1429,7 @@ async function getTenantEverywhere(
       "GET",
       "/reach/everywhere?limit=" +
         String(page.limit) +
+        (page.working === true ? "&working=1" : "") +
         (page.after === null ? "" : "&after=" + encodeURIComponent(page.after)),
     )
   ).json<Reach.EverywhereAnswer>();
@@ -2418,9 +2425,27 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "failing">>();
-  // 60 doesn't say: Home then shows those that agents' words name, as it did.
-  return { ...home, failing: home.failing ?? [] };
+  ).json<
+    Omit<Older<Listing.Home, "failing">, "toTry"> & {
+      readonly toTry: Omit<Outcomes.ToTry, "offers"> & {
+        readonly offers: readonly Older<Outcomes.Offer, "comment" | "pull">[];
+      };
+    }
+  >();
+  // 60 doesn't say: Home then shows those that agents' words name, as it did, and an offer has no way to the rest of
+  // what its agent wrote.
+  return {
+    ...home,
+    failing: home.failing ?? [],
+    toTry: {
+      ...home.toTry,
+      offers: home.toTry.offers.map((o) => ({
+        ...o,
+        comment: o.comment ?? null,
+        pull: o.pull ?? null,
+      })),
+    },
+  };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */

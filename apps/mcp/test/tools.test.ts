@@ -3108,6 +3108,7 @@ describe("each tool", () => {
     const take = async (
       messageId: string,
       status = 200,
+      folder: string | null = null,
     ): Promise<unknown[]> => {
       const thread: Inbox.Thread = {
         threadId: 4,
@@ -3157,7 +3158,7 @@ describe("each tool", () => {
                         description: "Deploy",
                         timeout: 9,
                       }),
-                      folder: "/srv/harbor",
+                      folder,
                     },
                   ],
                 },
@@ -3177,6 +3178,10 @@ describe("each tool", () => {
         "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
       1,
     ]);
+    // Given for a step on somebody's own computer, whose message doesn't name the folder.
+    expect((await take(ID + "a", 200, "/srv/harbor"))[0]).toContain(
+      'The yes is for exactly this, with `timeout: 9`, in the folder "/srv/harbor". If you',
+    );
     // Its account can't say: the message is handed over as it is.
     expect(await take(ID + "a", 500)).toEqual([begins, 1]);
     // Over by now, or another message altogether.
@@ -5271,6 +5276,40 @@ describe("the pull request tools", () => {
     );
     expect(at(r.body, "result", "isError")).toBe(true);
     expect(none.repoCalls().filter((s) => s.path === "/pulls")).toEqual([]);
+  });
+
+  it("open_pull_request asks whom it names to look, and says it's open though they were refused", async () => {
+    const open = async (
+      w: ReturnType<typeof fakeWorld>,
+      more: Record<string, unknown>,
+    ) => {
+      const r = await callTool(w, w.accounts.agent.token, "open_pull_request", {
+        repo: "mona/kiosk",
+        head: "fix",
+        base: "main",
+        title: "Fix",
+        ...more,
+      });
+      expect(at(r.body, "result", "isError")).not.toBe(true);
+      return JSON.stringify(at(r.body, "result"));
+    };
+    const asks = (w: ReturnType<typeof fakeWorld>) =>
+      w
+        .repoCalls()
+        .filter((c) => c.path.endsWith("/requested_reviewers"))
+        .map((c) => [c.method, at(c.body, "reviewers")]);
+    const named = fakeWorld({ repo: repoAnswer });
+    expect(await open(named, { reviewers: ["mona"] })).not.toContain("nobody");
+    expect(asks(named)).toEqual([["POST", [101]]]);
+    const refused = fakeWorld({
+      repo: (s) =>
+        s.path.endsWith("/requested_reviewers")
+          ? { status: 422, body: { type: "validation", message: "no" } }
+          : repoAnswer(s),
+    });
+    expect(await open(refused, { reviewers: ["mona"] })).toContain(
+      "but nobody was asked to look at it",
+    );
   });
 
   it("update_pull_request sends a new base with its tip; review_pull_request needs a body to ask for changes", async () => {
@@ -9188,6 +9227,7 @@ describe("carry_question", () => {
           noRule: true,
           held: true,
           rule: null,
+          uses: false,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],

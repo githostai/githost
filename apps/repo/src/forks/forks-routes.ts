@@ -10,6 +10,7 @@ import {
 } from "@githost/lib/route-table";
 import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import { REBASE_COMMITS } from "../merge/merge-routes.ts";
+import { MAX_CHECKS } from "../protection/protection-routes.ts";
 import { MAX_TRACKING } from "../pulls/pulls-routes.ts";
 
 /** Most refs a snapshot or a copy step carries; `forks/copy-refs` pages the rest. */
@@ -159,8 +160,12 @@ const FORKS_ROUTES: readonly Route[] = [
     rows: {
       read: 800,
       written: 70,
-      // Or a file in Git LFS that the commits carried name.
-      each: { read: 7, written: 6, most: MAX_LENT_PACKS + MAX_NAMED },
+      // Or a file in Git LFS that the commits carried name, or a check the branch's rule requires.
+      each: {
+        read: 7,
+        written: 6,
+        most: MAX_LENT_PACKS + MAX_NAMED + MAX_CHECKS,
+      },
     },
     summary:
       "In a fork ({branch} → {mergeType, branch, parentId}), GitHub's merge-upstream: bring the branch up to its parent's. can(contents:write on the branch) ≤2, the parent's loan of its keys and tip 1 (only while the caller reads the parent), the ledger's borrow of packs not listed yet 1, a path-limited writer's dry run of the change's paths ≤1 (and for a branch it creates, where that leaves the default branch 1), the payer's reserve 1, the engine's merge 1, the push hooks' ≤3. A branch that requires linear history takes no merge commit (409). \"none\" when it has them, \"fast-forward\" when it moved or was created there (the fork had no such branch), \"merge\" when it had diverged and a merge commit joins them; 409 on conflicts (nothing changes) or a branch that moved meanwhile, 422 not a fork or no such branch upstream.",
@@ -173,14 +178,14 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [principal, COLLAB],
     subrequests: 33,
     // merge-upstream's reads of the fork's pack list, and update-branch's landing. `each`: a pack the base
-    // lends that the fork doesn't list yet (merge-upstream's), or a commit a rebase replays (3 / 3).
+    // lends that the fork doesn't list yet (merge-upstream's), a commit a rebase replays (3 / 3), or a check the branch's rule requires (4 / 0).
     rows: {
       read: 800,
       written: 100,
       each: {
         read: 7,
         written: 6,
-        most: MAX_LENT_PACKS + REBASE_COMMITS + MAX_NAMED,
+        most: MAX_LENT_PACKS + REBASE_COMMITS + MAX_NAMED + MAX_CHECKS,
       },
     },
     summary:

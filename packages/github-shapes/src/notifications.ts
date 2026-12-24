@@ -431,6 +431,7 @@ export interface LineFacts extends ThreadFacts {
   readonly repo: { readonly repoId: number } | null;
   readonly subject: ThreadFacts["subject"] & {
     readonly path?: string | undefined;
+    readonly answers?: string | undefined;
   };
   readonly change:
     | (NonNullable<ThreadFacts["change"]> & { readonly text: string })
@@ -928,6 +929,10 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
                   ...(t.relation === "reader" ? { other_owner: true } : {}),
                 },
               }),
+          /** The one message of the reader's own that this answers or is about, by the id `send` gave it (githost#955). */
+          ...(t.subject.answers === undefined
+            ? {}
+            : { about_message: t.subject.answers }),
           text: t.text,
         }),
   };

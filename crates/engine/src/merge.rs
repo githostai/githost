@@ -701,6 +701,28 @@ pub(crate) mod tests {
             self.git(&["commit", "-q", "-m", msg]);
             self.head()
         }
+        /// git's answer to `args`, an object's id, with `input` on its standard input.
+        fn made(&self, args: &[&str], input: &str) -> ObjectId {
+            use std::io::Write;
+            use std::process::Stdio;
+            let mut child = Command::new("git").args(args).current_dir(&self.dir).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            ObjectId::from_hex(out.stdout.trim_ascii()).unwrap()
+        }
+        pub(crate) fn blob(&self, content: &str) -> ObjectId {
+            self.made(&["hash-object", "-w", "--stdin"], content)
+        }
+        /// A folder of files, listed as given: git writes one that lists a name twice.
+        pub(crate) fn folder(&self, files: &[(&str, ObjectId)]) -> ObjectId {
+            self.made(&["mktree"], &files.iter().map(|(name, id)| format!("100644 blob {id}\t{name}\n")).collect::<String>())
+        }
+        /// A commit on `parent` whose root holds these folders alone.
+        pub(crate) fn commit_of(&self, folders: &[(&str, ObjectId)], parent: ObjectId) -> ObjectId {
+            let root = self.made(&["mktree"], &folders.iter().map(|(name, id)| format!("040000 tree {id}\t{name}\n")).collect::<String>());
+            ObjectId::from_hex(self.git(&["commit-tree", &root.to_string(), "-p", &parent.to_string(), "-m", "folders"]).as_bytes()).unwrap()
+        }
         pub(crate) fn head(&self) -> ObjectId {
             ObjectId::from_hex(self.git(&["rev-parse", "HEAD"]).as_bytes()).unwrap()
         }

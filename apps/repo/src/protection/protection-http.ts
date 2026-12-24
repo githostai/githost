@@ -11,9 +11,9 @@ import { mostSpecific, validPattern } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import type * as Protection from "./protection.ts";
-import { MAX_BYPASS, MAX_CHECKS } from "./protection.ts";
+import { MAX_BYPASS } from "./protection.ts";
 import * as ProtectionOps from "./protection-ops.ts";
-import { PROTECTION_ROUTES } from "./protection-routes.ts";
+import { MAX_CHECKS, PROTECTION_ROUTES } from "./protection-routes.ts";
 import * as ProtectionSql from "./protection-sql.ts";
 
 type Body = Readonly<Record<string, unknown>>;

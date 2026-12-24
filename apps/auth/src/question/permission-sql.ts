@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/permission/0001-tables.sql";
 import migration0002 from "../../migrations/permission/0002-line.sql";
+import migration0003 from "../../migrations/permission/0003-computer.sql";
 import type * as Permission from "./permission.ts";
 import * as Question from "./question.ts";
 
@@ -11,6 +12,7 @@ import * as Question from "./question.ts";
 const permissionMigrations: readonly Migration[] = [
   { aspect: "permission", version: 1, name: "tables", sql: migration0001 },
   { aspect: "permission", version: 2, name: "line", sql: migration0002 },
+  { aspect: "permission", version: 3, name: "computer", sql: migration0003 },
 ];
 
 type PermissionRow = {
@@ -21,7 +23,7 @@ type PermissionRow = {
 
 const COLUMNS =
   "id, session, helper, tool, input, digest, same, reason, rule, folder, askedAt, answer, answeredBy, through, " +
-  "openedWith, answeredAt, usedStep, usedAt, ended, endedAt";
+  "openedWith, answeredAt, usedStep, usedAt, ended, endedAt, runner, whose";
 
 const valOf = (row: PermissionRow): Permission.Val => ({
   ...row,
@@ -51,7 +53,7 @@ function select(sql: SqlStorage, id: string): Permission.Val | undefined {
     .map(valOf)[0];
 }
 
-/** Those still open for the step `same` stands for: one not used yet at most, and any used whose end nobody has said. */
+/** Those still open for the step `same` stands for: one not used yet at most for a computer, and any used whose end nobody has said. */
 function selectSame(sql: SqlStorage, same: string): readonly Permission.Val[] {
   return sql
     .exec<PermissionRow>(
@@ -110,12 +112,14 @@ type Asked = Pick<
   | "rule"
   | "folder"
   | "askedAt"
+  | "runner"
+  | "whose"
 >;
 
 function insert(sql: SqlStorage, q: Asked): void {
   sql.exec(
-    "INSERT INTO Permission (id, session, helper, tool, input, digest, same, reason, rule, folder, askedAt) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO Permission (id, session, helper, tool, input, digest, same, reason, rule, folder, askedAt, runner, whose) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     q.id,
     q.session,
     q.helper,
@@ -127,6 +131,8 @@ function insert(sql: SqlStorage, q: Asked): void {
     q.rule,
     q.folder,
     q.askedAt,
+    q.runner,
+    q.whose,
   );
 }
 

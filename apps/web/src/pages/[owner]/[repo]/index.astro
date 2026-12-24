@@ -95,7 +95,7 @@ const note = flash(Astro.url);
     </div>
     <aside class="stack-lg" aria-label="About this repository">
       <RepoSide {...side}>
-        {!noBranch && (Astro.locals.me === null ? <ModsHere slot="about-after" repoId={found.repoId} name={name} /> : <ModsHere slot="about-after" server:defer repoId={found.repoId} name={name} />)}
+        {!noBranch && (Astro.locals.me === null ? <ModsHere slot="about-after" repoId={found.repoId} name={name} mayAdd={false} /> : <ModsHere slot="about-after" server:defer repoId={found.repoId} name={name} mayAdd={canWrite} />)}
       </RepoSide>
     </aside>
   </div>

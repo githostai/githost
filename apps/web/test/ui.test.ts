@@ -7492,21 +7492,53 @@ void describe("server rendering", () => {
     const mine = pathsAsText(await get("/settings/agents"));
     assert.match(mine, /ada\/builder-1/);
     assert.match(mine, /Builder/);
-    assert.match(mine, /ada\/old-bot/);
+    // Those that can work; the revoked are the list's other choice, with how many of each.
+    assert.doesNotMatch(mine, /ada\/old-bot/);
+    assert.match(
+      mine,
+      />Active<\/span>[\s\S]{0,200}?>1<[\s\S]*?href="\/settings\/agents\?state=revoked"[^>]*>\s*<span[^>]*>Revoked<\/span>[\s\S]{0,200}?>1</,
+    );
     // The most each may do, leading to where that's changed, and its latest act, from ada's Tenant (GET /feed/agents).
     assert.match(
       mine,
       /Role<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1#may-h"[^>]*>Up to Write in 2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
-    // Revoked last, saying when it was created: its roles stay while it's
+    // One that's revoked says when it was created: its roles stay while it's
     // revoked, so no count reads as none.
-    assert.match(mine, /ada\/builder-1[\s\S]*ada\/old-bot/);
+    const revokedOnes = pathsAsText(
+      await get("/settings/agents?state=revoked"),
+    );
+    assert.doesNotMatch(revokedOnes, /ada\/builder-1/);
     assert.match(
-      mine.slice(mine.indexOf(">ada/old-bot<")),
+      revokedOnes.slice(revokedOnes.indexOf(">ada/old-bot<")),
       // In the reader's zone: with no tz cookie, Cloudflare's guess, which Miniflare's stand-in cf
       // (scripts/workers.ts, cf: false) says is America/Chicago, where 00:00 UTC on Nov 3 is Nov 2.
       /^[\s\S]*?Created<\/dt><dd[^>]*><time[^>]*>Nov 2/,
     );
+    // Its Restore… stays on the revoked, and so does what comes of it.
+    assert.match(
+      revokedOnes,
+      /href="\/settings\/agents\?state=revoked&(?:amp;|#38;)?confirm=restore&(?:amp;|#38;)?login=ada%2Fold-bot"/,
+    );
+    // By any part of its name, a revoked one too, marked so; and nothing found says which list was looked in.
+    const found = pathsAsText(await get("/settings/agents?name=BOT"));
+    assert.match(found, /<input[^>]*name="name" value="BOT"/);
+    assert.match(
+      found,
+      /1 agent with “BOT” in its name, revoked ones included/,
+    );
+    assert.match(found, />ada\/old-bot<[\s\S]*?>\s*Revoked\s*</);
+    assert.doesNotMatch(found, /ada\/builder-1/);
+    assert.match(
+      pathsAsText(await get("/settings/agents?name=kite")),
+      /None of your agents has “kite” in its name, active or revoked\.[\s\S]*?href="\/agents\/find\?name=kite"/,
+    );
+    // A search that isn't answered isn't one that found nothing.
+    const unanswered = pathsAsText(
+      await get("/settings/agents?name=unanswered"),
+    );
+    assert.match(unanswered, /Try again in a moment\./);
+    assert.doesNotMatch(unanswered, /None of your agents/);
     // Paging links land on the list.
     assert.doesNotMatch(mine, /href="[^"]*after=[^"#]*"/);
     // An org's agents are its, as its apps are on GitHub: this page leads its owner to the org's own
@@ -7525,7 +7557,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       theirs,
-      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*>scout<\/a>\s*has Admin in every repository\./,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*>scout<\/a>\s*has Admin in every repository, and 5 more have a role there\./,
     );
     assert.doesNotMatch(mine, /in every repository/);
     const orgMade = await post("/orgs/acceptance/settings/agents", {
@@ -8755,6 +8787,33 @@ void describe("server rendering", () => {
     assert.match(page, /Not read yet/);
     assert.doesNotMatch(page, /Older messages/);
     assert.match(page, /id="write-text"/);
+  });
+
+  void test("opened to answer one question, an agent's page quotes it above the box, which answers it alone (githost#955)", async () => {
+    const box = async (query: string): Promise<string> => {
+      const page = await (
+        await fetch(`${base}/agents/ada/builder-1${query}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      return page.slice(
+        page.indexOf('id="write"'),
+        page.indexOf("</form>", page.indexOf('id="write"')),
+      );
+    };
+    const one = await box("?answer=b0a5ced1");
+    assert.match(
+      one,
+      /builder-1 asked you:<\/b> <q[^>]*>Should distances be in meters or feet\?<\/q>[\s\S]*?href="\/agents\/ada\/builder-1#write"[^>]*>Write about something else</,
+    );
+    assert.match(one, /name="answers" value="b0a5ced1"/);
+    assert.doesNotMatch(one, /name="shown"/);
+    // Answered already, unknown, or none: the box is for anything, and covers all that the page shows.
+    for (const query of ["?answer=b0a5ced2", "?answer=nope", ""]) {
+      const plain = await box(query);
+      assert.match(plain, /name="shown"/);
+      assert.doesNotMatch(plain, /name="answers"|asked you:/);
+    }
   });
 
   void test("a goal says whether the agent has read it, and leads to the ones it had before", async () => {
