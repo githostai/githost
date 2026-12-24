@@ -1234,11 +1234,13 @@ impl Runner<'_> {
             v.push(("RUNNER_DEBUG".into(), "1".into()));
         }
         // ImageOS: some setup actions pick their downloads by it (the image sets it).
-        // SHELL: as on GitHub's machines. Without it, a program that opens a shell takes `sh`.
+        // SHELL and LANG: as on GitHub's machines. Without SHELL, a program that opens a shell takes `sh`; without
+        // LANG, Ruby, Java and others read text as ASCII, and stop at the first accent.
         for (k, ours) in [
             ("USER", Some("runner")),
             ("LOGNAME", Some("runner")),
             ("SHELL", Some("/bin/bash")),
+            ("LANG", Some("C.UTF-8")),
             ("ImageOS", None),
         ] {
             if let (true, Some(ours)) = (self.owns_container(), ours) {

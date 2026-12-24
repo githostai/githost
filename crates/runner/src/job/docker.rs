@@ -631,7 +631,7 @@ fn named(env: &[(String, String)]) -> Vec<String> {
         .filter(|(k, _)| {
             !matches!(
                 k.as_str(),
-                "PATH" | "USER" | "LOGNAME" | "SHELL" | "ImageOS"
+                "PATH" | "USER" | "LOGNAME" | "SHELL" | "LANG" | "ImageOS"
             )
         })
         .flat_map(|(k, _)| ["-e".to_string(), k.clone()])
