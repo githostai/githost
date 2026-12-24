@@ -11339,6 +11339,7 @@ void describe("server rendering", () => {
     assert.match(stopped, /the March file has two totals/);
     assert.match(stopped, />See it in its session</);
     assert.match(stopped, /Your lead has stopped\./);
+    assert.match(stopped, />What should your lead do next\?</);
     assert.doesNotMatch(stopped, /hasn't started on what you asked/);
     assert.doesNotMatch(going, /What your lead said last/);
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
