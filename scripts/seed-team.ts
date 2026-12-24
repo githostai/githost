@@ -241,6 +241,8 @@ interface Member {
 }
 
 const P = PERSON;
+/** SEED_BREAKFAST's: the one that couldn't start, with a message waiting. */
+const DOCK_CARDS = "dock-cards";
 const TEAM: Member[] = [
   {
     name: "lead",
@@ -1190,10 +1192,16 @@ async function start(m: Member, answer = true): Promise<void> {
   sessions.set(m.name, id);
   if (!answer) return;
   if (m.end === "failed-start") {
-    await take(id, {
-      ok: false,
-      error: "claude: not logged in on this machine",
-    });
+    await take(
+      id,
+      m.name === DOCK_CARDS
+        ? {
+            ok: false,
+            error: "the secrets chosen for it couldn't be read",
+            cause: "secrets-unread",
+          }
+        : { ok: false, error: "claude: not logged in on this machine" },
+    );
     return;
   }
   const nativeId = native(m.name);
@@ -2468,6 +2476,8 @@ if (NIGHT) night();
 //   boat-pages  with SEED_BREAKFAST=2, in tide-board's place: it gave each boat a page at its name, at a quarter past one.
 //               It also took away the numbered addresses she had asked it to keep, since cards on the docks have them.
 //               Its own comment says so, in passing. Nobody has noticed.
+//   dock-cards  is lead's. mara wrote to it yesterday afternoon, before it was started, and at two in the morning it couldn't
+//               start: its secrets couldn't be read. So her message is unread, and nothing has come of it.
 //   chart-tidy  wants to delete two folders of old charts, which its settings ask about, and stands still until she says.
 interface Finished {
   readonly name: string;
@@ -2601,6 +2611,22 @@ function breakfast(it: Finished): void {
     await says(it.name, `${it.done} (${HOST}#${String(number)}).`);
   });
   at(two + 43, `${it.name}'s turn ends`, rests);
+  at(two + 540, "make dock-cards", () =>
+    makeCrewmate(DOCK_CARDS, "lead", 10, false),
+  );
+  at(two + 535, "mara writes to dock-cards", async () => {
+    await call(
+      "POST",
+      `/api/v3/users/${login(DOCK_CARDS)}/messages`,
+      maraToken,
+      {
+        text: "Before you draw the new cards for the docks: Sam wants the emergency number at the top, and big enough to read from a boat. Show me one before you do the rest.",
+      },
+    );
+  });
+  at(two + 5, "dock-cards can't start", () =>
+    start(mate(DOCK_CARDS, "lead", "failed-start")),
+  );
   at(75, "chart-tidy says what it's on", async () => {
     await crewSpend("chart-tidy", 2.8, 75);
     await says(
