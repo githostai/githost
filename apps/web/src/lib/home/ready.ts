@@ -100,12 +100,22 @@ export interface Question {
   readonly href: string;
 }
 
+/** An unread mention nobody says they wait on. */
+export interface News {
+  readonly who: string;
+  readonly quote: string;
+  readonly title: string;
+  readonly href: string;
+}
+
 /** What's ready: Home's lines, and whether more waits than these. */
 export interface Ready {
   readonly lines: readonly ReadyLine[];
   readonly more: boolean;
   /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
   readonly mentioned: number;
+  /** The newest of those, each with who wrote and how their words begin: a question may be among them. */
+  readonly news: readonly News[];
   /** An ask's repository couldn't be checked just now, so it has no title and isn't a line: Home says so. */
   readonly partial: boolean;
   /**
@@ -127,6 +137,7 @@ export async function readReady(
       lines: [],
       more: false,
       mentioned: 0,
+      news: [],
       partial: false,
       asking: [],
       whole: true,
@@ -260,6 +271,12 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
     ),
     more,
     mentioned: answer.mentioned ?? 0,
+    news: (answer.news ?? []).map((n) => ({
+      who: n.author,
+      quote: withoutMention(n.quote, viewer ?? ""),
+      title: n.title,
+      href: localOf(n.html_url),
+    })),
     partial,
     asking: asking.filter(
       (q, k) => asking.findIndex((x) => x.login === q.login) === k,

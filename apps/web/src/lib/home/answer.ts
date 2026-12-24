@@ -232,7 +232,7 @@ function troubleOf(
       return {
         ...base,
         title: `${who} can't use ${n === 1 ? "its" : "their"} Claude login`,
-        detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude.`,
+        detail: `The computer ${n === 1 ? "it's" : "they're"} on isn't signed in to Claude. Sign in there, in Claude Code.`,
         act: there,
       };
     case "key-refused":
