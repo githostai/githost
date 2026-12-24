@@ -20,5 +20,5 @@ const first = turned[0];
 )}
 <style>
   .turns { display: flex; gap: var(--space-inline); margin: 0; padding: var(--pad-row); border-bottom: 1px solid var(--border-default); background: var(--bg-attention-subtle); font-size: var(--text-sm); white-space: normal; }
-  .turns > :global(svg) { flex: none; margin-block-start: calc((1lh - 16px) / 2); color: var(--fg-attention); }
+  .turns > :global(svg) { flex: none; margin-block-start: calc((1lh - 16px) / 2); /* spacing: centered on the first line */ color: var(--fg-attention); }
 </style>
