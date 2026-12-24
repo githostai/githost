@@ -306,12 +306,17 @@ function setKeep(sql: SqlStorage, keep: RunnerQueue.KeepJob | null): void {
   );
 }
 
-/** Handed what to keep: nothing waits to be, and until its machine ends it's up for it, `unasked` where nobody else is (1 W). */
+/** Handed what to keep: nothing waits to be, and until its machine ends it's up for it, `unasked` where githost brought it up by itself (1 W). */
 function setKeeping(sql: SqlStorage, unasked: boolean): void {
   sql.exec(
     "UPDATE codespace SET keep = NULL, keeping = ? WHERE k = 1",
     unasked ? 2 : 1,
   );
+}
+
+/** Another machine than one that took a keep is up (1 W, only where that changes anything). */
+function notKeeping(sql: SqlStorage): void {
+  sql.exec("UPDATE codespace SET keeping = 0 WHERE k = 1 AND keeping <> 0");
 }
 
 /** The machine that started at `start` ended: the next is up for something else (1 W). */
@@ -359,6 +364,7 @@ export {
   selectKeep,
   setKeeping,
   endKeeping,
+  notKeeping,
   isKeeping,
   isUncharged,
   setCrashes,

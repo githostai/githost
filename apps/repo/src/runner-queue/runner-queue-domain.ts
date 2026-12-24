@@ -630,12 +630,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
             CodespaceOps.isUp(context, now);
             // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
             const keep = CodespaceSql.selectKeep(context.sql);
+            // Its person's own start waits at their Account until a save before a delete is over, so its machine does
+            // only that. One that took a keep never asks again: this is another, whose end before went unheard.
             if (keep !== undefined)
-              CodespaceSql.setKeeping(
-                context.sql,
-                "downloads" in keep &&
-                  (CodespaceSql.select(context.sql)?.wantedAt ?? null) === null,
-              );
+              CodespaceSql.setKeeping(context.sql, "downloads" in keep);
+            else CodespaceSql.notKeeping(context.sql);
             const taken =
               keep !== undefined
                 ? { job: keep }

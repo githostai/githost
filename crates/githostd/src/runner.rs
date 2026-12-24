@@ -9472,10 +9472,8 @@ impl Runner {
                     if crate::api::Client::refused(&e)
                         || Instant::now() + Duration::from_secs(wait) > until
                     {
-                        // Saved for a delete that's asked for no more, it's its person's to use again.
-                        if job.downloads.is_some() {
-                            self.keeping.store(false, Ordering::SeqCst);
-                        }
+                        // It takes nothing after all the same: this machine is up for that alone, and charged to nobody
+                        // for one saved before a delete (repo's codespace-sql.ts isUncharged). A start gets its own.
                         return;
                     }
                 }
