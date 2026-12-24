@@ -4,6 +4,9 @@
 //   node scripts/look.ts --walk scripts/walk-restart-failed.ts
 import type { Walk } from "./look.ts";
 
+/** Four minutes before it reads as hearing nothing, and two restarts. */
+export const minutes = 20;
+
 const LOGIN = "harbor/routes-tests";
 const SHORT = "routes-tests";
 
@@ -30,11 +33,11 @@ export default async function walk(w: Walk): Promise<void> {
     if (!r.ok) throw new Error(`POST ${path}: ${String(r.status)} ${text}`);
     return text === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
   };
-  const REFUSED = {
-    ok: false,
-    error: `session ${its} is still running: claude stop exited 1`,
-    cause: "start-failed",
-  };
+  const REFUSED = [
+    `session ${its} of ${LOGIN} is still running: claude stop exited 1`,
+    // Claude Code's background service hung (githost#1014).
+    "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again. (Claude Code said: Couldn't reach the background service (background service exited before it became reachable (exit code 1, nothing on stderr) and no other background service answered within 45s) — run 'claude daemon status')",
+  ].map((error) => ({ ok: false, error, cause: "start-failed" }));
   const says = (): Promise<string> =>
     page.evaluate<string>(
       "(document.querySelector('main') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 1500)",
@@ -57,16 +60,9 @@ export default async function walk(w: Walk): Promise<void> {
     return first;
   };
 
-  // It reads as hearing nothing once its message has waited a minute untaken.
-  const restart = page.getByRole("button", { name: "Restart", exact: true });
-  await page.goto(`${base}/agents/${LOGIN}`);
-  for (let left = 60; left > 0 && (await restart.count()) === 0; left--) {
-    await page.waitForTimeout(3000);
-    await page.reload();
-  }
-  check("its page offers a restart", (await restart.count()) > 0);
-  await four("before", `/agents/${LOGIN}`);
-
+  const restart = page.getByRole("button", {
+    name: /^Restart( routes-tests)?$/,
+  });
   const over = new AbortController();
   const jobs: string[] = [];
   let refused = 0;
@@ -84,12 +80,22 @@ export default async function walk(w: Walk): Promise<void> {
       const restarts = job.kind === "fresh";
       await post(
         `/jobs/${String(job.id)}/ack`,
-        restarts ? REFUSED : { ok: true, kept: [] },
+        restarts ? REFUSED[Math.min(refused, 1)] : { ok: true, kept: [] },
       );
       if (restarts) refused++;
     }
   })();
   try {
+    // It reads as hearing nothing once its message has waited four minutes untaken, on a computer that's online
+    // (githost#926), which its asking for jobs says.
+    await page.goto(`${base}/agents/${LOGIN}`);
+    for (let left = 130; left > 0 && (await restart.count()) === 0; left--) {
+      await page.waitForTimeout(3000);
+      await page.reload();
+    }
+    check("its page offers a restart", (await restart.count()) > 0);
+    await four("before", `/agents/${LOGIN}`);
+
     await restart.first().click();
     const at = Date.now();
     const path = `/agents/restarted?agent=${LOGIN}&since=${String(at)}`;
@@ -106,6 +112,12 @@ export default async function walk(w: Walk): Promise<void> {
       !/running again/i.test(after) && after.includes("Not back"),
       after,
     );
+    check(
+      "the restart page says why, and what to do",
+      after.includes("couldn't stop its current session") &&
+        after.includes("restart studio first"),
+      after,
+    );
     const own = await four("page", `/agents/${LOGIN}`);
     check(
       "its page doesn't say its session ended",
@@ -114,11 +126,74 @@ export default async function walk(w: Walk): Promise<void> {
     );
     check(
       "its page says why the restart failed",
-      own.includes("still running"),
+      own.includes("couldn't stop its current session"),
       own,
     );
     check("its page still offers a restart", (await restart.count()) > 0);
     await four("sessions", `/agents/${LOGIN}?tab=sessions`);
+
+    // Restarted once more, it fails for something the computer's own words say how to put right.
+    await page.goto(`${base}/agents/${LOGIN}`);
+    await restart.first().click();
+    const again = `/agents/restarted?agent=${LOGIN}&since=${String(Date.now())}`;
+    for (let left = 60; left > 0 && refused < 2; left--)
+      await page.waitForTimeout(1000);
+    await page.waitForTimeout(12_000);
+    for (const [name, at] of [
+      ["restarted-hung", again],
+      ["page-hung", `/agents/${LOGIN}`],
+    ] as const) {
+      const said = await four(name, at);
+      check(
+        `${name} says the computer's words, and not Claude Code's own`,
+        said.includes("Restart that computer, then start the agent again.") &&
+          said.includes("The restart on studio failed") &&
+          !said.includes("background service"),
+        said,
+      );
+    }
+
+    // The old session goes on, so it's still the one that hears what's written to its agent (githost#1018).
+    const { token } = (await post(`/sessions/${its}/token`, {})) as {
+      token: string;
+    };
+    const take = async (): Promise<string> => {
+      const r = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "take_delivery", arguments: { wait: 10 } },
+        }),
+      });
+      return `${String(r.status)} ${await r.text()}`;
+    };
+    const WORDS = "Are you still there after the restart?";
+    const sent = await fetch(`${base}/api/v3/users/${LOGIN}/messages`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ text: WORDS }),
+    });
+    check("mara writes to it after the restart failed", sent.ok, sent.status);
+    let handed = "";
+    for (let i = 0; i < 4 && !handed.includes(WORDS); i++)
+      handed = await take();
+    check(
+      "the old session is handed what she wrote",
+      handed.includes(WORDS),
+      handed.slice(0, 600),
+    );
+    await page.waitForTimeout(5000);
+    await four("heard", `/agents/${LOGIN}`);
   } finally {
     over.abort();
     await answering;

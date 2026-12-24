@@ -44,6 +44,7 @@ import Label from "../Label.astro";
 import Menu from "../Menu.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
+import { failedWords } from "../../lib/account/restart-words";
 import { filled } from "../../lib/slots";
 import { justClosed, messageAsked } from "../../lib/account/closed-question.ts";
 
@@ -195,6 +196,9 @@ const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 const inWindow = live !== undefined && onMachine(live.runner);
 const fresh = live === undefined ? null : beganFresh(short, live, Date.now());
 const mayRestart = steer && !halted && (state.unheard !== undefined || state.refused === "restart") && !inWindow;
+// Its computer's words, for whoever may act on them.
+const lastRestart = mayRestart ? (live?.restartFailed ?? null) : null;
+const failed = lastRestart === null ? null : { at: lastRestart.at, ...failedWords(lastRestart, liveOn ?? null) };
 // A question open in a session the Claude app reaches is asked there too, for whoever's sign-in it runs on.
 const claudeApp = state.question?.mine === true && !state.question.asleep && !state.question.signIn && live !== undefined && linkDown(live) === null ? live.remoteControlUrl : null;
 // Ended by somebody (End session), or with nothing wrong: writing to it starts it again either way.
@@ -290,7 +294,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* Why isn't theirs to know, so whom to ask is what they get (githost#835). */}
       {org !== null && state.label === UNAVAILABLE && <p class="ah-need ink-links">An <a href={`/orgs/${org}/people`}>owner of {org}</a> can see why.</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
-      {state.unheard !== undefined && !halted && !gone && <p class="ah-need">What's sent to {short} isn't reaching it, and waits.{mayRestart && " "}{mayRestart && <>{restartWords(short, afresh === true)}</>}</p>}
+      {state.unheard !== undefined && !halted && !gone && <p class="ah-need">What's sent to {short} isn't reaching it, and waits.{failed !== null ? <> {failed.lead} <Time at={failed.at} format="words" />: {failed.why}.{failed.next !== null && ` ${failed.next}`}</> : mayRestart && ` ${restartWords(short, afresh === true)}`}</p>}
+      {/* What the press does, apart from why the last one failed. */}
+      {state.unheard !== undefined && failed !== null && <p class="ah-need">{restartWords(short, afresh === true)}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state) || asksNow?.login === viewer) && (
@@ -377,7 +383,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
           {mayRestart && (
         <form method="post" action={here} class="ah-wake" data-live-key="restart">
-          <Button type="submit" name="action" value="restart" icon="sync">Restart</Button>
+          <Button type="submit" name="action" value="restart" icon="sync">{failed === null ? "Restart" : `Restart ${short}`}</Button>
         </form>
       )}
           {steer && !halted && heldHere?.elsewhere !== undefined && (

@@ -824,7 +824,9 @@ pub(crate) enum Begun {
 }
 
 /// How far the conversation got since `at`. A request left last by a turn that was cut off is that
-/// turn's: its own time says so, or, where it has none, what comes before it in the file.
+/// turn's: its own time says so, or, where it has none, what comes before it in the file. githost's plugin
+/// answering in the model's place counts as asked, though runner.rs `answered_since` passes over it: a session
+/// that can't reach githost isn't stuck, and starting it again and again wouldn't help.
 pub(crate) fn begun_since(conversation: &Path, at: i64) -> Begun {
     // Enough to reach past one request's own records, which can hold all it sent.
     let most = 4 << 20;
@@ -868,6 +870,27 @@ pub(crate) const LIMIT_WAIT_SECS: i64 = 3600;
 /// (apps/auth/src/claude/claude-ops.ts, SPENT), which Claude Code quotes in an API error: the turn
 /// ends with either.
 const BUDGET_SPENT: &str = "This agent's budget is spent";
+
+/// How githost's plugin answers in the model's place while Claude Code there has never heard from githost
+/// what the agent may spend (plugins/githost/hooks/register.ts, UNKNOWN).
+const GITHOST_UNHEARD: &str = "githost hasn't said what this agent may still spend";
+
+/// Whether githost's plugin gave the conversation's last answer itself, because Claude Code there couldn't
+/// reach githost: the model was never given what the session was told (githost#1009).
+pub(crate) fn kept_from_model(conversation: &Path) -> bool {
+    last_records(conversation)
+        .into_iter()
+        .find(is_said)
+        .is_some_and(|last| in_models_place(&last))
+}
+
+/// Whether a record is githost's plugin answering so, and not the agent.
+pub(crate) fn in_models_place(record: &serde_json::Value) -> bool {
+    record["type"] == "assistant"
+        && record["message"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|t| t.starts_with(GITHOST_UNHEARD))
+}
 
 /// The error type githost's model gateway is to answer with once the agent's budget is spent
 /// (platform's agent-life plan, piece 3), in place of the sentence.

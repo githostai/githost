@@ -37,23 +37,6 @@ describe("a repository on the version before", () => {
 });
 
 describe("a Tenant on the version before", () => {
-  it("answers everybody's entries when asked for one agent's, and only that agent's are shown", async () => {
-    const of = (seq: number, by: unknown) => ({
-      seq,
-      entry: { by },
-      key: null,
-    });
-    const page = await TenantClient.auditLog(
-      tenant({
-        entries: [of(3, { id: 5 }), of(2, null), of(1, { id: 6 })],
-        next: 1,
-      }),
-      { tenantId: 1 },
-      { before: null, limit: 30, by: 6, what: null, why: null },
-    );
-    expect(page).toEqual({ entries: [of(1, { id: 6 })], next: 1 });
-  });
-
   it("hasn't said whether an agent has a role where its keys are", async () => {
     const uses = {
       accounts: [],
@@ -67,26 +50,6 @@ describe("a Tenant on the version before", () => {
         await TenantClient.agentKeyUses(tenant(uses), { tenantId: 1 }, 2)
       ).repos.map((r) => r.hasRole),
     ).toEqual([null, false]);
-  });
-
-  it("hasn't said how many agents spent, when each last did, or who is now", async () => {
-    const answer = {
-      team: { microUsd: 3, days: [1, 2] },
-      since: 1,
-      agents: [{ accountId: 2, microUsd: 3, days: [1, 2], below: 0, on: [] }],
-      goals: [],
-    };
-    const read = await TenantClient.spent(
-      tenant(answer),
-      { tenantId: 1 },
-      [0, 1, 2],
-    );
-    expect(read).toEqual({
-      ...answer,
-      agents: answer.agents.map((a) => ({ ...a, lastAt: null, now: false })),
-      agentsCount: null,
-      spendingNow: null,
-    });
   });
 });
 

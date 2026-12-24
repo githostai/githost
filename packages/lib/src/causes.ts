@@ -166,6 +166,12 @@ const CAUSE_TABLE = {
    * works where the machine was only slow.
    */
   "no-githost": { ...waits, move: "person", messageWakes: true },
+  /**
+   * Claude Code where it runs couldn't reach githost, though its computer could, so what it was told never got to
+   * its model: githost wakes it to be told again, and stops after a few times in a row (GITHOST_AWAY). A firewall
+   * or a proxy that only Claude Code meets does this.
+   */
+  "githost-away": { ...waits, messageWakes: true },
   /** There's no Claude secret it can use, removed or not chosen for it: asleep, it goes on once there is. */
   "no-key": { ...waits, move: "person", onceGiven: true },
   /** Its provider failed, its own retries included: nobody's doing here, and its next message wakes it. */
@@ -326,6 +332,13 @@ const GOAL_UNASKED =
   "githost couldn't be asked about its goal as its last turn ended";
 
 /**
+ * How a runner's queue says a session slept with what it was told kept from its model, as Claude Code there couldn't
+ * reach githost (githost#1009). auth wakes it, whatever its goal, and githostd gives it the words again
+ * (crates/githostd/src/runner.rs GITHOST_AWAY).
+ */
+const GITHOST_AWAY = "Claude Code on its computer couldn't reach githost";
+
+/**
  * How a runner's queue says a session slept with a command it had left running, which was stopped with it for having
  * had as long as one may (githost/program#474). githostd reads these words, and tells the agent which command it was
  * (crates/githostd/src/runner.rs COMMAND_STOPPED).
@@ -372,6 +385,7 @@ export type {
 export {
   CAUSES,
   COMMAND_STOPPED,
+  GITHOST_AWAY,
   GOAL_UNASKED,
   agentWaits,
   QUESTION_OPEN,

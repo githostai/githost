@@ -3102,6 +3102,80 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     );
 }
 
+/// Claude Code there couldn't reach githost, so its plugin answered in its model's place. Cut off, the session
+/// sleeps saying so, with what it was told kept, and the wake githost sends for that gives it the words again
+/// (githost#1009).
+#[test]
+fn an_agent_kept_from_its_model_for_want_of_githost_is_told_again() {
+    let fake = Fake::start();
+    fake.agent("ivy", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/ivy")).unwrap();
+    let does = |script: serde_json::Value| {
+        std::fs::write(
+            r.home.join("agents/ivy/.fake-claude.json"),
+            script.to_string(),
+        )
+        .unwrap();
+    };
+    // As the plugin says it (plugins/githost/hooks/register.ts, UNKNOWN): the two have to agree.
+    let plugin = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins/githost/hooks/register.ts"),
+    )
+    .unwrap();
+    let unheard = plugin
+        .split("export const UNKNOWN =")
+        .nth(1)
+        .and_then(|t| t.split('"').nth(1))
+        .unwrap();
+    does(
+        json!({ "stayAlive": true, "answer": { "message": { "role": "assistant",
+        "content": [{ "type": "text", "text": unheard }] } } }),
+    );
+    let agent = json!({ "login": "ivy", "name": "Ivy", "email": "9+ivy@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "i1", "kind": "start", "agent": agent, "session": "s-ivy-1",
+        "message": "Water the ferns", "idle_timeout_minutes": 60 }),
+    );
+    assert_eq!(ack_of(&fake, "i1", 60)["ok"], true);
+    // A few looks at it, each of which forgets words that were answered.
+    std::thread::sleep(std::time::Duration::from_secs(10));
+    assert_eq!(said_asleep(&fake), Vec::<serde_json::Value>::new());
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    std::fs::write(
+        r.home.join("sessions/s-ivy-1/cut-off.json"),
+        json!({ "since": since, "goal_unasked": false }).to_string(),
+    )
+    .unwrap();
+    let (_, _, said) = fake.wait_call(90, |c| {
+        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+    });
+    assert_eq!(said["cause"], "githost-away", "{said}");
+    assert!(said["why"].is_null(), "{said}");
+
+    does(json!({ "stayAlive": true }));
+    fake.push_job(
+        json!({ "id": "i2", "kind": "wake", "agent": agent, "session": "s-ivy-1",
+        "cut": "Claude Code on its computer couldn't reach githost" }),
+    );
+    assert_eq!(ack_of(&fake, "i2", 60)["ok"], true);
+    let told = roster_of(&r)[0]["next"].to_string();
+    assert!(
+        told.contains("so here it is again") && told.contains("Water the ferns"),
+        "{told}"
+    );
+    assert!(
+        !told.contains("The machine you were working on stopped"),
+        "{told}"
+    );
+    // Never taken for one that didn't begin: it had its turn, and wasn't stuck.
+    assert_eq!(never_began(&r), Vec::<serde_json::Value>::new());
+}
+
 /// Every place is taken and an agent waits for one: of those that have finished, the one quiet longest sleeps well
 /// before its idle timeout, and no other does for the same place (program#489).
 #[test]
