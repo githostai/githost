@@ -294,16 +294,18 @@ async function until<T>(
   }
 }
 
-// Held to CPUS as each comes up: `docker update` takes a moment, so its first steps may run faster.
+// Held to CPUS as each comes up, from the first wake on (a slow first machine can fall asleep before its clone's history
+// has come, and then each wake fetches that again): `docker update` takes a moment, so its first steps may run faster.
 const slowed = new Set<string>();
-const slow =
-  CPUS === ""
-    ? undefined
-    : setInterval(() => {
-        for (const id of running().filter((c) => !slowed.has(c)))
-          if (spawnSync("docker", ["update", "--cpus", CPUS, id]).status === 0)
-            slowed.add(id);
-      }, 100);
+let slow: NodeJS.Timeout | undefined;
+const slowFromHere = (): void => {
+  if (CPUS === "") return;
+  slow = setInterval(() => {
+    for (const id of running().filter((c) => !slowed.has(c)))
+      if (spawnSync("docker", ["update", "--cpus", CPUS, id]).status === 0)
+        slowed.add(id);
+  }, 100);
+};
 
 let failed = false;
 const rows: string[] = [];
@@ -399,6 +401,19 @@ try {
   await until("the first turn's work in its clone", 5 * 60_000, () =>
     dones.length > 0 ? true : undefined,
   );
+  if (HISTORY)
+    await until("the whole history in its clone", 60_000, () =>
+      spawnSync("docker", [
+        "exec",
+        lastContainer(),
+        "test",
+        "!",
+        "-e",
+        `${FOLDER}/big/.git/shallow`,
+      ]).status === 0
+        ? true
+        : undefined,
+    );
   rows.push(
     "| wake | message → first act (s) | githostd's restore (its own record) |",
     "|---|---|---|",
@@ -424,6 +439,7 @@ try {
   let talks = new Map<string, string>();
   for (let w = 1; w <= WAKES; w++) {
     await asleep();
+    if (w === 1) slowFromHere();
     const before = acts.length;
     const done = dones.length;
     const t0 = Date.now();
