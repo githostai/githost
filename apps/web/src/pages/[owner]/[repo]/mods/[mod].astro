@@ -10,7 +10,7 @@
  * One that starts an agent asks which, of those who can work here.
  *
  * Calls: the repository (2), its mods (4), and for one that starts an agent, whether any can work here (1). The trial is an island's
- * (LateModTrial). A post: the same, whether the agent typed can (1), then the commit (1).
+ * (LateModTrial). A post: the same, whether the agent typed can (1), then the commit (1); or one that tries it on a made-up file (1).
  */
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -21,9 +21,9 @@ import { failure } from "../../../../lib/collab-forms";
 import { formText } from "../../../../lib/form";
 import { comparePath, modsPath, refName, repoParam, repoSettingsPath } from "../../../../lib/format";
 import { agentWhoCan, assignableAgents } from "../../../../lib/repo/assignable";
-import { codeFor } from "../../../../lib/repo/mods-offered";
+import { codeFor, type MadeUp, type MadeUpTried } from "../../../../lib/repo/mods-offered";
 import { modsShort } from "../../../../lib/repo/mods-here";
-import { addMod, OFFERED, whereTo } from "../../../../lib/repo/offered";
+import { addMod, madeUpIn, OFFERED, tryMadeUp, whereTo } from "../../../../lib/repo/offered";
 import { repoPage } from "../../../../lib/repo/page";
 
 const name = repoParam(Astro.params);
@@ -44,8 +44,13 @@ const code = codeFor(mod, me.name);
 let error: string | null = null;
 /** The agent typed, where none by that name can work here. */
 let refused: string | undefined;
-if (Astro.request.method === "POST") {
-  const typed = mod.starts ? formText(await Astro.request.formData(), "agent").trim() : "";
+let madeUp: { made: MadeUp; tried: MadeUpTried } | undefined;
+const form = Astro.request.method === "POST" ? await Astro.request.formData() : undefined;
+if (form !== undefined && formText(form, "action") === "try-made-up") {
+  const made = madeUpIn(form);
+  madeUp = { made, tried: await tryMadeUp(s, found.repoId, { file: mod.file, code: codeFor(mod, me.name) }, made) };
+} else if (form !== undefined) {
+  const typed = mod.starts ? formText(form, "agent").trim() : "";
   const agent = typed === "" ? undefined : await agentWhoCan(s, found.detail.full_name ?? name, typed);
   if (mod.starts && agent === undefined) {
     refused = typed;
@@ -65,7 +70,7 @@ const added = await modsShort(s, found.repoId).then((m) => m.mods.some((x) => x.
   {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
   <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
   <PageHeader title={mod.title} description={mod.does} />
-  {added ? <p class="offer-here ink-links">{name} has this mod already. <a href={`${mods}#mod-${mod.file}`}>See it on Mods</a>, with what it last did, and where to change it or take it out.</p> : <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} isPublic={found.detail.visibility === "public"} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} accessHref={accessHref} />}
+  {added ? <p class="offer-here ink-links">{name} has this mod already. <a href={`${mods}#mod-${mod.file}`}>See it on Mods</a>, with what it last did, and where to change it or take it out.</p> : <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} isPublic={found.detail.visibility === "public"} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} madeUp={madeUp} accessHref={accessHref} />}
 </ModsFrame>
 <style>
   .offer-here { margin: var(--space-parts) 0 0; max-width: var(--measure); }

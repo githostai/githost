@@ -65,6 +65,40 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("private", `/${name}/mods/ask-for-more`);
 
+  // Tried on something made up before it's added: filled in with what it refuses, then with what it lets in.
+  const tryIt = async (path: string, field: string, value: string) => {
+    await page.getByLabel("The file's name").fill(path);
+    await page.getByLabel(field).fill(value);
+    await page.getByRole("button", { name: "Try it on this file" }).click();
+    const says = page.locator(".made-says");
+    await says.waitFor({ timeout: 60_000 });
+    return (await says.innerText()).replace(/\s+/g, " ");
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const mod of ["no-large-files", "no-home-paths"]) {
+    await page.goto(`${base}/${name}/mods/${mod}`);
+    await page.getByText("Try it on a file you make up").click();
+    await page.getByRole("button", { name: "Try it on this file" }).click();
+    const says = page.locator(".made-says");
+    await says.waitFor({ timeout: 60_000 });
+    check(
+      `${mod} refuses what it comes filled in with`,
+      (await says.innerText()).startsWith("It would refuse this"),
+      await says.innerText(),
+    );
+    await shot(`made-up-${mod}-390-light`, true);
+  }
+  const fine = await tryIt(
+    "notes/setup.md",
+    "What's in it",
+    "Start it with ./run.sh",
+  );
+  check(
+    "a file without a path would go in",
+    fine === "It would let this in",
+    fine,
+  );
+
   // Added from its page, "Keep large files out" refuses a push, and its row says what it said.
   await four("offer", `/${name}/mods/no-large-files`);
   await page.goto(`${base}/${name}/mods/no-large-files`);
@@ -182,6 +216,23 @@ export default async function walk(w: Walk): Promise<void> {
     later,
   );
   await four("kept", `/${name}/mods`);
+  // From its row, and what's typed wrong is said beside its field.
+  await page.goto(`${base}/${name}/mods?try=no-large-files.ts`);
+  const small = await tryIt("map.png", "How big it is, in MB", "2");
+  check("a small file would go in", small === "It would let this in", small);
+  await shot("made-up-row-390-light", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot("made-up-row-1440-dark", true);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByLabel("How big it is, in MB").fill("big");
+  await page.getByRole("button", { name: "Try it on this file" }).click();
+  check(
+    "a size that's no number is asked for again",
+    (await page.locator("#made-megabytes-why").innerText()).includes(
+      "a number of MB",
+    ),
+  );
   await four("already", `/${name}/mods/no-large-files`);
   check(
     "a mod that's here isn't offered again",
