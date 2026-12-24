@@ -203,8 +203,15 @@ interface ListingLed {
   readonly away: readonly ListingAway[];
 }
 
-/** The window an agent is asleep in: its computer's name, or null where its plugin gave none. */
+/** The window an agent is asleep in: whose computer it's on, by account id, and that computer's name. */
+interface ListingWindowKept {
+  readonly account: number;
+  readonly computer: string;
+}
+
+/** The same as a reader hears it: the name is null to anyone but whose computer it is (windowHeardBy). */
 interface ListingWindow {
+  readonly account: number;
   readonly computer: string | null;
 }
 
@@ -381,6 +388,19 @@ function asksHeardBy(
       };
 }
 
+/**
+ * The window an agent is asleep in, as `reader` hears it, who is already told why it waits (null: a service, which
+ * judges its own readers). Everyone hears whose computer it's on; what they call it is told to them alone, as
+ * asksHeardBy does.
+ */
+const windowHeardBy = (
+  window: ListingWindow | undefined,
+  reader: number | null,
+): ListingWindow | undefined =>
+  window === undefined || reader === null || reader === window.account
+    ? window
+    : { account: window.account, computer: null };
+
 /** Whether it waits for `reader` to do or answer something: not for room or a setup, on whoever's machine it is. */
 const asksOf = (asks: ListingAsks | null, reader: number | null): boolean =>
   asks !== null &&
@@ -441,7 +461,7 @@ interface ListingRow {
   /**
    * Asleep in a window on somebody's own computer, which githost can't open: what's sent waits until Claude Code is
    * open and connected there. It may be open now and cut off, which githost can't tell (githost#167). Absent where it
-   * isn't so, or isn't known. Withheld as `incident` is.
+   * isn't so, or isn't known. Withheld as `incident` is, and its computer's name from anyone but whose it is.
    */
   readonly window?: ListingWindow | undefined;
   readonly spend: ListingSpend | null;
@@ -710,6 +730,7 @@ function isHeld(
 
 export {
   asksHeardBy,
+  windowHeardBy,
   asksOf,
   isHeld,
   isHeldOn,
@@ -745,6 +766,7 @@ export type {
   ListingRests as Rests,
   ListingTrying as Trying,
   ListingWindow as Window,
+  ListingWindowKept as WindowKept,
   ListingRun as Run,
   ListingRunState as RunState,
   ListingSpend as Spend,

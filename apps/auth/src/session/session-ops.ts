@@ -1138,6 +1138,10 @@ function recordRun(
       ? (questionOf(context, live) ?? asksOf(rest, turnOf(live)))
       : null;
   const answered = held === null ? answeredOf(rest) : null;
+  const window =
+    live !== undefined && OnMachineOps.asleepOnMachine(live)
+      ? MachineSql.selectSessionMachine(context.sql, agent.accountId, live.id)
+      : undefined;
   StreamOps.record(
     context,
     {
@@ -1183,18 +1187,9 @@ function recordRun(
       offline,
       ...(trying === null ? {} : { trying }),
       // Open or closed, githost can't wake it there: its lists say where to go (githost#981).
-      ...(live !== undefined && OnMachineOps.asleepOnMachine(live)
-        ? {
-            window: {
-              computer:
-                MachineSql.selectSessionMachine(
-                  context.sql,
-                  agent.accountId,
-                  live.id,
-                )?.name ?? null,
-            },
-          }
-        : {}),
+      ...(window === undefined
+        ? {}
+        : { window: { account: window.askedId, computer: window.name } }),
     },
     now,
   );

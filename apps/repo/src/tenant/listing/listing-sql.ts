@@ -821,7 +821,7 @@ function fromRow(r: Row): Listing.Row {
       : { trying: Listing.tryingOf(JSON.parse(r.runTrying)) }),
     ...(state !== "asleep" || r.runWindow === null
       ? {}
-      : { window: JSON.parse(r.runWindow) as Listing.Window }),
+      : { window: JSON.parse(r.runWindow) as Listing.WindowKept }),
     spend:
       r.spent === null
         ? null
@@ -1246,7 +1246,7 @@ function setRun(
   stopped: Ingest.AgentStopped | null,
   offline: Ingest.AgentOffline | null,
   trying: Listing.Trying | null,
-  window: Listing.Window | null,
+  window: Listing.WindowKept | null,
   at: number,
 ): boolean {
   let changed = false;

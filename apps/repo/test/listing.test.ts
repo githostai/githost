@@ -2853,7 +2853,7 @@ describe("the owner's listing row", () => {
       );
       return await within((sql) => ListingSql.select(sql, AGENT));
     };
-    const laptop = { computer: "Mona's laptop" };
+    const laptop = { account: A.person, computer: "Mona's laptop" };
     expect(await send(run(2, "asleep", laptop))).toMatchObject({
       window: laptop,
       incident: null,
@@ -2865,17 +2865,30 @@ describe("the owner's listing row", () => {
       ),
     ).toEqual([{ needs: null }]);
     expect(await send(run(3, "running", laptop))).not.toHaveProperty("window");
-    expect(await send(run(4, "asleep", { computer: null }))).toMatchObject({
-      window: { computer: null },
+    // The name is told to whose computer it is, and to anyone else that it's theirs: it often says who they are.
+    const heard = async (): Promise<unknown> =>
+      await ok(
+        "GET",
+        "/agents/listing/rows?ids=" + String(AGENT),
+        await personSeal(),
+      );
+    await send(run(4, "asleep", laptop));
+    expect(await heard()).toMatchObject({ agents: [{ window: laptop }] });
+    const theirs = { account: A.person + 1000, computer: "Hubert's laptop" };
+    expect(await send(run(5, "asleep", theirs))).toMatchObject({
+      window: theirs,
+    });
+    expect(await heard()).toMatchObject({
+      agents: [{ window: { account: theirs.account, computer: null } }],
     });
     // Said in a shape this doesn't know, or by an account that doesn't say it yet, it isn't known.
-    expect(await send(run(5, "asleep", { computer: "" }))).not.toHaveProperty(
-      "window",
-    );
-    expect(await send(run(6, "asleep", laptop))).toMatchObject({
+    expect(
+      await send(run(6, "asleep", { ...laptop, computer: "" })),
+    ).not.toHaveProperty("window");
+    expect(await send(run(7, "asleep", laptop))).toMatchObject({
       window: laptop,
     });
-    expect(await send(run(7, "asleep", undefined))).not.toHaveProperty(
+    expect(await send(run(8, "asleep", undefined))).not.toHaveProperty(
       "window",
     );
   });

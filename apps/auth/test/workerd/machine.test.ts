@@ -763,7 +763,7 @@ describe("an agent's session on a person's own machine", () => {
     expect(away.status).toBe(204);
     expect(await lastRunTold()).toMatchObject({
       state: "asleep",
-      window: { computer: MACHINE.name },
+      window: { account: PERSON, computer: MACHINE.name },
     });
     await begin();
     expect(await lastRunTold()).toMatchObject({ state: "running", session });

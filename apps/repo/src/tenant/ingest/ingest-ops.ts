@@ -258,12 +258,13 @@ function offlineOf(v: unknown): AgentOffline | null | undefined {
 }
 
 /** The window an agent is asleep in; undefined for none, or in a shape this doesn't know. */
-function windowOf(v: unknown): Listing.Window | undefined {
-  if (!isObject(v)) return undefined;
-  const { computer } = v;
-  return computer === null ||
-    (isStr(computer) && computer !== "" && computer.length <= MAX_COMPUTER)
-    ? { computer }
+function windowOf(v: unknown): Listing.WindowKept | undefined {
+  return isObject(v) &&
+    isInt(v.account) &&
+    isStr(v.computer) &&
+    v.computer !== "" &&
+    v.computer.length <= MAX_COMPUTER
+    ? { account: v.account, computer: v.computer }
     : undefined;
 }
 
