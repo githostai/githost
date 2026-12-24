@@ -1,8 +1,8 @@
 ---
 title: "See which issues a release has work on"
-date: "2026-12-25"
-order: 2
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 5
+added: "2026-12-24T22:00:00Z"
 docs:
   label: "Releases"
   href: "/docs/using/repositories#releases"

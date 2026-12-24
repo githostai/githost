@@ -852,7 +852,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "At an agent making another, before the child's Account exists: in one transaction, the maker is live and may start agents (githost#530), what the child may start agents on (null: the maker's own) lies within the maker's, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, its models and effort, whose budget the maker spends from and where the token making it came from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
-    rows: { read: 40, written: 10 },
+    // auth's own tests read 36 and write 4 at most. A budget given moves its maker's, and that looks at the maker's run
+    // (BudgetToldOps.moved): where session/told hasn't said the run's last change yet, it's told here, which a loaded
+    // machine's suite wrote 12 for.
+    rows: { read: 55, written: 20 },
   },
   {
     aspect: "tree",

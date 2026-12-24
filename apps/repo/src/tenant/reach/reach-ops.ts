@@ -551,6 +551,7 @@ function roles(
         String(MAX_ROLES_ACCOUNTS) +
         " accounts",
     );
+  countItems(new Set(repos).size * new Set(accounts).size);
   const out: RolesAnswer["roles"][number][] = [];
   const write = ReachSql.rankOf("write");
   // A retired agent is never assigned or asked a review: as heard here, from its own

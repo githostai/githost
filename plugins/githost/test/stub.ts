@@ -16,6 +16,8 @@
 // serves it for a real Claude Code session, with POST /stub/settle taking a
 // line ({thread, reason, subject, change, range?}, its `now` in `now`). `--session <id>`: the live
 // session it answers with; none without. `--signed-in`: it refuses who comes without a token, as githost does.
+// `--computer`: the session is on a person's own computer. GET /stub/questions answers what was asked, and
+// POST /stub/answer is a person's word on one: {question, answer, words?, replies?}.
 
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
@@ -706,6 +708,24 @@ export async function startStub(
           res.writeHead(204).end();
           return;
         }
+        if (req.method === "GET" && req.url === "/stub/questions") {
+          res
+            .writeHead(200, { "content-type": "application/json" })
+            .end(JSON.stringify(questions));
+          return;
+        }
+        if (req.method === "POST" && req.url === "/stub/answer") {
+          const { question, ...how } = JSON.parse(body) as {
+            question: string;
+          } & NonNullable<StubQuestion["answer"]>;
+          if (!questions.some((q) => q.id === question)) {
+            res.writeHead(404).end();
+            return;
+          }
+          said(question, (q) => ({ ...how, digest: String(q.args.digest) }));
+          res.writeHead(204).end();
+          return;
+        }
         if (req.method !== "POST" || req.url !== "/mcp") {
           res.writeHead(405).end();
           return;
@@ -826,7 +846,8 @@ if (import.meta.main) {
   const i = process.argv.indexOf("--port");
   const port = i > 0 ? Number(process.argv[i + 1]) : 0;
   const signedIn = process.argv.includes("--signed-in");
-  const stub = await startStub({ port, signedIn });
+  const computer = process.argv.includes("--computer");
+  const stub = await startStub({ port, signedIn, computer });
   // Without a live session the plugin sends nothing to the model: it can't know what may be spent.
   const s = process.argv.indexOf("--session");
   if (s > 0)

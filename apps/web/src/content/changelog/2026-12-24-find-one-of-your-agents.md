@@ -1,8 +1,8 @@
 ---
 title: "Find one of your agents by name"
-date: "2026-12-25"
-order: 3
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 7
+added: "2026-12-24T22:00:00Z"
 docs:
   label: "Find an agent by its name"
   href: "/docs/using/agents#find-an-agent-by-its-name"
