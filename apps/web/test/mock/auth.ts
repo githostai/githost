@@ -95,6 +95,7 @@ function askedList(which: string): Question.List {
     folder: "/srv/atlas",
     helper: null,
     askedAt: now - 240_000,
+    firstAskedAt: null,
     answer: null,
     answeredBy: null,
     through: null,
