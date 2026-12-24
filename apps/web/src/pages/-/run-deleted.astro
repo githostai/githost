@@ -1,0 +1,24 @@
+---
+// A job whose workflow run somebody deleted, answered 410. What it said still stands at its commit, in the checks there
+// and on a pull request, and those link here: so this says what became of it, and how it ended. Its log went with the
+// run. The job's page rewrites here (actions/jobs/[id].astro); asked for directly it's not found.
+import Oid from "../../components/Oid.astro";
+import StateLabel from "../../components/StateLabel.astro";
+import Time from "../../components/Time.astro";
+import Layout from "../../layouts/Layout.astro";
+import { ciState, ciWord, commitPath, ms } from "../../lib/format";
+
+const d = Astro.locals.runDeleted;
+if (d === undefined) return Astro.rewrite("/404");
+Astro.response.status = 410;
+const { job, repo } = d;
+const ended = ms(job.completed_at);
+const st = ciState(job.status, job.conclusion);
+---
+<Layout title={`${job.name}: its run was deleted`} repo={repo}>
+  <div class="stack-lg">
+    <h1>This workflow run was deleted</h1>
+    <p>Its log and artifacts went with it. How its job <strong>{job.name}</strong> ended still counts for the commit.</p>
+    <p><StateLabel kind="run" state={st} label={ciWord(st)} /> at <Oid oid={job.head_sha} href={commitPath(repo.name, job.head_sha)} />{ended !== null && <>, <Time at={ended} /></>}</p>
+  </div>
+</Layout>

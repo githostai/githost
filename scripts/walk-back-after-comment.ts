@@ -1,6 +1,7 @@
 // Back, after a comment or a message to an agent is sent, doesn't offer the same words again (githost#388): the browser
 // opens the page again and fills in what was typed. Words that weren't sent are still there. And Back leaves the
-// page, however many were sent there, as Forward comes to the newest (githost#1045).
+// page, however many were sent there, as Forward comes to the newest (githost#1045). A file's editor is left the same way
+// once it's committed, though it was previewed first; left before that, what was typed is offered again.
 //
 //   node scripts/look.ts --walk scripts/walk-back-after-comment.ts
 //
@@ -64,6 +65,14 @@ async function steps(w: Walk): Promise<void> {
     {
       name: "message",
       at: `${base}/agents/harbor/floor-schema`,
+      form: "[data-write-form]",
+      text: "textarea[data-write]",
+      send: 'button[name="action"]:visible',
+    },
+    {
+      // Each is answered at the same address.
+      name: "on Messages",
+      at: `${base}/agents/harbor/floor-schema/messages`,
       form: "[data-write-form]",
       text: "textarea[data-write]",
       send: 'button[name="action"]:visible',
@@ -162,5 +171,46 @@ async function steps(w: Walk): Promise<void> {
       await box.inputValue(),
     );
     await box.fill("");
+  }
+
+  const text = page.locator("#fe-content");
+  const preview = async (): Promise<void> => {
+    await page.locator('button[name="view"][value="preview"]').first().click();
+    await page
+      .locator('button[value="preview"][aria-pressed="true"]')
+      .first()
+      .waitFor();
+    await page.waitForLoadState();
+  };
+  const edit = async (): Promise<void> => {
+    await page.goto(`${base}/repositories`);
+    await page.goto(`${base}/harbor/host/edit?ref=main&path=README.md`);
+  };
+  await edit();
+  await text.fill("# Not committed yet\n");
+  await preview();
+  await page.goto(`${base}/agents`);
+  await back();
+  check(
+    "file: back to a preview is the editor again, with what was typed",
+    page.url().includes("/edit") &&
+      (await text.inputValue()) === "# Not committed yet\n",
+    page.url(),
+  );
+  await shot("back-to-preview");
+  for (const previews of [0, 1, 2]) {
+    await edit();
+    await text.fill(`# Seen ${String(previews)} times first\n`);
+    for (let i = 0; i < previews; i++) await preview();
+    await page.locator("[data-commit-go]").click();
+    await page.waitForURL((u) => !u.pathname.endsWith("/edit"));
+    await page.waitForLoadState();
+    await page.waitForTimeout(500);
+    await back();
+    check(
+      `file: committed after ${String(previews)} previews, back leaves the editor`,
+      page.url() === `${base}/repositories`,
+      page.url(),
+    );
   }
 }

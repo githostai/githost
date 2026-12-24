@@ -1,6 +1,7 @@
 // The machine door's relay (machine-door.ts): what reaches githostd's door, and what comes back. A shell's
 // WebSocket relay is seen live; these hold the parts a page could otherwise bend.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { HttpError } from "@githost/lib/http-error";
 import {
@@ -21,6 +22,24 @@ import {
 } from "../src/machine-door.ts";
 
 void describe("machine door", () => {
+  void it("passes on every query name githostd's door reads", () => {
+    const door = readFileSync(
+      new URL("../../../crates/githostd/src/machine_door.rs", import.meta.url),
+      "utf8",
+    );
+    const read = new Set(
+      [...door.matchAll(/\.(?:param|on)\("([a-z_]+)"\)/g)].flatMap(([, name]) =>
+        name === undefined ? [] : [name],
+      ),
+    );
+    assert.ok(read.has("path") && read.has("loose"));
+    for (const name of read)
+      assert.equal(
+        doorUrl("diff", new URLSearchParams({ [name]: "1" })),
+        `http://door/diff?${name}=1`,
+      );
+  });
+
   void it("passes on only the door's own ops and query names", () => {
     assert.ok(
       isMachineOp("ls") &&
