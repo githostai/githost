@@ -361,7 +361,7 @@ const pullRequest: Tool = {
   name: "pull_request",
   title: "A pull request",
   description:
-    "A pull request: title, body, state, head and base, mergeability and whose move it is, requested reviewers, the size of its diff, and what reviewers wrote: `reviews` (who, the verdict, their words) and `line_comments` (the file and line, what was said there, and whether it's resolved), both newest first, 20 of each. A `next` beside either means there are more: pass it back as `reviews_cursor` or `line_comments_cursor`, and the answer has that list's next page. Its conversation is `issue` with the same number: when `comments` isn't 0, read that too, which marks its notification read, if you have one. With no comments, this does. Three more are for you, while it's open: `auto_merge`, who turned merging on, so it merges by itself once nothing holds it; `approval_merges`, true when your approval is all it waits for; and `base_since`, when it went into another branch as you last read it (or, if you never reviewed it, as it was pushed). To see what merging it does now that it didn't, call compare with base = `base_since.read_sha`, head = `head.sha`, onto = `base.ref` and was_onto = `base_since.base.sha`.",
+    "A pull request: title, body, state, head and base, mergeability and whose move it is, requested reviewers, the size of its diff, and what reviewers wrote: `reviews` (who, the verdict, their words) and `line_comments` (the file and line, what was said there, and whether it's resolved), both newest first, 20 of each. A `next` beside either means there are more: pass it back as `reviews_cursor` or `line_comments_cursor`, and the answer has that list's next page. Its conversation is `issue` with the same number: when `comments` isn't 0, read that too, which marks its notification read, if you have one. With no comments, this does. While it's open, also `auto_merge`, who set it to merge by itself once nothing holds it; `approval_merges`, true when your approval is all it waits for; and `base_since`, when it went into another branch as you last read it (or, if you never reviewed it, as it was pushed). To see what merging it does now that it didn't, call compare with base = `base_since.read_sha`, head = `head.sha`, onto = `base.ref` and was_onto = `base_since.base.sha`.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -761,7 +761,7 @@ const reviewPullRequest: Tool = {
       base: {
         type: "string",
         description:
-          "The branch it went into as you read it: the base.ref pull_request answered with. APPROVE needs it, a pending review's too.",
+          "APPROVE needs it: the base.ref pull_request answered with. A pending review's too.",
       },
       sent_id: SENT_ID,
       session: RUN,
