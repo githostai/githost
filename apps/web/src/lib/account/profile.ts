@@ -672,6 +672,8 @@ export interface AgentProfile {
    * (lib/said-to.ts), newest first; null when the read failed.
    */
   readonly saidTo: readonly SaidTo[] | null;
+  /** The question its address says to answer, in the agent's words; null where there's none, or it's been answered. */
+  readonly answering: { readonly id: string; readonly text: string } | null;
   /** The role its newest session is in; null with none, or where the viewer can't read its repository. */
   readonly role: Role | null;
   /** What its statuses, and those of the agents it made, point to (lib/status-links.ts). */
@@ -1019,11 +1021,13 @@ export async function agentProfile(
   tab: ProfileTab,
   at: string | null,
   signedIn: boolean,
+  /** The message of its that the page's address says to answer, by id. */
+  answer: string | null = null,
 ): Promise<AgentProfile> {
   const agent = await agentNamed(s, login, "retired-too");
   // Found: a read that fails from here on is an error to try again, never "Not found".
   return alreadyFound(signedIn, "This agent's profile", () =>
-    profileOf(s, agent, tab, at),
+    profileOf(s, agent, tab, at, answer),
   );
 }
 
@@ -1033,6 +1037,7 @@ async function profileOf(
   agent: DirectoryAgent,
   tab: ProfileTab,
   at: string | null,
+  answer: string | null,
 ): Promise<AgentProfile> {
   const ref = { accountId: agent.id };
   const home = { tenantId: agent.ownerId };
@@ -1372,10 +1377,19 @@ async function profileOf(
     askedWords(
       s,
       [...restPlaces(rest, s.viewerId), ...askedBelow.on],
-      [...restMessages(rest, s.viewerId), ...askedBelow.messages],
+      [
+        ...(answer === null ? [] : [answer]),
+        ...restMessages(rest, s.viewerId),
+        ...askedBelow.messages,
+      ],
     ).catch(() => NOTHING_ASKED),
   ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
+  // The reader's own Inbox has it, so nobody else's message can be named here. Answered already, there's nothing to answer.
+  const answerText =
+    answer === null || inInbox.answered.has(answer)
+      ? undefined
+      : inInbox.messages.get(answer);
   /** One below it as the viewer left it: what they've answered, it asks no more, read or not (githost#981). */
   const asLeft = <T extends (typeof below)[number]>(m: T): T =>
     answeredOf(m, s.viewerId, inInbox) ? { ...m, asks: null } : m;
@@ -1789,6 +1803,10 @@ async function profileOf(
     })),
     uses,
     links,
+    answering:
+      answer === null || answerText === undefined
+        ? null
+        : { id: answer, text: answerText },
     saidTo: saidToIt === null ? null : saidToIt.filter((x) => reads(x.repo)),
     writeTo: tab !== "overview" ? null : writeToOf(),
     pulls:
