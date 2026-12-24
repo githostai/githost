@@ -45,7 +45,7 @@ const whose = of === undefined ? "your" : `${of}'s`;
     )}
     {(saved.unheard.length > 0 || saved.moreUnheard !== 0 || saved.unread.length > 0) && (
       <>
-        <p class="as-h">githost hasn't checked these yet, so look for this name there yourself:</p>
+        <p class="as-h">githost hasn't checked these yet. Look for this name in each one's keys, Actions and Codespaces secrets, and environments:</p>
         <ul class="as-list">
           {saved.unread.length > 0 && <li>{whose} {list.format(saved.unread)}, which couldn't be read just now</li>}
           {saved.unheard.slice(0, FEW).map((x) => <li><a href={x.href}>{x.name}</a></li>)}

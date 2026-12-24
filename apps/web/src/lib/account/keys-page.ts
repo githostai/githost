@@ -198,10 +198,14 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
       p.kind === "user" ? myOrgs(services) : [],
       gone === undefined
         ? undefined
-        : alsoSaved(services, p, gone.name, {
-            scope: `a${String(p.id)}`,
-            number: gone.number,
-          }),
+        : alsoSaved(
+            services,
+            p,
+            gone.name,
+            gone.number === undefined
+              ? undefined
+              : { scope: `a${String(p.id)}`, number: gone.number },
+          ),
     ]);
   const q = Astro.url.searchParams;
   const what = q.get("did");

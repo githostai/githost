@@ -8,6 +8,7 @@ import {
   removedPath,
   removedText,
 } from "../src/lib/keys-removed.ts";
+import { stamped, without } from "../src/lib/flash.ts";
 
 const at = (path: string): URL => new URL(path, "https://githost.test");
 const said = (name: string, hosts: readonly string[]): string =>
@@ -50,9 +51,17 @@ void test("which key was removed, for where else its name is saved: only from th
   });
   deepStrictEqual(removedKey(at(path)), { name: "NPM", number: 12 });
   for (const other of [
-    "/x?did=gone&key=NPM&was=12",
-    "/x?did=removed&key=NPM&was=1.2",
-    "/x?did=removed&was=12",
+    "/x?did=gone&key=NPM&keygone=12",
+    "/x?did=removed&keygone=12",
   ])
     strictEqual(removedKey(at(other)), undefined, other);
+});
+
+void test("a link from elsewhere can't leave out a key that's still here", async () => {
+  const link = at("/settings/keys?did=removed&key=NPM&keygone=7");
+  strictEqual(await stamped(link, undefined), false);
+  deepStrictEqual(removedKey(at(without(link))), {
+    name: "NPM",
+    number: undefined,
+  });
 });

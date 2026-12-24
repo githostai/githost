@@ -38,7 +38,7 @@ const which = keyNamed(Astro.url);
 // Where else the name of a key just removed is saved, for the owners of its account alone.
 const gone = shut ? undefined : removedKey(Astro.url);
 const home = keysHome(found);
-const also = gone === undefined ? undefined : await alsoSaved(services, home, gone.name, { scope: `r${String(found.repoId)}`, number: gone.number });
+const also = gone === undefined ? undefined : await alsoSaved(services, home, gone.name, gone.number === undefined ? undefined : { scope: `r${String(found.repoId)}`, number: gone.number });
 ---
 <KeysFrame title="Keys" found={found} shut={shut}>
   <PageHeader title="Keys" description={`What ${name}'s agents can use, and where.`}>
