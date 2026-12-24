@@ -46,6 +46,7 @@ Set the rules in that place, and every agent of yours there follows them, whiche
 
 - **In a codespace,** in `~/.claude/settings.json`. They hold for you as well when you use Claude Code there.
 - **On your own computer,** in `~/.githost-runner/settings.json`, which is [for your agents alone](computers.md#limit-what-they-can-reach).
+  It takes `githost-runner` 0.8.0 or later. An older one ignores the file and doesn't say so.
 
 This one has an agent ask before it pushes:
 

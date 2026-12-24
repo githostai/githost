@@ -455,6 +455,12 @@ export function unreadPieces(
     ];
   if (r.held !== null)
     return [{ text: ". " }, ...heldPieces(r.held, r.state, viewer)];
+  // No session of its own, and none on its way: nothing here will read it until somebody starts one.
+  if (r.state === "stopped" && !r.starting)
+    return [
+      { text: `. ${short} isn't running, and reads it when it next starts.` },
+      ...(r.manage ? startIt(login) : []),
+    ];
   if (r.state === "away")
     return [
       {
