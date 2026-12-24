@@ -13,7 +13,7 @@
  * (githost#733). Nobody else is told there's anything they aren't seeing.
  *
  * Whoever can write here can also add one that's ready (ModCards, then mods/[mod].astro), ask one of their agents
- * for one (ModAsk), or take one out (githost#881).
+ * for one (ModAsk), try one that's here on the past month (`?try=<file>`, LateModHere), or take one out (githost#881).
  *
  * Calls: the repository (2), then lib/repo/mods-here.ts (5) and who may be assigned (1). Taking a secret back: the
  * repository, then 1. Asking for a mod: the repository alone.
@@ -90,6 +90,7 @@ const file = q.get("file") ?? "";
 const called = mods.find((m) => m.file === file)?.title ?? OFFERED.find((o) => o.file === file)?.title ?? file;
 const listed = mods.some((m) => m.file === file);
 const asking = mayWrite && q.get("confirm") === "take-out" ? file : null;
+const trying = mayWrite ? q.get("try") : null;
 const confirming = q.get("confirm") === "take-back" ? q.get("name") : null;
 /** Whoever reads the repository reads its mods, so refused is a read that failed, never "none here yet" (githost#135). */
 const unread = read.listing === null;
@@ -124,7 +125,7 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
         </Fragment>
       </PageHeader>
       <div class="stack-lg mods">
-        <ul class="sheet" aria-label="Mods here">{mods.map((m) => <ModFile mod={m} repo={name} ref={ref} allRuns={allRuns} here={here} takeOut={mayWrite ? { asking: asking === m.file, pull: target.kind === "branch" } : undefined} />)}</ul>
+        <ul class="sheet" aria-label="Mods here">{mods.map((m) => <ModFile mod={m} repo={name} repoId={found.repoId} ref={ref} allRuns={allRuns} here={here} acts={mayWrite ? { takingOut: asking === m.file, trying: trying === m.file, pull: target.kind === "branch" } : undefined} />)}</ul>
         {ready.length > 0 && <ModCards mods={ready} here={here} />}
         {mayWrite && <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} />}
         {shown !== null && <ModSecrets secrets={shown} repo={name} ref={ref} here={here} confirming={confirming} />}

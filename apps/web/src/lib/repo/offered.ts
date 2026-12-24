@@ -13,6 +13,7 @@ import {
   wouldHavePast,
   type Offered,
   type Tried,
+  type TryPlan,
 } from "./mods-offered";
 import type { Services } from "../services/request";
 import * as CommitsClient from "@githost/repo/commits-client";
@@ -42,28 +43,40 @@ export function whereTo(
     : { kind: "branch", branch: patchBranch(login), from: branch };
 }
 
-/** What `mod` would do in the repository, tried by `login`. 1 subrequest on a schedule, else PAST_ASKS at most. */
-export async function tryOffered(
+/** One trial of the mod in `file`: with `code`, that text; without, the file as the repository runs it. 1 subrequest. */
+const ask = (
   s: Services,
   repoId: number,
-  mod: Offered,
+  mod: { readonly file: string; readonly code?: string },
+  on: object,
+) =>
+  onRepo(s, "repo try mod", (a) =>
+    PushHooksClient.tryMod(a, repoId, { ...mod, on }),
+  );
+
+/** What `mod` would do for `login` if its schedule came now. 1 subrequest. */
+async function tryNow(
+  s: Services,
+  repoId: number,
+  mod: { readonly file: string; readonly code?: string },
   login: string,
 ): Promise<Tried> {
-  const code = codeFor(mod, login, unpicked(login));
-  const ask = async (on: object) =>
-    onRepo(s, "repo try mod", (a) =>
-      PushHooksClient.tryMod(a, repoId, { file: mod.file, code, on }),
-    );
-  if (mod.scheduled) {
-    const now = await ask({ schedule: true });
-    if ("events" in now)
-      throw new Error("a schedule's trial answered the past");
-    return wouldHave(now, login);
-  }
+  const now = await ask(s, repoId, mod, { schedule: true });
+  if ("events" in now) throw new Error("a schedule's trial answered the past");
+  return wouldHave(now, login);
+}
+
+/** What `mod` would have done for `login` in the past month. PAST_ASKS subrequests at most. */
+async function tryPast(
+  s: Services,
+  repoId: number,
+  mod: { readonly file: string; readonly code?: string },
+  login: string,
+): Promise<Tried> {
   const pages: PastTrial[] = [];
   let before: number | null | undefined;
   while (pages.length < PAST_ASKS && before !== null) {
-    const page = await ask({
+    const page = await ask(s, repoId, mod, {
       past: { days: PAST_DAYS, ...(before === undefined ? {} : { before }) },
     });
     if (!("events" in page))
@@ -72,6 +85,35 @@ export async function tryOffered(
     before = page.next;
   }
   return wouldHavePast(pages, login);
+}
+
+/** What offered mod `mod` would do in the repository, tried by `login`. 1 subrequest on a schedule, else PAST_ASKS at most. */
+export async function tryOffered(
+  s: Services,
+  repoId: number,
+  mod: Offered,
+  login: string,
+): Promise<Tried> {
+  const file = {
+    file: mod.file,
+    code: codeFor(mod, login, unpicked(login)),
+  };
+  return await (mod.scheduled ? tryNow : tryPast)(s, repoId, file, login);
+}
+
+/** What the repository's own mod in `file` would do, as `plan` has it tried. PAST_ASKS + 1 subrequests at most. */
+export async function tryHere(
+  s: Services,
+  repoId: number,
+  file: string,
+  plan: TryPlan,
+  login: string,
+): Promise<{ readonly past: Tried | null; readonly now: Tried | null }> {
+  const [past, now] = await Promise.all([
+    plan.past ? tryPast(s, repoId, { file }, login) : null,
+    plan.schedule ? tryNow(s, repoId, { file }, login) : null,
+  ]);
+  return { past, now };
 }
 
 /** Commit offered mod `mod` with `code`. False: there's a file by its name already. 1 subrequest. */
