@@ -9,7 +9,7 @@
 // stands now, its spend and its acts are there, and not said again for its current session.
 // While it's the agent's current session the top keeps up with it (components/agents/KeepsUp.astro).
 // Calls: sessionPage's 18 at most, then its goal's repository 1 and its title 1, plus the shell's
-// two: 22; and 4 more where it left wiki pages (readWikiLeft). Words to it are 3 calls, then a redirect; publishing
+// two: 22; and 6 more where it left wiki pages (readWikiLeft 4, whether the viewer asked it to merge them 2). Words to it are 3 calls, then a redirect; publishing
 // or discarding those pages is 2.
 import BackLink from "../../../../components/BackLink.astro";
 import { wokenWhen } from "../../../../lib/account/woken-from";
@@ -27,10 +27,11 @@ import { CLOSED_THERE, asleepOff, offOf, offWas, offWords, restingSince } from "
 import { wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { pressWikiLeft, readWikiLeft } from "../../../../lib/account/wiki-left";
-import { wikiIsAll, wikiKept } from "../../../../lib/account/wiki-left-words";
 import KeepsUp from "../../../../components/agents/KeepsUp.astro";
 import PullRows from "../../../../components/agents/PullRows.astro";
 import { pullsShown } from "../../../../lib/account/agent-pulls";
+import { askedToMergeAt, wikiIsAll, wikiKept } from "../../../../lib/account/wiki-left-words";
+import { repliesTo } from "../../../../lib/inbox/read";
 import KeptWork from "../../../../components/agents/KeptWork.astro";
 import WikiLeft from "../../../../components/agents/WikiLeft.astro";
 import { placesOf } from "../../../../lib/account/profile";
@@ -42,8 +43,9 @@ import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githos
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { namesNobody } from "../../../../lib/started";
-import { agentNamed, agentPath, agentsPath, blobPath, orgAgentsPath, loginParam, ownCodespacePath, pullPath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentNamed, agentPath, agentsPath, blobPath, branchesPath, messagesPath, orgAgentsPath, loginParam, ownCodespacePath, pullPath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
+import { wikiPath } from "../../../../lib/wiki";
 import { closedThere, endedWords, endedDetail, goalHref, goalWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
 import { usedTokens } from "../../../../lib/session-words";
 import { sessionActs } from "../../../../lib/acts";
@@ -96,6 +98,11 @@ if (Astro.request.method === "POST") {
   }
   const written = await writeToAgent(services, name, form);
   const back = new URLSearchParams(written === null ? {} : "done" in written ? { done: written.done } : { failed: written.failed });
+  // Asked to merge its wiki pages: said beside them at once, since the message may take a moment to be read back.
+  if (written !== null && "done" in written && form.get("merge") === "1") {
+    back.set("merging", "1");
+    return Astro.redirect(`${Astro.url.pathname}?${back}#wiki-left`, 303);
+  }
   if (written !== null && String(form.get("action")) !== "message") back.set("write", "comment");
   return Astro.redirect(written === null ? Astro.url.pathname : `${Astro.url.pathname}?${back}#write`, 303);
 }
@@ -167,9 +174,15 @@ const repo = await goalRepo(services, goalFull);
 const deleted = read.transcriptDeleted;
 // The wiki pages it left unpublished, with what publishing would change.
 const keptWiki = wikiKept(s.kept);
-const wikiLeft = keptWiki === null ? null : await readWikiLeft(services, keptWiki, asked.getAll("clash"));
+const wikiRead = keptWiki === null ? null : await readWikiLeft(services, keptWiki, asked.getAll("clash"));
+const wikiGone = wikiRead !== null && "gone" in wikiRead ? wikiRead : null;
+const wikiLeft = wikiRead !== null && !("gone" in wikiRead) ? wikiRead : null;
+// Asked already to merge them: by the viewer, who reads here what they wrote it.
+const askedMerge = wikiLeft === null || !wikiLeft.mayPublish || wikiLeft.published || s.endedAt === null
+  ? null
+  : askedToMergeAt(wikiLeft, (await repliesTo(services, name, s.endedAt)) ?? []);
 // Where that's all there was to keep, the pages say it, and the branch and commit are folded under them.
-const wikiAlone = wikiLeft !== null && wikiIsAll(s.kept);
+const wikiAlone = wikiRead !== null && wikiIsAll(s.kept);
 const first = read.transcript === null ? null : rowsOf(read.transcript, 1, goalFull);
 const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? await goalTitle(services, repo, s.goal.number) : null;
 // Words to it go on its goal, where this session's work is: a comment that mentions it there, or,
@@ -324,9 +337,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {!wikiAlone && unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
           <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}
-        {s.kept !== null && s.kept.length > 0 && !wikiAlone && <KeptWork kept={s.kept} computer={s.place === "githost" ? null : runner} counted={read.notPushed !== null} />}
-        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} published={asked.getAll("published")} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
-        {wikiAlone && s.kept !== null && <details class="ss-where">
+        {s.kept !== null && s.kept.length > 0 && !wikiAlone && <KeptWork kept={wikiGone === null ? s.kept : s.kept.filter((k) => k.repository !== wikiGone.wiki)} computer={s.place === "githost" ? null : runner} counted={read.notPushed !== null} />}
+        {wikiGone !== null && <p class="ss-went" id="wiki-left">githost had kept changes {short} left for <a href={wikiPath(wikiGone.repo)}>{wikiGone.repo}'s wiki</a> on a branch, and that branch was deleted. For 90 days after that, the wiki's <a href={branchesPath(wikiGone.wiki)}>Branches page</a> can restore it.</p>}
+        {wikiLeft !== null && <WikiLeft merging={askedMerge ?? (asked.get("merging") === "1" ? "now" : null)} messages={messagesPath(name)} left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} published={asked.getAll("published")} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
+        {wikiAlone && wikiGone === null && s.kept !== null && <details class="ss-where">
           <summary>Where githost keeps it</summary>
           <KeptWork kept={s.kept} computer={null} counted={false} />
         </details>}

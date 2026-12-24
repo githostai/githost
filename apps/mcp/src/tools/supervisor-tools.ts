@@ -919,7 +919,7 @@ function nowOf(
   return n === undefined || read.unread.has(agentId) ? {} : { now: nowOut(n) };
 }
 
-/** Whether it's moving, as its home answers it. A home on the release before (59) sends none of it (#931). */
+/** Whether it's moving, as its home answers it. */
 type Moving = Pick<
   Awaited<ReturnType<typeof TenantClient.feedAgentsNow>>["agents"][number],
   "said" | "lastActiveAt" | "goal"
@@ -927,12 +927,7 @@ type Moving = Pick<
 
 /** What it last said, when it last did something and its goal, as `agents` answers them; nothing where they weren't read. */
 function movingOf(m: Moving | undefined) {
-  if (
-    m?.said === undefined ||
-    m.lastActiveAt === undefined ||
-    m.goal === undefined
-  )
-    return {};
+  if (m === undefined) return {};
   return {
     said:
       m.said === null

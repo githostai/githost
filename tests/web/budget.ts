@@ -248,8 +248,8 @@ export const CEILINGS: Record<string, number> = {
   // itself (auth's page read) and what it may use (2), for its header, the transcript's first page, the names, the owner's runners,
   // its activity (its acts, 4), its pull requests (1), what woke it (2) and what it hasn't pushed (1); then its goal's repository and title (2), plus the shell's 2;
   // and, waiting for a place, how many of its owner's agents run at once (1), in place of what it hasn't pushed.
-  // And where it left wiki pages, the wiki (2) and what they'd change (2).
-  "agents/[...name]/sessions/[id].astro": 26,
+  // And where it left wiki pages, the wiki (2), what they'd change (2) and whether the viewer asked it to merge them (2).
+  "agents/[...name]/sessions/[id].astro": 28,
   "agents/index.astro": 23, // a message refused because its readers changed: the agent by login, its chain, their names (3) and its issue's repository (1), with no stops; at most, whatever the number of agents: your organizations (2), what each agent last said (its owners, up to four of their lists, the names: 6; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), what stopped by itself (6), the titles of what the page names (1), where a row asked you in a comment, what it asked and which of those repositories you read (2, lib/account/asked-in.ts), what agents asked you and can't go on without (3, lib/home/ready.ts readQuestions), plus the shell's 2 (lib/account/spoke.ts): 23
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2

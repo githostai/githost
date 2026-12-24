@@ -32,6 +32,16 @@ const conflict = (type: string, message: string): HttpError =>
 const isLate = (q: Question.Val): boolean =>
   q.endedAt !== null && q.input !== null;
 
+/**
+ * The oldest of `late` that `person` may answer: asked on their computer or codespace, or on one of its organization's.
+ */
+const oldestFor = (
+  context: Account.Context,
+  late: readonly Question.Val[],
+  person: number,
+): Question.Val | undefined =>
+  late.find((q) => q.whose === person || q.whose === context.entity.ownerId);
+
 /** Whether the agent and its person are still those of when it was asked, and the conversation it's from is kept. */
 const itsOwnStill = (context: Account.Context, q: Question.Val): boolean => {
   const { retiredAt, revokedAt } = context.entity;
@@ -210,7 +220,7 @@ async function answer(
     if (body.answer === "yes") {
       QuestionSql.remove(sql, id);
       const kept = PermissionOps.keepLate(context, q, principal, now);
-      QuestionOps.wrote(context, now);
+      QuestionOps.wrote(context, now, true);
       return kept;
     }
     if (body.replies !== null) QuestionReplyOps.requireFits(q, body.replies);
@@ -248,7 +258,7 @@ async function answer(
       through: QuestionOps.throughOf(principal),
       at: now,
     });
-    QuestionOps.wrote(context, now);
+    QuestionOps.wrote(context, now, true);
     return QuestionSql.select(sql, id) ?? q;
   });
 }
@@ -258,6 +268,7 @@ export {
   goesLate,
   isLate,
   messageOf,
+  oldestFor,
   ranOut,
   replacedBy,
   settle,

@@ -11998,7 +11998,10 @@ void describe("server rendering", () => {
       });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
-      assert.doesNotMatch(form, /is left\.|data-left=|isn't billed/);
+      assert.doesNotMatch(
+        form,
+        /is left\.|data-left=|doesn(?:'|&#39;)t bill you/,
+      );
       // A start refused for it comes back to the note, and says nothing failed.
       const start = await ask("/codespaces", {
         action: "start",
@@ -12261,6 +12264,15 @@ void describe("server rendering", () => {
     );
     assert.match(filled, /name="repo"[^>]*value="acceptance\/atlas"/);
     assert.match(filled, /name="ref"[^>]*value="main"/);
+    // Prices where a limit makes them count, or that it isn't billed: both at once left people asking which.
+    assert.notEqual(
+      /for each hour/.test(filled),
+      /doesn(?:'|&#39;)t bill you/.test(filled),
+    );
+    assert.equal(
+      /for each hour/.test(filled),
+      /class="cn-rate"[^>]*>\$/.test(filled),
+    );
     const make = (over: Record<string, string>) =>
       send(
         NEW,

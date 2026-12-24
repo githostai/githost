@@ -30,7 +30,7 @@ const CHANGES: ReadonlyMap<Events.Def["type"], "adds" | "rewrites"> = new Map<
 ]);
 
 /**
- * What `issue` offers after `type`, as it stands now, newest first and one an author: undefined where
+ * What `issue` offers after `event`, as it stands now, newest first and one an author: undefined where
  * there's nothing to send. That's an event that offers nothing, an issue that isn't closed as done or
  * closed over 9 days ago, and a close or a new comment with no offer; an edit, a delete or a restore
  * says so too, since it may have taken one back.
@@ -39,10 +39,10 @@ function offersOf(
   sql: SqlStorage,
   origin: string,
   issue: IssuesSql.IssueRow,
-  type: Events.Def["type"],
+  event: Pick<Events.Def, "type" | "payload">,
   now: number,
 ): readonly Outcomes.Offered[] | undefined {
-  const change = CHANGES.get(type);
+  const change = CHANGES.get(event.type);
   const { closedAt } = issue;
   if (
     change === undefined ||
@@ -74,10 +74,15 @@ function offersOf(
   }
   // An agent whose merged pull request closes the issue seldom writes there again: its description says what it made
   // (githost/githost#1016). What was said on the issue comes first.
+  // The close names that pull request itself, so closing many by hand reads nothing here.
+  const by =
+    offers.length >= LAST
+      ? null
+      : event.type === "issues.closed"
+        ? event.payload["pull"]
+        : IssuesSql.selectClosedWith(sql, issue.number, closedAt).pull;
   const pull =
-    offers.length < LAST
-      ? IssuesSql.selectClosingPull(sql, issue.number)
-      : undefined;
+    typeof by === "number" ? IssuesSql.selectMerged(sql, by) : undefined;
   if (
     pull !== undefined &&
     isAgentId(pull.authorId) &&

@@ -129,6 +129,7 @@ const endedSession: AgentSession = {
   unheardSince: null,
   asleepWhy: null,
   wokeUnread: null,
+  restartFailed: null,
   queued: false,
   wokenBy: null,
   wokenAt: null,
