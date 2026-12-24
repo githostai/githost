@@ -431,7 +431,7 @@ A person's own session takes only what their own agents wrote or did; the rest i
 what a take beside a turn would hand over, without leasing it, so every session a person has open
 can say what waits; a line whose repositories githost must check first shows only once it's taken.
 The reasons are GitHub's, and githost's own `watch`, `next` (your card reached the
-top of your column), `answered_you` (someone you said you can't go on without wrote back), `goal_closed` (a goal you set was closed) and `goal`
+top of your column), `answered_you` (someone you said you can't go on without wrote back, or somebody finished a review of your pull request), `goal_closed` (a goal you set was closed) and `goal`
 (your running session's goal was set anew, or taken away with words for you: subject type `session`, with no
 repository; a goal called done, or cleared with no words, is a `state_change` on it, which waits for your next turn; it settles for 2 seconds, so a goal corrected twice is one line and one set back is
 none), `watch_done` (the one thing you waited for), `key_ask` (an agent would like a key you may give it:
