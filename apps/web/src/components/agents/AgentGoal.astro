@@ -44,11 +44,12 @@ const session = live === undefined ? "none" : live.queued ? "waiting" : live.sta
   )}
   {/* Called done just now, it has no goal here any more, so GoalForms isn't there to say what it still has. */}
   {a.goal === null && viewer !== null && mayAct && acted?.called === "sent" && acted.verdict === "done" && acted.agent.toLowerCase() === login.toLowerCase() && (
-    <div data-live-keep={`holds-${String(a.agent.id)}`}><StillHolds server:defer agent={login} short={short} /></div>
+    <div class="holds-in" data-live-keep={`holds-${String(a.agent.id)}`}><StillHolds server:defer agent={login} short={short} /></div>
   )}
 </div>
 <style>
   /* No box of its own, so an empty one takes no gap from the page's column. */
   .live-bit { display: contents; }
+  .holds-in { padding-inline: var(--head-inset); }
   .acts { margin-top: calc(var(--space-inline) - var(--gap-section)); padding-inline: var(--head-inset); }
 </style>

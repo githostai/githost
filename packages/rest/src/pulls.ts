@@ -55,7 +55,7 @@ import {
   type WireLineComment,
   type WireReview,
 } from "@githost/repo/pulls-client";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import * as TenantClient from "@githost/repo/tenant";
 import { readable as readReadable } from "@githost/repo/reads";
 import { HttpError } from "@githost/lib/http-error";
@@ -408,9 +408,11 @@ function forksOf(seen: PullsSeen): (repoId: number) => ForkNaming | undefined {
   };
 }
 
-/** The repositories a pull names besides its own: a fork's head. */
+/** The repositories a pull names besides its own: a fork's head, where the fork was ever here (Pulls.NEVER_HERE). */
 const forkIdsOf = (d: DirectoryRepo, p: Pulls.Stored): number[] =>
-  p.head.repoId === d.id ? [] : [p.head.repoId];
+  p.head.repoId === d.id || p.head.repoId === Pulls.NEVER_HERE
+    ? []
+    : [p.head.repoId];
 
 /** A review's or line comment's author, and the agents it asked to look now. */
 export const saidIds = (
