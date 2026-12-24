@@ -256,6 +256,14 @@ export function toolWhat(name: string, input: Json, cwd = ""): string {
       return s(input.summary) !== ""
         ? s(input.summary)
         : first(s(input.message));
+    case "AskUserQuestion": {
+      const asked: unknown = Array.isArray(input.questions)
+        ? input.questions[0]
+        : undefined;
+      return typeof asked === "object" && asked !== null
+        ? first(s((asked as Json).question))
+        : "";
+    }
     case "TodoWrite":
       return Array.isArray(input.todos) ? `${input.todos.length} to-dos` : "";
   }

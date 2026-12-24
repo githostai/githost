@@ -506,7 +506,9 @@ function stepsWords(all: readonly Step[]): string {
     (s) => s.kind !== "tool" || endedAs(s) !== "refused",
   );
   if (steps.length === 0 && all.length > 0)
-    return all.length === 1 ? "1 step refused" : `${all.length} steps refused`;
+    return all.length === 1
+      ? "1 step was refused"
+      : `${all.length} steps were refused`;
   const tools = steps.filter((s): s is Tool => s.kind === "tool");
   const count = (names: string[]) =>
     tools.filter((t) => names.includes(toolBase(t.name))).length;
@@ -535,7 +537,11 @@ function stepsWords(all: readonly Step[]): string {
   const sent = count(["send"]);
   if (sent > 0)
     said.push(sent === 1 ? "sent a message" : `sent ${sent} messages`);
+  const asked = count(["AskUserQuestion"]);
+  if (asked > 0)
+    said.push(asked === 1 ? "asked a question" : `asked ${asked} questions`);
   const known = new Set([
+    "AskUserQuestion",
     ...SUBAGENT_TOOLS,
     "send",
     "Bash",
@@ -806,7 +812,11 @@ function EndedView({ as, count }: { as: Ended; count?: number }) {
   return (
     <span className={as === "failed" ? "tx-err" : "tx-no"}>
       {count === undefined ? "" : `${count} `}
-      {as === "unanswered" ? "not answered" : as}
+      {as === "unanswered"
+        ? "not answered"
+        : as === "refused" && count === undefined
+          ? "was refused"
+          : as}
     </span>
   );
 }

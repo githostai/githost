@@ -714,6 +714,13 @@ void test("a message to a subagent says what it's about, not the id it went to",
     "Sort the names",
   );
   assert.equal(
+    toolWhat("AskUserQuestion", {
+      questions: [{ question: "Which color?", options: [] }],
+    }),
+    "Which color?",
+  );
+  assert.equal(toolWhat("AskUserQuestion", {}), "");
+  assert.equal(
     toolWhat("SendMessage", { to, message: "Sort the names.\nThen stop." }),
     "Sort the names.",
   );
