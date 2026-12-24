@@ -11,6 +11,10 @@
 .paged-bare {
   display: contents;
 }
+/* A stack spaces its own children, and a bare one's pager isn't one of them. */
+.stack > * + .paged-bare > * {
+  margin-top: var(--gap-rows);
+}
 .pagination,
 .pager {
   display: flex;

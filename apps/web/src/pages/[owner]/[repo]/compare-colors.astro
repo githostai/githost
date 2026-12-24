@@ -1,7 +1,7 @@
 ---
 /**
  * A comparison's changes alone, once their syntax colors are ready or five seconds have passed, for its page
- * to color the lines it already shows (lib/late-colors.ts). The page asks only when some weren't ready, with
+ * to color the lines it already shows (lib/late-colors.ts). The page asks only when some weren't ready, and again while some still aren't, with
  * its own query (compare.astro). Whoever may read the comparison may read this.
  *
  * It isn't under `compare/`, where every name is a branch's.
@@ -34,5 +34,8 @@ const compared = await code
     throw e;
   });
 if (typeof compared === "number") return nothing(compared);
+// Some still aren't ready: the page asks here again, and a stranger's kept copy of this one would be all it got.
+const again = compared.hlLate === true ? Astro.url.pathname + Astro.url.search : undefined;
+if (again !== undefined) Astro.response.headers.set("cache-control", "private, no-store");
 ---
-<Diff files={compared.files ?? []} split={q.get("diff") === "split"} spacesHidden={q.get("w") === "1"} summary={false} />
+<Diff files={compared.files ?? []} split={q.get("diff") === "split"} spacesHidden={q.get("w") === "1"} summary={false} colors={again} />

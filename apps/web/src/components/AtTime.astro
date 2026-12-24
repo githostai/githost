@@ -1,0 +1,108 @@
+---
+/**
+ * Going to a time in a list of what happened: a day and an hour to choose, and once one is, what the list then holds,
+ * with the hour (or day) either side of it. The page reads its address with lib/events/stretch.ts atTime, and shows
+ * what happened in the stretch, then what came before it (githost/githost#998).
+ *
+ * @example <AtTime id="feed-h" title="Events" noun="event" at={at} on={on} now={now} count={12} prior={undefined} more={false} />
+ */
+import Button from "./Button.astro";
+import { plural } from "../lib/format";
+import { beside, dayChoices, hourChoices, lengthWord, momentWords, stretchPath, stretchWords, type AtTime, type Place } from "../lib/events/stretch";
+interface Props {
+  /** The heading's id, for the list's region to be named by. */
+  id: string;
+  /** What the list is called where no time is chosen: heard only. */
+  title: string;
+  /** What one of the things listed is called. */
+  noun: "event" | "update";
+  at: AtTime;
+  on: Place;
+  now: number;
+  /** How many of the page's things happened in the stretch. */
+  count: number;
+  /** When the newest thing before the stretch happened, where the page has one. */
+  prior: number | undefined;
+  /** The page ended before the stretch did: the rest of it is on the next. */
+  more: boolean;
+}
+const { id, title, noun, at, on, now, count, prior, more } = Astro.props;
+const { stretch, ahead, picked } = at;
+const nothing = noun === "event" ? "Nothing you can see happened then" : "No updates then";
+---
+{stretch === undefined && <h2 id={id} class="sr-only">{title}</h2>}
+<div class="at">
+<form method="get" action={on.path} class="go" aria-label="Go to a time">
+  {Object.entries(on.keep ?? {}).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+  <label for={`${id}-day`}>Go to</label>
+  <select id={`${id}-day`} name="day">
+    {dayChoices(now).map((d) => <option value={d.value} selected={d.value === picked.day}>{d.text}</option>)}
+  </select>
+  <select name="hour" aria-label="Hour">
+    {hourChoices().map((h) => <option value={h.value} selected={h.value === picked.hour}>{h.text}</option>)}
+  </select>
+  <Button type="submit">Go</Button>
+</form>
+{stretch !== undefined && (
+  <div class="when">
+    <h2 id={id}>{stretchWords(stretch, now)}</h2>
+    <p>
+      {count > 0
+        ? more
+          ? `The latest ${plural(count, noun)} of it. Older has the rest.`
+          : `${plural(count, noun)}, latest first.`
+        : prior !== undefined
+          ? `${nothing}. The last thing before it was ${momentWords(prior, now)}.`
+          : more
+            ? "Nothing to show from the end of it. Older looks further back."
+            : `${nothing}, or before it.`}
+    </p>
+    <p class="steps">
+      <a href={stretchPath(beside(stretch, -1), on)}>The {lengthWord(stretch)} before</a>
+      {stretch.to <= now && <a href={stretchPath(beside(stretch, 1), on)}>The {lengthWord(stretch)} after</a>}
+    </p>
+  </div>
+)}
+{ahead !== undefined && <p class="when">{stretchWords(ahead, now)} hasn't come yet, so this is the newest. <a href={stretchPath({ from: ahead.from - 86_400_000, to: ahead.to - 86_400_000 }, on)}>See the same time a day earlier</a></p>}
+</div>
+<style>
+  /* One block, so a page's own stack spaces it from what's around it. */
+  .at {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-rows);
+  }
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-inline);
+    margin: 0;
+  }
+  .go label {
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
+  }
+  .go select {
+    width: auto;
+    min-width: 0;
+  }
+  .when {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--fg-muted);
+  }
+  .when h2 {
+    margin: 0;
+    font-size: var(--text-md);
+    color: var(--fg-default);
+  }
+  .when p {
+    margin: var(--space-line) 0 0;
+  }
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-parts);
+  }
+</style>

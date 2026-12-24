@@ -2074,6 +2074,11 @@ void describe("server rendering", () => {
     );
     assert.match(asked, /Revoke grace and 2 agents</);
     assert.match(asked, /A person's account can't be restored/);
+    // And what becomes of the work only those agents have (githost#555).
+    assert.match(
+      asked,
+      /What those agents hadn(?:'|&#39;)t pushed is kept where each one ran\. On githost(?:'|&#39;)s machines, that(?:'|&#39;)s until the agent is retired\./,
+    );
     // She's told why, so it's asked for, and nothing happens until it's said (githost#766).
     assert.match(
       asked,
@@ -3070,6 +3075,11 @@ void describe("server rendering", () => {
       colorsOf(await (await read(`compare?pull=7&onto=main&${query}`)).text()),
       `compare-colors?pull=7&onto=main&${query}`,
     );
+    // Colors that take longer than a wait: the answer says where to ask again, and nobody keeps it.
+    const long = "compare-colors?base=main&head=topic%2F001";
+    const some = await read(long);
+    assert.equal(colorsOf(await some.text()), long);
+    assert.match(some.headers.get("cache-control") ?? "", /no-store/);
     // A comparison with nothing changed has none to wait for.
     assert.equal(
       colorsOf(await (await read("compare?base=main&head=main")).text()),
@@ -8595,6 +8605,16 @@ void describe("server rendering", () => {
     assert.match(
       await get("/orgs/acceptance/settings?confirm=delete"),
       /<strong>Goes with it:<\/strong> other people's private forks of its private repositories\./,
+    );
+    // What its agents hadn't pushed isn't lost at once: it's in their folders, which go with the rest (githost#555).
+    const goes = await get("/orgs/acceptance/settings?confirm=delete");
+    assert.match(
+      goes,
+      /Its 1 working agent stops now, and what it hasn(?:'|&#39;)t pushed is only in its folder, where it ran\./,
+    );
+    assert.match(
+      goes,
+      /messages and transcripts, and their folders on githost(?:'|&#39;)s machines;/,
     );
     // And each of its computers, which a restore doesn't add back.
     assert.match(
