@@ -441,7 +441,8 @@ function latestOf(...times: readonly (number | null)[]): number | null {
  * counted to REPOS_COUNTED: its own rows here, and its grants at other Tenants. One an agent made is counted by those
  * of the agent above it that a person made (as in ViewsOps.agentRepos), or its own if more. A fixed number of rows an
  * agent. Its roles too for whoever `manages` them: one an agent made has only its own rows at other Tenants, and this
- * home may not have heard of them all, so its highest is told only where neither it nor the agent above has any.
+ * home may not have heard of them all, so its highest is told only where neither it nor the agent above has any,
+ * or where one it was given is already the highest there is.
  * Where its newest session stands, and what it did that left nothing on githost, only for one whose
  * statuses the caller `reads`.
  */
