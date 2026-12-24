@@ -84,8 +84,15 @@ export default async function walk(w: Walk): Promise<void> {
     await answers("wake", { ok: false, error: REFUSED, cause: "no-plugin" }),
   );
 
-  const read = await call("GET", `${sessions}/${first}`, seed.token);
-  const ending = field(read, "ending");
+  // The refusal reaches its account a moment after the computer gives it.
+  let ending: unknown = null;
+  for (let n = 0; n < 20 && ending === null; n++) {
+    if (n > 0) await page.waitForTimeout(500);
+    ending = field(
+      await call("GET", `${sessions}/${first}`, seed.token),
+      "ending",
+    );
+  }
   check(
     "REST names the cause and the act",
     field(ending, "cause") === "no-plugin" && field(ending, "next") === "renew",
@@ -171,11 +178,11 @@ export default async function walk(w: Walk): Promise<void> {
   await head.locator(`${RENEW}:visible`).first().click();
   await page.getByRole("button", { name: `Renew mara/${NAME}` }).click();
   check("a fresh session starts there", await answers("fresh", up()));
-  const after = await saying(`/agents/mara/${NAME}`, "main", /Working/);
+  const after = await saying(`/agents/mara/${NAME}`, ".ah", /Working/);
   check(
     "it's at work, and nothing is wrong",
-    !WHY.test(after),
-    after.slice(0, 600),
+    /Working/.test(after) && !WHY.test(after),
+    after,
   );
   await looks("renew-after");
 }
