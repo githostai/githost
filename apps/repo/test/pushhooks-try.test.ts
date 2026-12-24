@@ -16,6 +16,7 @@ import {
   ROUTES,
   type CallRequest,
   type EventRequest,
+  type PreReceiveRequest,
   type RegisterRequest,
 } from "@githost/hooks/contract";
 import { openDoor } from "@githost/hooks/door";
@@ -167,6 +168,20 @@ async function world(): Promise<World> {
         return Response.json([
           { ran: true, result: await runtime.register(mod), ms: 1 },
         ]);
+      if (path === ROUTES.preReceive)
+        return Response.json([
+          {
+            ran: true,
+            result: await runtime.preReceive(
+              mod,
+              (JSON.parse(init.body) as PreReceiveRequest).mods[0]?.input ?? {
+                pusher: { name: "", kind: "user" },
+                refs: [],
+              },
+            ),
+            ms: 1,
+          },
+        ]);
       if (path === ROUTES.event)
         return Response.json({
           ran: true,
@@ -317,6 +332,14 @@ interface Seen {
   readonly label?: { readonly name: string };
   readonly sender: { readonly login: string };
   readonly comment?: { readonly body: string };
+  /** A push's, for a hook that judges it. */
+  readonly ref: string;
+  readonly pusher: { readonly name: string };
+  readonly changes: readonly {
+    readonly path: string;
+    readonly size?: number;
+    readonly new?: string;
+  }[];
 }
 interface Handle {
   log(...parts: unknown[]): void;
@@ -325,7 +348,11 @@ interface Handle {
   start(what: object): void;
   fetch(url: string, init?: object): Promise<Response>;
 }
-type Hook = ($: Handle, e: Seen) => unknown;
+type Hook = (
+  $: Handle,
+  e: Seen,
+  next: (e: Seen) => Promise<unknown>,
+) => unknown;
 
 /** A module that registers one hook called `name`, or several. */
 const one = (
@@ -473,6 +500,95 @@ describe("a trial of an event", () => {
       403,
       expect.stringContaining("trying a mod on this event takes"),
     ]);
+  });
+
+  it("judges files somebody makes up, as a push of theirs that adds them", async () => {
+    const w = await world();
+    const sizes: number[] = [];
+    const mod = several([
+      [
+        "pre-receive",
+        "noDrops",
+        ($, e, next) => {
+          const c = e.changes.find((x) => x.new?.includes("DROP") === true);
+          return c === undefined
+            ? next(e)
+            : { refuse: `${c.path} by ${e.pusher.name} to ${e.ref}` };
+        },
+        { content: true, paths: ["db/**"], partial: true },
+      ],
+      [
+        "pre-receive",
+        "small",
+        ($, e, next) => {
+          sizes.push(...e.changes.map((c) => c.size ?? -1));
+          return next(e);
+        },
+      ],
+      ["pre-receive", "docs", () => ({ refuse: "no" }), { paths: ["docs/**"] }],
+      [
+        "pre-receive",
+        "tags",
+        () => ({ refuse: "no" }),
+        { ref: "refs/heads/v*" },
+      ],
+      ["push", "after", () => undefined],
+    ]);
+    const t = await w.tried(mod, {
+      files: [
+        { path: "db/1.sql", text: "DROP TABLE a" },
+        { path: "video.mov", size: 50_000_000 },
+      ],
+    });
+    expect(t.on).toMatchObject({ event: "push", from: "made-up", by: "octo" });
+    expect(t.hooks.map((h) => [h.hook, h.outcome, h.message ?? h.why])).toEqual(
+      [
+        ["noDrops", "refuse", "db/1.sql by octo to refs/heads/main"],
+        // It answers with what the one under it said.
+        ["small", "refuse", "db/1.sql by octo to refs/heads/main"],
+        ["docs", null, expect.stringContaining("it covers docs/**")],
+        ["tags", null, expect.stringContaining("it covers refs/heads/v*")],
+        ["after", null, expect.stringContaining("it hears push")],
+      ],
+    );
+    expect(sizes).toEqual([12, 50_000_000]);
+    const elsewhere = await w.tried(mod, {
+      files: [{ path: "a.md", text: "DROP" }],
+      ref: "v2",
+    });
+    expect(elsewhere.hooks.map((h) => h.outcome)).toEqual([
+      null,
+      "not-reached",
+      null,
+      "refuse",
+      null,
+    ]);
+  });
+
+  it("says what's wrong with files it can't make a push of", async () => {
+    const w = await world();
+    const judge = one("pre-receive", "judge", () => undefined, {}, {});
+    const text = "x";
+    for (const [on, says] of [
+      [{ files: [] }, "a list of 1 to 20 files"],
+      [{ files: [{ path: "../a", text }] }, "each has a path"],
+      [{ files: [{ path: "a" }] }, "a has its text, or"],
+      [{ files: [{ path: "a", size: 12 }] }, "a has its text, or"],
+      [{ files: [{ path: "a", text, size: 99_999 }] }, "a has its text, or"],
+      [{ files: ["a", "a"].map((path) => ({ path, text })) }, "each path once"],
+      [
+        { files: [{ path: "a", text: "x".repeat(262_145) }] },
+        "256 KiB of text",
+      ],
+      [{ files: [{ path: "a", text }], number: 1 }, "and nothing else"],
+      [{ files: [{ path: "a", text }], ref: "a..b" }, "on.ref"],
+    ] as const) {
+      const got = await w.ask(OCTO, judge, { on });
+      expect([got.status, got.text]).toEqual([
+        422,
+        expect.stringContaining(says),
+      ]);
+    }
   });
 
   it("says what githost would refuse, and who wouldn't hear", async () => {
