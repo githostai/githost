@@ -3,8 +3,9 @@
 // and its budget. A start is two calls in turn: the budget, the start. A refusal comes back beside what
 // it's about, with everything typed kept.
 //
-// Bounds, in subrequests: claudeHere 1; startPost at most 12 (its goal's repository 4: whether it opens it 1, then
-// whether the viewer reads it 1, or adding the agent there 3; the role 2; the budget 2; where it runs 2; the start 2).
+// Bounds, in subrequests: claudeHere 1; startPost at most 9: the agent by its login 1, whether it opens its goal's
+// repository 1, whether the viewer reads that 1, adding the agent there 1, its role 1 (2 in another repository), the
+// budget 1, where it runs 1 and the start 1. A failed one draws the Sessions tab after them, in the same page's limit.
 
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -34,10 +35,10 @@ import {
 } from "@githost/lib/held-words";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
-import { addRepositories } from "./agents";
+import { addKnown } from "./agents";
 import { opens } from "./goal-opens";
 import { addRole, nowHas } from "./may-do";
-import { readableRepo, rolesIn } from "./roles";
+import { readableRepo, rolesOf } from "./roles";
 
 export { amountWords, dollars };
 
@@ -204,6 +205,13 @@ export async function startPost(
     program: field("program"),
   };
   let roles: RolesHere | undefined;
+  // Its role and its goal are mostly in one repository, looked up once.
+  const looked = new Map<string, ReturnType<typeof readableRepo>>();
+  const repoNamed = (name: string): ReturnType<typeof readableRepo> => {
+    const found = looked.get(name.toLowerCase()) ?? readableRepo(s, name);
+    looked.set(name.toLowerCase(), found);
+    return found;
+  };
   const refuse = (refused: StartRefusal, status = 422): StartOutcome => ({
     started: false,
     values,
@@ -242,13 +250,14 @@ export async function startPost(
   const program =
     values.program === "" ? goalRepo(values.goal) : repoTyped(values.program);
   if (values.role !== "") {
+    const at = program === null ? undefined : await repoNamed(program);
     roles =
       program === null
         ? rolesUnread(
             values.program,
             "Say which repository the role is in, as owner/repo.",
           )
-        : ((await rolesIn(s, program)) ??
+        : ((at === undefined ? null : await rolesOf(s, at)) ??
           rolesUnread(
             program,
             `There's no repository ${program} you can read.`,
@@ -268,20 +277,20 @@ export async function startPost(
       field("add-to").toLowerCase() === goal.repo.toLowerCase()
         ? addRole(field("gives"))
         : undefined;
-    const reads = await readableRepo(s, goal.repo);
+    const there = await repoNamed(goal.repo);
     // One the viewer can't read is answered as one that isn't there.
-    if (!reads)
+    if (there === undefined)
       return refuse({
         why: `There's no repository ${goal.repo} you can read.`,
         at: "goal",
       });
     if (role === undefined)
       return refuse({
-        why: `${shortOf(to.agent)} can't open ${goal.repo}: it hasn't been given access there.`,
+        why: `${shortOf(to.agent)} can't open ${goal.repo}: it has no access there.`,
         at: "goal",
         addTo: goal.repo,
       });
-    const r = await addRepositories(s, to.agent, [goal.repo], role);
+    const r = await addKnown(s, to.agent, [there], role);
     if (r.added.length === 0)
       return refuse({
         why: `${shortOf(to.agent)} can't open ${goal.repo}, and wasn't added there: ${r.refused[0]?.why ?? "its access changed as you pressed. Try again"}`.replace(

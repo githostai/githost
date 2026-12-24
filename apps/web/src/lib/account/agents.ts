@@ -522,24 +522,33 @@ export async function addRepositories(
   typed: readonly string[],
   role: AddRole,
 ): Promise<AddedRepos> {
-  const agent = await agentNamed(s, login);
-  const org = agent.ownerType === "Organization" ? agent.owner : null;
   const ids = await idsOf(s, typed);
-  const n = await nameForAgent(
+  return addKnown(
     s,
-    agent.id,
+    login,
     typed.map((name, k) => ({ name, id: ids[k] ?? NO_REPOSITORY })),
-    org,
     role,
   );
+}
+
+/** The same, of repositories whose ids are known. Bounds, in subrequests: 1, and 1 for each owner they have. */
+export async function addKnown(
+  s: Services,
+  login: string,
+  repos: readonly { readonly name: string; readonly id: number }[],
+  role: AddRole,
+): Promise<AddedRepos> {
+  const agent = await agentNamed(s, login);
+  const org = agent.ownerType === "Organization" ? agent.owner : null;
+  const n = await nameForAgent(s, agent.id, repos, org, role);
   const refused = new Set(n.refused.map((r) => r.typed));
   const by = (which: readonly number[]) =>
-    typed.filter((_, k) => which.includes(ids[k] ?? NO_REPOSITORY));
+    repos.filter((r) => which.includes(r.id)).map((r) => r.name);
   const notGiven = by(n.notGiven);
   return {
-    added: typed.filter(
-      (name) => !refused.has(name) && !notGiven.includes(name),
-    ),
+    added: repos
+      .map((r) => r.name)
+      .filter((name) => !refused.has(name) && !notGiven.includes(name)),
     notGiven,
     refused: n.refused.map((r) => ({
       typed: r.typed,

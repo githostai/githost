@@ -2397,7 +2397,13 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
       const text = (await res.text()).replaceAll("&#39;", "'");
-      return { status: res.status, text, to: res.headers.get("location") };
+      const calls = Number(res.headers.get("x-githost-web-subrequests"));
+      return {
+        status: res.status,
+        text,
+        to: res.headers.get("location"),
+        calls,
+      };
     };
     // Refused beside the issue, with what was typed kept and the way to give it a role there.
     const no = await send({});
@@ -2416,6 +2422,20 @@ void describe("server rendering", () => {
     // One the form doesn't offer is asked again.
     const admin = await send({ "add-to": "acceptance/atlas", gives: "admin" });
     assert.equal(admin.status, 422);
+    // Added and then refused where it runs: it says what it was given, in a page within its limit of calls.
+    const half = await send({
+      "add-to": "acceptance/atlas",
+      gives: "write",
+      where: "r1",
+      role: "worker",
+      program: "acceptance/atlas",
+    });
+    assert.equal(half.status, 422);
+    assert.match(
+      half.text,
+      /tern now has Write in acceptance\/atlas\. ada\/tern didn't start: [^<]*Its budget has the \$20 you gave it\./,
+    );
+    assert.ok(half.calls <= 19, `${String(half.calls)} subrequests`);
     const added = await send({ "add-to": "acceptance/atlas", gives: "triage" });
     assert.equal(added.status, 303, added.text.slice(0, 2000));
     assert.match(
