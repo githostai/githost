@@ -34,11 +34,11 @@ function parseClaim(body: unknown): ClaimBody {
   const name = get("name");
   const write = get("write");
   const what = get("for");
-  if (what !== "codespaces" && what !== "variables")
+  if (what !== "codespaces" && what !== "actions" && what !== "variables")
     throw new HttpError({
       status: 400,
       type: "contract",
-      message: "for is codespaces or variables",
+      message: "for is codespaces, actions or variables",
     });
   if (typeof write !== "boolean")
     throw new HttpError({
@@ -62,38 +62,66 @@ function parseClaim(body: unknown): ClaimBody {
 const refused = (message: string): HttpError =>
   new HttpError({ status: 403, type: "forbidden", message });
 
+/** What each kind is called in a refusal, and who gets it, so an agent isn't asked to set it. */
+const KINDS: Readonly<
+  Record<ClaimBody["for"], { readonly named: string; readonly read: string }>
+> = {
+  codespaces: {
+    named: "Codespaces secrets",
+    read: "an agent's machine gets them",
+  },
+  actions: {
+    named: "Organization Actions secrets",
+    read: "the organization's workflows read them",
+  },
+  variables: {
+    named: "Organization variables",
+    read: "the organization's workflows read them",
+  },
+};
+
 /**
- * Who manages an account's Codespaces secrets, or an organization's variables, said in their words
- * before RunnerOps.requireRole decides (whose refusals speak of runners): a person, on a full
- * credential, for their own account or an organization they own. An agent's machine gets them; an
- * agent never sets them (keys-run).
+ * Who manages an account's Codespaces secrets, or an organization's Actions secrets or variables, said in their
+ * words (RunnerOps.requireRole's refusals speak of runners): a person, on a full credential, for their own account
+ * or an organization they own. An agent's machine gets them; an agent never sets them (keys-run). At an
+ * organization a refusal says who can, so whoever is refused knows whom to ask (githost#638).
  */
-function requireManager(
+async function requireManager(
   access: Account.ContextAccess,
   what: ClaimBody["for"],
-): void {
+): Promise<void> {
   const principal = AccountOps.principalOf(access);
-  const kept =
-    what === "codespaces" ? "Codespaces secrets" : "Organization variables";
-  if (access.context.entity.type === "Bot")
+  const { type } = access.context.entity;
+  const { named, read } = KINDS[what];
+  if (type === "Bot")
     throw refused(
       what === "codespaces"
         ? "An agent's account keeps no Codespaces secrets: its person's reach its machine"
-        : "An agent's account keeps no organization variables",
+        : `An agent's account keeps no ${named.toLowerCase()}`,
     );
-  if (principal === undefined) throw refused(kept + " are managed signed in");
+  if (principal === undefined) throw refused(named + " are managed signed in");
+  const whoCan =
+    type === "Organization"
+      ? `. An owner of ${access.context.entity.login} can change them`
+      : "";
   if (principal.kind !== "user")
     throw refused(
-      kept +
-        " are managed by a person, not an agent: " +
-        (what === "codespaces"
-          ? "an agent's machine gets them"
-          : "the organization's workflows read them"),
+      `${named} are managed by a person, not an agent: ${read}${whoCan}`,
     );
-  if (access.context.entity.type === "User" && !AccountOps.isSelf(access))
+  if (type === "User" && !AccountOps.isSelf(access))
     throw refused(
-      "A person's " + kept.toLowerCase() + " are theirs alone to manage",
+      "A person's " + named.toLowerCase() + " are theirs alone to manage",
     );
+  AccountOps.requireFullCredential(access);
+  try {
+    await RunnerOps.requireRole(access, "owner");
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 403 && whoCan !== "")
+      throw refused(
+        `${named} are managed by the organization's owners${whoCan}`,
+      );
+    throw error;
+  }
 }
 
 /** POST /codespaces/claim: may the caller do this to this account's secrets; if so, the claim to do it with. */
@@ -102,8 +130,7 @@ async function claim(
   body: ClaimBody,
 ): Promise<ClaimAnswer> {
   const { context } = access;
-  requireManager(access, body.for);
-  await RunnerOps.requireRole(access, "owner");
+  await requireManager(access, body.for);
   if (body.write && body.name !== undefined) {
     // lib's one rule, at this account's own level: the login only at a person's, the subscription's two
     // names only from a site administrator.

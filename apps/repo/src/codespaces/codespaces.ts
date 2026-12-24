@@ -180,6 +180,30 @@ interface StartQuery {
   readonly person?: true | undefined;
 }
 
+/** GET /codespaces/reaching: which of an organization's secrets reach `repoId`, a page of them by name. */
+interface ReachingQuery {
+  readonly repoId: number;
+  /** Whether it's private or internal, for an organization's "private" secrets. */
+  readonly private: boolean;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+/**
+ * One of them, as someone who may list the repository's own secrets is told it: never its value, where else it
+ * goes, who set it or what it's held back to, which are the organization's owners' to see.
+ */
+interface ReachingVal {
+  readonly name: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+interface Reaching {
+  readonly totalCount: number;
+  readonly secrets: readonly ReachingVal[];
+}
+
 /** Most repositories an agent is asked about for its person's secrets, at one start: a call to each. */
 const MAX_ASKED = 8;
 
@@ -280,6 +304,9 @@ export type {
   PublicKey,
   PutAnswer,
   PutBody,
+  Reaching,
+  ReachingQuery,
+  ReachingVal,
   Scope,
   SecretVal,
   Secrets,

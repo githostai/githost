@@ -5,7 +5,7 @@
 //
 // Calls, past the route's own, with each function's in secrets.ts. At an account: the list 2; a secret's form 9
 // at a person's, 6 at an organization's (2 more for a Claude key: who starts once it's there); a save 4, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
-// repository: the list 1, the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
+// repository: the list 1 (and 2 for its organization's), the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
 import { failureLine } from "@githost/lib/failure-line";
 import type { AstroGlobal } from "astro";
 import {
@@ -32,6 +32,7 @@ import {
   getSecret,
   listSecrets,
   NONE_CHOSEN,
+  orgSecrets,
   pagePath,
   publicKey,
   putSecret,
@@ -40,6 +41,7 @@ import {
   type Chosen,
   type Place,
   type ListedSecret,
+  type OrgSecrets,
   type Secret,
   type SecretPut,
   type Visibility,
@@ -108,6 +110,8 @@ export interface FormView {
 export interface ListView {
   readonly mode: "list";
   readonly secrets: readonly ListedSecret[];
+  /** Its organization's that reach it too; undefined where it has none to say. */
+  readonly fromOrg: OrgSecrets | undefined;
   /** A delete that didn't happen, in words. */
   readonly failed: string | undefined;
 }
@@ -630,11 +634,11 @@ export async function secretsPage(
       }
     }
     try {
-      return {
-        mode: "list",
-        secrets: await listSecrets(s, p),
-        failed,
-      };
+      const [secrets, fromOrg] = await Promise.all([
+        listSecrets(s, p),
+        orgSecrets(s, p),
+      ]);
+      return { mode: "list", secrets, fromOrg, failed };
     } catch (e) {
       if (e instanceof HttpError && (e.status === 403 || e.status === 404))
         return astro.rewrite("/404");
