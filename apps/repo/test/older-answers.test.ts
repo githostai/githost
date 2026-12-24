@@ -2,6 +2,7 @@
 // minutes after a deploy (githost#931).
 
 import { describe, expect, it } from "vitest";
+import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as MergeClient from "../src/merge/merge-client.ts";
 import * as TenantClient from "../src/tenant/tenant-client.ts";
 
@@ -51,5 +52,25 @@ describe("an owner's agents, from a Tenant on the version before", () => {
       teams: [{ accountId: 5, working: null }],
     };
     expect((await read(said)).led).toEqual(said);
+  });
+});
+
+describe("a person's Inbox on the version before", () => {
+  it("doesn't say what an agent says its command is for (githost#157)", async () => {
+    const read = async (step: object | null) =>
+      (
+        await InboxClient.ready(
+          {
+            InboxDomain: answering({ groups: [{ asks: [{ step }] }] }),
+            token: undefined,
+          },
+          { accountId: 1 },
+        )
+      ).groups[0]?.asks[0]?.step;
+    const step = { wants: "run a command", what: "make", waits: true };
+    expect(await read(null)).toBe(null);
+    expect(await read(step)).toEqual({ ...step, why: "" });
+    const said = { ...step, why: "Builds it" };
+    expect(await read(said)).toEqual(said);
   });
 });

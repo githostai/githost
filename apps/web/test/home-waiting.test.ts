@@ -383,7 +383,7 @@ void test("a step an agent asks to be allowed is under what stops others while i
       repoId: null,
       href: "/agents/mara/scout#question",
       act: "Answer",
-      step: { wants: "run a command", what, waits, held: false },
+      step: { wants: "run a command", what, why: "", waits, held: false },
     });
   const question = line("mention", { who: "mara/ebb" });
   const [first, going] = waitingOf(from({ ready: [step(false), question] }));
@@ -483,6 +483,7 @@ void test("a question its session fell asleep on is quoted, and answered where i
           step: {
             wants: "ask you something",
             what: "Feet or meters?",
+            why: "",
             waits: true,
             held: false,
           },
@@ -516,6 +517,7 @@ void test("a step its session fell asleep on shows its command, and one it went 
             step: {
               wants: "run a command",
               what: "git rm -r charts/2024",
+              why: "",
               waits,
               held: false,
             },
@@ -544,7 +546,7 @@ void test("a question Claude Code stands still for is said in its own words, in 
       repoId: null,
       href: "/agents/mara/scout#question",
       act: "Answer",
-      step: { wants, what, waits: true, held: true },
+      step: { wants, what, why: "", waits: true, held: true },
     });
   const session = needs(
     asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),
@@ -626,4 +628,112 @@ void test("one that says its goal is done leads to the work it gave, by its titl
       after: "not merged yet",
     },
   ]);
+});
+
+void test("what an agent says a command is for is said beside it, as its own words (githost#157)", () => {
+  const row = (why: string, wants = "run a command") =>
+    waitingOf(
+      from({
+        ready: [
+          line("permission", {
+            who: "mara/scout",
+            repo: null,
+            step: {
+              wants,
+              what: "npm install sharp",
+              why,
+              waits: true,
+              held: true,
+            },
+          }),
+        ],
+      }),
+    )[0];
+  assert.equal(
+    row("Makes the photos smaller")?.why,
+    "Makes the photos smaller",
+  );
+  assert.equal(row("")?.why, undefined);
+  assert.equal(row("Pick one", "ask you something")?.why, undefined);
+});
+
+void test("one job is one row: work an agent says is done, or asks about, and asks to have looked at (githost#1038)", () => {
+  const review = (over: Partial<ReadyLine> = {}) =>
+    line("review", {
+      who: "mara/ebb",
+      title: "Tomorrow's tides",
+      href: "/mara/tides/pull/2/files",
+      ...over,
+    });
+  const says = (shows: readonly string[], ...ready: ReadyLine[]) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/ebb", {
+            asksYou: null,
+            ask: null,
+            saysDone: T0,
+            goal: {
+              sentence: "A page with tomorrow's tides",
+              state: "says_done",
+              titled: true,
+              shows: shows.map((ref) => ({ kind: "pull_request", ref })),
+            },
+          }),
+        ],
+        links: new Map(
+          [2, 3].map((n) => [
+            `mara/tides#${String(n)}`,
+            {
+              repo: "mara/tides",
+              title: "Tomorrow's tides",
+              isPull: true,
+              state: "open",
+            },
+          ]),
+        ),
+        ready,
+      }),
+    );
+  const [row, ...more] = says(["mara/tides#2"], review());
+  assert.deepEqual(more, []);
+  assert.equal(
+    row?.words,
+    "It says it's done with “A page with tomorrow's tides”, and asks you to look at",
+  );
+  assert.deepEqual(row.on, {
+    title: "Tomorrow's tides",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(row.then, "and merge it");
+  assert.deepEqual(row.shows, []);
+  assert.deepEqual(row.act, {
+    label: "Look at it",
+    href: "/mara/tides/pull/2",
+  });
+  // What else it gave is still there to look at, and other work it asks about is a job of its own.
+  assert.equal(
+    says(["mara/tides#2", "mara/tides#3"], review())[0]?.shows?.length,
+    1,
+  );
+  assert.equal(says(["mara/tides#3"], review()).length, 2);
+  // By itself, it's said the same way. In an organization's repository, whether they may merge isn't known.
+  const alone = (over: Partial<ReadyLine>) =>
+    waitingOf(from({ ready: [review(over)] }))[0];
+  assert.equal(alone({})?.words, "Asks you to look at");
+  assert.equal(alone({})?.then, "and merge it");
+  assert.equal(alone({ repo: "harbor/tides" })?.then, "");
+  // Somebody else's work is a review, as ever.
+  assert.equal(alone({ who: "nora" })?.words, "Asks for your review of");
+  assert.equal(alone({ who: "nora" })?.act?.label, "Open");
+  // Beside a question it stopped for, the one review is in its row; two may be two jobs.
+  const asked = (...ready: ReadyLine[]) =>
+    waitingOf(from({ needs: needs(asks("mara/ebb")), ready }));
+  const [question, ...rest] = asked(review());
+  assert.deepEqual(rest, []);
+  assert.equal(question?.also?.href, "/mara/tides/pull/2");
+  assert.equal(
+    asked(review(), review({ href: "/mara/tides/pull/3/files" })).length,
+    3,
+  );
 });
