@@ -36,6 +36,7 @@ import {
   messageSender,
   namedByIds,
   agentsByLogins,
+  agentsNamedEver,
   agentsPage,
   assignable,
   agentsWithin,
@@ -450,6 +451,18 @@ void describe("accounts' writes", () => {
         "acme/low",
       )?.id,
       at(2),
+    );
+    // Its name taken again: both are known by it, the one at work first, and a login alone is that one's.
+    await putAgent(w, { id: at(5), ownerId: acme, name: "low" }, 9);
+    assert.deepEqual(
+      (await agentsNamedEver(w.reads, "ACME/low")).map((a) => a.id),
+      [at(5), at(2)],
+    );
+    assert.equal(
+      (await agentsByLogins(w.reads, ["acme/low"], "retired-too")).get(
+        "acme/low",
+      )?.id,
+      at(5),
     );
   });
 

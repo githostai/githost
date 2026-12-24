@@ -304,6 +304,16 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
     <h2 id="rv-danger-h">Danger zone</h2>
     <div class="set-sheet danger">
       <ul class="set-rows">
+        {r.kind === "local" && confirm !== "remove" && (
+          <li>
+            <div class="set-row">
+              <div class="set-row-main">
+                <p class="set-row-h">Take githost off this computer</p>
+                <p class="set-row-d">On the computer, stop githost-runner (Ctrl-C), then run <code>githost-runner leave</code>, or <code>~/.local/bin/githost-runner leave</code> if the terminal can't find it. It saves what the agents hadn't pushed, and removes the computer here too. The guide says <a href="/docs/using/computers#take-a-computer-off-githost">how to delete the program after that</a>.</p>
+              </div>
+            </div>
+          </li>
+        )}
         <li>
           <div class="set-row">
             <div class="set-row-main">

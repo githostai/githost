@@ -39,6 +39,7 @@ async function questionsOut(
     folder: q.folder,
     helper: q.helper,
     asked_at: iso(q.askedAt),
+    first_asked_at: iso(q.firstAskedAt),
     answer: q.answer,
     answered_by: q.answeredBy === null ? null : loginOf(q.answeredBy),
     through: q.through,

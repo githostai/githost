@@ -52,7 +52,25 @@ const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
+/** ada/plover, whose one start ended with its codespace before it began (its directory row is there too). */
+const PLOVER = 2 ** 40 + 43;
 
+/** A question of its own is answered or closed (githost/githost#948). */
+const CAN_REPLY = ["reply", "no"] as const;
+
+/** A yes to a command it doesn't wait for (githost/githost#918). */
+const YES = {
+  held: false,
+  rule: "Bash(make deploy:*)",
+  input: JSON.stringify({ command: "make deploy ENV=staging" }),
+  answer: "yes" as const,
+  answeredBy: 101,
+};
+const YES_AT = (now: number) => ({
+  answeredAt: now - 600_000,
+  goodUntil: now + 85_800_000,
+  endedAt: now - 60_000,
+});
 /** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
 const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   edit: {
@@ -69,6 +87,78 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
     can: ["no"],
   },
   off: { hidden: "off", input: "", can: [] },
+  rule: { hidden: "rule", tool: "", input: "", folder: null, can: [] },
+  unsaid: { hidden: "unsaid", tool: "", input: "", folder: null, can: [] },
+  question: {
+    tool: "AskUserQuestion",
+    input: JSON.stringify({
+      questions: [
+        {
+          question: "Which database should the harbor table live in?",
+          header: "Database",
+          multiSelect: false,
+          options: [
+            {
+              label: "Postgres (Recommended)",
+              description:
+                "It's already running for the index, so there's nothing new to look after.",
+            },
+            {
+              label: "SQLite",
+              description: "One file beside the app. Simple, with one writer.",
+              preview: "data/\n  harbor.db\nsrc/\n  tables.ts",
+            },
+          ],
+        },
+      ],
+    }),
+    can: CAN_REPLY,
+  },
+  questions: {
+    tool: "AskUserQuestion",
+    input: JSON.stringify({
+      questions: [
+        {
+          question: "How long should tide readings be kept?",
+          multiSelect: false,
+          options: [
+            { label: "30 days", description: "Enough for the charts." },
+            { label: "A year (Recommended)", description: "Compares seasons." },
+          ],
+        },
+        {
+          question: "Who should hear when a reading is missing?",
+          multiSelect: true,
+          options: [
+            { label: "The harbor team" },
+            { label: "Whoever is on call" },
+            { label: "Nobody" },
+          ],
+        },
+      ],
+    }),
+    can: CAN_REPLY,
+  },
+  // On githost's own machine, where it goes on meanwhile (githost/githost#918).
+  went: {
+    held: false,
+    rule: "Bash(make deploy:*)",
+    input: JSON.stringify({
+      command: "make deploy ENV=staging",
+      description: "Deploys to staging",
+    }),
+    saidNo: {
+      by: 101,
+      // Read as the page asks: the clock stands at 0 while the worker loads.
+      get at() {
+        return Date.now() - 7_200_000;
+      },
+    },
+  },
+  kept: { ...YES, state: "allowed", can: ["back"] },
+  ran: { ...YES, state: "over", ended: "allowed" },
+  back: { ...YES, state: "over", ended: "taken_back" },
+  unused: { ...YES, state: "over", ended: "expired" },
   steps: {
     input: JSON.stringify({
       command: `sed -i 's/teh harbor/the harbor/' README.md && git diff --stat && git add README.md && git -c user.name="mara/scout" -c user.email="1+mara.scout@noreply.githost.ai" commit -q -m "Fix typo: teh -> the in README
@@ -79,7 +169,7 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
   },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
-let answer: { yes: boolean; at: number; id: string } | null = null;
+let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
 /** Pressed, an answer is on its way for 3 seconds, then taken for 3, then it has worked. */
 function askedList(which: string): Question.List {
@@ -95,6 +185,7 @@ function askedList(which: string): Question.List {
     folder: "/srv/atlas",
     helper: null,
     askedAt: now - 240_000,
+    firstAskedAt: null,
     answer: null,
     answeredBy: null,
     through: null,
@@ -125,7 +216,11 @@ function askedList(which: string): Question.List {
     endedAt: at,
   });
   const all = [
-    { ...open("q1", "pnpm test --filter index -- --run"), ...ASKS[which] },
+    {
+      ...open("q1", "pnpm test --filter index -- --run"),
+      ...ASKS[which],
+      ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
+    },
     open("q2", "git push origin index-speed"),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
@@ -133,19 +228,23 @@ function askedList(which: string): Question.List {
     if (answer === null || answer.id !== q.id) return q;
     const given: Question.View = {
       ...q,
-      answer: answer.yes ? "yes" : "no",
+      answer: answer.said,
       answeredBy: 101,
       answeredAt: answer.at,
       can: [],
     };
     const ms = now - answer.at;
     return which === "missed"
-      ? { ...given, state: "missed", can: ["yes", "no"] }
+      ? { ...given, state: "missed", can: q.can }
       : ms < 3_000
         ? { ...given, state: "sending" }
         : ms < 6_000
           ? { ...given, state: "taken" }
-          : over(given, answer.yes ? "allowed" : "refused", answer.at + 6_000);
+          : over(
+              given,
+              answer.said === "no" ? "refused" : "allowed",
+              answer.at + 6_000,
+            );
   });
   return {
     open: all.filter((q) => q.state !== "over"),
@@ -340,6 +439,8 @@ function ownCodespaces(
           used: 0.1,
           signedIn: false,
           everSignedIn: false,
+          // plover's start waits there for her to sign in to Claude.
+          agents: 1,
           setup: { state: "cloning" },
           unsaved: {
             since: now - HOUR / 10,
@@ -893,19 +994,18 @@ export class AccountDomain {
     const answering = /^\/questions\/([^/]+)\/answer$/.exec(path);
     if (answering !== null) {
       const body: unknown = await request.json();
-      const pressed =
-        typeof body === "object" &&
-        body !== null &&
-        Reflect.get(body, "answer") === "yes"
-          ? "yes"
-          : "no";
+      const sent: unknown =
+        typeof body === "object" && body !== null
+          ? Reflect.get(body, "answer")
+          : null;
+      const pressed = sent === "yes" || sent === "reply" ? sent : "no";
       const q = askedList(this.env.ASK).open.find((o) => o.id === answering[1]);
       if (q === undefined || !q.can.includes(pressed))
         return json(
           JSON.stringify({ type: "answered", message: "answered already" }),
           409,
         );
-      answer = { yes: pressed === "yes", at: Date.now(), id: q.id };
+      answer = { said: pressed, at: Date.now(), id: q.id };
       return json(JSON.stringify({ question: q, there: true }));
     }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
@@ -1498,7 +1598,7 @@ async function runnerRoutes(
   if (method === "GET" && start !== null) {
     const which = Number(start[1]);
     const had = which === 3 || which > 4;
-    const pull = { 5: 3, 6: 1, 7: 3, 8: 7 }[which];
+    const pull = { 5: 3, 6: 1, 7: 3, 8: 77 }[which];
     const why =
       which === 3
         ? "The files couldn't be added to ada/field-guide: You can't write to roles/ there."
@@ -2084,6 +2184,9 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
     },
   ),
   [`a${String(TERN)}`]: view(TERN, "ada/tern", "Bot", "tern", { ownerId: 101 }),
+  [`a${String(PLOVER)}`]: view(PLOVER, "ada/plover", "Bot", "plover", {
+    ownerId: 101,
+  }),
   [`a${String(TIDY)}`]: view(TIDY, "acceptance/tidy", "Bot", "tidy", {
     ownerId: 1,
   }),

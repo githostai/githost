@@ -21,6 +21,8 @@ interface Props {
   /** A submit that reads instead of writes: its form sent as a GET, and where to. */
   formmethod?: "get";
   formaction?: string;
+  /** The form it sends, by id, where it stands outside it. */
+  form?: string;
   /** A submit that needs none of its form's boxes filled in, such as a no. */
   formnovalidate?: boolean;
   icon?: IconName;

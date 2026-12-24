@@ -1,0 +1,66 @@
+---
+/**
+ * One of the mods a repository is offered (`/<owner>/<repo>/mods/<mod>`, githost#881), for whoever can write here:
+ * what it would do here if it ran now, what it writes, when to leave it out, and its code. Adding it is one
+ * commit to the default branch, or where a rule protects that branch, a new branch to open a pull request from. From
+ * then on it's the repository's own file.
+ *
+ * One that starts an agent asks which, of those who can work here.
+ *
+ * Calls: the repository (2), and for one that starts an agent, whether any can work here (1). The trial is an island's
+ * (LateModTrial). A post: the same, whether the agent typed can (1), then the commit (1).
+ */
+import Flash from "../../../../components/Flash.astro";
+import PageHeader from "../../../../components/PageHeader.astro";
+import ModOffer from "../../../../components/repo/ModOffer.astro";
+import ModsFrame from "../../../../components/repo/ModsFrame.astro";
+import { viewerCan } from "../../../../lib/can";
+import { failure } from "../../../../lib/collab-forms";
+import { formText } from "../../../../lib/form";
+import { comparePath, modsPath, refName, repoParam, repoSettingsPath } from "../../../../lib/format";
+import { agentWhoCan, assignableAgents } from "../../../../lib/repo/assignable";
+import { codeFor } from "../../../../lib/repo/mods-offered";
+import { addMod, OFFERED, whereTo } from "../../../../lib/repo/offered";
+import { repoPage } from "../../../../lib/repo/page";
+
+const name = repoParam(Astro.params);
+const { me, services: s } = Astro.locals;
+const mod = OFFERED.find((m) => m.id === Astro.params.mod);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+if (me === null || mod === undefined || !viewerCan(found.detail, "contents:write")) return Astro.rewrite("/404");
+const mods = modsPath(name);
+const here = `${mods}/${mod.id}`;
+// Nothing pushed yet: its first commit makes the default branch.
+const branch = refName(found.view.empty ? found.view.repo.defaultBranch : (found.detail.defaultBranch ?? ""));
+const target = whereTo(found.view.empty ? [] : found.detail.protected, branch, me.name);
+const anyAgent = mod.starts && (await assignableAgents(s, name, "").then((a) => a.more || a.agents.length > 0));
+const accessHref = viewerCan(found.detail, "members:admin") ? repoSettingsPath(name, "access") : undefined;
+const code = codeFor(mod, me.name);
+let error: string | null = null;
+/** The agent typed, where none by that name can work here. */
+let refused: string | undefined;
+if (Astro.request.method === "POST") {
+  const typed = mod.starts ? formText(await Astro.request.formData(), "agent").trim() : "";
+  const agent = typed === "" ? undefined : await agentWhoCan(s, name, typed);
+  if (mod.starts && agent === undefined) {
+    refused = typed;
+    Astro.response.status = 422;
+  } else try {
+    if (await addMod(s, found.repoId, target, mod, codeFor(mod, me.name, agent)))
+      return Astro.redirect(target.kind === "branch" ? comparePath(name, branch, target.branch) : `${mods}?${new URLSearchParams({ did: "added", file: mod.file })}`, 303);
+    error = `This repository already has a file at .githost/mods/${mod.file}.`;
+  } catch (e) {
+    error = failure(e);
+  }
+}
+---
+<ModsFrame settings repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
+  {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
+  <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
+  <PageHeader title={mod.title} description={mod.does} />
+  <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} accessHref={accessHref} />
+</ModsFrame>
+<style>
+  .offer-back { margin: 0 0 var(--space-pair); font-size: var(--text-sm); }
+</style>

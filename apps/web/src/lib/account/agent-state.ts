@@ -3,7 +3,7 @@
 // header says it in a line; the "On" card says why it isn't working and offers the one next act.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
-import type * as Session from "@githost/auth/session";
+import * as Session from "@githost/auth/session";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
@@ -24,9 +24,7 @@ export interface AgentState {
   readonly by: string | null;
   /** Why it isn't working, in a person's words (a sentence); null when it's working or was stopped. */
   readonly why: string | null;
-  /** What it started and waits for, counted: "for 2 helpers it started". Its header says it beside its state. */
-  readonly waitsFor?: string | undefined;
-  /** The time that ends `why`'s sentence: when the one thing it waits for began, or when it looks again. */
+  /** The time that ends `why`'s sentence: when it looks again. */
   readonly whyAt?: number | undefined;
   /** When githost starts it again by itself (its Claude usage is back); absent when it won't. */
   readonly until?: number | null;
@@ -66,6 +64,11 @@ export interface AgentState {
    * begins a new conversation, and no message starts one.
    */
   readonly went?: DeletedWith;
+  /**
+   * Its last start ended before a conversation began in it, whatever ended it (githost#983): what it was asked, whole,
+   * where the reader may read that. Null for nothing in words, for words too long to be kept whole, or not theirs to read.
+   */
+  readonly neverBegan?: { readonly asked: AskedBefore | null };
   /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
   readonly stoppedOn?: string;
   /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
@@ -93,6 +96,13 @@ export interface AgentState {
    * on another model, since the one it has isn't there.
    */
   readonly refused?: "wake" | "restart" | "model";
+}
+
+/** What somebody asked of a start that never began: their words, who they are, and when. */
+export interface AskedBefore {
+  readonly words: string;
+  readonly by: string | null;
+  readonly at: number;
 }
 
 /**
@@ -168,28 +178,27 @@ const KEPT_FAILING: ReadonlySet<string> = new Set([
 function waitsWords(
   started: Started.Started | null,
   wakeAt: number | null,
-): Pick<AgentState, "why" | "whyAt" | "until" | "waitsFor"> {
+): Pick<AgentState, "why" | "whyAt" | "until"> {
   if (started === null)
     return wakeAt === null
       ? { why: "It's waiting for something it started" }
       : { why: "It looks again by itself", whyAt: wakeAt };
-  const { count, kind, since } = started;
+  const { count, kind } = started;
   if (kind === "watch")
     return {
       why: `It's watching for ${count === 1 ? "something" : `${String(count)} things`} to change`,
       until: wakeAt,
     };
+  // Whether a command ever ends isn't known, since a server is one too: only that it runs (githost/githost#981).
+  if (kind === "command")
+    return {
+      why: `Its turn is over. ${count === 1 ? "A command it started is" : `${String(count)} commands it started are`} still running`,
+      until: wakeAt,
+    };
   const [one, many] =
-    kind === "command"
-      ? ["a command", "commands"]
-      : kind === "helper"
-        ? ["a helper", "helpers"]
-        : ["something", "things"];
-  const waitsFor = `for ${count === 1 ? one : `${String(count)} ${many}`} it started`;
+    kind === "helper" ? ["a helper", "helpers"] : ["something", "things"];
   return {
-    why: `It's waiting ${waitsFor}`,
-    waitsFor,
-    ...(since === undefined ? {} : { whyAt: since }),
+    why: `It's waiting for ${count === 1 ? one : `${String(count)} ${many}`} it started`,
     until: wakeAt,
   };
 }
@@ -294,6 +303,8 @@ export const UNHEARD = "Not getting messages";
 
 /** It has never had a session: made, perhaps with a goal set, and nobody has started it. */
 export const NOT_STARTED = "Not started";
+/** Its last start ended with its codespace, before it began there (githost#983). */
+const DIDNT_START = "Didn't start";
 /** Stopped, to whoever isn't told by whom or why. */
 export const UNAVAILABLE = "Not available";
 
@@ -408,33 +419,6 @@ export const WAITS_FOR_PLACE =
   "As many of its owner's agents are running as may at once. It starts by itself when one finishes or is stopped";
 
 /**
- * An agent's header's state and word for its current session's state alone, as its conversation follows
- * it (islands/Transcript.tsx): agentState's words, without the reasons a later read has.
- */
-export function agentWord(
-  session: string,
-  resting: boolean,
-): {
-  readonly state: string;
-  readonly label?: string;
-} {
-  if (resting) return { state: "done" };
-  switch (session) {
-    case "running":
-    case "starting":
-    case "unheard":
-      return { state: "running", label: "Working" };
-    case "asleep":
-    case "stopping":
-      return { state: "done" };
-    case "ended":
-      return { state: "none", label: "Session ended" };
-    default:
-      return { state: session };
-  }
-}
-
-/**
  * Since when a session that's up has been between turns, as its plugin said at its last turn's end; null
  * while it's in one, or where nothing has said. What was said before it last came up is the turn before
  * that: whatever brought it up is on its way to it.
@@ -454,6 +438,15 @@ export function workingSince(
   if (s.state !== "running" || s.usage?.activity !== "working") return null;
   const at = s.usage.activitySince;
   return at !== null && at >= s.since ? at : null;
+}
+
+/** The most of a runner's own words in the header's sentence; the session's page has them whole. */
+const SAID_THERE = 400;
+
+/** A runner's own words as the end of a sentence: one line, with no period of their own. */
+function saidThere(detail: string): string {
+  const line = detail.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  return line.length <= SAID_THERE ? line : `${line.slice(0, SAID_THERE)}…`;
 }
 
 export function agentState(f: AgentStateFacts): AgentState {
@@ -736,6 +729,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     place: newest.place,
     cause: newest.stopCause,
   });
+  const never = neverBeganOf(newest);
   if (
     e === null ||
     e.cause === "stopped" ||
@@ -749,7 +743,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     // on from it. Stopped is a suspension's word alone, which the page says from the agent's halt.
     return {
       state: "none",
-      label: "Session ended",
+      label: didntStart(newest) ? DIDNT_START : "Session ended",
       at: newest.endedAt,
       live: false,
       by: e?.cause === "stopped" ? newest.endedBy : null,
@@ -758,6 +752,7 @@ export function agentState(f: AgentStateFacts): AgentState {
       next: newest.deletedWith !== null ? "restart" : (e?.next ?? "restart"),
       ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),
       ...(newest.deletedWith === null ? {} : { went: newest.deletedWith }),
+      ...(never === undefined ? {} : { neverBegan: never }),
     };
   return {
     state:
@@ -775,11 +770,37 @@ export function agentState(f: AgentStateFacts): AgentState {
     at: newest.endedAt,
     live: false,
     by: null,
-    why: sentence(e.why),
+    // What its computer said is what to put right: without it, starting it again fails the same way.
+    why:
+      e.cause === "start-failed" && e.detail !== null
+        ? `${sentence(e.why)}: ${saidThere(e.detail)}`
+        : sentence(e.why),
     session: newest.id,
     next: e.next,
+    ...(never === undefined ? {} : { neverBegan: never }),
     ...(e.cause === "key-refused" ? { keyRefused: true as const } : {}),
     ...(e.cause === "sign-in-refused" ? { signInRefused: true as const } : {}),
+  };
+}
+
+/** Whether a session went with its codespace before a conversation began in it (githost#983). */
+export const didntStart = (s: AgentSession): boolean =>
+  s.deletedWith !== null && neverBeganOf(s) !== undefined;
+
+/**
+ * What an ended session was asked, where no conversation ever began in it: as auth's everBegan tells one that ran, by
+ * Claude's own id for it. One in a window on somebody's computer has none to tell by. As long as a session keeps, its
+ * words may be cut (auth's Goal.briefOf), and are never offered as if they were whole.
+ */
+function neverBeganOf(s: AgentSession): AgentState["neverBegan"] {
+  if (s.state !== "ended" || s.nativeId !== null || onMachine(s.runner))
+    return undefined;
+  const words = s.message?.trim() ?? "";
+  return {
+    asked:
+      words === "" || (s.message?.length ?? 0) >= Session.MAX_MESSAGE
+        ? null
+        : { words, by: s.goalSetBy, at: s.goalSetAt ?? s.startedAt },
   };
 }
 

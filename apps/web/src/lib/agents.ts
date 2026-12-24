@@ -10,6 +10,6 @@ export interface OwnedAgent {
   reposCount: number | null;
   /** Its last ref update anywhere, when the API says. */
   pushedAt: number | null;
-  /** Its latest event of any kind (V2-2 last_active_at), within the feed's 90 days; null past them or never. */
+  /** When it last did something, as this reader may know it (REST's last_active_at); null when nothing is known. */
   activeAt: number | null;
 }

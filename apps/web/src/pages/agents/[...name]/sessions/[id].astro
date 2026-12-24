@@ -19,9 +19,10 @@ import Transcript from "../../../../islands/Transcript.tsx";
 import ProfileLayout from "../../../../layouts/ProfileLayout.astro";
 import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-view";
 import { HttpError } from "@githost/lib/http-error";
+import { askedThere } from "../../../../lib/account/questions";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
-import { leftOutWords, wentWords } from "../../../../lib/account/left-work";
+import { leftOutWords, wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { isWikiRepo, PUBLISH_GUIDE } from "../../../../lib/wiki";
 import { placesOf } from "../../../../lib/account/profile";
@@ -200,10 +201,12 @@ const keptOn = mine ?? runner ?? "the computer it ran on";
 // Only once it has one: a session that hasn't begun has nothing to delete.
 const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && read.transcript.text !== "" && !keptThere;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
+// What it asked there and went on without goes too (1, and only as somebody is about to delete it).
+const goes = confirmDelete ? await askedThere(services, read.agent.id, id, short) : null;
 const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
-<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin}>
+<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin} keepsUp={inHeader}>
   <AgentHeader slot="header" {...head} tokens={null} level={2} />
   {toBegin && <p class="sr-only" role="status" data-live-say={short}></p>}
   <div class="ss">
@@ -271,7 +274,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
     {((s.kept !== null && s.kept.length > 0) || unpushedWhere !== null || wentHere !== null) && (
       <section class="ss-kept-box" aria-labelledby="kept-h">
         <h2 id="kept-h" class="ss-h">Its work</h2>
-        {wentHere !== null && <p class="ss-went">{wentWords(short, wentHere)}</p>}
+        {wentHere !== null && <p class="ss-went">{s.nativeId === null ? wentUnbegunWords(short, wentHere) : wentWords(short, wentHere)}</p>}
         {unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
           <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}
@@ -345,7 +348,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 
     {confirmDelete ? (
       <Confirm id="delete" level={2} title="Delete this transcript for good?" action={here} value="delete-transcript" confirm="Delete this transcript" cancel={here}>
-        The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.
+        The transcript goes, for everyone, and can't be brought back. Nothing more of it will be taken{isLive ? ", though the session goes on" : ""}. What the agent was asked to do and the messages sent to it stay, with when it began and ended, where it ran, and what it did on githost.{goes !== null && ` ${goes}`}
       </Confirm>
     ) : canDelete && (
       <p class="ss-delete-link"><a href={`${here}?confirm=delete#delete`}>Delete this transcript…</a></p>

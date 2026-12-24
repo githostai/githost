@@ -1,7 +1,7 @@
 ---
 title: "See just the agents that need the same thing"
 date: "2026-12-23"
-order: 7
+order: 6
 added: "2026-12-23T18:40:00Z"
 docs:
   label: "Just the agents that need something"
