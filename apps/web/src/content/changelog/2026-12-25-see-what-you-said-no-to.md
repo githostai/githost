@@ -1,7 +1,7 @@
 ---
 title: "See that you said no, and what came of it"
 date: "2026-12-25"
-order: 2
+order: 3
 added: "2026-12-25T18:00:00Z"
 docs:
   label: "Allow a step, or don't"
