@@ -4,6 +4,9 @@
 //   node scripts/look.ts --walk scripts/walk-restart-failed.ts
 import type { Walk } from "./look.ts";
 
+/** Four minutes before it reads as hearing nothing, and two restarts. */
+export const minutes = 20;
+
 const LOGIN = "harbor/routes-tests";
 const SHORT = "routes-tests";
 
@@ -57,16 +60,7 @@ export default async function walk(w: Walk): Promise<void> {
     return first;
   };
 
-  // It reads as hearing nothing once its message has waited a minute untaken.
   const restart = page.getByRole("button", { name: "Restart", exact: true });
-  await page.goto(`${base}/agents/${LOGIN}`);
-  for (let left = 60; left > 0 && (await restart.count()) === 0; left--) {
-    await page.waitForTimeout(3000);
-    await page.reload();
-  }
-  check("its page offers a restart", (await restart.count()) > 0);
-  await four("before", `/agents/${LOGIN}`);
-
   const over = new AbortController();
   const jobs: string[] = [];
   let refused = 0;
@@ -90,6 +84,16 @@ export default async function walk(w: Walk): Promise<void> {
     }
   })();
   try {
+    // It reads as hearing nothing once its message has waited four minutes untaken, on a computer that's online
+    // (githost#926), which its asking for jobs says.
+    await page.goto(`${base}/agents/${LOGIN}`);
+    for (let left = 130; left > 0 && (await restart.count()) === 0; left--) {
+      await page.waitForTimeout(3000);
+      await page.reload();
+    }
+    check("its page offers a restart", (await restart.count()) > 0);
+    await four("before", `/agents/${LOGIN}`);
+
     await restart.first().click();
     const at = Date.now();
     const path = `/agents/restarted?agent=${LOGIN}&since=${String(at)}`;
