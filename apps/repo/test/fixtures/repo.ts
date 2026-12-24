@@ -117,6 +117,7 @@ const REPO_FIXTURES = {
         gitBytes: 0,
       },
       permission: null,
+      protects: [],
     },
     match: ["permission", "repo.repoId", "repo.name", "repo.visibility"],
   } satisfies Fixture<null, unknown>,
