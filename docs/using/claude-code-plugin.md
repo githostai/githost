@@ -309,7 +309,12 @@ counts: an agent asleep, or one that has asked a person and is carrying on,
 has nothing new to say. It asks at most once an
 hour, counted from the status or from the last time it asked about it, and once when the agent's
 goal changes, unless the agent has said something since. An agent that has worked and never said
-anything is asked to say what it's on, and what it hasn't checked.
+anything is asked to say what it's on, and what it hasn't checked, also where its work is only files
+it changed in its own folder and hasn't pushed.
+
+A small job is over before that hour. So when the agent's person writes to it, or answers it, the message
+ends with the agent's status, once for each status: `Your status still says: "<its last status>"`, and
+asks the agent to say how it stands before it stops.
 
 It isn't a rule, and a person's own session is never asked. `GITHOST_STATUS_REMINDER` turns it
 `off`, or `half` for a trial: then only sessions whose id ends in an even hex digit are asked. What

@@ -78,6 +78,7 @@ import {
   asks,
   parseSince,
   renderAsk,
+  changesFiles,
   startedOf,
 } from "../hooks/register.ts";
 import {
@@ -1749,6 +1750,56 @@ void describe("delivery, against githost's wire", () => {
     await c.tick();
     assert.equal(c.moved, true);
     assert.equal(heard, 1);
+  });
+
+  void test("its person's words bring its status along as the last line, and another agent's don't (githost#1032)", async () => {
+    const s = await stub();
+    const from = (n: number, person: boolean) => ({
+      delivery: {
+        id: `${String(n).repeat(8)}beef`,
+        lines: [
+          {
+            ...issue(n),
+            thread: `m${String(n)}`,
+            reason: "message",
+            tier: "ready_for_you",
+            from: person
+              ? { login: "mara", kind: "user", your_person: true }
+              : { login: "mara/scout", kind: "agent" },
+            text: `words ${String(n)}`,
+          },
+        ],
+        more: 0,
+      },
+    });
+    const answers: unknown[] = [from(1, false), from(2, true)];
+    const sent: string[] = [];
+    const c = new Courier({
+      ...port(host(s, new Session(), [])),
+      take: () => Promise.resolve(answers.shift() ?? { delivery: null }),
+      beside: () => Promise.resolve(answers.shift() ?? { delivery: null }),
+      holds: () => Promise.resolve(false),
+      submit: (text) => {
+        sent.push(text);
+        return Promise.resolve(undefined);
+      },
+    });
+    c.still = () => Promise.resolve('Your status still says: "Moving."');
+    await c.tick();
+    await c.tick();
+    assert.equal(sent.length, 2);
+    assert.match(sent[0] ?? "", /> words 1$/);
+    assert.match(
+      sent[1] ?? "",
+      /> words 2\nYour status still says: "Moving\."$/,
+    );
+    // Beside a prompt that starts a turn anyway, the same.
+    answers.push(from(3, true));
+    const p = await c.beside();
+    assert.match(
+      p?.text ?? "",
+      /> words 3\nYour status still says: "Moving\."$/,
+    );
   });
 
   void test("a message that can't go in yet, as at a question to a person, keeps neither the answer nor other messages from it (githost#841)", async () => {
@@ -4306,6 +4357,43 @@ void describe("asking again about the status", () => {
     assert.equal(w.said.length, 1);
   });
 
+  void test("its status goes with its person's words, once for each status, and not where githost can't say", async () => {
+    let status: typeof SAID | null = null;
+    let away = false;
+    const w = world(() => {
+      if (away) return Promise.reject(new Error("githost can't be reached"));
+      return { agent: true, status, since: [], more: false };
+    });
+    assert.equal(await w.n.still(), undefined);
+    status = SAID;
+    away = true;
+    assert.equal(await w.n.still(), undefined);
+    away = false;
+    const still = await w.n.still();
+    assert.match(
+      still ?? "",
+      /^Your status still says: "Moving the carriers.*" Before you stop, say with the `status` tool how it stands then/,
+    );
+    assert.equal(await w.n.still(), undefined);
+    status = { ...SAID, id: 8, text: "The carriers are moved." };
+    assert.match((await w.n.still()) ?? "", /"The carriers are moved\."/);
+    // Nothing was said by it alone.
+    assert.deepEqual(w.said, []);
+  });
+
+  void test("an edit or a commit is work where it runs; reading isn't", () => {
+    const ran = (tool_name: string, command?: string) =>
+      changesFiles({ tool_name, tool_input: { command } });
+    assert.equal(ran("Edit"), true);
+    assert.equal(ran("Write"), true);
+    assert.equal(ran("Read"), false);
+    assert.equal(
+      ran("Bash", "git add -A && git -C club commit -m 'Tides'"),
+      true,
+    );
+    assert.equal(ran("Bash", "git log --oneline; ls commit"), false);
+  });
+
   void test("asks githost at most every few minutes, at a turn's end", async () => {
     const w = world(() => ({
       agent: true,
@@ -4341,6 +4429,31 @@ void describe("asking again about the status", () => {
       quiet.said[0] ?? "",
       /^githost: there's work under your name on githost, and no status says what you're on\./,
     );
+    // Nothing of it on githost: files it changed here, such as commits its person asked it not to push (githost#1032).
+    const local = world(() => ({
+      agent: true,
+      status: null,
+      since: [],
+      more: false,
+    }));
+    assert.equal(await local.turn(ASK_EVERY_MS), false);
+    local.n.changed();
+    assert.equal(await local.turn(ASK_EVERY_MS), true);
+    assert.match(
+      local.said[0] ?? "",
+      /^githost: you've changed files here, and no status says what you're on\..*how it ended.*Don't write about/,
+    );
+    // Asked once: more edits within the hour change nothing, and nor do any once it has a status.
+    local.n.changed();
+    assert.equal(await local.turn(ASK_EVERY_MS), false);
+    const said = world(() => ({
+      agent: true,
+      status: SAID,
+      since: [],
+      more: false,
+    }));
+    said.n.changed();
+    assert.equal(await said.turn(2 * HOUR), false);
     // Often its last: what's left for its person belongs in it, and nothing after it (githost#1032).
     assert.match(quiet.said[0] ?? "", /how it ended.*Don't write about/);
     assert.equal(
