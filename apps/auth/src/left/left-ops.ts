@@ -24,7 +24,7 @@ import {
   repoByName,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -68,9 +68,7 @@ function note(
   saved: boolean,
 ): boolean {
   const { sql } = context;
-  const unsaved = (kept ?? []).filter(
-    (k) => k.result === "failed" || k.result === "skipped",
-  );
+  const unsaved = (kept ?? []).filter(Inbound.isUnsaved);
   const rows =
     unsaved.length > 0
       ? unsaved.map((k) => ({

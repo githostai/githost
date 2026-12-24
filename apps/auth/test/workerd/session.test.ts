@@ -4136,6 +4136,22 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await tokenThere(computer.id)).toEqual({ refused: "ended" });
   });
 
+  it("started somewhere else, has a file its session's end couldn't read just then looked at again (githost#985)", async () => {
+    const waits = onBranch(null).map((k) => ({
+      ...k,
+      notes: ["a.bin couldn't be read just now"],
+      leftOut: 1,
+      again: true as const,
+    }));
+    const { id } = await wentOn("githost", waits);
+    expect(await askedThere()).toEqual(["save"]);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { stopped_on: { session: id, saves: "now", unsaved: true } },
+    });
+    await answersThere(id, 4, "saved", onBranch(null));
+    expect(await waitedWork(id)).toBe(null);
+  });
+
   it("started somewhere else, has what's in its codespace saved whenever that next starts, tried again a day on", async () => {
     const { id } = await wentOn("codespace");
     expect((await jobs()).at(-1)).toMatchObject({

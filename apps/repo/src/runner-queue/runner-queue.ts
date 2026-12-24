@@ -363,6 +363,8 @@ interface KeptWork {
   readonly download?: Inbound.LeftDownload | undefined;
   /** How many files of it weren't saved with the rest: too large, or past what a save takes. */
   readonly left_out?: number | undefined;
+  /** All the rest of it was saved, and another try may read what couldn't be: notes[0] says why it wasn't. */
+  readonly again?: true | undefined;
 }
 
 /**

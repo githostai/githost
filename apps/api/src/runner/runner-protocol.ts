@@ -812,6 +812,8 @@ const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
             ...(notes.length > 0 ? { notes } : {}),
             ...(download !== undefined ? { download } : {}),
             ...(leftOut !== undefined ? { left_out: leftOut } : {}),
+            // Its why is the first of the notes.
+            ...(typeof o["again"] === "string" ? { again: true } : {}),
           },
         ];
       })

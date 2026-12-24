@@ -635,6 +635,7 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
           : notes.slice(0, MAX_NOTES).map((n: string) => n.slice(0, MAX_NOTE)),
       ...(download === undefined ? {} : { download }),
       ...(leftOut === undefined ? {} : { left_out: leftOut }),
+      ...(k.again === true ? { again: true } : {}),
     };
   });
 }

@@ -1675,6 +1675,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     result,
     notes: lines,
     ...(leftOut === undefined ? {} : { leftOut }),
+    ...(value["again"] === true ? { again: true } : {}),
   };
 }
 

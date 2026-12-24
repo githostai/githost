@@ -277,7 +277,13 @@ interface InboundKeptWork {
   readonly download?: InboundLeftDownload | undefined;
   /** How many of its files weren't saved with the rest, and are only in the agent's folder. Absent: none. */
   readonly leftOut?: number | undefined;
+  /** All the rest of it was saved, and another try may read what couldn't be: `notes[0]` says why it wasn't. */
+  readonly again?: true | undefined;
 }
+
+/** Whether some of one repository's work is still only where the agent ran, for another try or for a person. */
+const isUnsaved = (k: Pick<InboundKeptWork, "result" | "again">): boolean =>
+  k.result === "failed" || k.result === "skipped" || k.again === true;
 
 /** A count of files left out, as a runner or a stored entry says it; undefined for none, or for anything else. */
 function leftOutCountOf(v: unknown): number | undefined {
@@ -785,7 +791,9 @@ function isKeptWork(v: unknown): v is InboundKeptWork {
     isStrings(v["notes"]) &&
     (v["download"] === undefined ||
       leftDownloadOf(v["download"]) !== undefined) &&
-    (v["leftOut"] === undefined || leftOutCountOf(v["leftOut"]) !== undefined)
+    (v["leftOut"] === undefined ||
+      leftOutCountOf(v["leftOut"]) !== undefined) &&
+    (v["again"] === undefined || v["again"] === true)
   );
 }
 
@@ -1624,6 +1632,7 @@ export {
   NO_REPOSITORY,
   leftDownloadOf,
   leftOutCountOf,
+  isUnsaved,
   leftOutOf,
   WHOLE_FOLDER,
   WAKE_QUEUE,

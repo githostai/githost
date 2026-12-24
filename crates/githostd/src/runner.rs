@@ -460,6 +460,16 @@ fn stays_named(k: &Value) -> bool {
         || (k["result"] == "nothing" && notes.any(|n| n.as_str().is_some_and(ended::says_left_out)))
 }
 
+/// Those of `waits`, clones saved but for a file another try may read, that this try, which answered `now`, never got
+/// to: githost gave it no token, or the clone wasn't back. What was said of each still stands, its branch too.
+fn not_looked_at(waits: Vec<Value>, now: &[Value]) -> impl Iterator<Item = Value> {
+    // One that was looked at says where it's pushed; what's said of a whole folder doesn't.
+    waits.into_iter().filter(|w| {
+        !now.iter()
+            .any(|k| k["repo"] == w["repo"] && !k["url"].is_null())
+    })
+}
+
 /// Why a clone's work isn't all saved, where `files` were too large for it: the first few by name.
 fn too_large(files: &[PathBuf]) -> String {
     let named: Vec<String> = files
@@ -10106,8 +10116,11 @@ impl Runner {
         let login = &job.agent.login;
         let missing = self.clones_back_to_end(&folder.workdir)?;
         // One with a file that another try may read is looked at again.
-        let done = folder.saved.iter().filter(|k| k["again"].is_null());
-        let mut kept: Vec<Value> = done.cloned().collect();
+        let (waits, mut kept): (Vec<Value>, Vec<Value>) = folder
+            .saved
+            .iter()
+            .cloned()
+            .partition(|k| !k["again"].is_null());
         let done: Vec<String> = kept
             .iter()
             .filter_map(|k| k["repo"].as_str().map(str::to_string))
@@ -10120,6 +10133,7 @@ impl Runner {
             && missing.is_empty()
             && folder.left.iter().any(|k| !k["bundle"].is_null())
         {
+            kept.extend(waits);
             kept.extend(folder.left.iter().cloned());
             return Some((folder.clone(), kept, "later"));
         }
@@ -10148,6 +10162,7 @@ impl Runner {
         let mut holds = folder.holds.clone();
         holds.extend(holds_of(&now_kept));
         let now_kept: Vec<Value> = now_kept.iter().map(|k| json!(k)).collect();
+        kept.extend(not_looked_at(waits, &now_kept));
         let folder = EndedFolder {
             kept: all,
             saved: kept
@@ -13549,6 +13564,18 @@ fn file_of(path: &Path) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_said_of_a_waiting_clone_stands_until_a_try_looks_at_it() {
+        let on = |repo: &str| json!({ "repo": repo, "url": "u", "result": "kept", "ref": "ended/x", "again": "a.bin couldn't be read just now" });
+        let left =
+            |now: &[Value]| not_looked_at(vec![on("."), on("site")], now).collect::<Vec<_>>();
+        // Said of the whole folder, whose own name a clone at its top has too.
+        let no_token = json!({ "repo": ".", "result": "failed" });
+        assert_eq!(left(&[no_token]), [on("."), on("site")]);
+        let read = json!({ "repo": "site", "url": "u", "result": "kept", "ref": "ended/y" });
+        assert_eq!(left(&[read]), [on(".")]);
+    }
 
     #[test]
     fn a_running_turn_goes_up_every_30_seconds() {
