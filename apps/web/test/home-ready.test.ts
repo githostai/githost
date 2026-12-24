@@ -48,12 +48,7 @@ void test("each ask says what it is, and opens where it's answered", () => {
   assert.deepEqual(
     lines.map((l) => [l.act, l.words, l.repo, l.href]),
     [
-      [
-        "Review",
-        "asks for your review",
-        "acme/shop",
-        "/acme/shop/pull/3/files",
-      ],
+      ["Review", "asks for your review", "acme/shop", "/acme/shop/pull/3"],
       ["Open", "needs your answer", "acme/shop", "/acme/shop/pull/4"],
     ],
   );

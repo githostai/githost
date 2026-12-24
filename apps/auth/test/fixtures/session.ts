@@ -905,10 +905,11 @@ const budgetSpare = {
   answer: {
     login: "mona/scout",
     able: true,
+    stopped: false,
     budgetId: ACCOUNTS.agent,
     spare: null,
   },
-  match: ["login", "able", "budgetId", "spare"],
+  match: ["login", "able", "stopped", "budgetId", "spare"],
 } satisfies Fixture<null, Budget.Spare>;
 
 const budgetAbove = {

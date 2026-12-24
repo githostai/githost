@@ -1,0 +1,138 @@
+// `node scripts/look.ts --walk scripts/walk-review-turns.ts`: a pull request that's back with whoever asked for changes
+// says how they were answered, in words alone or with commits, and Review opens its conversation (githost#157).
+// Made-up words only.
+import type { Walk } from "./look.ts";
+
+const REPO = "harbor/slips";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(30_000);
+  const send = async <T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    token = seed.token,
+  ): Promise<T> => {
+    const r = await fetch(`${base}/api/v3${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok)
+      throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
+    return (text === "" ? null : JSON.parse(text)) as T;
+  };
+  const lead = seed.agents["harbor/lead"];
+  await send("POST", "/orgs/harbor/repos", {
+    name: "slips",
+    private: true,
+    auto_init: true,
+  });
+  await send(
+    "PUT",
+    `/repos/${REPO}/collaborators/${encodeURIComponent("harbor/lead")}`,
+    { permission: "push" },
+  );
+  const main = await send<{ object: { sha: string } }>(
+    "GET",
+    `/repos/${REPO}/git/ref/heads/main`,
+  );
+  await send(
+    "POST",
+    `/repos/${REPO}/git/refs`,
+    { ref: "refs/heads/rope", sha: main.object.sha },
+    lead,
+  );
+  const put = (path: string) =>
+    send(
+      "PUT",
+      `/repos/${REPO}/contents/${path}`,
+      {
+        message: `Add ${path}`,
+        content: Buffer.from("Ten fathoms.\n").toString("base64"),
+        branch: "rope",
+      },
+      lead,
+    );
+  await put("rope.md");
+  const pull = await send<{ number: number }>(
+    "POST",
+    `/repos/${REPO}/pulls`,
+    {
+      title: "New rope for the south slip",
+      body: "The old one has frayed.",
+      head: "rope",
+      base: "main",
+    },
+    lead,
+  );
+  const its = `/repos/${REPO}/pulls/${String(pull.number)}`;
+  const at = `/${REPO}/pull/${String(pull.number)}`;
+  await send(
+    "POST",
+    `${its}/requested_reviewers`,
+    { reviewers: ["mara"] },
+    lead,
+  );
+
+  // Asked for a review, its one button on Home leads to what the change is for.
+  const review = page
+    .locator(`a[href^="${at}"]`, { hasText: "Review" })
+    .first();
+  for (let i = 0; i < 15; i++) {
+    await page.goto(`${base}/notifications`);
+    if ((await review.count()) > 0) break;
+    await page.waitForTimeout(2000);
+  }
+  await review.click();
+  await page.waitForLoadState();
+  check(
+    "Review opens the conversation",
+    new URL(page.url()).pathname === at,
+    page.url(),
+  );
+  check(
+    "which says what the change is for",
+    (await page.locator("main").innerText()).includes("The old one has frayed"),
+  );
+
+  await send("POST", `${its}/reviews`, {
+    event: "REQUEST_CHANGES",
+    body: "Please splice it, not knot it.",
+  });
+  const said = async (name: string, words: string) => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(base + at);
+        const over = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, over <= 0, over);
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+    const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    check(`${name}: it says so`, text.includes(words), text.slice(0, 400));
+  };
+  await send(
+    "POST",
+    `/repos/${REPO}/issues/${String(pull.number)}/comments`,
+    { body: "A knot is quicker to redo at sea. Is that all right?" },
+    lead,
+  );
+  await said(
+    "words",
+    "lead answered the changes you asked for, and has pushed nothing new.",
+  );
+  await put("splice.md");
+  await said(
+    "commits",
+    "lead answered the changes you asked for, and has pushed since.",
+  );
+}
