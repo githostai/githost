@@ -3,10 +3,12 @@
 // Nothing uploads from a machine until its answer is `githost`; the first time one of their
 // agents connects from it, it's ready for them ("Transcripts from <machine>").
 import { isAgentId } from "@githost/directory/read";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import { signService } from "../sign.ts";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
 import * as Queue from "@githost/lib/queue";
@@ -415,6 +417,7 @@ function answerMachine(
  * DELETE /machines/:id: the person takes a machine off their list, and their answer for it goes (githost#830).
  * What was sent stays. A yes for one agent alone is kept at the agent's object, and is over at that agent's next
  * piece or connection; a no there stands (answerOf). An agent that connects from it again has it kept anew, unasked.
+ * In the person's audit log: the list of agents used on it goes with it, so that's what still says it was there.
  */
 function removeMachine(
   access: Account.ContextAccess,
@@ -423,10 +426,17 @@ function removeMachine(
 ): void {
   const accountId = requirePerson(access);
   const { context } = access;
-  context.storage.transactionSync(() => {
+  AuditActs.byCaller(access, now, () => {
     const before = MachineSql.selectMachine(context.sql, accountId, machineId);
     if (before === undefined) throw notFound();
     MachineSql.deleteMachine(context.sql, accountId, machineId);
+    AuditSql.entry(context.sql, {
+      what: "computer",
+      who: null,
+      on: { kind: "computer", id: machineId },
+      before: { name: before.name, kind: "used" },
+      after: null,
+    });
     if (before.answer === "unasked") queueAsk(context, before, false, now);
   });
 }

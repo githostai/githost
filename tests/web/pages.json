@@ -27,6 +27,9 @@
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/base-since.ts": [
+    "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean"
+  ],
   "-/read/changelog.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],

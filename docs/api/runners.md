@@ -56,7 +56,8 @@ On the web, it's **Settings › Codespaces**, and **Settings › Computers** lin
   minutes, it finishes its turn. Stopping or retiring an agent always works.
 - **It has a headless Chrome,** started fresh for each connection on the container's loopback: over
   DevTools at `$GITHOST_BROWSER` (`ws://127.0.0.1:7700/chromium`; Playwright's `chromium.connectOverCDP`,
-  Puppeteer, any version), and through Playwright's own server at `$GITHOST_PLAYWRIGHT`
+  Puppeteer, any version; `playwright-core` is there to `import` from
+  `/opt/githost/browsers/node_modules/playwright-core/index.mjs`), and through Playwright's own server at `$GITHOST_PLAYWRIGHT`
   (`ws://127.0.0.1:7701/`; `chromium.connect`) for a client at `$GITHOST_PLAYWRIGHT_VERSION`, the
   version the image carries, since Playwright's protocol changes between minor versions. An agent
   started with `"image": "web"` has WebKit too, Safari's engine, from the same server
@@ -147,7 +148,9 @@ A computer added this way ends when the token that added it does, as
 
 Adding a computer and removing it, whoever or whatever does it, are each in its owner's audit log, with
 the person who added it and the token's id, never its value. Each computer that was already there when this
-began is in the log once, by nobody, as `already-there`, with the same.
+began is in the log once, by nobody, as `already-there`, with the same. Since the end of December 2026, an entry
+also keeps the computer's `name` as it was then. An older one has only its id. Letting somebody start agents on a
+computer, or no longer, is in the same log.
 
 What the computer calls, with no credential yet:
 
@@ -801,7 +804,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
   `cut` says how.
 - `fresh`: renew: end the live session `ends` and start the new one `session` in the same folder.
 - `stop`: end the session, keeping its work. Work it hadn't pushed goes to a new branch,
-  `ended/<agent>/<time>` (a time such as `20261214T231507Z`). An agent may create its own
+  `ended/<agent>/<time>` (a time such as `20261214T231507Z`). Work in another worktree or clone of the same
+  repository goes to `ended/<agent>/<time>-<folder>`. An agent may create its own
   ended branch in any repository it may write to, even outside its ref scope, but never update,
   force or delete one, nor touch another's. Branch protection and path limits still apply.
   If githost says to wait, the runner waits as long as it's told and tries again, for up to five

@@ -125,7 +125,18 @@ pub type Takes<'a> = dyn Fn(&Kept, &Beside, Option<Bundle>) -> Res<()> + 'a;
 pub struct Bundle<'a> {
     /// The ref in it.
     pub refname: &'a str,
+    /// The files kept in Git LFS that its commits have only pointers to.
+    pub large: &'a [LargeFile],
     pub write: &'a mut dyn FnMut(&mut dyn Write) -> Res<()>,
+}
+
+/// A file kept in Git LFS that a commit nobody pushed has a pointer to.
+pub struct LargeFile {
+    pub is: crate::lfs::Pointer,
+    /// Where the commit has it, from the clone's folder.
+    pub path: PathBuf,
+    /// Where on this disk its contents may be: git-lfs's own copy, then that path in the clone.
+    pub at: Vec<PathBuf>,
 }
 
 fn counted<S: serde::Serializer>(files: &[String], s: S) -> Result<S::Ok, S::Error> {
@@ -1156,12 +1167,16 @@ fn keep_inner(
 
     // A linked worktree shares its repository's remote, and so would its ended branch, as does
     // another clone of the same repository: each gets one of its own, named for its folder.
-    let folder = file_name(
+    let folder: String = file_name(
         &repo_dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-    );
+    )
+    .chars()
+    // With the time before it, one a disk still takes as a file's name, as a clone keeps a branch.
+    .take(100)
+    .collect();
     let first = if linked(repo_dir) {
         format!("{}-{folder}", ctx.branch)
     } else {
@@ -1276,12 +1291,22 @@ fn keep_inner(
         if let Some(into) = ctx.into {
             k.ref_name = Some(branch);
             k.sha = Some(target.to_string());
+            let large: Vec<LargeFile> = whole
+                .plan
+                .large_files()?
+                .into_iter()
+                .map(|(is, path)| {
+                    let at = vec![lfs_folder(&repo).join(is.within()), repo_dir.join(&path)];
+                    LargeFile { is, path, at }
+                })
+                .collect();
             let mut write = |out: &mut dyn Write| {
                 let made = (&whole.plan, last.as_deref());
                 bundle_to(out, &prereqs, (target, &refname), made, |_| Ok(())).map(|_| ())
             };
             let bundle = Bundle {
                 refname: &refname,
+                large: &large,
                 write: &mut write,
             };
             into(k, &left, Some(bundle))?;
@@ -1341,6 +1366,18 @@ fn keep_inner(
         return settle(k, branch, target);
     }
     Ok(())
+}
+
+/// Where git-lfs keeps its own copies for `repo`: the setting `lfs.storage`, from the git folder where it's relative.
+fn lfs_folder(repo: &gix::Repository) -> PathBuf {
+    let set = repo.config_snapshot().string("lfs.storage");
+    let set = set.as_ref().and_then(|s| gix::path::from_bstr(s).ok());
+    let own = Path::new("lfs");
+    repo.common_dir().join(
+        set.as_deref()
+            .filter(|s| !s.as_os_str().is_empty())
+            .unwrap_or(own),
+    )
 }
 
 /// What was saved, where; or that nothing was, as all that's unpushed is in files left out.

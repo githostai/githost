@@ -6734,6 +6734,13 @@ void describe("server rendering", () => {
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
     );
+    // What it did, by its id too: a newer agent can have its name.
+    assert.match(
+      studio,
+      new RegExp(
+        `href="/settings/security-log\\?by=ada%2F[^"&]+&(?:amp;|#38;)?id=${String(2 ** 40 + 3)}"`,
+      ),
+    );
     // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
     assert.match(studio, /id="transcripts"/);
     assert.doesNotMatch(studio, /No transcripts from/);
@@ -7839,6 +7846,8 @@ void describe("server rendering", () => {
       "hopper got Read on acceptance/atlas by accepting an invitation",
       "hopper accepted an invitation to acceptance/atlas",
       "feature/*",
+      "You added the computer sams-laptop",
+      "The computer sams-laptop was removed, from the computer itself",
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
@@ -8587,7 +8596,7 @@ void describe("server rendering", () => {
     );
     // Nothing has come, so there's nothing to delete.
     assert.doesNotMatch(there, /Delete this transcript/);
-    // Just funded and resumed (the Fund form's redirect says when), scout reads Working, in its
+    // Just funded and resumed (the Fund form's redirect says when), scout reads Starting, in its
     // header and its session's row, never Out of budget beside a Wake; an old one doesn't.
     const stateOf = (html: string): string =>
       html.split('class="ah-state"')[1]?.split("</span></span>")[0] ?? "";
@@ -8596,7 +8605,7 @@ void describe("server rendering", () => {
         `/agents/acceptance/scout?tab=sessions&funded=${String(Date.now())}`,
       )
     ).text();
-    assert.match(stateOf(funded), />Working</);
+    assert.match(stateOf(funded), />Starting</);
     assert.doesNotMatch(funded, />Out of budget</);
     assert.doesNotMatch(funded, /value="wake"/);
     const stale = await (
@@ -11489,10 +11498,13 @@ void describe("server rendering", () => {
         /can(?:'|&#39;)t start until this month(?:'|&#39;)s limit lifts\./,
       );
       assert.doesNotMatch(settings, /name="action" value="(?:start|stand-by)"/);
-      // Her agent waits for the month to turn: whose minutes ran out, until when, and where to get more. Nothing
+      // Her agent is out of minutes until the month turns: whose ran out, until when, and where to get more. Nothing
       // says it failed, or is waking.
       const waits = await (await ask("/agents/ada/builder-1")).text();
-      assert.match(waits, /id="ah-state"[\s\S]{0,1500}?Waiting</);
+      assert.match(
+        waits,
+        /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Out of machine minutes</,
+      );
       assert.match(
         waits,
         /<p class="ah-need[^>]*>\s*You(?:'|&#39;)ve used December(?:'|&#39;)s machine minutes\. It carries on by itself on <time[^>]*>Dec 31 at 4:00.PM<\/time>, or as soon as there are more minutes\.\s*<a href="\/settings\/billing\/plan"[^>]*>Get more minutes<\/a>/,

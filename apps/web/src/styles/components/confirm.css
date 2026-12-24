@@ -3,6 +3,7 @@
    neutral for what's undoable), what happens in reading-size words, then the act and Cancel.
    The sheet's own edge is the plain border in both themes; the head alone says danger. */
 .confirm {
+  scroll-margin-top: var(--space-5); /* many are come to by their address, #take-out */
   border: 1px solid var(--border-surface);
   border-radius: var(--radius-container);
   background: var(--bg-canvas);
