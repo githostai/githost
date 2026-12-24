@@ -81,7 +81,7 @@ void describe("errorText", () => {
       ["bad value 'my dear diary", "bad value '…'"],
       [`bad value '${"my dear diary ".repeat(200)}'`, "bad value '…'"],
       ["invalid password 'hunter2'", "invalid password '…'"],
-      ["no label ‘my diary’ here", "no label ‘…’ here"],
+      ["no label ‘my diary\u2019 here", "no label ‘…\u2019 here"],
     ] as const)
       assert.equal(errorText(new Error(words)), "Error: " + shown);
   });

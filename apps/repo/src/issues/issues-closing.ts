@@ -23,6 +23,7 @@
 // range is kept. It's dropped, logged, only when the engine says the read itself is wrong (400 or
 // 404), or when reads have failed for CLOSING_GIVE_UP_MS: by then its commits are gone (a force-push
 // collected), not the engine briefly down.
+import { wordsShown } from "@githost/lib/failure-line";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { CodeEngineCommit } from "@githost/engine/contract";
@@ -338,7 +339,7 @@ function retry(
         " after " +
         String(failed.attempts) +
         " failed reads: " +
-        why,
+        wordsShown(why),
     );
     IssuesSql.deleteClosing(sql, message.id);
     return;
@@ -406,7 +407,7 @@ async function closesStep(
             ".." +
             range.new +
             ": " +
-            answer.message,
+            wordsShown(answer.message),
         );
         forget(sql, range);
         return;
@@ -604,7 +605,7 @@ async function pullClosesStep(
         "issues/pull-closes: the engine can't read pull " +
           String(message.number) +
           "'s commits: " +
-          answer.message,
+          wordsShown(answer.message),
       );
       return;
     }

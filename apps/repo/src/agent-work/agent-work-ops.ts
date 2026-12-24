@@ -2,7 +2,6 @@
 // auth calls a hand-back again when an answer was lost, so every step of it is safe to repeat.
 import { failureLine } from "@githost/lib/failure-line";
 import * as Acts from "../acts/acts.ts";
-import { errorText } from "@githost/lib/http-error";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import * as Issues from "../issues/issues.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";

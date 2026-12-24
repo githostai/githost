@@ -27,7 +27,7 @@
 // Unasked calls: a job's start goes on after its answer, within what POST /job declares; when its Container ends
 // under it, however much later, githost is told. When githost can't take that, the alarm says it again, with
 // longer waits, until it's taken or repo has given up on the job itself (job-exit.ts `tellLost`).
-import { failureLine } from "@githost/lib/failure-line";
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import type { Container, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
@@ -421,7 +421,7 @@ export class JobDomain extends DurableObject<EngineEnv> {
       // Its runner reported the end and exited before repo's stop came: nothing was lost.
       if (heard === "over") return heard;
       console.error(
-        `job ${this.door()}: ${why}` +
+        `job ${this.door()}: ${wordsShown(why)}` +
           (heard === "said"
             ? ""
             : ` (its end went unsaid: ${String(res.status)})`),
@@ -429,7 +429,10 @@ export class JobDomain extends DurableObject<EngineEnv> {
       return heard;
     } catch (e) {
       console.error(
-        `job ${this.door()}: ${why} (its end went unsaid: ${messageOf(e)})`,
+        failureLine(
+          `job ${this.door()}: ${wordsShown(why)} (its end went unsaid)`,
+          e,
+        ),
       );
       return "unsaid";
     }

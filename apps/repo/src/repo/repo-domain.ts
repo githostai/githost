@@ -118,7 +118,7 @@ import {
   stoppedRefusal,
   type OpenedClaims,
 } from "@githost/lib/claims";
-import { errorText, HttpError } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
 import type * as Queue from "@githost/lib/queue";

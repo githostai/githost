@@ -14,7 +14,7 @@
 // said: the epoch they mean to leave behind is named, and one already past it is left as it is.
 import { failureLine } from "@githost/lib/failure-line";
 import * as CountersSql from "@githost/lib/counters-sql";
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";

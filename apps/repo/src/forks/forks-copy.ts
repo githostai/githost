@@ -15,7 +15,7 @@
 //   as before; the next push, or a reopening, tries again.
 import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { errorText, HttpError } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { rank } from "../repo/actions.ts";

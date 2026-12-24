@@ -26,7 +26,7 @@
 // record's `start` numbers each container, and an end tells githost only while the record is still its
 // own; boot tells an end it finds untold before it starts the next, so a late telling never puts the
 // next one's session to sleep.
-import { failureLine } from "@githost/lib/failure-line";
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import type { Cause } from "@githost/lib/causes";
 import * as AgentGithost from "./agent-githost.ts";
@@ -415,12 +415,14 @@ class ContainerLife {
         : { kind: "retry", message: "githost refused its container" };
     }
     if (asked.status === "rejected" || view === undefined) {
-      console.error(
-        "container boot: may it run",
-        AgentGithost.accountOf(of),
-        asked.status === "rejected" ? asked.reason : undefined,
-        seen.status === "rejected" ? seen.reason : undefined,
-      );
+      for (const one of [asked, seen])
+        if (one.status === "rejected")
+          console.error(
+            failureLine(
+              `container boot: may it run ${String(AgentGithost.accountOf(of))}`,
+              one.reason,
+            ),
+          );
       return {
         kind: "retry",
         message:
@@ -582,7 +584,7 @@ class ContainerLife {
         event: "container-ended",
         ...AgentGithost.saidOf(record.of),
         asked: record.stopping !== null,
-        why: failed ?? STOPPED,
+        why: wordsShown(failed ?? STOPPED),
         ran: last.endedAt - record.at,
       }),
     );

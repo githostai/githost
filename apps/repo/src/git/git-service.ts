@@ -372,7 +372,10 @@ async function storedPack(
   } catch (e) {
     // Nothing of the pack has gone yet: the engine's build serves the clone instead.
     console.log(
-      `fetch ${repo}: no cover and tail beyond it (${e instanceof Error ? e.message : String(e)}); the engine builds the clone`,
+      failureLine(
+        `fetch ${repo}: no cover and tail beyond it, so the engine builds the clone`,
+        e,
+      ),
     );
     return await builtPack(env, engine, repo, plan.tail.fallback, rest);
   }
@@ -642,7 +645,7 @@ async function build(
       if (busy) return "busy";
       if (!cutHead(e) || held.kind !== "bytes" || call >= HEAD_CALLS) throw e;
       console.log(
-        `fetch: the head was cut (${e instanceof Error ? e.message : String(e)}); try ${String(call + 1)}`,
+        failureLine(`fetch: the head was cut; try ${String(call + 1)}`, e),
       );
     }
   }
@@ -984,7 +987,10 @@ async function received(
       if (attempt >= ENGINE_TRIES || (e instanceof HttpError && e.status < 500))
         throw e;
       console.warn(
-        `receive ${head.key}: engine call ${String(attempt)} cut (${e instanceof Error ? e.message : String(e)}); again`,
+        failureLine(
+          `receive ${head.key}: engine call ${String(attempt)} cut; again`,
+          e,
+        ),
       );
     }
   }

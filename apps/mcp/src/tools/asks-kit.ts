@@ -7,7 +7,6 @@ import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
 import { isAgentId } from "@githost/directory/read";
 import * as Inbound from "@githost/lib/inbound";
-import { errorText } from "@githost/lib/http-error";
 import type { Taken } from "@githost/repo/inbox";
 import type { ToolContext } from "./tool.ts";
 

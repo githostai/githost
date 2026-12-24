@@ -18,7 +18,7 @@
 //
 // Subrequests: the runner protocol 1, a key 1 (the machine's object, which asks githost once), the disk 1 (R2, a page of names included), Claude 3 (may it, the call, and what it
 // used, handed to the container's object after the answer ends, once more if that fails: 4).
-import { failureLine } from "@githost/lib/failure-line";
+import { errorText, failureLine } from "@githost/lib/failure-line";
 import * as AgentLogin from "./agent-login.ts";
 import type { R2Bucket, R2Object } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
@@ -624,7 +624,7 @@ function counted(answer: Response, egress: AgentEgress, went: Went): Response {
             agent: egress.of.agentId,
             call,
             usage,
-            error: String(error),
+            error: errorText(error),
           }),
         );
       }

@@ -50,6 +50,7 @@
 //
 // Wire fields use null for "none" (`owner`, `token`, `session`, `grantVersion`, `for`, `write`): the payload is
 // JSON, where an undefined member vanishes, and a fixed shape makes "none" a stated fact.
+import { errorText } from "./failure-line.ts";
 import { b64url, unb64url, utf8Length } from "./bytes.ts";
 import { HttpError } from "./http-error.ts";
 
@@ -1704,7 +1705,7 @@ function logRefusal(
   refusalLog.logged += 1;
   const said = claimedOf(token);
   console.warn(
-    `claims: ${params.self} refused a${nested ? " nested" : ""} seal on ${shown(params.route, 128)}, ${String(error.status)} ${error.type ?? "?"}: ${error.message}` +
+    `claims: ${params.self} refused a${nested ? " nested" : ""} seal on ${shown(params.route, 128)}, ${errorText(error)}` +
       ` (kind ${said.kind}, id ${said.id}, login ${said.login}, purpose ${said.purpose}, iss ${said.iss}, kid ${said.kid}, aud ${said.aud})`,
   );
 }

@@ -42,7 +42,7 @@ import {
   repoByNameQuery,
   repoTenantQuery,
 } from "@githost/directory/read";
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import type { PitrAnswer, PitrTarget } from "@githost/lib/pitr";
 import * as RepoClient from "@githost/repo/repo-client";
 import * as TenantClient from "@githost/repo/tenant";
@@ -276,7 +276,7 @@ async function postPitr(call: AdminCall): Promise<Response> {
           await back().catch(back);
         } catch (failed) {
           console.error(
-            "pitr: " + name + " couldn't be put back: " + errorText(failed),
+            failureLine("pitr: " + name + " couldn't be put back", failed),
           );
           throw notPutBack(name, set.undo);
         }

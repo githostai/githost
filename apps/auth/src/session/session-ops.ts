@@ -18,7 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
-import { failureLine } from "@githost/lib/failure-line";
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import { withBrief, withEarlierStart } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
@@ -7715,7 +7715,7 @@ async function portsAnswered(
     whose,
     res.status,
     typeof said.type === "string" ? said.type : typeof body,
-    typeof said.message === "string" ? said.message.slice(0, 200) : "",
+    typeof said.message === "string" ? wordsShown(said.message) : "",
   );
   throw new HttpError({
     status: 502,

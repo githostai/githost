@@ -12,7 +12,7 @@
 // still be recovered.
 import { failureLine } from "./failure-line.ts";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
-import { HttpError, errorText } from "./http-error.ts";
+import { HttpError } from "./http-error.ts";
 
 /** Where to recover to: a time (ms since the epoch) or a bookmark. */
 type PitrTarget = { readonly at: number } | { readonly bookmark: string };

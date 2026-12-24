@@ -5,7 +5,6 @@
 import { failureLine } from "@githost/lib/failure-line";
 import * as QuestionClient from "@githost/auth/question-client";
 import { yesIn, type Allowed } from "@githost/auth/question";
-import { errorText } from "@githost/lib/http-error";
 import type { Taken } from "@githost/repo/inbox";
 import type { ToolContext } from "./tool.ts";
 

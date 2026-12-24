@@ -8,7 +8,7 @@ import type * as Goal from "@githost/auth/goal";
 import { namedByIdsWithRepos } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { readyThrough, type ReadyShape } from "@githost/rest/ready";
 import { INBOX_PURPOSE, loginOf } from "./collab-kit.ts";

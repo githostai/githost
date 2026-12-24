@@ -6,12 +6,12 @@
 // past, and kept whole: `POST /ingest/replay` applies it again once a deploy has fixed the cause.
 // An event that narrows someone's authority never leaves the old, wider authority standing: one that
 // throws denies its agent (fails closed) or, where it can't, stalls the stream as before (AUTHORITY).
-import { failureLine } from "@githost/lib/failure-line";
+import { errorText, failureLine } from "@githost/lib/failure-line";
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
 import { WIKI_PAGE_TEXT } from "@githost/directory/wiki-pages";
 import { causeOfWire } from "@githost/lib/causes";
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";

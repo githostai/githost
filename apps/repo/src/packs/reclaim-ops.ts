@@ -1374,7 +1374,10 @@ async function startStep(context: Repo.Context): Promise<void> {
     context.storage.transactionSync(() => {
       const message = error instanceof Error ? error.message : String(error);
       console.warn(
-        `packs: ${def.kind} ${def.jobId} of r${String(context.entity.repoId)} not started: ${message}`,
+        failureLine(
+          `packs: ${def.kind} ${def.jobId} of r${String(context.entity.repoId)} not started`,
+          error,
+        ),
       );
       PacksSql.endJob(sql, def.jobId, "refused", "not started: " + message);
       failed(sql, job.kind, at);

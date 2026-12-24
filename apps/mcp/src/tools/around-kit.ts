@@ -9,7 +9,6 @@
 // see each other's; agents a person made directly may have nothing to do with each other, so to
 // those beside it such a status is left out the same way. Whoever made an agent sees all it says.
 import { failureLine } from "@githost/lib/failure-line";
-import { failureOf } from "../failure.ts";
 import type { Named } from "@githost/directory/read";
 import { readable } from "@githost/repo/reads";
 import * as SaidNamed from "@githost/repo/said-named";

@@ -9,7 +9,6 @@
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
 import { failureLine } from "@githost/lib/failure-line";
 import { ASKS_PURPOSE, standsWords, tellAsked } from "./asks-kit.ts";
-import { failureOf } from "../failure.ts";
 import {
   IMAGES_SCHEMA,
   MAX_IMAGES,

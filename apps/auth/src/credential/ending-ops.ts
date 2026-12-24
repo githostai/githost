@@ -207,7 +207,7 @@ async function wake(
   } catch (error) {
     console.error(
       failureLine(
-        `tokens ending: the person wasn't told ${String(person)}`,
+        `tokens ending: the person wasn't told ${String(person.accountId)}`,
         error,
       ),
     );

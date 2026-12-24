@@ -4,7 +4,7 @@ import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CountersSql from "@githost/lib/counters-sql";
 import type { PitrBarrier } from "@githost/lib/pitr";
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as ForksOps from "../forks/forks-ops.ts";

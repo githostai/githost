@@ -33,7 +33,7 @@
 import { failureLine } from "@githost/lib/failure-line";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { HttpError, errorText } from "@githost/lib/http-error";
+import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";

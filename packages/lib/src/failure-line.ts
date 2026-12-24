@@ -35,8 +35,8 @@ const looksRandom = (run: string): boolean =>
           (part.length >= 12 && /[a-z]/.test(part) && /[A-Z]/.test(part))),
     );
 
-/** One of githost's own Workers and objects, as a binding is asked: `https://repo/…`. */
-const OURS = /^[a-z][a-z0-9-]*$/;
+/** One of githost's own Workers and objects, as a binding is asked: `https://repo/…`, `https://account.local/…`. */
+const OURS = /^[a-z][a-z0-9-]*(?:\.local)?$/;
 
 /**
  * An address without what can hold a key: no user or password, no query, and no path either unless it's one of
@@ -53,20 +53,20 @@ function addressShown(address: string): string {
 }
 
 /**
- * An error's words as a log may keep them. What's left out: everything after the first line (a parser prints
+ * An error's words as a log may keep them, for a line that has a reason in words and no error. What's left out: everything after the first line (a parser prints
  * the file there), what's in quotes (from the first to the last, since what's quoted may hold quotes, and to the
  * end where they don't close), an address's password, query and outside path, email addresses, and whatever is
  * named or shaped like a key. A commit's id and a UUID keep their beginnings.
  *
  * Every pattern here is bounded: an error's words can be as long, and as odd, as whoever wrote them likes.
  */
-function cleaned(words: string): string {
+function wordsShown(words: string): string {
   if (CLOUDFLARES.test(words)) return words;
   const line = (words.split(/[\r\n]/, 1)[0] ?? "").slice(0, MAX_WORDS * 4);
   const shown = line
     .replace(/"(?:.*"|.*$)/, `"${LEFT_OUT}"`)
     .replace(/“(?:.*”|.*$)/, `“${LEFT_OUT}”`)
-    .replace(/‘(?:.*’|.*$)/, `‘${LEFT_OUT}’`)
+    .replace(/‘(?:.*\u2019|.*$)/, `‘${LEFT_OUT}\u2019`)
     .replace(/`(?:.*`|.*$)/, `\`${LEFT_OUT}\``)
     // An apostrophe is the same character, so a quote that opens stands after a space or a bracket, and one that
     // closes before neither a letter nor a digit. V8's `(reading 'name')` is a name in githost's code, and stays.
@@ -126,14 +126,14 @@ function under(e: Error, depth: number): string {
 }
 
 function textOf(e: unknown, depth: number): string {
-  if (typeof e === "string") return `(a string, not an Error) ${cleaned(e)}`;
+  if (typeof e === "string") return `(a string, not an Error) ${wordsShown(e)}`;
   if (typeof e === "object" && e !== null && !(e instanceof Error))
     return `(an object, not an Error) {${Object.keys(e).slice(0, 10).join(", ")}}`;
   if (!(e instanceof Error))
     return `(${e === null ? "null" : typeof e}, not an Error)`;
   const kind =
     e.constructor.name === e.name ? e.name : `${e.constructor.name} ${e.name}`;
-  const words = e.message === "" ? "(no message)" : cleaned(e.message);
+  const words = e.message === "" ? "(no message)" : wordsShown(e.message);
   return `${kind}${statusOf(e)}: ${words}${under(e, depth)}`;
 }
 
@@ -147,7 +147,7 @@ function orUnread(read: () => string): string {
 }
 
 /**
- * Whatever was thrown, in one line: its kind, its status, its words (cleaned) and its causes. Of something that
+ * Whatever was thrown, in one line: its kind, its status, its words (wordsShown) and its causes. Of something that
  * isn't an Error, only what kind of thing it is and its fields' names: its values may be anything.
  */
 const errorText = (e: unknown): string => orUnread(() => textOf(e, 0));
@@ -177,4 +177,4 @@ function framesOf(e: unknown): string {
 const failureLine = (doing: string, error: unknown): string =>
   `${doing}: ${orUnread(() => textOf(error, 0) + framesOf(error))}`;
 
-export { errorText, failureLine };
+export { errorText, failureLine, wordsShown };

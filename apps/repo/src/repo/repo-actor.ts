@@ -324,7 +324,10 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
   } catch (error) {
     const failures = RepoSql.failDeletion(context.sql, describe(error));
     console.warn(
-      `repo/delete r${String(job.repoId)}: ${describe(error)} (failure ${String(failures)})`,
+      failureLine(
+        `repo/delete r${String(job.repoId)} (failure ${String(failures)})`,
+        error,
+      ),
     );
     again(sagaBackoff(failures), true);
     await tellWaiting(context, job, ON_FAILURE, Date.now());
@@ -386,7 +389,10 @@ async function receiveRepoRestore(context: Repo.Context): Promise<void> {
   } catch (error) {
     const failures = RepoSql.failRestore(context.sql, describe(error));
     console.warn(
-      `repo/restore r${String(repo.repoId)}: ${describe(error)} (failure ${String(failures)})`,
+      failureLine(
+        `repo/restore r${String(repo.repoId)} (failure ${String(failures)})`,
+        error,
+      ),
     );
     QueueSql.enqueue(
       context.sql,

@@ -13,7 +13,7 @@
 // The engine fails two ways (engine-port.ts): a refusal is an answer, recorded and shown; a
 // transient failure throws, and is tried again later, for as long as it takes (again). A throw records
 // nothing, so the pull's facts stay empty ("checking…") rather than guessed.
-import { failureLine } from "@githost/lib/failure-line";
+import { failureLine, wordsShown } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -205,7 +205,7 @@ async function receiveMergeAuto(
         );
       else
         console.info(
-          `merge/auto: pull ${String(message.number)} waits: ${paths.message}`,
+          `merge/auto: pull ${String(message.number)} waits: ${wordsShown(paths.message)}`,
         );
       return;
     }
@@ -300,7 +300,10 @@ async function receiveMergeAuto(
     );
   else
     console.info(
-      "merge/auto: pull " + String(message.number) + " waits: " + out.message,
+      "merge/auto: pull " +
+        String(message.number) +
+        " waits: " +
+        wordsShown(out.message),
     );
 }
 

@@ -29,9 +29,6 @@ const TRIES = 11;
 const againAt = (attempt: number): number =>
   Date.now() + Math.min(60_000 * 2 ** (attempt - 1), 1_800_000);
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 interface AssignStartMessage {
   readonly type: "issues/assign-start";
   /** The assignment's event in the repository's log: what keys the start. */
