@@ -37,6 +37,8 @@ pub(crate) const CHANGED: &str = "files";
 const LARGE: &str = "lfs/objects";
 /// What couldn't be read, in the download it would have been in.
 pub(crate) const MISSING: &str = "Not here.txt";
+/// What [`MISSING`] says of folders, by none of their names.
+pub(crate) const NOT_LOOKED_IN: &str = "What's in folders that couldn't be looked in";
 /// Repositories a retire makes a download for.
 const REPOSITORIES: usize = 100;
 
@@ -235,35 +237,19 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
     let mut zip = Zip::new(Upload::new(out, name, PIECE));
     zip.text(NOTE, &note(login, r, &beside))?;
     zip.file("commits.bundle", &bundle)?;
-    // One that can't be read costs nobody the rest.
-    let mut missing = Vec::new();
+    let mut from = Vec::new();
     for path in &beside.changed {
         let path = path_of(path);
-        let name = format!("{CHANGED}/{}", slashed(&path));
-        if !zip.file_if_read(&name, &clone.join(&path))? {
-            missing.push(name);
-        }
+        from.push((format!("{CHANGED}/{}", slashed(&path)), clone.join(&path)));
     }
     for path in &beside.large {
         let path = path_of(path);
         // git-lfs's own folders for it: `aa/bb/<its SHA-256>`.
         let parts: Vec<_> = path.iter().collect();
         let own: PathBuf = parts[parts.len().saturating_sub(3)..].iter().collect();
-        let name = format!("{LARGE}/{}", slashed(&own));
-        if !zip.file_if_read(&name, &workdir.join(&path))? {
-            missing.push(name);
-        }
+        from.push((format!("{LARGE}/{}", slashed(&own)), workdir.join(&path)));
     }
-    if !missing.is_empty() {
-        zip.text(
-            MISSING,
-            &format!(
-                "These couldn't be read, or not to their end, so they aren't whole here:\n\n  {}\n",
-                missing.join("\n  ")
-            ),
-        )?;
-    }
-    let files = beside.changed.len() + beside.large.len() - missing.len();
+    let files = zip.files(&from, &mut Vec::new())?;
     Ok(Left {
         name: name.into(),
         bytes: zip.finish()?,
@@ -283,31 +269,36 @@ fn too_large(login: &str, workdir: &Path, b: &Beyond, name: &str, out: &dyn Out)
             b.url.as_deref().unwrap_or(&b.repo)
         ),
     )?;
-    for path in &b.files {
-        zip.file(&format!("{CHANGED}/{}", slashed(path)), &clone.join(path))?;
-    }
+    let from: Vec<_> = b
+        .files
+        .iter()
+        .map(|path| (format!("{CHANGED}/{}", slashed(path)), clone.join(path)))
+        .collect();
+    let files = zip.files(&from, &mut Vec::new())?;
     Ok(Left {
         name: name.into(),
         bytes: zip.finish()?,
-        files: b.files.len(),
+        files,
         repo: Some(b.repo.clone()),
     })
 }
 
 fn loose(login: &str, workdir: &Path, out: &dyn Out) -> Res<Option<Left>> {
-    let mut found: Vec<PathBuf> = Vec::new();
+    let mut found = Vec::new();
     let whole = ended::each_loose(workdir, Instant::now() + Reach::FAR.time, |at| {
         // The bundles are in the repositories' own downloads. A link holds nothing itself.
         if !at.starts_with(KEPT_DIR)
             && std::fs::symlink_metadata(workdir.join(at)).is_ok_and(|m| m.is_file())
         {
-            found.push(at.to_path_buf());
+            found.push((slashed(at), workdir.join(at)));
         }
     });
-    if !whole {
-        return Err("not every folder could be looked in for files in no repository".into());
-    }
-    if found.is_empty() {
+    let mut missing = if whole {
+        Vec::new()
+    } else {
+        vec![NOT_LOOKED_IN.into()]
+    };
+    if found.is_empty() && missing.is_empty() {
         return Ok(None);
     }
     let mut zip = Zip::new(Upload::new(out, FILES, PIECE));
@@ -319,10 +310,7 @@ fn loose(login: &str, workdir: &Path, out: &dyn Out) -> Res<Option<Left>> {
              They may hold a password or a key the agent was using.\n"
         ),
     )?;
-    for at in &found {
-        zip.file(&slashed(at), &workdir.join(at))?;
-    }
-    let files = zip.entries - 1;
+    let files = zip.files(&found, &mut missing)?;
     Ok(Some(Left {
         name: FILES.into(),
         bytes: zip.finish()?,
@@ -415,7 +403,7 @@ impl<'a> Zip<'a> {
     }
 
     /// The file at `path`. Not through a link put there since it was listed.
-    pub(crate) fn file(&mut self, name: &str, path: &Path) -> Res<()> {
+    fn file(&mut self, name: &str, path: &Path) -> Res<()> {
         let said = |x: std::io::Error| format!("{}: {x}", path.display());
         let mut f = AsFar::new(Zip::open(path).map_err(said)?);
         self.opened(name, path, &mut f)?;
@@ -424,13 +412,41 @@ impl<'a> Zip<'a> {
 
     /// [`Zip::file`], but one that can't be opened is passed over, and one that can't be read to its end stops where it
     /// does: whether all of it is in.
-    pub(crate) fn file_if_read(&mut self, name: &str, path: &Path) -> Res<bool> {
+    fn file_if_read(&mut self, name: &str, path: &Path) -> Res<bool> {
         let Ok(f) = Zip::open(path) else {
             return Ok(false);
         };
         let mut f = AsFar::new(f);
         self.opened(name, path, &mut f)?;
         Ok(f.stopped.is_none())
+    }
+
+    /// Each file of `from`, by its name here and where it is, and [`MISSING`] with those that couldn't be read and
+    /// what's in `missing` already, which takes them: one that can't be read costs nobody the rest. → how many are
+    /// whole.
+    pub(crate) fn files(
+        &mut self,
+        from: &[(String, PathBuf)],
+        missing: &mut Vec<String>,
+    ) -> Res<usize> {
+        let mut whole = 0;
+        for (name, path) in from {
+            if self.file_if_read(name, path)? {
+                whole += 1;
+            } else {
+                missing.push(name.clone());
+            }
+        }
+        if !missing.is_empty() {
+            self.text(
+                MISSING,
+                &format!(
+                    "These couldn't be read, or not to their end, so they aren't whole here:\n\n  {}\n",
+                    missing.join("\n  ")
+                ),
+            )?;
+        }
+        Ok(whole)
     }
 
     fn open(path: &Path) -> std::io::Result<File> {
@@ -658,6 +674,50 @@ mod tests {
             [NOTE, "notes/plan.md"],
             "neither the bundle nor githost-runner's own"
         );
+    }
+
+    /// githost/githost#985
+    #[cfg(unix)]
+    #[test]
+    fn what_cant_be_read_is_named_and_costs_nobody_the_rest() {
+        use std::os::unix::fs::PermissionsExt;
+        let shut = |at: &Path, mode| {
+            std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let wd = folder("unread");
+        put(&wd.join("harbor/.git/HEAD"), "ref: refs/heads/main");
+        put(&wd.join("harbor/tides.bin"), "every tide");
+        put(&wd.join("notes/key.pem"), "root's own");
+        put(&wd.join("notes/plan.md"), "the plan");
+        put(&wd.join("private/diary.md"), "nobody's to read");
+        shut(&wd.join("notes/key.pem"), 0);
+        shut(&wd.join("private"), 0);
+        if File::open(wd.join("notes/key.pem")).is_ok() {
+            // Root reads it whatever its mode.
+            return;
+        }
+        let out = Kept::default();
+        let beyond = [Beyond {
+            repo: "harbor".into(),
+            url: None,
+            // One went since it was listed.
+            files: vec!["charts.bin".into(), "tides.bin".into()],
+        }];
+        let (left, failed) = send("ada/scout", &wd, &[], &beyond, &out);
+        shut(&wd.join("private"), 0o755);
+        let _ = std::fs::remove_dir_all(&wd);
+
+        assert!(failed.is_empty(), "{failed:?}");
+        assert_eq!(left.iter().map(|l| l.files).collect::<Vec<_>>(), [1, 1]);
+        let objects = out.objects.borrow();
+        let harbor = read(&objects["left-1.zip"]);
+        assert_eq!(harbor["files/tides.bin"], "every tide");
+        assert!(harbor[MISSING].contains("files/charts.bin"));
+        let files = read(&objects["left-files.zip"]);
+        assert_eq!(files["notes/plan.md"], "the plan");
+        for said in ["notes/key.pem", NOT_LOOKED_IN] {
+            assert!(files[MISSING].contains(said), "{said}: {}", files[MISSING]);
+        }
     }
 
     #[test]

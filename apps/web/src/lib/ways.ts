@@ -40,6 +40,10 @@ export const orgSecretPath = (org: string, name: string): string =>
 /** Between this browser's tabs: "who" is starting something and came for a way to run it, and "here", from the page that is. */
 export const STARTING = "githost:starting";
 
+/** Where a codespace is made for agents, on a repository where one is known. */
+export const codespaceForAgents = (repo: string | null): string =>
+  `/codespaces/new?${new URLSearchParams({ agents: "1", ...(repo === null ? {} : { repo }) }).toString()}`;
+
 /** One way: where the agent would run, how it uses Claude there, and the page that sets it up. */
 export interface Way {
   readonly icon: "device-desktop" | "terminal" | "key";
@@ -89,6 +93,8 @@ export function waysFor(
      * signed in to Claude in is a way to set up, not a place.
      */
     readonly first?: boolean;
+    /** The repository a codespace made for it opens on (first-start.ts onlyOwn); null or left out for none. */
+    readonly repo?: string | null | undefined;
     /** Whether the viewer may set the owner's Claude key. */
     readonly maySet: boolean;
     readonly owner: {
@@ -141,7 +147,7 @@ export function waysFor(
             icon: "terminal",
             where: "In a codespace of yours",
             how: "A computer in the cloud, where you sign in to Claude with your plan.",
-            href: "/codespaces/new?agents=1",
+            href: codespaceForAgents(h.repo ?? null),
             act: "Make a codespace",
           },
         ];
