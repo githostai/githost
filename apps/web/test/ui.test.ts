@@ -9234,6 +9234,14 @@ void describe("server rendering", () => {
     );
     const builder = rowOf(agentsList, "/agents/ada/builder-1");
     assert.doesNotMatch(builder, /No token works/);
+    // Her own says how it stands in the words her Agents list has for it (githost#981); somebody else's says nothing.
+    const said = (row: string) =>
+      /class="state label-[^"]*"[^>]*>[\s\S]*?<\/span>/.exec(row)?.[0];
+    assert.notEqual(said(builder), undefined);
+    assert.equal(
+      said(rowOf(agentsList, "/agents/acceptance/scout")),
+      undefined,
+    );
     // How many repositories each reaches, as its home last counted (the directory's copy):
     // none until counted.
     assert.match(builder, /In 2 repositories/);

@@ -6,6 +6,11 @@ import type { Services } from "../services/request";
 import type { Listing } from "@githost/repo/tenant";
 import { onOf, overOn, type AskedThere, type On } from "./ask-words.ts";
 
+export const askedThere = async (
+  s: Services,
+  on: readonly On[],
+): Promise<readonly AskedThere[]> => (await askedWords(s, on, [])).asked;
+
 /** What the viewer's Inbox holds of what they were asked. */
 export interface AskedWords {
   readonly asked: readonly AskedThere[];

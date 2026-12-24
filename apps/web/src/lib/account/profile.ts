@@ -96,12 +96,7 @@ import {
   savedOn,
   type LeftWork,
 } from "./left-work";
-import {
-  answeredOf,
-  askedBy,
-  askedWords,
-  NOTHING_ASKED,
-} from "./asked-there";
+import { answeredOf, askedBy, askedWords, NOTHING_ASKED } from "./asked-there";
 import {
   restAsLeft,
   restIds,
@@ -1740,14 +1735,21 @@ async function profileOf(
             total: made.length,
             more: belowRead.next !== null,
           },
-    needsYou: needing.map(asLeft).filter(needs).map((m) => {
-      const spoke = spokeOfListed(owner, { ...m, withMe: undefined }, loginOf);
-      const said = spoke.said;
-      // Its status's issue only where the viewer reads the repository.
-      return said === null || said.issue === null || reads(said.issue.repo)
-        ? spoke
-        : { ...spoke, said: { ...said, issue: null } };
-    }),
+    needsYou: needing
+      .map(asLeft)
+      .filter(needs)
+      .map((m) => {
+        const spoke = spokeOfListed(
+          owner,
+          { ...m, withMe: undefined },
+          loginOf,
+        );
+        const said = spoke.said;
+        // Its status's issue only where the viewer reads the repository.
+        return said === null || said.issue === null || reads(said.issue.repo)
+          ? spoke
+          : { ...spoke, said: { ...said, issue: null } };
+      }),
     belowMore: belowRead !== null && belowRead.next !== null,
     belowWorking:
       belowRead === null || belowRead.next !== null ? null : workingIn(below),
