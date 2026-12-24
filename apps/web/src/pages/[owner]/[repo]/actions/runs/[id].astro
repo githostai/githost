@@ -165,7 +165,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
               ) : live ? (
                 <form method="post" action={here} data-live-key="cancel"><input type="hidden" name="action" value="cancel" /><Button type="submit" variant="outline-danger" icon="stop" disabled={run.cancel_requested}>{run.cancel_requested ? "Canceling…" : "Cancel run"}</Button></form>
               ) : run.rerun_closed !== null ? (
-                <p class="small muted">{run.rerun_closed}</p>
+                <p class="small muted ink-links">{run.rerun_closed}{run.workflow_off && <>{" "}<a href={actionsPath(name, { workflow: run.workflow_id })}>Open the workflow</a></>}</p>
               ) : (
                 <>
                   {failed && <form method="post" action={here} data-live-key="rerun-failed"><input type="hidden" name="action" value="rerun-failed" /><Button type="submit" icon="history">Re-run failed jobs</Button></form>}

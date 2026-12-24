@@ -11,6 +11,7 @@ import type { Services } from "../services/request";
 import { aboutIds, aboutOf, readAbout } from "./agent-about";
 import type { HeaderFacts } from "./agent-header";
 import { answersUnder, toAsk, type Asked, type Under } from "./answers";
+import { partOrNull } from "./page-parts";
 import { readAnswers } from "./read-answers";
 import { agentNamed } from "./sessions";
 
@@ -34,6 +35,8 @@ export interface Said {
 
 export interface Exchange {
   readonly about: HeaderFacts;
+  /** Since when its first start waits for somewhere to run; null for none waiting. */
+  readonly waitsToStart: number | null;
   /** Oldest first. */
   readonly said: readonly Said[];
   /** What the agent said back to those it read, by the message's id (answers.ts). */
@@ -119,6 +122,7 @@ async function exchangeWith(
   ]);
   return {
     about: aboutOf(read, (id) => namedOf(who(id)).name, personRevoked),
+    waitsToStart: partOrNull(read.page.sessions)?.waitsToStart ?? null,
     said: (page?.events ?? [])
       .flatMap((e): Said[] =>
         e.kind === "message"

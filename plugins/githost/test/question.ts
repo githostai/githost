@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { startModel } from "./made-up-model.ts";
 import { startStub, type Stub } from "./stub.ts";
 import { DRIVER, freeze, plain, withoutRules } from "./terminal.ts";
@@ -55,6 +55,8 @@ interface Case {
   rules?: readonly string[] | "unsaid";
   /** What it does instead of running a command. */
   call?: string;
+  /** Its plan, in the file Claude Code names once it's asked to show one that isn't there. */
+  plan?: string;
   /** The permission mode it's started in. */
   mode?: string;
   /** Its githost is one from before githost#918. */
@@ -70,6 +72,10 @@ const COLOR =
 
 const DATABASE =
   'CALL AskUserQuestion {"questions":[{"question":"Which database?","header":"Database","multiSelect":false,"options":[{"label":"Postgres (Recommended)","description":"we know it"},{"label":"SQLite","description":"one file"}]},{"question":"Which regions?","header":"Regions","multiSelect":true,"options":[{"label":"East","description":"e"},{"label":"North","description":"n"},{"label":"West","description":"w"}]}]}';
+
+const PAGE =
+  'CALL WebFetch {"url":"https://example.com/docs","prompt":"What is it?"}';
+const SEND = 'CALL mcp__githost__send {"to":"owner","text":"hi"}';
 
 /** A repository's settings, whose team wants a person to decide about `touch`. */
 const ASKS_TOUCH = {
@@ -95,7 +101,129 @@ const staysHere =
     );
   };
 
+/** One question was told, of `tool`, and it ended `how`. */
+const toldOf =
+  (tool: string, how: string) =>
+  ({ stub }: Ended): void => {
+    assert.deepEqual(
+      stub.questions.map((q) => [q.args.tool, q.over]),
+      [[tool, how]],
+    );
+  };
+
 const CASES: Case[] = [
+  {
+    // It can't be fetched here, with no network: a failure is a run all the same.
+    name: "a web page, allowed on githost",
+    call: PAGE,
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 30,
+    holds: (e) => {
+      toldOf("WebFetch", "allowed")(e);
+      assert.deepEqual(JSON.parse(String(e.stub.questions[0]?.args.input)), {
+        url: "https://example.com/docs",
+        prompt: "What is it?",
+      });
+    },
+  },
+  {
+    name: "a web page, refused on githost",
+    call: PAGE,
+    answer: (stub, q) => stub.answer(q, false, "Read the file instead."),
+    seconds: 30,
+    holds: (e) => {
+      toldOf("WebFetch", "refused")(e);
+      assert.match(e.read, /Read the file instead\./);
+    },
+  },
+  {
+    name: "a web page, allowed in the terminal",
+    call: PAGE,
+    keys: [[22, "\r"]],
+    seconds: 34,
+    holds: toldOf("WebFetch", "allowed_there"),
+  },
+  {
+    name: "a server's tool, allowed on githost",
+    call: SEND,
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 30,
+    holds: (e) => {
+      toldOf("mcp__githost__send", "allowed")(e);
+      assert.equal(
+        e.stub.questions[0]?.args.reason,
+        "A message to an agent or a person, delivered into their session.",
+      );
+    },
+  },
+  {
+    name: "a server's tool, allowed in the terminal",
+    call: SEND,
+    keys: [[22, "\r"]],
+    seconds: 34,
+    holds: toldOf("mcp__githost__send", "allowed_there"),
+  },
+  {
+    name: "a server's tool, refused in the terminal",
+    call: SEND,
+    keys: [[22, "\x1b"]],
+    seconds: 34,
+    holds: toldOf("mcp__githost__send", "refused_there"),
+  },
+  {
+    name: "a web page allowed on githost once, then the same page: asked about again",
+    call: PAGE,
+    keys: [
+      // The made-up model makes the same call once, by its words: a space makes it another.
+      [22, PAGE.replace("{", "{ ")],
+      [24, "\r"],
+    ],
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 34,
+    holds: ({ stub }) => {
+      assert.deepEqual(
+        stub.questions.map((q) => [q.args.tool, q.over]),
+        [
+          ["WebFetch", "allowed"],
+          ["WebFetch", undefined],
+        ],
+      );
+    },
+  },
+  {
+    // The stand-in says yes to it, which githost itself refuses.
+    name: "a plan, allowed on githost: the terminal still asks",
+    call: "CALL ExitPlanMode {}",
+    mode: "plan",
+    plan: "Add the harbor table.",
+    keys: [
+      [16, "CALL ExitPlanMode {}"],
+      [18, "\r"],
+    ],
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 34,
+    holds: (e) => {
+      toldOf("ExitPlanMode", "only_there")(e);
+      assert.doesNotMatch(e.screen, /Exited plan mode/);
+    },
+  },
+  {
+    name: "a plan, approved in the terminal",
+    call: "CALL ExitPlanMode {}",
+    mode: "plan",
+    plan: "Add the harbor table.",
+    keys: [
+      [16, "CALL ExitPlanMode {}"],
+      [18, "\r"],
+      [28, "\r"],
+    ],
+    seconds: 40,
+    holds: (e) => {
+      toldOf("ExitPlanMode", "allowed_there")(e);
+      // Claude Code keeps the plan in a file and doesn't give it to a hook.
+      assert.equal(e.stub.questions[0]?.args.input, "{}");
+    },
+  },
   {
     // Past the 40 seconds a hook has of its own.
     name: "a yes on githost, a minute and a quarter after it was asked",
@@ -282,6 +410,43 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "a rule about a server's tool: asked on githost, allowed, used once, and asked about again",
+    call: 'CALL Bash {"command":"ls"}',
+    mode: "dontAsk",
+    project: {
+      permissions: { allow: ["Bash"], ask: ["mcp__githost__send"] },
+    },
+    answer: (stub, q) => stub.answer(q, true),
+    // The made-up model makes a call once by its words, so each is spaced its own way.
+    keys: [0, 1, 2].flatMap((n): [number, string][] => [
+      [14 + n * 8, SEND.replace("{", `{${" ".repeat(n)}`)],
+      [16 + n * 8, "\r"],
+    ]),
+    seconds: 42,
+    holds: ({ read, stub }) => {
+      const [first, second] = stub.questions;
+      assert.equal(first?.args.held, false);
+      assert.equal(first.args.rule, "mcp__githost__send");
+      assert.match(String(first.args.reason), /^A message to an agent/);
+      assert.match(read, /your person has been asked on githost/);
+      assert.equal(first.over, "allowed");
+      assert.equal(stub.questions.length, 2, "one yes is for one step");
+      assert.equal(second?.over, undefined);
+    },
+  },
+  {
+    name: "a rule about a server's tool, and a githost that can't ask: refused, with whom to tell",
+    call: SEND,
+    mode: "dontAsk",
+    older: true,
+    project: { permissions: { ask: ["mcp__githost__send"] } },
+    seconds: 30,
+    holds: ({ read }) => {
+      assert.match(read, /`mcp__githost__send`, asks a person before this/);
+      assert.match(read, /nobody can be asked here/);
+    },
+  },
+  {
     // githost#918. The second time, Claude describes the command in other words, as a model does.
     name: "a rule that asks a person first: asked on githost, allowed, run once, and asked about again",
     call: 'CALL Bash {"command":"mkdir sub && cd sub"}',
@@ -444,7 +609,11 @@ async function run(c: Case): Promise<string | undefined> {
   );
   writeFileSync(
     join(config, "settings.json"),
-    JSON.stringify({ permissions: { defaultMode: "default" } }),
+    JSON.stringify({
+      permissions: { defaultMode: "default" },
+      // Claude Code asks its maker about a page's site before it fetches it, and there's no network here.
+      skipWebFetchPreflight: true,
+    }),
   );
   if (c.project !== undefined) {
     mkdirSync(join(work, ".claude"));
@@ -534,8 +703,16 @@ async function run(c: Case): Promise<string | undefined> {
     stub.questions.length === 0 &&
     Date.now() < until &&
     p.exitCode === null
-  )
+  ) {
+    const file = /there is no file at (\S+?\.md)/.exec(
+      model.asked.join("\n"),
+    )?.[1];
+    if (c.plan !== undefined && file !== undefined && !existsSync(file)) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, c.plan);
+    }
     await sleep(100);
+  }
   const q = stub.questions[0]?.id;
   if (q !== undefined) await c.answer?.(stub, q, (ms) => freeze(p.pid, ms));
   await over;
