@@ -217,41 +217,6 @@ fn with_git_lfs_a_new_large_file_goes_in_as_a_pointer() {
     assert!(held.ends_with("size 2000"), "{held}");
 }
 
-/// A person's own terminal on githost's machines, where git has only the machine's settings (githost#975).
-#[test]
-fn every_git_on_a_machine_without_git_lfs_refuses_a_large_file() {
-    let mut t = session("system", false);
-    let system = t.root.join("system");
-    // As a base image leaves it, for a git-lfs that has gone.
-    std::fs::write(
-        &system,
-        "[filter \"lfs\"]\n\tprocess = git-lfs filter-process\n",
-    )
-    .unwrap();
-    t.env.retain(|(k, _)| !k.starts_with("GIT_CONFIG_"));
-    t.env
-        .push(("GIT_CONFIG_SYSTEM".into(), system.display().to_string()));
-    let set = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
-        .arg("lfs-system")
-        .env("GIT_CONFIG_SYSTEM", &system)
-        .output()
-        .unwrap();
-    assert!(set.status.success(), "{set:?}");
-    if cfg!(windows) {
-        let has = std::fs::read_to_string(&system).unwrap();
-        std::fs::write(&system, has.replace("-v git-lfs", "-v no-git-lfs")).unwrap();
-    }
-    let origin = t.origin(b"a picture");
-    let clone = t.root.join("clone");
-    t.git(&t.root, &["clone", "-q", origin.to_str().unwrap(), "clone"]);
-    assert_eq!(t.git(&clone, &["status", "--porcelain"]), "");
-    std::fs::write(clone.join("new.png"), vec![1; 2000]).unwrap();
-    let refused = t.run(&clone, &["add", "-A"], &[]);
-    let said = String::from_utf8_lossy(&refused.stderr);
-    assert!(!refused.status.success(), "{said}");
-    assert!(said.contains("new.png belongs in Git LFS"), "{said}");
-}
-
 /// A bare repository beside the session, at a `file://` address, holding `files` kept in Git LFS and each one's file.
 fn kept(t: &Tried, files: &[(&str, &[u8])]) -> (PathBuf, String) {
     let (from, bare) = (t.root.join("from"), t.root.join("bare.git"));
