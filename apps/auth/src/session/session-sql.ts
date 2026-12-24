@@ -291,14 +291,28 @@ function selectRenewedBy(
   // `+startedAt`: ordered by the bare column, SQLite walks every session by SessionStarted instead of
   // finding the one by SessionRenews.
   const renewer = sql
-    .exec<Session.RenewedBy>(
-      "SELECT id, startedAt, startedBy FROM Session WHERE accountId = ? AND renews = ? " +
+    .exec<{
+      id: string;
+      startedAt: number;
+      startedBy: number;
+      endedAt: number | null;
+      endedWhy: string | null;
+    }>(
+      "SELECT id, startedAt, startedBy, endedAt, endedWhy FROM Session WHERE accountId = ? AND renews = ? " +
         "ORDER BY +startedAt DESC LIMIT 1",
       ref.accountId,
       ref.id,
     )
     .toArray()[0];
-  if (renewer !== undefined) return renewer;
+  if (renewer !== undefined) {
+    const { id, startedAt, startedBy, endedAt, endedWhy } = renewer;
+    return {
+      id,
+      startedAt,
+      startedBy,
+      ended: endedAt === null ? null : { at: endedAt, why: endedWhy ?? "" },
+    };
+  }
   const past = sql
     .exec<{ renewedBy: string | null }>(
       "SELECT renewedBy FROM SessionPast WHERE accountId = ? AND id = ?",

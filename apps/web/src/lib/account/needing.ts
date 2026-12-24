@@ -21,12 +21,14 @@ import { HttpError } from "@githost/lib/http-error";
 import { soonAt } from "../format";
 import { isOwnNeed, needSaid, type NeedSaid } from "../home/answer.ts";
 import type { Services } from "../services/request";
+import type { RestartFailed } from "../sessions";
 import {
   agentsShown,
   askOwners,
   listsOf,
   type FoundAgents,
 } from "./find-agents";
+import { isCurrent, restartFailedOf } from "./page-parts";
 import { onAccount } from "./profile";
 import type { Restarted } from "./restart-words.ts";
 
@@ -120,6 +122,36 @@ export async function agentsRestarted(
   const owners = [...Map.groupBy(listed, (a) => a.ownerId).values()];
   const answer = await askOwners(s, "", owners.slice(0, MAX_OWNERS));
   return agentsShown(s, listed, answer, mine);
+}
+
+/**
+ * Why those that aren't back aren't, where the restart itself failed: by login, in lower case. One whose sessions the
+ * reader may not see is left out. Bounds, in subrequests: 1 for each, at most RESTART_MOST.
+ */
+export async function restartsFailed(
+  s: Services,
+  notBack: readonly { readonly id: number; readonly login: string }[],
+): Promise<ReadonlyMap<string, RestartFailed>> {
+  const found = await Promise.all(
+    notBack.slice(0, RESTART_MOST).map(async ({ id, login }) => {
+      const page = await onAccount(s, "auth session list", (a) =>
+        SessionClient.listSessions(
+          a,
+          { accountId: id },
+          { before: null, limit: 1 },
+        ),
+      ).catch((e: unknown) => {
+        // The row still says that it isn't back, and leads to its page.
+        if (e instanceof HttpError) return undefined;
+        throw e;
+      });
+      // The one it goes on in leads the list, though the restart began after it.
+      const current = page?.sessions.find(isCurrent);
+      const failed = current === undefined ? null : restartFailedOf(current);
+      return failed === null ? [] : [[login.toLowerCase(), failed] as const];
+    }),
+  );
+  return new Map(found.flat());
 }
 
 /** How many one press restarts: each is a call of its own to that agent's object, so the number is fixed. */

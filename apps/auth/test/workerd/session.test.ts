@@ -1473,7 +1473,18 @@ describe("starting", () => {
     );
     expect(field(list.body, "sessions")).toMatchObject([
       // The one it's back on leads: open, though the renewal's began after it.
-      { id: first, state: "running" },
+      {
+        id: first,
+        state: "running",
+        // What a page says of the restart that failed (#981).
+        renewedBy: {
+          id: second,
+          ended: {
+            at: expect.any(Number),
+            why: "failed: its runner took it and never answered",
+          },
+        },
+      },
       { id: second, state: "ended" },
     ]);
     // It's the agent's session again: what acts on "its session" by id finds it.

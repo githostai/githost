@@ -30,11 +30,11 @@ export default async function walk(w: Walk): Promise<void> {
     if (!r.ok) throw new Error(`POST ${path}: ${String(r.status)} ${text}`);
     return text === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
   };
-  const REFUSED = {
-    ok: false,
-    error: `session ${its} is still running: claude stop exited 1`,
-    cause: "start-failed",
-  };
+  const REFUSED = [
+    `session ${its} of ${LOGIN} is still running: claude stop exited 1`,
+    // Claude Code's background service hung (githost#1014).
+    "Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: Couldn't reach the background service (background service exited before it became reachable (exit code 1, nothing on stderr) and no other background service answered within 45s) — run 'claude daemon status')",
+  ].map((error) => ({ ok: false, error, cause: "start-failed" }));
   const says = (): Promise<string> =>
     page.evaluate<string>(
       "(document.querySelector('main') ?? document.body).innerText.replace(/\\s+/g, ' ').slice(0, 1500)",
@@ -84,7 +84,7 @@ export default async function walk(w: Walk): Promise<void> {
       const restarts = job.kind === "fresh";
       await post(
         `/jobs/${String(job.id)}/ack`,
-        restarts ? REFUSED : { ok: true, kept: [] },
+        restarts ? REFUSED[Math.min(refused, 1)] : { ok: true, kept: [] },
       );
       if (restarts) refused++;
     }
@@ -106,6 +106,12 @@ export default async function walk(w: Walk): Promise<void> {
       !/running again/i.test(after) && after.includes("Not back"),
       after,
     );
+    check(
+      "the restart page says why, and what to do",
+      after.includes("couldn't stop its current session") &&
+        after.includes("restart that computer first"),
+      after,
+    );
     const own = await four("page", `/agents/${LOGIN}`);
     check(
       "its page doesn't say its session ended",
@@ -114,11 +120,31 @@ export default async function walk(w: Walk): Promise<void> {
     );
     check(
       "its page says why the restart failed",
-      own.includes("still running"),
+      own.includes("couldn't stop its current session"),
       own,
     );
     check("its page still offers a restart", (await restart.count()) > 0);
     await four("sessions", `/agents/${LOGIN}?tab=sessions`);
+
+    // Restarted once more, it fails for something the computer's own words say how to put right.
+    await page.goto(`${base}/agents/${LOGIN}`);
+    await restart.first().click();
+    const again = `/agents/restarted?agent=${LOGIN}&since=${String(Date.now())}`;
+    for (let left = 60; left > 0 && refused < 2; left--)
+      await page.waitForTimeout(1000);
+    await page.waitForTimeout(12_000);
+    for (const [name, at] of [
+      ["restarted-hung", again],
+      ["page-hung", `/agents/${LOGIN}`],
+    ] as const) {
+      const said = await four(name, at);
+      check(
+        `${name} says the computer's words, and not Claude Code's own`,
+        said.includes("Restart the computer, then start the agent again.") &&
+          !said.includes("background service"),
+        said,
+      );
+    }
 
     // The old session goes on, so it's still the one that hears what's written to its agent (githost#1018).
     const { token } = (await post(`/sessions/${its}/token`, {})) as {

@@ -71,6 +71,14 @@ export type AsleepWhy = Pick<
   "cause" | "why" | "until" | "next" | "detail"
 >;
 
+/** A restart that failed, and left the agent in the session it had. */
+export interface RestartFailed {
+  readonly at: number;
+  /** Its runner's own words, or githost's. */
+  readonly why: string;
+  readonly place: Ending.Place | null;
+}
+
 export interface AgentSession {
   id: string;
   agent: string;
@@ -109,6 +117,8 @@ export interface AgentSession {
    * turn. Null for no such thing, or where its computer doesn't say.
    */
   refused: (AsleepWhy & { readonly at: number }) | null;
+  /** Nothing it's sent reaches it, and a restart since that began failed: when, and what its computer said (githost#981). */
+  restartFailed: RestartFailed | null;
   /**
    * Asleep again after a wake that took none of what waits for it, though nothing refused it: when githost wakes it
    * next. Null for any other sleep.

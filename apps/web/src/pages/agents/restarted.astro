@@ -7,7 +7,7 @@ import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import Flash from "../../components/Flash.astro";
 import Follow from "../../components/Follow.astro";
 import PageHeader from "../../components/PageHeader.astro";
-import { agentsRestarted } from "../../lib/account/needing";
+import { agentsRestarted, restartsFailed } from "../../lib/account/needing";
 import { notBackFirst, rowSays, sinceOf, sinceWords } from "../../lib/account/restart-words";
 import { needsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
@@ -22,6 +22,7 @@ const { agents: found, unread, links } = await agentsRestarted(services, logins,
 const pressed = pressedAt(Astro.url);
 const justPressed = pressed !== undefined;
 const agents = notBackFirst(found.map((f) => ({ ...f, since: sinceOf(f, unread.includes(f.owner), pressed) })));
+const failed = await restartsFailed(services, agents.flatMap((f) => f.since === "not" && f.agent.trouble?.kind === "unheard" ? [f.agent] : []));
 const self = me.name.toLowerCase();
 const words = sinceWords(agents.map((f) => ({ name: f.agent.login.slice(f.agent.login.indexOf("/") + 1), since: f.since })), !justPressed);
 // One that runs again and still gets nothing is known about a minute after, so for a while an answer isn't the last.
@@ -42,7 +43,7 @@ const NOT_HEARD = needsPath("unheard", "late");
       <div data-live-part="restarted">
         <PageHeader title={words.title} description={words.detail} />
         <ol class="said-list" aria-label="Agents">
-          {agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restarted={rowSays(f.since, !justPressed, f.stands?.cause === "no-place")} />)}
+          {agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restarted={rowSays(f.since, !justPressed, f.stands?.cause === "no-place")} restartFailed={failed.get(f.agent.login.toLowerCase())} />)}
         </ol>
         {unread.length > 0 && <p class="hint">What {new Intl.ListFormat("en-US").format(unread)}'s agents are doing couldn't be read just now.</p>}
       </div>

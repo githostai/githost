@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  failedWords,
   leftWords,
   notBackFirst,
   rowSays,
@@ -204,4 +205,40 @@ void test("each row says first how that one stands, and what's late isn't said a
   assert.equal(says("starting", false, true), "Waiting for a place, late");
   assert.equal(says("back", true), "Running again, good");
   assert.equal(says("not"), "Not back, late");
+});
+
+void test("a restart that failed says why, and what to do where the next one would find the same", () => {
+  const of = (
+    why: string,
+    place: "computer" | "codespace" | null = "computer",
+  ) => failedWords({ at: 1, why, place });
+  // The computer's own words say what to do, and Claude Code's are left to the session's page.
+  assert.deepEqual(
+    of(
+      "failed: Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: Couldn't reach the background service (exit code 1) \u2014 run 'claude daemon status')",
+    ),
+    {
+      why: "Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again",
+      next: null,
+    },
+  );
+  // Never a session's id.
+  assert.deepEqual(
+    of(
+      "failed: session b521a2447ed1aeddba86 of ada/scout is still running: claude stop exited 1",
+    ),
+    {
+      why: "its computer couldn't stop its current session",
+      next: "If the next one fails too, restart that computer first.",
+    },
+  );
+  assert.deepEqual(of("failed: claude exited 1", "codespace"), {
+    why: "claude exited 1",
+    next: null,
+  });
+  assert.equal(
+    of("failed: its runner took it and never answered").why,
+    "its computer took it and never answered",
+  );
+  assert.equal(of("failed: ", null).why, "its machine didn't say why");
 });

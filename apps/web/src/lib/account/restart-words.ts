@@ -2,7 +2,36 @@
 // after it says so while they come back (pages/agents/restarted.astro).
 
 import type { Standing, Stands } from "@githost/lib/standing";
+import type { RestartFailed } from "../sessions";
+import { saidThere } from "./agent-state.ts";
 import { isHeldStart, isQuestion, type Spoke } from "./spoke-words.ts";
+
+/**
+ * What a page says of a restart that failed: why, after "The restart failed <when>: ", and what to do where the next one
+ * would find the same, or null where the reason says that itself.
+ */
+export function failedWords(f: RestartFailed): {
+  readonly why: string;
+  readonly next: string | null;
+} {
+  const text = f.why.replace(/^failed: /, "");
+  const place =
+    f.place === "computer" || f.place === "codespace" ? f.place : "machine";
+  const next =
+    f.place !== "computer" || /restart the computer/i.test(text)
+      ? null
+      : "If the next one fails too, restart that computer first.";
+  // Its runner names the session by its id, and the command it tried: the session's page has them.
+  if (/^session \S+ .*is still running\b/s.test(text))
+    return { why: `its ${place} couldn't stop its current session`, next };
+  // What Claude Code said is for whoever looks into it, on the session's page.
+  const said = saidThere(
+    text
+      .replace(/\s*\(Claude Code said: .*$/s, "")
+      .replace(/^its runner\b/, `its ${place}`),
+  );
+  return { why: said === "" ? `its ${place} didn't say why` : said, next };
+}
 
 /** What a press for several came to, by the names people read. */
 export interface Restarted {

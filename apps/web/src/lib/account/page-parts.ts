@@ -3,7 +3,7 @@
 import type * as Page from "@githost/auth/page";
 import type * as Session from "@githost/auth/session";
 import { HttpError } from "@githost/lib/http-error";
-import type { Compact } from "../sessions";
+import type { Compact, RestartFailed } from "../sessions";
 
 /** One part of auth's page read, or null where it refuses the viewer that part (or it wasn't asked). */
 export const partOrNull = <T>(p: Page.Part<T> | null): T | null =>
@@ -26,6 +26,20 @@ export const shownName = (name: string, login: string): string | null =>
  */
 export const isCurrent = (d: Session.Detail): boolean =>
   d.state !== "ended" && (d.renewedBy === null || d.state !== "stopping");
+
+/**
+ * The restart that failed and left this session the agent's own, while nothing sent to it gets through: one from before it
+ * stopped hearing says nothing of now.
+ */
+export function restartFailedOf(d: Session.Detail): RestartFailed | null {
+  const ended = d.renewedBy?.ended ?? null;
+  return ended === null ||
+    d.state !== "running" ||
+    d.unheardAt === null ||
+    ended.at < d.unheardAt
+    ? null
+    : { at: ended.at, why: ended.why, place: d.place };
+}
 
 /** Its current session as a list says it: its state, since when, and which. */
 export function compactOf(live: Session.Detail | undefined): Compact {
