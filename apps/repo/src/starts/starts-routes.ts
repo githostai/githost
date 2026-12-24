@@ -19,9 +19,9 @@ const STARTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/starts/transcripts",
     accepts: [service(["auth"], "session")],
-    subrequests: 1,
+    subrequests: 3,
     summary:
-      "How sessions with a goal here keep their transcripts (`transcripts:`, `transcripts_days:` in .githost/config at the default branch's tip, the engine's config 1): {days, error}: 0 for none, null for the default, and why the config didn't parse, if it didn't. auth asks as it starts a session. Starts.Transcripts.",
+      "?owner=&chain=: whether the agent the claim acts for may read the repository now, with its owner and its chain as auth records them (contents:read, ≤2): `opens`, false saying nothing else. And how sessions with a goal here keep their transcripts (`transcripts:`, `transcripts_days:` in .githost/config at the default branch's tip, the engine's config 1): {opens, days, error}: 0 for none, null for the default, and why the config didn't parse, if it didn't. auth asks as it starts a session. Starts.Transcripts.",
     // Rows: 2 R / 0 W beside one branch and beside 300 (the default branch's ref, and the engine's grant) (starts.test.ts), with room.
     rows: { read: 10, written: 0 },
   },

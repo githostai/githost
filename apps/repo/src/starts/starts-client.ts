@@ -7,14 +7,21 @@ import { queryString as query } from "../client-url.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Starts from "./starts.ts";
 
-/** `GET /starts/transcripts`: how sessions with a goal here keep their transcripts (auth's). */
+/**
+ * `GET /starts/transcripts`: whether the agent the claim acts for can read the repository, and how sessions with a goal
+ * here keep their transcripts (auth's).
+ */
 async function readTranscripts(
   access: CollabAccess,
   repoId: number,
+  agent: { readonly ownerId: number; readonly chain: readonly number[] },
 ): Promise<Starts.Transcripts> {
-  return (
-    await callRepo(access, repoId, "GET", "/starts/transcripts")
-  ).json<Starts.Transcripts>();
+  const q = { owner: String(agent.ownerId), chain: agent.chain.join(",") };
+  const said = await (
+    await callRepo(access, repoId, "GET", "/starts/transcripts" + query(q))
+  ).json<Older<Starts.Transcripts, "opens">>();
+  // The release before this one says nothing of it, and refuses nothing.
+  return { ...said, opens: said.opens ?? true };
 }
 
 /**
@@ -163,6 +170,7 @@ async function readPull(
   ).json<Starts.PullStands>();
 }
 
+export type { Transcripts } from "./starts.ts";
 export {
   openPull,
   readPull,

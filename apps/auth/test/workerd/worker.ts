@@ -371,7 +371,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     }
     // How a repository keeps its sessions' transcripts: the days a test stored (`transcriptDays`), why its
     // config didn't parse (`configError`),
-    // or down (`down`), once.
+    // or down (`down`), once. The agent asked for can read it unless a test says not (`closed`).
     if (request.method === "GET" && url.pathname === "/starts/transcripts") {
       if ((await this.ctx.storage.get<boolean>("down")) === true) {
         await this.ctx.storage.delete("down");
@@ -381,6 +381,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         );
       }
       return Response.json({
+        opens: (await this.ctx.storage.get<boolean>("closed")) !== true,
         days: (await this.ctx.storage.get<number>("transcriptDays")) ?? null,
         error: (await this.ctx.storage.get<string>("configError")) ?? null,
       });

@@ -17,6 +17,22 @@ async function getGoal(
   return await response.json<Goal.Read>();
 }
 
+/** `GET /goal/opens`: whether the agent could be given an issue in `repo` ("owner/name"). */
+async function goalOpens(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  repo: string,
+): Promise<Goal.Opens> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/goal/opens" + query({ repo }),
+    null,
+  );
+  return response.json<Goal.Opens>();
+}
+
 /** `PUT /goal`: set it anew, or clear it (null). */
 async function setGoal(
   access: Client.AccountAccess,
@@ -129,6 +145,7 @@ export {
   endTurn,
   getGoal,
   goalHistory,
+  goalOpens,
   restOnGoal,
   setGoal,
 };

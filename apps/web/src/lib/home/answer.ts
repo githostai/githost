@@ -267,7 +267,7 @@ function troubleOf(
         detail:
           i.machine === null
             ? null
-            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then restart ${n === 1 ? "it" : "them"}.`,
+            : `Update githost-runner on ${n === 1 ? "its" : "their"} computer, then start ${n === 1 ? "it" : "them"} again.`,
         act:
           i.machine === null && one !== null
             ? { kind: "restart", agent: one }
