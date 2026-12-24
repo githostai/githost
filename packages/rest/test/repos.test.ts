@@ -40,8 +40,8 @@ void describe("getRepo", () => {
       pull: true,
     });
     assert.equal(a.repository.clone_url, ORIGIN + "/hubber/web.git");
-    // The repository's own version, then the counts shown with it: forks, open issues, watchers.
-    assert.equal(a.version, "7.0.5.0");
+    // The repository's own version, its last push and its size, then the counts shown with it: forks, open issues, watchers.
+    assert.equal(a.version, "7.1797249602000.0.0.5.0");
     // A repository with refs names its default branch; the protected patterns come as Repo has them.
     assert.equal(a.repository.default_branch, "main");
     assert.deepEqual(a.repository.protected_refs, ["main", "release/*"]);
@@ -152,7 +152,7 @@ void describe("getRepoById", () => {
     const { deps, counts } = world(mona);
     const a = await getRepoById(deps, WEB);
     assert.equal(a.repository.full_name, "hubber/web");
-    assert.equal(a.version, "7.0.5.0");
+    assert.equal(a.version, "7.1797249602000.0.0.5.0");
     within(counts, BOUNDS.getRepoById, 2);
   });
   void it("answers 404 for an id the directory doesn't have", async () => {

@@ -322,6 +322,7 @@ function insertPack(
   now: number,
 ): void {
   writePack(sql, pack, overlap, unseenBeside(sql, overlap), now);
+  RepoSql.addStoredPacks(sql, [pack], 1);
 }
 
 /**
@@ -339,6 +340,7 @@ function insertPacks(
   const unseen = unseenBeside(sql, { kind: "counted", duplicates: 0, against });
   for (const { duplicates, ...pack } of packs)
     writePack(sql, pack, { kind: "counted", duplicates, against }, unseen, now);
+  RepoSql.addStoredPacks(sql, packs, 1);
 }
 
 /** Whether a listed pack, not hidden, may share objects with one counted as `overlap` says. */
@@ -381,7 +383,6 @@ function writePack(
     pack.hidden === true ? 1 : 0,
     pack.judged === true ? 1 : 0,
   );
-  RepoSql.addStoredPack(sql, pack.key, pack.bytes);
 }
 
 /**
@@ -1313,11 +1314,11 @@ function selectScanned(sql: SqlStorage, keys: readonly string[]): string[] {
  * told now, as for anything freed (a repack's smaller output, a reclaim), or nothing would tell it.
  */
 function uncountPack(sql: SqlStorage, key: string): void {
-  for (const { bytes } of sql.exec<{ bytes: number }>(
-    "SELECT bytes FROM packs WHERE key = ?",
+  for (const { bytes, hidden } of sql.exec<{ bytes: number; hidden: number }>(
+    "SELECT bytes, hidden FROM packs WHERE key = ?",
     key,
   )) {
-    RepoSql.addStoredPack(sql, key, -bytes);
+    RepoSql.addStoredPacks(sql, [{ key, bytes, hidden: hidden !== 0 }], -1);
     StoredSql.queueSettle(sql, -bytes);
   }
 }
@@ -2307,9 +2308,9 @@ function replaceInPlace(
     "UPDATE packs SET duplicates = 1 WHERE duplicates = 0 AND hidden = 0 AND seq > (SELECT seq FROM packs WHERE key = ? AND hidden = 1)",
     old,
   );
-  // Counted at its new size: its own, where the one it replaces was borrowed.
+  // Counted at its new size: its own, where the one it replaces was borrowed, and shown, where that was hidden.
   uncountPack(sql, old);
-  RepoSql.addStoredPack(sql, out.key, out.bytes);
+  RepoSql.addStoredPacks(sql, [out], 1);
   writePacks(
     sql,
     `UPDATE packs SET key = ?, objects = ?, bytes = ?, duplicates = 0, stray = NULL, hidden = 0, merged = CASE WHEN merged IS NULL THEN ? ELSE merged || ',' || ? END${out.deduplicated > 0 || split ? ", bottom = NULL, heads = NULL" : ""} WHERE key = ?`,

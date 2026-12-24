@@ -1,0 +1,68 @@
+// The last thing an agent said in its session, on its own page once it has stopped (githost#157). It says there why it
+// stopped, and its status may be from long before that.
+import type { AgentSession } from "../sessions";
+import { restingSince } from "./agent-state.ts";
+import { SETTLES_MS, type Under } from "./answers.ts";
+
+export interface LastWords {
+  readonly session: string;
+  /** All of it, or how it begins where it's `cut`: `end` is then how it ends. */
+  readonly text: string;
+  readonly cut: boolean;
+  readonly end?: string | undefined;
+  readonly at: number | null;
+  /** Where its line starts in the conversation. */
+  readonly from: number;
+  /** When githost asked it to say its status, after these words; absent where it hasn't since. */
+  readonly remindedAt?: number | undefined;
+}
+
+/** Since when it has done nothing in this session; null while it's at work there, or on its way up or down. */
+export function stoppedSince(
+  s:
+    | Pick<AgentSession, "state" | "since" | "usage" | "endedAt" | "asking">
+    | undefined,
+): number | null {
+  if (s === undefined) return null;
+  if (s.state === "ended") return s.endedAt;
+  // With a question open there, it's in the middle of something.
+  if (s.asking !== null) return null;
+  if (s.state !== "asleep") return restingSince(s);
+  const idle =
+    s.usage?.activity === "idle" ? (s.usage.activitySince ?? s.since) : s.since;
+  return Math.min(idle, s.since);
+}
+
+/**
+ * Its last words, where they tell its reader something: it has stopped, they're newer than its status, and they aren't
+ * under a message on the page already. A status it said only when githost then asked for one doesn't hide them: the
+ * two are one ending, told twice, and the words are the ones written for a person (githost#1032). Null also for a reader who may not read its conversation, and nothing says so.
+ */
+export function wordsToShow(
+  words: LastWords | undefined,
+  stopped: number | null,
+  status: { readonly at: number } | null,
+  under: ReadonlyMap<string, Under>,
+): LastWords | null {
+  if (words === undefined || words.at === null || stopped === null) return null;
+  if (
+    status !== null &&
+    status.at >= words.at &&
+    (words.remindedAt === undefined || status.at < words.remindedAt)
+  )
+    return null;
+  for (const u of under.values())
+    if (
+      u.kind === "said" &&
+      u.session === words.session &&
+      u.words.some((w) => w.from === words.from)
+    )
+      return null;
+  return words;
+}
+
+/** When a page drawn just as it stopped reads itself again: its last lines may take that long to come. */
+export const settledBy = (stopped: number | null, now: number): number | null =>
+  stopped !== null && now < stopped + SETTLES_MS
+    ? stopped + SETTLES_MS + 5_000
+    : null;

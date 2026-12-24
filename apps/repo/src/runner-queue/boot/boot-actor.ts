@@ -110,6 +110,7 @@ async function giveUp(
   now: number,
   /** Why, as a key of lib's causes table, where what refused it named one. */
   cause?: Cause,
+  forgotten = false,
 ): Promise<void> {
   console.error(
     JSON.stringify({
@@ -119,7 +120,14 @@ async function giveUp(
     }),
   );
   context.storage.transactionSync(() => {
-    JobsOps.failWaiting(context, COULDNT + why, nothingRuns, now, cause);
+    JobsOps.failWaiting(
+      context,
+      COULDNT + why,
+      nothingRuns,
+      now,
+      cause,
+      forgotten,
+    );
     BootSql.settle(context.sql);
     unwant(context);
     if (JobsSql.anyOpen(context.sql)) queueAsk(context, now);
@@ -304,7 +312,14 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   const after = Date.now();
   if (answer.kind === "refused") {
     // The engine refuses only what isn't running (container-life.ts boot).
-    await giveUp(context, answer.error, true, after, answer.cause);
+    await giveUp(
+      context,
+      answer.error,
+      true,
+      after,
+      answer.cause,
+      answer.forgotten === true,
+    );
     return;
   }
   if (answer.kind === "up" && !ending)
