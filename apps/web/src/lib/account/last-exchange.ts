@@ -1,5 +1,7 @@
-// The last thing the viewer wrote to one of the agents in their codespace, and what it answered, for its place there
+// What one of the agents in the viewer's codespace was started with, the last thing they wrote to it, and what it
+// answered, for its place there
 // (islands/Following.tsx): the machine tells only what an agent says while the page is open.
+import * as SessionClient from "@githost/auth/session-client";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
 import { messagesPath, sessionAtPath, sessionPath } from "../format";
@@ -7,44 +9,66 @@ import type { SaidBefore } from "../machine-view";
 import type { Services } from "../services/request";
 import { onTenant } from "./on-tenant";
 import { readAnswers } from "./read-answers";
-import { agentNamed } from "./sessions";
+import { agentNamed, onAccount } from "./sessions";
 import { answersUnder, toAsk } from "./answers";
 
 /** Newest messages looked through for the viewer's last: an agent may have written several since. */
 const LOOKED = 10;
 
+/** What its session was started with: null where that can't be read, or it was neither told nor given words for a goal. */
+async function startedWith(
+  s: Services,
+  accountId: number,
+  session: string,
+): Promise<string | null> {
+  try {
+    const { message, goal } = await onAccount(s, "auth session by id", (a) =>
+      SessionClient.getSessionById(a, { accountId }, session),
+    );
+    return message ?? goal?.text ?? null;
+  } catch (e) {
+    if (e instanceof HttpError) return null;
+    throw e;
+  }
+}
+
 /**
- * Oldest first: what they wrote last, its answer, and the newest message the agent has sent them since. Undefined
- * where they've written nothing lately, and where it can't be read: its place does without. Bounds, in subrequests: 3.
+ * What they wrote last, its answer, and the newest message the agent has sent them since, oldest first: none where
+ * they've written nothing lately. Undefined where it can't be read: its place does without. Bounds, in subrequests: 4.
  */
 export async function lastExchange(
   s: Services,
   login: string,
+  session: string,
 ): Promise<SaidBefore | undefined> {
   const viewer = s.viewerId;
   if (viewer === null) return undefined;
   try {
     const agent = await agentNamed(s, login);
-    const page = await onTenant(s, "tenant agent conversation", (access) =>
-      Tenant.agentTimeline(
-        access,
-        { tenantId: agent.ownerId },
-        {
-          accountId: agent.id,
-          with: viewer,
-          kinds: ["message"],
-          steering: false,
-          before: null,
-          limit: LOOKED,
-        },
+    const [started, page] = await Promise.all([
+      startedWith(s, agent.id, session),
+      onTenant(s, "tenant agent conversation", (access) =>
+        Tenant.agentTimeline(
+          access,
+          { tenantId: agent.ownerId },
+          {
+            accountId: agent.id,
+            with: viewer,
+            kinds: ["message"],
+            steering: false,
+            before: null,
+            limit: LOOKED,
+          },
+        ),
       ),
-    );
+    ]);
+    const all = messagesPath(login);
     const newest = (page?.events ?? []).flatMap((e) =>
       e.kind === "message" ? [e] : [],
     );
     const theirs = newest.findIndex((e) => e.fromId === viewer);
     const wrote = newest[theirs];
-    if (wrote === undefined) return undefined;
+    if (wrote === undefined) return { started, all, said: [] };
     const asked = [
       { id: wrote.id, fromId: viewer, byAgent: false, heard: wrote.heard },
     ];
@@ -58,9 +82,17 @@ export async function lastExchange(
     const answer = under?.kind === "said" ? under.words.at(-1) : undefined;
     const since = newest.slice(0, theirs).at(0);
     return {
-      all: messagesPath(login),
+      started,
+      all,
       said: [
-        { id: wrote.id, by: "you", text: wrote.text, at: wrote.at, rest: null },
+        {
+          id: wrote.id,
+          by: "you",
+          text: wrote.text,
+          at: wrote.at,
+          rest: null,
+          unread: wrote.heard === null,
+        },
         ...(answer === undefined || under?.kind !== "said"
           ? []
           : [
@@ -74,6 +106,7 @@ export async function lastExchange(
                   : answer.at === null
                     ? sessionPath(login, under.session)
                     : sessionAtPath(login, under.session, answer.at, "answer"),
+                unread: false,
               },
             ]),
         ...(since === undefined
@@ -85,6 +118,7 @@ export async function lastExchange(
                 text: since.text,
                 at: since.at,
                 rest: null,
+                unread: false,
               },
             ]),
       ],

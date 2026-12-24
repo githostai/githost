@@ -714,7 +714,9 @@ function accountAnswer(s: Sent): Answer {
           version: 1,
           state: "working",
         },
+        moved: false,
         remoteControlLive: false,
+        asked: [],
       },
     };
   if (["/goal/rest", "/goal/asked", "/goal/answered"].includes(s.path))
@@ -7700,6 +7702,21 @@ describe("the supervisor tools", () => {
 });
 
 describe("send", () => {
+  it("takes what it sends as message too, as starting an agent calls it, and refuses two different ones", async () => {
+    const w = fakeWorld({ inbox: answerFor });
+    const send = (words: Readonly<Record<string, string>>) =>
+      callTool(w, w.accounts.agent.token, "send", { to: "hubot", ...words });
+    await send({ message: "the build is green" });
+    expect(
+      w
+        .repoCalls()
+        .filter((s) => s.path === "/messages")
+        .map((s) => at(s.body, "text")),
+    ).toEqual(["the build is green"]);
+    const two = await send({ message: "one", text: "two" });
+    expect(at(two.body, "result", "isError")).toBe(true);
+  });
+
   it("names a person's own agent when they write its name alone and no account has it, and sends nothing there", async () => {
     const w = fakeWorld({ inbox: answerFor });
     const r = await callTool(w, w.accounts.person.token, "send", {
@@ -8597,7 +8614,10 @@ describe("turn_end and turn_rest", () => {
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
-        ? { status: 200, body: { goal: turn, remoteControlLive } }
+        ? {
+            status: 200,
+            body: { goal: turn, moved: false, remoteControlLive, asked: [] },
+          }
         : { status: 204, body: null },
     tenant: (s: { path: string }) =>
       s.path === "/waiting" ? waiting : NO_CONTENT,

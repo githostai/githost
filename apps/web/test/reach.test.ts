@@ -132,7 +132,7 @@ void test("a mention asks it to look now, and the line says what that does", () 
   );
   assert.equal(
     words("ines/scout", read({ state: "asleep" }), null),
-    "ines/scout is asleep. It starts on its runner and reads this first.",
+    "ines/scout is resting. It starts on its runner and reads this first.",
   );
   // Running with nothing taking its messages: no step of it ends in reading this.
   const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
@@ -152,7 +152,7 @@ void test("a mention asks it to look now, and the line says what that does", () 
   // On a person's own machine githost can't wake it, so the line doesn't say it does.
   assert.equal(
     words("ines/scout", read({ state: "away" }), null),
-    "ines/scout is asleep. It reads this when Claude Code is next opened on its machine.",
+    "ines/scout is resting. It reads this when Claude Code is next opened on its machine.",
   );
   // Stopped or out of budget, a mention can't reach it now.
   assert.equal(
@@ -359,7 +359,7 @@ void test("an assignment: read, on its way, or what it waits for, and nothing to
   // It never came: whoever assigned it couldn't start it.
   assert.equal(
     line({ state: "asleep" }, 600_000),
-    " is asleep. It reads this when it next wakes.",
+    " is resting. It reads this when it next wakes.",
   );
   assert.equal(
     line({ state: "stopped", manage: true }, 600_000),

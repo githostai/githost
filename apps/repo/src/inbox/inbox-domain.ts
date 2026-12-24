@@ -459,6 +459,7 @@ function asleepOf(body: Json): Inbox.AsleepBody {
     ...(isStr(body["runner"]) ? { runner: body["runner"] } : {}),
     ...(body["again"] === true ? { again: true } : {}),
     ...(body["ended"] === true ? { ended: true } : {}),
+    ...(body["goalOpen"] === true ? { goalOpen: true } : {}),
   };
 }
 
@@ -1172,7 +1173,10 @@ class InboxDomain extends DurableObject<Env> {
           } else if (body.runner !== undefined)
             // Asleep: its credential is refused until its runner's queue says it runs (githost#229).
             WakeOps.sleeps(context, body.sessionId, body.runner, body.at);
-          WakeOps.asleep(context, now, body.again === true);
+          WakeOps.asleep(context, now, {
+            again: body.again === true,
+            goalOpen: body.goalOpen === true,
+          });
           return put;
         });
         console.log(

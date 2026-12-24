@@ -92,11 +92,22 @@ async function postAnswered(
   return new Response(null, { status: 204 });
 }
 
+/** POST /goal/pull. */
+async function postPull(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = GoalOps.parsePullBody(await AccountOps.readJson(request));
+  GoalOps.onPull(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 export {
   getGoal,
   getHistory,
   getOpens,
   postAnswered,
+  postPull,
   postAsked,
   postCall,
   postClaim,
