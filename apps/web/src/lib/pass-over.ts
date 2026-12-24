@@ -5,15 +5,19 @@
 //
 // It's for a form that has nothing left in it to come back to: one with a box that empties itself once sent (`data-keep`),
 // or that says so (`data-pass-over`). What answers it says `?done=`, at an address that differs before the `#` from the
-// page's others: Safari takes two that differ only after it for one page, and runs nothing as Back goes between them.
+// page's others: Safari takes two that differ only after it for one page, and runs nothing as Back goes between them. Two
+// messages to an agent are answered at the very same address, so the second's is made its own (`itsOwn`).
+//
+// A form may be answered with itself, as the file editor's Preview is (`data-posted`). A browser asks before it opens such
+// a step again, so it's made one that's simply read, and all of the form's steps are passed over once it's done.
 import { justDone } from "./came-back.ts";
 
 const KEY = "githost:sent-from";
 const MOST = 50;
 
 export interface Steps {
-  /** The step a form is being sent from, until the page that comes next says whether it's done. */
-  readonly leaving: string | null;
+  /** The steps a form is being sent from, until the page that comes next says whether it's done. More than one where it was answered with itself. */
+  readonly leaving: readonly string[];
   /** Those sent from, oldest first. */
   readonly passed: readonly string[];
 }
@@ -24,22 +28,37 @@ interface Step {
   readonly index: number;
 }
 
+/** What the page that comes after a form was sent is: the answer to one that was done, the form itself again, or another page. */
+export type Answer = "done" | "again" | "other";
+
 /**
- * `steps` once the next page is shown, at step `here`, which `done` says answers a form that was done. A browser may put it
- * in the place of the one it was sent from, and then there's none to pass over.
+ * `steps` once the next page is shown, at step `here`. A browser may put it in the place of the one the form was sent
+ * from, and then that's none to pass over.
  */
 export function arrived(
   { leaving, passed }: Steps,
   here: string,
-  done: boolean,
+  answer: Answer,
 ): Steps {
+  if (answer === "again") return { leaving, passed };
+  const left = answer === "done" ? leaving.filter((s) => s !== here) : [];
   return {
-    leaving: null,
-    passed:
-      done && leaving !== null && leaving !== here
-        ? [...passed.filter((s) => s !== leaving), leaving].slice(-MOST)
-        : passed,
+    leaving: [],
+    passed: [...passed.filter((s) => !left.includes(s)), ...left].slice(-MOST),
   };
+}
+
+/** `href` told apart from `before`, the step before it, where they differ at most after the `#`; null: they differ. */
+export function itsOwn(
+  href: string,
+  before: string | null | undefined,
+  index: number,
+): string | null {
+  if (before == null || before.split("#")[0] !== href.split("#")[0])
+    return null;
+  const url = new URL(href);
+  url.searchParams.set("step", String(index));
+  return url.href;
 }
 
 /** Which way to go on from `here`, where the reader has just landed from `from`; null: stay. */
@@ -58,14 +77,11 @@ function read(): Steps {
       leaving?: unknown;
       passed?: unknown;
     } | null;
-    return {
-      leaving: typeof d?.leaving === "string" ? d.leaving : null,
-      passed: Array.isArray(d?.passed)
-        ? d.passed.filter((s) => typeof s === "string")
-        : [],
-    };
+    const keys = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter((s) => typeof s === "string") : [];
+    return { leaving: keys(d?.leaving), passed: keys(d?.passed) };
   } catch {
-    return { leaving: null, passed: [] };
+    return { leaving: [], passed: [] };
   }
 }
 
@@ -93,24 +109,51 @@ export function passOver(): boolean {
   return way !== null;
 }
 
-/** On every page: marks the step a form was just sent from, and passes over one that was. */
+/** Changes this step's address in place. */
+const readdress = (href: string): void => {
+  history.replaceState(history.state, "", href);
+};
+
+/** On every page: marks the steps a form was just sent from, and passes over one that was. */
 export function passSent(): void {
   const now = stepNow();
   if (now == null) return;
   const steps = read();
-  if (steps.leaving !== null) write(arrived(steps, now.key, justDone()));
+  const again =
+    document.querySelector("form[data-pass-over][data-posted]") !== null;
+  // The same address, but no longer the answer to a post: opened again, it's read as any page is.
+  if (again) readdress(location.href);
+  if (steps.leaving.length > 0) {
+    const done = justDone();
+    write(arrived(steps, now.key, done ? "done" : again ? "again" : "other"));
+    const own = done
+      ? itsOwn(
+          location.href,
+          window.navigation.entries()[now.index - 1]?.url,
+          now.index,
+        )
+      : null;
+    if (own !== null) readdress(own);
+  }
   document.addEventListener("submit", (e) => {
     const form = e.target;
     const here = stepNow();
     if (
-      here != null &&
-      !e.defaultPrevented &&
-      form instanceof HTMLFormElement &&
-      form.method === "post" &&
-      (form.matches("[data-pass-over]") ||
-        form.querySelector("[data-keep]") !== null)
+      here == null ||
+      e.defaultPrevented ||
+      !(form instanceof HTMLFormElement) ||
+      form.method !== "post" ||
+      !(
+        form.matches("[data-pass-over]") ||
+        form.querySelector("[data-keep]") !== null
+      )
     )
-      write({ ...read(), leaving: here.key });
+      return;
+    const { leaving, passed } = read();
+    write({
+      leaving: [...leaving.filter((s) => s !== here.key), here.key],
+      passed,
+    });
   });
   passOver();
 }

@@ -9,13 +9,6 @@ import type * as Members from "./members.ts";
 import type * as Pitr from "./pitr.ts";
 import type * as Repo from "./repo.ts";
 
-/** A repository as one still on release 62 answers it: it says no size, and reads as 0, as it did. */
-type OlderVal = Older<Repo.Val, "gitBytes">;
-const valFrom = (v: OlderVal): Repo.Val => ({
-  ...v,
-  gitBytes: v.gitBytes ?? 0,
-});
-
 /** `GET /`: the repository, the caller's permission, its protected patterns and open pulls. One subrequest. */
 async function getRepo(
   access: CollabAccess,
@@ -23,12 +16,9 @@ async function getRepo(
 ): Promise<Repo.View> {
   const view = await (
     await callRepo(access, repoId, "GET", "/")
-  ).json<
-    Omit<Older<Repo.View, "protects">, "repo"> & { readonly repo: OlderVal }
-  >();
+  ).json<Older<Repo.View, "protects">>();
   return {
     ...view,
-    repo: valFrom(view.repo),
     // The release before says no rule leaves anything out: none could.
     protects:
       view.protects ??
@@ -45,9 +35,7 @@ async function editRepo(
   repoId: number,
   edit: Repo.Edit,
 ): Promise<Repo.Val> {
-  return valFrom(
-    await (await callRepo(access, repoId, "PATCH", "/", edit)).json<OlderVal>(),
-  );
+  return (await callRepo(access, repoId, "PATCH", "/", edit)).json<Repo.Val>();
 }
 
 /**
@@ -71,9 +59,7 @@ async function restoreRepo(
   access: CollabAccess,
   repoId: number,
 ): Promise<Repo.Val> {
-  return valFrom(
-    await (await callRepo(access, repoId, "POST", "/restore")).json<OlderVal>(),
-  );
+  return (await callRepo(access, repoId, "POST", "/restore")).json<Repo.Val>();
 }
 
 /**
@@ -131,11 +117,9 @@ async function transferRepo(
   repoId: number,
   transfer: Repo.Transfer,
 ): Promise<Repo.Val> {
-  return valFrom(
-    await (
-      await callRepo(access, repoId, "POST", "/transfer", transfer)
-    ).json<OlderVal>(),
-  );
+  return (
+    await callRepo(access, repoId, "POST", "/transfer", transfer)
+  ).json<Repo.Val>();
 }
 
 /**
