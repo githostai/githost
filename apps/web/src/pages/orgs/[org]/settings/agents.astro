@@ -9,9 +9,9 @@ import AgentsPanel from "../../../../components/AgentsPanel.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { agentsAction, listOwned, type RefusedAgent, type ShownToken } from "../../../../lib/account/agents";
+import { agentsAction, agentsAsked, listOwned, rolesEverywhere, type RefusedAgent, type ShownToken } from "../../../../lib/account/agents";
 import { readOrg } from "../../../../lib/account/orgs";
-import { exactly, keyAt, keyLinks, keyQuery, nameKey } from "../../../../lib/paging";
+import { keyAt, keyLinks, keyQuery, nameKey } from "../../../../lib/paging";
 import { orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../../../lib/format";
 import { repoTyped } from "../../../../lib/roles";
 import { flash } from "../../../../lib/page";
@@ -22,19 +22,22 @@ if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
 const here = orgAgentsSettingsPath(o.login);
 const tokensFor = (login: string, q: Record<string, string> = {}) => `${settingsPath("tokens")}?${new URLSearchParams({ for: login, ...q })}`;
 
+const at = keyAt(Astro.url, nameKey);
+const q = Astro.url.searchParams;
+const { asked, kept } = agentsAsked(q);
+const stay = { ...kept, ...keyQuery(at) };
+
 let refused: RefusedAgent | null = null;
 let shown: ShownToken | null = null;
 if (Astro.request.method === "POST") {
-  const r = await agentsAction(services, await Astro.request.formData(), { owner: o, org: true, here });
+  const r = await agentsAction(services, await Astro.request.formData(), { owner: o, org: true, here, kept: stay });
   if (r !== null && "redirect" in r) return Astro.redirect(r.redirect, 303);
   if (r !== null && "refused" in r) refused = r.refused;
   if (r !== null && "shown" in r) shown = r.shown;
 }
 
-const at = keyAt(Astro.url, nameKey);
-const agents = await listOwned(services, o, at.after, { stats: true });
+const [agents, everywhere] = await Promise.all([listOwned(services, o, at.after, { stats: true }, asked), rolesEverywhere(services, o)]);
 const links = keyLinks(Astro.url, at, agents.next);
-const q = Astro.url.searchParams;
 // A person makes agents here; an agent makes its own from its session or the API.
 const mayMake = Astro.locals.me?.kind === "user";
 const showForm = mayMake && (q.get("new") === "1" || refused !== null);
@@ -48,15 +51,17 @@ const note = flash(Astro.url);
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <AgentsPanel
-      agents={agents.items}
-      total={exactly(agents.total)}
+      page={agents}
+      asked={asked}
+      everywhere={everywhere}
       previous={links.previous}
       following={links.next}
-      at={keyQuery(at)}
+      at={stay}
       shown={shown}
       here={here}
       tokensFor={tokensFor}
       manage
+      whose={`${o.login}'s agents`}
       heading={`${o.login}'s agents`}
       showForm={showForm}
       refused={refused}

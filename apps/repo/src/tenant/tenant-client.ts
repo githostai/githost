@@ -1415,7 +1415,12 @@ async function getTenantLosing(
 async function getTenantEverywhere(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  page: { readonly after: string | null; readonly limit: number },
+  page: {
+    readonly after: string | null;
+    readonly limit: number;
+    /** Not the revoked, which can do nothing until they're restored. */
+    readonly working?: boolean | undefined;
+  },
 ): Promise<Reach.EverywhereAnswer> {
   return (
     await callTenant(
@@ -1424,6 +1429,7 @@ async function getTenantEverywhere(
       "GET",
       "/reach/everywhere?limit=" +
         String(page.limit) +
+        (page.working === true ? "&working=1" : "") +
         (page.after === null ? "" : "&after=" + encodeURIComponent(page.after)),
     )
   ).json<Reach.EverywhereAnswer>();

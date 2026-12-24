@@ -13,7 +13,10 @@ export const ALLOWED_PURPOSE = "questions";
 /** The longest command handed over, in characters: a longer one is in the agent's own call. */
 const MOST = 8_000;
 
-/** What's said beside a yes to `step`; undefined where the message has said it all. */
+/**
+ * What's said beside a yes to `step`; undefined where the message has said it all, or for another tool than Bash, whose
+ * call the agent has.
+ */
 export function wholeStep(step: Allowed): string | undefined {
   if (step.tool !== "Bash") return undefined;
   const { command, ...rest } = JSON.parse(step.input) as Record<
@@ -28,6 +31,10 @@ export function wholeStep(step: Allowed): string | undefined {
   const given = Object.entries(rest).flatMap(([name, v]) =>
     name === "description" ? [] : ["`" + name + ": " + JSON.stringify(v) + "`"],
   );
+  const where =
+    step.folder === null
+      ? ""
+      : ", in the folder " + JSON.stringify(step.folder);
   return (
     "The whole command:\n\n" +
     fence +
@@ -39,6 +46,7 @@ export function wholeStep(step: Allowed): string | undefined {
     (given.length === 0
       ? "The yes is for exactly this"
       : "The yes is for exactly this, with " + given.join(" and ")) +
+    where +
     ". If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it."
   );
 }

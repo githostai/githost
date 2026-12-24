@@ -126,6 +126,14 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
       return Date.now() - 12 * 3_600_000;
     },
   },
+  // So did one on a step it wanted to run.
+  latestep: {
+    held: false,
+    state: "late",
+    get askedAt() {
+      return Date.now() - 12 * 3_600_000;
+    },
+  },
   questions: {
     tool: "AskUserQuestion",
     input: JSON.stringify({
@@ -201,6 +209,8 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
 };
 let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
+const isLate = (which: string): boolean =>
+  which === "late" || which === "latestep";
 /** Pressed, an answer is on its way for 3 seconds, then taken for 3, then it has worked. */
 function askedList(which: string): Question.List {
   const now = Date.now();
@@ -252,7 +262,7 @@ function askedList(which: string): Question.List {
       ...ASKS[which],
       ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
     },
-    ...(which === "late" ? [] : [open("q2", "git push origin index-speed")]),
+    ...(isLate(which) ? [] : [open("q2", "git push origin index-speed")]),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
       return over(q, "allowed_there", firstRead + 9_000);
@@ -265,11 +275,22 @@ function askedList(which: string): Question.List {
       can: [],
     };
     const ms = now - answer.at;
-    if (which === "late")
+    if (which === "latestep" && answer.said === "yes")
       return {
-        ...over(given, answer.said === "no" ? "refused" : "told", answer.at),
+        ...given,
+        state: "allowed",
+        goodUntil: answer.at + 86_400_000,
+        can: ["back"],
+      };
+    if (isLate(which))
+      return {
+        ...over(
+          given,
+          answer.said === "no" && which === "late" ? "refused" : "told",
+          answer.at,
+        ),
         held: true,
-        message: answer.said === "no" ? null : `${q.id}d`,
+        message: answer.said === "no" && which === "late" ? null : `${q.id}d`,
       };
     return which === "missed"
       ? { ...given, state: "missed", can: q.can }
@@ -2104,6 +2125,30 @@ async function agentRoutes(
               ] ?? { agents: [], next: null },
             ),
           );
+    // Of one state, with how many there are of each; by a part of the name, those of both.
+    const revoked = (r: unknown) => record(record(r).key).revoked === true;
+    const state = asked.get("state");
+    if (method === "GET" && path === "/agents" && state !== null) {
+      const agents = rows.filter((r) => revoked(r) === (state === "revoked"));
+      return Response.json({
+        agents,
+        next: null,
+        total: agents.length,
+        counts: {
+          active: rows.filter((r) => !revoked(r)).length,
+          revoked: rows.filter(revoked).length,
+        },
+      });
+    }
+    if (method === "GET" && path === "/tree/named") {
+      // An account whose object can't answer it yet.
+      if (asked.get("part") === "unanswered")
+        return refused(404, "not-found", "Not Found");
+      const agents = rows.filter((r) =>
+        String(record(record(r).key).name).includes(asked.get("part") ?? ""),
+      );
+      return Response.json({ agents, total: agents.length, within: null });
+    }
     if (method === "GET" && path === "/agents")
       return json(JSON.stringify(page));
     if (method === "POST" && path === "/agents") {
@@ -2692,18 +2737,20 @@ async function sessionRoutes(
       JSON.stringify({
         sessions: Object.values(byId)
           .map((x) =>
-            // Asleep on what it asked, until it's answered.
-            at.env.ASK === "late" && record(x).id === "s2" && answer === null
-              ? {
-                  ...record(x),
-                  state: "asleep",
-                  since: Date.now() - 1_800_000,
-                  asking: {
-                    for: "permission prompt",
-                    since: Date.now() - 12 * 3_600_000,
-                  },
-                }
-              : x,
+            // Asleep on what it asked until it's answered; then up again, asking nothing.
+            !isLate(at.env.ASK) || record(x).id !== "s2"
+              ? x
+              : answer === null
+                ? {
+                    ...record(x),
+                    state: "asleep",
+                    since: Date.now() - 1_800_000,
+                    asking: {
+                      for: "permission prompt",
+                      since: Date.now() - 12 * 3_600_000,
+                    },
+                  }
+                : { ...record(x), asking: null },
           )
           .sort(
             (a, b) => Number(record(b).startedAt) - Number(record(a).startedAt),

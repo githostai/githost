@@ -671,7 +671,8 @@ describe("a yes that waits", () => {
     expect(said).toMatch(
       /^Allowed, once, until tomorrow: `make deploy && git push origin main # x+…`\. That's only how it begins: the whole of it is in the call you made\. If you still need it, do exactly the same again, in `\/srv\/harbor`\.$/,
     );
-    const yes = { id, tool: "Bash", input, folder: "/srv/harbor" };
+    // The message has the folder.
+    const yes = { id, tool: "Bash", input, folder: null };
     expect(await whole()).toEqual({ allowed: [yes] });
     expect(Question.yesIn(id + Question.SAID_AS.yes)).toBe(id);
     for (const other of [id, id + Question.SAID_AS.no, "196f2eb85001182f"])

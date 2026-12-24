@@ -752,7 +752,7 @@ impl Claude {
 fn not_launched(ran: &str, code: i32, said: &str) -> String {
     if said.contains("reach the background service") {
         return format!(
-            "Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: {said})"
+            "Claude Code has stopped answering on the agent's computer, so no agent can start there. Restart that computer, then start the agent again. (Claude Code said: {said})"
         );
     }
     format!("{ran} exited {code}: {said}")

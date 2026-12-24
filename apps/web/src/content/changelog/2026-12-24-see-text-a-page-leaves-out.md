@@ -1,8 +1,8 @@
 ---
 title: "See the text a page leaves out"
-date: "2026-12-25"
-order: 5
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 7
+added: "2026-12-24T20:00:00Z"
 docs:
   label: "Text the page doesn't show"
   href: "/docs/using/markdown#text-the-page-doesnt-show"

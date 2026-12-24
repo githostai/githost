@@ -752,6 +752,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
     f: AgentsF.list,
     call: (sent) => CALLS["GET /agents"](AgentsF.list, sent),
   },
+  named: {
+    f: AgentsF.named,
+    call: (sent) => CALLS["GET /tree/named"](AgentsF.named, sent),
+  },
   tree: {
     f: AgentsF.tree,
     call: (sent) => CALLS["GET /agents"](AgentsF.tree, sent),

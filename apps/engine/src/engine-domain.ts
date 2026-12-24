@@ -2244,17 +2244,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         message:
           "A follow names a flight's hash, the part it's from, and whether it waits",
       });
-    const events = await this.followVerified(v, hash, from, wait === true);
-    if (events.body === null) return events;
-    // Written on by this object itself, which is told of nobody leaving while it only hands on the
-    // Container's own answer (apps/git/test/node/client-left.test.ts): the engine then hears at once,
-    // and stops a build nobody waits for. A failure either way reaches the caller as the answer's.
-    const { readable, writable } = new IdentityTransformStream();
-    events.body.pipeTo(writable, { signal: req.signal }).catch(() => undefined);
-    return new Response(readable, {
-      status: events.status,
-      headers: events.headers,
-    });
+    return this.followVerified(v, hash, from, wait === true);
   }
 
   /** A verified follow, forwarded to the engine: its NDJSON events, or its 404. */

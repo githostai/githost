@@ -40,6 +40,8 @@ const MAX_ASSETS = 1000;
 const LISTED_ASSETS = 100;
 /** Commits one ask for a release's pull requests names, at most (releases.ts MAX_NOTED_COMMITS). */
 const MAX_NOTED_COMMITS = 1000;
+/** Numbers one ask names, at most (releases.ts MAX_NOTED_NUMBERS). */
+const MAX_NOTED_NUMBERS = 1000;
 /** The most tags one `GET /releases/tags` asks about: a tags page's most. */
 const MAX_TAGS_ASKED = 100;
 
@@ -98,13 +100,18 @@ const RELEASES_ROUTES: readonly Route[] = [
     accepts: callers,
     subrequests: 1,
     summary:
-      "The pull requests that merged as one of `commits` (at most 1,000): NotedPulls, newest first, at most 200. contents:write alone, as GitHub's notes take: a release workflow's token has no more.",
+      "The pull requests that merged as one of `commits` (at most 1,000), newest first, at most 200, and which of `issues` (numbers its commits name, at most 1,000) are issues here, open ones first, at most 100, with their assignees: NotedPulls. contents:write alone, as GitHub's notes take: a release workflow's token has no more.",
     // Each commit is looked up by the merge index, and its pull request and issue read: measured, 6
-    // for one that merged a pull request and 2 for one that didn't.
+    // for one that merged a pull request and 2 for one that didn't. A number named is a row, and a listed
+    // issue its assignees.
     rows: {
       read: 10,
       written: 0,
-      each: { read: 7, written: 0, most: MAX_NOTED_COMMITS },
+      each: {
+        read: 7,
+        written: 0,
+        most: MAX_NOTED_COMMITS + MAX_NOTED_NUMBERS,
+      },
     },
   },
   {
