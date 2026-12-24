@@ -54,7 +54,7 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
 </PageHeader>
 <div class="stack-lg">
   {!canSave && <Flash>This githost isn't set up to keep keys. Whoever runs it can set that up.</Flash>}
-  {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)} <a href={log}>See who had it</a></Flash>}
+  {did?.what === "removed" && <Flash variant="success" title="Removed." focus>{removedText(Astro.url)}{" "}<a href={log}>See who had it</a></Flash>}
   {also !== "" && <section class="set-sheet set-body" aria-label="Other places that save it"><Fragment set:html={also} /></section>}
   {did?.what === "ask-gone" && <Flash title="That ask isn't here anymore." focus>It was answered a while ago, or a newer ask took its place. To let the agent use a key now, save it here.</Flash>}
   {did?.what === "gone" && <Flash title={did.key === undefined ? "That key isn't here anymore." : `Someone removed ${did.key}.`} focus />}
