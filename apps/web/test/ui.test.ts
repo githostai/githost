@@ -9548,7 +9548,7 @@ void describe("server rendering", () => {
       part("tide-reader"),
       /: Claude refused its key or sign-in(?:, <time[^>]*>[^<]*<\/time>)?\.<\/strong> Save a new one, and tide-reader goes on\.[\s\S]*href="\/settings\/codespaces"[^>]*>Save a new key or sign-in/,
     );
-    assert.doesNotMatch(part("tide-reader"), /Restart…/);
+    assert.doesNotMatch(part("tide-reader"), /Restart…|Start it again…/);
     // Each goal is a line under the words. builder-1 says its goal, which ada set, is done: the
     // question is open, with her two answers. ledger-bot's, set by builder-1, is shut, with her last
     // answer inside, and nothing for her to answer.
@@ -9742,7 +9742,10 @@ void describe("server rendering", () => {
       part("quiet"),
       /Stopped by you[\s\S]*the ledger moved to books/,
     );
-    assert.doesNotMatch(part("quiet"), /Stopped <time|Restart…/);
+    assert.doesNotMatch(
+      part("quiet"),
+      /Stopped <time|Restart…|Start it again…/,
+    );
     // No list of what's ready for her.
     assert.doesNotMatch(mine, /Ready for you|Needs you/);
     // Signed out, both pages send you to sign in and back.

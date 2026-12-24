@@ -508,7 +508,7 @@ export function saidThere(detail: string, on: string | null): string {
     .replace(/\b(?:this|the agent's) computer\b/g, on ?? "its computer")
     .replace(
       /\bRestart (?:the|that) computer\b/g,
-      `Restart ${on ?? "that computer"}`,
+      on === null ? "Restart that computer" : `Restart the computer ${on}`,
     )
     .trim()
     .replace(/\.$/, "");
