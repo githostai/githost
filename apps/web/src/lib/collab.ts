@@ -467,6 +467,8 @@ export interface Pull {
     owner?: string | undefined;
     /** The fork holding it was deleted. */
     gone?: boolean | undefined;
+    /** The head's fork is on GitHub, where the pull request was copied from, and was never here. */
+    on_github?: boolean | undefined;
   };
   base: { ref: string; sha: string | null };
   /** Its author lets whoever can write to the base push to its branch, in its fork. */

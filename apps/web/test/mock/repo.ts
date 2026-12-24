@@ -1821,6 +1821,7 @@ const pulls = [
   pull(6, "Stream large files", BUILDER, {
     head: "agents/builder-1/stream",
     draft: true,
+    mergeable: "clean",
     waitingOn: { kind: "author", accounts: [BUILDER] },
     at: now - 4 * H,
   }),

@@ -156,7 +156,7 @@ To wait for something, such as a check or a conflict, a repository has to allow 
 **Auto-merge** in the repository's settings, or turns it
 on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
 The merge panel then says **Merging is on**, who turned it on, and what the pull request waits for, such as being marked
-ready for review. **Turn off** there stops it, for whoever turned it on, the author, and anyone who may merge.
+ready for review. Where marking a draft ready is all that's left, its button says **Mark ready and merge**. **Turn off** there stops it, for whoever turned it on, the author, and anyone who may merge.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request

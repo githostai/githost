@@ -423,6 +423,7 @@ export function pullOf(
       sha: p.head.oid,
       fork: p.head.repoId !== p.repoId,
       gone: p.head.goneAt !== null,
+      on_github: p.head.repoId === Pulls.NEVER_HERE,
     },
     base: { ref: p.base.ref.replace(/^refs\/heads\//, ""), sha: p.base.oid },
     maintainer_can_modify: p.maintainerCanModify,

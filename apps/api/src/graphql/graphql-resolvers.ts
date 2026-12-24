@@ -6,7 +6,7 @@
 import {
   authorIds,
   outsideId,
-  outsideName,
+  outsideLogin,
   outsideNodeId,
   outsideUrl,
 } from "@githost/github-shapes/people";
@@ -418,7 +418,7 @@ class OutsiderNode {
     return outsideNodeId(this.o);
   }
   login(): string {
-    return outsideName(this.o);
+    return outsideLogin(this.o);
   }
   avatarUrl(): string {
     return this.ctx.origin + "/avatars/ghost";
@@ -2787,7 +2787,15 @@ class PullRequestNode extends Conversation {
    * status ask that); anything else is its list of commits (graphql-plan.ts commitList), every one
    * in one read, at most 250 as its Commits tab and REST list them.
    */
+  /** Whether its commits aren't here (Pulls.CommitsGone): `error` is then the code read's refusal, and the rest of the pull still answers. */
+  private async commitsGone(error?: unknown): Promise<boolean> {
+    if ((await this.pull()).value.commitsGone !== undefined) return true;
+    if (error !== undefined) throw error;
+    return false;
+  }
   async commits(a: PageArgs) {
+    // None to list, and no count of them, which would be a wrong one: gh shows the pull without them.
+    const none = { ...connection([], 0, false, false), totalCount: null };
     const cursor =
       given(a.after) !== undefined || given(a.before) !== undefined;
     const headOnly =
@@ -2795,7 +2803,13 @@ class PullRequestNode extends Conversation {
       (givenNumber(a.last) ?? 2) <= 1 &&
       !cursor;
     if (!headOnly) {
-      const list = await this.ctx.data.pullCommits(this.scope, this.number);
+      const list = await this.ctx.data
+        .pullCommits(this.scope, this.number)
+        .catch(async (error: unknown) => {
+          await this.commitsGone(error);
+          return null;
+        });
+      if (list === null) return none;
       const c = sliceConnection(
         list.items.map((x) => ({
           __typename: "PullRequestCommit",
@@ -2811,6 +2825,7 @@ class PullRequestNode extends Conversation {
       );
       return { ...c, totalCount: list.total };
     }
+    if (await this.commitsGone()) return none;
     const p = (
       this.status === undefined ? await this.full() : await this.pull()
     ).value;
@@ -3042,7 +3057,13 @@ class PullRequestNode extends Conversation {
     if (at.from !== "" && !/^\d{1,3}$/.test(at.from))
       throw badCursor(given(a.after) ?? "");
     const page = at.from === "" ? 1 : Number(at.from);
-    const got = await this.ctx.data.pullFiles(this.scope, this.number, page);
+    const got = await this.ctx.data
+      .pullFiles(this.scope, this.number, page)
+      .catch(async (error: unknown) => {
+        await this.commitsGone(error);
+        return null;
+      });
+    if (got === null) return null;
     return pageConnection(
       { items: got.items, next: got.more ? String(page + 1) : null },
       at,

@@ -3343,7 +3343,10 @@ jobs:
       const goal = `/api/v3/users/${agent.login}/goal`;
       await api("PUT", goal, {
         ...ada$,
-        body: { sentence: "The notes are sorted." },
+        body: {
+          sentence: "The notes are sorted.",
+          issue: { repository: repo.full_name, number: 1 },
+        },
       });
       await api("POST", `${goal}/claim`, {
         auth: `Bearer ${agent.token}`,
@@ -3364,6 +3367,11 @@ jobs:
         version,
       });
       if (done.location !== null) done = await b.get(done.location);
+      // Done ends the goal, not the issue it was set on.
+      expect(
+        shows(done.html, `${repo.full_name}#1 is still open.`),
+        "after Done, the page doesn't say the goal's issue is still open",
+      );
       const holds = must(
         /fetch\("(\/_server-islands\/StillHolds\?[^"]+)"/.exec(done.html)?.[1],
         `after Done (${done.status}), what the agent still has`,

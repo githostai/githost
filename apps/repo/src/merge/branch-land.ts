@@ -136,6 +136,8 @@ function land(
       : unmetAt(sql, ref, out.oid);
   if (unmet.length > 0 && !move.bypasser)
     return end("protected: " + unmet.join("; "), "required checks");
+  // Past them, it's a bypass in the ref log and in Activity, as a push past them is.
+  const reason = unmet.length > 0 ? "bypass" : write.reason;
   if (out.method !== "up-to-date") {
     const [moved] = RefsOps.apply(
       access,
@@ -145,6 +147,7 @@ function land(
           old,
           new: out.oid,
           forced,
+          reason,
           skipped: [
             ...(move.skipped ?? []),
             ...(unmet.length > 0 ? ["required_status_checks"] : []),
@@ -190,7 +193,7 @@ function land(
     RefsOps.recordPushed(
       access,
       { ref, old, new: out.oid },
-      write,
+      { ...write, reason },
       now,
       forced,
     );

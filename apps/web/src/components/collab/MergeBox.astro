@@ -12,6 +12,7 @@
 import type { CheckRun, CommitStatus } from "../../lib/api";
 import type { Blocker, Can, Pull, PullOverlap, PullReview, RequiredCheck } from "../../lib/collab";
 import { checkingMerge } from "../../lib/checking-merge";
+import { readyMerges } from "../../lib/ready-merges";
 import GroupCheckNames from "./GroupCheckNames.astro";
 import type { PutOut } from "../../lib/left-queue";
 import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentence, sentenceName, type PageNaming } from "../../lib/collab";
@@ -247,6 +248,8 @@ const then = qa === null ? "merges by itself" : `joins ${REF}'s merge queue`;
 const besidesDraft = blockers.filter((b) => b.rule !== "draft" && b.rule !== "unknown");
 /** The one thing it waits for, where there's only one and somebody's press is it. */
 const last = on === null || conflict ? null : pull.draft ? (besidesDraft.length === 0 ? "it's marked ready for review" : null) : needMore !== undefined && besidesDraft.length === 1 ? "it has the approval it needs" : null;
+/** What the press on a draft's button also does, so the button says it. */
+const readies = readyMerges(pull);
 const base = pull.base.ref;
 const group = entry?.merge_group ?? null;
 // The group head's required checks (with the entry): each to its job, else its own link.
@@ -363,7 +366,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       {on !== null && (
         <li class:list={["wait", { "has-act": pull.viewer?.can_dequeue === true }]} data-merging="on">
           <span class="disc" aria-hidden="true"><Icon name="git-merge" /></span>
-          <div class="mb-row"><span class="mb-row-t">Merging is on</span><span class="mb-row-d ink-links"><Who name={on.enabled_by.login} kind={kindOf(on.enabled_by)} you /> turned it on. It {parts(then).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{base}</span></span>}{p}</>)} {last !== null && pull.draft ? "as soon as it's marked ready for review" : "once nothing holds it"}.{qa !== null && <> <a href={queuePath(repo, base)}>View the queue</a></>}</span></div>
+          <div class="mb-row"><span class="mb-row-t">Merging is on</span><span class="mb-row-d ink-links"><Who name={on.enabled_by.login} kind={kindOf(on.enabled_by)} you /> turned it on.{readies === null && <> It {parts(then).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{base}</span></span>}{p}</>)} {last !== null && pull.draft ? "as soon as it's marked ready for review" : "once nothing holds it"}.</>}{qa !== null && <> <a href={queuePath(repo, base)}>View the queue</a></>}</span></div>
           {pull.viewer?.can_dequeue === true && (
             <form method="post" class="row-act" data-live-key="cancel">
               <input type="hidden" name="action" value="dequeue" />
@@ -377,11 +380,11 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       {pull.draft && (
         <li class:list={["wait", { "has-act": canDraft }]}>
           <span class="disc" aria-hidden="true"><Icon name="git-pull-request-draft" /></span>
-          <div class="mb-row"><span class="mb-row-t">Draft</span><span class="mb-row-d">{canDraft ? (on === null ? "Marking it ready asks its reviewers, and lets it merge once they approve." : last !== null ? "Marking it ready merges it: nothing else holds it, and merging is on." : "Marking it ready asks its reviewers. It then merges by itself once nothing else holds it.") : `${pull.user.login} marks it ready for review when it's done.`}</span></div>
+          <div class="mb-row"><span class="mb-row-t">Draft</span><span class="mb-row-d">{canDraft ? (on === null ? "Marking it ready asks its reviewers, and lets it merge once they approve." : readies !== null ? "Nothing else holds it." : "Marking it ready asks its reviewers. It then merges by itself once nothing else holds it.") : `${pull.user.login} marks it ready for review when it's done.`}</span></div>
           {canDraft && (
             <form method="post" class="row-act" data-live-key="ready">
               <input type="hidden" name="action" value="ready" />
-              <button type="submit" class="btn btn-sm">Ready for review</button>
+              <button type="submit" class="btn btn-sm">{readies === "merges" ? "Mark ready and merge" : readies === "queues" ? "Mark ready and queue" : "Ready for review"}</button>
             </form>
           )}
         </li>
@@ -517,7 +520,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       Astro.locals.me !== null && !waiting && (pull.viewer?.reasons?.can_enqueue?.reason === "auto-merge off"
         ? <p class="mb-why ink-links"><Icon name="info" /> <span>Merge when ready needs auto-merge, which is off for this repository. Its admins turn it on in <a href={`${repoSettingsPath(repo)}#pulls-h`}>Settings › General</a>, under Pull requests.</span></p>
         : <p class="mb-why"><Icon name="info" /> <span>{named(qa.enqueue.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>)
-    ) : !can.ok && !repeats && !(free && caveat === null && q === null) && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
+    ) : !can.ok && !repeats && readies === null && !(free && caveat === null && q === null) && Astro.locals.me !== null && <p class="mb-why"><Icon name="info" /> <span>{named(can.why).map((p, i) => <>{i > 0 && <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>}{p}</>)}</span></p>}
     {direct && (
       <form method="post" class="stack mb-form" data-live-key={skips.length > 0 ? "bypass" : "merge"}>
         <input type="hidden" name="action" value="merge" />

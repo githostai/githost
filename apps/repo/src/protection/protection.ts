@@ -6,8 +6,6 @@ import type * as Repo from "../repo/repo.ts";
 
 /** At most this many rules per repository. */
 const MAX_RULES = 100;
-/** At most this many required checks in a rule. */
-const MAX_CHECKS = 50;
 /** At most this many accounts, and as many teams, who may skip a rule's pull request requirement. */
 const MAX_BYPASS = 100;
 
@@ -195,10 +193,4 @@ export type {
   ProtectionBypassTeam as BypassTeam,
   ProtectionSummary as Summary,
 };
-export {
-  MAX_RULES,
-  MAX_CHECKS,
-  MAX_BYPASS,
-  MIGRATED,
-  protectionSummary as summary,
-};
+export { MAX_RULES, MAX_BYPASS, MIGRATED, protectionSummary as summary };

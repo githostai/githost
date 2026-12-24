@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Protection from "../src/protection/protection.ts";
+import { MAX_CHECKS } from "../src/protection/protection-routes.ts";
 import * as ProtectionActor from "../src/protection/protection-actor.ts";
 import { parseRuleWrite } from "../src/protection/protection-http.ts";
 import * as ProtectionOps from "../src/protection/protection-ops.ts";
@@ -633,9 +634,7 @@ describe("PUT /protection/:pattern's body", () => {
     expect(
       status({
         checks: {
-          contexts: Array.from({ length: Protection.MAX_CHECKS + 1 }, (_, i) =>
-            String(i),
-          ),
+          contexts: Array.from({ length: MAX_CHECKS + 1 }, (_, i) => String(i)),
         },
       }),
     ).toBe(422);

@@ -452,7 +452,7 @@ async function commitFiles(
   // A commit that isn't made yet has passed no check. A new branch isn't held, as a push of one isn't.
   const pastChecks =
     onto === null && RefsSql.select(sql, branchRef) !== undefined
-      ? requirePassed(sql, branchRef, ZERO_OID, answer.bypasser)
+      ? requirePassed(sql, branchRef, null, answer.bypasser)
       : [];
   // Secret scanning, over the request's own bytes before anything is read or reserved: githost's own tokens
   // in the message or a file refuse the commit, and their holders' Accounts end them (repo/leaked.ts: on a
@@ -742,11 +742,13 @@ async function commitFiles(
             ? { visibleOnly: true }
             : {}),
         };
+        const reason = pastChecks.length > 0 ? "bypass" : write.reason;
         const command: Refs.Command = {
           name: ref,
           old: tip ?? ZERO_OID,
           new: out.commit,
           forced: false,
+          reason,
           skipped: [...answer.skipped, ...pastChecks],
           // The edited paths, whole (≤ MAX_EDITS), each with its blob before and after, so a
           // watch hears an edit set back as nothing, as it does a push's (watches-ops facets).
@@ -816,7 +818,7 @@ async function commitFiles(
               old: tip ?? ZERO_OID,
               new: out.commit,
               forced: false,
-              reason: "push",
+              reason,
               session: write.session,
               kind: Acts.kindOf(write.act),
               chain: [...write.act.chain],
