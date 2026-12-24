@@ -408,7 +408,7 @@ describe("an agent's question, answered on githost", () => {
     expect(
       await press(odd, { digest: await digestOf('{"cmd":"ls"}') }),
     ).toMatchObject({ status: 409, body: { type: "hidden" } });
-    const other = await asked({ step: "toolu_3", tool: "WebFetch" });
+    const other = await asked({ step: "toolu_3", tool: "ExitPlanMode" });
     for (const answer of ["yes", "no"])
       expect(await press(other, { answer })).toMatchObject({
         status: 409,
