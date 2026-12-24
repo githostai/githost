@@ -39,6 +39,10 @@ const LARGE: &str = "lfs/objects";
 pub(crate) const MISSING: &str = "Not here.txt";
 /// What [`MISSING`] says of folders, by none of their names.
 pub(crate) const NOT_LOOKED_IN: &str = "What's in folders that couldn't be looked in";
+/// Of the files a download lacks, how many githost is told by name: [`MISSING`] has them all.
+const NAMED: usize = 5;
+/// The longest such name, in characters. A longer one is only counted.
+const NAME_MAX: usize = 200;
 /// Repositories a retire makes a download for.
 const REPOSITORIES: usize = 100;
 
@@ -49,9 +53,47 @@ pub struct Left {
     pub bytes: u64,
     /// The agent's files in it: not its note, nor the bundle.
     pub files: usize,
+    /// What should be in it and isn't; none where it's whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Lacks>,
     /// The clone's folder, as the answer's `kept` names it; none for the files in no repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+}
+
+/// What couldn't be read for a download, so that its person hears it before they rely on it (githost#1023).
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Lacks {
+    pub files: usize,
+    /// The first of them, as the agent's folder or its clone names them. One known only by its SHA-256 is just counted.
+    pub names: Vec<String>,
+    /// Some folders couldn't be looked in, so what else is missing isn't known.
+    pub folders: bool,
+}
+
+impl Lacks {
+    /// From what [`Zip::files`] left in `missing`.
+    fn of(missing: &[String]) -> Option<Self> {
+        if missing.is_empty() {
+            return None;
+        }
+        let files: Vec<_> = missing.iter().filter(|m| *m != NOT_LOOKED_IN).collect();
+        Some(Lacks {
+            files: files.len(),
+            names: files
+                .iter()
+                .filter(|name| !name.starts_with(&format!("{LARGE}/")))
+                .map(|name| {
+                    name.strip_prefix(&format!("{CHANGED}/"))
+                        .unwrap_or(name.as_str())
+                })
+                .filter(|name| name.chars().count() <= NAME_MAX)
+                .take(NAMED)
+                .map(str::to_string)
+                .collect(),
+            folders: files.len() < missing.len(),
+        })
+    }
 }
 
 /// Something that couldn't be sent, and why; `repo` as in [`Left`].
@@ -249,11 +291,13 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
         let own: PathBuf = parts[parts.len().saturating_sub(3)..].iter().collect();
         from.push((format!("{LARGE}/{}", slashed(&own)), workdir.join(&path)));
     }
-    let files = zip.files(&from, &mut Vec::new())?;
+    let mut missing = Vec::new();
+    let files = zip.files(&from, &mut missing)?;
     Ok(Left {
         name: name.into(),
         bytes: zip.finish()?,
         files,
+        missing: Lacks::of(&missing),
         repo: Some(r.repo.into()),
     })
 }
@@ -274,11 +318,13 @@ fn too_large(login: &str, workdir: &Path, b: &Beyond, name: &str, out: &dyn Out)
         .iter()
         .map(|path| (format!("{CHANGED}/{}", slashed(path)), clone.join(path)))
         .collect();
-    let files = zip.files(&from, &mut Vec::new())?;
+    let mut missing = Vec::new();
+    let files = zip.files(&from, &mut missing)?;
     Ok(Left {
         name: name.into(),
         bytes: zip.finish()?,
         files,
+        missing: Lacks::of(&missing),
         repo: Some(b.repo.clone()),
     })
 }
@@ -315,6 +361,7 @@ fn loose(login: &str, workdir: &Path, out: &dyn Out) -> Res<Option<Left>> {
         name: FILES.into(),
         bytes: zip.finish()?,
         files,
+        missing: Lacks::of(&missing),
         repo: None,
     }))
 }
@@ -643,6 +690,14 @@ mod tests {
         for l in &left {
             assert_eq!(l.bytes, objects[&l.name].len() as u64, "{}", l.name);
         }
+        // A large file is known only by its SHA-256 there, so it's counted and not named.
+        let one = Lacks {
+            files: 1,
+            names: vec![],
+            folders: false,
+        };
+        assert_eq!(left[0].missing.as_ref(), Some(&one));
+        assert_eq!(left[1].missing, None);
         let harbor = read(&objects["left-1.zip"]);
         assert_eq!(
             harbor.keys().collect::<Vec<_>>(),
@@ -709,6 +764,13 @@ mod tests {
 
         assert!(failed.is_empty(), "{failed:?}");
         assert_eq!(left.iter().map(|l| l.files).collect::<Vec<_>>(), [1, 1]);
+        let lacks = |name: &str, folders| Lacks {
+            files: 1,
+            names: vec![name.into()],
+            folders,
+        };
+        assert_eq!(left[0].missing, Some(lacks("charts.bin", false)));
+        assert_eq!(left[1].missing, Some(lacks("notes/key.pem", true)));
         let objects = out.objects.borrow();
         let harbor = read(&objects["left-1.zip"]);
         assert_eq!(harbor["files/tides.bin"], "every tide");

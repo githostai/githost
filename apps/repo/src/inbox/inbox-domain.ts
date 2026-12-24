@@ -1444,6 +1444,12 @@ class InboxDomain extends DurableObject<Env> {
       case "POST /threads/read": {
         const body = ThreadsOps.readBodyOf(await readObject(request));
         ThreadsOps.readUpTo(context, body, now, access.scope);
+        const answer: Inbox.ReadAnswer = { at: now };
+        return json(answer);
+      }
+      case "POST /threads/unread": {
+        const { at } = ThreadsOps.unreadBodyOf(await readObject(request));
+        ThreadsOps.undoRead(context, at, now, access.scope);
         return noContent();
       }
       case "POST /threads/:threadId/read": {

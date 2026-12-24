@@ -26,6 +26,8 @@ import { MENTIONS_MAX } from "../issues/issues-parse.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as LfsBorrow from "../lfs/lfs-borrow.ts";
+import * as MergeSql from "../merge/merge-sql.ts";
+import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { recorded } from "../repo/acting.ts";
@@ -1818,6 +1820,8 @@ function settleReview(
     readonly tell?: ReviewTell;
   },
   now: number,
+  /** It says something, in its summary or on a line. */
+  says: boolean,
 ): void {
   const { sql } = access.context;
   // can() gives every act a role, and a verdict without one would count for nothing (COUNTS).
@@ -1826,7 +1830,19 @@ function settleReview(
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);
-  const heard = IssuesOps.heardBy(access, acting, row.number, mentions);
+  const heard = IssuesOps.heardBy(
+    access,
+    acting,
+    row.number,
+    mentions,
+    authorAnswered(
+      access,
+      acting,
+      row.number,
+      teams,
+      says || state !== "APPROVED",
+    ),
+  );
   PullsSql.insertReview(sql, {
     reviewId,
     number: row.number,
@@ -1879,6 +1895,45 @@ function settleReview(
   );
   touch(access, row.number, now);
   refreshWaiting(access, row.number);
+}
+
+/**
+ * The agent that opened pull request `number`, where a review finished there is an answer to it, so its author looks
+ * now and wakes for it (githost#1028): the reviewer can write here, or was asked for the review, by name or through one
+ * of `teams`. Read before the review settles that request, which is why somebody who can't write wakes it once for
+ * each time they're asked. Not for a bare approval (`news` false) of what merges by itself: nothing is left to do.
+ */
+function authorAnswered(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  number: number,
+  teams: readonly number[],
+  news: boolean,
+): readonly Repo.AccountId[] {
+  const { sql } = access.context;
+  const reviewer = acting.actor.accountId;
+  const author = IssuesSql.selectRow(sql, number)?.authorId;
+  // githost's own (a mod, a job) has an id below 1, and keeps its own rules (docs/contributing/mods.md).
+  if (
+    author === undefined ||
+    !isAgentId(author) ||
+    author === reviewer ||
+    reviewer <= 0
+  )
+    return [];
+  if (!IssuesOps.atLeast(acting, "write")) {
+    const asked = PullsSql.selectReviewers(sql, number);
+    if (
+      !asked.accounts.includes(reviewer) &&
+      !asked.teams.some((t) => teams.includes(t))
+    )
+      return [];
+  }
+  const merges =
+    !news &&
+    (MergeSql.selectAutoMerge(sql, number) !== null ||
+      MergeQueueSql.selectEntry(sql, number) !== undefined);
+  return merges ? [] : [author];
 }
 
 /** Of the reviewer's `teams`, those asked to review pull request `number`. Its author answers for none. */
@@ -2058,6 +2113,7 @@ function submitReview(
         teamMentions,
       },
       now,
+      body.trim() !== "" || comments.length > 0,
     );
     return mustReview(access, number, reviewId);
   });
@@ -2381,6 +2437,7 @@ function submitPending(
       teams,
       asked,
       now,
+      text.trim() !== "" || comments.length > 0,
     );
     return mustReview(access, number, p.reviewId);
   });
