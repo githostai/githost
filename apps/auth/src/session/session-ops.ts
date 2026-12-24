@@ -9143,12 +9143,49 @@ function personOf(context: Account.Context, agent: Account.BotDef): number {
 function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   const session = SessionSql.select(context.sql, ref);
   if (session === undefined || at < awakeSince(session)) return;
+  tellAnswered(context, session, at);
   // Tried before its limit's reset, it got through: that reset holds it no more.
   if (triesEarly(session, at)) SessionSql.setEarlyTry(context.sql, ref, 0);
   if (session.wakeRefused === null) return;
   SessionSql.setWakeRefused(context.sql, ref, null, null);
   // Whoever has a line that it failed reads there that it's back.
   OwedOps.lookNow(context);
+}
+
+/**
+ * Claude answered its first turn since it came up: its home hears whose sign-in that's on, and what limit it had slept
+ * on, so that others asleep on it go on sooner (githost#1049). Once each time it comes up, not each turn. A session on
+ * a person's own machine is on a sign-in githost doesn't know. Call it in a transaction.
+ */
+function tellAnswered(
+  context: Account.Context,
+  session: Session.Val,
+  at: number,
+): void {
+  const { sql, entity } = context;
+  if (entity.type !== "Bot" || Machine.onMachine(session.runner)) return;
+  // Each waking clears it (moveSession), but for a turn heard of before the move that says it runs.
+  const told = session.answerToldAt;
+  if (told !== null && (session.state !== "asleep" || told > session.since))
+    return;
+  const now = Date.now();
+  // A quick turn is over before its runner says that it runs: its wait still stands then.
+  const slept =
+    session.state === "asleep" ? session.waitsUntil : session.wokeFrom;
+  SessionSql.setAnswerTold(sql, session, now);
+  StreamOps.record(
+    context,
+    {
+      type: "account/answered",
+      accountId: entity.accountId,
+      about: aboutOf(context, session, "limit", undefined),
+      waited: slept !== null && slept > now ? slept : null,
+      // By its machine's clock, which may run fast.
+      answeredAt: Math.min(at, now),
+    },
+    now,
+  );
+  StreamOps.scheduleRecorded(context, now);
 }
 
 /** From when a turn is one since `session` last woke: the wake asked of it, or its running move; asleep and unasked, never. */
