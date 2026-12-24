@@ -2012,6 +2012,13 @@ async function enqueueWake(
     } satisfies Inbound.WakeQueueMessage);
     return;
   }
+  // Its person asks now, so a try that githost had begun by itself is theirs: they hear how it goes.
+  if (
+    session.state === "asleep" &&
+    session.earlyTry !== null &&
+    (asked || by.id === personOf(context, agent))
+  )
+    SessionSql.setEarlyTry(context.sql, session, null);
   // What its runner had last said of it before this wake is asked.
   const heard = SessionSql.select(context.sql, session)?.lastMoveSeq;
   const queue = await runnerQueueAccess(access, "session");
@@ -9153,7 +9160,11 @@ function isBack(
     : body.state === "asleep" &&
         until === null &&
         body.why === null &&
-        (before.wakeRefused !== null || before.earlyTry !== null);
+        (before.wakeRefused !== null ||
+          // Its machine stopped under the try (cut): only Claude's answer says that it got through.
+          (body.cut === undefined
+            ? before.earlyTry !== null
+            : before.earlyTry === 0));
 }
 
 /** Whether githost is trying it before its Claude limit resets, and Claude hasn't answered it (limitPassed). */
@@ -9161,20 +9172,37 @@ const triesEarly = ({ earlyTry }: Session.Val, now: number): boolean =>
   earlyTry !== null && earlyTry > now;
 
 /**
- * A move as it counts. Its runner couldn't bring it up for a try nobody asked for: it waits for its limit's reset as
- * before, and nothing failed for anybody to hear of. One refused where it slept never moved, so its wait stands already.
+ * Why a machine couldn't bring an agent up, where the wake at its limit's reset may well do better and nobody has
+ * anything to do before then. Any other cause is told as ever: its computer left or was stopped, or its sign-in is bad.
  */
-const triedInVain = (
+const NOT_BROUGHT_UP: ReadonlySet<Cause> = new Set([
+  "wake-refused",
+  "no-machine",
+  "role-unread",
+  "secrets-unread",
+  "memory-failed",
+]);
+
+/**
+ * Whether its machine couldn't bring it up for a try nobody asked for (limitPassed): it waits for its limit's reset as
+ * before, and nothing failed for anybody to hear of. It's said of one that ran first, and of one still asleep.
+ */
+function triedInVain(
   body: Session.MovedBody,
   session: Session.Val,
   now: number,
-): Session.MovedBody =>
-  body.state === "asleep" &&
-  body.why !== null &&
-  session.state === "running" &&
-  triesEarly(session, now)
-    ? { ...body, why: null, until: session.earlyTry }
-    : body;
+): boolean {
+  if (
+    body.state !== "asleep" ||
+    body.why === null ||
+    body.why === Inbound.NOT_RENEWED ||
+    (session.state !== "running" && session.state !== "asleep") ||
+    !triesEarly(session, now)
+  )
+    return false;
+  const cause = causeOfMove(body, session);
+  return cause !== null && NOT_BROUGHT_UP.has(cause);
+}
 
 /**
  * Why a move left it not working (causeSaid). In githost's own container there's no sign-in for anyone to
@@ -9511,7 +9539,10 @@ async function sessionMoved(
   const ref = { accountId: context.entity.accountId, id: heard.session };
   const session = SessionSql.select(context.sql, ref);
   if (session === undefined || session.runner !== heard.runner) return;
-  const body = triedInVain(heard, session, now);
+  const inVain = triedInVain(heard, session, now);
+  const body = inVain
+    ? { ...heard, why: null, until: session.earlyTry }
+    : heard;
   const notRenewed = body.why === Inbound.NOT_RENEWED;
   // A renewal of it still starting here: its end, which the queue sends first, hasn't been applied yet
   // (a retry put it behind), or it was itself renewed and that one's refusal is on its way. Taken now,
@@ -9649,6 +9680,16 @@ async function sessionMoved(
         caught.resaid = true;
       }
       caught.refused = true;
+    }
+    // Refused where it slept, the try before its limit's reset is over too, whatever refused it.
+    if (
+      session.state === "asleep" &&
+      session.earlyTry !== null &&
+      body.state === "asleep" &&
+      heard.why !== null
+    ) {
+      SessionSql.setEarlyTry(context.sql, ref, null);
+      if (inVain) SessionSql.clearWoken(context.sql, ref, false);
     }
     // When its computer left, where that's why it sleeps: it may have slept long before.
     const leftAt = TellingOps.lostAt(body.incident);
@@ -10410,7 +10451,12 @@ async function wakeCheck(
   // The consumer queues this wake: the session says who it was for ("Woken by …").
   const by = wokenByOf(body, agent.accountId);
   const from = body.from?.by === by ? body.from : undefined;
+  const theirs =
+    live.earlyTry !== null &&
+    personAskedSince(context, agent, body, live.since);
   context.storage.transactionSync(() => {
+    // Its person wrote, so a try that githost had begun by itself is theirs: they hear how it goes.
+    if (theirs) SessionSql.setEarlyTry(context.sql, live, null);
     SessionSql.markWoken(
       context.sql,
       live,

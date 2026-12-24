@@ -8701,6 +8701,88 @@ describe("a Claude limit that may have lifted before its reset (githost#1049)", 
     expect(await makerHeard(true)).toEqual([WAITS]);
   });
 
+  it("goes on waiting when no machine took the wake, so it never ran, and can be tried again", async () => {
+    const until = Date.now() + HOUR;
+    const { id, before } = await waiting(until);
+    await passed(until);
+    await move(
+      moveOf(id, 3, "asleep", {
+        why: "failed: githost couldn't run it",
+        cause: "wake-refused",
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      waitsUntil: until,
+      wakeRefused: null,
+      stopCause: null,
+      wokenBy: null,
+    });
+    expect(await makerHeard(true)).toEqual([WAITS]);
+    await passed(until);
+    expect((await jobs()).slice(before)).toHaveLength(2);
+  });
+
+  it.each(["machine-stopped", "credential"] as const)(
+    "is told as ever when the try ends for a cause of its own: %s",
+    async (cause) => {
+      const until = Date.now() + HOUR;
+      const { id } = await waiting(until);
+      await passed(until);
+      await move(moveOf(id, 3, "running"));
+      await move(moveOf(id, 4, "asleep", { why: "failed: x", cause }));
+      expect(await newest()).toMatchObject({
+        waitsUntil: null,
+        wakeRefused: "failed: x",
+        stopCause: cause,
+      });
+      expect(await makerHeard(true)).toHaveLength(2);
+    },
+  );
+
+  it.each([
+    [
+      "press Wake",
+      async () => {
+        const woken = await call(
+          AGENT,
+          await seal("person"),
+          "POST",
+          "/session/wake",
+          null,
+        );
+        expect(woken.status, JSON.stringify(woken.body)).toBe(204);
+      },
+    ],
+    [
+      "write to it",
+      async () => {
+        const at = Date.now() + 1;
+        const asked = { by: ACCOUNTS.person, at };
+        expect(await wakeCheck({ at, asked })).toMatchObject({ wake: true });
+      },
+    ],
+  ])("says how it goes to its person, once they %s too", async (_how, ask) => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    await passed(until);
+    await ask();
+    await move(moveOf(id, 3, "running"));
+    expect(await makerHeard(true)).toEqual([
+      WAITS,
+      "mona/scout is back at work",
+    ]);
+  });
+
+  it("isn't said to be back when its machine stopped under the try, before Claude answered", async () => {
+    const until = Date.now() + HOUR;
+    const { id } = await waiting(until);
+    await passed(until);
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep", { cut: "machine-stopped" }));
+    expect(await makerHeard(true)).toEqual([WAITS]);
+  });
+
   it("is an ordinary wake at its reset, when the try never came up", async () => {
     const until = Date.now() + HOUR;
     const { id } = await waiting(until);
