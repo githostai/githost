@@ -12383,7 +12383,20 @@ export function register(on) {
       expect(c.html.includes("Make ada/e2e-new public?"), "no confirmation");
       const v = await audit(`${page}?confirm=visibility`, c.html);
       expect(v.length === 0, v.join("\n    "));
-      const r = await b.post(page, { action: "visibility" });
+      const wrong = await b.post(page, {
+        action: "visibility",
+        verify: "e2e-new",
+      });
+      expect(
+        wrong.status === 303 &&
+          wrong.location?.includes("confirm=visibility&typed=e2e-new#") ===
+            true,
+        `made public by a wrong name: ${wrong.status} ${wrong.location}`,
+      );
+      const r = await b.post(page, {
+        action: "visibility",
+        verify: "ada/e2e-new",
+      });
       expect(
         r.status === 303 && r.location!.includes("done="),
         `visibility: ${r.status} ${r.location}`,
@@ -13139,7 +13152,10 @@ export function register(on) {
       // public; run without that check, it's made public here.
       const general = "/ada/e2e-new/settings";
       if (!(await b.get(general)).html.includes("This repository is public."))
-        await b.post(general, { action: "visibility" });
+        await b.post(general, {
+          action: "visibility",
+          verify: "ada/e2e-new",
+        });
       const out = browser();
       await out.post("/signin", {
         name: AGENT_LOGIN("builder"),
@@ -15493,7 +15509,10 @@ export function register(on) {
       const open = "ada/valley-birds is public, so anyone can read it there.";
       const birds = "/ada/valley-birds/settings";
       for (const now of ["public", "private"]) {
-        const turned = await b.post(birds, { action: "visibility" });
+        const turned = await b.post(birds, {
+          action: "visibility",
+          verify: "ada/valley-birds",
+        });
         const says = (await b.get(minute)).html;
         expect(
           turned.status === 303 &&
@@ -17323,6 +17342,20 @@ export function register(on) {
       expect(v.length === 0, v.join("\n    "));
       await post({ action: "state", closed: "false" });
       to = await post({ action: "visibility", public: "true" });
+      landed = await b.get(to);
+      expect(
+        shows(landed.html, "Make Tools 2027 public?") &&
+          shows(landed.html, "Nothing was changed."),
+        "made public without its name typed",
+      );
+      v = await audit(to, landed.html);
+      expect(v.length === 0, v.join("\n    "));
+      to = await post({
+        action: "visibility",
+        public: "true",
+        expect: "Tools 2027",
+        verify: "Tools 2027",
+      });
       landed = await b.get(to);
       expect(
         shows(landed.html, "Tools 2027 is now public."),

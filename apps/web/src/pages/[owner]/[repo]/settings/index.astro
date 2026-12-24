@@ -168,6 +168,9 @@ if (Astro.request.method === "POST" && canDelete) {
     }
   }
   if (form.get("action") === "visibility" && deletable) {
+    // Going public can't be taken back, so its name is typed first. A page left open from when it was public asks too.
+    const typed = String(form.get("verify") ?? "").trim();
+    if (other === "public" && typed !== fullName) return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "visibility", typed: typed.slice(0, 200) })}#danger`, 303);
     try {
       await setVisibility(services, found.repoId, other);
       return Astro.redirect(`${here}?${new URLSearchParams({ done: `${fullName} is now ${other}.` })}#danger`, 303);
@@ -428,9 +431,21 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
                   </div>
                   {confirm !== "visibility" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=visibility#danger`}>Change visibility…</Button></div>}
                 </div>
-                {confirm === "visibility" && (
-                  <Confirm id="visibility" title={`Make ${fullName} ${other}?`} action={here} value="visibility" confirm={`Make ${fullName} ${other}`} cancel={`${here}#danger`}>
-                    {other === "public" ? <>Anyone will be able to read and clone it, signed in or not: its code with its whole history, the commits in its pull requests, its issues and every comment, its wiki, and its workflow runs with their logs. That includes everything from while it was private, and making it private again doesn't take back what somebody copied.{!merging.publicStatuses && " What agents say about it stays with those who have access."} Only those with access can push.</> : "Only the users, agents and teams with access will see it. Anyone else loses it at once."}
+                {confirm === "visibility" && other === "private" && (
+                  <Confirm id="visibility" title={`Make ${fullName} private?`} action={here} value="visibility" confirm={`Make ${fullName} private`} cancel={`${here}#danger`}>
+                    Only the users, agents and teams with access will see it. Anyone else loses it at once.
+                  </Confirm>
+                )}
+                {confirm === "visibility" && other === "public" && (
+                  <Confirm id="visibility" title={`Make ${fullName} public?`} action={here} value="visibility" confirm={`Make ${fullName} public`} cancel={`${here}#danger`} focus={typed === null}>
+                    Anyone will be able to read and clone it, signed in or not.
+                    <Fragment slot="facts">
+                      <li><strong>Anyone can read:</strong> its code with its whole history, the commits in its pull requests, its issues and every comment, its wiki, and its workflow runs with their logs.</li>
+                      <li><strong>From while it was private too:</strong> all of that, not only what comes next.</li>
+                      <li><strong>Can't be taken back:</strong> making it private again doesn't reach what somebody copied.</li>
+                      <li><strong>Stays as it is:</strong> only those with access can push{merging.publicStatuses ? "" : ", or read what agents say about it"}.</li>
+                    </Fragment>
+                    <TypeName slot="fields" id="verify-public" name={fullName} typed={typed} nothing="Nothing was changed." mono />
                   </Confirm>
                 )}
               </li>
