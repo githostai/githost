@@ -19,7 +19,7 @@
 //
 // With UNTOLD=1 it ends with questions githost isn't shown the words of, each answered at the computer (githost#1005):
 // where a data rule applies, where Claude Code doesn't say whether one does, and in a window its person opened by hand
-// and hasn't shared.
+// and hasn't shared. They then share it, turn answers on there, and answer its next question from the phone.
 //
 // With LAUNCH_S=20 Claude Code's launch command returns that much later, as on a slow machine: the agent then asks its
 // first question before githost has heard that it's at work (githost#948). PLUGIN=<folder> gives the computer another
@@ -710,6 +710,79 @@ exit $s`;
     await waits("opened again");
     await shot("4-after", true);
 
+    if (LATE) {
+      step("answers once the computer has gone");
+      const sent = await api("POST", `${at}/messages`, {
+        text: `One more.\nCALL AskUserQuestion ${JSON.stringify(LATER)}`,
+      });
+      check("it's asked for one more", sent.status === 201, sent.status);
+      await told("Which quay?");
+      docker("pause", BOX);
+      docker("network", "disconnect", "bridge", BOX);
+      const went = Date.now();
+      const open = async () =>
+        arr(obj((await api("GET", `${at}/questions`)).body)["open"]).map((q) =>
+          obj(q),
+        );
+      // From when its computer goes until githost takes the agent for asleep, the question is there to be read too.
+      let gaps = 0;
+      await until("githost takes the agent for asleep", 20 * 60, async () => {
+        const [one] = await open();
+        if (one?.["state"] === "late") return true;
+        await page.goto(`${base}/agents/${login}#question`);
+        // It may have been taken for asleep since.
+        if (!(await card.isVisible())) {
+          const [now] = await open();
+          if (now?.["state"] !== "late") gaps += 1;
+          console.log(
+            `  no question on its page ${String(Math.round((Date.now() - went) / 1000))} s after it went: ${JSON.stringify(now?.["state"])}`,
+          );
+        }
+        await sleep(20_000);
+        return false;
+      });
+      check("until then the question stays on its page", gaps === 0, gaps);
+      console.log(
+        `  late ${((Date.now() - went) / 60_000).toFixed(1)} min after it went`,
+      );
+      await page.goto(`${base}/agents/${login}#question`);
+      const shown = await card.isVisible();
+      check("its page shows the question it fell asleep on", shown);
+      // An address that asks for a question has the page look for one, whatever its session says.
+      if (!shown)
+        await page.goto(`${base}/agents/${login}?question=next#question`);
+      await looks("5-late");
+      await card.getByText("Inner quay", { exact: true }).tap();
+      await card.getByRole("textbox").first().fill(LATE_WORDS);
+      await card.getByRole("button", { name: "Answer", exact: true }).tap();
+      await sleep(3000);
+      console.log(
+        `  the card, answered: ${JSON.stringify((await card.innerText()).split("\n").filter((l) => l !== ""))}`,
+      );
+      await looks("5b-late-answered");
+      const turns = model.asked.length;
+      docker("unpause", BOX);
+      docker("restart", "-t", "1", BOX);
+      docker("network", "connect", "bridge", BOX);
+      await standsBy();
+      const back = Date.now();
+      await until("the agent hears the late answer", 600, () =>
+        model.asked
+          .slice(turns)
+          .some((a) => a.includes(LATE_WORDS) && a.includes("Inner quay")),
+      );
+      check(
+        "the agent heard the late answer",
+        true,
+        `${String(Math.round((Date.now() - back) / 1000))} s after its computer was back`,
+      );
+      await sleep(10_000);
+      check("nobody is asked again", (await open()).length === 0);
+      await page.reload();
+      await shot("5c-late-heard", true);
+    }
+
+    // Last, as a data rule that has once applied holds a conversation for good, and the first agent has the plugin too.
     if (UNTOLD) {
       /** Another agent of theirs, told to run `command`. */
       const another = async (which: string): Promise<string> => {
@@ -840,6 +913,10 @@ exit $s`;
         console.log(window.said().slice(-1500));
         throw error;
       }
+      const leads =
+        (await card
+          .getByRole("link", { name: "keep its transcripts on githost" })
+          .getAttribute("href")) ?? undefined;
       window.of.stdin?.write("\r");
       await until("allowed there, it ran", 60, () =>
         inside("ls ~/secret-window 2>/dev/null || true").includes("secret"),
@@ -850,62 +927,64 @@ exit $s`;
       });
       check("answered there, the page no longer asks", true);
       await shot("6-window-answered", true);
-      window.of.stdin?.write("\u0003\u0003");
-    }
 
-    if (LATE) {
-      step("answers once the computer has gone");
-      const sent = await api("POST", `${at}/messages`, {
-        text: `One more.\nCALL AskUserQuestion ${JSON.stringify(LATER)}`,
-      });
-      check("it's asked for one more", sent.status === 201, sent.status);
-      await told("Which quay?");
-      docker("pause", BOX);
-      docker("network", "disconnect", "bridge", BOX);
-      const went = Date.now();
-      const open = async () =>
-        arr(obj((await api("GET", `${at}/questions`)).body)["open"]).map((q) =>
-          obj(q),
-        );
-      await until("githost takes the agent for asleep", 20 * 60, async () => {
-        const [one] = await open();
-        if (one?.["state"] === "late") return true;
-        await sleep(10_000);
-        return false;
-      });
-      console.log(
-        `  late ${((Date.now() - went) / 60_000).toFixed(1)} min after it went`,
-      );
-      await page.goto(`${base}/agents/${login}#question`);
-      await looks("5-late");
-      await card.getByText("Inner quay", { exact: true }).tap();
-      await card.getByRole("textbox").first().fill(LATE_WORDS);
-      await card.getByRole("button", { name: "Answer", exact: true }).tap();
-      await sleep(3000);
-      console.log(
-        `  the card, answered: ${JSON.stringify((await card.innerText()).split("\n").filter((l) => l !== ""))}`,
-      );
-      await looks("5b-late-answered");
-      const turns = model.asked.length;
-      docker("unpause", BOX);
-      docker("restart", "-t", "1", BOX);
-      docker("network", "connect", "bridge", BOX);
-      await standsBy();
-      const back = Date.now();
-      await until("the agent hears the late answer", 600, () =>
-        model.asked
-          .slice(turns)
-          .some((a) => a.includes(LATE_WORDS) && a.includes("Inner quay")),
-      );
+      step("shares that window, and answers its next question on the phone");
+      await page.goto(new URL(must(leads, "where to share"), base).href);
+      // The card's link leads to this agent's own choice, on its page.
+      await page
+        .getByRole("link", { name: /^Change where .* transcripts from/ })
+        .tap();
+      await page.getByText(/^Keep them on githost/).tap();
       check(
-        "the agent heard the late answer",
-        true,
-        `${String(Math.round((Date.now() - back) / 1000))} s after its computer was back`,
+        "a tap chooses githost",
+        await page.getByRole("radio", { name: /^Keep them/ }).isChecked(),
       );
-      await sleep(10_000);
-      check("nobody is asked again", (await open()).length === 0);
-      await page.reload();
-      await shot("5c-late-heard", true);
+      await page.getByRole("button", { name: "Save", exact: true }).tap();
+      await until("its page says they're kept on githost", 30, () =>
+        page.getByText(/kept on githost from when you said yes/).isVisible(),
+      );
+      await shot("7-shared", true);
+      /** A line typed there, as fast as a person's paste, and then Enter. */
+      const line = async (text: string): Promise<void> => {
+        window.of.stdin?.write(text);
+        await sleep(2000);
+        window.of.stdin?.write("\r");
+        await sleep(4000);
+      };
+      const before = window.said().length;
+      await line("/githost-answers on");
+      const says = window.said().slice(before).replaceAll(/\s+/g, "");
+      check(
+        "the window says it's on",
+        /On:whenClaudeCodeasks/.test(says),
+        /On[:,].{0,160}/.exec(says)?.[0] ?? says.slice(-300),
+      );
+      const shared = "touch ~/shared-window";
+      await line(
+        `CALL Bash ${JSON.stringify({ command: shared, description: "Make another" })}`,
+      );
+      try {
+        await until("the page shows what it asks", 180, async () => {
+          await page.goto(`${base}/agents/${agent}#question`);
+          await sleep(3000);
+          return await card.getByText(shared, { exact: true }).isVisible();
+        });
+      } catch (error) {
+        console.log(window.said().slice(-1500));
+        throw error;
+      }
+      await looks("7-window-asks");
+      const missing = (): boolean =>
+        inside("ls ~/shared-window 2>/dev/null || true") === "";
+      check("it hasn't run", missing());
+      await card.getByRole("button", { name: "Allow once" }).tap();
+      await until(
+        "allowed on the phone, it ran in the window",
+        60,
+        () => !missing(),
+      );
+      check("allowed on the phone, it ran in the window", true);
+      window.of.stdin?.write("\u0003\u0003");
     }
   } catch (error) {
     // What githost and the computer say is only this walk's, and made up.
