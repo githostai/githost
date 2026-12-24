@@ -1495,17 +1495,25 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         expect(await use()).toEqual({ id });
       });
 
-      it("ends once something is asked there with answers from githost turned off, and not for a question elsewhere", async () => {
-        const id = await sleptOn();
-        await allow(id);
-        await moveTo("running");
-        const off = { ...{ hidden: "off", input: "" }, noRule: true };
-        await runsOn("codespace", ACCOUNTS.stranger);
-        await asked({ ...off, step: "toolu_7" });
-        expect(await yesOf(id)).toMatchObject({ ended: null });
-        await runsOn("computer");
-        await asked({ ...off, step: "toolu_8" });
-        expect(await yesOf(id)).toMatchObject({ ended: "left", input: null });
+      it("ends once something is asked there that githost isn't told the words of, and not for a question elsewhere", async () => {
+        for (const hidden of ["off", "rule", "unsaid", "unshared"]) {
+          const id = await sleptOn({ step: "slept-" + hidden });
+          await allow(id);
+          await moveTo("running");
+          const unsaid = {
+            ...{ hidden, input: "", noRule: true },
+            tool: hidden === "off" ? "Bash" : "",
+          };
+          await runsOn("codespace", ACCOUNTS.stranger);
+          await asked({ ...unsaid, step: "elsewhere-" + hidden });
+          expect(await yesOf(id), hidden).toMatchObject({ ended: null });
+          await runsOn("computer");
+          await asked({ ...unsaid, step: "there-" + hidden });
+          expect(await yesOf(id), hidden).toMatchObject({
+            ended: "left",
+            input: null,
+          });
+        }
       });
 
       it("ends with what was said at the computer itself, whichever that was", async () => {

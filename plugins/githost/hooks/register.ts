@@ -4783,6 +4783,8 @@ export class Questions {
   private readonly dock: QuestionDock;
   /** What githost hasn't heard yet of how questions ended here, each to be said again, and its first try. */
   private readonly unheard = new Map<() => Promise<void>, Promise<void>>();
+  /** Steps that ended here before githost had a question of them, until it's first told so (useUp). */
+  private readonly unsaid = new Set<AskedStep>();
   /** Something was settled here that couldn't be told to githost at all, so no yes that waits there is used here. */
   private untold = false;
 
@@ -5245,7 +5247,8 @@ export class Questions {
     }
     step.question = question;
     // Settled in the terminal while githost was being told.
-    if (step.over !== undefined) await this.close(question, step.over);
+    if (step.over !== undefined)
+      await this.said(step, this.close(question, step.over));
     else if (step.word) await this.take(step, question);
     return true;
   }
@@ -5268,7 +5271,8 @@ export class Questions {
     step.question = yes;
     step.kept = true;
     // Settled in the terminal meanwhile.
-    if (step.over !== undefined) await this.close(yes, this.endOf(step));
+    if (step.over !== undefined)
+      await this.said(step, this.close(yes, this.endOf(step)));
     else {
       step.answer = { says: "yes", digest };
       step.settle(step.answer);
@@ -5281,19 +5285,26 @@ export class Questions {
    * for the same step ends with it: used by this step, which says whether it ran.
    */
   private async useUp(step: AskedStep): Promise<void> {
-    if (step.held === undefined || !takesYes(step.tool)) return;
+    if (step.held === undefined || !takesYes(step.tool)) {
+      this.unsaid.delete(step);
+      return;
+    }
     const { id, input, folder } = step.held;
     if (
       (await this.may(step, true)) !== "yes" ||
       !(await this.dock.isOn().catch(() => false))
     ) {
       this.untold = true;
+      this.unsaid.delete(step);
       return;
     }
     const { text, hidden } = await this.shown(step.tool, input);
-    if (hidden !== undefined) return;
+    if (hidden !== undefined) {
+      this.unsaid.delete(step);
+      return;
+    }
     step.kept = true;
-    await this.mustHear(async () => {
+    const telling = this.mustHear(async () => {
       const r = await this.dock.use({
         step: id,
         tool: step.tool,
@@ -5303,6 +5314,13 @@ export class Questions {
       const yes = isObj(r) && isObj(r.yes) ? str(r.yes, "id") : undefined;
       if (yes !== undefined) void this.close(yes, this.endOf(step));
     });
+    await this.said(step, telling);
+  }
+
+  /** How `step` ended is on its way to githost, and counted as unheard by now (mustHear). */
+  private async said(step: AskedStep, telling: Promise<void>): Promise<void> {
+    this.unsaid.delete(step);
+    await telling;
   }
 
   /** How a step is over, as its question on githost takes it: of a yes that waited, only whether its step ran. */
@@ -5328,10 +5346,13 @@ export class Questions {
   private async end(step: AskedStep, how: QuestionEnd): Promise<void> {
     if (step.over !== undefined) return;
     step.over = how;
-    if (step.question !== undefined)
+    if (step.question !== undefined) {
       await this.close(step.question, this.endOf(step));
+      return;
+    }
+    this.unsaid.add(step);
     // Being told of it now: `tell` sees that it's over.
-    else if (!step.sending) await this.useUp(step);
+    if (!step.sending) await this.useUp(step);
   }
 
   private async close(question: string, how: QuestionEnd): Promise<void> {
@@ -5371,7 +5392,7 @@ export class Questions {
   /** Whether githost knows how everything here ended, once each has been tried. */
   private async allHeard(): Promise<boolean> {
     await Promise.all(this.unheard.values());
-    return !this.untold && this.unheard.size === 0;
+    return !this.untold && this.unsaid.size + this.unheard.size === 0;
   }
 
   /** As `twice`, and for some seconds more where githost doesn't have the session at work yet. */

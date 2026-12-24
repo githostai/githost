@@ -418,8 +418,8 @@ async function open(
       }
       QuestionSql.remove(sql, before.id);
     }
-    if (body.hidden === "off" && from === null)
-      PermissionOps.askedWhereOff(context, live, now);
+    if (Question.staysThere(body.hidden) && from === null)
+      PermissionOps.askedUnsaid(context, live, now);
     // Only on a runner's own token: a window opened by hand can't say which computer it's on.
     if (same !== undefined && from === null) {
       const yes =

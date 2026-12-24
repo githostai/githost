@@ -65,6 +65,8 @@ function githost(
     waking: 0,
     /** What happens here just as githost is asked. */
     asking: (): void => undefined,
+    /** What the next asking of githost hangs on. */
+    hang: undefined as Promise<void> | undefined,
   };
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
@@ -73,6 +75,9 @@ function githost(
     isOn: async () => choice.on && choice.offAfter-- > 1,
     open: async (args) => {
       down.asking();
+      const { hang } = down;
+      down.hang = undefined;
+      await hang;
       if (down.open-- > 0) throw new Error("unreachable");
       if (down.refuse) throw new Refused("no", 409);
       if (down.starting-- > 0)
@@ -859,6 +864,31 @@ void test("until githost has heard a no at the terminal, no yes that waits is us
   void g.step("t3", { command: "y" });
   await settled();
   assert.equal(g.opened[2]?.["uses"], true);
+});
+
+void test("a no at the terminal counts from the moment it's given, while githost is still being asked", async () => {
+  const input = { command: "x" };
+  const g = githost();
+  g.yeses.push("y1");
+  let go: () => void = () => undefined;
+  g.down.hang = new Promise((ok) => {
+    go = ok;
+  });
+  const held = g.step("t1", input);
+  await settled();
+  g.questions.refusedThere("Bash", undefined, input);
+  assert.equal(await held, undefined);
+  // The agent does the same again at once.
+  assert.equal(await waits(g.step("t2", input)), true);
+  assert.deepEqual([g.used, g.opened[0]?.["uses"]], [[], false]);
+  // The first asking came to nothing.
+  g.down.open = 1;
+  go();
+  await settled();
+  assert.deepEqual([g.yeses, g.over], [[], [["y1", "not_run"]]]);
+  void g.step("t3", { command: "y" });
+  await settled();
+  assert.equal(g.opened[1]?.["uses"], true);
 });
 
 void test("a no given while answers from githost are off isn't undone by a yes once they're on", async () => {

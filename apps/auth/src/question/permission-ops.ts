@@ -402,10 +402,10 @@ function askedAnew(
 }
 
 /**
- * Something is asked on the computer `live` is on, with answers from githost turned off there. Its words stay there, so
- * which step it is can't be told, and what's said to it there comes last: every yes that waits for that computer ends.
+ * Something is asked on the computer `live` is on, and its words stay there (Question.staysThere). Which step it is can't
+ * be told, and what's said to it there comes last: every yes that waits for that computer ends.
  */
-function askedWhereOff(
+function askedUnsaid(
   context: Account.Context,
   live: Session.Val,
   now: number,
@@ -528,7 +528,6 @@ function answer(
   });
 }
 
-/**
 /**
  * GET /questions/allowed: the yeses that wait for the agent where it runs now, with each step whole, for its own live
  * session alone. It may be on its way up still. No call: `use` asks the rest once the step comes. Nothing's written.
@@ -779,7 +778,7 @@ export {
   allowed,
   answer,
   askedAnew,
-  askedWhereOff,
+  askedUnsaid,
   byOf,
   deletedWith,
   keepLate,
