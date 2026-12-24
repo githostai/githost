@@ -5,6 +5,7 @@
 // them for a queue to keep. What they share is when the alarm goes off, so each only ever brings it forward: one that
 // waits an hour to try again holds up nothing the others have.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
+import { alarmAt } from "@githost/lib/alarm-at";
 
 /** The longest any of the four waits between its tries. */
 const RETRY_CAP_MS = 3_600_000;
@@ -12,7 +13,7 @@ const RETRY_CAP_MS = 3_600_000;
 /** An alarm no later than `at`. */
 async function by(storage: DurableObjectStorage, at: number): Promise<void> {
   const set = await storage.getAlarm();
-  if (set === null || set > at) await storage.setAlarm(at);
+  if (set === null || set > at) await storage.setAlarm(alarmAt(at, Date.now()));
 }
 
 /**
@@ -23,10 +24,11 @@ async function soon(
   storage: DurableObjectStorage,
   failed: string,
 ): Promise<void> {
-  if (storage.kv.get<number>(failed) === undefined)
+  if (
+    storage.kv.get<number>(failed) === undefined ||
+    (await storage.getAlarm()) === null
+  )
     await by(storage, Date.now());
-  else if ((await storage.getAlarm()) === null)
-    await storage.setAlarm(Date.now());
 }
 
 export { RETRY_CAP_MS, by, soon };
