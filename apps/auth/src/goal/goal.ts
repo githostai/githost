@@ -69,9 +69,12 @@ interface GoalClaim {
 
 type GoalVerdict = "done" | "not_yet";
 
+/** POST /goal/pull: what became of a pull request of the agent's by somebody else, as the repository says it. */
+type GoalPullBody = Omit<Inbound.PullMessage, "kind" | "agentId">;
+
 /** What somebody else did on a pull request of the agent's: merged it, or asked for changes there. */
 interface GoalOnPull {
-  readonly what: Inbound.PullMessage["what"];
+  readonly what: "merged" | "changes";
   readonly by: number;
   readonly repoId: number;
   /** `owner/name`, as it was then. */
@@ -467,6 +470,7 @@ export type {
   GoalClaimBody as ClaimBody,
   GoalEvidence as Evidence,
   GoalOnPull as OnPull,
+  GoalPullBody as PullBody,
   GoalHistory as History,
   GoalIssue as Issue,
   GoalLastCall as LastCall,

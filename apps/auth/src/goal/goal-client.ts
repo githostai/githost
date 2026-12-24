@@ -141,7 +141,7 @@ async function answeredOnGoal(
 async function pullOnGoal(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  body: Goal.OnPull,
+  body: Goal.PullBody,
 ): Promise<void> {
   await Client.callAccount(access, ref, "POST", "/goal/pull", {
     json: body,
