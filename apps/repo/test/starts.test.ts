@@ -157,6 +157,7 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
     const asked = (
       role: "read" | null,
       visibility: "private" | "public" = "private",
+      owner = 11,
     ) =>
       withCollab(async (plain) => {
         const calls: string[] = [];
@@ -204,7 +205,9 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
           },
           iss: "auth",
         };
-        const url = new URL("https://repo/starts/transcripts?owner=1&chain=1");
+        const url = new URL(
+          `https://repo/starts/transcripts?owner=${String(owner)}&chain=${String(owner)}`,
+        );
         const r = await routeStarts(access, {
           request: new Request(url),
           url,
@@ -221,6 +224,11 @@ describe("how sessions' transcripts are kept (GET /starts/transcripts)", () => {
         body: { opens: true, days: 7, error: null },
         calls: ["config " + A],
       });
+    // How it keeps transcripts is for its owner's own agents.
+    expect(await asked("read", "private", 22)).toEqual({
+      body: { opens: true, days: null, error: null },
+      calls: [],
+    });
   });
 });
 

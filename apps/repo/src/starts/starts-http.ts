@@ -88,6 +88,9 @@ async function transcripts(
         return { opens: false, days: null, error: null };
       if (!(error instanceof HttpError) || error.status >= 500) throw error;
     }
+    // Only its owner's repositories say how an agent's transcripts are kept, so nobody else's config is read.
+    if (actor.ownerId !== access.context.entity.ownerId)
+      return { opens: true, days: null, error: null };
   }
   const { context } = access;
   const tip = RefsSql.select(

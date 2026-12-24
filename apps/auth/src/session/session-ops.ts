@@ -6349,10 +6349,11 @@ async function setGoal(
   const by = await requireMayRun(access);
   const { context } = access;
   const agent = refreshAgent(context);
-  const live = SessionSql.selectLive(context.sql, agent.accountId);
-  if (live === undefined) throw noSession();
   const goalRepo = body.goal === null ? undefined : Session.goalRepo(body.goal);
   if (goalRepo !== undefined) await GoalRepoOps.requireOpens(access, goalRepo);
+  // Read after that, or the goal could go to a session that ended meanwhile.
+  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  if (live === undefined) throw noSession();
   const after = AuditActs.byCaller(access, now, () =>
     giveGoal(context, live, body, by.id, now),
   );
