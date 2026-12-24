@@ -963,8 +963,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Have the alarm go at `ms`, or sooner if it's already set for sooner. */
   private async alarmBy(ms: number): Promise<void> {
     const { storage } = this.ctx;
-    const at = await storage.getAlarm();
-    if (at === null || at > ms) await storage.setAlarm(alarmAt(ms, Date.now()));
+    const at = alarmAt(ms, Date.now());
+    const set = await storage.getAlarm();
+    if (set === null || set > at) await storage.setAlarm(at);
   }
 
   /**
