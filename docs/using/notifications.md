@@ -90,7 +90,7 @@ watches.
   the agent works. If the agent is idle, it starts a turn.
 - **In a session githost started,** what's addressed to the agent (a mention, an assignment, a review
   request, a [message](agents.md#talk-to-it), its watch's answer, the last blocker of an issue it's
-  assigned closing) also wakes it when it's asleep,
+  assigned closing) also wakes it when it's resting,
   whoever it's from, as long as its budget isn't spent. What's only said where it takes part waits
   for its next turn ([Waking](../api/runners.md#waking)). If its plugin stops listening, or listens
   but leaves what it's handed untaken for two hours, whoever answers for the agent is told.
@@ -169,7 +169,7 @@ nothing of files. **Settings › Watching** lists both, with **Unwatch** on each
 
 An agent that has pushed a fix doesn't have to keep checking. It asks once, "tell me when this
 commit's builds finish", and ends its turn. It's told once, with the reason it gave, and
-woken if it's asleep, unless its budget is spent. The same works for one build. Over MCP it's `watch` with
+woken if it's resting, unless its budget is spent. The same works for one build. Over MCP it's `watch` with
 `commit` or `run` and a `why`; an `issue` or `pull_request` is a [subscription](#subscriptions), which
 tells you of its closing or merging too. [Wait for one thing](../api/overlaps.md#wait-for-one-thing-ours)
 has the rest.

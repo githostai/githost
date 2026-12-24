@@ -75,7 +75,7 @@ A mod shares its isolate with our code and can replace any built-in that code us
 
 **A mod acts as the repository's own bot, `githost-mods[bot]`,** as a workflow's job acts as `github-actions[bot]`. Three other answers were tried, and each put words in the wrong mouth: whoever pushed, an invented name for each hook, and whoever put the file in place. The bot may do what the running mod's file declares in `permissions`, and nothing another file declares. That's read again each time it acts, so taking a permission out holds at once. A file that declares none gets write on contents, issues and pull requests (`MODS_DEFAULT_PERMISSIONS`).
 
-**Whoever put the file in place answers for it,** and each comment's first line says so. That's who githost saw push or merge that version, never the commit's author line, which anyone can type. Their access doesn't limit what the bot writes, but it does decide what a mod may start, and whether its schedules run.
+**Whoever put the file in place answers for it,** and each comment's first line says who set it up. That line is for whoever has never heard of a mod: whether a person wrote this, and whose doing it is, and only then the mod (githost#881). That's who githost saw push or merge that version, never the commit's author line, which anyone can type. Their access doesn't limit what the bot writes, but it does decide what a mod may start, and whether its schedules run.
 
 **A new or changed mod is in the audit log,** by whoever put it in place, with what it may do and the agents its hooks start (`writeRegistration`). What they may do is written out even when the file declares nothing, so the entry stays true if the default changes.
 
@@ -137,7 +137,7 @@ It's a seal of its own kind, `mod`, which only repo signs.
 - **A route is closed to mods until its row names them.** `mod` goes in the row's `accepts`, and a front's claim on a mod's seal needs it too. `RepoDomain` checks that once, before any aspect does, and `requireService` refuses a mod everywhere else. `mod-call.test.ts` asks every route and lists the open ones, so opening one is a change to that list. Ask whoever owns access before you add to it.
 - **A route open to the bot's role may still be too wide.** The bot can write here, so it could edit what other people wrote. `mustOnly` limits which fields it may set.
 - **What it writes wakes no one.** `heardAs` in `events/record.ts` sends a mod's event to be read at the next pause, unless the event names whom it wakes. Only `$.comment` names anyone, within its hook's hour.
-- **Its issues and comments start with the line `$.comment` writes,** saying which mod it was and who answers for it. The repository adds it, so the mod can't leave it out.
+- **Its issues and comments start with the line `$.comment` writes,** saying that it's automatic, who set it up and which mod it was. The repository adds it, so the mod can't leave it out.
 - **Each call is counted before it goes on,** by hook. A stranger who sets off a hook that listens to anyone uses up only that hook's hour. The same step marks the run at its first call that isn't a read. A marked run may have changed something, so it must never be tried again.
 
 ## Trying one

@@ -27,8 +27,19 @@ use crate::owners::{Budget, glob};
 
 /// Changes reported per push (over every ref), at most; past it the matchers left out are `cut`.
 pub const PATHS: usize = 1000;
-/// Bytes of one side's text, at most; a larger blob is `omitted: "size"`.
-pub const SIDE: u64 = 64 * 1024;
+/// Bytes of one side's text, at most; a larger text is `omitted: "size"`. Half of TOTAL, so a change's two sides
+/// fit. The hook's CPU goes by TOTAL and not by this.
+pub const SIDE: u64 = 512 * 1024;
+/// Bytes of blobs read for their text per push, at most, and as many again in between. A photo is read too, unless the
+/// check of the push's pack told of it ([`Brought`]). Past it a side is `omitted: "total"`.
+pub const READ: u64 = 64 * 1024 * 1024;
+/// A blob the push's pack doesn't hold, such as an older version, and over SIDE, is looked into only to learn whether
+/// it's text: at most this large, since it's held whole, and it may be read from storage.
+pub const LOOK: u64 = 4 * 1024 * 1024;
+/// Bytes looked into that way per push, at most, and as many again in between. Past it, or LOOK, it's `omitted: "size"`.
+pub const LOOKED: u64 = 16 * 1024 * 1024;
+/// Over this many bytes, the check of a push's pack notes which blobs aren't text, so they aren't read again here.
+pub const NOTED: u64 = 64 * 1024;
 /// Bytes of text over the whole push (both sides of every change), at most.
 pub const TOTAL: u64 = 1024 * 1024;
 /// Versions of files in between reported per push, at most, and the bytes of their text: past the first the matchers
@@ -150,8 +161,8 @@ pub struct Change {
     pub old: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new: Option<String>,
-    /// A side a content matcher wanted and didn't get: `size` (over SIDE), `total` (the push's
-    /// TOTAL spent), `unreadable`. A cut: the gateway fails closed on it (design.md). `unreadable` is also a
+    /// A side a content matcher wanted and didn't get: `size` (text over SIDE), `total` (the push's
+    /// TOTAL or READ spent), `unreadable`. A cut: the gateway fails closed on it (design.md). `unreadable` is also a
     /// file whose size couldn't be read, which every matcher wants.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub omitted: Option<&'static str>,
@@ -266,6 +277,14 @@ pub fn wants(commands: &[(String, String, String)], head: Option<(&str, ObjectId
 pub struct Brought<'a> {
     pub commits: &'a [ObjectId],
     pub is_new: &'a dyn Fn(&ObjectId) -> bool,
+    /// Whether a blob over NOTED isn't text ([`not_text`]), where the check of the push's pack has seen it already;
+    /// None: it hasn't, so the blob is looked into here.
+    pub not_text: &'a dyn Fn(&ObjectId) -> Option<bool>,
+}
+
+/// Whether a blob is no text, as a hook is told: it holds a zero byte, or isn't UTF-8.
+pub fn not_text(data: &[u8]) -> bool {
+    data.contains(&0) || std::str::from_utf8(data).is_err()
 }
 
 /// The change lists for `wants`, under `spec`'s matchers, and with `brought` what only the commits in between hold.
@@ -275,7 +294,7 @@ pub fn changes(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Broug
 
 /// [`changes`], and the trees it read.
 fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Brought>) -> (Vec<RefChanges>, usize) {
-    let state = |max, total| State { budget: BUDGET, glob: Budget::new(GLOB_STEPS), paths: 0, text: 0, max, total };
+    let state = |max, total| State { budget: BUDGET, glob: Budget::new(GLOB_STEPS), paths: 0, text: 0, read: 0, looked: 0, max, total };
     let (mut st, mut mid) = (state(PATHS, TOTAL), state(BETWEEN, BETWEEN_TOTAL));
     let all: Vec<u16> = (0..spec.m.len() as u16).collect();
     let mut out = Vec::new();
@@ -295,7 +314,7 @@ fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Brought>) ->
             cut = all.clone();
         }
         let mut list = renames(walk.out, &walk.added);
-        content(db, spec, &mut list, walk.st);
+        content(db, spec, &mut list, walk.st, brought);
         if let Some(b) = brought {
             let mut walk = Walk { db, spec, st: &mut mid, out: Vec::new(), added: HashMap::new(), gone: 0, cut: Vec::new() };
             if walk.between(b, w.new).is_none() || walk.st.glob.spent() {
@@ -303,7 +322,7 @@ fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>, brought: Option<Brought>) ->
             }
             cut.append(&mut walk.cut);
             let mut more = walk.out;
-            content(db, spec, &mut more, &mut mid);
+            content(db, spec, &mut more, &mut mid, brought);
             list.append(&mut more);
         }
         cut.sort_unstable();
@@ -323,7 +342,11 @@ struct State {
     paths: usize,
     /// Text bytes included so far, over every ref.
     text: u64,
-    /// The most of each.
+    /// Blob bytes read so far, over every ref (READ).
+    read: u64,
+    /// Of blobs over SIDE, only to learn whether they're text (LOOKED).
+    looked: u64,
+    /// The most changes, and the most text.
     max: usize,
     total: u64,
 }
@@ -676,11 +699,11 @@ fn gone_to_matched(out: &[Change], (id, link): &Held<String>) -> bool {
     out.iter().any(|c| c.status == "R" && c.old_oid.as_ref() == Some(id) && c.links.0 == *link)
 }
 
-/// Fill in each change's size, and the old and new text of those a content matcher covers, modifications first, in
-/// path order, within SIDE and the push's TOTAL. A deletion's text is never read: what a hook
+/// Fill in each change's size, and the old and new text of those a content matcher covers, the smallest first,
+/// so that as many as can be are seen, within SIDE and the push's TOTAL and READ. A deletion's text is never read: what a hook
 /// judges is what the push leaves, and a push deleting thousands of files would otherwise read
 /// every one of them up to TOTAL.
-fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State) {
+fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State, brought: Option<Brought>) {
     for c in list.iter_mut().filter(|c| c.status != "D" && !c.links.1) {
         c.size = c.new_oid.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok()).and_then(|id| db.try_header(&id).ok().flatten()).map(|h| h.size);
         if c.size.is_none() {
@@ -689,51 +712,65 @@ fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State) {
     }
     let wants = |c: &Change| c.status != "D" && c.m.iter().any(|&i| spec.m.get(i as usize).is_some_and(|m| m.c));
     let mut order: Vec<usize> = (0..list.len()).filter(|&i| wants(&list[i])).collect();
-    order.sort_by_key(|&i| (list[i].status == "A", list[i].path.clone()));
+    order.sort_by_key(|&i| (list[i].size, list[i].path.clone()));
     for i in order {
         let c = &mut list[i];
-        for old_side in [true, false] {
-            if if old_side { c.links.0 } else { c.links.1 } {
-                continue;
-            }
-            let id = if old_side { &c.old_oid } else { &c.new_oid };
-            // A rename's sides are the same blob: one read, both sides.
-            if !old_side && c.status == "R" {
-                c.new = c.old.clone();
-                break;
-            }
-            let Some(id) = id.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok()) else { continue };
-            match text(db, &id, st) {
-                Ok(t) => {
-                    if old_side {
-                        c.old = Some(t);
-                    } else {
-                        c.new = Some(t);
-                    }
-                }
+        let blob = |side: &Option<String>| side.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok());
+        if !c.links.1 && let Some(id) = blob(&c.new_oid) {
+            match text(db, &id, st, brought, true, true) {
+                Ok(t) => c.new = Some(t),
                 Err("binary") => c.binary = true,
-                Err(why) => {
-                    c.omitted.get_or_insert(why);
-                }
+                Err(why) => c.omitted = Some(why),
+            }
+        }
+        // A rename's sides are the same blob: one read, both sides.
+        if c.status == "R" {
+            c.old = c.new.clone();
+        } else if !c.links.0 && c.omitted.is_none() && let Some(id) = blob(&c.old_oid) {
+            // An old side that isn't text is only absent: `binary` speaks for what the push leaves. And where that's a
+            // photo, a hook has nothing of it to read, so an old side too large to give is nothing missed. Nor is one
+            // read where the change is a cut already: it may have to come from storage.
+            match text(db, &id, st, brought, false, !c.binary) {
+                Ok(t) => c.old = Some(t),
+                Err("size" | "total") if c.binary => {}
+                Err("binary") => {}
+                Err(why) => c.omitted = Some(why),
             }
         }
     }
 }
 
-fn text(db: impl Db, id: &ObjectId, st: &mut State) -> Result<String, &'static str> {
+/// A blob's text, or why there's none. Past the push's TOTAL a `new` side is still read, since a photo is no cut. One over SIDE that the push's pack doesn't hold is looked into only with `look`.
+fn text(db: impl Db, id: &ObjectId, st: &mut State, brought: Option<Brought>, new: bool, look: bool) -> Result<String, &'static str> {
     let h = db.try_header(id).ok().flatten().ok_or("unreadable")?;
-    if h.size > SIDE {
-        return Err("size");
+    let noted = if h.size > NOTED { brought.and_then(|b| (b.not_text)(id)) } else { None };
+    if noted == Some(true) {
+        return Err("binary");
     }
-    if st.text + h.size > st.total {
+    if h.size > SIDE {
+        if noted.is_some() || !look || h.size > LOOK || st.looked + h.size > LOOKED {
+            return Err("size");
+        }
+        st.looked += h.size;
+        let mut buf = Vec::new();
+        let blob = db.find_blob(id, &mut buf).map_err(|_| "unreadable")?;
+        return Err(if not_text(blob.data) { "binary" } else { "size" });
+    }
+    let spent = st.text + h.size > st.total;
+    if st.read + h.size > READ || spent && (!new || noted.is_some()) {
         return Err("total");
     }
+    st.read += h.size;
     let mut buf = Vec::new();
     let blob = db.find_blob(id, &mut buf).map_err(|_| "unreadable")?;
     if blob.data.contains(&0) {
         return Err("binary");
     }
-    let s = std::str::from_utf8(blob.data).map_err(|_| "binary")?.to_owned();
+    let s = std::str::from_utf8(blob.data).map_err(|_| "binary")?;
+    if spent {
+        return Err("total");
+    }
+    let s = s.to_owned();
     st.text += h.size;
     Ok(s)
 }
@@ -866,7 +903,7 @@ mod tests {
         let (tip, not) = (new.to_string(), format!("^{old}"));
         let commits = ids(&["rev-list", &tip, &not]);
         let objects: HashSet<ObjectId> = ids(&["rev-list", "--objects", &tip, &not]).into_iter().collect();
-        let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id) };
+        let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id), not_text: &|_| None };
         walk(Both { live: &live, new: None }, s, vec![Want { name: "refs/heads/main".into(), old: Some(old), new }], Some(brought))
     }
 
@@ -950,7 +987,7 @@ mod tests {
         let (tip, b, s) = (r.head().to_string(), format!("^{base}"), format!("^{side}"));
         let commits = ids(r.git(&["rev-list", &tip, &b, &s]));
         let objects = ids(r.git(&["rev-list", "--objects", &tip, &b, &s]));
-        let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id) };
+        let brought = Brought { commits: &commits, is_new: &|id| objects.contains(id), not_text: &|_| None };
         let got = changes(Both { live: &live, new: None }, &spec(&[(&[], false)]), vec![Want { name: "refs/heads/main".into(), old: Some(base), new: r.head() }], Some(brought));
         assert_eq!(brief(&got[0].changes), ["A env/example", "A other.txt", "A env/.env"]);
     }
@@ -977,24 +1014,84 @@ mod tests {
         r.write("issues/a/1.md", "keep me\n");
         r.write("big.txt", &"x".repeat(SIDE as usize + 1));
         r.write("bin.dat", "a\0b");
+        r.write("photo.dat", &"\0".repeat(SIDE as usize + 1));
         let base = r.commit("x", "0", "base");
         r.git(&["rm", "-q", "issues/a/1.md"]);
         r.write("issues/b/1.md", "keep me\n");
         r.write("big.txt", &"y".repeat(SIDE as usize + 1));
         r.write("bin.dat", "c\0d");
+        r.write("photo.dat", &"\0".repeat(SIDE as usize + 2));
         let next = r.commit("x", "1", "move");
         let got = run(&r, &spec(&[(&["issues/**"], false), (&["*.txt", "*.dat"], true)]), "refs/heads/b", Some(base), next);
-        assert_eq!(brief(&got[0].changes), ["M big.txt", "M bin.dat", "R issues/a/1.md -> issues/b/1.md"]);
+        assert_eq!(brief(&got[0].changes), ["M big.txt", "M bin.dat", "R issues/a/1.md -> issues/b/1.md", "M photo.dat"]);
         assert_eq!(got[0].changes[0].omitted, Some("size"));
         assert_eq!((got[0].changes[1].omitted, got[0].changes[1].binary), (None, true), "binary is no cut");
+        assert_eq!((got[0].changes[3].omitted, got[0].changes[3].binary), (None, true), "nor when it's large");
         // The size of each, asked for by none of them: past what's read as text, not text, and only moved.
-        assert_eq!(got[0].changes.iter().map(|c| c.size).collect::<Vec<_>>(), [Some(SIDE + 1), Some(3), Some(8)]);
+        assert_eq!(got[0].changes.iter().map(|c| c.size).collect::<Vec<_>>(), [Some(SIDE + 1), Some(3), Some(8), Some(SIDE + 2)]);
         // Moved out of the matched place: reported as a rename from it.
         r.git(&["rm", "-q", "issues/b/1.md"]);
         r.write("archive.md", "keep me\n");
         let out = r.commit("x", "2", "out");
         let got = run(&r, &spec(&[(&["issues/**"], false)]), "refs/heads/b", Some(next), out);
         assert_eq!(brief(&got[0].changes), ["R issues/b/1.md -> archive.md"]);
+    }
+
+    #[test]
+    fn the_smallest_files_are_read_first_and_only_text_is_missed() {
+        let r = Repo::new("pushhooks-smallest");
+        let base = r.commit("x", "0", "base");
+        // Three of 400 KiB don't fit in TOTAL, and each comes before the short one by its path.
+        for (i, name) in ["a.md", "b.md", "c.md"].iter().enumerate() {
+            r.write(name, &"x".repeat(400 * 1024 + i));
+        }
+        r.write("photo.md", &"\0".repeat(450 * 1024));
+        r.write("z.md", "short\n");
+        let next = r.commit("x", "1", "adds");
+        let got = run(&r, &spec(&[(&["*.md"], true)]), "refs/heads/b", Some(base), next);
+        let of = |p: &str| got[0].changes.iter().find(|c| c.path == p).map(|c| (c.new.is_some(), c.omitted, c.binary));
+        assert_eq!(of("z.md"), Some((true, None, false)));
+        assert_eq!((of("a.md"), of("b.md")), (Some((true, None, false)), Some((true, None, false))));
+        assert_eq!(of("c.md"), Some((false, Some("total"), false)));
+        assert_eq!(of("photo.md"), Some((false, None, true)), "looked into, though the text is spent");
+    }
+
+    #[test]
+    fn what_the_check_of_the_pack_saw_isnt_looked_into_again_whatever_its_size() {
+        let r = Repo::new("pushhooks-seen");
+        let photo = "\0".repeat(LOOK as usize + 1);
+        r.write("photo.jpg", &photo);
+        let base = r.commit("x", "0", "base");
+        r.write("photo.jpg", &format!("{photo}2"));
+        r.write("page.html", &"x".repeat(SIDE as usize + 1));
+        let next = r.commit("x", "1", "adds");
+        let (db, spec) = (gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap(), spec(&[(&["photo.jpg", "page.html"], true)]));
+        let wants = || vec![Want { name: "refs/heads/b".into(), old: Some(base), new: next }];
+        let told = |b: Option<Brought>| changes(&db, &spec, wants(), b)[0].changes.iter().map(|c| (c.path.clone(), c.omitted, c.binary)).collect::<Vec<_>>();
+        // Over LOOK, nobody can say unless the pack's check has.
+        assert_eq!(told(None), [("page.html".into(), Some("size"), false), ("photo.jpg".into(), Some("size"), false)]);
+        let page = ObjectId::from_hex(r.git(&["rev-parse", "HEAD:page.html"]).trim().as_bytes()).unwrap();
+        let seen = Brought { commits: &[], is_new: &|_| true, not_text: &|id| Some(*id != page) };
+        assert_eq!(told(Some(seen)), [("page.html".into(), Some("size"), false), ("photo.jpg".into(), None, true)]);
+    }
+
+    #[test]
+    fn binary_speaks_for_what_the_push_leaves() {
+        let r = Repo::new("pushhooks-photo-text");
+        r.write("a", "a\0b");
+        r.write("b", "words\n");
+        r.write("c", &"\0".repeat(LOOK as usize + 1));
+        let base = r.commit("x", "0", "base");
+        r.write("a", "words\n");
+        r.write("b", "a\0b");
+        r.write("c", &"\0".repeat(3));
+        let next = r.commit("x", "1", "swaps");
+        let got = run(&r, &spec(&[(&["a", "b", "c"], true)]), "refs/heads/b", Some(base), next);
+        let of = |p: &str| got[0].changes.iter().find(|c| c.path == p).map(|c| (c.old.as_deref(), c.new.as_deref(), c.binary, c.omitted)).unwrap();
+        // A photo replaced by text is text to read, and says nothing that would have a hook pass it over.
+        assert_eq!(of("a"), (None, Some("words\n"), false, None));
+        assert_eq!(of("b"), (Some("words\n"), None, true, None));
+        assert_eq!(of("c"), (None, None, true, None), "what a photo replaces is nothing missed, however large");
     }
 
     #[test]

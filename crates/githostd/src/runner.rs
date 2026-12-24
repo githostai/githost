@@ -1499,6 +1499,8 @@ pub struct Runner {
     apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
+    /// Per session: how many jobs' clones, histories and large files are being brought (`finish_behind`).
+    bringing: Mutex<HashMap<String, usize>>,
     largest: Arc<Mutex<Largest>>,
     /// Per session: when its process was last listed as alive (`coming_up`).
     listed_alive: Mutex<HashMap<String, i64>>,
@@ -3199,6 +3201,25 @@ fn image_missing() -> Option<String> {
         .filter(|i| !i.is_empty())
 }
 
+/// A job's clones being brought, for the session named (`Runner::bringing`).
+struct Bringing<'a>(&'a Runner, String);
+
+impl Drop for Bringing<'_> {
+    fn drop(&mut self) {
+        let mut of = self
+            .0
+            .bringing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(n) = of.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                of.remove(&self.1);
+            }
+        }
+    }
+}
+
 impl Runner {
     pub fn new(
         home: PathBuf,
@@ -3323,6 +3344,7 @@ impl Runner {
             #[cfg(unix)]
             apps_told: Mutex::default(),
             up_since: Mutex::default(),
+            bringing: Mutex::default(),
             largest: Arc::default(),
             listed_alive: Mutex::default(),
             connected: Mutex::default(),
@@ -9152,6 +9174,7 @@ impl Runner {
         if !self.clones_in_parts() {
             env.push((sweep::BEHIND.0.into(), sweep::BEHIND.1.into()));
         }
+        let _bringing = self.bringing(session);
         std::thread::scope(|scope| {
             let (s, env) = (&s, &env);
             for c in &b.clones {
@@ -9233,6 +9256,26 @@ impl Runner {
             .collect();
         all.sort();
         all.into_iter().map(|(_, _, p)| p).collect()
+    }
+
+    /// Counts `session` among those something is being brought for, until what's returned goes.
+    fn bringing(&self, session: &str) -> Bringing<'_> {
+        let mut of = self.bringing.lock().unwrap_or_else(PoisonError::into_inner);
+        *of.entry(session.to_string()).or_default() += 1;
+        Bringing(self, session.to_string())
+    }
+
+    /// Whether a session that would sleep stays up for what's still being brought for it, on its own machine. A history
+    /// that takes five minutes never came to an agent asked only short things: each sleep ended it, and each wake began
+    /// it again. On a person's computer a clone goes on without its agent.
+    fn waits_for_its_clones(&self, s: &Session, quiet: i64) -> bool {
+        self.clones_in_parts()
+            && quiet < i64::try_from(self.cfg.bring_secs).unwrap_or(i64::MAX)
+            && self
+                .bringing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains_key(&s.session)
     }
 
     /// Whether `s` is up as it was when its job began, for what's brought behind it: a sleep stops all that runs for it,
@@ -11539,7 +11582,7 @@ impl Runner {
                             let waits = left && self.waits_for_a_command(&s, quiet);
                             // Looked at only as it stops: `stays_up` has said by now what's listening.
                             command = (left && self.left_no_app(&s)).then_some(quiet);
-                            may && !up && !waits
+                            may && !up && !waits && !self.waits_for_its_clones(&s, quiet)
                         })
                         .unwrap_or(false)
                 {

@@ -152,7 +152,8 @@ can settle them. Nobody's text is written over.
 
 An HTML file opens running, not as its source, so a page an agent made for you works from its link. On a phone it fills
 the screen. On a computer it runs under **Preview**, and **Open it** fills the window. **See its code** shows its source: on a
-phone it's under **⋯**.
+phone it's under **⋯**. When you make or change one on githost, the page it opens on says it was committed and links to the
+files, on a phone too.
 
 - **Whoever can read the file can open it,** and nobody else. There's nothing to publish.
 - **The line above it says who put it there,** and **⋯** has every name whole. The page can look like

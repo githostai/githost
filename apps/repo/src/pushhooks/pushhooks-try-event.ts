@@ -97,7 +97,7 @@ const OID = /^[0-9a-f]{40}$/;
 const LOOK_BACK = 1000;
 /** Files one made-up push adds, and what their text comes to, at most. */
 const FILES_MAX = 20;
-const FILES_BYTES = 256 * 1024;
+const FILES_BYTES = 512 * 1024;
 /** Days the log keeps an event. */
 const KEPT = 90;
 /** Whom one page of past events asks the Tenant about, at most. */
