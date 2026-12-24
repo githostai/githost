@@ -4595,6 +4595,8 @@ const atlasRelease02 = {
 
 /** An agent of the acceptance org (directory id, past AGENT_IDS): acceptance/scout. */
 const SCOUT = 2 ** 40 + 2;
+/** ada/old-scribe, retired (repo-worker.ts has its directory row). */
+const OLD_SCRIBE = 2 ** 40 + 40;
 /**
  * What atlas answers anyone of scout's, for its page signed out: its newest words there, and what
  * it finished: a pull request merged, and an issue closed with its words.
@@ -6046,7 +6048,9 @@ const TENANTS: Record<
               ? BELOW_LEDGER
               : url.searchParams.get("below") === String(BUILDER)
                 ? builderMade()
-                : TEAM,
+                : url.searchParams.get("below") === String(OLD_SCRIBE)
+                  ? []
+                  : TEAM,
         next: null,
         total: null,
         // More than ledger-bot's two spent: a third has retired. From a midnight, as Spend counts days.
@@ -6059,7 +6063,10 @@ const TENANTS: Record<
                 since: null,
               },
             }
-          : {}),
+          : // Everyone old-scribe started has retired, as it has.
+            url.searchParams.get("below") === String(OLD_SCRIBE)
+            ? { spent: { microUsd: 330_000, own: [], since: null } }
+            : {}),
       } satisfies Listing.Page);
     if (method === "GET" && url.pathname === "/agents/incidents")
       return json({

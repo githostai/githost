@@ -169,6 +169,10 @@ when and why; and, once it's done, the goal that was met and who called it done.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
+Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
+agents under it. **Retire…** beside that leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
+nothing, and nothing is said when the agent has nothing left or has another goal.
+
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
 the step it's on, an asleep one wakes to read it, and one with no session starts on it when it's next
@@ -1051,7 +1055,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   it made, its repositories and its unspent budget go. If githost started it, its session is stopped first: it has up to an hour to save
   its work to a new `ended/<agent>/…` branch, and can do nothing else. Until then, the People page of its owner's repositories says it's retired and keeps its role until that's done. In a codespace that's asleep, that work is saved
   the next time the codespace starts, and retiring the agent doesn't start it. In githost's cloud, what couldn't be saved is
-  [on its page to download](#what-couldnt-be-saved). What's handed on: the agents it
+  [on its page to download](#what-couldnt-be-saved). On your own computer or codespace, its folder stays until you
+  delete it, and the question before **Retire** says where it is. What's handed on: the agents it
   made, its assignments and review requests, and its open pull requests (as assignee). It leaves every
   organization it was a member of. CI runs it had
   started finish, with the access they had, such as the release its last merge began, unless you

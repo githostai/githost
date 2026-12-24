@@ -1649,6 +1649,16 @@ void describe("server rendering", () => {
       retiring,
       /Its session ends, after saving what it hadn&#39;t pushed from its repositories\./,
     );
+    // Its folder stays with whoever has the computer, so it says where that is (githost/githost#908).
+    assert.match(
+      retiring,
+      /Its folder stays on laptop until you delete it: <code[^>]*>[^<]*agents\/ada\/builder-1<\/code>\./,
+    );
+    // A codespace deletes it on its settings page.
+    assert.match(
+      await (await get("/agents/ada/ledger-bot?confirm=retire")).text(),
+      /Its folder stays on <a href="\/codespaces\/harbor-2222222222222222\/settings"[^>]*>harbor<\/a> until you delete it: <code[^>]*>[^<]*agents\/ada\/ledger-bot<\/code>\./,
+    );
     const retired = await fetch(`${base}/agents/ada/builder-1`, {
       method: "POST",
       body: new URLSearchParams({ action: "retire", why: "Its work is done" }),
@@ -2462,6 +2472,15 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Once they've all retired there's no row left, and what they spent is still said (program#191).
+    const retired = await (
+      await fetch(`${base}/agents/tree?under=ada%2Fold-scribe`, { headers })
+    ).text();
+    assert.match(retired, /old-scribe has no agents now/);
+    assert.match(
+      retired,
+      /Those that worked here have retired\. They spent \$0\.33 in the last 30 days\./,
     );
     // Its own page says the same number of the same days, and leads here.
     const lead = await (
