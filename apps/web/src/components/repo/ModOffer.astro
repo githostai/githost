@@ -48,7 +48,7 @@ const lines = code.trimEnd().split("\n").length;
     <div class="sec-head"><h2 id="would">{mod.scheduled ? "If it ran here now" : "If it had been here already"}</h2></div>
     <p class="sec-sub">{mod.scheduled ? "githost tries it on this repository as it is now, and changes nothing." : "githost tries it on what happened here lately, and changes nothing."}</p>
     <div class="panel panel-pad">
-      <LateModTrial server:defer repoId={repoId} name={name} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
+      <LateModTrial server:defer repoId={repoId} name={name} id={mod.id} page={here} example={madeUp === undefined || madeUp.tried.kind === "wrong"}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
     </div>
     {made !== null && <div class="panel panel-pad"><ModMadeUp action={`${here}#made-up`} file={mod.file} made={made} tried={madeUp?.tried} /></div>}
   </section>

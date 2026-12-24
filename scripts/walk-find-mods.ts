@@ -220,6 +220,10 @@ export default async function walk(w: Walk): Promise<void> {
   const small = await tryIt("map.png", "How big it is, in MB", "2");
   check("a small file would go in", small === "It would let this in", small);
   await shot("made-up-row-390-light", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot("made-up-row-1440-dark", true);
+  await page.emulateMedia({ colorScheme: "light" });
   await page.getByLabel("How big it is, in MB").fill("big");
   await page.getByRole("button", { name: "Try it on this file" }).click();
   check(
