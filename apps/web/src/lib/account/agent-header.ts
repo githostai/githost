@@ -39,6 +39,7 @@ import type { AgentKeys } from "./agent-keys";
 import {
   isOffline,
   type AwayComputer,
+  type ClosedWindow,
   type LostComputer,
 } from "./away-computer.ts";
 import type { RestClause, RestShown } from "./rest-words";
@@ -96,6 +97,8 @@ export interface HeaderFacts extends Pick<
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: LostComputer | null;
+  /** The Claude Code window it's asleep in, from the same list; null where it isn't in one, or githost doesn't say. */
+  readonly window: ClosedWindow | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: AwayComputer | null;
   readonly sessions: Pick<
@@ -329,6 +332,7 @@ export function headerOf(
       (r) => r.id === live?.runner && r.owner === viewer.login,
     ),
     lost: a.lost,
+    window: a.window === null ? null : { who: short, ...a.window },
     // With a goal and no session ever, it hasn't started: never "Not running", as if it had been (githost#583).
     unstarted: a.goal !== null && a.neverRan,
   });

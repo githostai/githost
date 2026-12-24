@@ -58,6 +58,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   tasks: null,
   lost: null,
   offline: null,
+  window: null,
   neverRan: false,
   unbegun: false,
   afresh: false,
