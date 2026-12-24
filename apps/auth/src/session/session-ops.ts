@@ -18,7 +18,7 @@
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
-import { withBrief } from "@githost/lib/start-words";
+import { withBrief, withEarlierStart } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -2194,12 +2194,12 @@ function writeGuide(
 }
 
 /**
- * The last session that ran, if a start asking to resume goes on from it: stopped. Wherever the start
- * runs, it keeps that one's role, goal and whether it keeps transcripts; the conversation only where the
- * runner the owner picks is the one it ran on (startAs; a runner named by its name is known only
- * then). Starts since that never ran (refused, or given up before their container came) have no
- * conversation of their own, so they don't stand between the agent and the one it had; nor does one
- * on a person's own machine, which no runner can go on from.
+ * The last session that ran, if a start asking to resume goes on from it: stopped, or ended for a restart
+ * that never ran. Wherever the start runs, it keeps that one's role, goal and whether it keeps transcripts;
+ * the conversation only where the runner the owner picks is the one it ran on (startAs; a runner named by
+ * its name is known only then). Starts since that never ran (refused, or given up before their container
+ * came) have no conversation of their own, so they don't stand between the agent and the one it had; nor
+ * does one on a person's own machine, which no runner can go on from.
  */
 function resumable(
   sql: SqlStorage,
@@ -2214,7 +2214,11 @@ function resumable(
     // Or not confirmed: its runner stops what's left of it before it takes a job.
     (last.stopCause === "stopped" ||
       last.stopCause === "stop-unconfirmed" ||
-      last.stopCause === "repo-deleted") &&
+      last.stopCause === "repo-deleted" ||
+      // Or ended for a restart that was to go on with its conversation and never ran (githost#1014). The last asked
+      // for says which: a fresh session asked for since an earlier restart failed is still a fresh one.
+      (last.stopCause === "renewed" &&
+        SessionSql.selectLastRenewal(sql, last)?.neverWentOn === true)) &&
     last.nativeId !== null
     ? last
     : undefined;
@@ -2818,10 +2822,14 @@ async function startAs(
   const without = resumes === undefined && !theirs ? last : undefined;
   // Given something new to do, it's no longer what it's doing.
   // A start that was to go on from it and never ran leaves what it was given to do for this one.
+  // One that goes on with that conversation takes only what such a start was given, and not where somebody
+  // stopped that start, words and all: the conversation has heard its own.
   const toldLast =
-    body.goal === null && body.message === null && without !== undefined
-      ? [SessionSql.selectNeverWentOn(sql, accountId, without), without].find(
-          (s) => typeof s?.message === "string",
+    body.goal === null && body.message === null && last !== undefined && !theirs
+      ? [SessionSql.selectNeverWentOn(sql, accountId, last), without].find(
+          (s) =>
+            typeof s?.message === "string" &&
+            (resumes === undefined || s.endedBy === null),
         )
       : undefined;
   /** The agent's own goal, where that's what it starts on. */
@@ -2844,7 +2852,8 @@ async function startAs(
       : agentGoal === undefined ||
           (toldLast.goalVersion === 0 && agentGoal.setAt <= toldLast.startedAt)
         ? toldLast.message
-        : tellsNotYet || !Goal.isHeld(agentGoal.state)
+        : // Going on, it's told the goal's brief below, if it hasn't heard it.
+          tellsNotYet || resumes !== undefined || !Goal.isHeld(agentGoal.state)
           ? null
           : Goal.briefOf(agentGoal.body);
   // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
@@ -2858,6 +2867,13 @@ async function startAs(
       ? null
       : Goal.briefOf(itsGoal.body);
   const tellsBrief = brief !== null && brief !== body.message;
+  // Going on, what a start that never ran was given to say is said with this one, as somebody else's where it is.
+  const carriedOn =
+    resumes === undefined || toldBefore === null
+      ? undefined
+      : toldLast?.startedBy === by.id
+        ? toldBefore
+        : withEarlierStart(toldBefore);
   // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
   // whoever wrote it: this start's, or its goal's, once this start is recorded.
   const briefIsTheirs = itsGoal !== undefined && itsGoal.setBy !== by.id;
@@ -2865,7 +2881,7 @@ async function startAs(
   const message =
     tellsBrief && (saysMore || !briefIsTheirs)
       ? withBrief(body.message, brief, briefIsTheirs)
-      : body.message;
+      : (carriedOn ?? body.message);
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
   const leftWork =
@@ -5817,7 +5833,7 @@ async function queueStop(
     // The runner has no live session to stop (it ended there, or the runner is gone): it's over.
     const now = Date.now();
     context.storage.transactionSync(() => {
-      SessionSql.move(context.sql, open, "ended", now, {
+      const ended = SessionSql.move(context.sql, open, "ended", now, {
         ...stoppedEnd(context, open, {
           why:
             "stopped; the runner had nothing to stop (" +
@@ -5828,6 +5844,10 @@ async function queueStop(
       });
       recompact(context);
       TranscriptOps.sessionEnded(context, open.id, now);
+      // Retired while its runner was asked for a stop, which asks nothing of its folder.
+      const since =
+        agent.retiredAt === null && refreshAgent(context).retiredAt !== null;
+      if (ended !== undefined && since) askEnded(context, ended, now);
       endSeals(context, now);
     });
   }
@@ -6261,6 +6281,27 @@ function askLeft(
 ): void {
   const session = SessionSql.select(context.sql, ref);
   if (session?.state === "ended" && session.leftAt !== null)
+    askFolder(context, session, undefined, now);
+}
+
+/**
+ * In the transaction that ended `session`: an agent retired while it ended, by an earlier stop or by itself, has had
+ * nobody asked for its folder. The retire counted on this session's stop to ask (reclaimFolders), and a stop asks
+ * nothing of one that has ended (tellStop). Not one that ended as a retire's answer, nor one whose renewal is still open:
+ * that one's stop is the retire.
+ */
+function askEnded(
+  context: Account.Context,
+  session: Session.Val,
+  now: number,
+): void {
+  const { entity, sql } = context;
+  if (
+    entity.type === "Bot" &&
+    entity.retiredAt !== null &&
+    session.stopCause !== "retired" &&
+    SessionSql.selectOpen(sql, session.accountId) === undefined
+  )
     askFolder(context, session, undefined, now);
 }
 
@@ -9493,6 +9534,7 @@ async function sessionMoved(
     if (after?.state === "ended") {
       TranscriptOps.sessionEnded(context, ref.id, after.endedAt ?? now);
       if (session.leftAt !== null) askLeft(context, ref, now);
+      else askEnded(context, after, now);
       endSeals(context, now);
       // Its computer was taken off githost: a seal verified with its token before goes stale now, as a
       // stop's does, so nothing goes on in its name for the minute a seal is cached.

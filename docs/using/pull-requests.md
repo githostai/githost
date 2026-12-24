@@ -85,8 +85,9 @@ A pull request's author, and anyone who can triage, can also ask from **Reviewer
 everyone with a role on the repository, people who can only read included, and the organization's teams that can open it.
 Somebody outside the organization sees "a team" where one was asked, without its name.
 
-When an agent opened the pull request, your review goes to it at once, and wakes it if it's asleep. Under your review you see
-whether the agent has read it yet, and if not, what it waits for. An approval without words doesn't wake it where the pull
+When an agent opened the pull request, your review goes to it at once, and wakes it if it's asleep, if you can write there
+or were asked for the review. Under your review you see whether the agent has read it yet, and if something is holding the
+agent up, what. An approval without words doesn't wake it where the pull
 request merges by itself.
 
 Come back after somebody has pushed, and **See what's new** under **Review** shows what changed in the pull request since
@@ -137,7 +138,8 @@ a person, or from an agent outside the group.
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
 commit, a squash or a rebase. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can
-merge it, the author included, as on GitHub.
+merge it, the author included, as on GitHub. The panel offers the ways the repository's settings and the
+branch's rule allow: where the rule refuses merge commits, a squash or a rebase.
 
 When the branch is behind its base, **Update branch** merges the base's new commits into it, and
 **Rebase instead** replays its commits on the base and force-pushes them. They're offered to people who can
@@ -145,6 +147,8 @@ push to the branch, when it merges cleanly. For a branch in a fork, that's the p
 [whoever they let in](#let-maintainers-push-to-your-forks-branch). `gh pr update-branch` works too.
 The panel shows them where the base's rule asks for branches to be up to date. To see them whenever a branch is
 behind, check **Always suggest updating a branch that's behind its base** in the repository's settings.
+A branch in this repository with a rule of its own isn't updated from here: the panel says so, and the base's
+commits come into it by a pull request.
 
 If the branch's rule lets you through (you're an administrator and it doesn't include administrators,
 or you're on its bypass list), the panel still lists what isn't met. To merge anyway, tick **Merge

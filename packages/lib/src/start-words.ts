@@ -8,6 +8,8 @@
 const BRIEF = "The goal's brief, from when it was set";
 const NOW = "\n\nSaid now, with this start:\n\n";
 const SINCE = "\n\nSaid of the goal since:\n\n";
+const EARLIER =
+  "Said by somebody else, with an earlier start that never ran:\n\n";
 
 /**
  * What a start says (null: nothing), after its goal's brief. `theirs`: somebody else set the goal than starts it, and
@@ -24,12 +26,18 @@ export function withBrief(
   return BRIEF + whose + ":\n\n" + brief + NOW + said;
 }
 
+/** What an earlier start was given to say and never could, for one that somebody else starts now. */
+export const withEarlierStart = (said: string): string =>
+  said.startsWith(EARLIER) ? said : EARLIER + said;
+
 /** What was said of a goal, as a Not yet, after its brief where the agent hasn't been told that (else null). */
 export const afterBrief = (said: string, brief: string | null): string =>
   brief === null ? said : BRIEF + ":\n\n" + brief + SINCE + said;
 
 /** The newest of a session's words, for a line with room for little: all of them, where there's no brief before. */
 export function newestWords(message: string): string {
+  if (message.startsWith(EARLIER))
+    return newestWords(message.slice(EARLIER.length));
   if (!message.startsWith(BRIEF)) return message;
   for (const mark of [NOW, SINCE]) {
     const at = message.indexOf(mark);

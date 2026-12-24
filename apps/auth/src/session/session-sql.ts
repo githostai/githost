@@ -358,24 +358,43 @@ function selectOpen(
 /**
  * The renewal of `ref`: the last of its line, where that one was renewed too. When it was asked to stop, where it was
  * rather than ending by itself: each before the last is in stopping for its own renewal. Undefined where nothing
- * renewed it.
+ * renewed it. `neverWentOn`: it was to go on with the conversation of `ref`, and never ran.
  */
 function selectLastRenewal(
   sql: SqlStorage,
   ref: Session.Ref,
-): { readonly id: string; readonly stoppingAt: number | null } | undefined {
-  let last: { id: string; stoppingAt: number | null } | undefined;
+):
+  | {
+      readonly id: string;
+      readonly stoppingAt: number | null;
+      readonly neverWentOn: boolean;
+    }
+  | undefined {
+  type Renewal = {
+    id: string;
+    stoppingAt: number | null;
+    resumes: string | null;
+    nativeId: string | null;
+  };
+  let last: Renewal | undefined;
   for (;;) {
     // `+startedAt`: as selectRenewedBy, found by SessionRenews.
     const next = sql
-      .exec<{ id: string; stoppingAt: number | null }>(
-        "SELECT id, stoppingAt FROM Session WHERE accountId = ? AND renews = ? " +
+      .exec<Renewal>(
+        "SELECT id, stoppingAt, resumes, nativeId FROM Session WHERE accountId = ? AND renews = ? " +
           "ORDER BY +startedAt DESC LIMIT 1",
         ref.accountId,
         last?.id ?? ref.id,
       )
       .toArray()[0];
-    if (next === undefined) return last;
+    if (next === undefined)
+      return last === undefined
+        ? undefined
+        : {
+            id: last.id,
+            stoppingAt: last.stoppingAt,
+            neverWentOn: last.resumes === ref.id && last.nativeId === null,
+          };
     last = next;
   }
 }

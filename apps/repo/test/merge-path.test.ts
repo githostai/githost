@@ -1835,6 +1835,53 @@ describe("MergePath", () => {
     expect(out.by).not.toBeNull();
   });
 
+  it("merge/auto turns itself off, with why, once the base's rule refuses its method", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const n = openPull(w.access);
+      const { sql } = w.access.context;
+      MergeOps.enableAutoMerge(
+        w.access,
+        acting(OWNER, "admin"),
+        n,
+        { method: "merge" },
+        T0,
+      );
+      Rules.put(
+        sql,
+        "main",
+        { ...Protection.MIGRATED, reviews: null, linearHistory: true },
+        OWNER,
+        T0,
+      );
+      await MergeActor.receive(
+        { context: w.access.context },
+        { type: "merge/auto", number: n },
+      );
+      return {
+        auto: MergeSql.selectAutoMerge(sql, n),
+        marked: sql
+          .exec("SELECT 1 FROM merge_attempt WHERE number = ?", n)
+          .toArray().length,
+        said: sql
+          .exec<{ data: string }>(
+            "SELECT data FROM issue_events WHERE data LIKE '%auto_merge_refused%'",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.data)),
+      };
+    });
+    expect(out.auto).toBeNull();
+    expect(out.marked).toBe(0);
+    expect(out.said).toEqual([
+      {
+        event: "auto_merge_refused",
+        reason:
+          "protected: merge commits are not allowed on main (required_linear_history): squash or rebase instead",
+      },
+    ]);
+  });
+
   it("merge/auto merges nothing once auto-merge is turned off, though the engine is already merging", async () => {
     const out = await withCollab(async (base) => {
       let off = (): void => {};

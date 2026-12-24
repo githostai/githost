@@ -2017,6 +2017,7 @@ const QUIET_BUILDER = { agentId: BUILDER, days: 4 };
  */
 /** How long ada's fork takes to be compared with atlas; below zero, it fails. */
 let standingMs = 0;
+let standingHeld = false;
 /** Whether a suggestion on a fork's pull was applied. */
 let wentIntoFork = false;
 
@@ -2044,9 +2045,12 @@ async function notesRepo(request: Request): Promise<Response> {
       },
       201,
     );
-  // How it stands beside atlas: at once, or as slow as `__standing` last said; a negative one fails.
+  // How it stands beside atlas: at once, or as slow as `__standing` last said; a negative one fails, and
+  // "held" is a branch whose rule takes no sync.
   if (url.pathname === "/__standing") {
-    standingMs = Number(await request.text());
+    const said = await request.text();
+    standingHeld = said === "held";
+    standingMs = standingHeld ? 0 : Number(said);
     return new Response(null, { status: 204 });
   }
   if (url.pathname === "/forks/upstream") {
@@ -2055,6 +2059,7 @@ async function notesRepo(request: Request): Promise<Response> {
     return json({
       branch: url.searchParams.get("branch"),
       counts: { ahead: 2, behind: 1 },
+      ...(standingHeld ? { held: true } : {}),
     });
   }
   const row = {
@@ -3111,6 +3116,7 @@ export class RepoDomain {
     ) {
       const rules = [
         {
+          number: 1,
           pattern: "refs/heads/main",
           rule: {
             reviews: {
@@ -3136,21 +3142,34 @@ export class RepoDomain {
           updatedAt: now - 24 * H,
         },
       ];
-      return json(rulesOnly ? { rules } : rules);
+      // Turned off: kept, and listed as off.
+      const kept = rules.map((r) => ({
+        ...r,
+        number: 2,
+        pattern: "refs/heads/spell/*",
+        rule: { ...r.rule, lock: true, off: { byId: 101, at: now - 3 * H } },
+      }));
+      const all = [...rules, ...kept];
+      return json(rulesOnly ? { rules: all } : all);
     }
     if (request.method === "PUT" && url.pathname.startsWith("/protection/")) {
       const pattern = decodeURIComponent(
         url.pathname.slice("/protection/".length),
       );
-      const b: unknown = await request.json();
+      const { on, ...b } = (await request.json()) as { on?: boolean };
       const text = JSON.stringify(b);
+      // spell/*'s answers as a release from before a rule could be off: it takes `on`, and leaves the rule on.
+      const off =
+        on === false && pattern !== "refs/heads/spell/*"
+          ? { byId: 101, at: now }
+          : null;
       const kept =
         pattern !== "refs/heads/main" ||
         (text.includes('"count":1') && text.includes('"bypassTeams":["core"]'));
       return kept
         ? json({
             pattern,
-            rule: b,
+            rule: { ...b, off },
             migrated: false,
             updatedBy: 101,
             updatedAt: now,

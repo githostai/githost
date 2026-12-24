@@ -102,6 +102,11 @@ const CHANGED = [
     kind: "ignore" as const,
     why: "a review's or a thread's node id names its pull request, so GraphQL can read it by that (githost#614)",
   },
+  {
+    re: /^repos\.[^.]+\.protection\.[^.]+ rules\.\d+\.parameters\.bypass_(?:actors|teams)$/,
+    kind: "ignore" as const,
+    why: "a branch's rules, which any reader may ask for, leave out who may skip them, as GitHub's do: the rule itself tells whoever may change it, and seed-more.ts compares that (githost#603)",
+  },
 ];
 /** What the backup's compare allows to differ, and a page's address, which is worked out and never stored. */
 const SAME = [
