@@ -200,9 +200,10 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
     )}
     {(st === "added" || st === "adding") && (
       <div class="set-foot">
-        {agents !== null && <p class="set-foot-note">Or <a href={agents}>start one you already have</a>.</p>}
+        <p class="set-foot-note" role="status" data-jc-back hidden><strong>Go back to the tab you came from</strong> to start what you were writing. It's still there.</p>
+        {agents !== null && <p class="set-foot-note" data-jc-else>Or <a href={agents}>start one you already have</a>.</p>}
         {view?.runnerId !== null && view?.runnerId !== undefined && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {name}</Button>}
-        <Button href={view?.runnerId !== null && view?.runnerId !== undefined ? `${newAgent}&${new URLSearchParams({ on: view.runnerId })}` : newAgent} variant="primary">Start an agent on {name}</Button>
+        <Button href={view?.runnerId !== null && view?.runnerId !== undefined ? `${newAgent}&${new URLSearchParams({ on: view.runnerId })}` : newAgent} variant="primary" data-jc-start>Start an agent on {name}</Button>
       </div>
     )}
     {(refused || gone) && (
@@ -214,6 +215,19 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
   </div>
 </section>
 <script>
+  import { STARTING } from "../../lib/ways";
+  // Added on the way to starting something in another tab: that tab is the next step, so nothing here is louder.
+  const goBack = document.querySelector<HTMLElement>("[data-jc-back]");
+  if (goBack !== null) {
+    const others = new BroadcastChannel(STARTING);
+    others.addEventListener("message", (e) => {
+      if (e.data !== "here") return;
+      goBack.hidden = false;
+      document.querySelector("[data-jc-start]")?.classList.remove("btn-primary");
+      document.querySelector<HTMLElement>("[data-jc-else]")?.setAttribute("hidden", "");
+    });
+    others.postMessage("who");
+  }
   // While it waits, look every few seconds, and load the page again when the join moves on.
   const box = document.querySelector<HTMLElement>("[data-join-poll]");
   const poll = box?.dataset["joinPoll"];
