@@ -4,11 +4,13 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/agent-spent/0001-tables.sql";
 import migration0002 from "../../../migrations/agent-spent/0002-below.sql";
+import migration0003 from "../../../migrations/agent-spent/0003-last.sql";
 
 /** After the listing's: it adds a column to agent_listing, and fills its tables from what that keeps. */
 const spentMigrations: readonly Migration[] = [
   { aspect: "agent-spent", version: 1, name: "tables", sql: migration0001 },
   { aspect: "agent-spent", version: 2, name: "below", sql: migration0002 },
+  { aspect: "agent-spent", version: 3, name: "last", sql: migration0003 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -52,7 +54,7 @@ function added(held: Quarters, microUsd: number, at: number) {
 const quartersOf = (text: string | undefined): Quarters =>
   JSON.parse(text ?? "{}") as Quarters;
 
-/** Add to what `accountId` spent itself, and what those below it did. A row read, and one written with its 2 index entries. */
+/** Add to what `accountId` spent itself, and what those below it did. A row read, and one written with its 3 index entries. */
 function add(
   sql: SqlStorage,
   accountId: number,
@@ -60,23 +62,25 @@ function add(
   at: number,
 ): void {
   const held = sql
-    .exec<{ quarters: string; below: string }>(
-      "SELECT quarters, below FROM agent_spent WHERE account_id = ?",
+    .exec<{ quarters: string; below: string; last_at: number | null }>(
+      "SELECT quarters, below, last_at FROM agent_spent WHERE account_id = ?",
       accountId,
     )
     .toArray()[0];
   const w = added(quartersOf(held?.quarters), own, at);
   sql
     .exec(
-      "INSERT INTO agent_spent (account_id, quarters, below, kept, recent, last_day) VALUES (?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO agent_spent (account_id, quarters, below, kept, recent, last_day, last_at) VALUES (?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (account_id) DO UPDATE SET quarters = excluded.quarters, below = excluded.below, kept = excluded.kept, " +
-        "recent = excluded.recent, last_day = excluded.last_day RETURNING account_id",
+        "recent = excluded.recent, last_day = excluded.last_day, last_at = excluded.last_at RETURNING account_id",
       accountId,
       w.quarters,
       added(quartersOf(held?.below), below, at).quarters,
       w.kept,
       w.recent,
       w.day,
+      // The team's own is nobody's, and no page asks when.
+      own > 0 && accountId !== TEAM ? at : (held?.last_at ?? null),
     )
     .toArray();
 }
@@ -186,8 +190,9 @@ interface Look {
   readonly recent: number;
 }
 
-/** What an agent spent itself, and what those below it did. */
+/** What an agent spent itself, and what those below it did, and when its own was last heard of. */
 interface Both {
+  readonly lastAt: number | null;
   readonly own: Quarters;
   readonly below: Quarters;
 }
@@ -202,17 +207,18 @@ function agents(
     readonly id: number;
     readonly quarters: string;
     readonly below: string;
+    readonly lastAt: number | null;
   };
   const rows = [
     ...sql.exec<Found>(
-      "SELECT account_id AS id, quarters, below FROM agent_spent INDEXED BY agent_spent_kept " +
+      "SELECT account_id AS id, quarters, below, last_at AS lastAt FROM agent_spent INDEXED BY agent_spent_kept " +
         "WHERE account_id > 0 ORDER BY kept DESC LIMIT ?",
       look.kept,
     ),
     ...[dayOf(now), dayOf(now) - 1].flatMap((day) =>
       sql
         .exec<Found>(
-          "SELECT account_id AS id, quarters, below FROM agent_spent INDEXED BY agent_spent_recent " +
+          "SELECT account_id AS id, quarters, below, last_at AS lastAt FROM agent_spent INDEXED BY agent_spent_recent " +
             "WHERE last_day = ? ORDER BY recent DESC LIMIT ?",
           day,
           look.recent,
@@ -225,10 +231,36 @@ function agents(
       .filter((r) => r.id !== TEAM)
       .map((r) => [
         r.id,
-        { own: quartersOf(r.quarters), below: quartersOf(r.below) },
+        {
+          own: quartersOf(r.quarters),
+          below: quartersOf(r.below),
+          lastAt: r.lastAt,
+        },
       ]),
   );
 }
+
+/**
+ * The agents whose own spending was heard of since `since`, the latest first, and whether each may still be at it: in a
+ * turn, and neither stopped, retired nor out of budget. ≤ 2 rows read each, `limit` of them at most.
+ */
+const heardSince = (
+  sql: SqlStorage,
+  since: number,
+  limit: number,
+): readonly { readonly id: number; readonly working: boolean }[] =>
+  sql
+    .exec<{ id: number; working: number }>(
+      "SELECT s.account_id AS id, coalesce(l.run_state = 'running' AND l.run_resting IS NULL AND l.stopped_at IS NULL " +
+        "AND l.revoked_at IS NULL AND l.exhausted_at IS NULL, 0) AS working " +
+        "FROM (SELECT account_id, last_at FROM agent_spent INDEXED BY agent_spent_last " +
+        "WHERE last_at >= ? ORDER BY last_at DESC LIMIT ?) s " +
+        "LEFT JOIN agent_listing l ON l.account_id = s.account_id ORDER BY s.last_at DESC",
+      since,
+      limit,
+    )
+    .toArray()
+    .map((r) => ({ id: r.id, working: r.working === 1 }));
 
 /** What `accountId` spent most on, the same way. */
 function goals(
@@ -290,6 +322,7 @@ export {
   agents,
   belowOf,
   goals,
+  heardSince,
   nameOf,
   ownOf,
   spentMigrations as migrations,

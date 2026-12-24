@@ -267,6 +267,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
               : s.asleepWhy.until !== null
               ? <>It goes on by itself where it left off, <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
+              : s.asleepWhy.next === "renew" ? <>Nothing wakes this session. A fresh one has the plugin{canAct ? <>: <a href={`${sessionsPath(name, { confirm: "renew" })}#renew`}>Renew {short}</a></> : ""}.</>
               : "A comment, a message or an assignment starts it again."}</span>)}
           {/* Up, and Claude refused its last turn (githost#915). */}
           {s.refused !== null && <span>{s.refused.why.charAt(0).toUpperCase() + s.refused.why.slice(1)}. {s.refused.cause === "no-model"

@@ -24,11 +24,13 @@
  * @example <ReviewForm pull={pull} can={can} me={me?.name} here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
 import { isGone } from "../../lib/cant-act";
+import * as BaseDiffers from "@githost/repo/pulls-base-differs";
+import Ref from "../Ref.astro";
 import MarkdownBox from "../MarkdownBox.astro";
 import SendId from "../SendId.astro";
 import type { Abilities, PendingSummary, Pull } from "../../lib/collab";
 import { sentenceName, type Approving, type PageNaming } from "../../lib/collab";
-import { comparePath, pageWhere, short } from "../../lib/format";
+import { comparePath, pageWhere, pullFilesPath, short } from "../../lib/format";
 import Time from "../Time.astro";
 import Icon from "../Icon.astro";
 import Reach from "./Reach.astro";
@@ -49,15 +51,26 @@ interface Props {
   approved?: { at: number; href: string } | undefined;
   /** Their standing review where it's of an earlier head: that commit, what's been pushed since in words, and the comparison. */
   earlier?: { approved: boolean; at: string; since: string; href: string } | undefined;
+  /**
+   * Its base has changed since their latest review: who changed it, the branch it was, the commit they read, whether it's
+   * been pushed to since, and that branch's commit then, where it's known.
+   */
+  rebased?: { by: string; from: string; read: string; pushed: boolean; was: string | undefined } | undefined;
   /** The viewer's pending review: how many line comments it holds, and the earlier commit it was begun on. */
   pending?: PendingSummary | null | undefined;
   /** The pull request, for the reach line under the note; absent, no line. */
   here?: ReachHere | undefined;
 }
-const { pull, can, counts = true, approving, id = "review", me = null, reviewers = [], approved, earlier, pending = null, here } = Astro.props;
+const { pull, can, counts = true, approving, id = "review", me = null, reviewers = [], approved, earlier, rebased, pending = null, here } = Astro.props;
 // A draft unfolds the sheet: there is something to send.
 const folded = approved !== undefined && pending === null;
 const into = { number: pull.number, onto: pull.base.ref };
+/** Where to see what merging it does now that it didn't, and where the words for it are asked. */
+const news = rebased?.was === undefined || here === undefined ? undefined : {
+  href: comparePath(here.repo, rebased.read, pull.head.sha, { ...into, was: rebased.was }),
+  ask: `/-/read/base-since?${new URLSearchParams({ repo: here.repo, base: rebased.read, head: pull.head.sha, onto: into.onto, was: rebased.was })}`,
+};
+const wholeHref = here === undefined ? undefined : pullFilesPath(here.repo, pull.number);
 const open = pull.state === "open" && !pull.merged;
 const author = !!me && me === pull.user.login;
 const approve = can.can_review.ok && !folded;
@@ -94,7 +107,15 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
     <header class="rf-head">
       <h2 id={folded ? `${id}-full-h` : `${id}-h`} class="rf-title">{finishing ? "Finish your review" : ask && !full ? "Request a review" : "Review"} <span class="rf-on">on <span class="mono">{short(pull.head.sha)}</span></span></h2>
       {full && !counts && <p class="rf-pending">Only reviews from those with write access count toward merging, so yours won't. {sentenceName(pull.user, naming)} still sees it.</p>}
-      {earlier !== undefined && <p class="rf-pending ink-links">You {earlier.approved ? "approved" : "asked for changes at"} an earlier commit, <span class="mono">{short(earlier.at)}</span>: {earlier.since}. <a href={earlier.href}>See what's new</a></p>}
+      {/* One line for what's new since they read it, whichever moved: a new base takes in what was pushed too. */}
+      {rebased !== undefined && !folded ? (
+        <p class="rf-pending ink-links" data-live-key={`rebased:${news?.ask ?? ""}`}>
+          {rebased.by} changed the base from <Ref name={rebased.from} /> to <Ref name={pull.base.ref} />{rebased.pushed ? <> since you reviewed an earlier commit, <span class="mono">{short(rebased.read)}</span></> : " since you reviewed it"}.
+          {news === undefined
+            ? <>{BaseDiffers.cantTell("gone", pull.base.ref).text} <a href={wholeHref}>Read the whole change</a></>
+            : <span class:list={["rf-new", { "rf-new-conflict": pull.mergeable === false }]}><span data-base-differs={news.ask} role="status"></span> <a href={news.href} data-base-whole={wholeHref}>See what's new</a></span>}
+        </p>
+      ) : earlier !== undefined && <p class="rf-pending ink-links">You {earlier.approved ? "approved" : "asked for changes at"} an earlier commit, <span class="mono">{short(earlier.at)}</span>: {earlier.since}. <a href={earlier.href}>See what's new</a></p>}
       {finishing && <p class="rf-pending">{pending.comments === 1 ? "1 pending comment" : `${pending.comments} pending comments`}, seen only by you until you send them, together, as one review.</p>}
       <p class="rf-lede">{folded && full ? "Request changes, or request a review from someone else. Each is recorded in the conversation." : full ? (ask ? "Approve, request changes, or request a review from someone else. Each is recorded in the conversation." : "Approve or request changes. Each is recorded in the conversation.") : !ask ? `${can.can_review.ok || can.can_review.why === "" ? "Only writers approve or request reviews here." : can.can_review.why} You can still comment below.` : author ? "Authors can't approve their own pull request. Request a review from someone else." : "You can request a review."}</p>
     </header>
@@ -182,6 +203,12 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   </section>
 )}
 <script>
+  import { fillBaseSince } from "../../lib/base-since";
+  import { WRITTEN } from "../../lib/live-page";
+  // What merging it does now that it didn't, once it's worked out; the page writes this part again as it keeps up.
+  fillBaseSince();
+  document.addEventListener(WRITTEN, fillBaseSince);
+
   // Keys for the review, shown on each choice: A, R, K, C. Active only while focus is in the review
   // (WCAG 2.1.4: single-key shortcuts only on focus), and never while typing the note.
   for (const form of document.querySelectorAll<HTMLElement>(".review-form")) {
@@ -215,6 +242,11 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .rf-moved[hidden], .rf-moved-acts > [hidden] { display: none; }
   .rf-moved-acts { display: inline-flex; align-items: baseline; gap: var(--gap-rows); }
   .rf-pending { margin: 0; font-size: var(--text-sm); }
+  /* Room for what differs is kept while it's worked out, so the answers below don't move from under a press. Where it
+     conflicts, a second sentence says so. */
+  .rf-new { --lines: 2; display: block; min-block-size: calc(var(--lines) * 1lh); }
+  .rf-new-conflict { --lines: 3; }
+  @media (max-width: 40rem) { .rf-new { --lines: 3; } .rf-new-conflict { --lines: 5; } }
   .rf-discard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding: 0 var(--pad-inline) var(--pad-inline); margin-top: calc(-1 * var(--space-inline)); }
   .rf-discard .hint { margin: 0; }
   .rf-choice:hover { border-color: var(--border-control); background: var(--bg-subtle); }

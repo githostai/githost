@@ -141,16 +141,44 @@ export default async function walk({ page, base, shot, check }: Walk) {
       );
     }
     if (name === "today") {
-      // The seed's agents that stopped did two hours ago: early in the day, that was yesterday.
-      const hour = Number(await page.evaluate("new Date().getHours()"));
       const agents = page.locator("section[aria-labelledby=who-h] .sp-row");
       const all = await agents.count();
       const gone = await agents.filter({ hasText: "last spent" }).count();
+      const now = await agents.filter({ hasText: "spending now" }).count();
+      const line = (await page.locator(".sp-now").innerText()).trim();
       check(
-        "today: says when an agent that stopped last spent, and not of one still at it",
-        hour < 3 || (gone > 0 && gone < all),
-        { gone, all },
+        "today: every agent is spending now or says when it last did",
+        // The row for those not named has no name, and says neither.
+        now > 0 && gone + now === (await agents.locator(".sp-who").count()),
+        { now, gone, all },
       );
+      check(
+        "today: nobody last spent at a time still to come",
+        (await agents.filter({ hasText: /last spent in / }).count()) === 0,
+      );
+      check(
+        "today: how many are spending now is under the amount, and is no fewer than the list shows",
+        Number(/^(\d+) agents? (?:is|are) spending now/.exec(line)?.[1]) >= now,
+        line,
+      );
+      // Everybody it counts is named, by a press where they're many, on a phone and wide.
+      const folded = page.locator(".sp-now details");
+      if ((await folded.count()) > 0) {
+        await folded.locator("summary").click();
+        await shot("spend-now-open", true);
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await shot("spend-now-open-phone-dark", true);
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      check(
+        "today: everybody spending now is named",
+        (await page.locator(".sp-now a:visible").count()) ===
+          Number(/^\d+/.exec(line)?.[0]),
+        await page.locator(".sp-now").innerText(),
+      );
+      if ((await folded.count()) > 0) await folded.locator("summary").click();
       check(
         "today: a usual day costs what Home says it does",
         onHome !== undefined &&
@@ -189,5 +217,32 @@ export default async function walk({ page, base, shot, check }: Walk) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await shot(`spend-${name}-dark`, true);
     await page.emulateMedia({ colorScheme: "light" });
+  }
+  // Pressing an agent agrees with what its row said: at work where it's spending now, and not where it stopped.
+  const hrefs = async (says: string) =>
+    Promise.all(
+      (
+        await page
+          .locator("section[aria-labelledby=who-h] .sp-row")
+          .filter({ hasText: says })
+          .locator(".sp-who a")
+          .all()
+      ).map(async (a) => (await a.getAttribute("href")) ?? ""),
+    );
+  const said = [
+    ...(await hrefs("spending now")).slice(0, 4).map((to) => [to, true]),
+    ...(await hrefs("last spent")).slice(0, 4).map((to) => [to, false]),
+  ] as [string, boolean][];
+  for (const [to, now] of said) {
+    await page.goto(new URL(to, base).href);
+    const state = page.locator("#ah-state").first();
+    const label =
+      (await state.count()) === 0 ? "" : (await state.innerText()).trim();
+    check(
+      `${to}: its own page ${now ? "says it's working" : "doesn't say it's working"}`,
+      (label === "Working") === now,
+      label,
+    );
+    if (to === said[0]?.[0]) await shot("agent-spending-now", true);
   }
 }

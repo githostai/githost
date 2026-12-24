@@ -12,6 +12,7 @@ import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Icon from "./Icon.astro";
 import Label from "./Label.astro";
+import LeftOut from "./LeftOut.astro";
 import Oid from "./Oid.astro";
 import Pagination from "./Pagination.astro";
 import Ref from "./Ref.astro";
@@ -92,6 +93,8 @@ const result = (code ?? repos ?? commits ?? issues ?? pages) as { total_count: n
 const total = result?.total_count ?? 0;
 /** On a phone, what was found comes before how to ask: the help is for an empty box, and for nothing found. */
 const found = answered || (result?.items.length ?? 0) > 0;
+/** Issues in repositories this search didn't read, on this page or a later one. */
+const notRead = (issues?.omitted ?? 0) > 0 || issues?.held_to !== undefined;
 const waiting = (code?.unindexed ?? pages?.unindexed ?? []).map((r) => r.replace(/^acceptance\//, ""));
 /** A search of code not indexed yet, or of a wiki whose newest edits aren't read: what it doesn't find may still be there. */
 const early = waiting.length > 0 || (pages !== null && pages.incomplete_results);
@@ -172,7 +175,8 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
             </Flash>
           )}
           {pages?.missed === true && <Flash variant="attention" title="Some wikis weren't searched.">Try again in a moment, or keep to one owner's wikis with user: or org:.</Flash>}
-          {result?.incomplete_results && waiting.length === 0 && (
+          {notRead && <LeftOut omitted={issues?.omitted ?? 0} heldTo={issues?.held_to} />}
+          {result?.incomplete_results && waiting.length === 0 && !notRead && (
             <Flash variant="attention" title="Possibly incomplete.">{pages !== null ? "The newest edits may not be found yet. Reload in a moment." : issues !== null && cursor?.older !== undefined ? "This page stopped after reading part of the history. Older matches may be on the next pages." : "A repository's index is still being built, or the search stopped at its time limit. Reload in a moment."}</Flash>
           )}
         </div>

@@ -31,6 +31,7 @@ import listingOffline0001 from "../../../migrations/listing-offline/0001-offline
 import listingActed0001 from "../../../migrations/listing-acted/0001-acted.sql";
 import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
 import listingTrying0001 from "../../../migrations/listing-trying/0001-trying.sql";
+import listingUnbegun0001 from "../../../migrations/listing-unbegun/0001-unbegun.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -236,6 +237,13 @@ const listingMigrations: readonly Migration[] = [
     name: "trying",
     sql: listingTrying0001,
   },
+  // Whether its last session ended before it began: one more column, an aspect of its own.
+  {
+    aspect: "listing-unbegun",
+    version: 1,
+    name: "unbegun",
+    sql: listingUnbegun0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -291,7 +299,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, run_rests AS runRests, run_cause AS runCause, run_last AS runLast, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_rests AS runRests, run_cause AS runCause, run_last AS runLast, run_unbegun AS runUnbegun, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -324,6 +332,7 @@ type Row = {
   readonly runRests: string | null;
   readonly runCause: string | null;
   readonly runLast: string | null;
+  readonly runUnbegun: number | null;
   readonly runAsks: number | null;
   readonly runAsksAt: number | null;
   readonly runAsksOn: string | null;
@@ -672,6 +681,7 @@ function fromRow(r: Row): Listing.Row {
         : {}),
       cause: isCause(r.runCause) ? r.runCause : null,
       last: state === "none" ? r.runLast : null,
+      ...(state === "none" && r.runUnbegun === 1 ? { unbegun: true } : {}),
     },
     // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
     // something else (githost#157). Its account says which still stands: not one from before that turn, or
@@ -1178,6 +1188,7 @@ function setRun(
             : JSON.stringify(run.rests),
         run_cause: run.cause,
         run_last: run.last,
+        run_unbegun: run.unbegun === true ? 1 : null,
         run_asks: asks.account,
         run_asks_at: asks.account === null ? null : asks.at,
         run_asks_on: asks.account === null ? null : asks.on,

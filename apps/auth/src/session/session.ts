@@ -449,6 +449,8 @@ interface SessionRun extends SessionCompact {
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, the run that ended; null otherwise, or when it has had none. */
   readonly last: string | null;
+  /** That one went with its codespace before a conversation began in it, so it didn't start (githost#983). */
+  readonly unbegun?: true | undefined;
 }
 
 /** The run its home was last told, with the computer its live session was on then (SessionState's told columns). */

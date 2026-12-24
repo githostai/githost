@@ -550,6 +550,8 @@ export function codeReads(d: CodeReadDeps) {
         files?: false;
         /** The branch a pull request goes into, `base` and `head` being two heads it has had. */
         onto?: string | undefined;
+        /** With `onto`: the commit of the branch it went into as it was read at `base`, when that was another. */
+        wasOnto?: string | undefined;
         /** `head` is a branch of this repository (`owner/name`), in the same fork network. */
         headRepo?: string | null;
       },
@@ -562,6 +564,7 @@ export function codeReads(d: CodeReadDeps) {
           base: q.base,
           head: q.head,
           onto: q.onto,
+          wasOnto: q.wasOnto,
           page: q.page,
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,
