@@ -7,7 +7,9 @@ import {
   pathNamed,
   reader,
   setIn,
+  styleWith,
   urlsIn,
+  writing,
 } from "../src/lib/page-files.ts";
 
 void test("pathNamed: a file of the repository, counted from the one that names it, and nothing outside", () => {
@@ -48,9 +50,16 @@ void test("what a stylesheet and a srcset name, as written", () => {
   );
   assert.deepEqual(setIn("a.webp 400w, b.webp 800w"), ["a.webp", "b.webp"]);
   assert.deepEqual(setIn("a,1.webp, b.webp 1.5x"), ["a,1.webp", "b.webp"]);
+  assert.deepEqual(setIn(" a.webp 1x,b.webp  2x , c.webp"), [
+    "a.webp",
+    "b.webp",
+    "c.webp",
+  ]);
 });
 
-void test("each file is read once, no more than a page's share, and one too large is let go as it comes", async () => {
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+void test("each file is read once, and no more than a page's share of all of them", async () => {
   const asked: string[] = [];
   const file = reader((path) => {
     asked.push(path);
@@ -60,15 +69,17 @@ void test("each file is read once, no more than a page's share, and one too larg
         : path === "busy"
           ? new Response("", { status: 503 })
           : path === "large"
-            ? new Response(new Uint8Array(BYTES_MAX + 1))
+            ? new Response("x", {
+                headers: { "content-length": String(BYTES_MAX + 1) },
+              })
             : new Response("x"),
     );
   });
   assert.equal(await file("gone"), "missing");
   assert.equal(await file("busy"), "failed");
+  // It says how large it is, so none of it is read.
   assert.equal(await file("large"), "over");
-  // What the large one took is given back.
-  assert.deepEqual(await file("a"), new TextEncoder().encode("x"));
+  assert.deepEqual(await file("a"), bytes("x"));
   await file("a");
   assert.deepEqual(asked, ["gone", "busy", "large", "a"]);
   const rest = await Promise.all(
@@ -76,4 +87,72 @@ void test("each file is read once, no more than a page's share, and one too larg
   );
   assert.equal(rest.filter((r) => r === "over").length, 4);
   assert.equal(asked.length, FILES_MAX);
+});
+
+void test("files that don't say how large they are take from one share, and nothing is asked for past it", async () => {
+  const asked: string[] = [];
+  const file = reader((path) => {
+    asked.push(path);
+    return Promise.resolve(new Response(new Uint8Array(60)));
+  }, 100);
+  assert.equal(typeof (await file("a")), "object");
+  assert.equal(await file("b"), "over");
+  assert.equal(await file("c"), "over");
+  assert.deepEqual(asked, ["a", "b"]);
+});
+
+void test("a stylesheet has what it imports and names written in, each import once for the page", async () => {
+  const files: Readonly<Record<string, string>> = {
+    "site/base.css": 'p { background: url("dot.png") }',
+    "site/dot.png": "dot",
+    "site/self.css": `${'@import "self.css";'.repeat(16)} b { color: red }`,
+  };
+  const page = writing((path) =>
+    Promise.resolve(files[path] === undefined ? "missing" : bytes(files[path])),
+  );
+  const style = (css: string) => styleWith(css, "site/site.css", page);
+  assert.equal(
+    await style('@import "base.css" print; @import "none.css"; a { top: 0 }'),
+    '@media print {p { background: url("data:image/png;base64,ZG90") }} @import "none.css"; a { top: 0 }',
+  );
+  assert.equal(
+    await style('@import "base.css"; i {}'),
+    '@import "base.css"; i {}',
+  );
+  const own = await style('@import "self.css";');
+  assert.equal(own.match(/color: red/g)?.length, 1);
+});
+
+void test("what one page is handed has a limit, however often its styles name the same picture", async () => {
+  let left = 1_000;
+  const page = writing(
+    () => Promise.resolve(new Uint8Array(300)),
+    (size) => size <= left && (left -= size) >= 0,
+  );
+  const css = await styleWith("a{b:url(p.png)}".repeat(9), "s.css", page);
+  assert.equal(css.match(/data:/g)?.length, 2);
+});
+
+void test("no text a page can hold makes reading it slow", () => {
+  const many = (text: string) => text.repeat(200_000 / text.length);
+  const began = performance.now();
+  for (const text of [
+    " ",
+    "url(",
+    'url("',
+    "url( ",
+    "@import 'a'",
+    "/*",
+    "a,",
+  ]) {
+    urlsIn(many(text));
+    setIn(many(text));
+    void styleWith(
+      many(text),
+      "a.css",
+      writing(() => Promise.resolve("failed")),
+    );
+  }
+  // Seconds of room on a busy machine: written the slow way, one of these alone took a minute.
+  assert.ok(performance.now() - began < 10_000);
 });

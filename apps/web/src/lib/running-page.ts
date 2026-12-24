@@ -2,7 +2,7 @@
 // remembers, and says what the page can't. Whatever the frame sends is a stranger's: it's taken from that frame alone,
 // and as text and nothing else.
 import { COPY_MAX, KEEPS_MAX } from "./code/page-frame.ts";
-import { filesBeside, type Outcome } from "./page-files.ts";
+import { filesBeside, HANDED_MAX, type Outcome } from "./page-files.ts";
 import { LEFT, PAGES, keptBeside } from "./page-store.ts";
 import { isWebPage } from "./repo/file-names.ts";
 
@@ -169,9 +169,13 @@ async function printCopy(
     "text/html",
   ).documentElement;
   for (const el of root.querySelectorAll(NOT_PRINTED)) el.remove();
+  // The page's script says how often each is there, so they have a limit too.
+  let left = HANDED_MAX;
   for (const img of root.querySelectorAll("img")) {
     const is = picture(img.getAttribute("src") ?? "");
-    if (is !== undefined) img.src = is;
+    if (is === undefined || is.length > left) continue;
+    left -= is.length;
+    img.src = is;
   }
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-same-origin allow-modals");
@@ -354,11 +358,15 @@ function run(section: HTMLElement): void {
     // How often it said it was up, and how often something loaded in it.
     let ups = 0;
     let loads = 0;
+    /** How often it was handed the files: once for each time it loads, however often its script says it's up. */
+    let handed = 0;
     const heard = (e: MessageEvent<unknown>): void => {
       if (e.source !== frame.contentWindow) return;
       if (fieldOf(e.data, "up") === true) {
         ups++;
         up = Date.now();
+        if (handed > loads) return;
+        handed++;
         // To any origin, since the page's is nobody's. The frame can go nowhere else: see its policy, and this page's.
         files.tell((m) => {
           frame.contentWindow?.postMessage(m, "*");

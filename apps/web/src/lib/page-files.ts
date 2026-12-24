@@ -2,6 +2,8 @@
 // githost's own page around it and handed in (lib/running-page.ts), since the frame may load nothing. What's read comes
 // from the committed file's own source, and never from what the page asks as it runs: the page's script can read what
 // it's handed and might send it out, so it must not choose. Every address is made here, from the version shown.
+// The source is a stranger's and this runs in githost's own page, so nothing here may take longer or hold more than a
+// limit below says, however the source is written: each pattern stops after so many characters, too.
 
 /** The most files one page is handed, those its stylesheets name among them. */
 export const FILES_MAX = 60;
@@ -9,8 +11,12 @@ export const FILES_MAX = 60;
 export const BYTES_MAX = 30_000_000;
 /** The most of the page's own source that's looked through. */
 const SOURCE_MAX = 5_000_000;
-/** The most a stylesheet may grow to, with what it names written into it. */
-const STYLE_MAX = 10_000_000;
+/** The most that's handed over, in bytes and characters: a picture that several stylesheets use is in each of them. */
+export const HANDED_MAX = 40_000_000;
+/** The most names a page's source is followed for: one file may be named in many ways, "a.png?1" and "a.png?2". */
+export const NAMES_MAX = 1_000;
+/** The longest name that's followed. */
+const NAME_MAX = 2_000;
 const AT_ONCE = 4;
 /** How far one stylesheet importing another is followed. */
 const IMPORTS_DEEP = 4;
@@ -47,7 +53,7 @@ const typeIn = (
  * the repository's top where it starts with `/`. Undefined for a whole address, and for one outside the repository.
  */
 export function pathNamed(written: string, from: string): string | undefined {
-  const name = written.trim();
+  const name = written.length > NAME_MAX ? "" : written.trim();
   if (name === "" || /^(?:[a-z][a-z0-9+.-]*:|[/\\]{2}|[#?])/i.test(name))
     return undefined;
   let to: string;
@@ -68,12 +74,27 @@ export function pathNamed(written: string, from: string): string | undefined {
 }
 
 /** A `url()` in a stylesheet, by what stands in it. The frame's own script reads them with it too (page-frame.ts). */
-export const CSS_URL = String.raw`url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)`;
-const IMPORT =
-  /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi;
+export const CSS_URL = String.raw`url\(\s{0,99}(?:"([^"]{0,2000})"|'([^']{0,2000})'|([^"'()\s]{1,2000}))\s{0,99}\)`;
+const IMPORT = new RegExp(
+  String.raw`@import\s{1,99}(?:${CSS_URL}|"([^"]{0,2000})"|'([^']{0,2000})')([^;{}]{0,500});`,
+  "gi",
+);
 const first = (found: readonly (string | undefined)[]): string =>
   (found.find((x) => x !== undefined) ?? "").trim();
-const plain = (css: string): string => css.replaceAll(/\/\*[^]*?\*\//g, "");
+
+/** `css` without its comments. One that never ends goes on to the end, as a browser reads it. */
+function plain(css: string): string {
+  const kept: string[] = [];
+  let at = 0;
+  for (;;) {
+    const from = css.indexOf("/*", at);
+    if (from === -1) return kept.join("") + css.slice(at);
+    kept.push(css.slice(at, from));
+    const to = css.indexOf("*/", from + 2);
+    if (to === -1) return kept.join("");
+    at = to + 2;
+  }
+}
 
 /** What `css` names in `url()`, as written, each once. */
 export const urlsIn = (css: string): readonly string[] => [
@@ -84,12 +105,23 @@ export const urlsIn = (css: string): readonly string[] => [
   ),
 ];
 
-/** The addresses in a `srcset`, as written. */
-export const setIn = (srcset: string): readonly string[] =>
-  srcset
-    .split(/,\s+|\s+[\d.]+[wxh]\s*(?:,|$)/)
-    .map((x) => x.trim().split(/\s+/)[0] ?? "")
-    .filter((x) => x !== "");
+/** The addresses in a `srcset`, as written: each goes on to a space, and what follows it, to a comma, is its size. */
+export function setIn(srcset: string): readonly string[] {
+  const found: string[] = [];
+  let sized = false;
+  for (const word of srcset.split(/\s/)) {
+    const comma = word.indexOf(",");
+    if (sized && comma === -1) continue;
+    const name: string = (sized ? word.slice(comma + 1) : word).replace(
+      /^,+/,
+      "",
+    );
+    sized = name === "" ? false : !name.endsWith(",");
+    const written = name.endsWith(",") ? name.slice(0, -1) : name;
+    if (written !== "") found.push(written);
+  }
+  return found;
+}
 
 /** What a page's source names: stylesheets, pictures its elements show, and pictures and fonts its styles use. */
 export interface Named {
@@ -151,13 +183,14 @@ export function dataOf(bytes: Uint8Array, type: string): string {
   return `data:${type};base64,${btoa(parts.join(""))}`;
 }
 
-/** Reads files of one version, each once, a few at a time, and no further than a page's share. */
+/** Reads files of one version, each once, a few at a time, and no further than `most` bytes of all of them. */
 export function reader(
   read: (path: string) => Promise<Response>,
+  most = BYTES_MAX,
 ): (path: string) => Promise<Got> {
   const got = new Map<string, Promise<Got>>();
   const waiting: (() => void)[] = [];
-  let [going, left] = [0, BYTES_MAX];
+  let [going, left] = [0, most];
   const readOne = async (path: string): Promise<Got> => {
     if (going === AT_ONCE)
       await new Promise<void>((go) => {
@@ -167,18 +200,23 @@ export function reader(
     const parts: Uint8Array[] = [];
     let size = 0;
     try {
+      if (left <= 0) return "over";
       const res = await read(path);
       if (res.status === 404) return "missing";
       // Sent on is to a page of githost's, such as signing in, and no file.
       if (!res.ok || res.redirected || res.body === null) return "failed";
+      if (Number(res.headers.get("content-length") ?? 0) > left) {
+        await res.body.cancel();
+        return "over";
+      }
       const from = res.body.getReader();
       for (;;) {
         const part = await from.read();
         if (part.done) break;
         size += part.value.length;
         left -= part.value.length;
+        // What it took stays taken: given back, many too large would each be read as far.
         if (left < 0) {
-          left += size;
           await from.cancel();
           return "over";
         }
@@ -209,15 +247,55 @@ export function reader(
   };
 }
 
+/** What's left of a page's share as it's handed over: false once `size` more would be past it. */
+type Takes = (size: number) => boolean;
+const share = (): Takes => {
+  let left = HANDED_MAX;
+  return (size) => {
+    if (size > left) return false;
+    left -= size;
+    return true;
+  };
+};
+
+/** What the stylesheets of one page are written with. */
+export interface Writing {
+  readonly file: (path: string) => Promise<Got>;
+  readonly takes: Takes;
+  /** The stylesheets written into others so far. Each is once for a page: one that imports itself has no end. */
+  readonly imported: Set<string>;
+  /** Pictures and fonts as addresses with them inside, by path. */
+  readonly data: Map<string, string>;
+}
+export const writing = (
+  file: (path: string) => Promise<Got>,
+  takes: Takes = share(),
+): Writing => ({ file, takes, imported: new Set(), data: new Map() });
+
+/** A file as an address with it inside, made once however many names it has. */
+function dataFor(
+  data: Map<string, string>,
+  path: string,
+  bytes: Uint8Array,
+  type: string,
+): string {
+  const is = data.get(path) ?? dataOf(bytes, type);
+  data.set(path, is);
+  return is;
+}
+
 /** A stylesheet with what it names written into it: those it imports, and its pictures and fonts. */
-async function styleWith(
+export async function styleWith(
   css: string,
   at: string,
-  file: (path: string) => Promise<Got>,
+  page: Writing,
   deep = 0,
 ): Promise<string> {
-  let text = plain(css);
-  for (const m of [...text.matchAll(IMPORT)]) {
+  const text = plain(css);
+  // In order, and what's imported before what follows it, as a browser takes them.
+  const parts: string[] = [];
+  let from = 0;
+  for (const m of text.matchAll(IMPORT)) {
     const path = pathNamed(first(m.slice(1, 6)), at);
     const when = (m[6] ?? "").trim();
     // `layer` and `supports` say more than a rule around it could.
@@ -225,42 +303,58 @@ async function styleWith(
       deep === IMPORTS_DEEP ||
       path === undefined ||
       typeIn(STYLES, path) === undefined ||
+      page.imported.has(path) ||
       /^(?:layer|supports)\b/i.test(when)
     )
       continue;
-    const got = await file(path);
+    page.imported.add(path);
+    const got = await page.file(path);
     if (typeof got === "string") continue;
     const its = await styleWith(
       new TextDecoder().decode(got),
       path,
-      file,
+      page,
       deep + 1,
     );
-    text = text.replace(m[0], () =>
+    parts.push(
+      await dressed(text.slice(from, m.index), at, page),
       when === "" ? its : `@media ${when} {${its}}`,
     );
+    from = m.index + m[0].length;
   }
-  const data = new Map<string, string>();
+  parts.push(await dressed(text.slice(from), at, page));
+  return parts.join("");
+}
+
+/** `css` with its pictures and fonts written into it, or nothing where even its own text is past the page's share. */
+async function dressed(
+  css: string,
+  at: string,
+  { file, takes, data }: Writing,
+): Promise<string> {
+  if (!takes(css.length)) return "";
+  const paths = new Map<string, string>();
   await Promise.all(
-    urlsIn(text).map(async (written) => {
-      const path = pathNamed(written, at);
-      const type =
-        path === undefined
-          ? undefined
-          : (typeIn(PICTURES, path) ?? typeIn(FONTS, path));
-      if (path === undefined || type === undefined) return;
-      const got = await file(path);
-      if (typeof got !== "string") data.set(written, dataOf(got, type));
-    }),
+    urlsIn(css)
+      .slice(0, NAMES_MAX)
+      .map(async (written) => {
+        const path = pathNamed(written, at);
+        const type =
+          path === undefined
+            ? undefined
+            : (typeIn(PICTURES, path) ?? typeIn(FONTS, path));
+        if (path === undefined || type === undefined) return;
+        const got = await file(path);
+        if (typeof got === "string") return;
+        paths.set(written, path);
+        dataFor(data, path, got, type);
+      }),
   );
-  let size = text.length;
-  return text.replaceAll(
+  return css.replaceAll(
     new RegExp(CSS_URL, "gi"),
     (was: string, ...found: (string | undefined)[]) => {
-      const is = data.get(first(found.slice(0, 3)));
-      if (is === undefined || size + is.length > STYLE_MAX) return was;
-      size += is.length;
-      return `url("${is}")`;
+      const is = data.get(paths.get(first(found.slice(0, 3))) ?? "");
+      return is === undefined || !takes(is.length) ? was : `url("${is}")`;
     },
   );
 }
@@ -285,6 +379,8 @@ export function filesBeside(source: string, frame: string): Beside {
     return fetch(at);
   };
   const file = reader(read);
+  const takes = share();
+  const styling = writing(file, takes);
   const told: Handed[] = [];
   let hears: (m: Handed) => void = () => {};
   const say = (m: Handed): void => {
@@ -294,11 +390,16 @@ export function filesBeside(source: string, frame: string): Beside {
   const outcomes = new Map<string, Promise<Outcome>>();
   const pictures = new Map<
     string,
-    { readonly bytes: Uint8Array<ArrayBuffer>; readonly type: string }
+    {
+      readonly bytes: Uint8Array<ArrayBuffer>;
+      readonly type: string;
+      readonly path: string;
+    }
   >();
   const whole = (written: string): string =>
     new URL(written, new URL(frame, location.origin)).href.split("#")[0] ?? "";
 
+  let names = 0;
   const one = (
     written: string,
     types: readonly Readonly<Record<string, string>>[],
@@ -306,7 +407,7 @@ export function filesBeside(source: string, frame: string): Beside {
       got: Uint8Array<ArrayBuffer>,
       type: string,
       path: string,
-    ) => Promise<void> | void,
+    ) => Promise<boolean> | boolean,
   ): Promise<void> => {
     const path = pathNamed(written, page);
     const type =
@@ -314,20 +415,22 @@ export function filesBeside(source: string, frame: string): Beside {
         ? undefined
         : types.map((t) => typeIn(t, path)).find((t) => t !== undefined);
     if (path === undefined || type === undefined) return Promise.resolve();
-    const got = file(path);
-    outcomes.set(
-      whole(written),
-      got.then((g) => (typeof g === "string" ? g : "here")),
+    if (names === NAMES_MAX) {
+      outcomes.set(whole(written), Promise.resolve("over"));
+      return Promise.resolve();
+    }
+    names++;
+    const how = file(path).then(async (g): Promise<Outcome> =>
+      typeof g === "string" ? g : (await hand(g, type, path)) ? "here" : "over",
     );
-    return got.then((g) =>
-      typeof g === "string" ? undefined : hand(g, type, path),
-    );
+    outcomes.set(whole(written), how);
+    return how.then(() => undefined);
   };
 
   const begin = async (): Promise<void> => {
     // The page itself isn't one of its files, nor of their share.
-    const html = await reader(read)(page);
-    if (typeof html === "string" || html.length > SOURCE_MAX) return;
+    const html = await reader(read, SOURCE_MAX)(page);
+    if (typeof html === "string") return;
     const named = namedIn(
       new DOMParser().parseFromString(
         new TextDecoder().decode(html),
@@ -336,21 +439,37 @@ export function filesBeside(source: string, frame: string): Beside {
     );
     say({ names: named.styles.length });
     // The styles first: a page without them is another page, and one without a picture is the same with a gap.
+    // Written one after another, so which of two that import the same one has it doesn't hang on which came first.
+    let before: Promise<unknown> = Promise.resolve();
     const styles = named.styles.map((written) =>
-      one(written, [STYLES], async (got, _, path) => {
-        const css = await styleWith(new TextDecoder().decode(got), path, file);
-        say({ style: written, css });
+      one(written, [STYLES], (got, _, path) => {
+        const now = before.then(async () => {
+          const css = await styleWith(
+            new TextDecoder().decode(got),
+            path,
+            styling,
+          );
+          say({ style: written, css });
+          return true;
+        });
+        before = now;
+        return now;
       }),
     );
     const others = named.pictures.map((written) =>
-      one(written, [PICTURES], (bytes, type) => {
-        pictures.set(written, { bytes, type });
+      one(written, [PICTURES], (bytes, type, path) => {
+        if (!takes(bytes.length)) return false;
+        pictures.set(written, { bytes, type, path });
         say({ picture: written, bytes, type });
+        return true;
       }),
     );
     const inside = named.inStyles.map((written) =>
-      one(written, [PICTURES, FONTS], (got, type) => {
-        say({ inside: written, data: dataOf(got, type) });
+      one(written, [PICTURES, FONTS], (got, type, path) => {
+        const data = dataFor(styling.data, path, got, type);
+        if (!takes(data.length)) return false;
+        say({ inside: written, data });
+        return true;
       }),
     );
     await Promise.all([...styles, ...others, ...inside]);
@@ -374,7 +493,9 @@ export function filesBeside(source: string, frame: string): Beside {
     },
     picture: (written) => {
       const is = pictures.get(written);
-      return is === undefined ? undefined : dataOf(is.bytes, is.type);
+      return is === undefined
+        ? undefined
+        : dataFor(styling.data, is.path, is.bytes, is.type);
     },
   };
 }
