@@ -26,6 +26,7 @@ import type * as Ingest from "./ingest/ingest.ts";
 import type * as Blocks from "./blocks/blocks.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
 import type * as Keys from "../keys/keys.ts";
+import type * as NamesKept from "./names-kept/names-kept.ts";
 import type * as AccountKeys from "./account-keys/account-keys.ts";
 import type * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
@@ -450,6 +451,21 @@ const accountKeys = {
     (
       await callTenant(access, ref, "GET", accountKeyPath(key))
     ).json<AccountKeys.View>(),
+  /** Every place that saves this name; `except`, a key's id (KeyPlace.formatKeyId), leaves that one out. */
+  places: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    name: string,
+    except: string | null,
+  ): Promise<NamesKept.Answer> =>
+    (
+      await callTenant(
+        access,
+        ref,
+        "GET",
+        "/account-keys/names/" + encodeURIComponent(name) + query({ except }),
+      )
+    ).json<NamesKept.Answer>(),
   used: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,

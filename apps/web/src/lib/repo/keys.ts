@@ -50,6 +50,7 @@ export interface KeyUser {
   /** The last moment it may; null: until it's taken away. */
   readonly until: number | null;
   readonly mayPassOn: boolean;
+  readonly givenAt: number;
   /** When it last sent a request with the key; null if never (the list doesn't say, so null there). */
   readonly lastUsedAt: number | null;
   /** What its machine said of the key, where it was given while the agent ran. */
@@ -91,6 +92,7 @@ const userOf = (s: Services, n: Named, u: Keys.UserView): KeyUser => ({
   fromViewer: u.fromId === null && u.givenBy === s.viewerId,
   until: u.until,
   mayPassOn: u.mayPassOn,
+  givenAt: u.givenAt,
   lastUsedAt: u.lastUsedAt,
   there: u.there,
 });

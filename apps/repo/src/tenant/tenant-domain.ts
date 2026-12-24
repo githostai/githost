@@ -156,6 +156,8 @@ import * as Keys from "../keys/keys.ts";
 import * as KeysParse from "../keys/keys-parse.ts";
 import * as AccountKeys from "./account-keys/account-keys.ts";
 import * as AccountAsksOps from "./account-keys/account-asks-ops.ts";
+import * as NamesKeptOps from "./names-kept/names-kept-ops.ts";
+import * as NamesKeptSql from "./names-kept/names-kept-sql.ts";
 import * as AccountKeysOps from "./account-keys/account-keys-ops.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
@@ -238,6 +240,7 @@ const MIGRATIONS: readonly Migration[] = [
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
   ...BlocksSql.migrations,
   ...WebhooksSql.migrations,
+  ...NamesKeptSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -2869,6 +2872,14 @@ class TenantDomain extends DurableObject<Env> {
             access,
             named,
             url.searchParams.get("after"),
+          ),
+        );
+      case "GET /account-keys/names/:name":
+        return json(
+          await NamesKeptOps.places(
+            access,
+            params["name"] ?? "",
+            url.searchParams.get("except"),
           ),
         );
       case "PUT /account-keys/:key":

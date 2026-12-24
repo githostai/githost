@@ -132,7 +132,9 @@ const TENANT_ROUTES: readonly Route[] = [
     // waited for the next step is added up then (SpendOps.addUp): to it and up to 7 agents above it, the
     // team, and up to 6 goals of its and of the team's, 74 and 116 at most. One telling what it spent after it
     // retired is the same: 59 and 76 measured, and 102 and 83 for its retirement (spent.test.ts). It
-    // tells only while its session ends, so one is in the floor and none in each event's.
+    // tells only while its session ends, so one is in the floor and none in each event's. A repository's first
+    // repo/saved-names writes two rows a name, usually a few and at most SavedNames.MAX_NAMES (600); after it, only
+    // what changed.
     rows: {
       read: 171,
       written: 161,
@@ -1698,6 +1700,18 @@ const TENANT_ROUTES: readonly Route[] = [
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
     // Then the repositories with keys of their own: two rows for each, at most MAX_KEEPING_READ (1,000).
     rows: { read: 17_000, written: 0 },
+  },
+  {
+    aspect: "account-keys",
+    method: "GET",
+    path: "/account-keys/names/:name",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "Every place here that saves a key or a secret of this name, and what hasn't said: NamesKept.Answer. ?except=<key id> leaves one key out, the one looked at or just removed. What each repository last told, from the rows here, and the account's own: its keys object (1), and an organization's Actions secrets (1).",
+    // Rows: At most MAX_COUNTED places with each one's repository, and MAX_LOOKED repositories looked at for one that
+    // hasn't told: 15,161 read with more than either (names-kept.test.ts). A quarter more.
+    rows: { read: 19_000, written: 0 },
   },
   {
     aspect: "account-keys",

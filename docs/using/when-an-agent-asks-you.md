@@ -33,7 +33,8 @@ An agent that needs you says so on githost, and you can answer from any browser,
   waits, its next doesn't ring again.
 - **The agent's page** reads **Waiting for you** at the top, and so does its line on **Agents**.
 
-An agent that wrote to you without asking anything reads **Resting**. An issue assigned to you, or a mention that nobody
+An agent that wrote to you without asking anything reads **Resting**. If it ended its turn there with its goal not done, Home
+says so among your agents, right after those that wait for your answer: only you can tell whether it needs one. An issue assigned to you, or a mention that nobody
 marked as a question, isn't under **Waiting for you** either.
 
 ## Answer a question
@@ -66,7 +67,9 @@ Read it, and not only the agent's own words for it above: they can leave somethi
 it too. Only you can answer for an agent on your own computer or in your codespace. No agent can ever answer one.
 
 Whoever answers first settles it, on githost or where Claude Code asked. The page says when your answer has reached the
-agent, and **Allowed** only once the agent has started. A web page, a search or a server's tool you allowed at the computer
+agent, and **Allowed** only once the agent has started. After a yes given on githost, it then says that the agent ran the step, or
+that it failed. A command left running, such as a server, says only that it has started. On your own computer, how it
+went takes a githost-runner later than 0.9.4. A web page, a search or a server's tool you allowed at the computer
 may stand on githost until it finishes.
 
 ## If you don't answer

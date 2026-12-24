@@ -151,7 +151,7 @@ const parts = dir === "" ? [] : dir.split("/");
       <form method="post" enctype="multipart/form-data" class="stack" data-upload data-max-file={MAX_FILE_BYTES} data-max-files={MAX_UPLOAD_FILES} data-send={`/${name}/upload/file?${new URLSearchParams({ ref: branch })}`}>
         <div class="up-top" data-up-top>
           {error && <Flash variant="danger" title="Not committed." focus>{error}</Flash>}
-          {refusal !== undefined && <Flash variant="danger" title="Not committed." focus><ModRefused refusal={refusal} repo={name} /></Flash>}
+          {refusal !== undefined && <Flash variant="danger" title="Not committed." focus><ModRefused refusal={refusal} repo={name} beside /></Flash>}
           {changed !== undefined && (
             <Flash variant="attention" title="Not committed yet." focus>
               {changed.by !== undefined ? <><Who name={changed.by.name} kind={changed.by.kind} size={16} /> changed </> : "Someone changed "}

@@ -1,7 +1,7 @@
 ---
 title: "Try a mod you already have on the past month"
 date: "2026-12-24"
-order: 37
+order: 39
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "See a repository's mods"

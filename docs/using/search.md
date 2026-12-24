@@ -10,6 +10,8 @@ Search instead of cloning. Each repository searches its own code, commits, issue
 across repositories you find repositories, wiki pages, and the issues and pull requests that involve you. The
 API is GitHub's, so `gh api` and Octokit work.
 
+Search looks in no keys, secrets or variables. They're in **Settings**, under **Keys**, **Actions** and **Codespaces**.
+
 ## In a repository
 
 Use the search box on a repository's pages, and choose **Code**, **Commits**, **Issues**,
