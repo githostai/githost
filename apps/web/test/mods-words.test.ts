@@ -278,7 +278,7 @@ void test("what sets a mod off, in words", () => {
   // `**` is every path, so it narrows nothing, even beside another.
   assert.equal(
     w({ event: "pre-receive", paths: ["**", "docs/**"] }),
-    "before a commit or a push goes in",
+    "can refuse a commit or a push",
   );
   // An event with no words here still says itself.
   assert.equal(

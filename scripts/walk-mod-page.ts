@@ -162,8 +162,7 @@ export default async function walk(w: Walk): Promise<void> {
     const front = await text("[aria-labelledby=mods-here-h]");
     check(
       `the front page says a mod can refuse a commit, at ${String(width)}`,
-      /before a commit or a push[^·]*goes in/.test(front) &&
-        front.includes("can refuse it"),
+      front.includes("can refuse a commit or a push that changes migrations/"),
       front,
     );
     await page.locator("#mods-here-h").scrollIntoViewIfNeeded();

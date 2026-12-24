@@ -69,7 +69,6 @@ const now = Date.now();
           <a class="mh-name" href={`${page}#${encodeURIComponent(m.id)}`}>{called}</a>
           <div class="small muted facts-line">
             <span>{m.when}</span>
-            {m.kind === "push" && <span>can refuse it</span>}
             {m.next !== null && <span>next {m.next > now ? <Time at={m.next} /> : "any moment"}</span>}
             {others > 0 && <span>and {others} more</span>}
           </div>
