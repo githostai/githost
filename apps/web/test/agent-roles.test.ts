@@ -1,7 +1,11 @@
 // What a list of agents says each may do (lib/agents.ts roleWords, githost#404).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { roleWords, type OwnedAgent } from "../src/lib/agents.ts";
+import {
+  everywhereWords,
+  roleWords,
+  type OwnedAgent,
+} from "../src/lib/agents.ts";
 
 void test("an agent's row says the most it may do and where, and nothing where that isn't known", () => {
   const cases: [
@@ -28,4 +32,43 @@ void test("an agent's row says the most it may do and where, and nothing where t
   ];
   for (const [n, roles, words] of cases)
     assert.equal(roleWords({ reposCount: n, roles }, 30), words);
+});
+
+void test("those with a role on every repository are named with it, the highest first", () => {
+  const said = (
+    every: readonly (readonly [string, "read" | "write" | "admin" | null])[],
+  ) =>
+    everywhereWords(
+      every.map(([login, role]) => ({
+        login,
+        revoked: login === "gone",
+        roles: { every: role, highest: null },
+      })),
+      3,
+    )
+      .map((w) => (typeof w === "string" ? w : w.login))
+      .join("");
+  assert.equal(said([["auk", null]]), "");
+  assert.equal(said([["gone", "admin"]]), "");
+  assert.equal(
+    said([["kite", "admin"]]),
+    "kite has Admin in every repository.",
+  );
+  assert.equal(
+    said([
+      ["auk", "read"],
+      ["coot", "read"],
+      ["kite", "admin"],
+    ]),
+    "kite has Admin in every repository, and auk and coot have Read.",
+  );
+  assert.equal(
+    said([
+      ["auk", "read"],
+      ["coot", "read"],
+      ["kite", "admin"],
+      ["snipe", "write"],
+    ]),
+    "kite has Admin in every repository, snipe has Write, auk has Read, and 1 more has a role there.",
+  );
 });

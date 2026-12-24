@@ -7230,9 +7230,9 @@ void describe("server rendering", () => {
     );
     assert.match(
       theirs,
-      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*>scout<\/a>\s*has a role in every repository\./,
+      /<a href="\/agents\/acceptance\/scout#may-h"[^>]*>scout<\/a>\s*has Admin in every repository\./,
     );
-    assert.doesNotMatch(mine, /a role in every repository/);
+    assert.doesNotMatch(mine, /in every repository/);
     const orgMade = await post("/orgs/acceptance/settings/agents", {
       action: "create",
       login: "triage",

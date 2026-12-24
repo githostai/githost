@@ -63,7 +63,7 @@ export default async function walk(w: Walk): Promise<void> {
     "those with a role on every repository say so, and are named",
     main.includes("Admin in every repository") &&
       main.includes("Write in every repository") &&
-      main.includes("kite and snipe have a role in every repository."),
+      main.includes("kite has Admin in every repository, and snipe has Write."),
     main.slice(0, 900),
   );
   await page
