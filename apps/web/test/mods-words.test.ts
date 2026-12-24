@@ -142,15 +142,28 @@ void test("a long comment ends at a sentence, or says it goes on", () => {
 });
 
 void test("what a mod's file says of itself is the comment it opens with", () => {
-  assert.equal(opensWith(SOURCE), "About the whole file.");
-  assert.equal(
+  assert.deepEqual(opensWith(SOURCE), {
+    title: null,
+    says: "About the whole file.",
+  });
+  const none = { title: null, says: null };
+  assert.deepEqual(opensWith("const a = 1; // not of the file\n"), none);
+  assert.deepEqual(opensWith(""), none);
+  // A short first line by itself is its title, as a commit's is.
+  assert.deepEqual(
     opensWith(
-      '/// <reference types="x" />\n\n/**\n * Each Monday, lists\n * what landed.\n */\nconst a = 1;\n',
+      '/// <reference types="x" />\n\n/**\n * What landed\n *\n * Each Monday, lists\n * what landed.\n */\nconst a = 1;\n',
     ),
-    "Each Monday, lists what landed.",
+    { title: "What landed", says: "Each Monday, lists what landed." },
   );
-  assert.equal(opensWith("const a = 1; // not of the file\n"), null);
-  assert.equal(opensWith(""), null);
+  assert.deepEqual(opensWith("// Lists it.\n//\n// Each Monday.\n"), {
+    title: null,
+    says: "Lists it.",
+  });
+  assert.deepEqual(opensWith("// Only a line\n//\nconst a = 1;\n"), {
+    title: null,
+    says: "Only a line",
+  });
 });
 
 void test("each mod has its own file, words, landing and powers, and those that act alone come first", () => {
@@ -236,7 +249,7 @@ void test("each mod has its own file, words, landing and powers, and those that 
     [".githost/mods/day.ts", "acme/lead", 7, "Reminds whoever is late."],
   );
   assert.match(day?.can ?? "", /can't comment/);
-  assert.match(mods[1]?.can ?? "", /can comment/);
+  assert.equal(mods[1]?.can, null);
 });
 
 void test("what sets a mod off, in words", () => {
@@ -510,12 +523,12 @@ void test("a start refused last time and now gives one reason, and a run that fa
 
 void test("what a mod can do names only what it does, and never more than its permissions allow", () => {
   const all = { contents: "write", issues: "write", pull_requests: "write" };
-  assert.match(canOf(all), /comment on issues and pull requests/);
-  assert.doesNotMatch(canOf(all), /contents|code/);
-  assert.match(canOf({ issues: "write" }), /comment on issues and pull/);
-  assert.match(canOf({ pull_requests: "write" }), /comment on pull requests/);
+  // What every mod can do is the page's to say, once.
+  assert.equal(canOf(all), null);
+  assert.equal(canOf({ issues: "write" }), null);
+  assert.match(canOf({ pull_requests: "write" }) ?? "", /not issues/);
   for (const none of [{}, { contents: "write" }, { issues: "read" }])
-    assert.match(canOf(none), /can't comment/);
+    assert.match(canOf(none) ?? "", /can't comment/);
 });
 
 /**
@@ -564,13 +577,11 @@ void test("a mod that calls githost's API or addresses outside it says so, and w
   const both = canOf({ issues: "write", pull_requests: "write" }, true);
   assert.equal(
     both,
-    "It can comment on issues and pull requests here, and notify people. It can also manage issues and pull requests here (open, close, label, assign, ask for reviews), but can't merge or change what anyone wrote.",
+    "It can also manage issues and pull requests here (open, close, label, assign, ask for reviews), but can't merge or change what anyone wrote.",
   );
-  assert.match(both, /ask for reviews/);
-  assert.match(both, /can't merge/);
-  assert.doesNotMatch(canOf({ issues: "write" }, true), /reviews/);
+  assert.doesNotMatch(canOf({ issues: "write" }, true) ?? "", /reviews/);
   // A file that may write nothing calls for nothing, whatever its hooks say.
-  assert.match(canOf({}, true), /can't comment/);
+  assert.equal(canOf({}, true), canOf({}));
 });
 
 void test("a run waiting or running, one that stopped partway, and one that failed after a write", () => {

@@ -1593,7 +1593,7 @@ async function runnerRoutes(
   if (method === "GET" && start !== null) {
     const which = Number(start[1]);
     const had = which === 3 || which > 4;
-    const pull = { 5: 3, 6: 1, 7: 3, 8: 7 }[which];
+    const pull = { 5: 3, 6: 1, 7: 3, 8: 77 }[which];
     const why =
       which === 3
         ? "The files couldn't be added to ada/field-guide: You can't write to roles/ there."
