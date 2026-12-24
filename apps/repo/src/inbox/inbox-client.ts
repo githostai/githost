@@ -284,11 +284,23 @@ async function giveInboxLinesAgain(
 }
 
 /** 62 doesn't say what the agent says its step is for. */
-type OlderGroup = Omit<Inbox.ReadyGroup, "asks"> & {
-  readonly asks: readonly (Omit<Inbox.ReadyAsk, "step"> & {
-    readonly step: Older<Inbox.ReadyStep, "why"> | null;
-  })[];
+type OlderAsk = Omit<Inbox.ReadyAsk, "step"> & {
+  readonly step: Older<Inbox.ReadyStep, "why"> | null;
 };
+
+type OlderReady = Omit<Inbox.ReadyAnswer, "groups" | "news"> & {
+  readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
+    readonly asks: readonly OlderAsk[];
+  })[];
+  readonly news?:
+    | readonly (Omit<Inbox.MentionNews, "ask"> & { readonly ask: OlderAsk })[]
+    | undefined;
+};
+
+const askOf = (ask: OlderAsk): Inbox.ReadyAsk => ({
+  ...ask,
+  step: ask.step === null ? null : { ...ask.step, why: ask.step.why ?? "" },
+});
 
 /** `GET /ready` (the owner): what's ready for them, gone wrong first, at most `limit` (20). */
 async function readyInbox(
@@ -313,18 +325,11 @@ async function readyInbox(
   const query = p.size === 0 ? "" : "?" + p.toString();
   const ready = await (
     await callInbox(access, ref, "GET", "/ready" + query)
-  ).json<
-    Omit<Inbox.ReadyAnswer, "groups"> & { readonly groups: OlderGroup[] }
-  >();
+  ).json<OlderReady>();
   return {
     ...ready,
-    groups: ready.groups.map((g) => ({
-      ...g,
-      asks: g.asks.map((a) => ({
-        ...a,
-        step: a.step === null ? null : { ...a.step, why: a.step.why ?? "" },
-      })),
-    })),
+    groups: ready.groups.map((g) => ({ ...g, asks: g.asks.map(askOf) })),
+    news: ready.news?.map((n) => ({ ...n, ask: askOf(n.ask) })),
   };
 }
 

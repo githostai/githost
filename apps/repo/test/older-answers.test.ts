@@ -57,16 +57,21 @@ describe("an owner's agents, from a Tenant on the version before", () => {
 
 describe("a person's Inbox on the version before", () => {
   it("doesn't say what an agent says its command is for (githost#157)", async () => {
-    const read = async (step: object | null) =>
-      (
-        await InboxClient.ready(
-          {
-            InboxDomain: answering({ groups: [{ asks: [{ step }] }] }),
-            token: undefined,
-          },
-          { accountId: 1 },
-        )
-      ).groups[0]?.asks[0]?.step;
+    const read = async (step: object | null) => {
+      const ready = await InboxClient.ready(
+        {
+          InboxDomain: answering({
+            groups: [{ asks: [{ step }] }],
+            news: [{ repoId: 7, ask: { step } }],
+          }),
+          token: undefined,
+        },
+        { accountId: 1 },
+      );
+      const [asked, news] = [ready.groups[0]?.asks[0], ready.news?.[0]?.ask];
+      expect(news).toEqual(asked);
+      return asked?.step;
+    };
     const step = { wants: "run a command", what: "make", waits: true };
     expect(await read(null)).toBe(null);
     expect(await read(step)).toEqual({ ...step, why: "" });
