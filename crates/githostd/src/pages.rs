@@ -7,7 +7,12 @@
 //!
 //! gix reads a large index on threads of its own. A page that fails on one of those counts against every [`read`] under
 //! way, since nothing says whose it was: one it wasn't is only read again. With no [`read`] under way, SIGBUS does what
-//! it did before.
+//! it did before. So does one that says memory itself has failed, which may be anywhere, and one in githost-runner's own
+//! program: that's mapped too, and zeros there would be wrong for every agent until it ends.
+//!
+//! **The empty page stays for as long as the file is mapped, and is read again with no signal.** So once a [`read`]
+//! answers None, what it read is opened anew, and no two of them at once read through one mapping, such as one
+//! `gix::Repository`: the second would never hear.
 
 /// What `f` answers, or None where a page it read couldn't be: then it may have read zeros there, and nothing it says
 /// holds. What it does meanwhile isn't undone, so before anything that lasts it asks [`failed`].
@@ -45,6 +50,7 @@ mod imp {
 #[cfg(unix)]
 mod imp {
     use std::cell::Cell;
+    use std::ops::Range;
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -56,6 +62,9 @@ mod imp {
     static PAGE: AtomicUsize = AtomicUsize::new(0);
     /// What SIGBUS did before.
     static BEFORE: OnceLock<Before> = OnceLock::new();
+
+    /// Where this program and its libraries are in memory.
+    static PROGRAM: OnceLock<Vec<Range<usize>>> = OnceLock::new();
 
     struct Before(libc::sigaction);
     // SAFETY: plain values, only ever read.
@@ -124,7 +133,58 @@ mod imp {
         }
     }
 
+    /// Whether a SIGBUS of this kind is a page that isn't to be had, past a file's end or as its disk can't read it.
+    /// Linux says another when memory itself failed. A Mac calls every one an address that isn't aligned.
+    fn is_a_files(code: libc::c_int) -> bool {
+        code == libc::BUS_ADRERR || (cfg!(target_os = "macos") && code == libc::BUS_ADRALN)
+    }
+
+    /// From the kernel's list: every file that some part of runs, whole.
+    #[cfg(not(target_os = "macos"))]
+    fn program() -> Vec<Range<usize>> {
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+        let all: Vec<(Range<usize>, bool, &str)> = maps
+            .lines()
+            .filter_map(|l| {
+                let mut words = l.split_ascii_whitespace();
+                let (from, to) = words.next()?.split_once('-')?;
+                let runs = words.next()?.contains('x');
+                let hex = |n| usize::from_str_radix(n, 16).ok();
+                Some((hex(from)?..hex(to)?, runs, words.nth(3)?))
+            })
+            .collect();
+        all.iter()
+            .filter(|(_, _, file)| all.iter().any(|(_, runs, f)| *runs && f == file))
+            .map(|(at, _, _)| at.clone())
+            .collect()
+    }
+
+    /// The program alone: a Mac's own libraries are on a disk of their own.
+    #[cfg(target_os = "macos")]
+    fn program() -> Vec<Range<usize>> {
+        unsafe extern "C" {
+            static _mh_execute_header: u8;
+            fn getsegmentdata(
+                of: *const u8,
+                name: *const libc::c_char,
+                size: *mut libc::c_ulong,
+            ) -> *const u8;
+        }
+        [c"__TEXT", c"__DATA_CONST", c"__DATA", c"__LINKEDIT"]
+            .iter()
+            .filter_map(|name| {
+                let mut size = 0;
+                // SAFETY: the header the linker gives every program, a name that ends in a zero, and room for the size.
+                let at = unsafe {
+                    getsegmentdata(&raw const _mh_execute_header, name.as_ptr(), &mut size)
+                };
+                (!at.is_null()).then(|| at as usize..at as usize + size as usize)
+            })
+            .collect()
+    }
+
     fn install() {
+        PROGRAM.get_or_init(program);
         BEFORE.get_or_init(|| {
             // SAFETY: plain calls into libc, with a zeroed sigaction, which is a valid one, filled in before it's used.
             unsafe {
@@ -151,9 +211,15 @@ mod imp {
             // Reading goes on where it was, and may be about to look at errno.
             let errno = errno();
             let was = *errno;
-            if READING.load(Ordering::SeqCst) > 0 {
+            let at = (*info).si_addr() as usize;
+            if is_a_files((*info).si_code)
+                && READING.load(Ordering::SeqCst) > 0
+                && PROGRAM
+                    .get()
+                    .is_some_and(|own| own.iter().all(|r| !r.contains(&at)))
+            {
                 let size = PAGE.load(Ordering::SeqCst);
-                let page = (*info).si_addr() as usize & !(size - 1);
+                let page = at & !(size - 1);
                 if page != 0 && LAST.replace(page) != page {
                     let put = libc::mmap(
                         page as *mut libc::c_void,
@@ -224,6 +290,17 @@ mod imp {
                 // SAFETY: a plain read through a reference, which the compiler may not leave out.
                 .map(|b| u64::from(unsafe { std::ptr::read_volatile(b) }))
                 .sum()
+        }
+
+        /// Zeros in place of a constant would stay for as long as githost-runner runs.
+        #[test]
+        fn the_programs_own_pages_are_left_alone() {
+            static ONE: [u8; 4] = *b"text";
+            let own = program();
+            let has = |at: usize| own.iter().any(|r| r.contains(&at));
+            assert!(has(ONE.as_ptr() as usize) && has(program as *const () as usize));
+            assert!(!has(cut().as_ptr() as usize));
+            assert!(!has(Box::new(1).as_ref() as *const i32 as usize));
         }
 
         #[test]

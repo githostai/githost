@@ -11,6 +11,7 @@ use gix::ObjectId;
 use gix::bstr::ByteSlice;
 use gix::objs::Kind;
 use gix_imara_diff::{Algorithm, BasicLineDiffPrinter, Diff, InternedInput, UnifiedDiffConfig};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path};
 use std::time::UNIX_EPOCH;
@@ -695,8 +696,11 @@ pub(crate) fn unified(a: &str, b: &str) -> (String, bool) {
 
 /// A clone followed while its agent works (follow.rs): which of its files count, and what git has of them.
 pub(crate) struct Watched {
+    root: std::path::PathBuf,
     dir: std::path::PathBuf,
-    clone: Clone,
+    /// None once a page of git's files there couldn't be read: they're opened again, as gix would go on with what it
+    /// mapped then, and with whatever it made of it.
+    clone: RefCell<Option<Clone>>,
 }
 
 /// Of a file whose lines are followed, at most.
@@ -713,13 +717,32 @@ impl Watched {
             .take(MAX_CLONES)
             .filter_map(|dir| {
                 let clone = crate::pages::read(|| opened(&root, &dir))?.ok()?;
-                Some(Watched { dir, clone })
+                Some(Watched {
+                    root: root.clone(),
+                    dir,
+                    clone: RefCell::new(Some(clone)),
+                })
             })
             .collect()
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// What `f` makes of the clone. None where git's files there can't be read just now.
+    fn read<T>(&self, f: impl FnOnce(&Clone) -> Option<T>) -> Option<T> {
+        let mut clone = self.clone.borrow_mut();
+        let out = crate::pages::read(|| {
+            if clone.is_none() {
+                *clone = Some(opened(&self.root, &self.dir).ok()?);
+            }
+            f(clone.as_ref()?)
+        });
+        if out.is_none() {
+            *clone = None;
+        }
+        out.flatten()
     }
 
     /// A path in the clone as one in the agent's folder.
@@ -730,23 +753,27 @@ impl Watched {
     }
 
     /// `f` with a way to tell whether git is told to ignore a path, which holds only for paths it doesn't have.
-    fn with_ignored<T>(&self, f: impl FnOnce(&mut dyn FnMut(&str, bool) -> bool) -> T) -> Res<T> {
-        let index = self.index().ok_or("its index can't be read")?;
-        let mut ignored = self
-            .clone
-            .repo
-            .excludes(
-                &index,
-                None,
-                gix::worktree::stack::state::ignore::Source::WorktreeThenIdMappingIfNotSkipped,
-            )
-            .map_err(e)?;
-        Ok(f(&mut |path, folder| {
-            let mode = folder.then_some(gix::index::entry::Mode::DIR);
-            path == RUNNERS_OWN
-                || path.split('/').any(|p| p == ".git")
-                || ignored.at_entry(path, mode).is_ok_and(|p| p.is_excluded())
-        }))
+    fn with_ignored<T>(
+        &self,
+        f: impl FnOnce(&mut dyn FnMut(&str, bool) -> bool) -> T,
+    ) -> Option<T> {
+        self.read(|c| {
+            let index = c.repo.index_or_empty().ok()?;
+            let mut ignored = c
+                .repo
+                .excludes(
+                    &index,
+                    None,
+                    gix::worktree::stack::state::ignore::Source::WorktreeThenIdMappingIfNotSkipped,
+                )
+                .ok()?;
+            Some(f(&mut |path, folder| {
+                let mode = folder.then_some(gix::index::entry::Mode::DIR);
+                path == RUNNERS_OWN
+                    || path.split('/').any(|p| p == ".git")
+                    || ignored.at_entry(path, mode).is_ok_and(|p| p.is_excluded())
+            }))
+        })
     }
 
     /// The folder `at` and those in it that git isn't told to ignore, each ending in `/` (none for the clone's own).
@@ -799,14 +826,11 @@ impl Watched {
                 .unwrap_or(false)
     }
 
-    /// Read again whenever git has written it.
-    fn index(&self) -> Option<gix::worktree::Index> {
-        crate::pages::read(|| self.clone.repo.index_or_empty().ok()).flatten()
-    }
-
     fn blob(&self, path: &str) -> Option<ObjectId> {
-        let index = self.index()?;
-        index.entry_by_path(path.into()).map(|en| en.id)
+        self.read(|c| {
+            let index = c.repo.index_or_empty().ok()?;
+            index.entry_by_path(path.into()).map(|en| en.id)
+        })
     }
 
     /// What a file holds. None when it's gone, and `Some(None)` when that isn't text, or is too long to follow.
@@ -827,13 +851,12 @@ impl Watched {
         let Some(id) = self.blob(path) else {
             return Some(String::new());
         };
-        let repo = &self.clone.repo;
-        crate::pages::read(|| {
-            if repo.find_header(id).ok()?.size() > MAX_FOLLOWED {
+        self.read(|c| {
+            if c.repo.find_header(id).ok()?.size() > MAX_FOLLOWED {
                 return None;
             }
-            text(repo.find_object(id).ok()?.data.clone())
-        })?
+            text(c.repo.find_object(id).ok()?.data.clone())
+        })
     }
 
     /// The files that hold something git doesn't have, and what.
@@ -843,8 +866,7 @@ impl Watched {
             left: MAX_LOOK,
             cut: false,
         };
-        crate::pages::read(|| now(&self.clone, &self.dir, &mut new, &mut reader).ok())
-            .flatten()
+        self.read(|c| now(c, &self.dir, &mut new, &mut reader).ok())
             .unwrap_or_default()
             .into_iter()
             .filter(|(path, held)| self.blob(path) != *held || held.is_none())
