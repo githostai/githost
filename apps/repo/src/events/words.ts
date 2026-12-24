@@ -14,6 +14,7 @@
 // One thing stays in an event because nobody can take it back where it's shown either: the message a
 // review is dismissed with.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { MODS_ID } from "@githost/directory/read";
 import { listVersions, readVersion } from "@githost/lib/versions";
 import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
@@ -59,6 +60,16 @@ function wrote(event: Pick<Events.Def, "type">): Wrote | null {
   return WROTE[event.type] ?? null;
 }
 
+/** The line over whatever a mod writes (pushhooks-effects.ts signedBody). */
+const LABEL = /^<sub>[^\n]*<\/sub>\s*/;
+
+/** What somebody wrote, without a mod's label: a quote has room for few words, and says beside them who wrote them. */
+const saidIn = (row: {
+  readonly authorId: number;
+  readonly body: string;
+}): string =>
+  row.authorId === MODS_ID ? row.body.replace(LABEL, "") : row.body;
+
 const wordsOf = (
   row: {
     readonly authorId: number;
@@ -73,7 +84,7 @@ const wordsOf = (
   at: row.createdAt ?? row.submittedAt ?? 0,
   author: { accountId: row.authorId, ownerId: row.authorOwnerId },
   // A deleted comment says nothing, whatever its tombstone keeps for a restore.
-  excerpt: excerptOf((row.deletedAt ?? null) === null ? row.body : ""),
+  excerpt: excerptOf((row.deletedAt ?? null) === null ? saidIn(row) : ""),
   passages:
     (row.deletedAt ?? null) === null
       ? asks
