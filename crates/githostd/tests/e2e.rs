@@ -2404,7 +2404,7 @@ fn a_sleeping_session_resumed_in_a_turn_runs() {
     fake.wait_call(30, |c| {
         c.1 == "/api/runner/sessions/s-iris-1/state" && c.2["state"] == "running"
     });
-    // Past `wake_check_secs`: githostd's own launch, before it slept, never signed in to githost.
+    // Past `wake_check_secs`: how githostd's own launch went, before it slept, isn't held against it.
     assert!(!ends(&mut back, 9), "a session in a turn was stopped");
     let _ = back.kill();
     let _ = back.wait();
@@ -3400,6 +3400,37 @@ fn a_woken_session_slow_to_be_listed_isnt_taken_for_asleep() {
         "{:?}",
         woke.elapsed()
     );
+}
+
+/// An agent that signs in to githost before Claude Code's own command to launch it has come back did sign in: it isn't
+/// started again in its turn a minute later (githost#1009).
+#[test]
+fn a_session_that_signs_in_before_its_launch_returns_isnt_started_again() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let r = start_runner(
+        &fake,
+        json!({ "plugin_dir": plugin(), "wake_check_secs": 2 }),
+        json!({ "returnsAfterMs": 4000 }),
+    );
+    std::fs::create_dir_all(r.home.join("agents/wren")).unwrap();
+    std::fs::write(
+        r.home.join("agents/wren/.fake-claude.json"),
+        json!({ "idleMs": 30_000 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(
+        json!({ "id": "w1", "kind": "start", "agent": { "login": "wren" },
+        "session": "s-wren-1", "message": "Count the nests", "by": "owner" }),
+    );
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    std::thread::sleep(Duration::from_secs(8));
+    let records = std::fs::read_to_string(r.home.join("records.jsonl")).unwrap();
+    assert!(
+        !records.contains("hasn't asked for its sign-in"),
+        "{records}"
+    );
+    assert_eq!(roster_of(&r)[0]["runs"], 1);
 }
 
 /// githost#1015: woken for a message on a machine where Claude Code is slow to come up, an agent is waited for while its

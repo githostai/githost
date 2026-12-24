@@ -1414,7 +1414,7 @@ pub struct Runner {
     creds: RwLock<Arc<HashMap<String, (String, String)>>>,
     /// The sessions running, for the web sign-in door, replaced as `creds` is.
     live: RwLock<Arc<Vec<String>>>,
-    /// When a helper last asked for each session's token (the wake check reads it).
+    /// When a helper last asked for each session's token, since the session was last launched (the wake check reads it).
     helper_at: Mutex<HashMap<String, i64>>,
     /// From when each launched session's time to sign in to githost counts: the launch, and `awake` as it was then,
     /// or when it was last seen not to have asked its model anything since.
@@ -5074,6 +5074,9 @@ impl Runner {
     /// `told`: what it's told of its secrets. The caller has it from `ready_to_launch`, which is also the wait for what
     /// Claude Code needs of githost.
     fn launch(&self, s: &Session, prompt: String, told: &crate::secrets::Told) -> Res<Launch> {
+        // Whatever asks for its sign-in from here on is this launch's. Going by the time instead would miss one that
+        // asked before Claude Code's command came back, which can take half a minute beside a large history.
+        self.helper_at.lock().unwrap().remove(&s.session);
         // Launched again: a stop from before is no longer what its process being gone would mean,
         // and no turn of this launch has ended yet.
         let size = self
@@ -11352,7 +11355,7 @@ impl Runner {
                     });
                 }
                 if let Some(at) = s.launched_at {
-                    let asked = self.helper_at.lock().unwrap().get(&s.session).copied();
+                    let asked = self.helper_at.lock().unwrap().contains_key(&s.session);
                     // One that has asked its model nothing yet has spent nothing, and may only be slow:
                     // called one without the plugin, it would be stopped and never woken again. Its time
                     // counts from when it begins, and one that never does is tried again above.
@@ -11371,7 +11374,7 @@ impl Runner {
                     }
                     let waited = awake - counts.1;
                     drop(time_to_reach);
-                    if asked.map(|h| h >= at).unwrap_or(false) {
+                    if asked {
                         self.connected
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
