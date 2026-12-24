@@ -876,6 +876,45 @@ fn one_of_gits_own_files_that_cant_be_read_costs_only_what_needs_it() {
     }
 }
 
+/// However it was made on top of another, a commit that can't be read hides none of those before it (githost#993).
+#[test]
+fn what_a_commit_that_cant_be_read_was_made_on_is_still_saved() {
+    for how in ["merge", "revert", "cherry-pick"] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let wd = tmp("wd");
+        let url = fake.repo("r1");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        let commit = |f: &str| {
+            std::fs::write(repo.join(f), f).unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-qm", f]);
+            git(&repo, &["rev-parse", "HEAD"])
+        };
+        let main = git(&repo, &["branch", "--show-current"]);
+        git(&repo, &["switch", "-qc", "side"]);
+        commit("side");
+        git(&repo, &["switch", "-q", &main]);
+        let first = commit("first");
+        match how {
+            "merge" => git(&repo, &["merge", "-q", "--no-edit", "side"]),
+            "revert" => git(&repo, &["revert", "--no-edit", "HEAD"]),
+            _ => git(&repo, &["cherry-pick", "side"]),
+        };
+        let last = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["branch", "-qD", "side"]);
+        let object = repo.join(format!(".git/objects/{}/{}", &last[..2], &last[2..]));
+        std::fs::remove_file(&object).unwrap();
+        std::fs::write(&object, "").unwrap();
+        let branch = "ended/alice/20261223T000004Z";
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        assert_eq!(k.result, "kept", "{how}: {k:?}");
+        let has = git(&fake.bare("r1"), &["log", "--format=%H", branch]);
+        assert!(has.contains(&first), "{how}: {has}");
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
 /// An amend is how a password is taken out: what it replaced isn't saved for want of the new one (githost#993).
 #[test]
 fn a_commit_that_was_amended_away_stays_away_when_the_new_one_cant_be_read() {

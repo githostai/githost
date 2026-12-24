@@ -60,8 +60,13 @@ impl Before {
                         &b"commit: "[..],
                         b"commit (merge): ",
                         b"commit (cherry-pick): ",
+                        b"cherry-pick: ",
+                        b"revert: ",
                     ];
-                    if made.iter().any(|m| how.starts_with(m)) {
+                    // Not one that only moved the branch ahead, perhaps past many.
+                    let merged = how.starts_with(b"merge ")
+                        && how.windows(15).any(|w| w == b": Merge made by");
+                    if merged || made.iter().any(|m| how.starts_with(m)) {
                         all.insert(is, Was::Parent(was));
                     } else if how.starts_with(b"commit (amend): ") {
                         all.insert(is, Was::Amended(was));
