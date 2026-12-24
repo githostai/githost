@@ -434,6 +434,7 @@ async function collect(
         on: { kind: "computer", id: runnerId },
         before: null,
         after: {
+          name,
           kind: "local",
           createdBy: addedBy,
           madeWith: before.addedThrough,
@@ -441,18 +442,10 @@ async function collect(
       });
       if (end !== null) RunnerOps.queueEnds(context, runnerId, end.endsAt);
       for (const allowedId of Join.othersOf(row))
-        RunnerSql.changeAllowed(
-          context.sql,
-          { accountId, id: runnerId },
-          {
-            allowedId,
-            change: "added",
-            changedBy: addedBy,
-            // Said by a person signed in themselves, or on their own full-access token: a code's routes
-            // refuse any other, and a browser a token opened, before they come here (AccountDomain).
-            through: before.addedThrough ?? "session",
-            at: now,
-          },
+        RunnerOps.changeList(
+          context,
+          { accountId, id: runnerId, name },
+          { allowedId, change: "added", changedBy: addedBy, at: now },
         );
       return;
     }

@@ -78,6 +78,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/zone.ts": 3, // the time zone the viewer's browser is in, kept by their Account (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
+  "-/read/base-since.ts": 3, // what merging a pull request does now that it didn't on its old base: the comparison (1), plus the shell's 2
   "-/read/opened.ts": 3, // marking what was looked at read, in the viewer's Inbox (1), plus the shell's 2
   "-/read/reached.ts": 3, // how far the viewer got in a conversation, kept in their Inbox (1), plus the shell's 2
   "-/read/unread.ts": 3, // marking it unread again, in the viewer's Inbox (1), plus the shell's 2
@@ -241,7 +242,8 @@ export const CEILINGS: Record<string, number> = {
   // itself (auth's page read) and what it may use (2), for its header, the transcript's first page, the names, the owner's runners,
   // its activity (its acts, 4), what woke it (2) and what it hasn't pushed (1); then its goal's repository and title (2), plus the shell's 2;
   // and, waiting for a place, how many of its owner's agents run at once (1), in place of what it hasn't pushed.
-  "agents/[...name]/sessions/[id].astro": 21,
+  // And where it left wiki pages, the wiki (2) and what they'd change (2).
+  "agents/[...name]/sessions/[id].astro": 25,
   "agents/index.astro": 23, // a message refused because its readers changed: the agent by login, its chain, their names (3) and its issue's repository (1), with no stops; at most, whatever the number of agents: your organizations (2), what each agent last said (its owners, up to four of their lists, the names: 6; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), what stopped by itself (6), the titles of what the page names (1), where a row asked you in a comment, what it asked and which of those repositories you read (2, lib/account/asked-in.ts), what agents asked you and can't go on without (3, lib/home/ready.ts readQuestions), plus the shell's 2 (lib/account/spoke.ts): 23
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
@@ -256,7 +258,7 @@ export const CEILINGS: Record<string, number> = {
   "settings/runners/index.astro": 9, // the runners, whether githost runs containers, the person's computers, who added or used each (1), plus the shell's (a code adds one write)
   "settings/runners/join/[id].astro": 10, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
   "orgs/[org]/settings/runners/join/[id].astro": 13, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org, the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
-  "settings/runners/computers/[id].astro": 5, // the person's computers, the agents used on it, named together (1), plus the shell's (an answer redirects after its one write)
+  "settings/runners/computers/[id].astro": 7, // the person's computers, the agents used on it, named together (1), once an organization's agent is revoked the organizations they own (2), plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 8, // the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's (a write redirects before it)
   // Home's rows: its calls declare at most 944 read, within a budget of 1,100 (the wiki's "What the main
   // pages read"; what a merge got done, githost#218, is 44 of them, and picking who leads among 20 an owner,

@@ -8002,7 +8002,7 @@ function auditPage(now: number, by: string | null): Audit.Page {
     entry: {
       v: 1,
       act,
-      at: now - (5 - seq) * H,
+      at: now - (7 - seq) * H,
       by: {
         kind: "user",
         id: act === "accept" ? 103 : 101,
@@ -8016,8 +8016,25 @@ function auditPage(now: number, by: string | null): Audit.Page {
     },
   });
   const hopper = { kind: "account", id: 103 } as const;
+  const laptop = { kind: "computer", id: "d03051aa6c7643e3" } as const;
+  const added = { name: "sams-laptop", kind: "local", createdBy: 101 };
+  const { entry: left, ...leftIn } = entry(7, "leave", {
+    what: "computer",
+    who: null,
+    on: laptop,
+    before: { ...added, removedAs: "self" },
+    after: null,
+  });
   return {
     entries: [
+      { ...leftIn, entry: { ...left, by: null, through: null } },
+      entry(6, "join", {
+        what: "computer",
+        who: null,
+        on: laptop,
+        before: null,
+        after: added,
+      }),
       entry(5, "admin", {
         what: "role",
         who: hopper,

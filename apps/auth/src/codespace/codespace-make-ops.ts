@@ -239,6 +239,7 @@ async function make(
         on: { kind: "computer", id },
         before: null,
         after: {
+          name: displayName,
           kind: "codespace",
           createdBy: person.id,
           madeWith: null,

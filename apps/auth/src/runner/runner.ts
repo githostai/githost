@@ -373,12 +373,11 @@ interface RunnerTakes {
   readonly name: string;
 }
 
-/** A change to a computer's list, as it's recorded: who, through what (a token's or a connected app's connection's id, or "session"), when. */
+/** A change to a computer's list: who, by whom, when. */
 interface RunnerAllowedChange {
   readonly allowedId: number;
   readonly change: "added" | "removed";
   readonly changedBy: number;
-  readonly through: string;
   readonly at: number;
 }
 
