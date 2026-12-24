@@ -79,6 +79,8 @@ export default async function walk(w: Walk): Promise<void> {
     value: "north",
   });
 
+  await call("POST", "user/repos", { name: "tide-notes", private: true });
+
   const gql = async (query: string, input: unknown): Promise<string> => {
     const r = await fetch(`${base}/api/graphql`, {
       method: "POST",
@@ -114,6 +116,9 @@ export default async function walk(w: Walk): Promise<void> {
     "/orgs/harbor/settings",
     "/harbor/host/settings",
     "/harbor/host/settings/mirror",
+    // Asked once it's been told to whom: a form leads there, not a link.
+    "/harbor/host/settings?confirm=transfer&to=mara",
+    "/mara/tide-notes/settings?confirm=transfer&to=harbor",
     ...(project === undefined ? [] : [`${project}/settings`]),
   ];
   const seen = new Set<string>();
