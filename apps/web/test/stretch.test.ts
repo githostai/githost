@@ -3,12 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setZoneSource } from "../src/lib/format.ts";
 import {
+  atTime,
   beside,
   choiceOf,
   chosen,
   dayChoices,
   lengthWord,
   momentWords,
+  parted,
   stretchOf,
   stretchPath,
   stretchWords,
@@ -97,4 +99,58 @@ void test("the days to choose from go back as far as the feed, each once", () =>
   );
   assert.equal(new Set(all.map((d) => d.value)).size, 92);
   assert.equal(all.at(-1)?.value, "2026-09-24");
+});
+
+void test("a page that keeps something keeps it at every time, and from today's newest", () => {
+  inZone("America/Los_Angeles");
+  const on = {
+    path: "/harbor/host/activity",
+    keep: { ref: "refs/heads/main" },
+  };
+  const at = (q: string): unknown => atTime(new URLSearchParams(q), on, now);
+  assert.deepEqual(at("day=last-night&hour=2"), {
+    go: "/harbor/host/activity?ref=refs%2Fheads%2Fmain&from=2026-12-23T10:00Z&to=2026-12-23T11:00Z",
+  });
+  for (const newest of ["day=2026-12-23&hour=", "day=nonsense"])
+    assert.deepEqual(at(newest), {
+      go: "/harbor/host/activity?ref=refs%2Fheads%2Fmain",
+    });
+  const two = {
+    from: Date.parse("2026-12-23T10:00Z"),
+    to: Date.parse("2026-12-23T11:00Z"),
+  };
+  const named = "from=2026-12-23T10:00Z&to=2026-12-23T11:00Z";
+  assert.deepEqual(at(named), {
+    stretch: two,
+    ahead: undefined,
+    picked: { day: "2026-12-23", hour: "2" },
+  });
+  const newest = {
+    stretch: undefined,
+    ahead: undefined,
+    picked: { day: "2026-12-23", hour: "" },
+  };
+  assert.deepEqual(at(""), newest);
+  assert.deepEqual(at(named + "&before=7"), newest);
+  assert.deepEqual(at("from=2026-12-23T18:00Z&to=2026-12-23T19:00Z"), {
+    stretch: undefined,
+    ahead: {
+      from: Date.parse("2026-12-23T18:00Z"),
+      to: Date.parse("2026-12-23T19:00Z"),
+    },
+    picked: { day: "2026-12-23", hour: "10" },
+  });
+});
+
+void test("a page is parted where the stretch began, and says when it ended before that", () => {
+  const page = [{ at: 9 }, { at: 7 }, { at: 4 }, { at: 5 }];
+  assert.deepEqual(parted(page, { from: 6, to: 10 }, true), {
+    then: [{ at: 9 }, { at: 7 }],
+    earlier: [{ at: 4 }, { at: 5 }],
+    prior: 5,
+    more: false,
+  });
+  assert.equal(parted(page, { from: 1, to: 10 }, true).more, true);
+  assert.equal(parted(page, { from: 1, to: 10 }, false).more, false);
+  assert.deepEqual(parted(page, undefined, false).then, page);
 });
