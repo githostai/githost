@@ -1532,6 +1532,8 @@ function applyReceive(
         ? {}
         : {
             messages: [
+              // What didn't come, and why, before anything about what did.
+              ...refusedLines,
               ...gone.map(() => "warning: deleting a non-existent ref"),
               ...bypassed,
               ...closing,
@@ -1540,7 +1542,6 @@ function applyReceive(
               ...ignored,
               ...lfs,
               ...told.lines,
-              ...refusedLines,
             ],
           }),
       ...(told.link === null ? {} : { link: told.link }),
