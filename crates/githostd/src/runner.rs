@@ -9935,7 +9935,10 @@ impl Runner {
         let out = crate::memory::Http::new(&format!("{}/disk", c.gateway), &self.runner_token);
         let (left, failed) = kept_zip::send(login, &f.workdir, &refused, &beyond, &out);
         for l in left {
-            let download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
+            let mut download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
+            if let Some(lacks) = &l.missing {
+                download["missing"] = json!(lacks);
+            }
             match &l.repo {
                 Some(repo) => {
                     if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo && unsaved(k)) {

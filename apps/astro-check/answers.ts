@@ -99,6 +99,16 @@ const ON_PURPOSE: readonly {
     }),
   ),
   {
+    field: "away",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
+  },
+  {
+    field: "offline",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
+  },
+  {
     field: "registration",
     declared: "apps/repo/src/pushhooks/pushhooks.ts",
     why: "61's git asks first whether an answer has it, and takes one without it as this version's form. Goes in the deploy after 62 (githost#931)",
@@ -580,7 +590,8 @@ function lastRelease(root: string): string | undefined {
       "--sort=-v:refname",
       "--count=1",
       "--format=%(refname:short)",
-      "refs/remotes/origin/deploy/",
+      // Its number alone: an old clone may still hold a deploy/ branch by another name, which would sort above every release.
+      "refs/remotes/origin/deploy/[0-9]*",
     ],
     { cwd: root, encoding: "utf8" },
   )

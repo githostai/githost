@@ -73,6 +73,23 @@ const refHref = (r: StatusRef): string => issuePath(r.repo, r.number);
 const REF =
   /(?<![\w./#&@:-])(?:([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9._-]{1,100}?)#([1-9]\d{0,9})(?![\w#])|#([1-9]\d{0,9})(?![\w#])|@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\/[A-Za-z0-9._-]{1,100})?)(?![\w/]))/g;
 
+/** The one issue or pull request that words are, and nothing else, as a goal set from an issue is; null for any other words. */
+export function onlyRef(text: string): StatusRef | null {
+  const [, repo, number] = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(text.trim()) ?? [];
+  return repo === undefined || number === undefined
+    ? null
+    : { repo, number: Number(number) };
+}
+
+/**
+ * What a goal is for, in words: where it's only an issue's name, which says nothing to whoever set it, that issue's
+ * title, if the reader may see it.
+ */
+export function goalWords(sentence: string, links: RefsNow): string {
+  const ref = onlyRef(sentence);
+  return (ref === null ? null : links.get(refKey(ref))?.title) ?? sentence;
+}
+
 /**
  * The repository a `#12` alone is in, null when it isn't known. The first one named is what the status
  * is indexed by: only when that's itself a `#12` alone is it `home`.

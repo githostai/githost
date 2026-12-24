@@ -2,6 +2,7 @@
 // subrequest. The caller passes the credential the route accepts as `access.token`.
 import * as Client from "../client.ts";
 import { query } from "../client.ts";
+import type { Older } from "@githost/lib/older";
 import type * as Account from "../account/account.ts";
 import type * as Goal from "./goal.ts";
 
@@ -105,7 +106,9 @@ async function endTurn(
   const response = await Client.callAccount(access, ref, "POST", "/goal/turn", {
     json: body,
   });
-  return response.json<Goal.Turn>();
+  // An account still on deploy 61 doesn't say what was just asked: its home's word alone counts, as there.
+  const turn = await response.json<Older<Goal.Turn, "asked">>();
+  return { ...turn, asked: turn.asked ?? [] };
 }
 
 /** `POST /goal/rest`: the agent rests, its goal unmet. */

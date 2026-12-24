@@ -9622,11 +9622,16 @@ const restsWithNothing = (session: Session.Val): boolean =>
   session.doing.activity === "idle" &&
   session.doing.waits === null;
 
-/** What was kept of each repository: the files in none are the left aspect's alone (left-ops.ts). */
+/**
+ * What was kept of each repository, for the session's record. The files in none are the left aspect's alone, and so are
+ * the downloads: what one lacks is named to whoever may have it, and goes when it does (left-ops.ts).
+ */
 const inRepositories = (
   kept: Session.MovedBody["kept"],
 ): Session.MovedBody["kept"] =>
-  kept?.filter((k) => k.repo !== Inbound.NO_REPOSITORY) ?? null;
+  kept
+    ?.filter((k) => k.repo !== Inbound.NO_REPOSITORY)
+    .map((k) => ({ ...k, download: undefined })) ?? null;
 
 /** How long after a try that couldn't save all of a retired agent's work the next is asked for. */
 const SAVE_AGAIN_MS = 24 * 3600_000;

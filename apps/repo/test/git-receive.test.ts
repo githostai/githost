@@ -3020,6 +3020,30 @@ describe("RepoService POST /git/receive", () => {
     expect(await said(undefined, A, B)).not.toContain("sessions_ignored");
   });
 
+  it("tells the pusher of folders that list one name twice, and says nothing without any", async () => {
+    const r = await repository("private");
+    const said = async (folders: number, old: string, oid: string) => {
+      const twice = { folders, folder: "f".repeat(40), name: '"a.yml"' };
+      const { engine } = fakeEngine((h) =>
+        stored(h, { commits: [oid], ...(folders === 0 ? {} : { twice }) }),
+      );
+      const got = await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/topic", old, new: oid }],
+        engine,
+      );
+      return JSON.stringify(got).replaceAll('\\"', '"');
+    };
+    expect(await said(1, ZERO_OID, A)).toContain(
+      'warning: folder ffffffffff lists "a.yml" twice. git show gives one of the two and a clone the other.',
+    );
+    expect(await said(3, A, B)).toContain(
+      'warning: 3 folders list a name twice (folder ffffffffff lists "a.yml" twice).',
+    );
+    expect(await said(0, B, D)).not.toContain("twice");
+  });
+
   it("tells the pusher how many files are kept in Git LFS, once a ref moved, and says nothing without any", async () => {
     const r = await repository("private");
     const said = async (

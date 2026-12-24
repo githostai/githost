@@ -169,6 +169,11 @@ interface GoalTurn {
    * Claude app, so it's waiting on them (githost/githost#412).
    */
   readonly remoteControlLive: boolean;
+  /**
+   * What it asked people in comments in the last minute, unanswered. Its home hears of a comment from the repository, which can
+   * be after the turn it was written in has ended (githost/githost#1026).
+   */
+  readonly asked: readonly GoalAskedAt[];
 }
 
 /** POST /goal/rest: it rests, its goal unmet, or with none. */
@@ -195,6 +200,11 @@ interface GoalAskedBody {
 
 interface GoalAsk extends Pick<Session.RestOn, "on" | "repoId" | "thing"> {
   readonly account: number;
+}
+
+/** One of those, and when it was asked. */
+interface GoalAskedAt extends GoalAsk {
+  readonly at: number;
 }
 
 /** POST /goal/answered: what others wrote that a delivery just handed the agent. */
@@ -364,6 +374,7 @@ export type {
   GoalLastCall as LastCall,
   GoalRestBody as RestBody,
   GoalAsk as Ask,
+  GoalAskedAt as AskedAt,
   GoalAskedBody as AskedBody,
   GoalAnsweredBody as AnsweredBody,
   GoalOpens as Opens,
