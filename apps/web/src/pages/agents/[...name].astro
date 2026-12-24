@@ -1215,7 +1215,7 @@ const haltRunner = live === undefined ? null : (() => {
         <OnCard status={on.latest} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew || headAnswers} inCard saidHere answering={a.answering} />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
