@@ -45,6 +45,24 @@ const itsOwnStill = (context: Account.Context, q: Question.Val): boolean => {
   );
 };
 
+/** Whether what's kept of `q` may still be read, and used: its session is the agent's, and nothing has parted them. */
+const stands = (
+  context: Account.Context,
+  live: Session.Val | undefined,
+  q: Question.Val,
+): boolean => live?.id === q.session && itsOwnStill(context, q);
+
+/**
+ * Whether `q` has only run out, in a window that still has it open. The agent stands still for it there, so it's shown
+ * as open (QuestionOps.list), and an answer goes there as ever.
+ */
+const ranOut = (
+  context: Account.Context,
+  live: Session.Val | undefined,
+  q: Question.Val,
+): boolean =>
+  isLate(q) && q.ended === "expired" && QuestionOps.standing(context, q, live);
+
 /** Whether `q`, which is over for its session as `how`, can still be answered: a reply to a question of its own. */
 const goesLate = (
   context: Account.Context,
@@ -74,11 +92,11 @@ function settle(
 ): readonly Question.Val[] {
   const { sql } = context;
   const stand = QuestionSql.selectLate(sql).filter((q) => {
-    const stands = live?.id === q.session && itsOwnStill(context, q);
-    if (!stands) QuestionSql.forget(sql, q.id);
-    else if (q.ended === "expired" && live.state !== "running")
+    const kept = stands(context, live, q);
+    if (!kept) QuestionSql.forget(sql, q.id);
+    else if (q.ended === "expired" && live?.state !== "running")
       QuestionSql.setLeft(sql, q.id);
-    return stands;
+    return kept;
   });
   const past = stand.length - Question.MAX_LATE;
   for (const q of stand.slice(0, Math.max(0, past)))
@@ -210,4 +228,13 @@ async function answer(
   });
 }
 
-export { answer, goesLate, isLate, messageOf, replacedBy, settle };
+export {
+  answer,
+  goesLate,
+  isLate,
+  messageOf,
+  ranOut,
+  replacedBy,
+  settle,
+  stands,
+};

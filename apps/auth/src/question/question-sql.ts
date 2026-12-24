@@ -191,6 +191,18 @@ function setLateAnswer(
   );
 }
 
+/**
+ * One answered late, whose step was asked again and whose window then didn't take the answer: over as it was, with the
+ * answer there for the next time its step is asked. Its person has answered, and the agent has the message.
+ */
+function setToldAgain(sql: SqlStorage, id: string): void {
+  sql.exec(
+    "UPDATE Question SET ended = iif(words IS NULL, 'refused', 'told'), endedAt = lateAt, answeredAt = lateAt, " +
+      "input = NULL, live = NULL WHERE id = ? AND lateAt IS NOT NULL AND takenAt IS NULL AND endedAt IS NULL",
+    id,
+  );
+}
+
 /** What's kept of one that ended goes: nobody answers it now, and no step comes back for its answer. */
 function forget(sql: SqlStorage, id: string): void {
   sql.exec(
@@ -354,5 +366,6 @@ export {
   setLeft,
   setNotice,
   setTaken,
+  setToldAgain,
   withdraw,
 };

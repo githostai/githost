@@ -74,8 +74,11 @@ may stand on githost until it finishes.
 - **On your own computer,** the agent waits at that step for 12 hours. In a window you opened yourself, Claude Code goes on
   asking as long as the window is open, and githost takes your answer for 12 hours.
 - **In your codespace,** it waits for 30 minutes with nothing else going on there, and uses machine time meanwhile.
-- **After that, the agent goes to sleep,** and the question ends without a yes. Its page says so. Write to the agent to have it
-  carry on, and it asks again if it still needs to. An agent with a longer idle time of its own waits that long instead.
+- **After that, the agent goes to sleep.** An agent with a longer idle time of its own waits that long instead.
+  - **A question of its own stays on its page,** and you can still answer it the next morning, or later. Your answer goes to
+    the agent as a message, which wakes it. Close the question without a word, and the agent sleeps on.
+  - **A step it wanted a yes for ends without one.** The page says so. Write to the agent to have it carry on, and it asks
+    again if it still needs to.
 - **On githost's own machines,** nobody is there to ask, so nothing waits. Claude Code refuses the step, githost asks
   you, and the agent goes on with other work. Your yes is good for that step in that folder, once, for a day. You can
   take it back until the agent has used it. You're asked only for what

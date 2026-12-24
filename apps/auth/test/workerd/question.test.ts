@@ -1222,6 +1222,65 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       });
     });
 
+    it("keeps an answer its window didn't take in time, and asks nobody for another", async () => {
+      const said = await slept();
+      await reply(said, GOOD);
+      const closed = await (async () => {
+        await moveTo("running");
+        const id = await slept({
+          step: "toolu_2",
+          input: ASKS.replace("Which regions?", "Where?"),
+        });
+        const digest = (await kept(id))?.digest;
+        expect((await press(id, { digest, answer: "no" })).status).toBe(200);
+        return id;
+      })();
+      const was = [await kept(said), await kept(closed)];
+      expect(was).toMatchObject([{ ended: "told" }, { ended: "refused" }]);
+      await moveTo("running");
+      const back = async () => {
+        expect(await own({ noRule: true })).toBe(said);
+        expect(
+          await own({
+            noRule: true,
+            step: "toolu_2",
+            input: ASKS.replace("Which regions?", "Where?"),
+          }),
+        ).toBe(closed);
+      };
+      await back();
+      expect((await listed()).open.map((q) => q["state"])).toEqual([
+        "sending",
+        "sending",
+      ]);
+      // Its connection dropped before it took them.
+      await lookIn(31_000);
+      expect([await kept(said), await kept(closed)]).toMatchObject(
+        was.map((q) => ({
+          ended: q?.ended,
+          answer: q?.answer,
+          words: q?.words,
+          answeredAt: q?.answeredAt,
+          input: null,
+        })),
+      );
+      expect((await listed()).open).toEqual([]);
+      await back();
+      expect(await take(said)).toMatchObject({ answer: { replies: GOOD } });
+      expect(await take(closed)).toMatchObject({ answer: { answer: "no" } });
+      expect(await saying()).toHaveLength(1);
+    });
+
+    it("is asked anew where its answer's words have gone", async () => {
+      const id = await slept();
+      await reply(id, GOOD);
+      await inAgent((c) => {
+        QuestionSql.forget(c.sql, id);
+      });
+      await moveTo("running");
+      expect(await own({ noRule: true })).not.toBe(id);
+    });
+
     it("waits for whose computer it was asked on, and for nobody else", async () => {
       await runsOn("computer", ACCOUNTS.stranger);
       const id = await slept();
@@ -1252,6 +1311,10 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       const id = await own({ noRule: true });
       await lookIn(Question.OPEN_FOR_MS + 1);
       expect(await kept(id)).toMatchObject({ ended: "expired", input: ASKS });
+      // The agent stands still for it, and hasn't gone to sleep.
+      expect((await listed()).open).toMatchObject([
+        { id, state: "open", held: true, can: ["reply", "no"] },
+      ]);
       expect(await reply(id, GOOD)).toMatchObject({
         status: 200,
         body: { question: { state: "sending" } },
@@ -1343,6 +1406,9 @@ describe("a question of the agent's own (githost/githost#948)", () => {
           ChainSince.encode(new Map([[ACCOUNTS.person, Date.now() + 1000]])),
         );
       });
+      // Read before anything else has looked at it since.
+      expect((await listed()).open).toEqual([]);
+      expect(await kept(before)).toMatchObject({ input: ASKS });
       expect(await reply(before, GOOD)).toMatchObject({ status: 409 });
       await lookIn(0);
       expect(await kept(before)).toMatchObject({ input: null, answer: null });

@@ -261,6 +261,15 @@ function settle(
   const left: Question.Val[] = [];
   for (const q of rows) {
     const how = overBy(context, q, live, now);
+    // Answered while its laptop slept, and not taken there now that it's back: its person isn't asked again.
+    if (
+      q.lateAt !== null &&
+      q.takenAt === null &&
+      (how !== undefined || Question.stateOf(q, now) === "missed")
+    ) {
+      QuestionSql.setToldAgain(sql, q.id);
+      continue;
+    }
     if (how !== undefined) {
       if (LateOps.goesLate(context, q, how, live))
         QuestionSql.endLate(sql, q.id, how, now);
@@ -398,7 +407,12 @@ async function open(
       )
         return { moved: false, id: before.id, held: true, allowed: false };
       // Its laptop slept with it on the screen: it stands as it did, with the answer it has been given meanwhile.
-      if (LateOps.isLate(before) || before.lateAt !== null) {
+      if (
+        LateOps.isLate(before) ||
+        // Its words may have gone since: then it's asked anew.
+        (before.lateAt !== null &&
+          (before.answer === "no" || before.words !== null))
+      ) {
         QuestionSql.revive(sql, before.id, { ...body, live: from }, now);
         wrote(context, now);
         return { moved: false, id: before.id, held: true, allowed: false };
@@ -659,24 +673,33 @@ async function list(
   const { principal } = await SessionOps.requireMachineOpener(access);
   const live = liveOf(context);
   const theirs = await isTheirs(access, { principal, live });
-  const kept = QuestionSql.selectLate(context.sql).filter(LateOps.isLate);
+  const kept = QuestionSql.selectLate(context.sql).filter(
+    (q) => LateOps.isLate(q) && LateOps.stands(context, live, q),
+  );
   const places = await placesOf(
     context,
     principal.id,
     kept.map((q) => q.whose),
   );
-  const late = kept.filter((q) => places(q.whose));
+  const answerable = kept.filter((q) => places(q.whose));
+  const ranOut = (q: Question.Val): boolean => LateOps.ranOut(context, live, q);
+  const late = answerable.filter((q) => !ranOut(q));
   if (
     !theirs &&
-    late.length === 0 &&
+    answerable.length === 0 &&
     PermissionSql.selectOpen(context.sql).length === 0
   )
     throw theirComputer();
-  const open = theirs
-    ? QuestionSql.selectOpen(context.sql).filter((q) =>
-        standing(context, q, live),
-      )
-    : [];
+  const open = [
+    ...(theirs
+      ? QuestionSql.selectOpen(context.sql).filter((q) =>
+          standing(context, q, live),
+        )
+      : []),
+    ...answerable
+      .filter(ranOut)
+      .map((q): Question.Val => ({ ...q, ended: null, endedAt: null })),
+  ];
   const [first] = open;
   const there =
     first === undefined
@@ -759,11 +782,8 @@ async function answer(
     };
   }
   const asked = QuestionSql.select(sql, id);
-  // One that only ran out, in a window that's still open, goes to its plugin as ever.
   const ranOut = (q: Question.Val): boolean =>
-    LateOps.isLate(q) &&
-    q.ended === "expired" &&
-    standing(context, q, liveOf(context));
+    LateOps.ranOut(context, liveOf(context), q);
   if (
     asked !== undefined &&
     (LateOps.isLate(asked) || asked.lateAt !== null) &&
@@ -858,6 +878,7 @@ export {
   placesOf,
   settle,
   sha256Of,
+  standing,
   take,
   theirComputer,
   throughFor,
