@@ -141,9 +141,15 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await four(name, ".mb-out");
   };
-  const live = await deploy("production");
-  await stands(live, "in_progress");
+  const first = await deploy("production");
+  await stands(first, "in_progress");
   await hears("going", "It's going out to production now.");
+  await stands(first, "failure");
+  await hears(
+    "failed",
+    "It's merged, but it isn't live: putting it on production failed.",
+  );
+  const live = await deploy("production");
   await stands(live, "success");
   await hears("live", "It's live on production. Open tides.example");
   check(
@@ -154,8 +160,8 @@ export default async function walk(w: Walk): Promise<void> {
   const other = await deploy("staging");
   await stands(other, "failure");
   await hears(
-    "failed",
-    "It's merged, but it isn't live: putting it on staging failed.",
+    "one-failed",
+    "It didn't get to staging: putting it there failed.",
   );
 
   const notYet = told.locator("summary", { hasText: "Not yet…" });
