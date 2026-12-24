@@ -19,6 +19,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
+import * as LateOps from "./late-ops.ts";
 import * as Permission from "./permission.ts";
 import * as PermissionSql from "./permission-sql.ts";
 import * as Question from "./question.ts";
@@ -110,11 +111,12 @@ function aboutNow(
   }
   // A late one only to whoever may answer it: the person whose computer it was, or its organization's. While they have the
   // line, it's there at once.
-  const past = late.find(
-    (q) =>
-      (q.whose === person || q.whose === context.entity.ownerId) &&
-      ((was?.ask ?? null) !== null || now >= QuestionNoticeOps.tellAt(q)),
-  );
+  const its = LateOps.oldestFor(context, late, person);
+  const past =
+    its !== undefined &&
+    ((was?.ask ?? null) !== null || now >= QuestionNoticeOps.tellAt(its))
+      ? its
+      : undefined;
   const [step] = unheld;
   const q: Asked | undefined =
     past === undefined || (step !== undefined && step.askedAt < past.askedAt)

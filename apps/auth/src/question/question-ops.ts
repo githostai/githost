@@ -311,9 +311,13 @@ function settle(
   );
 }
 
-/** After a write to a question, in its transaction. */
+/**
+ * After a write to a question, in its transaction. Asleep, the agent's home hears whether one is still to be answered
+ * (SessionOps.recordRun).
+ */
 function wrote(context: Account.Context, now: number): void {
-  if (settle(context, liveOf(context), now, true))
+  const live = liveOf(context);
+  if (settle(context, live, now, true) || live?.state === "asleep")
     SessionOps.recordNow(context);
 }
 
