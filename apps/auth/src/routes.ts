@@ -1994,6 +1994,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "question",
+    method: "GET",
+    path: "/questions/allowed",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 0,
+    rows: { read: 110, written: 0 },
+    summary:
+      "The yeses that wait for this agent, for its own live session on githost's own machine: {allowed: [{id, tool, input, folder}]}, each step whole. Empty for any other session, and while it's suspended. The message that says a yes holds only how the step begins, since more people read an agent's messages than could read its question (githost#1004).",
+  },
+  {
+    aspect: "question",
     method: "POST",
     path: "/questions/use",
     accepts: [principal, service(FRONTS, "questions")],

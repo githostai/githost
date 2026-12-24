@@ -840,6 +840,16 @@ function ended(context: Ctx.Kept, session: string, at: number): void {
   context.ended.set(session, true);
 }
 
+/**
+ * `session` goes on, as of `at`: one ended by a start that was to go on from it, and failed, is heard and handed
+ * messages here again (githost#1018). In a transaction.
+ */
+function goesOn(context: Ctx.Kept, session: string, at: number): void {
+  WakeSql.clearEnded(context.sql, session, at);
+  // Dropped rather than judged, so the next refusal reads the row as it stands.
+  context.ended?.delete(session);
+}
+
 /** How long an ended session is kept (githost#279). */
 const SESSIONS_KEEP_MS = 86_400_000;
 
@@ -867,6 +877,7 @@ export {
   LOST_AFTER_MS,
   lost,
   ended,
+  goesOn,
   hasEnded,
   refused,
   sleeps,

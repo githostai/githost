@@ -25,6 +25,7 @@ Disallow: /*/*/commits$
 Disallow: /*/*/commits?
 Disallow: /*/*/compare$
 Disallow: /*/*/compare?
+Disallow: /*/*/compare-colors?
 Disallow: /*/*/raw?
 Disallow: /*/*/archive/
 Disallow: /*/*/releases/download/

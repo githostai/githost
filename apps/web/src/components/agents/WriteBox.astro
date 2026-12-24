@@ -21,6 +21,8 @@ import ReadersLine from "./ReadersLine.astro";
 import { aboveIt } from "../../lib/account/readers";
 import { readersField, type WriteTo } from "../../lib/account/write-to";
 import { issuePath, repoIssuesPath } from "../../lib/format";
+import { askInMessage, askShown } from "../../lib/account/ask-words";
+import { statusWords } from "../../lib/status-html";
 interface Props {
   /** Where a comment goes; null offers Message alone (nowhere the viewer may comment). */
   to: WriteTo | null;
@@ -63,8 +65,10 @@ interface Props {
   saidHere?: boolean;
   /** The id of the agent's one message shown above the box, which writing here answers: that one is read, and no other (githost#730). */
   answers?: string | null;
+  /** That message where the box is the one to show it: its question stands above the words, and it's what they answer, whatever else the page shows (githost#955). */
+  answering?: { readonly id: string; readonly text: string } | null;
 }
-const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, all, inCard = false, quiet = false, inRow = false, failed = null, saidHere = false, answers = null } = Astro.props;
+const { to, title, login, short, action, tab = "message", draft = "", chain = null, viewer = "", writerAgent = false, waits = null, all, inCard = false, quiet = false, inRow = false, failed = null, saidHere = false, answers = null, answering = null } = Astro.props;
 const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
@@ -76,7 +80,10 @@ const where = thread?.repo ?? repos[0]?.name ?? "";
 const tabHref = (t: "message" | "comment") => {
   const at = new URL(action, Astro.url);
   if (inRow) { at.searchParams.set("write", login); at.searchParams.set("as", t); }
-  else at.searchParams.set("write", t);
+  else {
+    at.searchParams.set("write", t);
+    if (answering !== null) at.searchParams.set("answer", answering.id);
+  }
   return `${at.pathname}${at.search}#write`;
 };
 const isMessage = shown === "message";
@@ -96,9 +103,15 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   <form method="post" action={action} class="write-box-form" aria-labelledby="write-h" data-write-form>
     <SendId />
     {inRow && <input type="hidden" name="to" value={login} />}
-    {saidHere && <input type="hidden" name="shown" value={Date.now()} />}
-    {answers !== null && <input type="hidden" name="answers" value={answers} />}
+    {saidHere && answering === null && <input type="hidden" name="shown" value={Date.now()} />}
+    {(answering?.id ?? answers) !== null && <input type="hidden" name="answers" value={answering?.id ?? answers} />}
     {chain !== null && <input type="hidden" name="readers" value={readersField(chain)} />}
+    {answering !== null && (
+      <div class="write-asked" data-for="message" hidden={!isMessage}>
+        <p><b>{short} asked you:</b> <q>{askShown(statusWords(askInMessage(answering.text)))}</q></p>
+        <a href={`${action}#write`}>Write about something else</a>
+      </div>
+    )}
     {failed !== null && <p class="write-failed" role="alert">{failed}</p>}
     {thread !== null && (
       <fieldset class="write-only" data-for="comment" disabled={isMessage} hidden={isMessage}>
@@ -181,6 +194,9 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   .write-tab:hover { color: var(--fg-default); }
   .write-tab[aria-selected="true"] { color: var(--fg-default); font-weight: var(--fw-semibold); border-bottom-color: var(--fg-accent); }
   .write-box-form { display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; }
+  .write-asked { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--space-parts); padding-left: var(--space-parts); border-left: 3px solid var(--border-control); font-size: var(--text-sm); }
+  .write-asked p { flex: 1 1 20rem; margin: 0; overflow-wrap: anywhere; }
+  .write-asked a { color: var(--fg-muted); }
   .write-only { border: 0; margin: 0; padding: 0; min-width: 0; }
   .write-fields { display: flex; flex-direction: column; gap: var(--space-parts); }
   [data-for][hidden] { display: none !important; }

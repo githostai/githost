@@ -537,7 +537,8 @@ export function codeReads(d: CodeReadDeps) {
     },
     /**
      * `path`: that one file's diff alone, under the engine's one-file budget (a "Load diff"). `w`:
-     * whitespace changes hidden (lib/diff-view.ts).
+     * whitespace changes hidden (lib/diff-view.ts). `hlWait`: how long to wait for syntax colors that
+     * aren't ready, in ms; `hlLate` on the answer says some weren't.
      */
     compare: (
       r: string,
@@ -546,6 +547,7 @@ export function codeReads(d: CodeReadDeps) {
         head: string;
         page?: number;
         hl?: 1;
+        hlWait?: number;
         path?: string;
         w?: boolean;
         /** Commits only: no file is diffed. */
@@ -570,6 +572,7 @@ export function codeReads(d: CodeReadDeps) {
           page: q.page,
           perPage: 250,
           hl: q.hl === 1 ? true : undefined,
+          hlWait: q.hlWait,
           path: q.path,
           files: q.files,
           ignoreWhitespace: q.w === true ? true : undefined,
