@@ -1435,6 +1435,29 @@ function takeAnswers(
   });
 }
 
+/** Somebody merged a pull request of the agent's: it waits for a review of it no more, whoever that was asked of. In the caller's transaction. */
+function takeMerge(
+  context: Account.Context,
+  merge: Pick<Goal.OnPull, "by" | "repoId" | "number" | "at">,
+): void {
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  const rest =
+    live === undefined ? null : GoalSql.selectRest(context.sql, live);
+  if (live === undefined || rest === null || rest.as !== "waiting") return;
+  const ended = (w: Session.RestOn): boolean =>
+    w.on === "review" &&
+    w.answeredAt === undefined &&
+    w.repoId === merge.repoId &&
+    w.thing === "pull/" + String(merge.number);
+  if (!rest.what.some(ended)) return;
+  setRest(context, live, {
+    ...rest,
+    what: rest.what.map((w) =>
+      ended(w) ? { ...w, account: merge.by, answeredAt: merge.at } : w,
+    ),
+  });
+}
+
 /**
  * Whether what somebody wrote, `x`, can answer `w`, asked `at`. A message says what it answers where it was written
  * under one question, or on a page that showed those by then (githost#955): another still waits, since they may never
@@ -5578,6 +5601,9 @@ const savesThere = (context: Account.Context, session: Session.Val): boolean =>
 const UNSAVED_WHY =
   "retired; its machine didn't say it saved what it hadn't pushed";
 
+/** Why it isn't on githost, as the agent's page says it: "It wasn't pushed: …" (web's left-words.ts). */
+const UNANSWERED_WHY = "its machine didn't answer";
+
 const SAVING_WHY = "retired; what it hadn't pushed is being saved";
 
 /**
@@ -5629,10 +5655,34 @@ function endOverdue(
       cause: "stop-unconfirmed",
     });
     askLeft(context, session, now);
+    // One it left has an hour of its own to be saved in (askFolder), which says so if nothing answers then either.
+    if (session.leftAt === null) noteUnanswered(context, session, now);
   }
   recompact(context);
   TranscriptOps.sessionEnded(context, session.id, now);
   endSeals(context, now);
+}
+
+/**
+ * In the caller's transaction: nothing answered a retired agent's retire on githost's own machine in its hour, so its
+ * folder is there still, and nobody knows what was saved. Its page says so, and its machine is asked again a day on, as
+ * for any it couldn't save. A late answer still settles it (noteSaved).
+ */
+function noteUnanswered(
+  context: Account.Context,
+  session: Session.Val,
+  now: number,
+): void {
+  const { entity, sql } = context;
+  if (
+    entity.type !== "Bot" ||
+    entity.retiredAt === null ||
+    session.place !== "githost" ||
+    !SessionSql.everRan(sql, session.accountId)
+  )
+    return;
+  if (LeftOps.note(context, session.runner, null, UNANSWERED_WHY, "unsaved"))
+    askSaved(context, session, now + SAVE_AGAIN_MS);
 }
 
 /**
@@ -6368,6 +6418,7 @@ async function tellRetire(
     readonly session: string;
     readonly by?: string | undefined;
     readonly over?: boolean | undefined;
+    readonly again?: boolean | undefined;
     readonly attempt?: number | undefined;
   },
 ): Promise<void> {
@@ -6380,6 +6431,14 @@ async function tellRetire(
   const retired = agent.retiredAt !== null;
   const waits = session.retiredWork === "later";
   if (!retired && (agent.revokedAt !== null || !waits)) return;
+  // Answered since, or deleted by its person: its machine isn't started for nothing.
+  if (
+    message.again === true &&
+    retired &&
+    session.place === "githost" &&
+    !LeftOps.asksAgain(context)
+  )
+    return;
   const saving = session.place === "githost" && waits;
   const why = retired ? UNSAVED_WHY : null;
   // It wasn't saved, and nobody goes on asking: a live agent hears it, as it was told it would be.
@@ -6392,7 +6451,11 @@ async function tellRetire(
           "gone",
           retired ? GONE_UNSAVED_WHY : null,
         );
-      else endSaving(context, session, why, Date.now());
+      else {
+        const now = Date.now();
+        endSaving(context, session, why, now);
+        noteUnanswered(context, session, now);
+      }
     });
     if (!retired)
       await TellingOps.tellSaved(context, agent, session, work, null);
@@ -6458,6 +6521,7 @@ async function tellRetire(
         type: "session/retire",
         session: message.session,
         by: message.by,
+        again: message.again,
         attempt: attempt + 1,
       },
       {
@@ -9751,7 +9815,7 @@ function noteSaved(
         session.runner,
         body.kept,
         body.why ?? "retired",
-        saved,
+        !saved ? "unsaved" : work === "saved" ? "saved" : "none",
       )
     )
       askSaved(context, session, now + SAVE_AGAIN_MS);
@@ -9839,15 +9903,18 @@ function noteDeleted(
     : undefined;
 }
 
-/** In the caller's transaction: its codespace is asked, at `at`, to save what its agent left there. */
+/**
+ * In the caller's transaction: its machine is asked again, at `at`, to save what its agent left there. One ask waits at
+ * a time: an answer that comes after its hour ran out moves the one that's waiting (noteUnanswered).
+ */
 function askSaved(
   context: Account.Context,
   session: Session.Ref,
   at: number,
 ): void {
-  QueueSql.enqueue(
+  QueueSql.replace(
     context.sql,
-    { type: "session/retire", session: session.id },
+    { type: "session/retire", session: session.id, again: true },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
   );
 }
@@ -11255,6 +11322,7 @@ async function tellAsleep(
     accountId: agent.accountId,
     id: message.session,
   })?.runner;
+  const goal = GoalSql.select(context.sql, agent.accountId);
   let done: boolean;
   try {
     const token = await signService({
@@ -11275,6 +11343,10 @@ async function tellAsleep(
         ...(runner === undefined ? {} : { runner }),
         ...(message.again === true ? { again: true } : {}),
         ...(message.ended === true ? { ended: true } : {}),
+        // A merge of its pull request wakes it then, to finish or to say it's done (githost#1039).
+        ...(goal !== undefined && Goal.isOpen(goal.state)
+          ? { goalOpen: true }
+          : {}),
       },
     );
     done = true;
@@ -11613,6 +11685,8 @@ export {
   sameWait,
   setRest,
   takeAnswers,
+  takeMerge,
+  requireActingFor,
   tellRested,
   tellUnheard,
   tellLink,

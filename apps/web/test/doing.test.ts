@@ -75,6 +75,17 @@ const review = {
   until: null,
 } as const;
 
+void test("what waits for its person's review says that's what it waits for", () => {
+  const waits = { waits: review, who: ADA.id };
+  assert.equal(stands("waiting", waits).review, true);
+  assert.equal(stands("waiting", { waits: review }).review, false);
+  assert.equal(
+    stands("waiting", { waits: started, who: ADA.id }).review,
+    false,
+  );
+  assert.equal(stands("asking", waits).review, false);
+});
+
 const there: AgentThere = {
   session: "s1",
   login: "ada/scout",
@@ -155,15 +166,15 @@ void test("what somebody has to put right is marked as on the agent's own page",
   }
 });
 
-void test("what its start waits for there, and that it's asleep, are the codespace's to say", () => {
+void test("what its start waits for there, and that it rests, are the codespace's to say", () => {
   const starting = { state: "starting", stands: stands("starting") } as const;
   assert.equal(how({ ...starting, needs: "room" }).words, "waiting for room");
   assert.equal(how({ ...starting, needs: "sign-in" }).yours, true);
   assert.equal(how(starting).words, "starting");
   // What its row had it doing before it slept isn't so now, nor is what it started still running.
   for (const s of [stands("working"), stands("waiting", { waits: started })]) {
-    assert.equal(how({ stands: s, state: "asleep" }).words, "asleep");
-    assert.equal(how({ stands: s }, false).words, "asleep");
+    assert.equal(how({ stands: s, state: "asleep" }).words, "resting");
+    assert.equal(how({ stands: s }, false).words, "resting");
   }
   assert.equal(
     how({ stands: stands("waiting", { waits: review }), state: "asleep" })
@@ -171,8 +182,8 @@ void test("what its start waits for there, and that it's asleep, are the codespa
     "waiting",
   );
   // Its row hasn't heard yet that it's back.
-  assert.equal(how({ stands: stands("ended") }).words, "awake");
-  assert.equal(how({}).words, "awake");
+  assert.equal(how({ stands: stands("ended") }).words, "starting");
+  assert.equal(how({}).words, "");
 });
 
 void test("the row has the words Home and its own page have", () => {
@@ -200,7 +211,7 @@ void test("in its own place its machine's word on whether it's in a turn goes fi
     "running a command",
   );
   assert.equal(howHere(undefined, stands("working")).words, "working");
-  assert.equal(howHere(undefined, undefined).words, "awake");
+  assert.equal(howHere(undefined, undefined).words, "");
 });
 
 void test("what it asked goes with it to its place, with where to answer", () => {

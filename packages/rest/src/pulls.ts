@@ -71,6 +71,7 @@ import {
   commentOrder,
   type CommentsAsked,
 } from "./body.ts";
+import { assignable } from "@githost/repo/reads";
 import { teamsSeen } from "./teams.ts";
 import {
   namesAfter,
@@ -587,10 +588,12 @@ const MAX_REVIEWERS = 15;
  * `POST /repos/:owner/:repo/pulls/:number/requested_reviewers {reviewers?, team_reviewers?}`
  * (`mode` add) or `DELETE` (remove): the pull request, as GitHub answers both. `reviewers` are
  * logins: people's, and agents' as `owner/name`. `team_reviewers` are the owning org's team slugs
- * (`slug` or `org/slug`), named by the org's Tenant on the caller's own seal, so it decides as it
- * would for them (inside the org, else its refusal). The Repo decides who may ask and who may be
- * asked (collaborators, never the author). 5 calls at most: the repository and logins in one
- * batch, the teams when any are named, the request, the names.
+ * (`slug` or `org/slug`), named by the org's Tenant on the caller's own seal: somebody it shows no teams
+ * finds none. One that names no team is an agent of that name, since gh takes any reviewer with a slash
+ * for a team and sends only what follows it (githost#1035): the owner's, or else the only one who can be
+ * asked here. The Repo decides who may ask and who may be asked (collaborators, never the author). 6
+ * calls at most: the repository and logins in one batch, the teams when any are named, who can be asked
+ * when an agent isn't the owner's, the request, the names.
  */
 export async function requestReviewers(
   deps: Deps,
@@ -604,7 +607,12 @@ export async function requestReviewers(
   const slugs = loginList(b["team_reviewers"], "team_reviewers");
   if (logins.length + slugs.length > MAX_REVIEWERS)
     throw invalid("at most " + MAX_REVIEWERS + " reviewers and teams at once");
-  const named = await repoAndLogins(deps.directory, owner, name, logins);
+  const agentLogin = (slug: string): string =>
+    (slug.includes("/") ? slug : owner + "/" + slug).toLowerCase();
+  const named = await repoAndLogins(deps.directory, owner, name, [
+    ...logins,
+    ...slugs.map(agentLogin),
+  ]);
   const d = named.repo;
   if (d === undefined) throw notFound();
   const notCollaborator = (): HttpError =>
@@ -622,13 +630,44 @@ export async function requestReviewers(
     return id;
   });
   // A request to a team that can't open it is refused, as for a person; one already made can always be withdrawn.
-  const teams = await teamIdsOf(
+  const found = await teamsBySlug(
     deps,
     d,
     slugs,
-    notCollaborator,
     mode === "add" ? d.id : undefined,
-  );
+  ).catch((e: unknown): ReadonlyMap<string, number> => {
+    if (e instanceof HttpError && [403, 404].includes(e.status))
+      return new Map();
+    throw e;
+  });
+  const teams: number[] = [];
+  const unknown: string[] = [];
+  for (const slug of slugs) {
+    const team = found.get(bareSlug(d, slug));
+    const agent = named.agents.get(agentLogin(slug))?.id;
+    if (team !== undefined) teams.push(team);
+    else if (agent !== undefined) ids.push(agent);
+    else unknown.push(slug);
+  }
+  if (unknown.length > 0) {
+    const [only = "", another] = unknown;
+    const { reviewers = [] } = await assignable(deps.reads, {
+      owner: d.owner,
+      name: d.name,
+      q: "",
+      reviewersQ: another === undefined ? only : "",
+      limit: 100,
+    });
+    for (const slug of unknown) {
+      const [agent, second] = reviewers.filter(
+        (r) =>
+          r.type === "Bot" &&
+          r.login.toLowerCase().endsWith("/" + slug.toLowerCase()),
+      );
+      if (agent === undefined || second !== undefined) throw notCollaborator();
+      ids.push(agent.id);
+    }
+  }
   const p = await requestStored(
     deps.collab,
     d.id,
@@ -656,25 +695,55 @@ export async function teamIdsOf(
   notCollaborator: (slug: string) => Error,
   opens?: number,
 ): Promise<readonly number[]> {
-  const [first] = given;
-  if (first === undefined) return [];
-  if (d.ownerType !== "Organization") throw notCollaborator(first);
-  const org = d.owner.toLowerCase() + "/";
-  const slugs = given.map((s) => {
-    const l = s.toLowerCase();
-    return l.startsWith(org) ? l.slice(org.length) : l;
+  const bySlug = await teamsBySlug(deps, d, given, opens);
+  return given.map((s) => {
+    const id = bySlug.get(bareSlug(d, s));
+    if (id === undefined) throw notCollaborator(bareSlug(d, s));
+    return id;
   });
+}
+
+/** A team's slug without its organization, which may be written before it. */
+function bareSlug(d: Pick<DirectoryRepo, "owner">, slug: string): string {
+  const l = slug.toLowerCase();
+  const org = d.owner.toLowerCase() + "/";
+  return l.startsWith(org) ? l.slice(org.length) : l;
+}
+
+/** The ids of the org's teams among `given`, by bareSlug: none where a person owns the repository. At most 1 call. */
+async function teamsBySlug(
+  deps: Deps,
+  d: Pick<DirectoryRepo, "owner" | "ownerId" | "ownerType">,
+  given: readonly string[],
+  opens?: number,
+): Promise<ReadonlyMap<string, number>> {
+  if (given.length === 0 || d.ownerType !== "Organization") return new Map();
   const { teams } = await TenantClient.teamsWhich(
     deps.tenant,
     { tenantId: d.ownerId },
-    { slugs: [...new Set(slugs)], opens },
+    { slugs: [...new Set(given.map((s) => bareSlug(d, s)))], opens },
   );
-  const bySlug = new Map(teams.map((t) => [t.slug.toLowerCase(), t.teamId]));
-  return slugs.map((s) => {
-    const id = bySlug.get(s);
-    if (id === undefined) throw notCollaborator(s);
-    return id;
-  });
+  return new Map(teams.map((t) => [t.slug.toLowerCase(), t.teamId]));
+}
+
+/** Those of the org's teams `ids` that can open the repository; `notFound`'s error for any other. At most 1 call. */
+export async function teamsThatOpen(
+  deps: Deps,
+  d: Pick<DirectoryRepo, "id" | "ownerId" | "ownerType">,
+  ids: readonly number[],
+  notFound: (id: number) => Error,
+): Promise<readonly number[]> {
+  const [first] = ids;
+  if (first === undefined) return [];
+  if (d.ownerType !== "Organization") throw notFound(first);
+  const { teams } = await TenantClient.teamsWhich(
+    deps.tenant,
+    { tenantId: d.ownerId },
+    { ids, opens: d.id },
+  );
+  const gone = ids.find((id) => !teams.some((t) => t.teamId === id));
+  if (gone !== undefined) throw notFound(gone);
+  return ids;
 }
 
 /** A list of logins in a body, [] when absent; 422 for anything else. */

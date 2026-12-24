@@ -370,8 +370,19 @@ function commandOf(input: string | null): string | undefined {
 }
 
 /** Where one command of a line ends and the next begins. What's inside quotes counts too: `partOf` only closes questions. */
-const BEFORE = /(?:^|[;&|(\n])[ \t]*$/;
+const AHEAD = ";&|(\n";
 const AFTER = /^[ \t]*(?:$|[;&|)\n]|\d*>)/;
+
+/**
+ * Whether a command of `line` begins at `at`. It walks back over the spaces alone: a pattern would read everything ahead
+ * each time, which takes seconds where a short word stands thousands of times in a long line.
+ */
+function beginsAt(line: string, at: number): boolean {
+  let i = at - 1;
+  while (line[i] === " " || line[i] === "\t") i--;
+  const before = line[i];
+  return before === undefined || AHEAD.includes(before);
+}
 
 /**
  * Whether `part` is a command that `whole` runs among others, word for word: told to ask for a push by itself, an agent
@@ -391,12 +402,52 @@ function partOf(
     at !== -1;
     at = long.indexOf(short, at + 1)
   )
-    if (
-      BEFORE.test(long.slice(0, at)) &&
-      AFTER.test(long.slice(at + short.length))
-    )
+    if (beginsAt(long, at) && AFTER.test(long.slice(at + short.length)))
       return true;
   return false;
+}
+
+/**
+ * `cd` to a whole path and then something else, the path plain or in quotes that change nothing in it. Between them only
+ * what a shell takes for a space: to it a no-break space, which `\s` takes too, is part of the word it stands beside.
+ */
+const FROM_THERE =
+  /^[ \t]*cd[ \t]+(?:"(\/[^"$`\\!\n]*)"|'(\/[^'\n]*)'|(\/[\w@%+=:,./-]*))[ \t]*&&[ \t\n]*(\S[^]*)$/;
+/** What would run even where the `cd` ahead of it failed: after a `;`, an `||`, a lone `&` or a new line. */
+const RUNS_ANYWAY = /[;\n\r]|\|\||(?<![&>])&(?![&>])/;
+/** What a `cd` leaves behind it for a command to read: the folder before, and its own last word. */
+const LEFT_BY_CD = /OLDPWD|\$\{?_|~-|(?:cd|pushd)\s+["']?-/;
+
+/**
+ * A step and the folder it runs in, said one way. An agent that wakes is back where its session began, and goes to the
+ * folder it was in as it asks again: `cd /srv/harbor && make deploy` from anywhere is `make deploy` in /srv/harbor
+ * (githost/githost#1004). Only where nothing of it would run if the folder were gone, since that would run somewhere
+ * else, and where it reads nothing the `cd` left. One match too many only asks again.
+ */
+function stepIn(
+  tool: string,
+  input: string,
+  folder: string | null,
+): { readonly input: string; readonly folder: string | null } {
+  const fields = tool === "Bash" ? fieldsOf(input) : undefined;
+  const command = fields?.get("command");
+  const [, double, single, plain, rest] =
+    typeof command === "string" ? (FROM_THERE.exec(command) ?? []) : [];
+  const there = double ?? single ?? plain;
+  if (
+    fields === undefined ||
+    there === undefined ||
+    rest === undefined ||
+    RUNS_ANYWAY.test(rest) ||
+    LEFT_BY_CD.test(rest)
+  )
+    return { input, folder };
+  return {
+    input: JSON.stringify(
+      Object.fromEntries([...fields, ["command", rest] as const]),
+    ),
+    folder: there.length > 1 ? there.replace(/\/$/, "") : there,
+  };
 }
 
 /** Whether a yes may be given on githost to this: all of it has been shown, `input` being what was given, uncut and unmasked.
@@ -405,5 +456,5 @@ const mayAllow = (tool: string, input: string | null): boolean =>
   input !== null &&
   !["other", "question"].includes(askedTool(tool, input).kind);
 
-export { askedTool, MAX_ASKS, mayAllow, partOf, sameStep };
+export { askedTool, MAX_ASKS, mayAllow, partOf, sameStep, stepIn };
 export type { AskedChoice, AskedQuestion, AskedText, AskedTool };

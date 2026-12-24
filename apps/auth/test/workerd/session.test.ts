@@ -4133,6 +4133,140 @@ describe("an agent revoked or retired while its session runs", () => {
     expect(await jobs()).toHaveLength(asked);
   });
 
+  describe("retired on githost's machine, which answers nothing in its hour (githost/githost#1036)", () => {
+    /** What the page has of its work, and when its machine is asked again. */
+    const left = (): Promise<{
+      rows: readonly unknown[];
+      again: readonly unknown[];
+    }> =>
+      inAccount(AGENT, (c) => ({
+        rows: LeftSql.selectAll(c.sql).map((l) => ({
+          folder: l.folder,
+          why: l.why,
+          download: l.download,
+          tries: l.tries,
+        })),
+        again: c.sql
+          .exec(
+            "SELECT scheduled FROM actor_queue WHERE type = 'session/retire' AND json_extract(payload, '$.again') = 1",
+          )
+          .toArray(),
+      }));
+    const unanswered = {
+      folder: ".",
+      why: "its machine didn't answer",
+      download: null,
+      tries: 1,
+    };
+
+    /** Retired as it ran (`up`), or after a stop as it slept, and its hour is up. */
+    const over = async (was: "up" | "stopped"): Promise<string> => {
+      if (was === "stopped") {
+        const { id } = await retiredStopped();
+        await inAccount(AGENT, async (c) => {
+          const retiredAt = AccountSql.select(c.sql)?.retiredAt ?? 0;
+          AccountSql.update(c.sql, {
+            accountId: AGENT,
+            retiredAt: retiredAt - Session.LAST_HOUR_MS,
+          });
+          await SessionOps.tellRetire(c, { session: id, over: true });
+        });
+        return id;
+      }
+      const { id } = await running();
+      await inAccount(AGENT, (c) => {
+        c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", id);
+      });
+      await call(AGENT, await seal("person"), "POST", "/retire", {});
+      await runDurableObjectAlarm(stubOf("agent"));
+      await inAccount(AGENT, async (c) => {
+        c.sql.exec(
+          "UPDATE Session SET since = ? WHERE id = ?",
+          Date.now() - Session.LAST_HOUR_MS,
+          id,
+        );
+        await SessionOps.tellStop(c, { session: id });
+      });
+      expect(await newest()).toMatchObject({ id, state: "ended" });
+      return id;
+    };
+
+    it.each(["up", "stopped"] as const)(
+      "its page says its work isn't on githost, and its machine is asked again a day on: %s",
+      async (was) => {
+        await over(was);
+        const { rows, again } = await left();
+        expect(rows).toEqual([unanswered]);
+        expect(again).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ["saved", { work: "saved" }],
+      ["it had no folder", { work: "none" }],
+    ] as const)(
+      "a late answer settles it, and its machine isn't started again: %s",
+      async (_, said) => {
+        const id = await over("up");
+        await move(
+          moveOf(id, 9, "ended", { why: "retired", cause: "retired", ...said }),
+        );
+        expect((await left()).rows).toEqual([]);
+        const before = await jobs();
+        await inAccount(AGENT, (c) =>
+          SessionOps.tellRetire(c, { session: id, again: true }),
+        );
+        expect(await jobs()).toEqual(before);
+      },
+    );
+
+    it("a failure that comes late keeps one ask waiting, not two", async () => {
+      const id = await over("up");
+      await move(
+        moveOf(id, 9, "ended", {
+          why: "retired; its folder was kept: its runner didn't answer within 25 minutes",
+          cause: "retired",
+          work: "later",
+        }),
+      );
+      const { rows, again } = await left();
+      expect(rows).toMatchObject([{ folder: ".", tries: 2 }]);
+      expect(again).toHaveLength(1);
+    });
+
+    it("asked again, its machine has the retire once more", async () => {
+      const id = await over("up");
+      const before = (await jobs()).length;
+      await inAccount(AGENT, (c) =>
+        SessionOps.tellRetire(c, { session: id, again: true }),
+      );
+      // By nobody: githost asks it by itself.
+      const asked = (await jobs()).slice(before);
+      expect(asked).toMatchObject([{ spec: { kind: "retire", session: id } }]);
+      expect(asked[0]).not.toHaveProperty("spec.by");
+    });
+
+    it("says nothing where nothing ever ran in it", async () => {
+      const { id } = await running();
+      await inAccount(AGENT, (c) => {
+        c.sql.exec(
+          "UPDATE Session SET place = 'githost', nativeId = NULL WHERE id = ?",
+          id,
+        );
+      });
+      await call(AGENT, await seal("person"), "POST", "/retire", {});
+      await inAccount(AGENT, async (c) => {
+        c.sql.exec(
+          "UPDATE Session SET since = ? WHERE id = ?",
+          Date.now() - Session.LAST_HOUR_MS,
+          id,
+        );
+        await SessionOps.tellStop(c, { session: id });
+      });
+      expect((await left()).rows).toEqual([]);
+    });
+  });
+
   it("stopped asleep in a codespace and then retired, has its work saved at the next start; on a computer, ends as before", async () => {
     const { id } = await retiredStopped("codespace");
     expect(await newest()).toMatchObject({ retiredWork: "later" });
@@ -6393,6 +6527,20 @@ function afterAnswer(
 }
 
 describe("moves", () => {
+  it("tells the agent's Inbox no open goal once the agent has said it's done (githost#1039)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const said = await call(AGENT, await seal("agent"), "POST", "/goal/claim", {
+      evidence: [],
+    });
+    expect(said.status, JSON.stringify(said.body)).toBeLessThan(300);
+    await move(moveOf(id, 2, "asleep"));
+    const asleep = await asleepSent();
+    expect(asleep).toHaveLength(1);
+    expect(asleep[0]?.body).not.toHaveProperty("goalOpen");
+  });
+
   it("apply in seq order, from the session's runner only; asleep tells the agent's Inbox", async () => {
     await world();
     const id = await started();
@@ -6409,7 +6557,7 @@ describe("moves", () => {
     });
     const asleep = await asleepSent();
     expect(asleep).toHaveLength(1);
-    expect(asleep[0]?.body).toMatchObject({ sessionId: id });
+    expect(asleep[0]?.body).toMatchObject({ sessionId: id, goalOpen: true });
     await move(
       moveOf(id, 4, "ended", {
         why: "stopped",

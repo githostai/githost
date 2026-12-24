@@ -1023,15 +1023,21 @@ type WaitingRow = {
   readonly newestAt: number;
 };
 
+/** A pull request the agent opened has merged, and it hasn't heard: the merge came to it as its author. */
+const MERGED =
+  "(json_extract(s.now_facets, '$.state[0]') = 'merged' AND json_extract(s.now_facets, '$.state[2]') = 'state_change' " +
+  "AND json_extract(s.seen_facets, '$.state[0]') IS NOT 'merged')";
+
 /**
  * What waits unacked in the channel (in a session's hands or not), oldest first: the wake's causes. A line whose
  * every part was only sent waits for the agent's next pause, so it's no cause, and neither is one
- * the agent's token wouldn't let it take.
+ * the agent's token wouldn't let it take. With `merges`, a merge of its own pull request is one too (githost#1039).
  */
 function waitingSlots(
   sql: SqlStorage,
   limit: number,
   scope: Inbox.Scope | null,
+  merges = false,
 ): WaitingRow[] {
   const scoped = scopeTerm(scope, "th");
   return sql
@@ -1042,7 +1048,9 @@ function waitingSlots(
         " AND (s.reach IS NULL OR s.reach != 'send') " +
         // Only what's ready for the agent wakes it, or a comment that asks it to look now, told with
         // something it's only in: that alone waits for its next turn (githost#96).
-        "AND (s.reach = 'now' OR th.reason IN (SELECT value FROM json_each(?))) AND " +
+        "AND (s.reach = 'now' OR th.reason IN (SELECT value FROM json_each(?))" +
+        (merges ? " OR " + MERGED : "") +
+        ") AND " +
         scoped.sql +
         " ORDER BY s.at, s.key LIMIT ?",
       LANE.now,

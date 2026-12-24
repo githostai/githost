@@ -236,7 +236,11 @@ function Count({
   );
 }
 
-/** One file's changed lines: read again when the file changes, the old ones staying until the new are here. */
+/** Its commits changed this file as well as what isn't committed: the two together are more than either. */
+const inBoth = ({ loose, added, deleted }: ChangedFile): boolean =>
+  loose != null && (loose.added !== added || loose.deleted !== deleted);
+
+/** One file's changed lines, first those no commit has yet where it has both: read again when the file changes, the old ones staying until the new are here. */
 export function Lines({
   whose,
   clone,
@@ -251,29 +255,41 @@ export function Lines({
 }): ReactNode {
   const [lines, setLines] = useState<readonly DiffLine[] | null>(null);
   const [cut, setCut] = useState(false);
+  const [all, setAll] = useState(false);
+  /** The lines here are only what isn't committed, which a machine from before it could tell them apart doesn't say. */
+  const [part, setPart] = useState(false);
+  const both = inBoth(file);
+  const loose = both && !all;
   const [failed, setFailed] = useState(false);
   const asked = useRef(0);
   useEffect(() => {
     const mine = ++asked.current;
     void (async () => {
       const res = await fetch(
-        machineUrl(whose, "diff", { path: clone, file: file.path }),
+        machineUrl(whose, "diff", {
+          path: clone,
+          file: file.path,
+          ...(loose && { loose: "1" }),
+        }),
         { credentials: "same-origin" },
       ).catch(() => null);
       if (mine !== asked.current) return;
       setFailed(res?.ok !== true);
       if (res?.ok !== true) return;
-      const { diff, truncated } = (await res.json()) as {
+      const said = (await res.json()) as {
         diff: string;
         truncated: boolean;
+        loose?: boolean | undefined;
       };
+      const { diff, truncated } = said;
       const at = diff.startsWith("@@") ? 0 : diff.indexOf("\n@@") + 1;
       setLines(
         at === 0 && !diff.startsWith("@@") ? [] : parsePatch(diff.slice(at)),
       );
       setCut(truncated);
+      setPart(said.loose === true);
     })();
-  }, [whose, clone, file.path, file.mtime, file.added, file.deleted]);
+  }, [whose, clone, file.path, file.mtime, file.added, file.deleted, loose]);
   if (failed && lines === null)
     return <p className="mc-failed">Its lines couldn't be read.</p>;
   if (lines === null) return <p className="mc-loading">Reading…</p>;
@@ -283,7 +299,7 @@ export function Lines({
         No lines to show: it isn't text, or only its name changed.
       </p>
     );
-  return (
+  const table = (
     <div
       className="ch-lines"
       tabIndex={0}
@@ -325,5 +341,21 @@ export function Lines({
       </table>
       {cut && <p className="mc-cut">Only its first 512 KB show here.</p>}
     </div>
+  );
+  if (!both || (!part && !all)) return table;
+  return (
+    <>
+      <p className="ch-part">
+        {part
+          ? "Only what isn't committed yet."
+          : "With what its commits changed."}{" "}
+        <button type="button" className="btn-link" onClick={() => setAll(!all)}>
+          {all
+            ? "Show only what isn't committed"
+            : "Show what its commits changed too"}
+        </button>
+      </p>
+      {table}
+    </>
   );
 }

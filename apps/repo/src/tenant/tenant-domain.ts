@@ -1886,12 +1886,16 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /reach/teams": {
         TenantAuth.requireInsideOrAdmin(access);
         const limit = limitParam(url, PAGE);
-        const teams = ReachSql.listTeams(
-          context.sql,
-          intParam(url, "after", 0),
-          limit,
-          skipParam(url),
-        );
+        const slug = url.searchParams.get("slug");
+        const teams =
+          slug === null
+            ? ReachSql.listTeams(
+                context.sql,
+                intParam(url, "after", 0),
+                limit,
+                skipParam(url),
+              )
+            : ReachSql.listTeamsBySlug(context.sql, slug, limit);
         const last = teams.at(-1);
         const answer: TeamsAnswer = {
           teams,
