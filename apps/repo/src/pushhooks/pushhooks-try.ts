@@ -1014,12 +1014,7 @@ async function onEvent(
     payload: t.body,
     sender,
     about: aboutOf(w, t.body, hiddenDraft(ev)),
-    mod: modOf(
-      name,
-      t.body,
-      ev.subject.kind === "member" ? null : sender,
-      b.landed,
-    ),
+    mod: modOf(t.body, b.landed),
   };
   const after = (_: number, act: Acts.Id | null): After => ({
     ...afterEvent(

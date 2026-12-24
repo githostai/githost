@@ -467,7 +467,7 @@ void describe("mods on serve:system, from docs/using/mods.md", () => {
     strictEqual(field(comment, "user", "login"), "githost-mods[bot]");
     match(
       String(field(comment, "body")),
-      /^<sub>mod \[migrations\/migrationsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/migrations\.ts\) in \S+, on push by acceptance-agents\/cy · \S+ answers for it<\/sub>/,
+      /^<sub>\*\*Automatic message, set up by \S+\*\* · mod \[migrations\/migrationsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/migrations\.ts\)<\/sub>/,
     );
     const notice = await until(
       "notice",
@@ -506,7 +506,7 @@ void describe("mods on serve:system, from docs/using/mods.md", () => {
     strictEqual(field(comment, "user", "login"), "githost-mods[bot]");
     match(
       String(field(comment, "body")),
-      /^<sub>mod \[triage\/needsSteps\]\(\S+\) in \S+, on issues\.labeled by acceptance-agents\/cy · acceptance-agents\/ana answers for it<\/sub>/,
+      /^<sub>\*\*Automatic message, set up by acceptance-agents\/ana\*\* · mod \[triage\/needsSteps\]\(\S+\)<\/sub>/,
     );
 
     const cys = await clone("tracker", cy);
@@ -644,7 +644,7 @@ export function register(on) {
     );
     match(
       String(field(await commentOn("several", issue, /Welcome/), "body")),
-      /^<sub>mod \[triage\/greet\]\(\S+\/\.githost\/mods\/triage\.ts\)[^\n]*acceptance-agents\/cy answers for it<\/sub>/,
+      /^<sub>\*\*Automatic message, set up by acceptance-agents\/cy\*\* · mod \[triage\/greet\]\(\S+\/\.githost\/mods\/triage\.ts\)<\/sub>/,
     );
 
     // A file that doesn't load is refused by its name, and the mods stay.
@@ -707,7 +707,7 @@ export function register(on) {
     strictEqual(field(steps, "outcome"), "pass", JSON.stringify(steps));
     match(
       String(field(list(field(steps, "comments"))[0], "body")),
-      /answers for it<\/sub>\n\nWhat are the steps to reproduce it\?$/,
+      /needsSteps<\/sub>\n\nWhat are the steps to reproduce it\?$/,
     );
 
     // The same from an agent's own tools, which give it no token to send that route.
@@ -1065,7 +1065,13 @@ export function register(on) {
     await call(ada.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
     // One that a mod asked about, and whoever opened it answered, still waits for somebody who works here.
     const asks = await push(adas, "main", {
-      ".githost/mods/ask-for-more.ts": offered("ask-for-more"),
+      ".githost/mods/asks.ts": `export const permissions = { issues: "write" };
+export function register(on) {
+  on("issues.opened", { from: "anyone" }, function asks($, e) {
+    if (e.issue.title === "Help") $.comment({ issue: e.issue.number }, "What happened?");
+  });
+}
+`,
     });
     ok(asks.ok, asks.said);
     await call(max.token, "POST", `${V3}/issues`, { title: "Help" });

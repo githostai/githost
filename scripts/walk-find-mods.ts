@@ -51,19 +51,19 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(`**/${name}/mods`);
   await four("cards", `/${name}/mods`);
   // Low on the card, on its last line, where there's no title.
-  const card = page.locator(".mod-card", { hasText: "Ask for more" });
+  const card = page.locator(".mod-card", { hasText: "Hear about issues" });
   const at = await card.boundingBox();
   await card.click({
     position: { x: 40, y: Math.max((at?.height ?? 20) - 8, 1) },
   });
-  await page.waitForURL("**/mods/ask-for-more");
+  await page.waitForURL("**/mods/unanswered-issues");
   check(
     "a mod about somebody outside says that nobody can here",
     (await page.locator(".offer-facts").innerText()).includes(
       "This repository is private",
     ),
   );
-  await four("private", `/${name}/mods/ask-for-more`);
+  await four("private", `/${name}/mods/unanswered-issues`);
 
   // Tried on something made up before it's added: filled in with what it refuses, then with what it lets in.
   const tryIt = async (path: string, field: string, value: string) => {

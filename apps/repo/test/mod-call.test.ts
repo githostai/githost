@@ -27,8 +27,7 @@ import { testSeal } from "./seal.ts";
 const AT = 1_765_000_000_000;
 const OWNER = 11;
 const RUN = 40;
-const LINE =
-  "mod greet in octo/demo, on issues.opened by ana · octo answers for it";
+const LINE = "**Automatic message, set up by octo** · mod greet";
 const RATE = "/push-hooks/calls/rate";
 
 interface World {

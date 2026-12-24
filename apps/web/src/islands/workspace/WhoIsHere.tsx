@@ -91,7 +91,7 @@ export function WhoIsHere(props: {
           <li key={a.session} className={yours ? "yours" : undefined}>
             <a
               href={placeInCodespace(codespace, a.login)}
-              className={words === "asleep" ? "asleep" : undefined}
+              className={words === "resting" ? "resting" : undefined}
             >
               <span
                 className="mark critter square"

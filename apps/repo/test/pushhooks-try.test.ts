@@ -407,7 +407,7 @@ describe("a trial of an event", () => {
     expect(h.comments).toHaveLength(1);
     expect(h.comments[0]).toMatchObject({ on: { issue: 2 }, refused: null });
     expect(h.comments[0]?.body).toMatch(
-      /^<sub>mod new\/greet in \S+, on issues\.opened by \S+ · octo answers for it<\/sub>\n\nHello\.$/,
+      /^<sub>\*\*Automatic message, set up by octo\*\* · mod new\/greet<\/sub>\n\nHello\.$/,
     );
     // An earlier one, by the issue it's about; and the same again, by the id a trial gave.
     const first = await w.tried(one("issues.opened", "greet", sayHello), {

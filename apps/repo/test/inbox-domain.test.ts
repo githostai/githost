@@ -6943,6 +6943,53 @@ describe("the agents' channel and the wake", () => {
     ]);
   });
 
+  it("wakes an agent asleep with its goal open when somebody merges its pull request, and lets one that said it's done sleep on (githost#1039)", async () => {
+    const merged = (event: string, state = "merged"): Inbox.Delivery =>
+      delivery(7, {
+        event,
+        subject: {
+          type: "PullRequest",
+          number: 7,
+          title: "Tides",
+          url: "/repos/" + String(REPOS.personRepo) + "/pulls/7",
+        },
+        reason: "state_change",
+        state: { v: 5, now: { state }, was: { state: "open" } },
+      });
+    const sleeps = async (goalOpen: boolean): Promise<string> => {
+      const name = await fresh("agent");
+      await ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-1",
+        at: 0,
+        ...(goalOpen ? { goalOpen: true } : {}),
+      });
+      return name;
+    };
+    const open = await sleeps(true);
+    await deliver(open, merged("g1"));
+    await settle(open, 2 * 60_000);
+    expect(said()).toMatchObject([
+      { kind: "wake", agentId: A.agent, authors: [A.stranger] },
+    ]);
+    // Closed without a merge, it's told and sleeps on; so does one whose goal is done.
+    fake.wakes.length = 0;
+    const shut = await sleeps(true);
+    await deliver(shut, merged("g2", "closed"));
+    await settle(shut, 2 * 60_000);
+    const done = await sleeps(false);
+    await deliver(done, merged("g3"));
+    await settle(done, 2 * 60_000);
+    expect(said()).toEqual([]);
+    // It fell asleep before it heard of the merge.
+    await ok(done, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-2",
+      at: 1,
+      goalOpen: true,
+    });
+    await settle(done, 2 * 60_000);
+    expect(said()).toHaveLength(1);
+  });
+
   it("wakes a session that sleeps again without listening on the backoff, never at once", async () => {
     const name = await fresh("agent");
     const first = await openChannel(name);

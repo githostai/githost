@@ -15,7 +15,9 @@
 // (githost#926).
 //
 // With LATE=1 the agent asks once more at the end, and its computer goes: the question is answered once githost has
-// taken the agent for asleep, and the computer starts again with nothing of Claude Code's running (githost#1004).
+// taken the agent for asleep, and the computer starts again with nothing of Claude Code's running (githost#1004). Then
+// a command is allowed the same way: the agent runs it when it asks for the same again, nobody is asked twice, and the
+// yes is used up.
 //
 // With UNTOLD=1 it ends with questions githost isn't shown the words of, each answered at the computer (githost#1005):
 // where a data rule applies, where Claude Code doesn't say whether one does, and in a window its person opened by hand
@@ -56,7 +58,7 @@ const LATE = process.env["LATE"] === "1";
 export const minutes =
   15 +
   (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20) +
-  (LATE ? 25 : 0) +
+  (LATE ? 50 : 0) +
   (UNTOLD ? 15 : 0);
 
 const BOX = "githost-walk-question";
@@ -142,6 +144,9 @@ const LATER = {
   ],
 };
 const LATE_WORDS = "Tie up on the lee side.";
+const LATE_NO = "Once was enough.";
+/** What it's allowed to run after it has gone to sleep: a line each time, to count them by. */
+const LATE_STEP = "echo again >> ~/late-steps";
 const WHILE_ASLEEP = "Written while its computer slept.";
 /** From when a sleep is long enough to see what becomes of an agent that rests there. */
 const RESTS_FROM_S = 25 * 60;
@@ -711,47 +716,63 @@ exit $s`;
     await shot("4-after", true);
 
     if (LATE) {
-      step("answers once the computer has gone");
-      const sent = await api("POST", `${at}/messages`, {
-        text: `One more.\nCALL AskUserQuestion ${JSON.stringify(LATER)}`,
-      });
-      check("it's asked for one more", sent.status === 201, sent.status);
-      await told("Which quay?");
-      docker("pause", BOX);
-      docker("network", "disconnect", "bridge", BOX);
-      const went = Date.now();
       const open = async () =>
         arr(obj((await api("GET", `${at}/questions`)).body)["open"]).map((q) =>
           obj(q),
         );
-      // From when its computer goes until githost takes the agent for asleep, the question is there to be read too.
-      let gaps = 0;
-      await until("githost takes the agent for asleep", 20 * 60, async () => {
-        const [one] = await open();
-        if (one?.["state"] === "late") return true;
+      const write = async (text: string): Promise<void> => {
+        const sent = await api("POST", `${at}/messages`, { text });
+        check(
+          "what's written to it is taken",
+          sent.status === 201,
+          sent.status,
+        );
+      };
+      /** The computer goes with a question open, and its page shows it until githost takes the agent for asleep, and after. */
+      const goes = async (picture: string): Promise<void> => {
+        docker("pause", BOX);
+        docker("network", "disconnect", "bridge", BOX);
+        const went = Date.now();
+        // From when its computer goes until githost takes the agent for asleep, the question is there to be read too.
+        let gaps = 0;
+        await until("githost takes the agent for asleep", 20 * 60, async () => {
+          const [one] = await open();
+          if (one?.["state"] === "late") return true;
+          await page.goto(`${base}/agents/${login}#question`);
+          // It may have been taken for asleep since.
+          if (!(await card.isVisible())) {
+            const [now] = await open();
+            if (now?.["state"] !== "late") gaps += 1;
+            console.log(
+              `  no question on its page ${String(Math.round((Date.now() - went) / 1000))} s after it went: ${JSON.stringify(now?.["state"])}`,
+            );
+          }
+          await sleep(20_000);
+          return false;
+        });
+        check("until then the question stays on its page", gaps === 0, gaps);
+        console.log(
+          `  late ${((Date.now() - went) / 60_000).toFixed(1)} min after it went`,
+        );
         await page.goto(`${base}/agents/${login}#question`);
-        // It may have been taken for asleep since.
-        if (!(await card.isVisible())) {
-          const [now] = await open();
-          if (now?.["state"] !== "late") gaps += 1;
-          console.log(
-            `  no question on its page ${String(Math.round((Date.now() - went) / 1000))} s after it went: ${JSON.stringify(now?.["state"])}`,
-          );
-        }
-        await sleep(20_000);
-        return false;
-      });
-      check("until then the question stays on its page", gaps === 0, gaps);
-      console.log(
-        `  late ${((Date.now() - went) / 60_000).toFixed(1)} min after it went`,
-      );
-      await page.goto(`${base}/agents/${login}#question`);
-      const shown = await card.isVisible();
-      check("its page shows the question it fell asleep on", shown);
-      // An address that asks for a question has the page look for one, whatever its session says.
-      if (!shown)
-        await page.goto(`${base}/agents/${login}?question=next#question`);
-      await looks("5-late");
+        const shown = await card.isVisible();
+        check("its page shows the question it fell asleep on", shown);
+        // An address that asks for a question has the page look for one, whatever its session says.
+        if (!shown)
+          await page.goto(`${base}/agents/${login}?question=next#question`);
+        await looks(picture);
+      };
+      const comesBack = async (): Promise<void> => {
+        docker("unpause", BOX);
+        docker("restart", "-t", "1", BOX);
+        docker("network", "connect", "bridge", BOX);
+        await standsBy();
+      };
+
+      step("answers a question once the computer has gone");
+      await write(`One more.\nCALL AskUserQuestion ${JSON.stringify(LATER)}`);
+      await told("Which quay?");
+      await goes("5-late");
       await card.getByText("Inner quay", { exact: true }).tap();
       await card.getByRole("textbox").first().fill(LATE_WORDS);
       await card.getByRole("button", { name: "Answer", exact: true }).tap();
@@ -761,10 +782,7 @@ exit $s`;
       );
       await looks("5b-late-answered");
       const turns = model.asked.length;
-      docker("unpause", BOX);
-      docker("restart", "-t", "1", BOX);
-      docker("network", "connect", "bridge", BOX);
-      await standsBy();
+      await comesBack();
       const back = Date.now();
       await until("the agent hears the late answer", 600, () =>
         model.asked
@@ -780,6 +798,52 @@ exit $s`;
       check("nobody is asked again", (await open()).length === 0);
       await page.reload();
       await shot("5c-late-heard", true);
+
+      step("allows a step once the computer has gone");
+      // A made-up model makes each call once. Described anew, it's another call to it, and the same step to githost.
+      const call = (description: string): string =>
+        `CALL Bash ${JSON.stringify({ command: LATE_STEP, description })}`;
+      const ran = (): number =>
+        inside("cat ~/late-steps 2>/dev/null || true")
+          .split("\n")
+          .filter((l) => l !== "").length;
+      await write(`One command.\n${call("Add a line")}`);
+      await told(LATE_STEP);
+      await goes("5d-late-step");
+      const id = String((await open())[0]?.["id"]);
+      await card.getByRole("button", { name: "Allow once" }).tap();
+      await says(
+        "the page says it waits for the agent",
+        /runs it when it gets/,
+      );
+      await looks("5e-late-allowed");
+      await write(`Carry on with it.\n${call("Add the line")}`);
+      await comesBack();
+      await until("the step runs", 600, () => ran() > 0);
+      await sleep(10_000);
+      check("it ran once, and nobody was asked", ran() === 1, ran());
+      const stand = (await open()).map((q) => q["state"]);
+      check("nothing is open", stand.length === 0, stand);
+      // What's over is on the page for whoever has its address, as the notice does.
+      await page.goto(`${base}/agents/${login}?question=${id}#question`);
+      await says("the page says that it ran", /ran it\./);
+      await looks("5f-late-ran");
+      // The yes was for once.
+      await write(`Once more.\n${call("Add another line")}`);
+      await until("it asks for the same again", 180, async () =>
+        (await open()).some((q) => q["state"] === "open"),
+      );
+      check("the yes was used up", ran() === 1, ran());
+      await told(LATE_STEP);
+      await card.getByText("Don't allow…").tap();
+      await card.getByRole("textbox").fill(LATE_NO);
+      await card
+        .getByRole("button", { name: "Don't allow", exact: true })
+        .tap();
+      await until("the agent hears the no", 60, () =>
+        model.asked.some((a) => a.includes(LATE_NO)),
+      );
+      check("the agent heard the no, and it didn't run", ran() === 1, ran());
     }
 
     // Last, as a data rule that has once applied holds a conversation for good, and the first agent has the plugin too.

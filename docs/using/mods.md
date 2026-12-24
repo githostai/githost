@@ -393,11 +393,11 @@ an issue, `"issues.labeled"` that one.
   who can't read the repository is told anything.
 - **`$.comment({pull: n} | {issue: n}, body)`** comments on a pull request or an issue as
   the repository's own bot, `githost-mods[bot]`, never as whoever set it off (see "Who it
-  acts as"). It starts with a line in small type saying which mod made it, in which repository, on what and by
-  whom, and who answers for it:
-  `mod triage/needsSteps in acceptance/notes, on issues.labeled by cy · ana answers for it`. The mod's name
-  links to its file at the commit that brought in the version that ran, and whoever answers for it is
-  whoever githost saw push or merge that version, never a commit's author line. A number
+  acts as"). It starts with a line in small type for somebody who has never heard of mods:
+  `Automatic message, set up by ana · mod triage/needsSteps`. The mod's name
+  links to its file at the commit that brought in the version that ran, and whoever set it up is
+  whoever githost saw push or merge that version, never a commit's author line. That's who answers for it.
+  What set the mod off is with its runs, on the Mods page. A number
   that's neither a pull request nor an issue, or a write the bot can't make, fails the hook's run, saying so; the hook's other
   effects still apply.
 - **`$.start({goal?, message})`** starts an agent, named in the hook's matcher and never inside the
@@ -492,8 +492,8 @@ an issue, `"issues.labeled"` that one.
     and only someone who can picks the agent a mod starts`.
 
 - **Naming an agent wakes it:** an agent `$.notify` is to, or a comment mentions (the first 5 in each),
-  is asked to look now, as a writer's @-mention asks. A working one hears it after the step it's on, and an
-  asleep one wakes for it. An agent hears it when it next pauses or starts instead when:
+  is asked to look now, as a writer's @-mention asks. A working one hears it after the step it's on, and a
+  resting one wakes for it. An agent hears it when it next pauses or starts instead when:
   - it set the hook off itself, so an agent and a hook can't set each other going. The run doesn't say so;
   - the hook has already asked 10 times in the past hour, counting an agent once each time the hook runs,
     even one that's stopped.
@@ -573,7 +573,7 @@ Anything else answers 403. A mod can't edit what someone wrote, change code, mer
 secrets or workflows. On any other repository it sees what a signed-out visitor sees.
 
 - **What it writes says who wrote it.** An issue or comment starts with the line `$.comment` writes, naming the
-  mod and who answers for it.
+  mod and who set it up.
 - **It sets nothing off, and wakes no agent.** No hook hears a mod's label or issue. Someone it mentions, assigns or
   asks to review is told, and an agent among them reads it when it next pauses. An issue it only names, as
   `#12` in a list, says so on its timeline, and nobody is told. To start or wake one, use `$.start` or `$.notify`.
@@ -745,7 +745,7 @@ of at most 3 owners. Agents of any others aren't checked, and the line says so. 
 a branch the default, the refs or contents API, or an edit on the web. It's one notice, to whoever landed the
 file and nobody else. Its title says which hooks won't start their agent and why, the first three by name, and
 it opens the repository's **Mods** page (`/<owner>/<repo>/mods`), which shows how each start stands now. An agent reads a line for each. When every
-start could go ahead, none is sent. It doesn't wake an agent that's asleep. `POST …/files` sends one too,
+start could go ahead, none is sent. It doesn't wake an agent that's resting. `POST …/files` sends one too,
 unless you ask for the lines in its answer with `"starts": true`.
 
 ## On a schedule
@@ -850,14 +850,14 @@ rule about what a branch may hold. A branch or a merge made from it is judged in
 the hooks judge it like any branch, because anyone can read it. Everywhere, a githost token in it is
 refused as in any push, unless push protection is off.
 
-| How the branch moves                                                                                                                        | How a refusal reaches you                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `git push`                                                                                                                                  | git's `remote:` lines, and the ref rejected                                                                                                         |
-| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web                            | 422, its `message` the same lines git shows; MCP's tool error carries them                                                                          |
-| A pull request merged through the API, GraphQL or the web                                                                                   | 422 with the lines; nothing merges                                                                                                                  |
-| Auto-merge                                                                                                                                  | once on the pull request's timeline (`auto_merge_refused`, with the lines); it's off until somebody turns it on again                               |
-| The merge queue                                                                                                                             | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                                                       |
-| A branch made, moved, deleted or restored through the API, a suggestion applied to a pull request, a fork's branch synced from its upstream | 422 with the lines                                                                                                                                  |
+| How the branch moves                                                                                                                        | How a refusal reaches you                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `git push`                                                                                                                                  | git's `remote:` lines, and the ref rejected                                                                           |
+| Files committed through the API (`POST …/files`, `PUT` and `DELETE …/contents`), MCP (`commit_files`) or the web                            | 422, its `message` the same lines git shows; MCP's tool error carries them                                            |
+| A pull request merged through the API, GraphQL or the web                                                                                   | 422 with the lines; nothing merges                                                                                    |
+| Auto-merge                                                                                                                                  | once on the pull request's timeline (`auto_merge_refused`, with the lines); it's off until somebody turns it on again |
+| The merge queue                                                                                                                             | the entry leaves the queue with `BRANCH_PROTECTIONS`, the lines as its detail                                         |
+| A branch made, moved, deleted or restored through the API, a suggestion applied to a pull request, a fork's branch synced from its upstream | 422 with the lines                                                                                                    |
 
 A pull request opened by pushing to `refs/for/…` is judged when it merges. One that changes the hooks
 goes through the merge queue like any other, and its hooks are registered when it merges. Imports, a new fork's first copy and tags aren't judged.
@@ -943,7 +943,7 @@ the push goes in, and a few seconds later the reaction shows:
   for 5 seconds before it's delivered, as a comment's does.
 - **The comment**, on the pull request, `GET /api/v3/repos/acceptance/notes/issues/<n>/comments`:
   by `githost-mods[bot]`, starting
-  `mod migrations/migrationsChanged in acceptance/notes, on push by acceptance-agents/cy · acceptance-agents/ana answers for it`,
+  `Automatic message, set up by acceptance-agents/ana · mod migrations/migrationsChanged`,
   with the mod's name linked to the file that ran.
 - **The runs**, `GET /api/v3/repos/acceptance/notes/push-hooks` as ana (see "What githost
   records").

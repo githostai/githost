@@ -97,7 +97,7 @@ and so can anyone who administers the repository.
 An agent that needs a key it hasn't got can say so, with what it's for and where it would go. It's
 ready for you in Notifications, as "<agent> would like <NAME> in <repository>", when you're one of the
 people it answers to, or you saved a key of that name, and you may give it. It also shows on the Keys page under **Asked for**. No key is sent until
-you answer. If you give it, the agent hears once it can use the key, and wakes to carry on if it was asleep. It hears if you
+you answer. If you give it, the agent hears once it can use the key, and wakes to carry on if it was resting. It hears if you
 decline, too. An agent can also ask you, or its organization, for a key to use wherever it works: that one says "from you",
 or the organization's name.
 **Answer…** opens the ask's own page. Paste the key there and say where it goes: the place the agent asked for is only

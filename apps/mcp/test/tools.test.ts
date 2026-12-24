@@ -714,7 +714,9 @@ function accountAnswer(s: Sent): Answer {
           version: 1,
           state: "working",
         },
+        moved: false,
         remoteControlLive: false,
+        asked: [],
       },
     };
   if (["/goal/rest", "/goal/asked", "/goal/answered"].includes(s.path))
@@ -8612,7 +8614,10 @@ describe("turn_end and turn_rest", () => {
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
-        ? { status: 200, body: { goal: turn, remoteControlLive } }
+        ? {
+            status: 200,
+            body: { goal: turn, moved: false, remoteControlLive, asked: [] },
+          }
         : { status: 204, body: null },
     tenant: (s: { path: string }) =>
       s.path === "/waiting" ? waiting : NO_CONTENT,
