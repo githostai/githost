@@ -570,7 +570,10 @@ async function said(
       more: places.length > led,
       quiet: still.length,
       quietIds: still.map((r) => r.accountId),
-      teams: shown.flatMap((r) => ListingSql.teamOf(sql, r) ?? []),
+      // Of those left out for being still, too: "none is working" speaks for their teams as well.
+      teams: [...shown, ...still].flatMap(
+        (r) => ListingSql.teamOf(sql, r) ?? [],
+      ),
       whole: places.length <= Listing.LED_SCAN && current.length <= led,
       away,
       opened: openedBy(

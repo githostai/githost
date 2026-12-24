@@ -857,3 +857,32 @@ void test("what an old status waits for is said to be done, once it is (githost#
   );
   assert.deepEqual(doneSince(null, links), []);
 });
+
+void test("the teams of leads left out for being still are looked at too, and one at work settles it (githost#157)", () => {
+  const of = (...teams: (boolean | null)[]) => {
+    const led = ledOf(
+      [
+        {
+          agents: [],
+          more: false,
+          quiet: 3,
+          quietIds: [2, 3, 4],
+          whole: true,
+          teams: teams.map((working, i) => ({ accountId: i + 2, working })),
+          away: [],
+          opened: [],
+        },
+      ],
+      "ada",
+      1,
+      LED_SHOWN,
+      10 * 60_000,
+    );
+    assert.equal(movingOf(led.agents, led.quietTeam)?.team, led.quietTeam);
+    return led.quietTeam;
+  };
+  assert.equal(of(), null);
+  assert.equal(of(false, false), "still");
+  assert.equal(of(false, null), "unknown");
+  assert.equal(of(null, true, false), "working");
+});

@@ -208,7 +208,7 @@ interface ListingLed {
   readonly quietIds: readonly number[];
   /** Every agent it leads is in `agents` or `quietIds`. */
   readonly whole: boolean;
-  /** Of `agents`, those that agents answer to, and whether any of theirs is at work (githost#157). */
+  /** Of `agents` and `quietIds`, those that agents answer to, and whether any of theirs is at work (githost#157). */
   readonly teams: readonly ListingTeam[];
   /**
    * Of those looked at, the ones asleep on a computer that has been offline a day or more, with something of the

@@ -1054,6 +1054,11 @@ void test("whether anything is moving is said after who waits, and never that no
       `${none}.|None of those you lead yourself is working now, ${several}.${team === "still" ? "" : " See their teams."}`,
     );
   }
+  // The team of one left out for being still a day: nobody on Home to name.
+  assert.equal(
+    says(0, 0, { all, quiet: true, team: "working" }),
+    `${none}.|None of those you lead yourself is working now, but agents they started are. See their teams.`,
+  );
   // Beside one that waits, the same of the others.
   const names = ["scout"];
   const waits = "scout is waiting for you.|";

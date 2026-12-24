@@ -2212,6 +2212,14 @@ describe("the owner's listing row", () => {
     const large = await routeRows(env.TenantDomain.getByName(T), ask);
     console.log("SAID ROWS, 400 STOPPED", JSON.stringify(large));
     expect(large.read).toBeLessThanOrEqual(used.read + 5);
+    // Of one left out for being still a day, too.
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET changed_at = 5, run_state = 'none', run_offline = NULL, run_offline_of = NULL, run_offline_since = NULL WHERE account_id = ?",
+        id(7),
+      );
+    });
+    expect((await ask()).led.quietIds).toContain(id(7));
     expect((await ask()).led.teams).toContainEqual({
       accountId: id(7),
       working: false,

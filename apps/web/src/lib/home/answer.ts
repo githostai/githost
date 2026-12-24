@@ -868,7 +868,7 @@ function movingWords(m: Moving | undefined): readonly string[] {
       `${none}.`,
       ...ofThoseLed(m, false),
       working === 0 && (m.team === "working" || m.team === "unknown")
-        ? `${n === 1 ? SEE_TEAM : SEE_TEAMS}.`
+        ? `${n === 1 && name !== null ? SEE_TEAM : SEE_TEAMS}.`
         : "",
     ];
   if (n === 1 && !m.quiet)
@@ -915,7 +915,7 @@ const teamWords = (team: Moving["team"], they: "it" | "they"): string =>
 function ofThoseLed(m: Moving, others: boolean): readonly string[] {
   const { working, last, name } = m;
   const n = working + m.not;
-  if (n === 0) return [];
+  if (n === 0 && m.team === null) return [];
   if (n === 1 && name !== null)
     return working === 1
       ? [`${name} is working now.`]
