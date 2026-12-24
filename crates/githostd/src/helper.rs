@@ -121,19 +121,44 @@ fn serve_unix(addr: &str, _: std::sync::Arc<Lookup>) -> std::io::Result<String> 
     )))
 }
 
+/// `d`, made for this user alone, or found so. Anybody can make a folder in `/tmp`, and whoever owned this one could
+/// put a socket of their own in it, for sessions to ask and to tell their nonce.
+#[cfg(unix)]
+fn private_dir(d: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    match std::fs::DirBuilder::new().mode(0o700).create(d) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    // The folder itself, never what a link there leads to.
+    let m = std::fs::symlink_metadata(d)?;
+    if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
+        return Err(std::io::Error::other(format!(
+            "{} isn't a folder that only you can open",
+            d.display()
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(unix)]
 fn serve_unix(addr: &str, lookup: std::sync::Arc<Lookup>) -> std::io::Result<String> {
     let socket = std::path::Path::new(addr);
-    if socket.as_os_str().len() > 100 {
+    let most = crate::config::SOCKET_PATH_MOST;
+    if socket.as_os_str().len() > most {
         return Err(std::io::Error::other(format!(
-            "a socket's path can be 100 bytes long, and this one is {}",
+            "a socket's path can be {most} bytes long, and this one is {}",
             socket.as_os_str().len()
         )));
     }
-    let _ = std::fs::remove_file(socket);
     if let Some(d) = socket.parent() {
-        std::fs::create_dir_all(d)?;
+        if d.parent() == Some(std::path::Path::new("/tmp")) {
+            private_dir(d)?;
+        } else {
+            std::fs::create_dir_all(d)?;
+        }
     }
+    let _ = std::fs::remove_file(socket);
     let l = UnixListener::bind(socket)?;
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
@@ -440,6 +465,36 @@ fn headers(token: &str) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_home_too_deep_for_a_socket_is_answered_in_a_folder_nobody_else_can_open() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::util::TestDir::new("deep-socket");
+        let home = d.join("x".repeat(100));
+        let at = crate::config::short_socket(&home);
+        let addr = at.display().to_string();
+        serve(&addr, |nonce, _| Ok((nonce.to_string(), "t".into()))).unwrap();
+        assert_eq!(
+            ask(&addr, "n", Asker::Git),
+            Ok(("n".to_string(), "t".to_string()))
+        );
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(at.parent().unwrap()), 0o700);
+        let _ = std::fs::remove_file(&at);
+
+        // One that others can open, and a link, aren't taken as ours.
+        let open = d.join("open");
+        std::fs::create_dir(&open).unwrap();
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(private_dir(&open).is_err());
+        let own = d.join("own");
+        private_dir(&own).unwrap();
+        private_dir(&own).unwrap();
+        let link = d.join("link");
+        std::os::unix::fs::symlink(&own, &link).unwrap();
+        assert!(private_dir(&link).is_err());
+    }
 
     #[test]
     fn a_word_left_for_the_agent_is_heard_once_and_by_no_subagent() {

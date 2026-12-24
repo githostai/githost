@@ -2601,8 +2601,7 @@ void describe("server rendering", () => {
           folders: false,
         },
       },
-      // As an account still on release 61 says it.
-      { ...left, id: 2, folder: "/files", repository: null },
+      { ...left, id: 2, folder: "/files", repository: null, missing: null },
     ]);
     try {
       const html = await (
