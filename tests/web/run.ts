@@ -6011,6 +6011,29 @@ export function register(on) {
         added.location?.includes("did=added") === true,
         `adding it went to ${String(added.location)}`,
       );
+      // Once it's here, its own row tries it too, and nobody else's page does.
+      const row = `${P}/mods?try=unanswered-issues.ts`;
+      const tries = await owns.get(row);
+      const w6 = await audit(row, tries.html);
+      expect(w6.length === 0, w6.join("\n    "));
+      const does = await owns.get(
+        must(
+          /fetch\("(\/_server-islands\/LateModHere\?[^"]+)"/.exec(
+            tries.html,
+          )?.[1],
+          "the trial under an added mod's row",
+        ),
+      );
+      expect(
+        does.status === 200 &&
+          does.html.includes('class="trials"') &&
+          !does.html.includes("trial-failed"),
+        `an added mod's trial: ${String(does.status)} ${does.html.slice(0, 600)}`,
+      );
+      expect(
+        !(await browser().get(row)).html.includes("LateModHere"),
+        "a stranger is shown a trial",
+      );
       const asks = await owns.get(
         `${P}/mods?confirm=take-out&file=unanswered-issues.ts`,
       );
