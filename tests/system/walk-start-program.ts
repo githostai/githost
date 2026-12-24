@@ -454,6 +454,10 @@ try {
   say(`GET /new/program: ${String(first.spent)} subrequests`);
   const NEEDS = "needs a way to use Claude before it can start";
   ok(first.html.includes(NEEDS), "says what it needs");
+  ok(
+    first.html.includes("This is a limit, not a price."),
+    "and what the amount means, before anything is connected",
+  );
   await shoot("1-no-key", "/new/program");
   const unnamed = await page(
     "/new/program",
@@ -681,7 +685,7 @@ try {
     );
     ok(doing.html.includes("Your lead said this"), "and when it said so");
     ok(
-      /The whole of it, as it stands[^]*What I understood/.test(doing.html),
+      /Your lead's plan[^]*What I understood/.test(doing.html),
       "what it understood stands whole, under its newest words (githost#1000)",
     );
     await shoot("5-doing", started);

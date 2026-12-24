@@ -168,7 +168,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       </div>
       <div>
         <dt>What githost has either way</dt>
-        <dd><p>When each session began and ended, and on which computer. Whatever the agent did on githost links to its session either way.</p></dd>
+        <dd><p>When each session began and ended, and on which computer. When an agent asks you something in Claude Code there, githost is told that it does, so it can tell you too, and not what. Whatever the agent did on githost links to its session either way.</p></dd>
       </div>
     </dl>
 
@@ -201,6 +201,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
+    {m.answer === "githost" && <p class="tr-after"><strong>Away from {m.name}?</strong> What your agents ask in the windows you open there, you can answer on githost, such as from your phone. Type <code>/githost-answers on</code> in Claude Code on {m.name} once. A yes on githost to a command then runs it there. <a href="/docs/using/when-an-agent-asks-you">When an agent asks you something</a></p>}
     </>}
 
     <section class="set-sheet" id="name" aria-label="Name">
@@ -270,5 +271,5 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
   .tr-choose { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   /* The answer in force, beside the other: neither leans, but the person can see which they gave. */
   .tr-choose [aria-pressed="true"] { border-color: var(--fg-default); font-weight: var(--fw-semibold); }
-  .tr-form + .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .tr-form ~ .tr-after { margin: var(--space-inline) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

@@ -108,6 +108,8 @@ const [tip, blob] = now;
 // No such file, and nobody pressed Delete: the page not found, as the editor's is.
 if (tip !== undefined && blob === undefined && !posted) return Astro.rewrite("/404");
 const text = blob !== undefined && !blob.binary && blob.encoding === "utf-8" ? blob.content : null;
+// A workflow of the default branch has a page that turns it off (githost#990); one only on another branch may have none.
+const offersOff = isWorkflow(path) && branch === refName(repo.defaultBranch ?? "") && viewerCan(repo, "actions:write");
 const lfs = text === null ? undefined : lfsPointer(text);
 // Deleting a file kept in Git LFS leaves its contents: said where they're here, with the way to remove them for whoever may.
 const inLfs = lfs !== undefined && (await code.lfsStands(name, lfs).catch(() => null))?.here === true;
@@ -126,7 +128,7 @@ const shown = text === null || lfs !== undefined ? undefined : deletedPatch(text
       <>
         {error !== null && <Flash variant="danger" title="Not deleted." focus>{error}</Flash>}
         {changed !== undefined && <Flash variant="attention" title="Not deleted yet." focus>{changed.by === undefined ? "Somebody" : changed.by.name === me.name ? "You" : <Who name={changed.by.name} kind={changed.by.kind} size={16} />} changed this file while this page was open. Below is the file as it is now. Deleting it takes that version.</Flash>}
-        {isWorkflow(path) && <p class="del-note">This is a workflow. Once it's deleted, nothing starts it on {branch} anymore. If another branch has the file, it can still run there. <a href={actionsPath(name, { workflow: file })}>Its runs</a> stay, and one that's still going carries on until you cancel it.</p>}
+        {isWorkflow(path) && <p class="del-note">This is a workflow. Once it's deleted, nothing starts it on {branch} anymore. If another branch has the file, it can still run there. <a href={actionsPath(name, { workflow: file })}>Its runs</a> stay, and one that's still going carries on until you cancel it.{offersOff && <>{" "}To stop it on every branch and keep the file, <a href={actionsPath(name, { workflow: file })}>turn it off</a> instead.</>}</p>}
         {lfs !== undefined && <p class="del-note">This file is kept in Git LFS. Deleting it takes only its pointer.{inLfs && ` Its contents (${bytes(lfs.size)}) stay in storage, for the earlier commits.`}{inLfs && viewerCan(repo, "members:admin") && <>{" "}<a href={removeFilePath(name, branch, path, lfs.oid)}>Remove its contents for good</a>.</>}</p>}
         <form method="post">
           <input type="hidden" name="base" value={blob.oid} />
