@@ -461,6 +461,7 @@ const CASES: Case[] = [
       assert.equal(first.args.rule, "mcp__githost__send");
       assert.match(String(first.args.reason), /^A message to an agent/);
       assert.match(read, /your person has been asked on githost/);
+      assert.doesNotMatch(read, /this rule names by itself/);
       assert.equal(first.over, "allowed");
       assert.equal(stub.questions.length, 2, "one yes is for one step");
       assert.equal(second?.over, undefined);
@@ -501,6 +502,7 @@ const CASES: Case[] = [
       assert.equal(first.args.rule, "Bash(touch:*)");
       assert.match(String(first.args.folder), /\/sub$/);
       assert.match(read, /your person has been asked on githost/);
+      assert.match(read, /this rule names by itself/, "it joins two steps");
       assert.equal(made("sub/ran"), true);
       assert.match(read, /did-it\\?n?"/);
       assert.equal(first.over, "allowed");
