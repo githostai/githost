@@ -772,9 +772,11 @@ void test("a token is said by its name: made, renamed and revoked, by its person
   strictEqual(renamed.changes[0]?.after, "deploys");
   // Another's hand, on hers.
   strictEqual(
-    said({ before: ci, after: null, by: 102 }).sentence.endsWith(
-      "revoked your token “ci”",
-    ),
+    said({
+      before: ci,
+      after: null,
+      by: { kind: "user", id: 102, owner: null, chain: [] },
+    }).sentence.endsWith("revoked your token “ci”"),
     true,
   );
 });
