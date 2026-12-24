@@ -235,7 +235,7 @@ mod tests {
         }
         let person = |k: &str| match k {
             "PATH" => Some("/usr/bin:/bin".to_string()),
-            "HOME" => Some("/Users/p".to_string()),
+            "HOME" => Some("/Users/p".to_string()), // paths-ok
             _ => None,
         };
         let v = vars(
