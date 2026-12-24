@@ -218,7 +218,7 @@ try {
     made ?? "not found",
   );
   if (made === null || !made.includes("devcontainer-applied")) failed = true;
-  const page = await fetch(`${BASE}/${agentLogin}`, {
+  const page = await fetch(`${BASE}/agents/${agentLogin}`, {
     headers: { Cookie: `githost_session=${session}` },
   });
   const told = /builds an image from a Dockerfile[^<]*/.exec(await page.text());
