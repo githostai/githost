@@ -3380,10 +3380,10 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.equal(pull.status, 303);
-    // A review requested opens where it's reviewed: the pull request's changes.
+    // A review requested opens the conversation, where what the change is for is (githost#157).
     assert.match(
       pull.headers.get("location") ?? "",
-      /^\/acceptance\/atlas\/pull\/3\/files$/,
+      /^\/acceptance\/atlas\/pull\/3$/,
     );
     const notice = await fetch(`${base}/notifications/44`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -7338,7 +7338,7 @@ void describe("server rendering", () => {
     assert.match(one, /value="rename"/);
     assert.equal(
       await told({ action: "rename", name: "Studio" }),
-      "This computer is called Studio on githost.",
+      "This computer is called “Studio” on githost.",
     );
     assert.equal(
       await told({ action: "rename", name: "rack" }),
@@ -8888,7 +8888,10 @@ void describe("server rendering", () => {
     // On a computer that's off nothing wakes it until githost-runner runs there again.
     // s11 was at work as ada stopped it there, so it says that was her doing.
     for (const [id, says] of [
-      ["s10", /It goes on once githost-runner runs on studio again\./],
+      [
+        "s10",
+        /It reads what('|&#39;)s sent to it once githost-runner runs on studio again\./,
+      ],
       [
         "s11",
         /You stopped githost-runner on studio\. It carries on when you run it again\./,
@@ -9172,7 +9175,7 @@ void describe("server rendering", () => {
       await sentAt(Date.parse("2020-01-01")),
       /Wrote to you<\/a>[\s\S]*?class="sr-act"[^>]*>Answer/,
     );
-    const plain = await boxOf("ada/scribe");
+    const plain = await boxOf("ada/builder-1");
     assert.match(plain, /data-write-box/);
     assert.doesNotMatch(plain, /name="answers"/);
     assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
@@ -9191,6 +9194,12 @@ void describe("server rendering", () => {
       inComment,
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Answer there/,
     );
+    // It asked in a message too: each question has its words above its own button (githost#944).
+    assert.match(
+      inComment,
+      /Wrote to you<\/a>[\s\S]*?<q[^>]*>How many boats tie up there at once\?<\/q>[\s\S]*?>Answer<span[\s\S]*?Asked you on [\s\S]*?<q[^>]*>Which format should the export use\?<\/q>[\s\S]*?>Answer there</,
+    );
+    assert.equal(inComment.split(">Answer there<").length, 2);
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting

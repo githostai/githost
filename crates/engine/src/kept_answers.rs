@@ -1,7 +1,7 @@
 //! What the engine answers to each code read the Repo DO keeps for a day (apps/repo/src/code/code-cache.ts), recorded
 //! beside the cache's version. A kept answer is found by the read's params, so when the engine starts to answer the
 //! same read differently (a field, a renderer, a new release of a highlighter), everybody is shown the old answer for up
-//! to a day unless CODE_CACHE_VERSION is raised with it. This asks a small repository every such read and says so when
+//! to a day unless its version there is raised with it: RENDERED_VERSION for rendered Markdown, CODE_CACHE_VERSION for the rest. This asks a small repository every such read and says so when
 //! an answer changed and the version didn't.
 //!
 //! The recording is tests/kept-answers.jsonl: the version, then a read a line, so a diff shows which changed. To make it again, once the version is raised where it has to be:
@@ -75,9 +75,18 @@ fn git(dir: &Path, at: u32, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
-fn version() -> u64 {
-    let (_, rest) = CACHE.split_once("const CODE_CACHE_VERSION = ").expect("CODE_CACHE_VERSION in code-cache.ts");
-    rest.split(';').next().unwrap().trim().parse().expect("CODE_CACHE_VERSION is a number")
+/// The versions answers are kept under, by their names in code-cache.ts.
+const VERSIONS: [&str; 2] = ["CODE_CACHE_VERSION", "RENDERED_VERSION"];
+
+fn version(name: &str) -> u64 {
+    let (_, rest) = CACHE.split_once(&format!("const {name} = ")).unwrap_or_else(|| panic!("{name} in code-cache.ts"));
+    rest.split(';').next().unwrap().trim().parse().unwrap_or_else(|_| panic!("{name} is a number"))
+}
+
+/// The version `action`'s answers are kept under: code-cache.ts's `RENDERED` says which are rendered.
+fn version_of(action: &str) -> &'static str {
+    let (_, rest) = CACHE.split_once("const RENDERED: ").expect("RENDERED in code-cache.ts");
+    VERSIONS[usize::from(rest.split(';').next().unwrap().contains(&format!("\"{action}\"")))]
 }
 
 /// The actions code-ops.ts asks through its cache: each `engine(call, "<action>", …)`.
@@ -86,8 +95,8 @@ fn kept_actions() -> BTreeSet<&'static str> {
     named.map(|(action, _)| action).filter(|a| a.chars().all(|c| c.is_ascii_lowercase() || c == '-')).collect()
 }
 
-/// Every kept read of the repository made here, by a name that says which it is.
-fn answers() -> BTreeMap<String, Value> {
+/// Every kept read of the repository made here, by a name that says which it is, with the version it's kept under.
+fn answers() -> BTreeMap<String, (&'static str, Value)> {
     let root = std::env::temp_dir().join(format!("kept-answers-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let src = root.join("src");
@@ -198,42 +207,48 @@ fn answers() -> BTreeMap<String, Value> {
         if let Some(stats) = answer.get_mut("stats").and_then(Value::as_object_mut) {
             stats.remove("ms");
         }
-        assert!(out.insert(name.clone(), answer).is_none(), "two reads named {name}");
+        assert!(out.insert(name.clone(), (version_of(action), answer)).is_none(), "two reads named {name}");
     }
     std::fs::remove_dir_all(&root).ok();
     out
 }
 
-/// The recording: the version it was made at, and each read's answer.
-fn recorded(at: &Path) -> (u64, BTreeMap<String, Value>) {
+/// The recording: the versions it was made at, and each read's answer.
+fn recorded(at: &Path) -> (Value, BTreeMap<String, Value>) {
     let text = std::fs::read_to_string(at).unwrap_or_default();
     let mut lines = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap());
-    let version = lines.next().map_or(0, |v| v["version"].as_u64().unwrap());
-    (version, lines.map(|mut v| (v["read"].as_str().unwrap().to_owned(), v["answer"].take())).collect())
+    let versions = lines.next().unwrap_or_default();
+    (versions, lines.map(|mut v| (v["read"].as_str().unwrap().to_owned(), v["answer"].take())).collect())
 }
 
 #[test]
 fn an_answer_that_changes_raises_the_code_caches_version() {
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join(RECORDED);
-    let ((was, before), now) = (recorded(&at), version());
+    let ((was, before), now) = (recorded(&at), VERSIONS.map(|name| (name, version(name))));
     let answers = answers();
-    let changed: Vec<&str> = answers.iter().filter(|(read, a)| before.get(*read).is_some_and(|b| b != *a)).map(|(read, _)| read.as_str()).collect();
-    assert!(
-        changed.is_empty() || now > was,
-        "the engine answers these differently than when they were recorded: {changed:?}. Answers are kept for a day under \
-         CODE_CACHE_VERSION, so people would be shown the old ones until then. If you meant to change them, raise it to {} in \
-         apps/repo/src/code/code-cache.ts, then record the new ones: GITHOST_RECORD=1 cargo test -p githost-engine kept_answers",
-        was + 1
-    );
+    for (name, now) in now {
+        let changed: Vec<&str> =
+            answers.iter().filter(|(read, (kept, a))| *kept == name && before.get(*read).is_some_and(|b| b != a)).map(|(read, _)| read.as_str()).collect();
+        let was = was[name].as_u64().unwrap_or(0);
+        assert!(
+            changed.is_empty() || now > was,
+            "the engine answers these differently than when they were recorded: {changed:?}. Answers are kept for a day under \
+             {name}, so people would be shown the old ones until then. If you meant to change them, raise it to {} in \
+             apps/repo/src/code/code-cache.ts, then record the new ones: GITHOST_RECORD=1 cargo test -p githost-engine kept_answers",
+            was + 1
+        );
+    }
+    let versions = Value::Object(now.into_iter().map(|(name, v)| (name.to_owned(), json!(v))).collect());
+    let answers: BTreeMap<String, Value> = answers.into_iter().map(|(read, (_, a))| (read, a)).collect();
     if std::env::var("GITHOST_RECORD").is_ok_and(|v| v == "1") {
         let lines = answers.iter().map(|(read, answer)| json!({"read": read, "answer": answer}));
-        let text: String = std::iter::once(json!({"version": now})).chain(lines).map(|l| format!("{l}\n")).collect();
+        let text: String = std::iter::once(versions).chain(lines).map(|l| format!("{l}\n")).collect();
         std::fs::write(&at, text).unwrap();
         return;
     }
     assert!(
-        now == was && before == answers,
-        "crates/engine/{RECORDED} is behind (made at version {was}, and the cache's is {now}): run \
+        versions == was && before == answers,
+        "crates/engine/{RECORDED} is behind (made at {was}, and the cache's are {versions}): run \
          GITHOST_RECORD=1 cargo test -p githost-engine kept_answers, and commit it"
     );
 }

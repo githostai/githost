@@ -74,6 +74,10 @@ export async function agentTree(deps: Deps, t: Tree) {
           returned_usd:
             t.retired.returned === null ? null : t.retired.returned / 1_000_000,
         }),
+    // Kept and restorable, unlike a retired one, so it's said apart (githost#1012). Left out as `stopped` is.
+    ...(t.revokedAt === undefined
+      ? {}
+      : { revoked_at: t.revokedAt === null ? null : iso(t.revokedAt) }),
     cascade: t.cascade === null ? null : cascadeJson(t.cascade),
     // Left out, stopped or not, for whoever doesn't see it among its owner's agents.
     ...(t.stopped === undefined

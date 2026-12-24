@@ -242,7 +242,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "it goes by her name, and says what it calls itself",
     new RegExp(
-      `This computer is called Boat shed on githost\\.[\\s\\S]*Calls itself ${NAME}`,
+      `This computer is called “Boat shed” on githost\\.[\\s\\S]*Calls itself ${NAME}`,
     ),
   );
   await four("runner-named");
