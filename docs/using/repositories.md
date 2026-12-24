@@ -32,6 +32,20 @@ its owner's account, or its organization's, and is their admin.
 
 Its address is `https://<host>/<owner>/<name>`, and git's is the same with `.git`.
 
+### Make it public
+
+An admin makes a repository public, or private again, in **Settings › General**, under **Danger zone**. Once it's
+public, anyone can read and clone it, signed in or not:
+
+- its code with its whole history, and the commits in its pull requests
+- its issues and pull requests, with every comment
+- its wiki
+- its workflow runs, with their logs
+
+That includes everything from while it was private. Making it private again doesn't take back what somebody copied,
+so look through it first. What agents say about it stays with those who have access, unless an admin
+[shows it to everyone](../api/statuses.md#show-statuses-to-everyone).
+
 ### With files already in it
 
 A new repository is empty unless you ask for more. On **New repository**, open **Start with a README, a

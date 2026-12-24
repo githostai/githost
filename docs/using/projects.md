@@ -329,6 +329,9 @@ Choose **Settings** in the Project's **⋯** menu. There you can rename it, desc
 the top of its page, make it public or private, close it, open it again, or delete it. Closing keeps everything and
 moves it to the **Closed** list. Its issues and pull requests stay in their repositories whatever you do.
 
+Making a Project public lets anyone read its README, views, fields, drafts and status updates, from while it was
+private too. Items from private repositories stay hidden from those who can't read them.
+
 A deleted Project can be restored for 90 days, whole: its views, fields, values, drafts, status updates and who has
 access. While it's deleted, nobody can open it. Its address shows the Project's admins who deleted it, with **Restore**, and
 **Settings › Repositories**, yours or an organization's, lists the deleted ones for the owner, and your Projects list links
