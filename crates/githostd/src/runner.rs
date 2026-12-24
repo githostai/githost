@@ -302,6 +302,12 @@ pub struct Session {
     pub turn_from: i64,
 }
 
+/// Why only a repository's `ask` and `deny` rules are used on a person's own computer: for them, and for the agent.
+const OWN_COMPUTER: (&str, &str) = (
+    "on your own computer an agent begins in its own folder",
+    "on your person's own computer you begin in your own folder",
+);
+
 /// Why a session didn't begin in its repository's clone.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct NotInClone {
@@ -8796,13 +8802,7 @@ impl Runner {
         }
         let dest = s.workdir.join(&name);
         if self.cfg.container.is_none() {
-            return self.rules_alone(
-                s,
-                &one.url,
-                dest,
-                "on your own computer an agent begins in its own folder",
-                "on your person's own computer you begin in your own folder",
-            );
+            return self.rules_alone(s, &one.url, dest, OWN_COMPUTER.0, OWN_COMPUTER.1);
         }
         let Some(of) = job.begins_in.as_ref().filter(|of| of.url == one.url) else {
             return String::new();
@@ -8914,12 +8914,26 @@ impl Runner {
         why: &str,
         told: &str,
     ) -> String {
-        let (settings, more) = match self.kept_settings(s, url, &dest) {
+        let kept = self.kept_settings(s, url, &dest);
+        self.rules_from(s, kept, Some(url), dest, why, told)
+    }
+
+    /// The same, with what the repository keeps already read (`kept`): its settings, and whether it keeps more.
+    fn rules_from(
+        &self,
+        s: &mut Session,
+        kept: Res<(serde_json::Value, bool)>,
+        url: Option<&str>,
+        dest: PathBuf,
+        why: &str,
+        told: &str,
+    ) -> String {
+        let (settings, more) = match kept {
             Ok(kept) => kept,
             Err(e) => {
                 record(
                     &self.home,
-                    json!({ "session": s.session, "no_rules_of": url, "why": e }),
+                    json!({ "session": s.session, "no_rules_of": dest, "why": e }),
                 );
                 s.not_in_clone = Some(NotInClone {
                     said: format!(
@@ -8929,7 +8943,7 @@ impl Runner {
                 });
                 s.rules = Some(crate::repo_settings::Rules {
                     clone: dest,
-                    url: Some(url.into()),
+                    url: url.map(String::from),
                     at_start: serde_json::Value::Null,
                 });
                 return format!(
@@ -8941,7 +8955,7 @@ impl Runner {
         let holds = crate::repo_settings::holds(&settings);
         s.rules = Some(crate::repo_settings::Rules {
             clone: dest,
-            url: Some(url.into()),
+            url: url.map(String::from),
             at_start: settings,
         });
         if !more && !holds {
@@ -8968,6 +8982,36 @@ impl Runner {
         )
     }
 
+    /// For a wake: the rules of the one repository cloned in its agent's folder, where no start decided them. The
+    /// conversation began before githost-runner knew of them, or before that clone was there. What's told of it, once:
+    /// they're the session's from then on.
+    fn rules_since(&self, s: &mut Session) -> String {
+        if s.begins_in.is_some() || s.rules.is_some() {
+            return String::new();
+        }
+        let Some(clone) = crate::clones::only_one_in(&s.workdir) else {
+            return String::new();
+        };
+        let (why, told) = if self.cfg.container.is_none() {
+            OWN_COMPUTER
+        } else {
+            (
+                "the agent's conversation began outside the clone",
+                "your conversation began outside the clone",
+            )
+        };
+        // From the clone that's there: a wake asks nobody.
+        let kept = Self::kept_in(&clone);
+        let told = self.rules_from(s, kept, None, clone, why, told);
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.not_in_clone = s.not_in_clone.clone();
+                x.rules = s.rules.clone();
+            }
+        });
+        told
+    }
+
     /// A repository's rules, where its own clone was to be had and wasn't.
     fn rules_anyway(&self, s: &Session, url: &str, clone: PathBuf) -> crate::repo_settings::Rules {
         let at_start = self
@@ -8980,14 +9024,20 @@ impl Runner {
         }
     }
 
+    /// What `kept_settings` says, read from a clone that's there.
+    fn kept_in(clone: &Path) -> Res<(serde_json::Value, bool)> {
+        use crate::repo_settings::{SERVERS, SETTINGS, keeps_more, kept_json};
+        let settings = kept_json(clone, SETTINGS)?.unwrap_or_default();
+        let more = keeps_more(&settings, clone.join(SERVERS).exists());
+        Ok((settings, more))
+    }
+
     /// A repository's `.claude/settings.json`, null for none, and whether it keeps more for Claude Code than `ask` and
     /// `deny` rules: from its clone, or before that's there from its newest commit, of which only this is fetched.
     fn kept_settings(&self, s: &Session, url: &str, dest: &Path) -> Res<(serde_json::Value, bool)> {
-        use crate::repo_settings::{MOST, SERVERS, SETTINGS, json_of, keeps_more, kept_json};
+        use crate::repo_settings::{MOST, SERVERS, SETTINGS, json_of, keeps_more};
         if crate::clones::is_of(dest, url) {
-            let settings = kept_json(dest, SETTINGS)?.unwrap_or_default();
-            let more = keeps_more(&settings, dest.join(SERVERS).exists());
-            return Ok((settings, more));
+            return Self::kept_in(dest);
         }
         let env = self.git_as(s);
         let at =
@@ -9704,7 +9754,7 @@ impl Runner {
         self.at_capacity_besides(&session)?;
         self.check_disk()?;
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
-        let without = self.its_clone_back(&mut s);
+        let without = self.its_clone_back(&mut s) + &self.rules_since(&mut s);
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
         let (behind, waiting) = self.plan_behind(&s, &s.owed)?;
         let waiting = without + &waiting;
