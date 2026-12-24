@@ -363,7 +363,8 @@ have to reload to learn what became of it, or meet a page still saying what was 
   is emptied once its words were posted, and takes a new id. Only words known to be sent or canceled go (`lib/let-go.ts`).
   Any others stay (`lib/box-keep.ts`), since words offered twice are a nuisance and words lost are gone.
   And Back passes over the page they were sent from (`lib/pass-over.ts`), so after three comments one Back leaves the issue.
-  Another form with nothing left in it to come back to asks for the same with `data-pass-over`.
+  Another form with nothing left in it to come back to asks for the same with `data-pass-over`. One that's answered with
+  itself first, as a preview is, says so with `data-posted`, and every step of it is passed over once it's done.
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
   again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".
