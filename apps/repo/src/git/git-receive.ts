@@ -54,8 +54,9 @@ import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable, isStray } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
 import { checking, unmetUnder } from "../protection/protection-checks.ts";
+import { exempts } from "../protection/protection-held.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
-import { covering, normalizePattern } from "../repo/patterns.ts";
+import { covering, holdingSaves, normalizePattern } from "../repo/patterns.ts";
 import * as ProvenanceOps from "../provenance/provenance-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import { recordedSession } from "../provenance/session.ts";
@@ -1111,7 +1112,7 @@ function applyReceive(
       );
     const hookLines = [
       ...PushHooksOps.messagesOf(hooked),
-      ...PushHooksOps.askLines(
+      ...PushHooksOps.askLine(
         sql,
         hooked,
         subject.login,
@@ -1184,20 +1185,34 @@ function applyReceive(
       // What anyone may add to a save of their own. can() let an administrator past what holds ended work, which
       // is past nothing here, unless a rule locks the branch or asks for a pull request.
       const ownSave = addsTo(c) && grow === null;
-      const over = covering(normalizePattern(c.ref), rules);
+      // A save is held only by a rule written for saves, as can() has it.
+      const holds =
+        isEnded(c.ref) && (c.old === ZERO_OID || ownSave)
+          ? holdingSaves(rules)
+          : rules;
+      const over = covering(normalizePattern(c.ref), holds);
       const bypassed =
         bypass.has(c.ref) && !(ownSave && !over.some((r) => r.pr || r.lock));
+      // can() took an administrator's push to their own save as adding to it. Where it does more, a rule that
+      // locks the branch or asks for a pull request holds it as it holds any move of saved work.
+      const heldSave =
+        grow !== null &&
+        over.some(
+          (r) =>
+            !exempts(r, req.admin) &&
+            (r.lock || (r.pr && !(req.past[c.ref] ?? []).includes(r.pattern))),
+        );
       const own =
         updateRefusal(
           c,
           facts,
-          rules,
+          holds,
           req.scopes,
           (oid) => RefsSql.wasTip(sql, oid),
           req.admin,
         ) ??
         // An administrator moves saved work as any branch, unless they're stopped (can.ts endedByAdmin).
-        (req.admin && stopped === undefined ? null : grow);
+        (req.admin && stopped === undefined && !heldSave ? null : grow);
       // A branch's required checks hold a direct push as they hold a merge, as on GitHub: the new
       // commit has passed each, or the pusher may go past the rule and is told so. A new branch
       // is held by the rules whose checks hold one (checksOnCreate), and a deletion by none. One probe per
@@ -1236,7 +1251,7 @@ function applyReceive(
           forced: facts.protect.get(c.ref)?.forced,
           ...(bypassed || pastChecks ? { reason: "bypass" as const } : {}),
           skipped: [
-            ...skippedRules(c, facts, rules, bypassed, req.admin, ownSave),
+            ...skippedRules(c, facts, holds, bypassed, req.admin, ownSave),
             ...(pastChecks ? ["required_status_checks"] : []),
           ],
           changed: changed.get(c.ref) ?? null,

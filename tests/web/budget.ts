@@ -100,6 +100,7 @@ export const CEILINGS: Record<string, number> = {
   "-/unanswered.astro": 2, // a page part of githost didn't answer: counted in the page it stands for; asked for directly, the shell's alone
   "-/edit-conflict.astro": 2, // an edit refused because its text changed since, with both versions: counted in the page it stands for; asked for directly, the shell's alone
   "-/issue-deleted.astro": 2, // a deleted issue's page, rewritten to from issues/[n].astro and counted there: who deleted it and when (its record, then the name); asked for directly, a 404, the shell's alone
+  "-/run-deleted.astro": 2, // a job whose run was deleted, rewritten to from actions/jobs/[id].astro and counted there; asked for directly, a 404, the shell's alone
   "429.astro": 2, // the page-view limit's answer, a rewrite from the middleware; requested directly, a 404
   "500.astro": 2,
   "[org].astro": 10, // the login (4 with a base role) and a page of repositories (1), plus the shell's 2; to a member, the team: its members and their names (2) and its agents (1)
@@ -515,6 +516,7 @@ const NOT_ASKED = new Set([
   "-/deleted-org/[org].astro",
   "-/edit-conflict.astro",
   "-/issue-deleted.astro",
+  "-/run-deleted.astro",
   LATE_FORK_FILE, // only when a comparison is slow (ui.test.ts)
   LATE_FRONT_FILE, // only when a README is slow, which this suite can't make one (ui.test.ts does)
 ]);

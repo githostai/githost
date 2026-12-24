@@ -383,6 +383,10 @@ export interface AskedHere {
   readonly on: { readonly href: string; readonly name: string } | null;
 }
 
+/** Whether what a machine tells was written has `message` in it: messages an agent reads together are told as one, a blank line between them. */
+export const tellsOf = (told: string, message: string): boolean =>
+  `\n\n${told.trim()}\n\n`.includes(`\n\n${message.trim()}\n\n`);
+
 /** What an agent was started with, and what a person and it last said to each other, before the page was opened. */
 export interface SaidBefore {
   /** The message it was started with, or its goal in words; null for neither. */

@@ -138,11 +138,72 @@ void describe("listReady", () => {
         title: "Pick one",
         author: "mona",
         quote: "@mona Shall I go on?",
+        assigned: false,
         html_url: ORIGIN + "/mona/kiosk/issues/4#issuecomment-40",
       },
     ]);
     // A caller who asked for everything is told of each, so there's no count.
     assert.equal(seen.mentioned, undefined);
+  });
+
+  void it("says who wrote where their words name only others, and that they assigned it only where they did (#157)", async () => {
+    const { deps } = world(mona);
+    const seen = await listReady(deps, {});
+    const kiosk =
+      seen.groups.find((g) => g.repository?.full_name === "mona/kiosk")
+        ?.repository?.id ?? 0;
+    const unread = (kind: "mention" | "assigned", passages: string[]) => ({
+      repoId: kiosk,
+      said: undefined,
+      ask: {
+        kind,
+        key: kind,
+        repo: null,
+        subject: {
+          title: "Pick one",
+          type: "Issue" as const,
+          url: "/repos/" + String(kiosk) + "/issues/4",
+        },
+        reason: kind,
+        by: MONA,
+        at: 1,
+        read: false,
+        asks: false,
+        step: null,
+        mentions: passages.map((words) => ({
+          by: MONA,
+          passages: [words],
+          wrote: { what: "comment" as const, id: 41 },
+        })),
+      },
+    });
+    const answer = await readyThrough(
+      ORIGIN,
+      {
+        ready: () =>
+          Promise.resolve({
+            groups: [],
+            more: false,
+            mentioned: [kiosk, kiosk],
+            news: [
+              unread("mention", ["@somebody-else Shall I go on?"]),
+              unread("assigned", []),
+            ],
+          }),
+        readable: (ids) => readable(deps.reads, { names: [], ids }),
+        accountId: MONA,
+        names: (ids, repoIds) => namesOf(deps, repoIds, ids),
+      },
+      { waiting: true },
+    );
+    const issue = ORIGIN + "/mona/kiosk/issues/4";
+    assert.deepEqual(
+      answer.news?.map((n) => [n.author, n.quote, n.assigned, n.html_url]),
+      [
+        ["mona", null, false, issue + "#issuecomment-41"],
+        ["mona", null, true, issue],
+      ],
+    );
   });
 
   void it("passes kinds, limit and since to the Inbox, and refuses ones it doesn't have before any call", async () => {

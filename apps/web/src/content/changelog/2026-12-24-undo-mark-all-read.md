@@ -1,7 +1,7 @@
 ---
 title: "Undo Mark all read"
 date: "2026-12-24"
-order: 16
+order: 20
 added: "2026-12-24T22:00:00Z"
 docs:
   label: "Your inbox"

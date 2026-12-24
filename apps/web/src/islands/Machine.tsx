@@ -125,6 +125,8 @@ interface Left {
   readonly login: string;
   /** One that's neither can be started there again, and goes on from its folder. */
   readonly ended: "retired" | "revoked" | undefined;
+  /** Its last start failed. */
+  readonly failed: boolean;
   readonly there: LeftThere;
   /** Where in the codespace's settings the folder can be deleted. */
   readonly settings: string;
@@ -1636,7 +1638,7 @@ function Open({
           />
           {up.kind === "up"
             ? left !== undefined
-              ? (left.ended ?? "not at work")
+              ? (left.ended ?? (left.failed ? "couldn't start" : "not at work"))
               : whose.as !== undefined
                 ? how
                 : stale === undefined
@@ -1782,6 +1784,12 @@ function Open({
               <b>{short} is retired, and this is the folder it left.</b> What
               you do here is yours. You can delete the folder in{" "}
               <a href={left.settings}>{codespaceName ?? short}'s settings</a>.
+            </>
+          ) : left.failed ? (
+            <>
+              <b>{short} couldn't start, so it isn't at work here.</b>{" "}
+              <a href={agentPath(left.login)}>Its page</a> says why, and starts
+              it again. What you do in its folder is yours.
             </>
           ) : (
             <>

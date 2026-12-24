@@ -874,6 +874,19 @@ void test("a mod's page puts the reader's own latest refusal first, and the rest
     ["too large: b", "too large: old"],
   );
   assert.equal(r.many, "1,200 pushes");
+  assert.equal(r.onlyYours, false);
+  assert.equal(
+    refusedOf(
+      {
+        latest: latest.filter((x) => x.agent === "mara").slice(0, 1),
+        count: 1,
+        more: false,
+        since: 5,
+      },
+      "mara",
+    ).onlyYours,
+    true,
+  );
   // Nobody else's is called the reader's, and one who isn't told has none of their own.
   assert.equal(
     refusedOf({ latest, count: 1000, more: true, since: 5 }, "ines").yours,
@@ -893,4 +906,5 @@ void test("a mod's page puts the reader's own latest refusal first, and the rest
     { at: 9000, by: null, to: null, words: null },
   ]);
   assert.equal(stranger.many, "1 push");
+  assert.equal(stranger.onlyYours, false);
 });
