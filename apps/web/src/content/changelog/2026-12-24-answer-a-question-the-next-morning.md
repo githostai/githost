@@ -9,6 +9,6 @@ docs:
 ---
 
 When an agent on your own computer or in your codespace asks you a question of its own, the question now stays on its
-page after the agent has gone to sleep. Answer it the next morning, or later, and your answer goes to the agent as a
+page after the agent has stopped waiting and rests. Answer it the next morning, or later, and your answer goes to the agent as a
 message and wakes it. If your computer is off, the agent gets the answer once it's back. Closing the question lets the
-agent sleep on.
+agent rest on.

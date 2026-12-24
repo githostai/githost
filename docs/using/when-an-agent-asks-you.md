@@ -76,9 +76,9 @@ may stand on githost until it finishes.
 - **On your own computer,** the agent waits at that step for 12 hours. In a window you opened yourself, Claude Code goes on
   asking as long as the window is open, and githost takes your answer for 12 hours.
 - **In your codespace,** it waits for 30 minutes with nothing else going on there, and uses machine time meanwhile.
-- **After that, the agent goes to sleep.** An agent with a longer idle time of its own waits that long instead.
+- **After that, the agent stops waiting and rests.** An agent with a longer idle time of its own waits that long instead.
   - **A question of its own stays on its page,** and you can still answer it the next morning, or later. Your answer goes to
-    the agent as a message, which wakes it. Close the question without a word, and the agent sleeps on.
+    the agent as a message, which wakes it. Close the question without a word, and the agent rests on.
   - **A step it wanted a yes for stays there too,** where the page shows all of it. **Allow once** wakes the agent, and is good
     for exactly that step, in that folder on that computer, once, for a day. You can take it back until the agent has used
     it. If the agent does anything else instead, it asks you about that. A no wakes it as well, with your words.
