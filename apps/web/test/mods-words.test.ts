@@ -365,7 +365,7 @@ void test("a run that passed but started nobody says so, and a push's hook never
     word: "refused a push",
     trouble: false,
     why: null,
-    told: "not on a Friday",
+    told: { to: "ana", words: "not on a Friday" },
     running: false,
     wrote: false,
   });
@@ -378,7 +378,7 @@ void test("what a refused push was told is for those who can write, on one line 
         hook("a", { event: "pre-receive" }),
       ]),
       words,
-    )[0]?.last?.told;
+    )[0]?.last?.told?.words ?? null;
   assert.equal(
     told("big.bin is 12 MB\ntake it out", true),
     "big.bin is 12 MB take it out",
