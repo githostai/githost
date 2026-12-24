@@ -2564,6 +2564,65 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a retired agent's page says that a download isn't complete, and which files it lacks, before it's pressed (githost#1023)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "AccountDomain",
+      "githost-web",
+    );
+    const put = async (rows: readonly object[]) => {
+      const r = await ns
+        .get(ns.idFromName(`a${String(2 ** 40 + 40)}`))
+        .fetch("https://account/__left", {
+          method: "PUT",
+          body: JSON.stringify(rows),
+        });
+      assert.equal(r.status, 204);
+    };
+    const left = {
+      hidden: false,
+      why: "the push was refused",
+      bytes: 48_213,
+      files: 4,
+      goesAt: Date.now() + 27 * 86_400_000,
+      may: true,
+      who: null,
+    };
+    await put([
+      {
+        ...left,
+        id: 1,
+        folder: "week-numbers",
+        repository: "ada/week-numbers",
+        missing: {
+          files: 7,
+          names: ["notes/key.pem", "tides.bin"],
+          folders: false,
+        },
+      },
+      // As an account still on release 61 says it.
+      { ...left, id: 2, folder: "/files", repository: null },
+    ]);
+    try {
+      const html = await (
+        await fetch(`${base}/agents/ada/old-scribe`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+      const said =
+        /<p[^>]*id="left-missing-1"[^>]*>[\s\S]*?This download isn(?:'|&#39;)t complete\. 7 files couldn(?:'|&#39;)t be read, so they(?:'|&#39;)re missing or cut short: notes\/key\.pem, tides\.bin and 5 more\./;
+      assert.match(html, said);
+      assert.match(
+        html,
+        /<a[^>]*href="\/agents\/ada\/old-scribe\/left\?of=1"[^>]*aria-describedby="left-missing-1"/,
+      );
+      assert.match(html, /href="\/agents\/ada\/old-scribe\/left\?of=2"/);
+      assert.doesNotMatch(html, /left-missing-2/);
+    } finally {
+      await put([]);
+    }
+  });
+
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
     const headers = { cookie: `githost_session=${SESSION}; tz=UTC` };
     // Home and the Agents page lead to it.
@@ -6770,7 +6829,10 @@ void describe("server rendering", () => {
       ["type", "Task"],
     ]);
     const said = await bare.text();
-    assert.match(said, /Name an agent as owner\/name/);
+    assert.match(
+      said,
+      /acceptance has no agent called that. Name anybody else&#39;s agent as owner\/name/,
+    );
     assert.match(said, /name="type" value="Task" checked/);
     // Find (components/collab/SideChoice.astro) opens nothing: the form comes back with its draft,
     // the list searched, and what's ticked still listed and ticked (githost#388).

@@ -9935,7 +9935,10 @@ impl Runner {
         let out = crate::memory::Http::new(&format!("{}/disk", c.gateway), &self.runner_token);
         let (left, failed) = kept_zip::send(login, &f.workdir, &refused, &beyond, &out);
         for l in left {
-            let download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
+            let mut download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
+            if let Some(lacks) = &l.missing {
+                download["missing"] = json!(lacks);
+            }
             match &l.repo {
                 Some(repo) => {
                     if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo && unsaved(k)) {
@@ -10069,7 +10072,18 @@ impl Runner {
             ));
             return Ok(v);
         }
-        let bytes = disk::remove(&self.root(), &f.workdir)?;
+        // The work is saved, and the answer says where. A folder that won't go, as with what its agent made as root in it,
+        // changes nothing of that: it goes with the machine (githost#993).
+        let bytes = match disk::remove(&self.root(), &f.workdir) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                record(
+                    &self.home,
+                    json!({ "warning": format!("{login}'s folder stays until its machine goes: {e}") }),
+                );
+                return Ok(v);
+            }
+        };
         self.with_state(|st| {
             st.ended.remove(login);
             st.ended_at.remove(login);
@@ -14075,7 +14089,8 @@ const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can ca
 /// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 ///
-/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914).
+/// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914). Not told that the
+/// browser can sign in (web_door.rs), one told its person it couldn't open the link it was handing them.
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
     if kept {
@@ -14085,7 +14100,9 @@ fn to_show(kept: bool, chrome: bool) -> String {
     if chrome {
         p += &format!(
             "\nThis machine has Chrome and Playwright, so there's nothing to install: `import {{ chromium }} from \
-             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`."
+             \"{PLAYWRIGHT}\"`, then `chromium.connectOverCDP(process.env.GITHOST_BROWSER)`. To see a private page of \
+             githost's in it, such as one you made, open `${{process.env.GITHOST_SIGNIN}}?next=${{encodeURIComponent(\"/its/path\")}}`: \
+             that signs the browser in as you and goes there."
         );
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
@@ -14553,6 +14570,10 @@ mod tests {
         assert!(told.contains(&format!("from \"{PLAYWRIGHT}\"`")), "{told}");
         assert!(
             told.contains("connectOverCDP(process.env.GITHOST_BROWSER)"),
+            "{told}"
+        );
+        assert!(
+            told.contains("${process.env.GITHOST_SIGNIN}?next=${encodeURIComponent("),
             "{told}"
         );
         assert!(!to_show(true, false).contains("Chrome"));

@@ -47,6 +47,8 @@ interface Env {
 
 /** ada/old-scribe, retired (test/mock/repo-worker.ts has its directory row). */
 const OLD_SCRIBE = 2 ** 40 + 40;
+/** What its machine couldn't save. */
+let leftRows: readonly object[] = [];
 /** acceptance/tidy, which hopper made before leaving the organization, until ada takes it over (githost#835). */
 const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
@@ -2600,9 +2602,18 @@ async function sessionRoutes(
   request: Request,
 ): Promise<Response | undefined> {
   // Its tree: made by its owner, whose chain it is (ada's builder-1; the org's scout by ada).
-  // No agent here left work that githost made a download of.
+  // No agent here left work that githost made a download of, but for what a test puts here.
+  if (method === "PUT" && path === "/__left") {
+    leftRows = (await request.json()) as readonly object[];
+    return new Response(null, { status: 204 });
+  }
   if (method === "GET" && path === "/left")
-    return json(JSON.stringify({ left: [], more: 0 }));
+    return json(
+      JSON.stringify({
+        left: at.name === `a${String(OLD_SCRIBE)}` ? leftRows : [],
+        more: 0,
+      }),
+    );
   if (
     Number(at.name.slice(1)) >= 2 ** 40 &&
     method === "GET" &&

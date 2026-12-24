@@ -91,6 +91,16 @@ const ON_PURPOSE: readonly {
   readonly why: string;
 }[] = [
   {
+    field: "away",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
+  },
+  {
+    field: "offline",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "61 always sends it, and its own reader let it be missing for 60 alone, by hand and not as Older: nothing to fill in, and this goes once 62 is the last release (githost#931)",
+  },
+  {
     field: "file",
     declared: "apps/hooks/src/contract.ts",
     why: "the hooks Worker fills in the one file's name for a run that an older repository began (githost#573)",
@@ -121,9 +131,14 @@ const ON_PURPOSE: readonly {
     why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
   },
   {
-    field: "hint",
-    declared: "apps/repo/src/repo/path-gate.ts",
-    why: "git's older service only carries a push's limits back to the repository that gave them, and one that gave none asks for none: no push is refused for it (githost#1011)",
+    field: "offline",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
+  },
+  {
+    field: "away",
+    declared: "apps/repo/src/tenant/listing/listing.ts",
+    why: "deploy 61 always sends it: only its own read of GET /agents/said lets it be missing, for the release before that (githost#931)",
   },
 ];
 
@@ -587,7 +602,8 @@ function lastRelease(root: string): string | undefined {
       "--sort=-v:refname",
       "--count=1",
       "--format=%(refname:short)",
-      "refs/remotes/origin/deploy/",
+      // Its number alone: an old clone may still hold a deploy/ branch by another name, which would sort above every release.
+      "refs/remotes/origin/deploy/[0-9]*",
     ],
     { cwd: root, encoding: "utf8" },
   )

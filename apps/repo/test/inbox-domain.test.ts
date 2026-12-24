@@ -2378,6 +2378,8 @@ describe("the Inbox's edge", () => {
       onItsPage: boolean = false,
       /** The one message they wrote under, on the agent's row (githost#730). */
       under?: string,
+      /** The agent has called its own Inbox, which every one does that listens. */
+      listens: boolean = true,
     ) => {
       const inbox = await fresh("person");
       const agent = await fresh("agent");
@@ -2422,7 +2424,7 @@ describe("the Inbox's edge", () => {
         await settle(inbox);
       }
       // The agent's Inbox hears whom it answers to on its own call.
-      await ok(agent, "GET", "/threads", as("agent"));
+      if (listens) await ok(agent, "GET", "/threads", as("agent"));
       const sent = await rowsOf(stubOf(agent), () =>
         ok(agent, "POST", "/messages", as("person"), {
           text: "The first one.",
@@ -2444,6 +2446,9 @@ describe("the Inbox's edge", () => {
     // Written under one question on the agent's row, which showed no other: that one, and what a session was handed.
     const under = await answer(2, 1, false, "unseen");
     expect(under.left).toEqual(["other0"]);
+    // One that asked and never listened, as with githost's tools alone: whoever it belongs to has answered all the same.
+    const deaf = await answer(2, 1, false, "unseen", false);
+    expect(deaf.left).toEqual(["other0"]);
     // Another agent's isn't answered by naming it.
     const theirs = await answer(2, 1, false, "other0");
     expect(theirs.left.toSorted()).toEqual(["other0", "unseen"]);
