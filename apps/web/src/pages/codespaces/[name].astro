@@ -94,7 +94,7 @@ const standIn = shut ? undefined : standInOf(codespace, repo);
       <div class="mc-acts"><a class="btn btn-primary" href={home}>Your files in {short}</a>{gone !== undefined && <a class="btn" href={agentPath(gone.login)}>{awayName}'s page</a>}</div>
     </section>
   ) : agent === undefined ? (
-    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes repo={repo} standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} unsaved={codespace.unsaved} agents={agents} limited={limit} />
+    <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes repo={repo} standIn={standIn} ended={codespace.accessEndedAt !== null} locked={codespace.locked ?? undefined} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} unused={codespace.lastUsedAt <= codespace.createdAt} unsaved={codespace.unsaved} agents={agents} limited={limit} />
   ) : (
     <Machine client:load whose={{ codespace: codespace.name, as: agent.session }} login={me.name} short={agent.name} codespaceName={short} agents={agents} before={before} back={home} backTo={short} mark={mark} limited={limit} />
   )}

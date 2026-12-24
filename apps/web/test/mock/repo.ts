@@ -5361,7 +5361,7 @@ const TENANTS: Record<
         repositories: 3,
         notPublic: 1,
         agents: 1,
-        working: 0,
+        working: 1,
         stopping: 0,
         budgetLeft: 0,
       } satisfies Usage.DeletionFacts);

@@ -632,6 +632,12 @@ impl Terminals {
         people
     }
 
+    /// How many have opened, those that ended too.
+    #[cfg(test)]
+    pub fn opened(&self) -> u32 {
+        self.next.load(Ordering::SeqCst) - 1
+    }
+
     /// `by`'s terminals, as their windows are told them, oldest first.
     fn list(&self, by: &str) -> serde_json::Value {
         let all: Vec<_> = hold(&self.all)

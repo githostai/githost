@@ -2825,10 +2825,11 @@ function selectLatestTexts(
   readonly id: number;
   readonly authorId: number;
   readonly body: string;
+  readonly at: number;
 }[] {
   return sql
-    .exec<{ id: number; authorId: number; body: string }>(
-      "SELECT comment_id AS id, author_id AS authorId, body FROM issue_comments WHERE number = ? AND created_at <= ? " +
+    .exec<{ id: number; authorId: number; body: string; at: number }>(
+      "SELECT comment_id AS id, author_id AS authorId, body, created_at AS at FROM issue_comments WHERE number = ? AND created_at <= ? " +
         "AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?",
       number,
       until,
@@ -2846,11 +2847,12 @@ function selectMerged(
       readonly number: number;
       readonly authorId: number;
       readonly body: string;
+      readonly at: number;
     }
   | undefined {
   return sql
-    .exec<{ number: number; authorId: number; body: string }>(
-      "SELECT number, author_id AS authorId, body FROM issues WHERE number = ? AND is_pull = 1 AND merged_at IS NOT NULL",
+    .exec<{ number: number; authorId: number; body: string; at: number }>(
+      "SELECT number, author_id AS authorId, body, merged_at AS at FROM issues WHERE number = ? AND is_pull = 1 AND merged_at IS NOT NULL",
       number,
     )
     .toArray()[0];
@@ -5066,6 +5068,24 @@ function selectClosedWith(
   );
 }
 
+/** When `number` was last reopened by `until`, looked for among its newest `among` events; undefined where it wasn't. */
+function selectReopenedAt(
+  sql: SqlStorage,
+  number: number,
+  until: number,
+  among: number,
+): number | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM (SELECT event, at FROM issue_events INDEXED BY issue_events_timeline WHERE number = ? AND at <= ? " +
+        "ORDER BY at DESC, event_id DESC LIMIT ?) WHERE event = 'reopened' LIMIT 1",
+      number,
+      until,
+      among,
+    )
+    .toArray()[0]?.at;
+}
+
 /** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
 function selectWordsAt(
   sql: SqlStorage,
@@ -5382,6 +5402,7 @@ export {
   closedByCommit,
   selectLastClosed,
   selectClosedWith,
+  selectReopenedAt,
   selectWordsAt,
   referencedByCommit,
   issuesMigrations as migrations,
