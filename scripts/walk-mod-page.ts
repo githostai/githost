@@ -132,7 +132,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/\/mods\/migrations\?back=/);
   check(
     "the mod's page has what it told them",
-    (await text(".alone-yours")).includes("0025-drop.sql"),
+    /refused your commit[^]*0025-drop\.sql/.test(await text(".alone-yours")),
   );
   await shot("from-the-editor-390", true);
   await page
@@ -202,7 +202,7 @@ export default async function walk(w: Walk): Promise<void> {
   console.log("a stranger reads: " + told);
   check(
     "a stranger learns that it refused, and not what, whose or where",
-    told.includes("4 pushes in all") &&
+    told.includes("5 pushes in all") &&
       !/drop\.sql|drops data, so|harbor\/lead|to main/.test(told),
     told,
   );

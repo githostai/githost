@@ -45,7 +45,7 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
 <div class="stack-lg alone">
   {r?.yours != null && (
     <section class="panel panel-pad alone-yours" aria-labelledby="yours">
-      <h2 id="yours">It refused your push{r.yours.to !== null && <> to <code>{r.yours.to}</code></>} <Time at={r.yours.at} /></h2>
+      <h2 id="yours">It refused your {back === undefined ? "push" : "commit"}{r.yours.to !== null && <> to <code>{r.yours.to}</code></>} <Time at={r.yours.at} /></h2>
       <p class="alone-words">{r.yours.words}</p>
       {back !== undefined ? <div class="alone-acts"><Button size="sm" href={back}>Back to the file you were writing</Button></div> : <p class="muted">Change that, then commit or push again.</p>}
     </section>
