@@ -325,7 +325,7 @@ describe("an agent's goal", () => {
         message:
           "mona/scout can't open " +
           repo +
-          ": it has no role there, or there's no such repository. Nothing was changed: give it a role there first",
+          ": it has no access there, or there's no such repository. Nothing was changed: give it access first",
       },
     });
     await site("closed", true);
