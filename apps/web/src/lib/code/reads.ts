@@ -37,6 +37,7 @@ import type { CodeSearch, SearchCommit, SearchPage } from "../api.ts";
 import { fileQuery, repoPath } from "../format.ts";
 import type { Person } from "../directory/people.ts";
 import type { TreeCommits } from "../api.ts";
+import { unpublishedOf, type SavedWork } from "../repo/saved.ts";
 import {
   INLINE,
   bodyOf,
@@ -769,6 +770,12 @@ export function codeReads(d: CodeReadDeps) {
         })),
       };
     },
+    /** The work saved here that the default branch doesn't have, latest first, of the 100 latest (lib/repo/saved.ts). */
+    unpublished: async (r: string): Promise<readonly SavedWork[]> =>
+      unpublishedOf(
+        (await json(d, r, "branches", { page: 1, perPage: 100, q: "ended/" }))
+          .branches,
+      ),
     /** A page of tags, newest commit first, each with its tip author's account and its published release. */
     tags: async (r: string, q: { page?: number; per_page?: number } = {}) => {
       const out: CodeBranches = await json(

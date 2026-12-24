@@ -863,6 +863,48 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a list across repositories that leaves some out says so and where to look (githost#839)", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const said =
+      /This list covers the 1,000 repositories pushed to most recently under each person or organization, and you can read more\./;
+    for (const [path, at, search] of [
+      [
+        "/pulls",
+        "after",
+        /<a href="\/search\?q=is%3Apr\+is%3Aopen&amp;type=issues"/,
+      ],
+      [
+        "/issues",
+        "after",
+        /<a href="\/search\?q=is%3Aissue\+is%3Aopen\+assignee%3A%40me&amp;type=issues"/,
+      ],
+      [
+        "/search?q=rows&type=issues",
+        "cursor",
+        /add <code>repo:<\/code> and its name to\s+the search/,
+      ],
+    ] as const) {
+      const whole = await get(path);
+      assert.doesNotMatch(whole, /This list covers the/, path);
+      const held = await get(
+        `${path}${path.includes("?") ? "&" : "?"}${at}=c1.held`,
+      );
+      assert.match(held, said, path);
+      assert.match(held, search, path);
+      assert.doesNotMatch(held, /Possibly incomplete/, path);
+    }
+    // What is about the viewer has a list of its own, from many more repositories.
+    assert.match(
+      await get("/pulls?after=c1.held"),
+      /What <a href="[^"]*involves%3A%40me[^"]*">involves you<\/a> has a list of its own/,
+    );
+  });
+
   void test("an agent's page says it couldn't read what the agent is on, never that it has nothing to say (githost#135)", async () => {
     const get = async (path: string) =>
       (

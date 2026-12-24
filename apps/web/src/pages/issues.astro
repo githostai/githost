@@ -11,6 +11,7 @@ import Label from "../components/Label.astro";
 import PageHeader from "../components/PageHeader.astro";
 import Pagination from "../components/Pagination.astro";
 import SubNav from "../components/SubNav.astro";
+import LeftOut from "../components/LeftOut.astro";
 import ListState from "../components/ListState.astro";
 import Time from "../components/Time.astro";
 import Who from "../components/Who.astro";
@@ -51,6 +52,7 @@ const caption = `${noun[0]?.toUpperCase()}${noun.slice(1)} ${shown?.none ?? ""},
       <a class="issues-search" href={searchPath(typed, "issues")}><Icon name="search" size={16} />Search with more filters</a>
     </div>
     {cut.length > 0 && <p class="hint">Not applied: {cut.join(", ")}</p>}
+    <LeftOut omitted={found.page.omitted ?? 0} heldTo={found.page.held_to} search={typed} />
     <Pagination label="Issue pages" newest={after !== null ? at() : undefined} older={found.next !== null ? at(found.next) : undefined}>
       <ListSheet caption={caption} empty={items.length === 0}>
         <ListState slot="tabs" label="Issue state" items={[

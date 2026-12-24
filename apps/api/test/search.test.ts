@@ -169,6 +169,31 @@ describe("GET /api/v3/search/code", () => {
     ]);
   });
 
+  it("says an issue search left repositories out, where the caller reads more than it covers (#839)", async () => {
+    const w = fakeWorld({
+      service: (s) =>
+        s.path.startsWith("/reads/reviews?")
+          ? {
+              status: 200,
+              body: {
+                reviews: [],
+                cursor: null,
+                total: { count: 0, capped: false },
+                heldTo: 50,
+              },
+            }
+          : undefined,
+    });
+    const r = await call(w, "GET", "/api/v3/search/issues?q=is:issue+wrap", {
+      auth: "Bearer " + w.accounts.person.token,
+    });
+    expect(r.body).toEqual({
+      total_count: 0,
+      incomplete_results: true,
+      items: [],
+    });
+  });
+
   it("says which permission an issue search lacked, and nothing when it lacked none", async () => {
     const w = fakeWorld({
       service: (s) =>

@@ -326,8 +326,10 @@ among the first 1,000 entries read and says `incomplete_results: true` when ther
 `author:`, `involves:`, sub-issues, and `type:` across repositories find every match when they name
 1,000 entries or fewer, however old. `sort=comments`, or `created` without a `repo:`, orders the 100 most recently updated
 matches, so `incomplete_results` is `true` when more matched, and two `repo:` repositories keep to
-the first 100 too. Without
-`is:issue` or `is:pr` it answers both.
+the first 100 too. Under an owner whose repositories you can read only
+some of, a search without a `repo:` covers the 50 of them pushed to most recently, or 1,000 when it's about one person
+(`author:`, `assignee:`, `mentions:`, `commenter:`, `involves:`, `review-requested:`). When you can read more than that,
+`incomplete_results` is `true`; add `repo:` to search one of the rest. Without `is:issue` or `is:pr` it answers both.
 
 In a private repository, a token finds issues only with its `issues`
 permission, and pull requests only with `pull_requests`, as their own pages ask. That covers

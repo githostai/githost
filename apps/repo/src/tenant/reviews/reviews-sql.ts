@@ -569,7 +569,11 @@ const CHECKS = {
   failure: "failing",
 } as const;
 
-function reviewsWhere(q: ReviewFilters): {
+function reviewsWhere(
+  q: ReviewFilters,
+  /** The entries are read from `within`'s repositories alone, which were chosen by what's asked of a repository. */
+  held = false,
+): {
   readonly where: string[];
   readonly args: (number | string)[];
 } {
@@ -589,7 +593,7 @@ function reviewsWhere(q: ReviewFilters): {
     where.push("v.repo_id = ?");
     args.push(q.repoId);
   }
-  if (q.within !== null) {
+  if (q.within !== null && !held) {
     where.push("v.repo_id IN (SELECT value FROM json_each(?))");
     args.push(JSON.stringify(q.within));
   }
@@ -730,9 +734,10 @@ function reviewsWhere(q: ReviewFilters): {
   rangeWhere(where, args, "v.closed_at", n.closed);
   rangeWhere(where, args, "v.merged_at", n.mergedAt);
   // Archived repositories: out of a list spanning repositories unless asked for; one repository's
-  // list keeps its own. One probe of the directory's row a candidate entry.
+  // list keeps its own. One probe of the directory's row a candidate entry; those of `within`
+  // were chosen by it (reviews-ops.ts readableFor).
   const archived = n.archived ?? (q.repoId === null ? false : "any");
-  if (archived !== "any")
+  if (archived !== "any" && q.within === null)
     where.push(
       (archived ? "" : "NOT ") +
         "EXISTS (SELECT 1 FROM repos AS ar WHERE ar.repo_id = v.repo_id AND ar.archived = 1)",
@@ -776,10 +781,12 @@ function rangeWhere(
  * rest of the filters still apply to each row. Null where none is, or where `involves:` is (it
  * counts an author, whom review_people doesn't hold).
  */
-function personOf(q: ReviewFilters): {
+function personOf<Q extends Pick<ReviewFilters, "narrow" | "involvedId">>(
+  q: Q,
+): {
   readonly accountId: number;
   readonly roles: number;
-  readonly rest: ReviewFilters;
+  readonly rest: Q;
 } | null {
   const n = q.narrow;
   if (n.involvesId !== undefined) return null;
@@ -787,7 +794,11 @@ function personOf(q: ReviewFilters): {
     accountId: number,
     roles: number,
     narrow: Reviews.Narrow,
-  ): ReturnType<typeof personOf> => ({
+  ): {
+    readonly accountId: number;
+    readonly roles: number;
+    readonly rest: Q;
+  } => ({
     accountId,
     roles,
     rest: { ...q, narrow },
@@ -807,6 +818,42 @@ function personOf(q: ReviewFilters): {
         roles: ASSIGNED | REQUESTED,
         rest: { ...q, involvedId: null },
       };
+}
+
+/**
+ * Every repository here that the one person a list is about is in, whatever their part: found from their own
+ * rows, a seek a repository however many entries they have in it. Null where the list isn't about one person.
+ */
+function reposOf(
+  sql: SqlStorage,
+  q: Pick<ReviewFilters, "narrow" | "authorId" | "involvedId">,
+): number[] | null {
+  const n = q.narrow;
+  const on = n.involvesId ?? personOf(q)?.accountId;
+  const by =
+    n.involvesId ?? (on === undefined ? (q.authorId ?? n.authorId) : undefined);
+  if (on === undefined && by === undefined) return null;
+  const seek = (table: string, column: string, id: number): number[] => {
+    const next = `SELECT repo_id FROM ${table} WHERE ${column} = ? AND repo_id > `;
+    return sql
+      .exec<{ readonly id: number }>(
+        `WITH RECURSIVE f(id) AS (SELECT (${next} 0 ORDER BY repo_id LIMIT 1) UNION ALL ` +
+          `SELECT (${next} f.id ORDER BY repo_id LIMIT 1) FROM f WHERE f.id IS NOT NULL) ` +
+          "SELECT id FROM f WHERE id IS NOT NULL",
+        id,
+        id,
+      )
+      .toArray()
+      .map((r) => r.id);
+  };
+  return [
+    ...new Set([
+      ...(on === undefined ? [] : seek("review_people", "account_id", on)),
+      ...(by === undefined
+        ? []
+        : seek("reviews INDEXED BY reviews_author", "author_id", by)),
+    ]),
+  ];
 }
 
 /**
@@ -1103,11 +1150,16 @@ function namedKeys(
     .toArray();
   if (counted === undefined || counted.n > FEW) return undefined;
   // Its words are asked of each entry, but where their index named them.
-  const { where, args } = reviewsWhere({
-    ...q,
-    match: q.within !== null && q.narrow.among === undefined ? q.match : null,
-  });
-  if (q.repoId === null) {
+  const { where, args } = reviewsWhere(
+    {
+      ...q,
+      match: q.within !== null && q.narrow.among === undefined ? q.match : null,
+    },
+    // The index was read in `within` alone, but for the entries `among` names.
+    q.within !== null && q.narrow.among === undefined,
+  );
+  // Those of `within` were ranked to be there.
+  if (q.repoId === null && q.within === null) {
     where.push(
       "COALESCE((SELECT " +
         q.rank.sql +
@@ -1390,7 +1442,7 @@ function matching(
   q: ReviewFilters,
   entries: readonly ReviewWalked[],
 ): ReviewWalked[] {
-  const { where, args } = reviewsWhere({ ...q, within: null });
+  const { where, args } = reviewsWhere(q, true);
   if (where.length === 0) return [...entries];
   const kept = new Set(
     sql
@@ -1510,7 +1562,8 @@ function reviewsCount(
   },
 ): { readonly n: number; readonly cut: boolean } {
   const { where, args } = reviewsWhere(q);
-  if (q.repoId === null) {
+  // Those of `within` were ranked to be there.
+  if (q.repoId === null && q.within === null) {
     where.push(
       "COALESCE((SELECT " +
         q.rank.sql +
@@ -1522,7 +1575,7 @@ function reviewsCount(
       where.push("v.repo_id IN (SELECT value FROM json_each(?))");
       args.push(JSON.stringify(q.granted));
     }
-  } else {
+  } else if (q.repoId !== null) {
     if (q.granted !== null && !q.granted.includes(q.repoId))
       return { n: 0, cut: false };
     const [repo] = sql
@@ -1724,5 +1777,6 @@ export {
   upsertReview,
   removeReview,
   removeRepoReviews,
+  reposOf,
   mergeWords,
 };

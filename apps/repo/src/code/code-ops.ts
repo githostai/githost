@@ -1669,6 +1669,9 @@ async function branches(call: CodeCall, p: Params): Answer<"branches"> {
           hideSaved,
         )
       : heads.slice(0, MAX_TIPS);
+  // Nothing by that name: no commit to read.
+  if (kept.length === 0)
+    return { default: head, total: 0, page, perPage, branches: [] };
   const out = await engine<EngineBranches>(call, "branches", {
     base,
     default: head,
