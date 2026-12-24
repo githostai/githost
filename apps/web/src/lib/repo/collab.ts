@@ -32,6 +32,7 @@ import type * as MergeQueue from "@githost/repo/merge-queue";
 import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Repo from "@githost/repo/repo";
 import {
+  type Approving,
   RUNNER_APP_ID,
   type Ability,
   type CommitProvenance,
@@ -1562,6 +1563,16 @@ export function pullFileOf(f: DiffFile): PullFile {
     ...(f.hl === undefined ? {} : { hl: f.hl }),
   };
 }
+
+/** What the viewer's approval does by itself (Merge.MergeBox.approvalMerges); undefined where it does nothing more. */
+export const approvingOf = (box: Merge.MergeBox): Approving | undefined =>
+  !box.approvalMerges
+    ? undefined
+    : [...box.gate.blockers, ...box.gate.bypassed].some(
+          (b) => b.rule === "merge_queue",
+        )
+      ? "queue"
+      : "merge";
 
 /**
  * The pull with what its merge box says (GET /pulls/:n/merge): what blocks its merge, how each

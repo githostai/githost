@@ -4230,7 +4230,8 @@ describe("a hook that may call out", () => {
       await land(w, daily, LANDED, MAY);
       const now = Date.now();
       PushHooksSchedule.plan(sql, PushHooksSql.selectMods(sql), now);
-      const at = now - 60_000;
+      // Due this moment: a minute ago may be yesterday, and a run never goes past its next time.
+      const at = now;
       await PushHooksSchedule.receiveSchedule(w.access, {
         type: "pushhooks/schedule",
         file: "triage.ts",
