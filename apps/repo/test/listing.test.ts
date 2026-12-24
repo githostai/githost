@@ -2190,6 +2190,26 @@ describe("the owner's listing row", () => {
     expect(await away()).toEqual([]);
     await goal(5, "working");
     expect(await away()).toEqual([gone]);
+    // It wrote to the person and stopped with its goal open: only they can get it going, so it comes before those at
+    // work, whoever spoke last (githost#1041).
+    const rests = (on: readonly string[] | null) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET run_state = 'asleep', run_since = 5, run_rests = ?, run_offline = NULL, run_offline_of = NULL, run_offline_since = NULL WHERE account_id = ?",
+          on === null
+            ? null
+            : JSON.stringify({ on, until: null, started: null, who: A.person }),
+          id(6),
+        );
+      });
+    const firstLed = async () => (await ask()).led.agents[0]?.accountId;
+    await team("running", null, null);
+    await rests(["review"]);
+    expect(await firstLed()).toBe(id(7));
+    await rests(["message"]);
+    expect(await firstLed()).toBe(id(6));
+    await rests(null);
+    await team("none", null, null);
     // Somebody else's own: whose it is, and not its name (githost#994).
     await offline(5, A.stranger);
     expect(await away()).toEqual([
