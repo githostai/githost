@@ -10,7 +10,7 @@ const review = (
   commit_id: string,
 ): PullReview => ({
   id: 1,
-  user: { login, id: 1, type: "User" },
+  user: { login, type: "User" },
   body: null,
   state,
   commit_id,
