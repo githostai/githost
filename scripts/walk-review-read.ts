@@ -53,6 +53,9 @@ export default async function walk(w: Walk): Promise<void> {
     ["approved", "APPROVE", ""],
   ] as const) {
     const form = page.locator(".review-form").first();
+    // Folded until it's asked for, on a pull request of your own agent's (githost#1038).
+    const folded = form.locator("details.rf-again:not([open]) > summary");
+    if ((await folded.count()) > 0) await folded.click();
     await form.locator(`input[name="event"][value="${verdict}"]`).check();
     if (words !== "") await form.locator("textarea[name=body]").fill(words);
     await form.locator(".rf-send").click();
