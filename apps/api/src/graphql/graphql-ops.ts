@@ -159,9 +159,11 @@ function creatorOf(
  */
 async function postGraphql(call: RestCall): Promise<Response> {
   const { request } = call;
+  /** The name the query gives the operation asked for, once it's parsed. */
+  let called: string | undefined;
   /** Refused before execution, and noted for the request's log line. */
   const refused = (errs: readonly GraphQLError[], planned = 0): Response => {
-    noteGraphql(request, errs);
+    noteGraphql(request, errs, called);
     return errorsOnly(errs, planned);
   };
   if (request.method !== "POST")
@@ -206,9 +208,10 @@ async function postGraphql(call: RestCall): Promise<Response> {
     if (e instanceof GraphQLError) return refused([e]);
     throw e;
   }
+  const op = getOperationAST(doc, operationName) ?? undefined;
+  called = op?.name?.value;
   const invalid = validate(schema, doc, RULES);
   if (invalid.length > 0) return refused(invalid);
-  const op = getOperationAST(doc, operationName) ?? undefined;
   if (op === undefined)
     return refused([
       new GraphQLError(
@@ -303,7 +306,7 @@ async function postGraphql(call: RestCall): Promise<Response> {
   const out: Record<string, unknown> = {};
   if (result.data !== undefined) out["data"] = result.data;
   if (result.errors !== undefined && result.errors.length > 0) {
-    noteGraphql(request, result.errors);
+    noteGraphql(request, result.errors, called);
     out["errors"] = result.errors.map(ghErrorJson);
   }
   return json(out, 200, {

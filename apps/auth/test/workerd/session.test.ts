@@ -9819,6 +9819,11 @@ describe("the wake check", () => {
       stopCause: "secrets-unread",
       wakeAgainAt: soon,
     });
+    // Its home hears that githost tries again, and when, and not that it stopped (githost#981).
+    expect((await runEvents()).at(-1)).toMatchObject({
+      stopped: null,
+      trying: { cause: "secrets-unread", until: soon },
+    });
     await wakeCheck({ again: soon + 60_000 });
     await move(moveOf(id, 4, "asleep", refusal));
     expect(await told()).toBe(0);
@@ -9826,6 +9831,9 @@ describe("the wake check", () => {
     await wakeCheck({});
     await move(moveOf(id, 5, "asleep", refusal));
     expect(await told()).toBe(1);
+    const over = (await runEvents()).at(-1);
+    expect(over).toMatchObject({ stopped: { cause: "secrets-unread" } });
+    expect(over).not.toHaveProperty("trying");
     await said({ gaveUp: true });
     expect(await told()).toBe(1);
     // Something takes what waits: no try is coming any more.
@@ -9834,9 +9842,16 @@ describe("the wake check", () => {
     await said({});
     expect((await live())?.wakeAgainAt).toBeNull();
     await move(moveOf(id, 7, "asleep"));
-    // The time said for the next try goes by, and none comes, as where what waited was read.
+    // Refused, and then what waited is read somewhere else: its home hears that no try is coming.
     await wakeCheck({ again: soon });
     await move(moveOf(id, 8, "asleep", refusal));
+    const lastRun = async (): Promise<unknown> => (await runEvents()).at(-1);
+    expect(await lastRun()).toMatchObject({ trying: { until: soon } });
+    await said({});
+    expect(await lastRun()).not.toHaveProperty("trying");
+    // The time said for the next try goes by, and none comes, as where what waited was read.
+    await wakeCheck({ again: soon });
+    await move(moveOf(id, 9, "asleep", refusal));
     const was = await told();
     const pass = async (at: number): Promise<void> => {
       await inAccount(AGENT, (c) => {
@@ -12046,6 +12061,48 @@ describe("the owner's list", () => {
       resting: third,
       rests: { on: [], until: wakeAt, started: null },
     });
+    // Whose review or answer it waits for is told where that's one account's, and nobody has written back.
+    const restsOn = async (
+      ...what: readonly {
+        readonly account: number;
+        readonly answeredAt?: number;
+      }[]
+    ): Promise<unknown> => {
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        if (live === undefined) throw new Error("no session");
+        SessionOps.keepRest(c, live, {
+          as: "waiting",
+          on: ["review"],
+          what: what.map((w) => ({
+            on: "review",
+            repoId: 1,
+            thing: "pull/7",
+            ...w,
+          })),
+          personOnly: false,
+          at: Date.now(),
+          wakeAt: null,
+          lookAt: null,
+        });
+      });
+      await report("idle", { waits: "started", wakeAt: wakeAt + (n += 1) });
+      return Reflect.get(Object(await lastRun()), "rests");
+    };
+    const { person } = ACCOUNTS;
+    expect(await restsOn({ account: person })).toMatchObject({
+      on: ["review"],
+      who: person,
+    });
+    expect(
+      await restsOn({ account: person }, { account: person + 1 }),
+    ).not.toHaveProperty("who");
+    expect(
+      await restsOn(
+        { account: person },
+        { account: person + 1, answeredAt: 5 },
+      ),
+    ).toMatchObject({ who: person });
     await move(moveOf(id, 2, "asleep"));
     expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
     // Woken, its old turn's end isn't this session's rest.

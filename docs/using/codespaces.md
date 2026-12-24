@@ -234,7 +234,9 @@ after, and always within 30 days. Before it's done, the question names each code
 - **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
   clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
 - **Any other files in it:** those outside its repositories, ignored ones such as `.env`, and the tools installed there.
-- **Agents there:** they stop. Their conversations are kept.
+- **Agents there:** they stop. Their conversations are kept. One that never began, because nobody had signed in to
+  Claude there, doesn't start somewhere else by itself: its page keeps what it was asked, and **Start it again…** opens
+  with those words in it.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
 
 ## When you sign out everywhere, or revoke a token
