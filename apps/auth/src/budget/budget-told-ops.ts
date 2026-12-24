@@ -118,7 +118,15 @@ async function tell(context: Account.Context): Promise<void> {
   const { spent, budget, allotted, exhaustedAt } = state;
   const told = LedgerSql.selectTold(sql, accountId);
   const own = told?.own ?? 0;
-  const said = JSON.stringify({ spent, budget, allotted, exhaustedAt, own });
+  const usedAt = told?.usedAt ?? undefined;
+  const said = JSON.stringify({
+    spent,
+    budget,
+    allotted,
+    exhaustedAt,
+    own,
+    usedAt,
+  });
   const before = told?.said ?? null;
   // Nothing to say of one that has no budget and never spent.
   if (said === before || (before === null && budget === null && spent === 0))
@@ -137,6 +145,7 @@ async function tell(context: Account.Context): Promise<void> {
         exhaustedAt,
         own,
         ownSince: told?.ownSince ?? null,
+        usedAt,
         on: Ledger.mostSpentOn(told?.spentOn ?? {}),
       },
       now,

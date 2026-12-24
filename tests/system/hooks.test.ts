@@ -1019,6 +1019,46 @@ export function register(on) {
       ["closed", "open"],
       JSON.stringify(await runsOf("offered", "ada")),
     );
+
+    // A file over 10 MB is refused by name on any branch, and the same content only moved isn't.
+    const large = await push(adas, "main", {
+      "big.bin": "\0".repeat(10_000_001),
+    });
+    ok(large.ok, large.said);
+    const files = offered("no-large-files");
+    const sizes = await call(ada.token, "POST", `${V3}/mods/try`, {
+      code: files,
+      on: { past: {} },
+    });
+    const refused = list(field(sizes, "events")).flatMap((x) =>
+      list(field(x, "hooks"))
+        .map((h) => field(h, "message"))
+        .filter((m) => typeof m === "string"),
+    );
+    strictEqual(refused.length, 1, JSON.stringify(sizes));
+    match(
+      refused[0] ?? "",
+      /^big\.bin is 10\.0 MB, and files here stay under 10 MB\. Take it out of the commit that adds it/,
+    );
+    const kept = await push(adas, "main", {
+      ".githost/mods/no-large-files.ts": files,
+    });
+    ok(kept.ok, kept.said);
+    const again = await push(adas, "topic-2", {
+      "a.bin": "\0".repeat(10_000_002),
+      "b.bin": "\0".repeat(12_000_000),
+      "small.txt": "small\n",
+    });
+    ok(!again.ok, again.said);
+    match(
+      again.said,
+      /a\.bin is 10\.0 MB, b\.bin is 12\.0 MB, and files here stay under 10 MB\. Take them out of the commits that add them/,
+    );
+    await git(adas, "checkout", "-q", "-B", "main", "origin/main");
+    await git(adas, "mv", "big.bin", "moved.bin");
+    await git(adas, "commit", "-qm", "move it");
+    const moved = await git(adas, "push", "origin", "HEAD:refs/heads/main");
+    ok(moved.ok, moved.said);
   });
 
   void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {
