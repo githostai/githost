@@ -717,7 +717,7 @@ fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State, brough
         let c = &mut list[i];
         let blob = |side: &Option<String>| side.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok());
         if !c.links.1 && let Some(id) = blob(&c.new_oid) {
-            match text(db, &id, st, brought, true) {
+            match text(db, &id, st, brought, true, true) {
                 Ok(t) => c.new = Some(t),
                 Err("binary") => c.binary = true,
                 Err(why) => c.omitted = Some(why),
@@ -726,23 +726,22 @@ fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State, brough
         // A rename's sides are the same blob: one read, both sides.
         if c.status == "R" {
             c.old = c.new.clone();
-        } else if !c.links.0 && let Some(id) = blob(&c.old_oid) {
+        } else if !c.links.0 && c.omitted.is_none() && let Some(id) = blob(&c.old_oid) {
             // An old side that isn't text is only absent: `binary` speaks for what the push leaves. And where that's a
-            // photo, a hook has nothing of it to read, so an old side too large to give is nothing missed.
-            match text(db, &id, st, brought, !c.binary) {
+            // photo, a hook has nothing of it to read, so an old side too large to give is nothing missed. Nor is one
+            // read where the change is a cut already: it may have to come from storage.
+            match text(db, &id, st, brought, false, !c.binary) {
                 Ok(t) => c.old = Some(t),
                 Err("size" | "total") if c.binary => {}
                 Err("binary") => {}
-                Err(why) => {
-                    c.omitted.get_or_insert(why);
-                }
+                Err(why) => c.omitted = Some(why),
             }
         }
     }
 }
 
-/// A blob's text, or why there's none. One over SIDE that the push's pack doesn't hold is looked into only with `look`.
-fn text(db: impl Db, id: &ObjectId, st: &mut State, brought: Option<Brought>, look: bool) -> Result<String, &'static str> {
+/// A blob's text, or why there's none. Past the push's TOTAL a `new` side is still read, since a photo is no cut. One over SIDE that the push's pack doesn't hold is looked into only with `look`.
+fn text(db: impl Db, id: &ObjectId, st: &mut State, brought: Option<Brought>, new: bool, look: bool) -> Result<String, &'static str> {
     let h = db.try_header(id).ok().flatten().ok_or("unreadable")?;
     let noted = if h.size > NOTED { brought.and_then(|b| (b.not_text)(id)) } else { None };
     if noted == Some(true) {
@@ -757,7 +756,8 @@ fn text(db: impl Db, id: &ObjectId, st: &mut State, brought: Option<Brought>, lo
         let blob = db.find_blob(id, &mut buf).map_err(|_| "unreadable")?;
         return Err(if not_text(blob.data) { "binary" } else { "size" });
     }
-    if st.read + h.size > READ {
+    let spent = st.text + h.size > st.total;
+    if st.read + h.size > READ || spent && (!new || noted.is_some()) {
         return Err("total");
     }
     st.read += h.size;
@@ -767,8 +767,7 @@ fn text(db: impl Db, id: &ObjectId, st: &mut State, brought: Option<Brought>, lo
         return Err("binary");
     }
     let s = std::str::from_utf8(blob.data).map_err(|_| "binary")?;
-    // Last, since a photo takes nothing from the text.
-    if st.text + h.size > st.total {
+    if spent {
         return Err("total");
     }
     let s = s.to_owned();
