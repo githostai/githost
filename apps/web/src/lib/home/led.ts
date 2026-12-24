@@ -103,6 +103,8 @@ export interface NotAtWork {
   readonly happened: boolean;
   /** `words` say that it waits for the reader. */
   readonly forReader: boolean;
+  /** It has ended a turn, whose last words are on its page: not one that hasn't begun, for want of a place. */
+  readonly ended: boolean;
 }
 
 /**
@@ -144,6 +146,7 @@ function notAtWork(
       since: a.machine.since,
       happened: false,
       forReader: false,
+      ended: false,
     };
   const stands = Standing.ofRow(a, now);
   if (SAID_ELSEWHERE.has(stands.is) || stands.since === null) return null;
@@ -157,6 +160,7 @@ function notAtWork(
     happened,
     forReader:
       stands.is === "waiting" && viewerId !== null && stands.who === viewerId,
+    ended: true,
   };
 }
 

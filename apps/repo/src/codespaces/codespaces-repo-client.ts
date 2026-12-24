@@ -40,6 +40,25 @@ const list = async (
     )
   ).json<Codespaces.Secrets>();
 
+/** Those of its organization's that reach it, names and dates. */
+const listOrg = async (
+  access: CollabAccess,
+  repoId: number,
+  limit: number,
+  offset: number,
+): Promise<Codespaces.Reaching> =>
+  (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/codespaces/organization-secrets?limit=" +
+        String(limit) +
+        "&offset=" +
+        String(offset),
+    )
+  ).json<Codespaces.Reaching>();
+
 const get = async (
   access: CollabAccess,
   repoId: number,
@@ -78,4 +97,4 @@ const mayWrite = async (
   ).json<Codespaces.MayWrite>();
 
 export type { Put };
-export { get, list, mayWrite, publicKey, put, remove };
+export { get, list, listOrg, mayWrite, publicKey, put, remove };

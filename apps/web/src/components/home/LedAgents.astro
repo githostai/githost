@@ -60,7 +60,7 @@ const rows = agents.flatMap((a) => {
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.act === "fund" ? "Out of budget" : `${r.stopped.chosen ? "Stopped " : "Can't go on: "}${r.stopped.why}`}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : <>
-          {r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.said !== null && r.said.at <= r.rests.since && " Before that, it said:"}</p>}
+          {r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.rests.ended && (r.said === null || r.said.at <= r.rests.since) && <> <a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a>.</>}{r.said !== null && r.said.at <= r.rests.since && " Before that, it said:"}</p>}
           {r.said === null ? (
           r.held === null && (r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">
@@ -72,7 +72,7 @@ const rows = agents.flatMap((a) => {
               <p class="hl-said ink-links">Opened <a href={(r.opened.kind === "pull" ? pullPath : issuePath)(r.opened.repo, r.opened.number)}>#{r.opened.number}, {r.opened.title}</a></p>
               <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span></p>
             </div>
-          ) : <p class="hl-none">It hasn't said anything yet.</p>)
+          ) : /* It has a session, where it may have said plenty: the line above leads there. */ r.rests?.ended === true && r.wroteBack === null ? null : <p class="hl-none">It hasn't said anything yet.</p>)
           ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>

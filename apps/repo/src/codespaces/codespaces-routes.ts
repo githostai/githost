@@ -39,6 +39,17 @@ const CODESPACES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespaces",
+    method: "GET",
+    path: "/codespaces/reaching",
+    accepts: [service(["repo"], "organization-secrets")],
+    subrequests: 0,
+    summary:
+      "Which of this organization's secrets (its Codespaces ones, or in `o<id>` its Actions ones) reach ?repoId (?private), by a start's own rule: a page (?limit&offset) of names and dates, and nothing else of them: Codespaces.Reaching.",
+    // As a start's read: every secret, and one probe each of its selected repositories (codespaces-rows.test.ts).
+    rows: { read: 130, written: 0 },
+  },
+  {
+    aspect: "codespaces",
     method: "POST",
     path: "/codespaces/start",
     accepts: [
@@ -259,6 +270,16 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     summary:
       "The repository's Codespaces public key (secrets:write): Codespaces.PublicKey.",
     // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
+    rows: { read: 5, written: 0 },
+  },
+  {
+    aspect: "codespaces",
+    method: "GET",
+    path: "/codespaces/organization-secrets",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "A page (?limit&offset) of its organization's Codespaces secrets that reach it (secrets:write), names and dates only: Codespaces.Reaching, none for a person's repository. can() (1), whose the repository is in the directory (1), the organization's keys object (1).",
     rows: { read: 5, written: 0 },
   },
   {
