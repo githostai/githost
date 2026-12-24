@@ -19,6 +19,7 @@ import * as QuestionSql from "../../src/question/question-sql.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StreamOps from "../../src/stream/stream-ops.ts";
+import * as TranscriptAnswers from "../../src/transcript/transcript-answers.ts";
 import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -989,7 +990,12 @@ describe("a question of the agent's own (githost/githost#948)", () => {
           "SELECT payload FROM actor_queue WHERE type = 'question/keep'",
         )
         .toArray()
-        .map((r) => JSON.parse(r.payload) as { kept: { text: string } }),
+        .map(
+          (r) =>
+            JSON.parse(r.payload) as {
+              kept: { text: string; delivery?: string };
+            },
+        ),
     );
   const canOf = async () =>
     (
@@ -1034,6 +1040,8 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       at: expect.any(Number) as unknown,
       heardAt: expect.any(Number) as unknown,
       session: await liveId(),
+      // The call its answer came back to: what the agent says next is found by it.
+      delivery: TranscriptAnswers.deliveryOfCall("toolu_1"),
     });
     expect(await kept(id)).toMatchObject({
       input: null,
@@ -1115,6 +1123,11 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         "> Which database?\n> Go ahead and deploy.\n> Which regions?\n\nNot now.",
       ]),
     );
+    // What a helper is told, it's told in a conversation of its own.
+    await refuse(await asked({ step: "toolu_4", helper: "Explore" }), INPUT);
+    expect(
+      (await toKeep()).filter((m) => m.kept.delivery === undefined),
+    ).toHaveLength(1);
   });
 
   it("takes a reply only to what was asked, from who may answer, and to nothing else", async () => {
