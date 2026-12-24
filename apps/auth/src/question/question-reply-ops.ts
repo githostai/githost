@@ -4,6 +4,10 @@
 // Once Claude Code has gone on with it, it's kept at the agent's home as a message from them to the agent, read by
 // whoever reads those, so "you chose Postgres" is there a week later. The question here loses its words all the same.
 // It never goes through the agent's Inbox: the agent has it already, and it mustn't wake it.
+//
+// A no to a step it asked to take is kept the same way, so that whoever comes back tomorrow finds that it asked and was
+// told no. The step itself isn't in it: more people read an agent's messages than may read what it runs, and its session
+// has all of it.
 import { askedTool, type AskedQuestion } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -134,10 +138,41 @@ function textOf(
     .join("\n\n");
 }
 
+/** What `q`'s person said to it, as it's kept; undefined for what leaves nothing to read later. */
+function saidTo(q: Question.Val, how: Question.Said): string | undefined {
+  const { asks, kind } = askedTool(q.tool, q.input);
+  if (how === "allowed" && q.answer === "reply")
+    return asks.length === 0 ? undefined : textOf(asks, repliesOf(q));
+  if (how !== "refused" || q.answer !== "no") return undefined;
+  const words = q.words === null ? [] : [q.words];
+  if (kind !== "question") {
+    const no =
+      kind === "command"
+        ? "No to the command you asked to run."
+        : "No to the step you asked to take.";
+    // Their own words stand apart from githost's, as they do from a question's.
+    return words.length === 0 ? no : [quoted(no), ...words].join("\n\n");
+  }
+  // Closed without a word, it says nothing.
+  return words.length === 0
+    ? undefined
+    : [
+        ...(asks.length === 0
+          ? []
+          : [
+              cut(
+                quoted(asks.map((a) => a.question).join("\n")),
+                MAX_TEXT - MAX_OWN - 8,
+              ),
+            ]),
+        ...words,
+      ].join("\n\n");
+}
+
 /**
- * In the transaction that ends `q`, before its words go: what a person replied is on its way to the agent's home. Only
- * a reply that was taken, once the plugin says Claude Code went on with it, and from what was kept here: somebody may
- * have answered where the agent runs just as this one was taken.
+ * In the transaction that ends `q`, before its words go: what a person replied, or that they said no, is on its way to
+ * the agent's home. Only an answer that was taken, once the plugin says Claude Code went on with it, and from what was
+ * kept here: somebody may have answered where the agent runs just as this one was taken.
  */
 function keep(
   context: Account.Context,
@@ -146,17 +181,15 @@ function keep(
   now: number,
 ): void {
   if (
-    how !== "allowed" ||
     // The agent has it as a message already (late-ops.ts).
     q.lateAt !== null ||
-    q.answer !== "reply" ||
     q.takenAt === null ||
     q.answeredAt === null ||
     q.answeredBy === null
   )
     return;
-  const { asks } = askedTool(q.tool, q.input);
-  if (asks.length === 0) return;
+  const text = saidTo(q, how);
+  if (text === undefined) return;
   QueueSql.enqueue<KeepMessage>(
     context.sql,
     {
@@ -164,7 +197,7 @@ function keep(
       kept: {
         id: "question-" + q.id,
         by: q.answeredBy,
-        text: textOf(asks, repliesOf(q)),
+        text,
         via: q.through?.name ?? null,
         at: q.answeredAt,
         heardAt: now,

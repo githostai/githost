@@ -256,6 +256,14 @@ export function toolWhat(name: string, input: Json, cwd = ""): string {
       return s(input.summary) !== ""
         ? s(input.summary)
         : first(s(input.message));
+    case "AskUserQuestion": {
+      const asked: unknown = Array.isArray(input.questions)
+        ? input.questions[0]
+        : undefined;
+      return typeof asked === "object" && asked !== null
+        ? first(s((asked as Json).question))
+        : "";
+    }
     case "TodoWrite":
       return Array.isArray(input.todos) ? `${input.todos.length} to-dos` : "";
   }
@@ -285,6 +293,29 @@ export function toolName(name: string): string {
 export function toolBase(shown: string): string {
   const at = shown.lastIndexOf(" · ");
   return at === -1 ? shown : shown.slice(at + 3);
+}
+
+/** How a call that came back as an error ended: Claude Code marks a person's no as an error too, and it isn't one. */
+export type Ended = "failed" | "refused" | "unanswered";
+
+/** What a person's no begins with: githost's plugin (register.ts `saidNo`), and Claude Code's own at the terminal. */
+const NO = [
+  "Your person said no to this on githost",
+  "The user doesn't want to proceed with this tool use.",
+];
+/** What the plugin answers the agent's own question with, closed without an answer (register.ts `ownDecision`). */
+const CLOSED = "Your person closed this question on githost";
+
+/** How the call ended, where not well; null where it did, or hasn't yet. Only the start is read: a command prints anything. */
+export function endedAs(
+  call: Pick<Extract<Row, { kind: "tool" }>, "name" | "error" | "result">,
+): Ended | null {
+  if (!call.error) return null;
+  const said = call.result ?? "";
+  const no = NO.some((words) => said.startsWith(words));
+  if (said.startsWith(CLOSED) || (no && call.name === "AskUserQuestion"))
+    return "unanswered";
+  return no ? "refused" : "failed";
 }
 
 /** A tool's answer in words. Its pictures are `picturesOf`. */
