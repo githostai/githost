@@ -1062,6 +1062,7 @@ function aboutOf(
     case "computer-removed":
     case "codespace-deleted":
     case "credential":
+    case "no-githost":
     case "disk-full":
       // A container is its agent's alone.
       return session.metered
