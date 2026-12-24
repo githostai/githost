@@ -3101,6 +3101,88 @@ describe("each tool", () => {
     ).toBeNull();
   });
 
+  it("take_delivery hands a yes to a command over with the whole command, which the message only begins (githost#1004)", async () => {
+    const ID = "0123456789abcdef0123";
+    const begins = "Allowed, once, until tomorrow: `make …`.";
+    const take = async (
+      messageId: string,
+      status = 200,
+    ): Promise<unknown[]> => {
+      const thread: Inbox.Thread = {
+        threadId: 4,
+        repo: null,
+        subject: {
+          type: "Message",
+          id: messageId,
+          title: "Allowed",
+          url: "/agents/mona/scout",
+        },
+        reason: "message",
+        unread: true,
+        updatedAt: 9,
+        lastReadAt: null,
+        actor: { accountId: PERSON.id, kind: "User", ownerId: null },
+        relation: "person",
+        role: null,
+        retiredMentionId: null,
+        watch: null,
+        reach: "now",
+        change: { by: [PERSON.id], items: [], text: "message" },
+        text: begins,
+      };
+      const w = fakeWorld({
+        inbox: () => ({
+          status: 200,
+          body: {
+            delivery: {
+              deliveryId: "0123456789ab",
+              more: 0,
+              leaseUntil: 0,
+              threads: [thread],
+            },
+          },
+        }),
+        account: (s) =>
+          s.path === "/questions/allowed"
+            ? {
+                status,
+                body: {
+                  allowed: [
+                    {
+                      id: ID,
+                      tool: "Bash",
+                      input: JSON.stringify({
+                        command: "make deploy &&\n  echo '```'",
+                        description: "Deploy",
+                        timeout: 9,
+                      }),
+                      folder: "/srv/harbor",
+                    },
+                  ],
+                },
+              }
+            : { status: 204, body: null },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "take_delivery", {});
+      const d = parseDelivery(at(r.body, "result", "structuredContent"));
+      return [
+        d?.lines[0]?.message?.text,
+        w.repoCalls().filter((c) => c.path === "/questions/allowed").length,
+      ];
+    };
+    expect(await take(ID + "a")).toEqual([
+      begins +
+        "\n\nThe whole command:\n\n````\nmake deploy &&\n  echo '```'\n````\n\n" +
+        "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
+      1,
+    ]);
+    // Its account can't say: the message is handed over as it is.
+    expect(await take(ID + "a", 500)).toEqual([begins, 1]);
+    // Over by now, or another message altogether.
+    expect(await take("f".repeat(20) + "a")).toEqual([begins, 1]);
+    expect(await take(ID + "b")).toEqual([begins, 0]);
+  });
+
   it("ack_delivery acks the delivery; watches lists the caller's watches", async () => {
     const w = fakeWorld({ inbox: answerFor });
     const acked = await callTool(w, w.accounts.agent.token, "ack_delivery", {
