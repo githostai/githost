@@ -40,6 +40,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
+import type { Locator } from "playwright-core";
 import { startModel } from "../../plugins/githost/test/made-up-model.ts";
 import { withoutRules } from "../../plugins/githost/test/terminal.ts";
 import type { LiveWalk } from "../../scripts/live.ts";
@@ -584,11 +585,22 @@ exit $s`;
     const answer = card.getByRole("button", { name: "Answer", exact: true });
     const which = card.locator("[data-ask]").first();
     const where = card.locator("[data-ask]").last();
+    // From the card's top, whichever way the page has scrolled.
+    const topOf = async (l: Locator): Promise<number> =>
+      (await l.boundingBox())?.y ?? Number.NaN;
+    const stands = async (): Promise<number> =>
+      Math.round((await topOf(answer)) - (await topOf(card)));
+    const stood = await stands();
+    await which.getByText("SQLite", { exact: true }).tap();
+    check("a choice doesn't move Answer", (await stands()) === stood);
+    await card.getByRole("button", { name: "Clear my choice" }).tap();
+    check("nor does clearing it", (await stands()) === stood);
     await which.getByText("SQLite", { exact: true }).tap();
     await answer.tap();
     await sleep(1000);
     check("a question left out isn't sent", await answer.isVisible());
     await which.getByRole("textbox").fill(BESIDE);
+    check("nor do a few words", (await stands()) === stood);
     await where.getByText("East", { exact: true }).tap();
     await where.getByText("West", { exact: true }).tap();
     await looks("2c-chosen");

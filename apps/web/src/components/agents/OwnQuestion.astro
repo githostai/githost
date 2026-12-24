@@ -26,7 +26,8 @@ const { short, asks, answerable, id, titled } = Astro.props;
 {asks.map((q, i) => (
   <fieldset class="oq" data-ask aria-labelledby={titled ? `${id}-h` : undefined}>
     {!titled && <legend dir="auto">{visibleName(q.question)}</legend>}
-    {answerable && q.several && <p class="hint">Choose any that fit.</p>}
+    {/* One line whichever it says, so that a choice moves nothing under a thumb on its way to Answer (githost/githost#948). A radio can't be taken back by itself, and own words may stand alone. */}
+    {answerable && <p class="oq-how hint"><span data-how>{q.several ? "Choose any that fit" : "Choose one"}, or answer in your own words.</span>{!q.several && <button type="button" class="oq-clear" data-clear hidden>Clear my choice</button>}</p>}
     <ul class="oq-choices">
       {q.choices.map((c, n) => {
         const said = <span class="oq-words"><span><b dir="auto" data-label>{visibleName(c.label)}</b>{c.suggested && <span class="oq-would"> · {short} would take this</span>}</span>{c.explains !== null && <span class="oq-explains" dir="auto">{visibleName(c.explains)}</span>}</span>;
@@ -38,8 +39,6 @@ const { short, asks, answerable, id, titled } = Astro.props;
         );
       })}
     </ul>
-    {/* A radio can't be taken back by itself, and own words may stand alone. */}
-    {answerable && !q.several && <button type="button" class="oq-clear" data-clear hidden>Clear my choice</button>}
     {answerable && (
       <div class="oq-own">
         <label for={`${id}-own-${String(i)}`}>In your own words <span class="hint">(with a choice, or instead of one)</span></label>
@@ -62,10 +61,17 @@ const { short, asks, answerable, id, titled } = Astro.props;
     const ask = e.target instanceof Element ? e.target.closest("[data-ask]") : null;
     ask?.querySelector("textarea")?.setCustomValidity("");
   });
+  /** Clearing a choice stands where how to answer did, once there's a choice. */
+  const mayClear = (ask: Element | null, may: boolean): void => {
+    const clear = ask?.querySelector<HTMLElement>("[data-clear]");
+    const how = ask?.querySelector<HTMLElement>("[data-how]");
+    if (clear === null || clear === undefined || how === null || how === undefined) return;
+    clear.hidden = !may;
+    how.hidden = may;
+  };
   document.addEventListener("change", (e) => {
     if (!(e.target instanceof HTMLInputElement) || e.target.type !== "radio") return;
-    const clear = e.target.closest("[data-ask]")?.querySelector("[data-clear]");
-    if (clear instanceof HTMLElement) clear.hidden = false;
+    mayClear(e.target.closest("[data-ask]"), true);
   });
   document.addEventListener("click", (e) => {
     const clear = e.target instanceof Element ? e.target.closest("[data-clear]") : null;
@@ -73,7 +79,7 @@ const { short, asks, answerable, id, titled } = Astro.props;
     const ask = clear.closest("[data-ask]");
     for (const x of ask?.querySelectorAll<HTMLInputElement>("input:checked") ?? []) x.checked = false;
     ask?.querySelector("textarea")?.focus();
-    clear.hidden = true;
+    mayClear(ask, false);
   });
 </script>
 <style>
@@ -93,10 +99,11 @@ const { short, asks, answerable, id, titled } = Astro.props;
   .oq-would, .oq-explains { font-size: var(--text-sm); color: var(--fg-muted); }
   .oq-explains { white-space: pre-line; }
   .oq-preview { padding: 0 var(--space-parts) var(--space-parts); font-size: var(--text-sm); }
-  .oq-clear { align-self: start; padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; font-size: var(--text-sm); text-decoration: underline; cursor: pointer; }
-  .oq-clear[hidden] { display: none; }
+  .oq-clear { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; font-size: var(--text-sm); text-decoration: underline; cursor: pointer; }
+  .oq-how > [hidden] { display: none; }
   .oq-own { display: flex; flex-direction: column; gap: var(--space-inline); }
   .oq-own label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
   .oq-own .hint { font-weight: var(--fw-normal); }
-  textarea { width: 100%; min-height: 0; field-sizing: content; }
+  /* A short answer fits from the start: the box grows, and moves what's under it, only for a long one. */
+  textarea { width: 100%; min-height: calc(3lh + 2 * var(--space-inline)); field-sizing: content; }
 </style>

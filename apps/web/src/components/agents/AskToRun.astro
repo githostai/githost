@@ -21,7 +21,7 @@ import Icon from "../Icon.astro";
 import OwnQuestion from "./OwnQuestion.astro";
 import ShownWhole from "./ShownWhole.astro";
 import Time from "../Time.astro";
-import { unusedWhy, type Asked, type AskedToRun } from "../../lib/account/asked-to-run";
+import { inOwnFolder, unusedWhy, type Asked, type AskedToRun } from "../../lib/account/asked-to-run";
 import { gist } from "../../lib/feedrows";
 import { visibleName } from "../../lib/visible-name";
 import { askedTool } from "@githost/lib/asked-tool";
@@ -58,6 +58,8 @@ const untold = hidden === "rule" || hidden === "unsaid" || hidden === "unshared"
 /** A question of its own, in place of something it wants to run. */
 const asks = askedTool(ask.tool, null).kind === "question";
 const mayAnswer = open && (may.allow || may.reply || may.refuse);
+/** Where in the folder it was given it would run, where that's where: a long path says no more there. */
+const own = ask.folder === null ? null : inOwnFolder(ask.folder, action.slice("/agents/".length));
 /** The only question it asks is the card's heading. */
 const [only] = runs.asks;
 const titled = only !== undefined && runs.asks.length === 1;
@@ -134,7 +136,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
     {runs.reason !== null && open && <p class="ask-about">{short} says it's for: <q>{visibleName(runs.reason)}</q>{long > 0 && ` The command is ${String(long)} lines long.`}</p>}
     {about !== null && open && <p class="ask-about">{short} last read from you: <q>{about}</q></p>}
     {ask.rule !== null && open && <p class="ask-about">Its repository says to ask first: <code>{visibleName(ask.rule)}</code></p>}
-    {ask.folder !== null && runs.kind === "command" && <p class="ask-about">In <FileName name={ask.folder} /></p>}
+    {ask.folder !== null && runs.kind === "command" && <p class="ask-about">{own === null ? "In " : "In its own folder, "}<FileName name={own ?? ask.folder} /></p>}
     {/* The server's word for it, which githost can't check: never put as the agent's or as githost's. */}
     {runs.kind === "server" && open && (serverSays === null || serverSays === "" ? <p class="ask-about">githost wasn't given {visibleName(runs.server ?? "the server")}'s own description of this.</p> : <><p class="ask-label">What {visibleName(runs.server ?? "the server")} says this does</p><blockquote class="ask-says">{serverSays}</blockquote></>)}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}
@@ -229,7 +231,7 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   )}
   {/* The next one is opened by a press of its own: it never arrives under a thumb that has just pressed Allow. */}
   {settled && more > 0 && (
-    <div class="ask-acts ask-form"><Button href={`${action}?question=next#question`}>Next question{more > 1 && <span class="ask-more"> · {more} left</span>}</Button></div>
+    <div class="ask-acts ask-form"><Button href={`${action}?question=next#question`}>Next question<span class="ask-more"> · {more} left</span></Button></div>
   )}
   {more === 0 && (stands.kind === "gone" || stands.kind === "unknown" || stands.kind === "not-run") && <div class="ask-acts ask-form"><Button href="#write-text" icon="comment">Write to {short}</Button></div>}
   {kept.length > 0 && (
@@ -299,7 +301,8 @@ const serverSays = ask.serverSays === null ? null : ask.serverSays.trim().split(
   .ask-form p { margin: 0; }
   .ask-form label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
   .ask-form .hint { font-weight: var(--fw-normal); }
-  textarea { width: 100%; min-height: 0; field-sizing: content; }
+  /* Room for a few sentences from the start: the box grows, and moves the button, only for more. */
+  textarea { width: 100%; min-height: calc(4lh + 2 * var(--space-inline)); field-sizing: content; }
   .ask-no > summary { list-style: none; }
   .ask-no > summary::before { content: none; }
   .ask-no > summary::-webkit-details-marker { display: none; }

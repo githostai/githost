@@ -6,6 +6,7 @@ import {
   NEXT,
   answeredFor,
   goesWith,
+  inOwnFolder,
   looksAgainAt,
   mayHaveAsked,
   readBefore,
@@ -521,4 +522,41 @@ void test("an agent at work is looked up where its session says so, on githost's
     mayHaveAsked({ ...working, newest: undefined, named: true }),
     true,
   );
+});
+
+test("a folder is said short only where it's the one its runner keeps for that agent", () => {
+  const mine = (folder: string): string | null =>
+    inOwnFolder(folder, "ada/scout");
+  assert.equal(
+    mine("/home/node/.githost-runner/agents/ada/scout/harbor"),
+    "harbor",
+  );
+  assert.equal(
+    mine("/home/agent/.githostd/agents/ada/scout/harbor/tides"),
+    "harbor/tides",
+  );
+  assert.equal(
+    mine("/Users/ada/.githost-runner/agents/ada/scout/harbor"),
+    "harbor",
+  );
+  assert.equal(mine("/root/.githostd/agents/ada/scout/harbor"), "harbor");
+  // Another agent's, a person's own, one made to look like it, and one that climbs out.
+  assert.equal(
+    mine("/home/node/.githost-runner/agents/ada/other/harbor"),
+    null,
+  );
+  assert.equal(
+    mine("/home/node/.githost-runner/agents/ada/scout-2/harbor"),
+    null,
+  );
+  assert.equal(mine("/Users/ada/harbor"), null);
+  assert.equal(
+    mine("/Users/ada/Documents/.githost-runner/agents/ada/scout/harbor"),
+    null,
+  );
+  assert.equal(
+    mine("/home/node/.githost-runner/agents/ada/scout/../../../../x"),
+    null,
+  );
+  assert.equal(mine("/home/node/.githost-runner/agents/ada/scout"), null);
 });
