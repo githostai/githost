@@ -43,6 +43,8 @@ interface Props {
   inCodespaces: InCodespaces | null;
   /** Where the viewer makes a codespace of their own and comes back here; null where none is offered. */
   newCodespace: string | null;
+  /** The repository a codespace made for it opens on; null for none (lib/first-start.ts onlyOwn). */
+  repo: string | null;
   /** Whether it could run in githost's containers now; null where that can't be read here. */
   claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's secrets: the person themselves, or an org's owner, signed in. */
@@ -86,7 +88,7 @@ interface Props {
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -101,7 +103,7 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
 const chosen = valid(values?.where) ? values!.where : valid(on) ? on : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
-const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, first: unbegun && place?.holds === null });
+const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, repo, first: unbegun && place?.holds === null });
 /** Its organization's credential, where that's only for agents that work in the repositories chosen for it. */
 const byRepo = containers && claude?.credential?.state === "kept" && claude.credential.byRepo === true ? (claude.credential.secret ?? "ANTHROPIC_API_KEY") : null;
 /** What it was asked waits for one of them, so there's nothing more to say or press here. */

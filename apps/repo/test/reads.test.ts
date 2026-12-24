@@ -957,6 +957,41 @@ describe("the merged reads", () => {
       [A.org, 100],
     ]);
 
+    // At a moment: the newest before it in each feed, and on from there.
+    const from = async (q: string): Promise<Reads.EventsAnswer> => {
+      const res = await service(
+        "GET",
+        "/reads/events?limit=2" + q,
+        await readsClaim("member"),
+      );
+      expect(res.status).toBe(200);
+      return res.json<Reads.EventsAnswer>();
+    };
+    const then = await from("&until=400");
+    expect(then.events.map((e) => [e.tenantId, e.at])).toEqual([
+      [A.member, 250],
+      [A.org, 200],
+    ]);
+    // It isn't the newest page, so nothing follows on from it.
+    expect(then.tail).toBeNull();
+    const older = await from("&cursor=" + (then.cursor ?? ""));
+    expect(older.events.map((e) => [e.tenantId, e.at])).toEqual([
+      [A.org, 300],
+      [A.org, 100],
+    ]);
+    expect((await from("&until=100")).events).toEqual([]);
+    expect((await from("&until=501")).events[0]?.at).toBe(500);
+    for (const bad of ["&until=noon", "&until=400&repoId=601"])
+      expect(
+        (
+          await service(
+            "GET",
+            "/reads/events?limit=2" + bad,
+            await readsClaim("member"),
+          )
+        ).status,
+      ).toBe(400);
+
     // The tail: nothing yet, then what both sources added, oldest first.
     const readTail = async (
       after: string,

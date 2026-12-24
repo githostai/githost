@@ -56,6 +56,20 @@ function worksIn(
 }
 
 /**
+ * The one repository an agent writes in, where that's its own person's: a codespace made for it opens on that one. Null
+ * with several, with a role on every repository, or where it's another owner's, who may not allow codespaces on it.
+ */
+export function onlyOwn(roles: RolesRead | null, owner: string): string | null {
+  if (roles === null || roles.every !== null || roles.more) return null;
+  const [one, ...others] = roles.rows.filter((r) => writes(r.role));
+  return one !== undefined &&
+    others.length === 0 &&
+    one.name.toLowerCase().startsWith(`${owner.toLowerCase()}/`)
+    ? one.name
+    : null;
+}
+
+/**
  * `roles` is what its home lists it has a role in; null where that isn't shown. Another owner's reach the list a moment
  * after they're given, so one is said to be shut out only when making the agent just said it wasn't given (`without`)
  * and it still isn't listed.
