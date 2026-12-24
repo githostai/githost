@@ -22074,9 +22074,10 @@ describe("an agent an agent made", () => {
         as("person"),
       );
       const rows: unknown = Reflect.get(Object(answer), "repos");
-      return (Array.isArray(rows) ? rows : [])
+      const all: readonly unknown[] = Array.isArray(rows) ? rows : [];
+      return all
         .filter((r) => Reflect.get(Object(r), "tenantId") === A.org)
-        .map((r) => [
+        .map((r): unknown[] => [
           Reflect.get(Object(r), "repoId"),
           Reflect.get(Object(r), "role"),
         ]);
