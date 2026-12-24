@@ -150,7 +150,7 @@ To count the calls for real, run the system with `GITHOST_COUNT_SUBREQUESTS=1`. 
 
 A deploy doesn't replace everything at once, and nothing in githost may assume it does. Measured on Cloudflare:
 
-- **A call from outside reaches the new Worker code at once,** and so does a running container's call out.
+- **Most calls from outside reach the new Worker code at once,** and so does a running container's call out. For some seconds a few still reach the old code, and it may call an object that has already moved: on 2026-12-23 two pushes met that, 3 seconds apart, and failed.
 - **A Durable Object keeps its old code until it next goes idle,** 4 to 6 minutes for one woken by an alarm each minute. The deployments list says 100% throughout. Until then it calls, answers and queues as the old version.
 - **An object on the old code starts the old container image,** and **a running container keeps its image for its whole life.** An agent's container lives up to `AGENT_MAX_MINUTES`, a day by default. The git engine's lives until it has been idle two minutes.
 
@@ -166,7 +166,7 @@ That includes every answer one of our parts reads from another, which is the cas
 
 **Renaming a route takes two releases as well.** For those minutes an old object asks a new one, and a new one asks an old one, and each gets a 404 for a route the other never had. Code that reads a 404 as an answer then acts on it: on 2026-12-22 a renamed route had agents refused as unknown until their owner's object had moved. So the first release answers both names and goes on asking by the old one, and a later one asks by the new. Answering the old name as well isn't enough in one release, since a new object still asks an old one by the new name. `node tests/upgrade/routes.ts <the commit an instance runs>` lists the routes that are gone while the older code still asks for them, and those that are new, to read before an upload. It lists routes only: an answer that keeps its route and loses a field isn't in it.
 
-The upgrade test (`tests/upgrade/run.ts`) serves every two classes of object with one older and the other newer, both ways round (`mixes.ts`), so it fails on a missing route and on a missing field, as far as its reads and its agent's work reach. It doesn't try two objects of one class on different versions, a CI job's writes, or a container on an older image, so the list of routes is still worth reading.
+The upgrade test (`tests/upgrade/run.ts`) serves every two classes of object with one older and the other newer, both ways round, and then every Worker's own code older in front of newer objects (`mixes.ts`), so it fails on a missing route and on a missing field, as far as its reads and its agent's work reach. It doesn't try two objects of one class on different versions, a CI job's writes, or a container on an older image, so the list of routes is still worth reading.
 
 A Durable Object class leaves in two releases, for the same reason. While a Worker on the old release binds it, Cloudflare refuses an upload of its definer without it. So the first release keeps exporting it as a stub that refuses and ends what's left. Once no Worker binds it, the next release names it in the definer's `deletes` (`config/workers.ts`), and Cloudflare deletes it with everything it stored. The name goes once that release is live.
 

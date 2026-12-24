@@ -9079,6 +9079,26 @@ describe("carry_question", () => {
       expect(await send(bad)).toMatchObject({ isError: true });
   });
 
+  it("says in its text that the session isn't at work yet, by the type the plugin asks again on", async () => {
+    const w = fakeWorld({
+      account: () => ({
+        status: 409,
+        body: { type: "not-running", message: "The session isn't at work" },
+      }),
+    });
+    const { body } = await callTool(
+      w,
+      w.accounts.agent.token,
+      "carry_question",
+      { open: question },
+    );
+    // Claude Code leaves an error's structured content out, so the last line is what the plugin reads (errorOf).
+    const text = at(at(at(at(body, "result"), "content"), 0), "text");
+    expect(
+      JSON.parse(String(text).split("\n").at(-1) ?? "") as unknown,
+    ).toMatchObject({ status: 409, type: "not-running" });
+  });
+
   it("says whether its token is a runner's session's, and asks nobody", async () => {
     const w = fakeWorld();
     for (const [who, runner] of [

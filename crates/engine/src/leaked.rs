@@ -261,7 +261,7 @@ pub(crate) fn bringing<D: gix::objs::Find>(
 }
 
 /// `commits` with their root trees, each after its parents among them; one it can't read is left out.
-fn parents_first<D: gix::objs::Find>(
+pub(crate) fn parents_first<D: gix::objs::Find>(
     db: &D,
     commits: &[gix::ObjectId],
 ) -> Result<Vec<(gix::ObjectId, gix::ObjectId)>, Box<dyn std::error::Error + Send + Sync>> {
