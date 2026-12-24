@@ -105,7 +105,8 @@ const session = pull.provenance?.sessions.at(-1) ?? null;
 const named = !!me && !!w && w.kind !== "nobody" && w.logins.includes(me);
 // Asked for a review they haven't given, though they've commented since: the author's answer and their review
 // are both to come, so they're told both (githost#842).
-const owed = !named && w?.kind === "author" && !draft && !conflict && !failing && me !== undefined && pull.requested_reviewers.some((u) => u.login === me);
+const asked = me !== undefined && pull.requested_reviewers.some((u) => u.login === me);
+const owed = !named && w?.kind === "author" && !draft && !conflict && !failing && asked;
 const wanted = !named && w?.kind === "reviewers" && w.logins.length === 0 && canWeighIn && pull.user.login !== me;
 const mine = (named || wanted || owed) && but === null;
 // Said plainly when the move is the viewer's own: what's theirs to do, not a list with their name in it.
@@ -140,7 +141,7 @@ const shown = note && note.kind === "ok" && /^pending\/[1-9][0-9]*$/.test(restor
       </NextBand>
     ) : waitLine && w && w.kind !== "nobody" && (
       <NextBand tone={conflict || failing || gone || (but !== null && pull.approved_checks === "failing") ? "bad" : but !== null ? "author" : w.kind} mine={mine} icon={w.kind === "author" ? (owed ? "eye" : gone ? "alert" : draft ? "git-pull-request-draft" : conflict || failing ? "x-circle" : "pencil") : w.kind === "reviewers" ? "eye" : but === null ? "git-merge" : pull.approved_checks === "failing" ? "x-circle" : "clock"}>
-        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted || but !== null ? <span><strong>{waitLine}.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>Your review is requested.</strong>{others.length > 0 && ` Also requested from ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
+        {owed ? <span><strong>Your review is requested.</strong> {agentsMove === null ? `${waitLine}.` : <NextAgent {...agentsMove} />}</span> : wanted || but !== null ? <span><strong>{waitLine}.</strong></span> : named ? <span>{mineKind === "merger" ? <strong>You can merge it.</strong> : mineKind === "reviewers" ? <><strong>{asked ? "Your review is requested." : "It waits for your review."}</strong>{others.length > 0 && ` It also waits for ${names(others)}.`}</> : mineKind === "draft" ? <><strong>Your draft:</strong> mark it ready for review when it's done.</> : mineKind === "checks" ? <><strong>Required checks are failing</strong> on your branch.</> : mineKind === "conflict" ? <><strong>Update your branch with {pull.base.ref}:</strong> it has conflicts.</> : <><strong>New review comments</strong> to address.</>}</span> : agentsMove === null ? <span>{waitLine}.</span> : <NextAgent {...agentsMove} />}
         {/* The merge box and review form are on the Conversation tab: there the band needs no second
             button for them; on Commits and Files changed it leads to them. */}
         {handOn !== null && <a slot="action" class="btn btn-sm" href={handOn.href}>{handOn.words}</a>}
