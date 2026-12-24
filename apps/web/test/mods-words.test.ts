@@ -325,6 +325,7 @@ void test("a schedule carries when it next runs, and its last run", () => {
     word: "was skipped",
     trouble: true,
     why: "didn't run: ana is suspended",
+    told: null,
     running: false,
     wrote: false,
   });
@@ -354,6 +355,7 @@ void test("a run that passed but started nobody says so, and a push's hook never
     word: "ran",
     trouble: true,
     why: "didn't start acme/fixer: it has no budget",
+    told: null,
     running: false,
     wrote: false,
   });
@@ -363,9 +365,27 @@ void test("a run that passed but started nobody says so, and a push's hook never
     word: "refused a push",
     trouble: false,
     why: null,
+    told: "not on a Friday",
     running: false,
     wrote: false,
   });
+});
+
+void test("what a refused push was told is for those who can write, on one line and not without end", () => {
+  const told = (message: string | null, words: boolean) =>
+    hooksOf(
+      listing({ runs: [run(1, "a", { outcome: "refuse", message })] }, [
+        hook("a", { event: "pre-receive" }),
+      ]),
+      words,
+    )[0]?.last?.told;
+  assert.equal(
+    told("big.bin is 12 MB\ntake it out", true),
+    "big.bin is 12 MB take it out",
+  );
+  assert.equal(told("big.bin is 12 MB", false), null);
+  assert.equal(told(null, true), null);
+  assert.equal(told("x".repeat(400), true)?.length, 301);
 });
 
 void test("a push it let through is said so, and an issue its last run was about can be opened", () => {
@@ -415,6 +435,7 @@ void test("a run that failed says what went wrong, not what it logged first, and
     word: "failed",
     trouble: true,
     why: null,
+    told: null,
     running: false,
     wrote: false,
   });
@@ -434,6 +455,7 @@ void test("a reader who can't write sees how a run came out and that it started 
     word: "failed",
     trouble: true,
     why: null,
+    told: null,
     running: false,
     wrote: false,
   });
@@ -442,6 +464,7 @@ void test("a reader who can't write sees how a run came out and that it started 
     word: "ran",
     trouble: true,
     why: "didn't start its agent",
+    told: null,
     running: false,
     wrote: false,
   });
@@ -625,6 +648,7 @@ void test("a run waiting or running, one that stopped partway, and one that fail
     word: "was set off",
     trouble: false,
     why: null,
+    told: null,
     running: true,
     wrote: false,
   });

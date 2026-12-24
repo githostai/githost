@@ -23,6 +23,8 @@ export interface LastRun {
   /** It didn't do what it was meant to: said in the row, with why. */
   readonly trouble: boolean;
   readonly why: string | null;
+  /** What whoever pushed was told, where it refused: for a reader who can write here, since it may quote what it kept out. */
+  readonly told: string | null;
   /** Set off and not finished: waiting its turn, or running now. */
   readonly running: boolean;
   /** It called githost for something other than a read, so it may have changed something. */
@@ -307,6 +309,15 @@ export function saidOf(
   return { line: at + 1, says: firstWords(above) };
 }
 
+/** The most of a refusal's words a row shows: enough for what and why. */
+const TOLD_MAX = 300;
+
+/** `text` on one line, ended with an ellipsis past `most` characters. */
+const cut = (text: string, most: number): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= most ? line : `${line.slice(0, most).trimEnd()}…`;
+};
+
 const WORDS: Readonly<Record<string, string>> = {
   pass: "ran",
   refuse: "refused a push",
@@ -382,6 +393,10 @@ function lastOf(
     word: WORDS[outcome] ?? "failed",
     trouble: !well || said !== null || refused.startRefused,
     why,
+    told:
+      words && outcome === "refuse" && message !== null && message !== ""
+        ? cut(message, TOLD_MAX)
+        : null,
     running,
     wrote: refused.wrote,
   };
