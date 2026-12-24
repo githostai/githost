@@ -248,9 +248,9 @@ export function endingWords(how: "stop" | "retire", at: EndingAt): string {
           : "Other files in its folder aren't saved to githost, and stay there.";
   if (at.session === "asleep") {
     if (!at.githosts)
-      return `It's asleep. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
+      return `It's resting. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
     if (how === "stop")
-      return "It's asleep, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
+      return "It's resting, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
   }
   return `${at.session === "none" ? "Any session it's running" : "Its session"} ends, after saving what it hadn't pushed from its repositories. ${others}`.trimEnd();
 }
