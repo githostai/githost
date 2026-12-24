@@ -70,6 +70,23 @@ export default async function walk(w: Walk): Promise<void> {
   });
   check("the old value stops", old.status === 401, old.status);
 
+  // Revoked, it's out of the way of what still works, and a press away (githost#916).
+  await page.goto(base + "/settings/tokens");
+  await page.getByRole("link", { name: "Revoke notes" }).click();
+  await page.getByRole("button", { name: "Revoke “notes”" }).click();
+  await page.goto(base + "/settings/tokens");
+  const live = page.locator(".set-sheet > .set-rows");
+  check(
+    "it isn't among the active ones",
+    !(await live.allInnerTexts()).join().includes("notes"),
+  );
+  const ended = page.locator("details.token-ended");
+  check("the ended ones are folded", !(await ended.locator("ul").isVisible()));
+  await four("tokens-folded");
+  await ended.locator("summary").first().click();
+  check("it's there once opened", (await ended.innerText()).includes("notes"));
+  await four("tokens-unfolded");
+
   // An agent's token: a name and an end, nothing more.
   const r = await page.goto(base + "/settings/tokens?for=harbor/lead");
   check("the agent's tokens open", r?.status() === 200, r?.status());
