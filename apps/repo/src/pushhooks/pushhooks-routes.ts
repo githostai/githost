@@ -27,7 +27,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 30, written: 0 },
     summary:
-      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, mods, origins, updatedAt}], eachMod: true}, at most 20.",
+      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, mods, origins, updatedAt}]}, at most 20.",
   },
   {
     aspect: "pushhooks",
@@ -62,6 +62,17 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     rows: { read: 300, written: 0 },
     summary:
       "?per_page=&before=&code=1 (contents:read): the mods (with `code`, each one's code), each with who put its file in place, the day's registrations, and the newest runs (≤ per_page, 1..100, default 30) older than run `before` (a safe integer, else 422), and one more when there are more; a run about a draft release only for those who can write.",
+  },
+  {
+    aspect: "pushhooks",
+    method: "GET",
+    path: "/push-hooks/mods/:file/refused",
+    accepts: [anonymous, principal, service(FRONTS, "collab")],
+    subrequests: 1,
+    // Its latest 20 for each hook that refuses, and at most 1,001 counted by their index.
+    rows: { read: 1400, written: 0 },
+    summary:
+      "What the mod in :file has refused (contents:read): its latest 20 refusals, what each said and who pushed only for those who can write, and how many since the oldest run still kept, at most 1,000 counted. 404 when there's no such mod.",
   },
   {
     aspect: "pushhooks",

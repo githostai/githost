@@ -1,0 +1,143 @@
+// A mod's own page (githost#881), as somebody it has just stopped comes to it: what it told them first, then who put it
+// there and how to be rid of it, then what else it refused, with since when. Then a mod that refuses nothing, and a
+// stranger's view, who isn't told what it said, to whom or where.
+//
+//   node scripts/look.ts --walk scripts/walk-mod-page.ts
+import type { Walk } from "./look.ts";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(30_000);
+  const mods = `${base}/harbor/host/mods`;
+  const four = async (name: string, on = page): Promise<void> => {
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await on.setViewportSize({ width, height: 900 });
+        await on.emulateMedia({ colorScheme });
+        const wide = await on.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, wide <= 0, wide);
+        await shot(`${name}-${String(width)}-${colorScheme}`, true, on);
+      }
+  };
+  const text = async (sel: string, on = page): Promise<string> =>
+    (await on.locator(sel).innerText()).replace(/\s+/g, " ");
+  /** Commits a migration that drops a table and doesn't say where its rows went, which migrations.ts refuses. */
+  const drop = async (
+    token: string,
+    n: number,
+    branch: string,
+  ): Promise<void> => {
+    const put = await fetch(
+      `${base}/api/v3/repos/harbor/host/contents/migrations/00${String(n)}-drop.sql`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          message: `Drop table ${String(n)}`,
+          branch,
+          content: Buffer.from(`DROP TABLE old_${String(n)};\n`).toString(
+            "base64",
+          ),
+        }),
+      },
+    );
+    check(
+      `migration ${String(n)} is refused`,
+      put.status >= 400,
+      await put.text(),
+    );
+  };
+
+  // Before it has refused anything.
+  await page.goto(`${mods}/migrations`);
+  console.log("before: " + (await text(".alone")));
+  check(
+    "nobody is told of a push it never refused",
+    (await page.locator(".alone-yours").count()) === 0,
+  );
+  await shot("none-1440-light", true);
+
+  const lead = seed.agents["harbor/lead"];
+  if (lead === undefined) throw new Error("the lead has no token");
+  await drop(seed.token, 21, "main");
+  await drop(lead, 22, "main");
+  await drop(lead, 23, "main");
+  await drop(seed.token, 24, "main");
+
+  // From the list, by the mod's name.
+  await page.goto(mods);
+  await page
+    .locator('.mod-file a.item-title[href$="/mods/migrations"]')
+    .click();
+  await page.waitForURL(`${mods}/migrations`);
+  const yours = await text(".alone-yours");
+  console.log("after: " + (await text(".alone")));
+  check(
+    "what it told you comes first, about your latest push, whole",
+    yours.includes("refused your push") && yours.includes("0024-drop.sql"),
+    yours,
+  );
+  const top = (await page.locator(".alone-yours").boundingBox())?.y ?? 9999;
+  check("it's on the first screen", top < 600, top);
+  const rest = await text("[aria-labelledby=refused]");
+  check(
+    "the others are listed, and counted with since when",
+    rest.includes("4 pushes in all since") && rest.includes("0023-drop.sql"),
+    rest,
+  );
+  await four("refused");
+
+  await page.locator(".alone-acts a", { hasText: "Take out" }).click();
+  await page.locator("#take-out").waitFor();
+  const asks = await text("#take-out");
+  check(
+    "taking it out says it's for everybody",
+    asks.includes("everybody"),
+    asks,
+  );
+  await shot("take-out-1440", true);
+
+  // One of several hooks, which judges no push.
+  await page.goto(`${mods}/pages`);
+  check(
+    "one that refuses nothing says nothing of refusals",
+    (await page.locator("#refused").count()) === 0,
+  );
+  await four("pages");
+  // One that's offered still is, until it's added; and no mod by that name is no page.
+  await page.goto(`${mods}/no-large-files`);
+  await page.locator(".offer-go").waitFor();
+  const none = await page.goto(`${mods}/not-a-mod`);
+  check("a name no mod has is not found", none?.status() === 404);
+
+  // A stranger, once the repository is public.
+  const open = await fetch(`${base}/api/v3/repos/harbor/host`, {
+    method: "PATCH",
+    headers: {
+      authorization: `Bearer ${seed.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ private: false }),
+  });
+  check("the repository is public", open.ok, await open.text());
+  const browser = page.context().browser();
+  if (browser === null) throw new Error("the walk needs its browser");
+  const context = await browser.newContext();
+  const stranger = await context.newPage();
+  await stranger.goto(`${mods}/migrations`);
+  const told = await text(".alone", stranger);
+  console.log("a stranger reads: " + told);
+  check(
+    "a stranger learns that it refused, and not what, whose or where",
+    told.includes("4 pushes in all") &&
+      !/drop\.sql|drops data, so|harbor\/lead|to main/.test(told),
+    told,
+  );
+  await four("stranger", stranger);
+  await context.close();
+}

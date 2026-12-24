@@ -865,6 +865,10 @@ export function modsPath(repo: string): string {
   return `${repoPath(repo)}/mods`;
 }
 
+/** The page of the mod in `file` (`triage.ts`): what it refused, how it went, and its code. */
+export const modPath = (repo: string, file: string): string =>
+  `${modsPath(repo)}/${encodeURIComponent(file.replace(/\.ts$/, ""))}`;
+
 /** A repository's People: everyone with a role on it, and from where (`/<owner>/<repo>/people`). */
 export function peoplePath(
   repo: string,

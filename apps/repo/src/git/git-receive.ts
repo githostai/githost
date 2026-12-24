@@ -1109,7 +1109,17 @@ function applyReceive(
           "githost: the repository's push hooks changed during this push; push again",
         ],
       );
-    const hookLines = [...PushHooksOps.messagesOf(hooked)];
+    const hookLines = [
+      ...PushHooksOps.messagesOf(hooked),
+      ...PushHooksOps.askLines(
+        sql,
+        hooked,
+        subject.login,
+        req.repoPath === null
+          ? null
+          : `${context.env.PUBLIC_ORIGIN.replace(/\/+$/, "")}/${req.repoPath}`,
+      ),
+    ];
     const hookRefused = new Map(hooked?.refused ?? []);
     // Every run the leaf made is recorded, and each new file counted, whatever then applies.
     if (hooked !== null)
