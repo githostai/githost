@@ -11,12 +11,14 @@ import type {
 } from "@githost/engine/contract";
 import { AGENT_IDS } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as Inbound from "@githost/lib/inbound";
 import { describe, expect, it } from "vitest";
 import { OLDEST_FIRST } from "../src/issues/comment-order.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesListSql from "../src/issues/issues-list-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import { withHunks } from "../src/pulls/pulls-hunks.ts";
+import * as PullsActor from "../src/pulls/pulls-actor.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsParse from "../src/pulls/pulls-parse.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
@@ -44,6 +46,7 @@ import {
   acting,
   eventTypes,
   queued,
+  toldOf,
   thrown,
   withAct,
   withCollab,
@@ -1166,6 +1169,86 @@ describe("pulls: reviews", () => {
       merges: undefined,
       withWords: [AGENT_IDS + 7],
     });
+  });
+
+  it("tells an agent's Account who merged its pull request, or asked for changes in a review that wakes it, and nothing else (githost#1038)", async () => {
+    const BOT = AGENT_IDS + 7;
+    const bot = acting(BOT, "write", OWNER);
+    const sent: Inbound.PullMessage[] = [];
+    const out = await withCollab(async (access) => {
+      const { context } = access;
+      const told = () => toldOf(access).length;
+      let at = T0;
+      const review = (
+        by: Issues.Acting,
+        n: number,
+        event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT",
+      ) => {
+        PullsOps.submitReview(access, by, n, { event, body: "Hm." }, (at += 1));
+        return told();
+      };
+      const merge = (n: number, by: Issues.Acting) => {
+        PullsOps.recordMerged(
+          access,
+          by,
+          n,
+          { at: (at += 1), by: by.actor, oid: B, method: "merge" },
+          null,
+        );
+        return told();
+      };
+      const n = open(access, "feature", false, bot).number;
+      const theirs = open(access, "other", false, owner).number;
+      const own = open(access, "third", false, bot).number;
+      const counts = [
+        review(owner, n, "COMMENT"),
+        review(owner, n, "APPROVE"),
+        // Somebody who can't write and wasn't asked wakes nobody, so nobody is told.
+        review(acting(OTHER, "read"), n, "REQUEST_CHANGES"),
+        review(owner, n, "REQUEST_CHANGES"),
+        merge(n, owner),
+        // A person's pull request, and one the agent merged itself.
+        review(acting(OTHER, "write"), theirs, "REQUEST_CHANGES"),
+        merge(theirs, owner),
+        merge(own, bot),
+      ];
+      for (const m of toldOf(access))
+        await PullsActor.receive(
+          {
+            context: {
+              ...context,
+              ports: {
+                ...context.ports,
+                directory: {
+                  ...context.ports.directory,
+                  logins: async (ids) => new Map(ids.map((id) => [id, "mona"])),
+                },
+                told: {
+                  send: async (message) => {
+                    sent.push(message);
+                  },
+                },
+              },
+            },
+          },
+          m,
+        );
+      return { counts, n, name: context.entity.name };
+    });
+    expect(out.counts).toEqual([0, 0, 0, 1, 2, 2, 2, 2]);
+    const act = {
+      kind: "pull",
+      agentId: BOT,
+      by: OWNER,
+      repoId: 1001,
+      repo: "mona/" + out.name,
+      number: out.n,
+    };
+    expect(sent).toEqual([
+      { ...act, what: "changes", at: T0 + 4 },
+      { ...act, what: "merged", at: T0 + 5 },
+    ]);
+    expect(sent.every(Inbound.isWakeQueueMessage)).toBe(true);
   });
 
   it("waits on whoever asked for changes, not on somebody else who only answered a question (githost#157)", async () => {

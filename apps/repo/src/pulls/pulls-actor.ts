@@ -6,6 +6,7 @@
 //   outdated (pulls-lines.ts). The transaction that moved it can't read the engine.
 // - pulls/files, a moved head's or base's follow-up: comments on whole files that have left the
 //   pull request (pulls-files.ts).
+// - pulls/told, a merge or a request for changes on an agent's pull request, for its Account (pulls-told.ts).
 // - pulls/commits, a merge's follow-up: the commits it brought in (pulls-commits.ts).
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -15,6 +16,7 @@ import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsFiles from "./pulls-files.ts";
 import * as PullsLines from "./pulls-lines.ts";
 import * as PullsOps from "./pulls-ops.ts";
+import * as PullsTold from "./pulls-told.ts";
 
 /** Retry a failed sweep after an hour: nothing is lost meanwhile, versions only wait longer. */
 const SWEEP_RETRY_MS = 3_600_000;
@@ -27,7 +29,8 @@ type PullsMessage =
   | PullsSweepMessage
   | PullsLines.Message
   | PullsFiles.Message
-  | PullsCommits.Message;
+  | PullsCommits.Message
+  | PullsTold.Message;
 
 /**
  * pulls/sweep: one step. It never lets a throw out: a failed step rolls back, and the mark stays set,
@@ -71,6 +74,9 @@ async function receivePullsMessage(
     case "pulls/commits":
       await PullsCommits.step(access.context, message);
       return;
+    case "pulls/told":
+      await PullsTold.step(access.context, message);
+      return;
     default:
       return Queue.unknownMessage(message);
   }
@@ -106,6 +112,14 @@ const pullsPolicies: Queue.Policies<PullsMessage> = {
     // The mergeability call that reads the pull's paths, and a fork head's loan.
     cost: 2,
     rows: { read: 16, written: 2 },
+  },
+  "pulls/told": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Lost, an agent's goal waits for its person's Done after they merged what shows it, or for a Not yet they said in a review, and the agent waits for a review of what's merged. Queued because the transaction that records either can't send.",
+    // The owner's login, and the send.
+    cost: 2,
+    rows: { read: 10, written: 5 },
   },
   "pulls/commits": {
     kind: "must-not-be-lost",

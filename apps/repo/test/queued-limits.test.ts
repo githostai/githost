@@ -300,6 +300,43 @@ it("pulls/commits: a full page of a pull's commits, its merge not in the log, or
   }
 });
 
+it("pulls/told: what somebody did on an agent's pull request, told to its Account", async () => {
+  let sent = 0;
+  const cost = await withCollab((access) =>
+    costOf(access, (context) =>
+      PullsActor.receive(
+        {
+          context: {
+            ...context,
+            ports: {
+              ...context.ports,
+              directory: {
+                ...context.ports.directory,
+                logins: async (ids) => new Map(ids.map((id) => [id, "mona"])),
+              },
+              told: {
+                send: async () => {
+                  sent += 1;
+                },
+              },
+            },
+          },
+        },
+        {
+          type: "pulls/told",
+          what: "merged",
+          agentId: 1,
+          by: OWNER,
+          number: 1,
+          at: T0,
+        },
+      ),
+    ),
+  );
+  expect(sent).toBe(1);
+  holds("pulls/told", cost, PullsActor.policies["pulls/told"]);
+});
+
 it("pulls/lines: a full page of comments, all moved, all outdated or none found, one of a long thread, on the old side and applied", async () => {
   const page = PullsLines.PAGE;
   for (const [n, how] of [
