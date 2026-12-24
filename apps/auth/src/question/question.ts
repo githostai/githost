@@ -127,6 +127,8 @@ type QuestionOpened =
       readonly held: boolean;
       /** Whether a yes is waiting for the same step already, to be used: `id` is that yes's. */
       readonly allowed: boolean;
+      /** The same command is allowed in another folder, and hasn't run: what runs it there. Nobody is asked, and `id` is that yes's. */
+      readonly run?: string | undefined;
     };
 
 /** POST /questions/use: the step Claude Code would ask about, whole. */
@@ -147,7 +149,7 @@ interface QuestionAllowed {
   readonly id: string;
   readonly tool: string;
   readonly input: string;
-  /** Where it's good, where its message doesn't say: on somebody's own computer. */
+  /** Where it's good. */
   readonly folder: string | null;
 }
 

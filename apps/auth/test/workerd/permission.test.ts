@@ -727,6 +727,43 @@ describe("a yes that waits", () => {
     expect(await asked({ step: "toolu_4" })).not.toBe(id);
   });
 
+  it("is pointed to from another folder, with nobody asked again, till it's used (githost#1004)", async () => {
+    const id = await allowed();
+    const opens = async (step: string, more: object = {}) =>
+      (await asks({ step, folder: "/srv", ...more })).body;
+    const pointed = {
+      moved: false,
+      id,
+      run: "cd /srv/harbor && make deploy",
+      held: false,
+      allowed: false,
+    };
+    expect(await opens("toolu_2")).toEqual(pointed);
+    expect(await list()).toMatchObject({ open: [{ id, state: "allowed" }] });
+    // Nothing was allowed there.
+    expect(await use({ step: "toolu_2", folder: "/srv" })).toBeNull();
+    // Another command isn't it, and one that says this folder is meant for it: each is asked about.
+    for (const [step, command] of [
+      ["toolu_3", "make deploy-all"],
+      ["toolu_4", "cd /srv && make deploy"],
+    ] as const)
+      expect(await opens(step, { input: inputOf({ command }) })).toMatchObject({
+        allowed: false,
+        id: expect.not.stringMatching(id) as unknown,
+      });
+    // What it was told to run is the step allowed.
+    expect(
+      await use({
+        step: "toolu_5",
+        folder: "/srv",
+        input: inputOf({ command: pointed.run }),
+      }),
+    ).toEqual({ id });
+    expect(await opens("toolu_6", { folder: "/opt" })).not.toHaveProperty(
+      "run",
+    );
+  });
+
   it("is given whole to the agent's own live session, while its message says that it shows only the beginning (githost#1004)", async () => {
     const command =
       "make deploy &&\n  git push origin main # " + "x".repeat(200);
@@ -747,8 +784,7 @@ describe("a yes that waits", () => {
     expect(said).toMatch(
       /^Allowed, once, until tomorrow: `make deploy && git push origin main # x+…`\. That's only how it begins: the whole of it is in the call you made\. If you still need it, do exactly the same again, in `\/srv\/harbor`\.$/,
     );
-    // The message has the folder.
-    const yes = { id, tool: "Bash", input, folder: null };
+    const yes = { id, tool: "Bash", input, folder: "/srv/harbor" };
     expect(await whole()).toEqual({ allowed: [yes] });
     expect(Question.yesIn(id + Question.SAID_AS.yes)).toBe(id);
     for (const other of [id, id + Question.SAID_AS.no, "196f2eb85001182f"])

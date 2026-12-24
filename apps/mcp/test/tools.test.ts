@@ -3155,6 +3155,7 @@ describe("each tool", () => {
       messageId: string,
       status = 200,
       folder: string | null = null,
+      command = "make deploy &&\n  echo '```'",
     ): Promise<unknown[]> => {
       const thread: Inbox.Thread = {
         threadId: 4,
@@ -3200,7 +3201,7 @@ describe("each tool", () => {
                       id: ID,
                       tool: "Bash",
                       input: JSON.stringify({
-                        command: "make deploy &&\n  echo '```'",
+                        command,
                         description: "Deploy",
                         timeout: 9,
                       }),
@@ -3224,9 +3225,15 @@ describe("each tool", () => {
         "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
       1,
     ]);
-    // Given for a step on somebody's own computer, whose message doesn't name the folder.
+    // As it stands it goes to the folder the yes is for: a small model runs what's in the block, wherever it woke.
+    expect((await take(ID + "a", 200, "/srv/harbor", "npm run tides"))[0]).toBe(
+      begins +
+        "\n\nRun it with this one command, which goes to its folder first:\n\n```\ncd /srv/harbor && npm run tides\n```\n\n" +
+        "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
+    );
+    // One line can't say it.
     expect((await take(ID + "a", 200, "/srv/harbor"))[0]).toContain(
-      'The yes is for exactly this, with `timeout: 9`, in the folder "/srv/harbor". If you',
+      'The yes is for exactly this, with `timeout: 9`, in the folder "/srv/harbor". You may be in another folder now: go to that one first, with a `cd` in a step by itself. If you',
     );
     // Its account can't say: the message is handed over as it is.
     expect(await take(ID + "a", 500)).toEqual([begins, 1]);

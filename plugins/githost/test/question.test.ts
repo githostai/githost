@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
   answersLine,
+  elsewhereHint,
   type Goes,
   hidOnlyNames,
   type QuestionDock,
@@ -53,7 +54,11 @@ function githost(
   const answers = new Map<string, Answer>();
   const over: [string, QuestionEnd][] = [];
   /** `offAfter`: its person turns it off once it has been read this often. */
-  const choice = { on, older: false, offAfter: Infinity };
+  const choice = {
+    ...{ on, older: false, offAfter: Infinity },
+    /** The same command is allowed in another folder: what runs it there. */
+    run: undefined as string | undefined,
+  };
   /** The yeses that wait, by their questions, and each step that came for one. */
   const yeses: string[] = [];
   const used: Record<string, unknown>[] = [];
@@ -86,6 +91,8 @@ function githost(
         throw new Refused("isn't at work", 409, "not-running");
       if (args["held"] === false && !choice.older) {
         opened.push(args);
+        if (choice.run !== undefined)
+          return { id: "y1", held: false, allowed: false, run: choice.run };
         return { id: "n1", held: false, allowed: yeses.length > 0 };
       }
       if (args["uses"] === true && yeses[0] !== undefined)
@@ -1237,4 +1244,23 @@ void test("a yes that waits is used though githost hasn't heard yet how the step
   assert.deepEqual(await g.step("t2", { command: "make tides" }), {
     behavior: "allow",
   });
+});
+
+void test("a command allowed in another folder is refused with the one that runs it there, and nothing is used", async () => {
+  const g = githost();
+  g.choice.run = "cd /srv/harbor && make";
+  g.questions.began("t1", "Bash", undefined, { command: "make" });
+  const said = await g.questions.unheld(
+    "t1",
+    { command: "make" },
+    "Bash(make:*)",
+    async () => "/srv",
+  );
+  assert.equal(said, "asked");
+  assert.equal(g.questions.runsAs("t1"), "cd /srv/harbor && make");
+  assert.deepEqual(g.used, []);
+  assert.match(
+    elsewhereHint("cd /srv/harbor && make"),
+    /haven't been asked again.*\ncd \/srv\/harbor && make\n/s,
+  );
 });

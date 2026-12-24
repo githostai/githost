@@ -15,7 +15,13 @@
 // What ends a yes ends it for good, as it happens: somebody who may answer takes it back, the agent is suspended or
 // retired, or somebody else takes it over (settle). Lifting a suspension doesn't bring one back.
 import { failureLine } from "@githost/lib/failure-line";
-import { mayAllow, partOf, sameStep, stepIn } from "@githost/lib/asked-tool";
+import {
+  fromElsewhere,
+  mayAllow,
+  partOf,
+  sameStep,
+  stepIn,
+} from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -296,6 +302,32 @@ function settle(
  * POST /questions with `held` false, once QuestionOps.open has settled that the agent asks from its live session `live`
  * and that what it asks may be kept. The same step asked for again while it's open is the same question.
  */
+/**
+ * The very same command, allowed in another folder and not run yet: the agent woke somewhere else than it asked, and is
+ * told how to run what it was allowed, in place of its person being asked again (githost/githost#1004). Nothing is
+ * allowed here, or used. One that says its folder with a `cd` means that one, and is asked about.
+ */
+function allowedElsewhere(
+  sql: Account.Context["sql"],
+  live: Session.Val,
+  { tool, input }: Question.OpenBody,
+  folder: string,
+): { readonly id: string; readonly run: string } | undefined {
+  const step = sameStep(tool, input);
+  if (step === undefined || stepIn(tool, input, folder).input !== input)
+    return undefined;
+  for (const q of PermissionSql.selectOpen(sql)) {
+    if (q.answer !== "yes" || q.usedAt !== null || !runsOn(q, live)) continue;
+    if (q.input === null || q.folder === null) continue;
+    const there = stepIn(q.tool, q.input, q.folder);
+    if (there.folder === null || sameStep(q.tool, there.input) !== step)
+      continue;
+    const run = fromElsewhere(q.tool, there.input, there.folder);
+    if (run !== undefined) return { id: q.id, run };
+  }
+  return undefined;
+}
+
 function open(
   context: Account.Context,
   live: Session.Val,
@@ -315,7 +347,8 @@ function open(
   )
     throw conflict("not-here", "This one can't be allowed on githost");
   // Without it, a yes would be to the same step in any folder.
-  if (body.folder === null)
+  const { folder } = body;
+  if (folder === null)
     throw new HttpError({
       status: 422,
       type: "invalid",
@@ -336,6 +369,9 @@ function open(
         held: false,
         allowed: before.answer === "yes",
       };
+    const run = allowedElsewhere(sql, live, body, folder);
+    if (run !== undefined)
+      return { moved: false, ...run, held: false, allowed: false };
     // Told to ask for one command by itself, the agent does: a person is asked once, not for the longer one as well.
     // One they've already allowed stands.
     for (const q of PermissionSql.selectOpen(sql))
@@ -572,7 +608,7 @@ function allowed(
               id: q.id,
               tool: q.tool,
               input: q.input,
-              folder: q.whose === null ? null : q.folder,
+              folder: q.folder,
             },
           ]
         : [],

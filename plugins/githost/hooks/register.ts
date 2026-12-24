@@ -4707,6 +4707,8 @@ interface AskedStep {
     | undefined;
   /** Its person has been asked on githost, and it's refused meanwhile. */
   put: boolean;
+  /** They've allowed it already, in another folder: the command that runs it there. */
+  run: string | undefined;
   /** Its answer is a yes that waited on githost, given to a question this computer slept on (githost#1004). */
   kept: boolean;
   /** What was asked and the folder it's in, as Claude Code gave the hook that holds it. */
@@ -4887,6 +4889,7 @@ export class Questions {
       gave: undefined,
       unheld: undefined,
       put: false,
+      run: undefined,
       kept: false,
       held: undefined,
       over: undefined,
@@ -5028,6 +5031,11 @@ export class Questions {
     return this.steps.get(id)?.put === true;
   }
 
+  /** The command that runs this step where its person allowed it, which isn't where the agent is. */
+  runsAs(id: string): string | undefined {
+    return this.steps.get(id)?.run;
+  }
+
   private async standing(
     step: AskedStep,
     asked: {
@@ -5072,7 +5080,10 @@ export class Questions {
         void this.close(question, "only_there");
         return undefined;
       }
-      if (r.allowed !== true) return "asked";
+      if (r.allowed !== true) {
+        step.run = str(r, "run");
+        return "asked";
+      }
       let used: unknown;
       try {
         used = await this.soon(() => this.dock.use(what));
@@ -10163,6 +10174,10 @@ export const askedHint = (rule: string, command?: string): string =>
     : "Don't") +
   " look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.";
 
+/** Said where they've allowed the very same command in another folder, and it hasn't run (githost#1004). */
+export const elsewhereHint = (run: string): string =>
+  `githost: your person has allowed this once, in another folder than the one you're in, so they haven't been asked again. Run it there with exactly this command, on its own:\n${run}\nIf it has to run in the folder you're in as well, put \`cd\` with this folder's whole path and \`&&\` ahead of it, and they're asked about that.`;
+
 const ALLOWED_ONCE = "Your person allowed this once, on githost.";
 
 /** The rules that asked for a person where none can be asked, by the step's id: the latest few. */
@@ -11006,6 +11021,18 @@ export function register(on: On): void {
     text: await chooseAnswers($, e),
   }));
 
+  /** What a step refused by a rule that asks is told. */
+  const hintFor = (
+    id: string,
+    rule: string,
+    command: string | undefined,
+  ): string => {
+    const run = questions?.runsAs(id);
+    if (run !== undefined) return elsewhereHint(run);
+    return questions?.isPut(id) === true
+      ? askedHint(rule, command)
+      : askRuleHint(rule);
+  };
   // A step whose question its person may answer from githost, followed from its start to its end (Questions).
   on("tool.call", { tool: ASKED_TOOLS }, async (_$, e, next) => {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
@@ -11019,7 +11046,7 @@ export function register(on: On): void {
       return rule === undefined || refused === undefined
         ? done
         : {
-            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule, str(e, "command")) : askRuleHint(rule)}`,
+            deny: `${refused}\n${hintFor(id, rule, str(e, "command"))}`,
           };
     } finally {
       questions?.ended(id, done);
