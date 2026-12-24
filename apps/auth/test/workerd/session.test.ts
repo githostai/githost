@@ -1272,6 +1272,25 @@ describe("starting", () => {
     expect(await jobs()).toEqual([]);
   });
 
+  it("begins afresh where a fresh session was asked for after a restart that failed (githost#1014)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running"));
+    const renewal = async (resume: boolean): Promise<string> =>
+      text((await start({ fresh: true, resume, goal: null })).body, "id");
+    const failed = { why: "failed: it never answered", nativeId: null };
+    // A restart that's never answered: the first goes on.
+    await move(moveOf(await renewal(true), 1, "ended", failed));
+    await move(moveOf(first, 2, "running", { why: Inbound.NOT_RENEWED }));
+    // Then a fresh session is asked for, which ends the first and fails too.
+    const fresh = await renewal(false);
+    await move(moveOf(first, 3, "ended", { why: "renewed", cause: "renewed" }));
+    await move(moveOf(fresh, 1, "ended", failed));
+    const next = await start({ resume: true, goal: null });
+    expect(next.status).toBe(202);
+    expect(field(next.body, "resumes")).toBeNull();
+  });
+
   it("doesn't say what a restart was given once somebody stopped that restart (githost#1014)", async () => {
     await world();
     const first = await started({ runner: "r1" });

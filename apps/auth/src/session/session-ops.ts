@@ -2215,9 +2215,10 @@ function resumable(
     (last.stopCause === "stopped" ||
       last.stopCause === "stop-unconfirmed" ||
       last.stopCause === "repo-deleted" ||
-      // Or ended for a restart that was to go on with its conversation and never ran (githost#1014).
+      // Or ended for a restart that was to go on with its conversation and never ran (githost#1014). The last asked
+      // for says which: a fresh session asked for since an earlier restart failed is still a fresh one.
       (last.stopCause === "renewed" &&
-        SessionSql.selectNeverWentOn(sql, accountId, last) !== undefined)) &&
+        SessionSql.selectLastRenewal(sql, last)?.neverWentOn === true)) &&
     last.nativeId !== null
     ? last
     : undefined;
