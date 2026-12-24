@@ -189,6 +189,8 @@ In a container, the agent's home is saved to storage outside it (`memory.rs`):
 
 **The conversation comes back first and the clones after,** on a thread behind the session, so the agent can act within seconds. A clone is restored out of sight and renamed into place whole, and the first prompt names the ones still coming. `tests/system/walk-cold-start.ts` times it, and kills a container partway through.
 
+**What nobody waits for comes back once the agent is at work** (`Runner::make_way`, githost/githost#995). An agent's machine has half a processor, and putting back a large clone takes nearly all of it. Launched beside one, an agent took 11 seconds to its first act; launched first, 5. Clones, and large histories after them, wait until the agent's turn has begun. The clone it began in comes at once, as does anything a stop, a retirement or a visit to the machine needs. With no agent being launched, nothing waits longer than two seconds.
+
 **A clone's large history comes after the clone** (githost/githost#973). A clone made in two parts keeps the packs its history came in apart from the agent's own work: `.git/githost-history-packs` names them, and `.keep` holds `git gc` off them. A wake on a new machine puts back everything else first, and the agent begins on that. What it rests on:
 
 - **It's tried, never assumed** (`history::cut_short`). git keeps no object twice, so a file set back to what it once was is only in the history. So every branch, stash, worktree and staged file is looked at before anybody is in the clone. Where something is missing, or a merge or rebase is halfway, the clone comes back whole, as does one whose history is under `HISTORY_APART`.

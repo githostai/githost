@@ -4,6 +4,8 @@
 // - **The page tide-board finished opens,** at an address that's nobody's, from <folder>/site/week.html. It starts with
 //   yesterday, as SEED_BREAKFAST=1 in scripts/seed-team.ts has it. Whoever plays tide-board mends it by writing a day
 //   into <folder>/site/from: 0 for today.
+//   With SEED_BREAKFAST=2 it's boat-pages' instead: a boat's page at its name opens, and the numbered addresses on the
+//   docks' cards don't, until whoever plays boat-pages puts them back with a file <folder>/site/numbers.
 // - **The agents take what's sent to them,** as githost's plugin does, so an agent reads as listening. What each was
 //   sent goes to <folder>/heard.txt, for whoever plays them to answer: `node scripts/play-agent.ts` says how.
 //
@@ -88,6 +90,26 @@ span{display:block;margin-top:4px}.fits{color:#0a5c36;font-weight:600}
 </style><h1>Low tides this week</h1><ol>${rows}</ol></html>`;
 }
 
+const BOATS = [
+  { number: 7, name: "Kittiwake", berth: "A3" },
+  { number: 12, name: "Marigold", berth: "B1" },
+  { number: 15, name: "Second Wind", berth: "B4" },
+];
+
+/** A boat's page, by its name, and by its number too once `numbers` are back. */
+function boat(path: string, numbers: boolean): string | undefined {
+  const b = BOATS.find(
+    ({ name, number }) =>
+      path === `/${name.toLowerCase().replaceAll(" ", "-")}` ||
+      (numbers && path === `/b/${String(number)}`),
+  );
+  return b === undefined
+    ? undefined
+    : `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>${b.name}</title><style>body{margin:0;font:17px/1.4 system-ui;background:#eef4f6;color:#123}h1{margin:0;padding:20px;background:#1f5a73;color:#fff;font-size:24px}p{margin:16px 20px}</style>
+<h1>${b.name}</h1><p>Berth ${b.berth}. Boat number ${String(b.number)}.</p><p>In the harbor now. Back out with the morning tide.</p></html>`;
+}
+
 export default async function breakfast(w: Walk): Promise<void> {
   const folder = resolve(env("NEWCOMER") ?? "newcomer");
   const site = join(folder, "site");
@@ -101,6 +123,20 @@ export default async function breakfast(w: Walk): Promise<void> {
       body: week(Number(readFileSync(from, "utf8")), zone),
     }),
   );
+
+  await w.context.route("https://boats.harbor.example/**", (r) => {
+    const found = boat(
+      new URL(r.request().url()).pathname,
+      existsSync(join(site, "numbers")),
+    );
+    return r.fulfill({
+      status: found === undefined ? 404 : 200,
+      contentType: "text/html; charset=utf-8",
+      body:
+        found ??
+        `<!doctype html><meta name="viewport" content="width=device-width"><title>Not found</title><h1>Page not found</h1><p>There's no boat at this address.</p>`,
+    });
+  });
 
   const runner = w.seed.runner?.token;
   if (runner === undefined) throw new Error("the team has no computer");

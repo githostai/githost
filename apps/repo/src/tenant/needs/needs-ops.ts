@@ -5,7 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
 import { goalMessageId } from "@githost/lib/inbound";
-import { UNHEARD_LATE_MS } from "@githost/lib/unheard";
+import { LEFT_MS, UNHEARD_LATE_MS } from "@githost/lib/unheard";
 import type * as Tenant from "../tenant.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
@@ -178,12 +178,6 @@ const alone = (
     runner: caused ? runnerOf(entity, row, person) : null,
   };
 };
-
-/**
- * How long an agent that can't go on is left to the agent that made it, which was told and can start it again. Past
- * this nobody has, and it's their person's to know of (githost#981).
- */
-const LEFT_MS = 3_600_000;
 
 /**
  * From when `agent`, whose lead can act, is its person's to hear of all the same; null: never. At once where it

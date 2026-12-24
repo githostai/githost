@@ -283,6 +283,8 @@ function sentence(
       return "didn't answer after its last start";
     case "no-plugin":
       return "its session came up without githost's plugin, which keeps it to its budget";
+    case "no-githost":
+      return "couldn't sign in to githost on " + its;
     case "no-model":
       return noModel(text) ?? "its model wasn't found";
     case "provider-away":
@@ -443,6 +445,11 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   "no-plugin": {
     words:
       "stopped: its session came up without githost's plugin, which keeps it to its budget. Start it again",
+    act: "start",
+  },
+  "no-githost": {
+    words:
+      "couldn't sign in to githost where it runs, so it can't work there. Once that's put right, start it again",
     act: "start",
   },
   "no-key": {

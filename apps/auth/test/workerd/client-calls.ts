@@ -991,6 +991,8 @@ const CALLS = {
     GoalClient.getGoal(account(f, sent), refOf(f)),
   "PUT /goal": (f: Fixture<Goal.SetBody, unknown>, sent: Sent[]) =>
     GoalClient.setGoal(account(f, sent), refOf(f), f.body),
+  "GET /goal/opens": (f: AnyFixture, sent: Sent[]) =>
+    GoalClient.goalOpens(account(f, sent), refOf(f), "mona/site"),
   "GET /goal/history": (f: AnyFixture, sent: Sent[]) =>
     GoalClient.goalHistory(account(f, sent), refOf(f), {
       before: null,

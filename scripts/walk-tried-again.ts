@@ -174,13 +174,8 @@ export default async function walk(w: Walk): Promise<void> {
       const all = await page.evaluate<string>(
         "(document.querySelector('main') ?? document.body).innerText",
       );
-      // Home leaves it to the agent that made it, platform-head, which is told and can start it again.
-      check(
-        name === "home"
-          ? "home leaves it to the agent that made it"
-          : `${name} names it once githost has given up`,
-        all.includes(SHORT) === (name !== "home"),
-      );
+      // Home as well, though platform-head made it and could start it again: it hasn't heard its person's last message.
+      check(`${name} names it once githost has given up`, all.includes(SHORT));
       check(
         `${name} doesn't say githost tries again`,
         !says.join(" ").includes("githost tries again"),
