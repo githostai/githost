@@ -7,6 +7,11 @@
 // going by its live session; whoever pressed it still let into that machine, on a sign-in or token that still stands.
 // It's used by one step, for good.
 //
+// A step on somebody's own computer or codespace comes here once it's allowed, where its session had fallen asleep on
+// the question (late-ops.ts, githost/githost#1004). Its yes runs on that computer alone, and only while it's still
+// theirs, or their organization's. Nobody else reads what it was. However the same question ends on that computer's own
+// screen, its yes ends with it: what was said there came last.
+//
 // What ends a yes ends it for good, as it happens: somebody who may answer takes it back, the agent is suspended or
 // retired, or somebody else takes it over (settle). Lifting a suspension doesn't bring one back.
 import { mayAllow, sameStep } from "@githost/lib/asked-tool";
@@ -110,25 +115,57 @@ function nameOf(q: Pick<Permission.Val, "tool" | "input">): {
   return { name, cut: name !== codeOf(text, text.length) };
 }
 
-/** What a person said about `q`, to the agent. In the transaction that keeps it. */
+/** How long ago the agent asked, as a message says it: a time of day would be somebody else's. */
+function agoOf(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const [n, unit] =
+    minutes < 90
+      ? [minutes, "minute"]
+      : minutes < 48 * 60
+        ? [Math.round(minutes / 60), "hour"]
+        : [Math.round(minutes / (24 * 60)), "day"];
+  return String(n) + " " + unit + (n === 1 ? "" : "s") + " ago";
+}
+
+/**
+ * What a person said about `q`, to the agent. In the transaction that keeps it. Everybody above the agent reads its
+ * messages, so one from somebody's own computer names neither the command nor a folder there.
+ */
 function say(
   context: Account.Context,
-  q: Permission.Val,
+  q: Pick<
+    Permission.Val,
+    "id" | "tool" | "input" | "folder" | "whose" | "askedAt"
+  >,
   what: "yes" | "no" | "back",
   by: InboxClient.PersonSaid["by"],
   words: string | null,
+  now: number,
+  // A message's id is hex, and each of the three is said once.
+  id = q.id + Question.SAID_AS[what],
 ): void {
   // More people read an agent's messages than could read what it asked for, and for longer (githost#1004): the message
-  // has only the step's beginning. The agent is handed the rest beside it (take_delivery), or finds it in its own call.
-  const { name, cut } = nameOf(q);
-  const begins = cut
-    ? " That's only how it begins: the whole of it is in the call you made."
-    : "";
+  // has only the step's beginning, and of one on somebody's own computer nothing at all. The agent is handed the rest
+  // beside it (take_delivery), or finds it in its own call.
+  const theirs = q.whose !== null;
+  const { name, cut } = theirs
+    ? {
+        name: `the step you asked about ${agoOf(now - q.askedAt)}, on the computer you were on then`,
+        cut: false,
+      }
+    : nameOf(q);
+  const whole = theirs
+    ? " The whole of it is in the call you made."
+    : cut
+      ? " That's only how it begins: the whole of it is in the call you made."
+      : "";
   // By the time it reads this it may be in another folder, where the same step is another one.
   const where =
-    q.folder === null ? "" : ", in " + codeOf(q.folder, Question.MAX_REASON);
+    theirs || q.folder === null
+      ? ""
+      : ", in " + codeOf(q.folder, Question.MAX_REASON);
   const text = {
-    yes: `Allowed, once, until tomorrow: ${name}.${begins} If you still need it, do exactly the same again${where}.`,
+    yes: `Allowed, once, until tomorrow: ${name}.${whole} If you still need it, do exactly the same again${where}.`,
     no: `No to ${name}.` + (words === null ? "" : "\n\n" + words),
     back: `The yes to ${name} was taken back. Don't do it.`,
   }[what];
@@ -136,8 +173,7 @@ function say(
     context.sql,
     {
       type: "question/said",
-      // A message's id is hex, and each of the three is said once.
-      said: { id: q.id + Question.SAID_AS[what], by, text },
+      said: { id, by, text },
       ...(what === "yes" ? { yesTo: q.id } : {}),
     },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
@@ -287,7 +323,7 @@ function open(
     settle(context, now);
     // One whose yes has been used is over but for how it went.
     const before = PermissionSql.selectSame(sql, same).find(
-      (q) => q.usedAt === null,
+      (q) => q.usedAt === null && runsOn(q, live),
     );
     if (before !== undefined)
       return {
@@ -297,10 +333,7 @@ function open(
         allowed: before.answer === "yes",
       };
     if (PermissionSql.selectOpen(sql).length >= Permission.MAX_OPEN)
-      throw conflict(
-        "too-many",
-        "Too many questions wait for an answer already",
-      );
+      throw tooMany();
     const id = SessionOps.newSessionId();
     PermissionSql.insert(sql, {
       id,
@@ -314,11 +347,123 @@ function open(
       rule: body.rule,
       folder: body.folder,
       askedAt: now,
+      runner: null,
+      whose: null,
     });
     QuestionOps.wrote(context, now);
     return { moved: false, id, held: false, allowed: false };
   });
 }
+
+/** Whether `live` runs where `q` was asked: on githost's own machine, or on that very computer, still its owner's. */
+const runsOn = (
+  q: Pick<Permission.Val, "runner" | "whose">,
+  live: Session.Val,
+): boolean =>
+  q.runner === null
+    ? live.place === "githost"
+    : live.place !== "githost" &&
+      live.runner === q.runner &&
+      live.runnerOwnerId === q.whose;
+
+/** The yeses that wait, unused, for the step `same` stands for where `live` runs: one at most. */
+const waitingFor = (
+  context: Account.Context,
+  live: Session.Val,
+  same: string,
+): readonly Permission.Val[] =>
+  PermissionSql.selectSame(context.sql, same).filter(
+    (q) => q.answer === "yes" && q.usedAt === null && runsOn(q, live),
+  );
+
+/**
+ * The yes that waits for the step `same`, for a plugin that comes to use it (`use` checks it whole). In the caller's
+ * transaction, as are the next two.
+ */
+function standingYes(
+  context: Account.Context,
+  live: Session.Val,
+  same: string,
+  now: number,
+): Permission.Val | undefined {
+  settle(context, now);
+  return waitingFor(context, live, same)[0];
+}
+
+/** Its person is being asked about that step anew: what they say now is their word on it. */
+function askedAnew(
+  context: Account.Context,
+  live: Session.Val,
+  same: string,
+  now: number,
+): void {
+  for (const q of waitingFor(context, live, same))
+    PermissionSql.end(context.sql, q.id, "left", now);
+}
+
+/**
+ * Something is asked on the computer `live` is on, and its words stay there (Question.staysThere). Which step it is can't
+ * be told, and what's said to it there comes last: every yes that waits for that computer ends.
+ */
+function askedUnsaid(
+  context: Account.Context,
+  live: Session.Val,
+  now: number,
+): void {
+  for (const q of PermissionSql.selectOpen(context.sql))
+    if (
+      q.runner !== null &&
+      q.answer === "yes" &&
+      q.usedAt === null &&
+      runsOn(q, live)
+    )
+      PermissionSql.end(context.sql, q.id, "left", now);
+}
+
+/** `q`, whose session fell asleep on it, is allowed: its yes waits under the same id, and the agent is told. */
+function keepLate(
+  context: Account.Context,
+  q: Question.Val,
+  principal: SessionOps.MachineOpener["principal"],
+  now: number,
+): Permission.Val {
+  const { sql } = context;
+  const on = openedWith(principal.credential);
+  if (on === undefined) throw needsSignIn();
+  if (isStopped(context)) throw stoppedFirst();
+  if (PermissionSql.selectOpen(sql).length >= Permission.MAX_OPEN)
+    throw tooMany();
+  PermissionSql.insert(sql, { ...q, rule: null });
+  PermissionSql.setAnswer(sql, q.id, {
+    answer: "yes",
+    by: principal.id,
+    through: QuestionOps.throughOf(principal),
+    openedWith: on,
+    at: now,
+  });
+  const kept = PermissionSql.select(sql, q.id);
+  if (kept === undefined) throw NOT_FOUND();
+  say(context, kept, "yes", byOf(principal), null, now);
+  return kept;
+}
+
+const byOf = (
+  principal: SessionOps.MachineOpener["principal"],
+): InboxClient.PersonSaid["by"] => ({
+  id: principal.id,
+  login: principal.login,
+  ...QuestionOps.viaFor(principal),
+});
+
+const needsSignIn = (): HttpError =>
+  conflict(
+    "sign-in",
+    "A yes that waits is given signed in, or on a full-access token",
+  );
+const stoppedFirst = (): HttpError =>
+  conflict("suspended", "The agent is suspended: unsuspend it first");
+const tooMany = (): HttpError =>
+  conflict("too-many", "Too many questions wait for an answer already");
 
 /** The sign-in or token a yes is given on, by its id at its person's Account, which it ends with. */
 function openedWith(
@@ -360,24 +505,11 @@ function answer(
               : "It has run already",
           );
     QuestionReplyOps.requireShort(body.words);
-    const by = {
-      id: principal.id,
-      login: principal.login,
-      ...QuestionOps.viaFor(principal),
-    };
     if (body.answer === "back") PermissionSql.end(sql, id, "taken_back", now);
     else if (body.answer === "yes" || body.answer === "no") {
       const on = openedWith(principal.credential);
-      if (body.answer === "yes" && on === undefined)
-        throw conflict(
-          "sign-in",
-          "A yes that waits is given signed in, or on a full-access token",
-        );
-      if (body.answer === "yes" && isStopped(context))
-        throw conflict(
-          "suspended",
-          "The agent is suspended: unsuspend it first",
-        );
+      if (body.answer === "yes" && on === undefined) throw needsSignIn();
+      if (body.answer === "yes" && isStopped(context)) throw stoppedFirst();
       PermissionSql.setAnswer(sql, id, {
         answer: body.answer,
         by: principal.id,
@@ -387,7 +519,8 @@ function answer(
       });
       if (body.answer === "no") PermissionSql.end(sql, id, "refused", now);
     }
-    if (body.answer !== "reply") say(context, q, body.answer, by, body.words);
+    if (body.answer !== "reply")
+      say(context, q, body.answer, byOf(principal), body.words, now);
     QuestionOps.wrote(context, now);
     const after = PermissionSql.select(sql, id);
     if (after === undefined) throw NOT_FOUND();
@@ -396,9 +529,8 @@ function answer(
 }
 
 /**
- * GET /questions/allowed: the yeses that wait for the agent, with each step whole, for its own live session alone, on
- * githost's own machine. It may be on its way up still. No call: `use` asks the rest once the step comes. Nothing's
- * written.
+ * GET /questions/allowed: the yeses that wait for the agent where it runs now, with each step whole, for its own live
+ * session alone. It may be on its way up still. No call: `use` asks the rest once the step comes. Nothing's written.
  */
 function allowed(
   access: Account.ContextAccess,
@@ -409,8 +541,8 @@ function allowed(
   const live = SessionSql.selectOpen(context.sql, context.entity.accountId);
   if (
     session === null ||
-    live?.id !== session ||
-    live.place !== "githost" ||
+    live === undefined ||
+    live.id !== session ||
     isStopped(context)
   )
     return { allowed: [] };
@@ -419,30 +551,39 @@ function allowed(
       q.answer === "yes" &&
       q.usedAt === null &&
       q.input !== null &&
+      runsOn(q, live) &&
       overBy(context, q, () => false, now) === undefined
-        ? [{ id: q.id, tool: q.tool, input: q.input, folder: q.folder }]
+        ? [
+            {
+              id: q.id,
+              tool: q.tool,
+              input: q.input,
+              folder: q.whose === null ? null : q.folder,
+            },
+          ]
         : [],
     ),
   };
 }
 
-/** The agent's live session where a yes may be used: at work on githost's own machine, as who asks. */
+/**
+ * The agent's live session where a yes may be used: at work, on a runner's own token, as who asks. One that asks before
+ * githost has heard it's at work is told so, as `open` tells it: "no yes waits" would be believed.
+ */
 function atWork(
   context: Account.Context,
   session: string | null,
 ): Session.Val | undefined {
   const live = SessionSql.selectOpen(context.sql, context.entity.accountId);
-  return live !== undefined &&
-    live.id === session &&
-    live.state === "running" &&
-    live.place === "githost"
-    ? live
-    : undefined;
+  if (live === undefined || live.id !== session) return undefined;
+  if (live.state !== "running")
+    throw conflict("not-running", "The session isn't at work");
+  return live;
 }
 
 /**
  * Why whoever gave this yes couldn't give it now, on what they gave it with; undefined where they still could. At most
- * 2 calls; throws where one fails.
+ * 3 calls; throws where one fails.
  */
 async function goneFrom(
   access: Account.ContextAccess,
@@ -455,6 +596,13 @@ async function goneFrom(
     if (SessionOps.refusedIt(error)) return "no_access";
     throw error;
   }
+  if (
+    q.whose !== null &&
+    !(await QuestionOps.placesOf(access.context, q.answeredBy, [q.whose]))(
+      q.whose,
+    )
+  )
+    return "no_access";
   const on = await SessionOps.standingId(access, q.answeredBy, {
     token: q.openedWith,
   });
@@ -465,7 +613,7 @@ async function goneFrom(
  * POST /questions/use: Claude Code's own check says to ask about this step, and the plugin comes for a yes that waits.
  * The yes, once: the step that has it may ask again, as when the reply was lost, and no other step gets it. What this
  * object knows is read again after the calls, in the transaction that writes the use, since somebody may take the yes
- * back meanwhile. At most 2 calls.
+ * back meanwhile. At most 3 calls.
  */
 async function use(
   access: Account.ContextAccess,
@@ -478,7 +626,11 @@ async function use(
   const same = await sameOf(body.tool, body.input, body.folder);
   if (same === undefined || atWork(context, session) === undefined) return NONE;
   const stands = (now: number): Permission.Val | undefined => {
-    const all = PermissionSql.selectSame(sql, same);
+    const live = atWork(context, session);
+    if (live === undefined) return undefined;
+    const all = PermissionSql.selectSame(sql, same).filter((p) =>
+      runsOn(p, live),
+    );
     const q =
       all.find((p) => p.usedStep === body.step) ??
       all.find((p) => p.usedStep === null);
@@ -500,12 +652,7 @@ async function use(
   const now = Date.now();
   return context.storage.transactionSync(() => {
     const q = stands(now);
-    if (
-      q === undefined ||
-      q.id !== found.id ||
-      atWork(context, session) === undefined
-    )
-      return NONE;
+    if (q === undefined || q.id !== found.id) return NONE;
     if (gone !== undefined) {
       // The step that has it already may have run: how that went stays the plugin's to say.
       if (q.usedStep !== null) return NONE;
@@ -521,7 +668,10 @@ async function use(
   });
 }
 
-/** POST /questions/:id/over, for one nothing holds: how the step that had its yes went, from the agent's live session. */
+/**
+ * POST /questions/:id/over, for one nothing holds: how the step that had its yes went, from the agent's live session. On
+ * somebody's own computer the question may still be on the screen, and end there: a yes nobody has used ends with it.
+ */
 function over(
   access: Account.ContextAccess,
   id: string,
@@ -532,13 +682,15 @@ function over(
   const { context } = access;
   const { sql } = context;
   const q = PermissionSql.select(sql, id);
-  if (
-    q === undefined ||
-    q.usedStep === null ||
-    session === null ||
-    SessionSql.selectOpen(sql, context.entity.accountId)?.id !== session
-  )
+  const live = SessionSql.selectOpen(sql, context.entity.accountId);
+  if (q === undefined || session === null || live?.id !== session)
     throw NOT_FOUND();
+  if (q.usedStep === null) {
+    if (q.whose === null || !runsOn(q, live)) throw NOT_FOUND();
+    PermissionSql.end(sql, id, how, now);
+    QuestionOps.wrote(context, now);
+    return;
+  }
   if (!Permission.RAN.some((r) => r === how))
     throw new HttpError({
       status: 422,
@@ -623,15 +775,22 @@ function viewOf(
 
 export type { SaidMessage };
 export {
+  agoOf,
   allowed,
   answer,
+  askedAnew,
+  askedUnsaid,
+  byOf,
   deletedWith,
+  keepLate,
   open,
   over,
   sameOf,
   saidPolicy,
+  say,
   send,
   settle,
+  standingYes,
   suspended,
   use,
   viewOf,

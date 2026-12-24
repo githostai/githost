@@ -1,7 +1,7 @@
 // What a person's Inbox holds of what their agent asks them: one line an agent, on their Home. It's about the oldest
 // question that Claude Code stands still for (githost/githost#841), once that has stood a while, and their phone rings.
 // With none of those, it's about the oldest that the agent went on without: a step (githost/githost#918), there as soon as
-// it's asked, or a question of its own that its session fell asleep on (githost/githost#1004). Once the agent has done
+// it's asked, or what its session fell asleep on and can still be answered (githost/githost#1004). Once the agent has done
 // what it could without an answer, their phone rings for that, unless it has rung since the line began. The line closes
 // by itself when each is answered or over. Its title shows on a locked screen, so it says what kind of step it is, and the
 // step goes beside it.

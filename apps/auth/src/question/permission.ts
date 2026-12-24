@@ -1,5 +1,6 @@
 // A question nothing holds (githost/githost#918): an agent on githost's own machine asked its person for something its
-// repository says to ask about, was refused, and went on. Its yes waits there, and one step may run on it.
+// repository says to ask about, was refused, and went on. Its yes waits there, and one step may run on it. So does the
+// yes to a step on somebody's own computer whose session had fallen asleep on it by then (githost/githost#1004).
 import type * as Question from "./question.ts";
 
 /** Open at once, yeses that wait included. They never count against the questions Claude Code stands still for. */
@@ -33,6 +34,12 @@ interface PermissionVal {
   readonly usedAt: number | null;
   readonly ended: Question.Ended | null;
   readonly endedAt: number | null;
+  /**
+   * The computer or codespace it was asked on, by its id, which alone runs it, and whose that is: a person's id or an
+   * organization's. Null for githost's own machine.
+   */
+  readonly runner: string | null;
+  readonly whose: number | null;
 }
 
 /** How much an agent waits for its answer: it goes on with other work, it has stopped, or Claude Code stands still for it. */
