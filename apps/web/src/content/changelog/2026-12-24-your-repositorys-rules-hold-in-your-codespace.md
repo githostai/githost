@@ -1,7 +1,7 @@
 ---
 title: "Your repository's rules hold in your codespace too"
 date: "2026-12-24"
-order: 5
+order: 9
 added: "2026-12-24T23:30:00Z"
 docs:
   label: "A repository's Claude Code settings"
