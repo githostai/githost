@@ -2242,6 +2242,13 @@ const LINK_TOLD_MS = 5 * 60_000;
 const COMING_UP_MS = 60_000;
 
 /**
+ * How long after a message that nothing took a session on somebody's computer is looked at: by then the computer's
+ * queue says whether the computer is offline (repo's link-ops.ts STALE_MS, three minutes without a word), and a restart
+ * isn't offered for one that is (githost#926).
+ */
+const COMPUTER_SILENT_MS = 4 * 60_000;
+
+/**
  * How long a running session is between turns before its home is told (session/resting), so lists say
  * it's resting: the short gaps of a conversation tell nobody, and the turn after one told is told
  * at once. Its own page says it as the turn ends, from the session itself.
@@ -2423,6 +2430,7 @@ export {
   toldOf,
   listedRetryMs,
   COMING_UP_MS,
+  COMPUTER_SILENT_MS,
   UNHEARD_TOLD_MS,
   LINK_TOLD_MS,
   RESTING_TOLD_MS,

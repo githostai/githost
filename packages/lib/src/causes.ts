@@ -162,9 +162,10 @@ const CAUSE_TABLE = {
   "no-plugin": { ...waits, next: "renew" },
   /**
    * Its session never got to githost's tools there, though its runner launched it again (githost#1009): it can't work, and
-   * another session there would be the same until somebody puts that machine right. No message wakes it.
+   * another session there would be the same until somebody puts that machine right. A message has it try once more, which
+   * works where the machine was only slow.
    */
-  "no-githost": { ...waits, move: "person" },
+  "no-githost": { ...waits, move: "person", messageWakes: true },
   /**
    * Claude Code where it runs couldn't reach githost, though its computer could, so what it was told never got to
    * its model: githost wakes it to be told again, and stops after a few times in a row (GITHOST_AWAY). A firewall

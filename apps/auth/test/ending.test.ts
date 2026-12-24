@@ -2,7 +2,7 @@
 // writes today reads as a plain sentence with a fixed cause and the act beside it, and the
 // runner's text stays as detail.
 
-import { causeRow, COMMAND_STOPPED, waitWords } from "@githost/lib/causes";
+import { causeRow, COMMAND_STOPPED } from "@githost/lib/causes";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "@githost/lib/causes";
@@ -657,12 +657,9 @@ void describe("ending: a failure in a notice, in plain words", () => {
       assert.equal(e.why, "couldn't sign in to githost on " + on);
       assert.equal(e.next, "restart");
     }
-    // Its maker can't put a machine right, and a message would only start it on the same trouble.
+    // Its maker can't put a machine right. A message has it try once more: the machine may only have been slow.
     assert.equal(causeRow("no-githost").move, "person");
-    assert.equal(
-      waitWords("no-githost"),
-      "isn't running: it reads this when it's started again",
-    );
+    assert.equal(causeRow("no-githost").messageWakes, true);
     assert.equal(
       toldOf({ cause: "no-githost", detail: null }, true).act,
       "start",
