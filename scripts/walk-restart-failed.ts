@@ -44,7 +44,7 @@ export default async function walk(w: Walk): Promise<void> {
     error:
       "it couldn't go on with its conversation, which is kept for its next start: Claude Code has stopped answering on this computer, so no agent can start there. Restart the computer, then start the agent again. (Claude Code said: Starting background service\u2026 / Couldn't reach the background service",
     cause: "start-failed",
-    ended: { kind: "ended", kept: [] },
+    ended: { ok: true, kept: [] },
   };
   const says = (): Promise<string> =>
     page.evaluate<string>(
