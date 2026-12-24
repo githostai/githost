@@ -27,7 +27,7 @@ const { short, asks, answerable, id, titled } = Astro.props;
   <fieldset class="oq" data-ask aria-labelledby={titled ? `${id}-h` : undefined}>
     {!titled && <legend dir="auto">{visibleName(q.question)}</legend>}
     {/* One line whichever it says, so that a choice moves nothing under a thumb on its way to Answer (githost/githost#948). A radio can't be taken back by itself, and own words may stand alone. */}
-    {answerable && <p class="oq-how hint"><span data-how>{q.several ? "Choose any that fit" : "Choose one"}, or answer in your own words.</span>{!q.several && <button type="button" class="oq-clear" data-clear hidden>Clear my choice</button>}</p>}
+    {answerable && <p class="oq-how hint"><span data-how>{q.several ? "Choose any that fit." : "Choose one."}</span>{!q.several && <button type="button" class="oq-clear" data-clear hidden>Clear my choice</button>}</p>}
     <ul class="oq-choices">
       {q.choices.map((c, n) => {
         const said = <span class="oq-words"><span><b dir="auto" data-label>{visibleName(c.label)}</b>{c.suggested && <span class="oq-would"> · {short} would take this</span>}</span>{c.explains !== null && <span class="oq-explains" dir="auto">{visibleName(c.explains)}</span>}</span>;
@@ -100,7 +100,7 @@ const { short, asks, answerable, id, titled } = Astro.props;
   .oq-explains { white-space: pre-line; }
   .oq-preview { padding: 0 var(--space-parts) var(--space-parts); font-size: var(--text-sm); }
   .oq-clear { padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; font-size: var(--text-sm); text-decoration: underline; cursor: pointer; }
-  /* Both keep their room, one over the other: on a phone the first may take two lines. */
+  /* Both keep their room, one over the other: a link and a hint are not one height. */
   .oq-how { display: grid; justify-items: start; align-items: start; }
   .oq-how > * { grid-area: 1 / 1; }
   .oq-how > [hidden] { display: revert; visibility: hidden; }
