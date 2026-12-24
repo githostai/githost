@@ -138,6 +138,7 @@ a person, or from an agent outside the group.
 When your own agent asks you to look at its pull request and no rule asks for an approval, merging it is your answer. The
 top of the page says so: look at what changed, then merge it, or say what to change. **Request changes** is beside the
 merge button, and approving it or asking somebody else is under **Review it**, below.
+The end of **Files changed** offers the same two answers.
 
 Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
 commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the
