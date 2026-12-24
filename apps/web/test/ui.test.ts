@@ -2538,6 +2538,25 @@ void describe("server rendering", () => {
       redirect: "manual",
     });
     assert.notEqual(stop.status, 200);
+    // Refused where it was pressed, the page still has what it left: looking for one at work forgets nothing.
+    const start = await fetch(`${base}/agents/ada/old-scribe`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        action: "start",
+        message: "Read the new tiles",
+        amount: "20",
+        where: "githost",
+      }),
+      redirect: "manual",
+    });
+    assert.match(
+      await start.text(),
+      /href="\/agents\/ada\/old-scribe\/sessions\/s16"/,
+    );
   });
 
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {

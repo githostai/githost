@@ -89,8 +89,9 @@ export async function agentNamed(
   const found = await reading;
   if (which === "retired-too" || found.retiredAt === undefined) return found;
   // The copy read may still have the one retired under a name since given again: asked for one at work, it looks closer.
-  const atWork = lookUp(s, login, "live");
-  asked.set(key, atWork);
+  // Not found, the retired one stays what this request knows, for the page drawn after the press.
+  const atWork = await lookUp(s, login, "live");
+  asked.set(key, Promise.resolve(atWork));
   return atWork;
 }
 
