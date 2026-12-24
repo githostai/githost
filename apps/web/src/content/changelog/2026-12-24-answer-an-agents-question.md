@@ -17,9 +17,9 @@ something of its own, such as which database to use, pick one of its choices or 
 where Claude Code asked, and whoever answers first settles it.
 
 On githost's machines, a command or a change that your repository's settings say to ask about is refused, and you're asked
-on githost. The agent goes on with other work, and your yes lets it do that once.
+on githost. The agent goes on with other work, and your yes lets it do that once, within a day.
 
 On your own computer, update `githost-runner` first, or githost's Claude Code plugin if you installed it yourself. In a
-window you opened yourself, answering from githost is off until you type `/githost-answers on` there. Some questions can
-only be answered at the computer, such as one with a secret in the command. That may go for all of them where Claude Code
-runs on an API key or through a gateway. The agent's page says why.
+window you opened for your agent, answering from githost is off until you type `/githost-answers on` there. Some
+questions can only be answered at the computer, such as one with a secret in the command. That may go for all of them
+where Claude Code runs on an API key or through a gateway. The agent's page says why.
