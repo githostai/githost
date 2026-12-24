@@ -33,7 +33,7 @@ import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Projects from "@githost/repo/projects";
 import type * as PushHooks from "@githost/repo/pushhooks";
 import type { CodeAnswered, Refused } from "@githost/repo/packs";
-import type * as Pulls from "@githost/repo/pulls";
+import * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
@@ -4962,6 +4962,30 @@ describe("the pull request tools", () => {
     expect(at(out, "url")).toMatch(/\/mona\/kiosk\/pull\/7$/);
   });
 
+  it("pull_request names no source repository where it was copied from GitHub, from a fork there (githost#605)", async () => {
+    const w = fakeWorld({
+      repo: (sent) =>
+        sent.path === "/pulls/7"
+          ? {
+              status: 200,
+              body: {
+                ...PULL,
+                head: { ...PULL.head, repoId: Pulls.NEVER_HERE, goneAt: 1 },
+              } satisfies Pulls.Stored,
+            }
+          : repoAnswer(sent),
+    });
+    const r = await callTool(w, w.accounts.person.token, "pull_request", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    expect(at(r.body, "result", "structuredContent", "head")).toEqual({
+      ref: "fix",
+      sha: HEAD,
+      repo_id: null,
+    });
+  });
+
   it("pull_request says that approving it merges it, and what base its reader last read it on (githost#971, githost#972)", async () => {
     const w = fakeWorld({
       repo: (sent) => {
@@ -9077,6 +9101,26 @@ describe("carry_question", () => {
       { open: { ...question, tool: "" } },
     ])
       expect(await send(bad)).toMatchObject({ isError: true });
+  });
+
+  it("says in its text that the session isn't at work yet, by the type the plugin asks again on", async () => {
+    const w = fakeWorld({
+      account: () => ({
+        status: 409,
+        body: { type: "not-running", message: "The session isn't at work" },
+      }),
+    });
+    const { body } = await callTool(
+      w,
+      w.accounts.agent.token,
+      "carry_question",
+      { open: question },
+    );
+    // Claude Code leaves an error's structured content out, so the last line is what the plugin reads (errorOf).
+    const text = at(at(at(at(body, "result"), "content"), 0), "text");
+    expect(
+      JSON.parse(String(text).split("\n").at(-1) ?? "") as unknown,
+    ).toMatchObject({ status: 409, type: "not-running" });
   });
 
   it("says whether its token is a runner's session's, and asks nobody", async () => {

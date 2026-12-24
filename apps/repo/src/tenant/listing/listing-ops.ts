@@ -414,6 +414,21 @@ async function list(
   q: Listing.Query,
 ): Promise<Listing.Page> {
   const { sql, entity } = access.context;
+  /** What everyone below `agent` spent, or the whole team, with each shown one's own; nothing where it wasn't asked for, or isn't the caller's to read. */
+  const spentBy = (
+    agent: number | null,
+    shown: readonly number[],
+  ): Pick<Listing.Page, "spent"> =>
+    q.spentSince !== undefined && StatusOps.answersFor(access, agent)
+      ? {
+          spent: SpentOps.spentSince(
+            sql,
+            agent ?? SpentSql.TEAM,
+            shown,
+            q.spentSince,
+          ),
+        }
+      : {};
   const named = (agent: number | string | null) =>
     agent === null
       ? null
@@ -426,7 +441,13 @@ async function list(
   // Its agents are those one thing went wrong for, which only the owner reads of every agent.
   if (q.sort === "incident") StatusOps.requireAll(access);
   if (root === undefined || creator === undefined)
-    return { agents: [], next: null, total: q.creator === null ? null : 0 };
+    return {
+      agents: [],
+      next: null,
+      total: q.creator === null ? null : 0,
+      // A retired one has no row here, and what those below it spent is kept all the same.
+      ...(typeof q.below === "number" ? spentBy(q.below, []) : {}),
+    };
   const live = ListingSql.page(sql, {
     sort: q.sort,
     incident: q.incident,
@@ -468,17 +489,10 @@ async function list(
               String(last.accountId)
         : null,
     total: creator?.created ?? null,
-    ...(q.spentSince !== undefined &&
-    StatusOps.answersFor(access, root?.accountId ?? null)
-      ? {
-          spent: SpentOps.spentSince(
-            sql,
-            root?.accountId ?? SpentSql.TEAM,
-            shown.map((r) => r.accountId),
-            q.spentSince,
-          ),
-        }
-      : {}),
+    ...spentBy(
+      root?.accountId ?? null,
+      shown.map((r) => r.accountId),
+    ),
   };
 }
 
