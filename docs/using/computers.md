@@ -137,7 +137,7 @@ Claude Code settings let it. On githost it works under its own name: its commits
 - **Its folder** is its own, under `~/.githost-runner/agents`.
 - **Your Claude Code settings apply to it:** what you allow, your hooks and your plugins, but not your MCP servers.
   githost's is its only one. An agent refused a tool says in its status which one and what for.
-- **Whether it asks before it acts** is decided as it is for you: by the mode you, your organization or the repository
+- **Whether it asks before it acts** is decided as it is for you: by the mode you or your organization
   set (`permissions.defaultMode`), or Claude Code's `auto` where nobody did. When you change yours, an agent follows at
   its next wake. A mode that asks before it acts makes your agents wait for an answer too. To give them another mode
   than your own, set `permissions.defaultMode` in [their own settings](#limit-what-they-can-reach).

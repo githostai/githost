@@ -1821,10 +1821,18 @@ export function parseSince(x: unknown): Since | undefined {
 /** Why it's asked: a new goal, or work done since the status. */
 export type AskWhy = "goal" | "work";
 
+const ENDED =
+  "If you've finished or stopped, say how it ended, why if it isn't done, and what's left for somebody to do or know.";
+const QUIETLY =
+  "Don't write about the status here: your last words here are read as your answer.";
+
 /**
  * The question, in one line, with the status it's about word for word, and the ask to say what's
  * unchecked. It says why it's asked: a new goal has no work behind it yet. The work may be from another
  * of the agent's windows, so it never says that this one did it.
+ *
+ * Asked after work, it's often the last thing an agent hears: the status it writes then is the one its person finds,
+ * and what it says after that would be taken for its answer (githost#1032). A page tells such a turn by how these begin.
  */
 export function renderAsk(s: Since, why: AskWhy = "work"): string {
   const say =
@@ -1832,11 +1840,11 @@ export function renderAsk(s: Since, why: AskWhy = "work"): string {
   if (s.status === null)
     return why === "goal"
       ? `githost: your goal changed, and you haven't said what you're on. ${say}`
-      : `githost: there's work under your name on githost, and no status says what you're on. ${say}`;
+      : `githost: there's work under your name on githost, and no status says what you're on. ${say} ${ENDED} ${QUIETLY}`;
   const quoted = `"${unbroken(s.status.text)}"`;
   return why === "goal"
     ? `githost: your goal changed. Still on this? ${quoted} If not, ${say.charAt(0).toLowerCase()}${say.slice(1)}`
-    : `githost: Still on this? ${quoted} If it rests on something you haven't checked, say so in it.`;
+    : `githost: Still on this? ${quoted} If it rests on something you haven't checked, say so in it. ${ENDED} ${QUIETLY}`;
 }
 
 /** Which sessions are asked: GITHOST_STATUS_REMINDER is on (the default), off, or half. */
