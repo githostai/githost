@@ -122,7 +122,7 @@ export default async function walk(w: Walk): Promise<void> {
     .fill(`harbor/host#${String(Object.values(seed.issues)[0])}`);
   await role.selectOption("night");
   await why("picked, it says why");
-  await page.getByRole("button", { name: /^Start, up to/ }).click();
+  await page.getByRole("button", { name: /^Start, with a/ }).click();
   await page.waitForLoadState();
   await why("refused, it says why");
   check(
@@ -158,7 +158,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await role.selectOption("program-lead");
 
-  await page.getByRole("button", { name: /^Start, up to/ }).click();
+  await page.getByRole("button", { name: /^Start, with a/ }).click();
   await page.waitForLoadState();
   await page.goto(`${base}/agents/harbor/surveyor?tab=sessions`);
   await page.locator('a[href*="/surveyor/sessions/"]').first().click();
@@ -189,7 +189,7 @@ export default async function walk(w: Walk): Promise<void> {
   await role.selectOption("worker");
   await line("and keeps them as the role changes", "Haiku 5.5, low effort");
   await four("start-model-picked");
-  await page.getByRole("button", { name: /^Start, up to/ }).click();
+  await page.getByRole("button", { name: /^Start, with a/ }).click();
   await page.waitForLoadState();
   await page.goto(`${base}/agents/harbor/plotter?tab=sessions`);
   await page.locator('a[href*="/plotter/sessions/"]').first().click();

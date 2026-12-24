@@ -21,7 +21,7 @@ import WaysToRun from "./WaysToRun.astro";
 import { claudeKeyPath, orgSecretPath, secretPath, waysFor } from "../../lib/ways";
 import { orgPeoplePath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
-import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
+import { markedIn, ON_GITHOST, startLabel, STOPS, STOPS_EITHER_WAY, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
 import type { InCodespaces } from "@githost/lib/held-words";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
@@ -118,10 +118,9 @@ const can = ways !== null || choices.length === 0 ? undefined
 const startingAt = left !== null && left > 0 ? centsUp(left) : 20;
 const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
-const label = (n: number) => `Start, up to ${amountWords(n)}`;
 const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
 // Who pays depends on the way that comes first, and each says so above.
-const spendHint = ways !== null ? STOPS : (choices.find((c) => c.value === chosen)?.spend ?? STOPS);
+const spendHint = ways !== null ? STOPS_EITHER_WAY : (choices.find((c) => c.value === chosen)?.spend ?? STOPS);
 // What was sent, else the role it had.
 const role = roles === null ? "" : (values?.role ?? had ?? "");
 const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((r) => r.role === role) ?? null);
@@ -239,14 +238,15 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {(unset || notFor !== null) && !canStart && ways === null && owner.mine && <span class="sf-on"><><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</></span>}
     <Button href={waiting ? page : cancel}>{waiting ? `${short}'s page` : first?.made === true ? "Not now" : "Cancel"}</Button>
-    {!waiting && <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart && ways === null} data-sf-go>{canStart || ways !== null ? label(amountNow) : "Start"}</Button>}
+    {!waiting && <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart && ways === null} data-sf-go>{canStart || ways !== null ? startLabel(amountWords(amountNow)) : "Start"}</Button>}
   </div>
 </form>
 {first !== null && <p class="sf-self">Running it yourself, outside githost? <a href={first.tokens}>Make it a token</a></p>}
 
 <script>
+  import { amountWords } from "../../lib/amounts";
+  import { startLabel } from "../../lib/where";
   // The button names the amount, as the fields change.
-  const words = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
   const follow = (form: HTMLFormElement): void => {
     const go = form.querySelector<HTMLButtonElement>("[data-sf-go]");
     const amount = form.querySelector<HTMLInputElement>("#start-amount");
@@ -260,7 +260,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       // What githost needs is said while a choice that runs it there is picked, or before any is.
       const picked = form.querySelector<HTMLInputElement>("input[name=where]:checked");
       for (const p of form.querySelectorAll<HTMLElement>("[data-sf-githost]")) p.hidden = picked !== null && !picked.hasAttribute("data-githost");
-      go.textContent = n === null || n <= 0 ? "Start" : `Start, up to ${words(n)}`;
+      go.textContent = startLabel(n === null || n <= 0 ? null : amountWords(n));
     };
     amount.addEventListener("input", update);
     form.addEventListener("change", update);
