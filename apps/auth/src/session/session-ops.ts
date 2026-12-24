@@ -2599,7 +2599,8 @@ async function startAs(
       // Named nowhere else, it waits for its computer first, as anything else that wakes it does. Something new
       // to do can't be held with it, so that's refused, saying how to have it now.
       if (body.runner === null && body.wait !== false && now < movesAt(live)) {
-        if (body.goal !== null || body.message !== null) throw waitsFirst(live);
+        if (body.goal !== null || body.message !== null)
+          throw waitsFirst(access, live);
         moveLater(context, live);
         return { ...(await wakeHeld(access, live, by, was)), waits: "offline" };
       }
@@ -2693,7 +2694,7 @@ async function startAs(
     }
     movesFrom = inCodespace;
   }
-  if (movesFrom !== undefined) requireElsewhere(context, movesFrom, runner);
+  if (movesFrom !== undefined) requireElsewhere(access, movesFrom, runner);
   // Its last session, whose role and goal it goes on with. Its conversation is on the machine it ran on,
   // so a start anywhere else begins a new one.
   const last = resumes;
@@ -4946,6 +4947,15 @@ function goneComputer(session: Session.Val): string | undefined {
   return (LOST_WHY.exec(why) ?? STOPPED_WHY.exec(why))?.[1];
 }
 
+/** That computer as the caller is told of it: by name where they may be (mayName). */
+const computerFor = (
+  access: Account.ContextAccess,
+  session: Session.Val,
+): string =>
+  (mayName(access, session.runnerOwnerId)
+    ? goneComputer(session)
+    : undefined) ?? "its computer";
+
 /**
  * How long an agent waits for its computer, from when it went offline, before anything that wakes it
  * starts it somewhere else: most of these gaps are a closed lid or a dropped network, and a move begins a new
@@ -5061,12 +5071,13 @@ const LOST_STOP_MS = 24 * 3600_000;
  * so (409).
  */
 function requireElsewhere(
-  context: Account.Context,
+  access: Account.ContextAccess,
   from: Session.Val,
   runner: string,
 ): void {
+  const { context } = access;
   if (runner !== from.runner) return;
-  const computer = goneComputer(from) ?? "its computer";
+  const computer = computerFor(access, from);
   throw new HttpError({
     status: 409,
     type: "waits-for-computer",
@@ -5177,8 +5188,11 @@ function savedOf(
 }
 
 /** 409: started with something new to do, on a computer that has only just gone offline. */
-function waitsFirst(lost: Session.Val): HttpError {
-  const computer = LOST_WHY.exec(lost.wakeRefused ?? "")?.[1] ?? "its computer";
+function waitsFirst(
+  access: Account.ContextAccess,
+  lost: Session.Val,
+): HttpError {
+  const computer = computerFor(access, lost);
   return new HttpError({
     status: 409,
     type: "waits-for-computer",
@@ -7668,7 +7682,9 @@ function viewFor(
     );
   const view: Session.View = {
     ...Session.viewOf(session),
-    wakeRefused: wakeRefusedFor(access, session),
+    wakeRefused: wakeRefusedAs(session, () =>
+      mayName(access, session.runnerOwnerId),
+    ),
     ...(queued ? { queued } : {}),
   };
   return readsBrief(access, session.goalSetBy, session.goalSetAt)
@@ -7789,7 +7805,13 @@ function currentSession(context: Account.Context): Session.View | null {
   if (entity.type !== "Bot") return null;
   const newest = currentOf(sql, entity.accountId);
   if (newest === undefined) return null;
-  const view = Session.viewOf(newest);
+  const view = {
+    ...Session.viewOf(newest),
+    // The agent itself reads this.
+    wakeRefused: wakeRefusedAs(newest, () =>
+      isShared(context, entity, newest.runnerOwnerId),
+    ),
+  };
   if (view.message === null || view.message.length < Session.MAX_MESSAGE)
     return view;
   const goal = GoalSql.select(sql, entity.accountId);
@@ -7929,20 +7951,19 @@ const mayName = (access: Account.ContextAccess, ownerId: number): boolean => {
   );
 };
 
-/** Why a session is asleep, with its computer's name for whoever is told it, and "its computer" to anyone else. */
-function wakeRefusedFor(
-  access: Account.ContextAccess,
-  { wakeRefused, runnerOwnerId }: Session.Val,
+/** Why a session is asleep, with its computer's name where `named` says the reader is told it, else "its computer". */
+function wakeRefusedAs(
+  { wakeRefused }: Session.Val,
+  named: () => boolean,
 ): string | null {
-  const name =
-    wakeRefused === null
-      ? undefined
-      : (LOST_WHY.exec(wakeRefused) ?? STOPPED_WHY.exec(wakeRefused))?.[1];
-  return wakeRefused === null ||
-    name === undefined ||
-    mayName(access, runnerOwnerId)
-    ? wakeRefused
-    : wakeRefused.replace(name, () => "its computer");
+  if (wakeRefused === null) return null;
+  // Said anew, never replaced in place: a computer may be called "machine", or "lost".
+  const unnamed = LOST_WHY.test(wakeRefused)
+    ? "machine-lost: its computer went offline"
+    : STOPPED_WHY.test(wakeRefused)
+      ? "its computer was stopped by its person"
+      : undefined;
+  return unnamed === undefined || named() ? wakeRefused : unnamed;
 }
 
 /**

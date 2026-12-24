@@ -2139,6 +2139,33 @@ describe("starting", () => {
       sessions: [{ wakeRefused: "machine-lost: its computer went offline" }],
     });
     expect(JSON.stringify(heard)).not.toContain("laptop");
+    // One whose name is in githost's own words too: kept back all the same.
+    for (const [why, unnamed] of [
+      [
+        "machine-lost: machine went offline",
+        "machine-lost: its computer went offline",
+      ],
+      [
+        "machine was stopped by its person",
+        "its computer was stopped by its person",
+      ],
+    ] as const) {
+      await inAccount(AGENT, (c) =>
+        c.sql.exec("UPDATE Session SET wakeRefused = ?", why),
+      );
+      expect(await read("person")).toMatchObject({
+        sessions: [{ wakeRefused: why }],
+      });
+      expect(await read("agent")).toMatchObject({
+        sessions: [{ wakeRefused: unnamed }],
+      });
+      expect(
+        await inAccount(
+          AGENT,
+          (c) => SessionOps.currentSession(c)?.wakeRefused,
+        ),
+      ).toBe(unnamed);
+    }
   });
 
   it("something that wakes an agent whose computer has just gone offline waits for it 15 minutes, then moves it, as woken by whoever did (githost#237)", async () => {
