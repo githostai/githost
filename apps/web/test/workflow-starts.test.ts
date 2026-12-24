@@ -7,6 +7,16 @@ const wf = (on_events: boolean, called: boolean, can_start = true) => ({
   can_start,
   on_events,
   called,
+  off: null,
+});
+
+void test("noRuns: one that's off says so, whatever its file asks for", () => {
+  const off = { ...wf(true, false), off: "by hand" as const };
+  assert.equal(noRuns(off, false).text, "It's off, so nothing starts it.");
+  assert.match(
+    noRuns({ ...off, called: true }, false).text,
+    /only when another workflow calls it/,
+  );
 });
 
 void test("noRuns: a workflow only other workflows start isn't said to run on events", () => {

@@ -28,9 +28,9 @@ const ASKED = {
   approved: { words: "your pull request, approved", act: "Open" },
   approval: { words: "a run to approve", act: "Approve" },
   key: { words: "asks for a key", act: "Give a key" },
-  // A computer of theirs asks whether its agents' transcripts come to githost (githost#481): its words name
-  // the computer (transcriptsWords).
-  transcripts: { words: "", act: "Choose" },
+  // A computer one of their agents was used on: whether it's theirs, and then whether transcripts from it come to
+  // githost (githost#481, githost#916). Its words are computerWords.
+  transcripts: { words: "", act: "Check" },
   // An agent's step, asked while it goes on (githost#918): its words say what kind (./waiting.ts).
   permission: { words: "asks you to allow a step", act: "Answer" },
   invitation: { words: "an invitation", act: "Accept" },
@@ -39,11 +39,8 @@ const ASKED = {
 } as const;
 type Asked = keyof typeof ASKED;
 
-/**
- * The kinds Home asks for. Without `permission` for one deploy (githost#931): an Inbox on the version before refuses a
- * kind it doesn't know, and nothing sends one yet.
- */
-const KINDS = Object.keys(ASKED).filter((k) => k !== "permission");
+/** The kinds Home asks for. */
+const KINDS = Object.keys(ASKED);
 
 /** The same, once it's known who asked (githost#388): a kind that isn't here keeps its words above. */
 const ASKED_BY: Partial<Record<Asked, (who: string) => string>> = {
@@ -162,19 +159,18 @@ export async function readQuestions(
   }
 }
 
-/** auth's title for a computer's question: "Transcripts from <the computer's name>". */
-const TRANSCRIPTS_FROM = "Transcripts from ";
+/** A computer's question as it was titled before it asked whose the computer is, which an unanswered one still has. */
+const TITLED_BEFORE = "Transcripts from ";
 
-/**
- * What a computer's question says under its title, naming the computer rather than leaving the reader a
- * pronoun to resolve: "Agents' transcripts stay on Ada's laptop until you choose whether they come to githost."
- */
-export function transcriptsWords(title: string): string {
-  const name = title.startsWith(TRANSCRIPTS_FROM)
-    ? title.slice(TRANSCRIPTS_FROM.length)
-    : "this computer";
-  return `Agents' transcripts stay on ${name} until you choose whether they come to githost.`;
-}
+/** What a computer's question asks (auth's machine-actor.ts): whose it is comes before anything about transcripts (githost#916). */
+const titleOf = (title: string): string =>
+  title.startsWith(TITLED_BEFORE)
+    ? `Is ${title.slice(TITLED_BEFORE.length)} yours?`
+    : title;
+
+/** What it says under that: the name is the computer's own word, so it says only that one has it. */
+const computerWords = (agent: string | null): string =>
+  `${agent?.split("/").at(-1) ?? "One of your agents"} was used on a computer with this name. If you don't recognize it, its page says what to do. If it's yours, choose whether transcripts from it come to githost.`;
 
 /**
  * Several computers with one name ask the same thing in the same words, so they're one line, where the first of them
@@ -195,7 +191,7 @@ function folded(lines: readonly ReadyLine[], more: boolean): ReadyLine[] {
     return [
       {
         ...l,
-        words: `${more ? "Several" : String(n)} computers have this name. Agents' transcripts stay on each until you choose whether they come to githost.`,
+        words: `${more ? "Several" : String(n)} computers have this name, and your agents were used on each. If you don't recognize one, its page says what to do. For each that's yours, choose whether transcripts from it come to githost.`,
       },
     ];
   });
@@ -217,9 +213,10 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           act: ASKED[kind].act,
           words:
             kind === "transcripts"
-              ? transcriptsWords(a.subject.title)
+              ? computerWords(a.by)
               : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
-          title: a.subject.title,
+          title:
+            kind === "transcripts" ? titleOf(a.subject.title) : a.subject.title,
           who: by === viewer ? null : by,
           since: a.ready_since === null ? null : Date.parse(a.ready_since),
           quote:

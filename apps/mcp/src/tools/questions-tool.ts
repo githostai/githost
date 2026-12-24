@@ -82,7 +82,12 @@ function told(ctx: ToolContext, login: string, q: Question.View): string {
     ...(q.folder === null ? [] : ["In the folder:\n" + quoted(q.folder)]),
     ...(reason === null || !short
       ? []
-      : ["What the agent says it's for, in its own words:\n" + quoted(reason)]),
+      : [
+          (runs.kind === "server"
+            ? `What ${runs.server ?? "the server"} says the tool does:\n`
+            : "What the agent says it's for, in its own words:\n") +
+            quoted(reason),
+        ]),
     ...(q.hidden === null ? [] : [HIDDEN[q.hidden]]),
     q.can.length > 0
       ? `They answer it on ${name}'s page: ${pageOf(ctx, login)}`

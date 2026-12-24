@@ -51,8 +51,16 @@ function disk(files: Record<string, Uint8Array | number>) {
   };
 }
 
-void test("the comment tool is the one that takes image files", () => {
-  assert.deepEqual(IMAGE_TOOLS, ["mcp__githost__comment"]);
+void test("the tools that take `images` are the ones an image's file may be named to (githost#980)", () => {
+  // apps/mcp's test holds the same list of the tools whose schema has `images`.
+  assert.deepEqual(IMAGE_TOOLS, [
+    "mcp__githost__comment",
+    "mcp__githost__edit_comment",
+    "mcp__githost__open_issue",
+    "mcp__githost__open_pull_request",
+    "mcp__githost__update_issue",
+    "mcp__githost__update_pull_request",
+  ]);
 });
 
 void test("a path becomes the file's bytes, with its alt; an image given as bytes and the rest pass as they came", async () => {

@@ -19,27 +19,30 @@ const MAX_IMAGES = 4;
 /** What a text without a description says in its place, so the gap reads as one. */
 const NO_ALT = "Describe this image";
 
-/** The schema of a writing tool's `images`. */
+/**
+ * The schema of a writing tool's `images`. A chat reads the first sentence of each description, within
+ * 80 characters (tools.ts briefSchema), so the first says where an image goes.
+ */
 const IMAGES_SCHEMA = {
   type: "array",
   maxItems: MAX_IMAGES,
   description:
-    "Up to 4 images to show in the text (PNG, JPEG, GIF or WebP; about 3 MB together through MCP; a larger one goes through REST's `POST /api/v3/repos/:owner/:repo/images`). Each is stored with the repository the text is written in, and seen only by those who may read it. Write `![what it shows](image:1)` where the first one goes; any you don't place is added at the end.",
+    "Each goes where the text says `![what it shows](image:1)`, or else at its end. Up to 4 (PNG, JPEG, GIF or WebP, about 3 MB together), seen only by those who may read the repository.",
   items: {
     type: "object",
     properties: {
       content_base64: {
         type: "string",
-        description: "The image's bytes, base64.",
+        description: "Its bytes, base64.",
       },
       path: {
         type: "string",
         description:
-          "Or, with githost's Claude Code plugin, the image's file on your disk: the plugin sends its bytes.",
+          "Or its file on your disk, with githost's Claude Code plugin.",
       },
       alt: {
         type: "string",
-        description: "What it shows, in a sentence, for whoever can't see it.",
+        description: "What it shows, for whoever can't see it.",
       },
     },
     additionalProperties: false,
@@ -96,6 +99,23 @@ function imagesOf(
   return out;
 }
 
+/**
+ * The images of a call that changes a text already written, or the message saying what's wrong: without
+ * the text, the images alone would take its place.
+ */
+function imagesForEdit(
+  a: Readonly<Record<string, unknown>>,
+  text: { readonly named: string; readonly body: string | undefined },
+): readonly GivenImage[] | string {
+  const images = imagesOf(a);
+  if (typeof images === "string") return images;
+  return images.length > 0 && text.body === undefined
+    ? "images go in the text, which is replaced whole: give " +
+        text.named +
+        " too, with everything it should say"
+    : images;
+}
+
 /** A text's code, fenced or in a line: left as written, since it may be about the syntax itself. */
 const CODE = /((?:```|~~~)[\s\S]*?(?:```|~~~|$)|`[^`\n]*`)/;
 
@@ -107,37 +127,77 @@ const IMAGE_AT =
 const ON_GITHOST =
   /^\/(?:\/|-\/img\/|avatars\/|[^/]+\/[^/]+\/(?:images\/[0-9a-f]{8}-[0-9a-f-]{27}$|raw[/?]))/i;
 
+/** Where a text places one of the call's images, `(image:1)` or `src="image:1"`: what comes before, and which. */
+const PLACE = /(\(\s*<?|\bsrc=["'])image:(\d{1,2})(?=[>)"'\s])/gi;
+
 /** An address that can only be a file on the writer's own disk. */
 function onDisk(address: string): boolean {
   if (address.startsWith("/")) return !ON_GITHOST.test(address);
   return /^(?:\.{1,2}[/\\]|~[/\\]|\\\\|[a-z]:[/\\]|file:)/i.test(address);
 }
 
+/** The addresses of the images a text shows, but for those written in code. */
+const shownIn = (text: string): readonly string[] =>
+  text
+    .split(CODE)
+    .flatMap((part, k) =>
+      k % 2 === 1
+        ? []
+        : [...part.matchAll(IMAGE_AT)].map(([, markdown, html]) =>
+            (markdown ?? html ?? "").trim().replace(/^</, ""),
+          ),
+    );
+
+/** How to give an image to a tool, said to whoever wrote one that can't be shown. */
+const howToGive = (taking: boolean): string =>
+  taking
+    ? 'Give the image itself in this call: images: [{"path": "/abs/shot.png", "alt": "what it shows"}] with ' +
+      "githost's Claude Code plugin, or content_base64 in place of path, and `![what it shows](image:1)` " +
+      "where it goes. A larger image is uploaded with REST's `POST /api/v3/repos/:owner/:repo/images`, " +
+      "which answers the Markdown to use."
+    : "This tool takes no `images`, as `comment` and `open_issue` do. Upload the image with REST's " +
+      "`POST /api/v3/repos/:owner/:repo/images` and use the Markdown it answers.";
+
 /**
- * Why a call can't be sent as written: a text of it shows an image by its path on the writer's disk
- * (githost/githost#676), which would post a broken picture, and the path with it. Undefined when none does.
+ * Why a call can't be sent as written: a text of it shows an image that would be posted broken. One is a
+ * path on the writer's own disk (githost/githost#676), which would be posted with it. The other is
+ * `image:2` where the call gives no second image (githost/githost#980). Undefined when every image can
+ * be shown. `taking` is whether the tool has `images`, and `given` how many the call gives.
  */
-function diskImage(texts: readonly string[]): string | undefined {
-  for (const text of texts)
-    for (const [k, part] of text.split(CODE).entries()) {
-      if (k % 2 === 1) continue;
-      for (const [, markdown, html] of part.matchAll(IMAGE_AT)) {
-        const address = (markdown ?? html ?? "").trim().replace(/^</, "");
-        if (onDisk(address))
-          return (
-            "an image in the text is a file on your disk (" +
-            address +
-            "), which nobody else can open, so nothing was posted. `comment` takes the file itself: " +
-            'images: [{"path": "/abs/shot.png", "alt": "what it shows"}] with githost\'s Claude Code plugin, or ' +
-            "content_base64 in place of path, and `![what it shows](image:1)` where it goes. For another " +
-            "text, or a larger image, upload it with REST's `POST /api/v3/repos/:owner/:repo/images` and use " +
-            "the Markdown it answers. To write about the path itself, put it in code."
-          );
-      }
-    }
+function brokenImage(
+  texts: readonly string[],
+  { taking, given }: { readonly taking: boolean; readonly given: number },
+): string | undefined {
+  for (const address of texts.flatMap(shownIn)) {
+    if (onDisk(address))
+      return (
+        "an image in the text is a file on your disk (" +
+        address +
+        "), which nobody else can open, so nothing was posted. " +
+        howToGive(taking) +
+        " To write about the path itself, put it in code."
+      );
+    const n = /^image:([^\s>]*)/i.exec(address)?.[1];
+    if (n === undefined) continue;
+    if (/^\d{1,2}$/.test(n) && Number(n) >= 1 && Number(n) <= given) continue;
+    return (
+      "the text shows image:" +
+      n +
+      ", and this call gives " +
+      (given === 0
+        ? "no images"
+        : given === 1
+          ? "one image, image:1"
+          : String(given) + " images, image:1 to image:" + String(given)) +
+      ", so nothing was posted. " +
+      howToGive(taking) +
+      " To write about `image:" +
+      n +
+      "` itself, put it in code."
+    );
+  }
   return undefined;
 }
-
 /** `![alt](url)`, the alt on one line with Markdown's brackets and backslashes escaped. */
 function imageMarkdown(alt: string, url: string): string {
   const said = alt.replace(/\s+/g, " ").trim();
@@ -149,8 +209,9 @@ function imageMarkdown(alt: string, url: string): string {
 }
 
 /**
- * `body` with each image shown: `(image:N)` replaced by the Nth image's address (but in code), and
- * every image it didn't place added at its end, in order. A number past the images stays as written.
+ * `body` with each image shown: `image:N` replaced by the Nth image's address (but in code), and every
+ * image it didn't place added at its end, in order. A number past the images stays as written, which only
+ * a link's can be: brokenImage refuses an image's.
  */
 function placeImages(
   body: string,
@@ -162,12 +223,12 @@ function placeImages(
     .map((part, k) =>
       k % 2 === 1
         ? part
-        : part.replace(/\(image:(\d{1,2})\)/g, (whole, n: string) => {
+        : part.replace(PLACE, (whole, before: string, n: string) => {
             const i = Number(n) - 1;
             const image = placed[i];
             if (image === undefined) return whole;
             used.add(i);
-            return "(" + image.url + ")";
+            return before + image.url;
           }),
     )
     .join("");
@@ -215,8 +276,9 @@ export type { GivenImage };
 export {
   IMAGES_SCHEMA,
   MAX_IMAGES,
-  diskImage,
+  brokenImage,
   imageMarkdown,
+  imagesForEdit,
   imagesOf,
   placeImages,
   withImages,

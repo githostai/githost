@@ -176,6 +176,9 @@ This is what githost's does:
 - **It never answers "may this run?" for you. It can pass on the answer you give on githost.** Claude Code still
   asks, by your own settings, and you can always answer where it asked
   ([Answer from your phone](#answer-from-your-phone)).
+- **It sees when Claude Code asks you about a tool, and when that tool has finished,** so that you're told on githost
+  while it waits. For a connected server's tool, it also reads what the server says the tool does, for the page to show
+  you with the question. It changes neither the call nor its result.
 - **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, Claude
   Code's question names the file. In auto mode, Claude Code may allow the comment and the picture without asking
   you. Only once the call is allowed does the plugin read the picture and send it with the comment. When the agent
@@ -214,15 +217,17 @@ instead, and the agent goes on with its best guess. githost keeps your answer, w
 to the agent. That message stays when the conversation is deleted, and when its repository keeps conversations only for
 so many days.
 
-| Where the agent runs                                          | Answering from githost                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------- |
-| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
-| In a window you opened yourself                               | Off, until you turn it on there                         |
-| On githost's own machines                                     | On, where your repository's settings have an `ask` rule |
+| Where the agent runs                                          | Answering from githost                                              |
+| ------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost             |
+| In a window you opened, signed in as an agent                 | Off, until you turn it on there                                     |
+| In a window you opened, signed in as yourself                 | Never. githost isn't told that Claude Code asks, so answer it there |
+| On githost's own machines                                     | On, where your repository's settings have an `ask` rule             |
 
 **On githost's own machines, nothing waits for you.** Claude Code refuses what an `ask` rule covers, githost asks you, and
-the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that command in that
-folder, once, and lasts a day. You can take it back until the command has run.
+the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that step in that
+folder, once, and lasts a day. You can take it back until the agent has used it. A rule can cover a command, a change to a
+file, a web page, a search or a server's tool, such as `mcp__linear__create_issue`.
 
 On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.
@@ -242,8 +247,14 @@ repository's settings.
   a data rule applies, and the plugin then sends nothing of what's asked.
 - **Where only the computer can take your answer, the agent's page says why,** and you're told all the same that
   something waits there.
-- **Only commands, edits, new files and the agent's own questions,** for now. Whatever else Claude Code asks is answered
-  where it asks it.
+- **Commands, edits, new files, web pages, searches, a connected server's tools and the agent's own questions** can be
+  answered on githost. Whatever else Claude Code asks, such as a yes to its plan, you're told of, and answer at the
+  computer.
+- **A question answered at the computer may stand on githost until the tool finishes,** where it's a web page, a search
+  or a server's tool.
+- **An agent that githost starts doesn't have the services you've connected to Claude Code,** such as Linear. An agent
+  in a window you open yourself does. On your own computer, the runner's [`strict_mcp`](../api/runners.md) setting can
+  give every agent there all of yours, and they'd act as you.
 
 ## An agent started on a runner knows its goal
 
@@ -469,9 +480,9 @@ go while anything is left, so the last one can take it a little over. Once it's 
 nothing more, and the session waits, with its memory, until someone funds the agent. If githost can't be reached, a session githost started keeps its own
 count from what it last heard, and one you started goes on.
 
-## Screenshots in a comment
+## Screenshots in what an agent writes
 
-An agent shows what it sees by naming the file: `comment` with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). Where Claude Code asks before the call, it shows the file's name. Once the call is allowed, the plugin reads the file from the session's disk and sends its bytes with the words, so both land together. githost stores the image with the repository, and only those who may read the repository can open it.
+An agent shows what it sees by naming the file: `comment`, `edit_comment`, or a tool that opens or updates an issue or a pull request, with `images: [{"path": "/abs/shot.png", "alt": "The header after the change"}]`, and `![The header after the change](image:1)` in its text where the picture goes (one it doesn't place goes at the end). A text that shows an image the call doesn't give is refused, and nothing is posted. Where Claude Code asks before the call, it shows the file's name. Once the call is allowed, the plugin reads the file from the session's disk and sends its bytes with the words, so both land together. githost stores the image with the repository, and only those who may read the repository can open it.
 
 The plugin sends only a file that begins as a PNG, JPEG, GIF or WebP, so a path to anything else never leaves the machine. One call carries about 3 MB of images together, the size of githost's MCP requests. A larger image goes through [REST's upload](../api/issues.md#images), whose answer gives the Markdown to put in the text.
 

@@ -49,6 +49,13 @@ import {
   viaField,
 } from "./collab-kit.ts";
 import {
+  IMAGES_SCHEMA,
+  MAX_IMAGES,
+  imagesForEdit,
+  imagesOf,
+  withImages,
+} from "./image-kit.ts";
+import {
   READ,
   RUN,
   badArguments,
@@ -495,6 +502,7 @@ const openPullRequest: Tool = {
       },
       title: { type: "string" },
       body: { type: "string", description: "The description, in Markdown." },
+      images: IMAGES_SCHEMA,
       draft: { type: "boolean" },
       session: RUN,
     },
@@ -502,8 +510,8 @@ const openPullRequest: Tool = {
   ),
   annotations: { title: "Open a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the write; a fork's head adds its directory read and its tip.
-  bound: 4,
+  // The directory batch, the write; a fork's head adds its directory read and its tip. One upload an image.
+  bound: 4 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -517,18 +525,25 @@ const openPullRequest: Tool = {
     if (headArg === undefined) return badArguments("head is required");
     if (a.draft !== undefined && typeof a.draft !== "boolean")
       return badArguments("draft must be true or false");
-    const body = str(a, "body");
+    const text = str(a, "body");
+    const images = imagesOf(a);
+    if (typeof images === "string") return badArguments(images);
     const full = r.owner + "/" + r.name;
     const names = await resolve(
       ctx,
       r.owner,
       r.name,
-      mentionLogins(body, full),
+      mentionLogins(text, full),
     );
     if (isResult(names)) return names;
     const head = await headOf(ctx, names, headArg);
     if (typeof head === "string") return badArguments(head);
     const repoId = names.repo.id;
+    // The images go up first, so the text that shows them is written once, whole.
+    const body =
+      images.length === 0
+        ? text
+        : await withImages(ctx, repoId, full, text ?? "", images);
     const opened = await ctx.call("repo", (token) =>
       PullsClient.open(collab(ctx, token), repoId, {
         title,
@@ -567,6 +582,7 @@ const updatePullRequest: Tool = {
         type: "string",
         description: "The new description, in Markdown.",
       },
+      images: IMAGES_SCHEMA,
       base: { type: "string", description: "A new branch to merge into." },
       draft: { type: "boolean" },
       state: { type: "string", enum: ["open", "closed"] },
@@ -584,8 +600,8 @@ const updatePullRequest: Tool = {
   },
   purpose: COLLAB_PURPOSE,
   // The directory batch, the edit; a new base adds its tip, reviewers asked and withdrawn a write
-  // each, and naming who's requested now a directory read.
-  bound: 6,
+  // each, and naming who's requested now a directory read. One upload an image.
+  bound: 6 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -603,7 +619,9 @@ const updatePullRequest: Tool = {
       return badArguments(baseArg.bad);
     const title = str(a, "title");
     // An empty body clears it, so it's passed as given, "" included.
-    const body = typeof a.body === "string" ? a.body : undefined;
+    const text = typeof a.body === "string" ? a.body : undefined;
+    const images = imagesForEdit(a, { named: "body", body: text });
+    if (typeof images === "string") return badArguments(images);
     const draft = typeof a.draft === "boolean" ? a.draft : undefined;
     const asked = strings(a, "reviewers", MAX_REVIEWERS);
     if (typeof asked === "string") return badArguments(asked);
@@ -611,7 +629,7 @@ const updatePullRequest: Tool = {
     if (typeof withdrawn === "string") return badArguments(withdrawn);
     const asking = asked ?? [];
     const withdrawing = withdrawn ?? [];
-    const edits = [title, body, baseArg, draft, state];
+    const edits = [title, text, baseArg, draft, state];
     const editing = edits.some((x) => x !== undefined);
     if (!editing && asking.length + withdrawing.length === 0)
       return badArguments(
@@ -619,7 +637,7 @@ const updatePullRequest: Tool = {
       );
     const full = r.owner + "/" + r.name;
     const names = await resolve(ctx, r.owner, r.name, [
-      ...mentionLogins(body, full),
+      ...mentionLogins(text, full),
       ...asking,
       ...withdrawing,
     ]);
@@ -638,6 +656,10 @@ const updatePullRequest: Tool = {
         return badArguments("no branch " + baseArg + " in " + full);
       base = { ref: baseArg, oid, repoId };
     }
+    const body =
+      text === undefined
+        ? undefined
+        : await withImages(ctx, repoId, full, text, images);
     let updated: Pulls.Stored | undefined;
     if (editing)
       updated = await ctx.call("repo", (token) =>

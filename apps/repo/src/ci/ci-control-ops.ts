@@ -12,8 +12,10 @@
 // An approval lets a run that waits for one (a fork's pull whose author can't write here, held
 // at registration) start: it's recorded on the run, under the author
 // rule (CiDispatchOps.isAuthorSide), and the run's next attempt is dispatched as a re-run of all its jobs.
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Issues from "../issues/issues.ts";
 import { authorOf } from "../repo/acting.ts";
@@ -275,20 +277,33 @@ function workflowNamed(
   return { path, known: CiRunsSql.workflowAt(sql, repoId, path) };
 }
 
-/** PUT /ci/workflows/enabled: a workflow on or off (actions:write). One transaction, no subrequest. */
+/**
+ * PUT /ci/workflows/enabled: a workflow on or off (actions:write), in the audit log where that changed it. `by`: who
+ * asked (null for a workflow's token), kept with the workflow. One transaction, no subrequest.
+ */
 function enableWorkflow(
   access: Repo.ContextAccess,
   ask: Ci.WorkflowEnable,
+  by: Repo.Actor | null,
   now: number,
 ): Ci.WorkflowVal {
   const { context } = access;
   const { sql } = context;
   const { repoId } = context.entity;
-  return context.storage.transactionSync(() => {
+  return AuditActs.byCaller(access, { now }, () => {
     const { path, known } = workflowNamed(sql, repoId, ask.workflow);
     if (known === undefined) fail(404, "not-found", "workflow not found");
-    CiDefaultOps.setEnabled(context, path, ask.enabled, now);
-    return CiRunsSql.workflowAt(sql, repoId, path) ?? known;
+    CiDefaultOps.setEnabled(context, path, ask.enabled, by, now);
+    const is = CiRunsSql.workflowAt(sql, repoId, path) ?? known;
+    if (is.state !== known.state)
+      AuditSql.entry(sql, {
+        what: "workflow",
+        who: null,
+        on: { kind: "repository", id: repoId },
+        before: { path, state: known.state },
+        after: { path, state: is.state },
+      });
+    return is;
   });
 }
 
