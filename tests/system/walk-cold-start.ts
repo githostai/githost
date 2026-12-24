@@ -7,7 +7,10 @@
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-cold-start.ts      (Linux, away.ts)
 //
 // CLONE_MB (default 300): the goal repository's size, in incompressible bytes, so the clone is most
-// of the home, as it is for agents on githost/program. WAKES (default 3). The harness is the fake
+// of the home, as it is for agents on githost/program. HISTORY=1 puts those bytes in its history alone,
+// as most of a long-lived repository's are. REPOS=2 gives the agent a second, small repository: its
+// session then begins in its own folder, and a wake waits for no clone (githost#942). CPUS (0.5, say)
+// holds each machine to that much processor: an agent's usual size has half of one. WAKES (default 3). The harness is the fake
 // (crates/githostd/tests/fake-claude.ts), so no model's turn is in the times: on githost.ai the
 // model's first turn adds about 4 to 7 s (liveness.md's measures); and the folder comes back from
 // local R2, which is far faster than production's. Prints a table, with githostd's own record of each
@@ -39,6 +42,9 @@ const PERSON = "rhea";
 const CLONE_MB = Number(process.env.CLONE_MB ?? "300");
 const WAKES = Number(process.env.WAKES ?? "3");
 const KILL = process.env.KILL !== "0";
+const HISTORY = process.env.HISTORY === "1";
+const TWO = process.env.REPOS === "2";
+const CPUS = process.env.CPUS ?? "";
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "walk-cold-"));
 
 // The harness's tool calls land here: `/act`, each turn's first, and `/done`, once its clone is there
@@ -60,17 +66,20 @@ const actPort = await new Promise<number>((resolve) =>
 // an extension Node refuses to load, so the mounted file is a shell script that writes the fake out
 // under a name with none, as plain JavaScript, and runs that. The fake's own script is in the agent's
 // folder before its first turn, so that turn takes deliveries: githost wakes only an agent that has.
+const FOLDER = `/home/agent/.githostd/agents/${PERSON}/sleeper`; // paths-ok
+// A file of the clone's that the wake's turn waits for, and changed once by the first.
+const LAST = HISTORY ? "GOAL.md" : "data-3-7.bin";
 const WORK = [
   "echo unpushed > unpushed.txt && git add unpushed.txt",
   "git -c user.name=a -c user.email=a@example.invalid commit -qm Unpushed",
-  "echo changed > changed.txt && echo more >> data-0-0.bin",
+  `echo changed > changed.txt && echo more >> ${LAST}`,
 ].join(" && ");
 const SCRIPT = {
   takesDeliveries: true,
   sh: [
     `curl -s http://127.0.0.1:${String(actPort)}/act`,
-    "i=0; while [ ! -e big/data-3-7.bin ] && [ $i -lt 3000 ]; do sleep 0.2; i=$((i+1)); done",
-    `cd big && { [ -e changed.txt ] || { ${WORK}; }; }`,
+    `i=0; while [ ! -e ${FOLDER}/big/${LAST} ] && [ $i -lt 3000 ]; do sleep 0.2; i=$((i+1)); done`,
+    `cd ${FOLDER}/big && { [ -e changed.txt ] || { ${WORK}; }; }`,
     `curl -s http://127.0.0.1:${String(actPort)}/done`,
   ],
 };
@@ -212,7 +221,7 @@ const restoreLines = (log: string): string[] =>
   log
     .split("\n")
     .filter((l) =>
-      /(restored=|clone_back=|clones_back=|memory is back|no memory yet)/.test(
+      /(restored=|clone_back=|clones_back=|history_back=|memory is back|no memory yet|launching=|kind="wake")/.test(
         l,
       ),
     );
@@ -285,6 +294,17 @@ async function until<T>(
   }
 }
 
+// Held to CPUS as each comes up: `docker update` takes a moment, so its first steps may run faster.
+const slowed = new Set<string>();
+const slow =
+  CPUS === ""
+    ? undefined
+    : setInterval(() => {
+        for (const id of running().filter((c) => !slowed.has(c)))
+          if (spawnSync("docker", ["update", "--cpus", CPUS, id]).status === 0)
+            slowed.add(id);
+      }, 100);
+
 let failed = false;
 const rows: string[] = [];
 try {
@@ -340,18 +360,39 @@ try {
     git("commit", "-qm", `Part ${String(p)}`);
     git("push", "-q", remote, "main");
   }
+  if (HISTORY) {
+    git(
+      "rm",
+      "-q",
+      "-r",
+      "--",
+      ...Array.from({ length: parts }, (_, p) => `data-${String(p)}-*`),
+    );
+    git("commit", "-qm", "Large no more");
+    for (const m of ["Next", "Newest"])
+      git("commit", "-q", "--allow-empty", "-m", m);
+    git("push", "-q", remote, "main");
+  }
+  const repos = [`${PERSON}/big`];
+  if (TWO) {
+    await rest("POST", "/api/v3/user/repos", token, {
+      name: "small",
+      auto_init: true,
+    });
+    repos.push(`${PERSON}/small`);
+  }
   say(`pushed ${String(CLONE_MB)} MB in ${String((Date.now() - t) / 1000)} s`);
 
   const agent = `${PERSON}/sleeper`;
   await rest("POST", "/api/v3/user/agents", token, {
     name: "sleeper",
-    repositories: [`${PERSON}/big`],
+    repositories: repos,
     role: "write",
   });
   await tool(token, "start_agent", {
     agent: "sleeper",
     goal: { text: "It sleeps, and a message wakes it" },
-    repos: [`${PERSON}/big`],
+    repos,
     message: "first",
   });
   await until("container for the agent", 2 * 60_000, () => running()[0]);
@@ -477,6 +518,7 @@ try {
     console.log(`\n## githostd's record (the end)\n${recordOf(id)}`);
   }
 } finally {
+  clearInterval(slow);
   serve.kill("SIGTERM");
   actServer.close();
   await idp.close();
