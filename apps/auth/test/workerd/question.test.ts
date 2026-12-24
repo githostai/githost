@@ -990,7 +990,12 @@ describe("a question of the agent's own (githost/githost#948)", () => {
           "SELECT payload FROM actor_queue WHERE type = 'question/keep'",
         )
         .toArray()
-        .map((r) => JSON.parse(r.payload) as { kept: { text: string } }),
+        .map(
+          (r) =>
+            JSON.parse(r.payload) as {
+              kept: { text: string; delivery?: string };
+            },
+        ),
     );
   const canOf = async () =>
     (

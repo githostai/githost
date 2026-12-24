@@ -281,25 +281,128 @@ function note(
   for (const a of changed.values()) AnswersSql.put(sql, ref, a);
 }
 
-/** The last thing the agent said in `stored`, appended at `start`; undefined where it said nothing. Read from its end. */
+/**
+ * What Claude Code writes as the agent's words where Claude refused its turn, or githost did for its budget. The
+ * senders leave out what marks them, so they're known by how they begin.
+ */
+const REFUSED =
+  /^(?:API Error: |You've hit your [\w .-]*limit|This agent's budget is spent|(?:Login expired|Not logged in) · Please run \/login)/;
+
+const STAMPED = /"timestamp":"(\d{4}-\d\d-\d\dT[^"]{1,20})"/;
+
+/**
+ * How a turn begins that githost's plugin began to ask the agent for its status (its register.ts), as Claude Code
+ * writes it in the conversation.
+ */
+const REMINDER =
+  /^The [\w-]+ plugin sent a message[^\n]*:\s+githost: (?:there's work under your name on githost|Still on this\?|your goal changed)/;
+/** What such a turn is for: the status, and finding the tool to say it with. Any other tool, and it's at work. */
+const FOR_STATUS =
+  /^(?:ToolSearch|mcp__(?:plugin_)?githost(?:_githost)?__status)$/;
+
+/** What the agent said last about its work, as an append leaves it. */
+interface LastSaid {
+  readonly words: (AnswersSql.Place & { readonly at: number }) | undefined;
+  /** When githost first asked it for its status since those words; undefined where it hasn't. */
+  readonly remindedAt: number | undefined;
+  /** In a turn that began so, with nothing done in it but that. */
+  readonly inReminder: boolean;
+}
+
+/**
+ * What the agent said last once `stored` is appended at `start`, `before` being what it was. By when it was written,
+ * not by where it is: what was said before somebody's yes is sent after what came since. In a turn githost began to
+ * ask for its status, what it says is about that ("I've set my status"), and what it said before still stands, unless
+ * it went on working there (githost#1032).
+ */
+function lastSaidIn(
+  before: LastSaid,
+  start: number,
+  stored: Uint8Array,
+  now: number,
+): LastSaid {
+  let { words, remindedAt, inReminder } = before;
+  const text = new TextDecoder().decode(stored);
+  // Nearly every append has no such turn in it: only the lines that may be the newest words are read whole.
+  if (!inReminder && !text.includes(" plugin sent a message")) {
+    const newest = lastWordsIn(start, stored, now);
+    return newest === undefined || newest.at < (words?.at ?? 0)
+      ? before
+      : { words: newest, remindedAt: undefined, inReminder };
+  }
+  let from = 0;
+  for (;;) {
+    const end = stored.indexOf(NEWLINE, from);
+    if (end === -1) break;
+    const line = parsed(new TextDecoder().decode(stored.subarray(from, end)));
+    const place = { start: start + from, length: end - from };
+    from = end + 1;
+    if (line === undefined) continue;
+    const at = Math.min(writtenAt(line) ?? 0, now);
+    if (line["type"] === "assistant") {
+      const works = partsOf(line["message"]).some(
+        (p) =>
+          p["type"] === "tool_use" &&
+          (typeof p["name"] !== "string" || !FOR_STATUS.test(p["name"])),
+      );
+      if (works) inReminder = false;
+      const said = wordsIn(line);
+      if (
+        inReminder ||
+        said === "" ||
+        REFUSED.test(said) ||
+        at === 0 ||
+        at < (words?.at ?? 0)
+      )
+        continue;
+      words = { ...place, at };
+      remindedAt = undefined;
+      continue;
+    }
+    // Claude Code's own lines in a turn begin none.
+    if (line["type"] !== "user" || line["isMeta"] === true) continue;
+    if (!stepsOf(line, 0, 0).some((s) => s.kind === "given" && s.turn))
+      continue;
+    inReminder = REMINDER.test(textIn(partsOf(line["message"])));
+    // One sent late is from before those words.
+    if (inReminder && at >= (words?.at ?? 0)) remindedAt ??= at;
+  }
+  return { words, remindedAt, inReminder };
+}
+
+/**
+ * The newest thing the agent said in `stored`, appended at `start`; undefined where it said nothing.
+ */
 function lastWordsIn(
   start: number,
   stored: Uint8Array,
-): AnswersSql.Place | undefined {
+  now: number,
+): (AnswersSql.Place & { readonly at: number }) | undefined {
+  let newest: (AnswersSql.Place & { readonly at: number }) | undefined;
   let end = stored.lastIndexOf(NEWLINE);
   while (end > 0) {
     const from = stored.lastIndexOf(NEWLINE, end - 1) + 1;
     const text = new TextDecoder().decode(stored.subarray(from, end));
-    const line = text.includes('"assistant"') ? parsed(text) : undefined;
-    if (line !== undefined && wordsIn(line) !== "")
-      return {
-        at: writtenAt(line) ?? null,
-        start: start + from,
-        length: end - from,
-      };
+    // From its end, so nearly every line but the first with words is older, and isn't read whole.
+    const stamped = text.includes('"assistant"')
+      ? Date.parse(STAMPED.exec(text)?.[1] ?? "")
+      : Number.NaN;
+    if (stamped > (newest?.at ?? 0)) {
+      const line = parsed(text);
+      const words = line === undefined ? "" : wordsIn(line);
+      if (words !== "" && !REFUSED.test(words))
+        newest = {
+          at: (line === undefined ? undefined : writtenAt(line)) ?? stamped,
+          start: start + from,
+          length: end - from,
+        };
+    }
     end = from - 1;
   }
-  return undefined;
+  // By a clock that runs ahead, it would be newer than what came after it.
+  return newest === undefined
+    ? undefined
+    : { ...newest, at: Math.min(newest.at, now) };
 }
 
 /**
@@ -345,14 +448,44 @@ function cutTo(text: string): { readonly text: string; readonly cut: boolean } {
   return { text: cut.replace(/[\uD800-\uDBFF]$/, ""), cut: true };
 }
 
-/** The words at a place of a transcript that's kept: undefined where they aren't any more. One R2 read. */
-async function wordsAt(
+/** Of last words too long to give whole: how much of their beginning, and of their end, at most. */
+const BEGINNING = 300;
+const ENDING = MAX_WORDS - BEGINNING;
+
+/**
+ * Last words, whole where they're `MAX_WORDS` or fewer. Else how they begin and how they end, each at a line's end
+ * where there's one: agents say again first what their status says, and last what's left for their person to do.
+ */
+function endsOf(text: string): Pick<Session.LastWords, "text" | "cut" | "end"> {
+  if (text.length <= MAX_WORDS) return { text, cut: false };
+  const head = text.slice(0, BEGINNING);
+  const line = head.lastIndexOf("\n");
+  const to = line > 0 ? line : head.lastIndexOf(" ");
+  const tail = text.slice(-ENDING);
+  const next = tail.indexOf("\n");
+  const from =
+    next >= 0 && next < ENDING / 2 ? next : Math.max(0, tail.indexOf(" "));
+  return {
+    text: head
+      .slice(0, to > 0 ? to : BEGINNING)
+      .replace(/[\uD800-\uDBFF]$/, "")
+      .trimEnd(),
+    cut: true,
+    end: tail
+      .slice(from)
+      .replace(/^[\uDC00-\uDFFF]/, "")
+      .trim(),
+  };
+}
+
+/** What the agent said at a place of a transcript that's kept: undefined where it isn't any more. One R2 read. */
+async function saidAt(
   sql: SqlStorage,
   bucket: R2Bucket,
   t: Transcript.Val,
   place: AnswersSql.Place,
-): Promise<Session.AnswerWords | undefined> {
-  const { at, start, length } = place;
+): Promise<string | undefined> {
+  const { start, length } = place;
   if (start < t.keptFrom || length > MAX_LINE) return undefined;
   const part = TranscriptSql.selectPartAt(sql, t, start);
   // A line is whole in one part: it came in one append, and merging only joins parts.
@@ -367,7 +500,30 @@ async function wordsAt(
   });
   const line = object === null ? undefined : parsed(await object.text());
   const words = line === undefined ? "" : wordsIn(line);
-  return words === "" ? undefined : { ...cutTo(words), at, from: start };
+  return words === "" ? undefined : words;
 }
 
-export { deliveryOfCall, keptBackBy, lastWordsIn, MAX_WORDS, note, wordsAt };
+/** The words at a place, as an answer is given: their beginning. */
+async function wordsAt(
+  sql: SqlStorage,
+  bucket: R2Bucket,
+  t: Transcript.Val,
+  place: AnswersSql.Place,
+): Promise<Session.AnswerWords | undefined> {
+  const said = await saidAt(sql, bucket, t, place);
+  return said === undefined
+    ? undefined
+    : { ...cutTo(said), at: place.at, from: place.start };
+}
+
+export {
+  deliveryOfCall,
+  endsOf,
+  saidAt,
+  keptBackBy,
+  lastSaidIn,
+  MAX_WORDS,
+  note,
+  wordsAt,
+};
+export type { LastSaid };

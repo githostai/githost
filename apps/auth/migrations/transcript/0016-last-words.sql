@@ -4,3 +4,7 @@
 ALTER TABLE Transcript ADD COLUMN wordsAt INTEGER;
 ALTER TABLE Transcript ADD COLUMN wordsStart INTEGER;
 ALTER TABLE Transcript ADD COLUMN wordsLength INTEGER;
+-- When githost next asked it to say its status, since those words; and whether the turn it's in began so, with nothing
+-- done in it but that. What it says there is about its status, so it's kept for no last words (githost/githost#1032).
+ALTER TABLE Transcript ADD COLUMN remindedAt INTEGER;
+ALTER TABLE Transcript ADD COLUMN inReminder INTEGER NOT NULL DEFAULT 0;

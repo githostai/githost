@@ -1208,6 +1208,7 @@ async function named(
                       title: x.title,
                       isPull: x.isPull,
                       state: x.state,
+                      closedAt: x.closedAt,
                       ...(x.landed === undefined ? {} : { landed: x.landed }),
                     },
                   ];

@@ -59,6 +59,10 @@ void test("its last words show where they're newer than its status, and nowhere 
   // It never said a status: they're all there is.
   assert.deepEqual(wordsToShow(said(), 200, null, none), said());
   assert.equal(wordsToShow(said(), 200, { at: 195 }, none), null);
+  // githost then asked for its status: that one is part of the same ending, and one from before isn't (githost#1032).
+  const asked = said({ remindedAt: 193 });
+  assert.deepEqual(wordsToShow(asked, 200, { at: 195 }, none), asked);
+  assert.equal(wordsToShow(asked, 200, { at: 192 }, none), null);
   assert.equal(wordsToShow(said(), null, { at: 50 }, none), null);
   assert.equal(wordsToShow(undefined, 200, { at: 50 }, none), null);
   const under = (from: number) =>
@@ -75,19 +79,6 @@ void test("its last words show where they're newer than its status, and nowhere 
     ]);
   assert.equal(wordsToShow(said(), 200, { at: 50 }, under(40)), null);
   assert.deepEqual(wordsToShow(said(), 200, { at: 50 }, under(8)), said());
-});
-
-void test("long ones show their beginning, to the end of a line or a word", () => {
-  const show = (text: string) => wordsToShow(said({ text }), 200, null, none);
-  const lines = `${"a ".repeat(120)}\n\n${"b ".repeat(300)}`;
-  assert.deepEqual(
-    show(lines),
-    said({ text: "a ".repeat(120).trim(), cut: true }),
-  );
-  const one = show("word ".repeat(200));
-  assert.equal(one?.cut, true);
-  assert.match(one.text, /word$/);
-  assert.equal(show("x".repeat(900))?.text.length, 500);
 });
 
 void test("a page drawn just as it stopped reads itself again once its last lines have had time to come", () => {

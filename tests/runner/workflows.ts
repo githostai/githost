@@ -58,7 +58,8 @@ const githostRunner =
   installed ?? join(root, "target", "debug", "githost-runner");
 const mac = process.platform === "darwin";
 const tmp = mkdtempSync(join(tmpdir(), "computer-walk-"));
-const home = join(tmp, "runner-home");
+// Deeper than a socket's path can be, as a home inside a job's own folder is.
+const home = join(tmp, "a-folder-with-a-long-name".repeat(4), "runner-home");
 const PORT = await servePort();
 const BASE = `http://127.0.0.1:${String(PORT)}`;
 const CLAIM = randomBytes(24).toString("hex");
@@ -355,13 +356,15 @@ async function walk(): Promise<void> {
     return c;
   };
   runner = start();
-  await until(
+  const reported = await until(
     "githost-runner reports what it is",
     90,
     async () =>
       (await page(computer)).includes("macOS on") ||
       (await page(computer)).includes("Linux on"),
   );
+  // Without it there's nothing to look at, and waiting for one that has ended to end would never be over.
+  if (!reported) throw new Error("githost-runner didn't come up");
 
   // The offer: read, then agreed to.
   const words = `Workflows in ${app} will run on this computer as you. Anyone who can push there can change what they run.`;

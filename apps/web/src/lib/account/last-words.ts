@@ -6,12 +6,15 @@ import { SETTLES_MS, type Under } from "./answers.ts";
 
 export interface LastWords {
   readonly session: string;
-  /** Its beginning; `cut` where the session has more. */
+  /** All of it, or how it begins where it's `cut`: `end` is then how it ends. */
   readonly text: string;
   readonly cut: boolean;
+  readonly end?: string | undefined;
   readonly at: number | null;
   /** Where its line starts in the conversation. */
   readonly from: number;
+  /** When githost asked it to say its status, after these words; absent where it hasn't since. */
+  readonly remindedAt?: number | undefined;
 }
 
 /** Since when it has done nothing in this session; null while it's at work there, or on its way up or down. */
@@ -32,7 +35,8 @@ export function stoppedSince(
 
 /**
  * Its last words, where they tell its reader something: it has stopped, they're newer than its status, and they aren't
- * under a message on the page already. Null also for a reader who may not read its conversation, and nothing says so.
+ * under a message on the page already. A status it said only when githost then asked for one doesn't hide them: the
+ * two are one ending, told twice, and the words are the ones written for a person (githost#1032). Null also for a reader who may not read its conversation, and nothing says so.
  */
 export function wordsToShow(
   words: LastWords | undefined,
@@ -41,7 +45,12 @@ export function wordsToShow(
   under: ReadonlyMap<string, Under>,
 ): LastWords | null {
   if (words === undefined || words.at === null || stopped === null) return null;
-  if (status !== null && status.at >= words.at) return null;
+  if (
+    status !== null &&
+    status.at >= words.at &&
+    (words.remindedAt === undefined || status.at < words.remindedAt)
+  )
+    return null;
   for (const u of under.values())
     if (
       u.kind === "said" &&
@@ -49,24 +58,7 @@ export function wordsToShow(
       u.words.some((w) => w.from === words.from)
     )
       return null;
-  return shortened(words);
-}
-
-/** The most of them its page shows: why it stopped is said first, and the rest is one press away. */
-const SHOWN = 500;
-
-/** Their beginning, up to the end of a line where there's one, else of a word. */
-function shortened(words: LastWords): LastWords {
-  const { text } = words;
-  if (text.length <= SHOWN) return words;
-  const most = text.slice(0, SHOWN);
-  const line = most.lastIndexOf("\n");
-  const end = line >= SHOWN / 4 ? line : most.lastIndexOf(" ");
-  return {
-    ...words,
-    text: most.slice(0, end > 0 ? end : SHOWN).trimEnd(),
-    cut: true,
-  };
+  return words;
 }
 
 /** When a page drawn just as it stopped reads itself again: its last lines may take that long to come. */

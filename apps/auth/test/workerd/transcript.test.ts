@@ -2027,6 +2027,15 @@ describe("the tail on the transcript's row (#373)", () => {
             Date.now(),
             new TextEncoder().encode(LINE2),
             undefined,
+            {
+              words: {
+                at: Date.now(),
+                start: LINE1.length,
+                length: LINE2.length,
+              },
+              remindedAt: undefined,
+              inReminder: false,
+            },
           ),
         );
       });
@@ -2611,6 +2620,11 @@ describe("what an agent answered to a person's message (githost#874)", () => {
         c.sql.exec("UPDATE Session SET state = 'ended', endedAt = 1");
         seedSession(c, "s" + String(i), AT + i);
       }
+      c.sql.exec(
+        "UPDATE Session SET activity = 'idle', activitySince = ?, activityAt = ?",
+        AT,
+        AT,
+      );
       for (let i = 1; i <= Session.MAX_ANSWERS; i++) {
         const text = new TextEncoder().encode(
           woke(0, words(i, "Go")) +
@@ -2629,8 +2643,13 @@ describe("what an agent answered to a person's message (githost#874)", () => {
           false,
           AT,
           undefined,
-          undefined,
-          TranscriptAnswers.lastWordsIn(0, text),
+          AT + 9_000,
+          TranscriptAnswers.lastSaidIn(
+            TranscriptSql.selectLastWords(c.sql, ref),
+            0,
+            text,
+            Date.now(),
+          ),
         );
         const spent = await spentBy(c, ({ sql }) => {
           TranscriptAnswers.note(sql, ref, 0, text);
@@ -2648,10 +2667,9 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       async (a) => {
         const response = await TranscriptDomain.getAnswers(
           a,
-          new URL("https://auth/answers?of=" + of + "&last=s1"),
+          new URL("https://auth/answers?of=" + of),
         );
-        const { answers, last } = await response.json<Session.Answers>();
-        expect(last?.session).toBe("s1");
+        const { answers } = await response.json<Session.Answers>();
         expect(answers).toHaveLength(Session.MAX_ANSWERS);
         expect(
           answers.every((x) => x.first !== undefined && x.last !== undefined),
@@ -2660,10 +2678,83 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     );
     expect(calls).toHaveLength(ceiling("GET /answers"));
     const rows = await countRowsAt("agent");
-    expect((await ask(of.split(","), "admin", "session", "s1")).status).toBe(
-      200,
-    );
+    expect((await ask(of.split(","), "admin")).status).toBe(200);
     expectWithinRoute("GET /answers", rows(), Session.MAX_ANSWERS);
+    // The last words count as one of them.
+    const fewer = of.split(",").slice(1);
+    const withLast = await countRowsAt("agent");
+    const { status, body } = await ask(fewer, "admin", "session", "s1");
+    expect(status).toBe(200);
+    expect((body as Session.Answers).answers).toHaveLength(fewer.length);
+    expect((body as Session.Answers).last?.session).toBe("s1");
+    expectWithinRoute("GET /answers", withLast(), Session.MAX_ANSWERS);
+    expect((await ask(of.split(","), "admin", "session", "s1")).status).toBe(
+      422,
+    );
+  });
+
+  it("keeps an agent's answer as its last words past the turn in which githost asked for its status, unless it worked on there (githost#1032)", async () => {
+    await world();
+    await doing("idle", AT + 1000);
+    const last = async () => {
+      const { body } = await ask([], "person", "session", "s1");
+      return (body as Session.Answers).last;
+    };
+    const calls = (at: number, name: string): string =>
+      line("assistant", at, {
+        message: { content: [{ type: "tool_use", id: "t1", name, input: {} }] },
+      });
+    const reminder = (at: number): string =>
+      woke(
+        at,
+        "githost: there's work under your name on githost, and no status says what you're on. Say it with the `status` tool, in a sentence.",
+      );
+    const write = writer();
+    // With nothing said before it, what it says of its status is no last word.
+    await write(
+      reminder(0) + calls(1, "ToolSearch") + says(2, "I've said it."),
+    );
+    expect(await last()).toBeUndefined();
+    await write(woke(3, "Write the guide.") + uses(4) + says(5, "It's in #3."));
+    expect(await last()).toMatchObject({ text: "It's in #3." });
+    expect(await last()).not.toHaveProperty("remindedAt");
+    // The turn is told in several parts.
+    await write(reminder(7));
+    await write(
+      calls(8, "ToolSearch") +
+        toolSaid(9, "status") +
+        calls(10, "mcp__githost__status"),
+    );
+    await write(toolSaid(11, "ok") + says(12, "I've set my githost status."));
+    expect(await last()).toMatchObject({
+      text: "It's in #3.",
+      at: AT + 5_000,
+      remindedAt: AT + 7_000,
+    });
+    // Asked again, it's still since the first time.
+    await write(
+      woke(20, 'githost: Still on this? "The guide."') + says(21, "Yes."),
+    );
+    expect(await last()).toMatchObject({
+      text: "It's in #3.",
+      remindedAt: AT + 7_000,
+    });
+    // It found something to do in such a turn: what it says then is about its work.
+    await write(
+      woke(30, 'githost: Still on this? "The guide."') +
+        says(31, "Not quite.") +
+        uses(32) +
+        toolSaid(33, "ok") +
+        says(34, "I mended a link in #3."),
+    );
+    expect(await last()).toMatchObject({ text: "I mended a link in #3." });
+    expect(await last()).not.toHaveProperty("remindedAt");
+    // A person who writes the same words isn't githost.
+    await write(
+      line("user", 40, { message: { content: "githost: Still on this?" } }) +
+        says(41, "I am."),
+    );
+    expect(await last()).toMatchObject({ text: "I am." });
   });
 
   it("has the last thing it said in a session, answered to anybody or not, for the same readers", async () => {
@@ -2699,6 +2790,39 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     // Whoever may not read the conversation isn't told that there's anything.
     expect(await last("stranger")).toBeUndefined();
     expect(await last("admin")).toBeUndefined();
+    // Claude refused its next turn: Claude Code writes that as the agent's words, and they aren't.
+    await write(
+      [
+        "API Error: 529 overloaded_error",
+        "You've hit your weekly limit · resets 2am (UTC)",
+        "You've hit your 5-hour limit",
+        "This agent's budget is spent.",
+        "Not logged in · Please run /login",
+      ]
+        .map((refused) => says(8, refused))
+        .join(""),
+    );
+    expect(await last()).toMatchObject({ text: "I've stopped there." });
+    // Said before somebody's yes, and sent now: it comes after what's newer.
+    await write(says(-600, "Good morning.") + says(8, "Nothing more."));
+    expect(await last()).toMatchObject({ text: "Nothing more." });
+    await write(says(-500, "Looking at the hours."));
+    expect(await last()).toBeUndefined();
+    await write(uses(8));
+    expect(await last()).toMatchObject({ text: "Nothing more." });
+    // A long one gives how it begins and how it ends, each at a line's: what's left to do comes last.
+    const todo = "**Still to do on your side:** run the export once.";
+    await write(says(9, `Done.\n\n${"It works. ".repeat(200)}\n\n${todo}`));
+    const long = await last();
+    expect(long).toMatchObject({ text: "Done.", cut: true });
+    expect(long?.end).toMatch(/It works\./);
+    expect(long?.end?.endsWith(todo)).toBe(true);
+    expect((long?.end ?? "").length).toBeLessThanOrEqual(900);
+    // Its turn ended long after the newest line here, as once its person stops sharing: it may have said more.
+    await doing("idle", AT + 3_600_000);
+    expect(await last()).toBeUndefined();
+    await doing("idle", AT + 20_000);
+    expect(await last()).toMatchObject({ text: "Done." });
     // From here on it stays on its computer: this may not be the last any more.
     await write(JSON.stringify({ type: "githost", kept: "data-rule" }) + "\n");
     expect(await last()).toBeUndefined();

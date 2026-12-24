@@ -34,6 +34,7 @@ import {
   type Act,
   type Answer,
   type DeliveryPart,
+  type Ended,
   type Picture,
   HOLD_BYTES,
   holds,
@@ -41,6 +42,7 @@ import {
   sentOut,
   toolBase,
   type Row,
+  endedAs,
   endedWords,
 } from "../lib/transcript";
 import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
@@ -498,8 +500,15 @@ function breakable(text: string): React.ReactNode {
 /** What starts a subagent: Claude Code's name for it, and its earlier one. */
 const SUBAGENT_TOOLS = ["Agent", "Task"];
 
-/** "Ran 4 commands, read 3 files, sent a message, used issue": a run of steps in a line. */
-function stepsWords(steps: readonly Step[]): string {
+/** "Ran 4 commands, read 3 files, sent a message, used issue": a run of steps in a line. One refused did none of it. */
+function stepsWords(all: readonly Step[]): string {
+  const steps = all.filter(
+    (s) => s.kind !== "tool" || endedAs(s) !== "refused",
+  );
+  if (steps.length === 0 && all.length > 0)
+    return all.length === 1
+      ? "1 step was refused"
+      : `${all.length} steps were refused`;
   const tools = steps.filter((s): s is Tool => s.kind === "tool");
   const count = (names: string[]) =>
     tools.filter((t) => names.includes(toolBase(t.name))).length;
@@ -528,7 +537,11 @@ function stepsWords(steps: readonly Step[]): string {
   const sent = count(["send"]);
   if (sent > 0)
     said.push(sent === 1 ? "sent a message" : `sent ${sent} messages`);
+  const asked = count(["AskUserQuestion"]);
+  if (asked > 0)
+    said.push(asked === 1 ? "asked a question" : `asked ${asked} questions`);
   const known = new Set([
+    "AskUserQuestion",
     ...SUBAGENT_TOOLS,
     "send",
     "Bash",
@@ -794,6 +807,20 @@ function SubagentStep({ r, live }: { r: Tool; live: boolean }) {
   );
 }
 
+/** How a call ended, where not well. A person's no is theirs, so only a failure is red. */
+function EndedView({ as, count }: { as: Ended; count?: number }) {
+  return (
+    <span className={as === "failed" ? "tx-err" : "tx-no"}>
+      {count === undefined ? "" : `${count} `}
+      {as === "unanswered"
+        ? "not answered"
+        : as === "refused" && count === undefined
+          ? "was refused"
+          : as}
+    </span>
+  );
+}
+
 function PlainStep({
   r,
   live,
@@ -826,10 +853,11 @@ function PlainStep({
       </li>
     );
   const res = r.result !== null ? cut(r.result) : null;
+  const ended = endedAs(r);
   return (
     <li
       id={within ? undefined : `L${r.n}`}
-      className={`tx-step${r.error ? " tx-failed" : ""}`}
+      className={`tx-step${ended === "failed" ? " tx-failed" : ""}`}
     >
       <details
         onToggle={(e) => {
@@ -839,8 +867,13 @@ function PlainStep({
       >
         <summary>
           <span className="tx-step-name">{r.name}</span>{" "}
+          {/* Before what it was: a long command is cut short after two lines. */}
+          {ended !== null && (
+            <>
+              <EndedView as={ended} />{" "}
+            </>
+          )}
           <span className="tx-step-what">{breakable(r.what)}</span>
-          {r.error && <span className="tx-err"> failed</span>}
           {r.result === null && live && (
             <span className="tx-wait"> no answer yet</span>
           )}
@@ -873,7 +906,13 @@ function PlainStep({
             res !== null &&
             (res.shown !== "" || r.pictures.length === 0) && (
               <>
-                <p className="tx-label">{r.error ? "Error" : "Answer"}</p>
+                <p className="tx-label">
+                  {ended === "failed"
+                    ? "Error"
+                    : ended === null && asked === ""
+                      ? "Result"
+                      : "Answer"}
+                </p>
                 <pre className="tx-pre">
                   {res.shown === "" ? "(empty)" : res.shown}
                 </pre>
@@ -891,7 +930,14 @@ function PlainStep({
 }
 
 function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
-  const failed = steps.some((s) => s.kind === "tool" && s.error);
+  const ends = steps.map((s) => (s.kind === "tool" ? endedAs(s) : null));
+  // Where all of them were refused, the line's own words say so.
+  const told = (["failed", "refused", "unanswered"] as const)
+    .map((as) => ({ as, count: ends.filter((e) => e === as).length }))
+    .filter(
+      ({ as, count }) =>
+        count > 0 && !(as === "refused" && count === steps.length),
+    );
   // Shown without opening the steps: "show me" is answered by the picture, not by the line that folds it.
   const pictures = steps.flatMap((s) =>
     s.kind === "tool"
@@ -904,7 +950,12 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
       <details>
         <summary>
           <span className="tx-steps-words">{stepsWords(steps)}</span>
-          {failed && <span className="tx-err"> · one failed</span>}
+          {told.map(({ as, count }) => (
+            <Fragment key={as}>
+              {" "}
+              · <EndedView as={as} count={count} />
+            </Fragment>
+          ))}
         </summary>
         <ol className="tx-step-list">
           {steps.map((s, i) => (
