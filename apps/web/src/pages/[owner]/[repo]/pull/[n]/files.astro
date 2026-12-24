@@ -15,6 +15,7 @@
 // work merged in from the base isn't the pull's own); a closed or merged one's from the base it
 // was opened or merged against. A page draws its patches within the inline budget
 // (lib/diff-budget.ts): a file left out says so, and `?file=<path>` draws it.
+import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
 import Opened from "../../../../../components/collab/Opened.astro";
 import { formLeftOut } from "../../../../../lib/mentions";
 import Blankslate from "../../../../../components/Blankslate.astro";
@@ -46,7 +47,7 @@ import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { flash, load } from "../../../../../lib/page";
 import type { Sides } from "../../../../../lib/picture-diff";
-import { approvingOf, bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner } from "../../../../../lib/repo/collab";
+import { approvingOf, bodies, headOwners, lineCommentOf, onRepo, pendingOf, people as named, pullFileOf, pullIds, pullOf, pullViewerOf, reviewIds, withHeadOwner, withMergeBox } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { teamNames } from "../../../../../lib/repo/asked-teams";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -187,6 +188,9 @@ const sides: Sides = {
   after: { repo: name, oid: page.pull.head.oid, pull: pull.head.fork === true ? num : undefined },
 };
 const can = abilities(me, repo, pull);
+// Their own agent's, and merging it is their answer, as the Conversation says it: the merge box, read for Approve, knows.
+const boxed = data.box === null ? null : withMergeBox(pull, data.box, who, { required: false, queued: false, mayMerge: repo.permissions?.push === true, me: me?.name });
+const mergesIt = boxed !== null && theirsToMerge(boxed, me?.name, { merge: abilities(me, repo, boxed).can_merge.ok, write: repo.permissions?.push === true });
 // Line comments' ⋯ menus (ReviewThread): their author's, or anyone's who may triage.
 const lineChange = { may: (login: string) => me !== null && (me.name === login || can.can_label.ok), here, editing: Astro.url.searchParams.get("edit-line"), deleting: Astro.url.searchParams.get("delete-line"), history: (id: number) => historyPath(name, `review-comment/${id}`, here) };
 // The head's check-run annotations, each under its line where the diff shows it.
@@ -206,7 +210,7 @@ const total = listed.total ?? 0;
 <Layout title={`Files changed · ${pull.title} · Pull request #${pull.number} · ${name}`} repo={{ name, tab: "pulls", detail: repo, openPulls: found.openPulls }}>
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <div class="stack-lg">
-    <PullHeader canAssign={can.can_label.ok} me={Astro.locals.me?.name} canMerge={can.can_merge.ok} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
+    <PullHeader canAssign={can.can_label.ok} me={Astro.locals.me?.name} canMerge={can.can_merge.ok} mergesIt={mergesIt} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
     {changes.read === null ? (
       <ChangesUnread what="files" unread={changes.unread} there={pull.commits_gone === "copied" && found.view.copied !== undefined ? `https://github.com/${found.view.copied.repository}/pull/${pull.number}/files` : undefined} again={here} />

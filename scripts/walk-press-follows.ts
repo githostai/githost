@@ -120,8 +120,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.evaluate(`window.heard = [];
     new MutationObserver(() => window.heard.push(document.querySelector("[data-live-say]").textContent))
       .observe(document.querySelector("[data-live-say]"), { childList: true, characterData: true, subtree: true });`);
+  // Where the box is on their screen: what's above it may grow or shrink, and the page scrolls to make up for it.
   const HELD =
-    "[Math.round(scrollY), document.activeElement.localName, document.activeElement.value].join(' ')";
+    "[Math.round(document.activeElement.getBoundingClientRect().top), document.activeElement.localName, document.activeElement.value].join(' ')";
   const held = await page.evaluate<string>(HELD);
   await status(pull.head.sha, "success");
   for (let i = 0; i < SOON / 1000; i++) {
@@ -180,7 +181,7 @@ export default async function walk(w: Walk): Promise<void> {
   const past = await station.innerText();
   check(
     "its merge box reads as past, in one line of words",
-    /When you opened this: Ready to merge/.test(past),
+    /When you opened this: Some checks haven't finished/.test(past),
     past.slice(0, 200),
   );
   const pressable = await station
@@ -192,7 +193,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   const box2 = page.locator(".composer textarea").first();
   await box2.fill("Kept through it");
-  await station.locator("summary", { hasText: "Commit message" }).click();
+  await station.locator("summary", { hasText: "Change…" }).click();
   await station.locator("#commit-title").fill("Tides, squashed");
   await station.locator("#commit-message").fill("Five minutes of care.");
   await page.locator(".live-off button", { hasText: "Reload" }).click();
