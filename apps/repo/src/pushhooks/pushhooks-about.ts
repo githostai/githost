@@ -221,19 +221,15 @@ function aboutOf(w: WebhookEvent, body: Body, draft: boolean): About {
 }
 
 /**
- * What every act of a mod says of itself (docs/contributing/mods.md, "Whose act it is"): the mod, its
- * repository, the event and who caused it. Read from the body the run was given (its `repository`),
- * so it names the repository as a webhook would.
+ * What every act of a mod says of itself (docs/contributing/mods.md, "Whose act it is"): whose it is,
+ * and where its file is. Read from the body the run was given (its `repository`), so it names the
+ * repository as a webhook would.
  */
 interface ModLine {
   /** `owner/name`. */
   readonly repo: string;
   /** The repository's page, for the link to the hook. */
   readonly url: string;
-  /** GitHub's name for the event, with its action (`issues.opened`), or "its daily schedule". */
-  readonly event: string;
-  /** Who caused it; null for a schedule, which nobody did, and for a collaborator's change, which names nobody. */
-  readonly by: string | null;
   /**
    * The commit that landed the file that ran, and by whom, as it stood then; null: unknown. A trial's
    * file landed in none: its commit is "", and whoever tries it answers for it.
@@ -244,17 +240,10 @@ interface ModLine {
   } | null;
 }
 
-function modOf(
-  event: string,
-  body: Body,
-  by: string | null,
-  landing: Landing | null,
-): ModLine {
+function modOf(body: Body, landing: Landing | null): ModLine {
   return {
     repo: at(body, "repository", "full_name"),
     url: at(body, "repository", "html_url"),
-    event,
-    by,
     landed:
       landing === null
         ? null
@@ -266,9 +255,10 @@ function modOf(
 const escaped = (s: string): string => s.replace(/[\\`*_[\]()<>#|~!]/g, "\\$&");
 
 /**
- * "mod [triage/routeIssue](…/blob/<sha>/.githost/mods/triage.ts) in acme/web, on issues.opened by ines ·
- * ana answers for it": the hook linked at the version that ran, and whoever githost saw push or
- * merge that version (the ref log's, never a commit's author line), or that githost didn't see.
+ * "**Automatic message, set up by ana** · mod [triage/routeIssue](…/blob/<sha>/.githost/mods/triage.ts)": what
+ * somebody who has never heard of a mod asks first, whether a person wrote this and whose doing it is; then the
+ * hook, linked at the version that ran. Whoever set it up is who githost saw push or merge that version (the ref
+ * log's, never a commit's author line), or that githost didn't see.
  */
 function modLine(mod: ModLine, hook: string): string {
   const { landed } = mod;
@@ -276,20 +266,16 @@ function modLine(mod: ModLine, hook: string): string {
     mod.url === "" || landed === null || landed.commit === ""
       ? escaped(hook)
       : `[${escaped(hook)}](${mod.url}/blob/${landed.commit}/${MODS_DIR}/${fileOf(hook)})`;
-  const where = mod.repo === "" ? "" : ` in ${escaped(mod.repo)}`;
-  const by = mod.by === null ? "" : ` by ${escaped(mod.by)}`;
-  return `mod ${name}${where}, on ${escaped(mod.event)}${by} · ${answersFor(mod, escaped)}`;
+  const login = landed?.login ?? null;
+  return `**Automatic message, ${login === null ? "and githost didn't see who set it up" : `set up by ${escaped(login)}`}** · mod ${name}`;
 }
 
-/** "ana answers for it", as plain text unless `shown` makes it Markdown. */
-function answersFor(
-  mod: ModLine,
-  shown: (s: string) => string = (s) => s,
-): string {
+/** "ana answers for it", as plain text. */
+function answersFor(mod: ModLine): string {
   const login = mod.landed?.login ?? null;
   return login === null
     ? "githost didn't see who put it in place"
-    : `${shown(login)} answers for it`;
+    : `${login} answers for it`;
 }
 
 export type { About, ModLine };
