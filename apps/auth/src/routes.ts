@@ -2699,8 +2699,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "machines")],
     subrequests: 0,
     summary:
-      "A machine and the person's answer for it go from their list (githost#830; 1 W, and an unanswered one's Inbox question is taken back, machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
-    rows: { read: 10, written: 6 },
+      "A machine and the person's answer for it go from their list (githost#830), in their audit log, and an unanswered one's Inbox question is taken back (machine/ask queued). What was sent stays; one that connects again is kept anew, unasked. The person themselves only (404 to anyone else).",
+    // The machine, and its audit entry with the copy for its home (runner-rows.test.ts).
+    rows: { read: 25, written: 20 },
   },
   {
     aspect: "machine",
