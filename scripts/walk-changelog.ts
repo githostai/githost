@@ -449,7 +449,7 @@ body:
 
   await part("a ready-made mod, before it's added", () =>
     cut("ready-made-mod", "/harbor/host/mods/no-large-files", {
-      el: "main h1, .offer-sec",
+      el: "main .offer-back, main h1, .offer-sec",
       window: 780,
       // The trial comes after the page.
       ready: (p) => p.locator(".trials").waitFor(),
