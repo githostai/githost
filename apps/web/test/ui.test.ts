@@ -11335,12 +11335,12 @@ void describe("server rendering", () => {
         headers: { cookie },
       })
     ).text();
-    assert.match(stopped, /The last thing your lead said, <time/);
+    assert.match(stopped, /What your lead said last, <time/);
     assert.match(stopped, /the March file has two totals/);
     assert.match(stopped, />See it in its session</);
     assert.match(stopped, /Your lead has stopped\./);
     assert.doesNotMatch(stopped, /hasn't started on what you asked/);
-    assert.doesNotMatch(going, /The last thing your lead said/);
+    assert.doesNotMatch(going, /What your lead said last/);
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {

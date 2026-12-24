@@ -53,6 +53,7 @@ import {
 } from "./agent-state";
 import { type TasksShown, tasksOf } from "./agent-header";
 import { onTenant } from "./on-tenant";
+import { outdone } from "./last-words";
 import { partOrNull } from "./page-parts";
 import { readSaid } from "./read-answers";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
@@ -477,9 +478,13 @@ export async function startedPage(
     !retired && detail !== null && stoppedUnsaid(stands, remarks)
       ? ((await readSaid(s, agentId, [], detail.id)).last ?? null)
       : null;
-  const spoke =
-    last !== null && last.at !== null ? { ...last, at: last.at } : null;
   const doing = doingNow(status, stands, remarks);
+  const spoke =
+    last !== null &&
+    last.at !== null &&
+    !outdone({ ...last, at: last.at }, doing)
+      ? { ...last, at: last.at }
+      : null;
   return {
     proposal,
     pull: null,

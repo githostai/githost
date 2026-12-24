@@ -124,7 +124,7 @@ const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
   reading: ["Your lead is reading what you said", "Your lead writes here what it understood, and what it's doing first."],
   working: ["Your lead is working", null],
   asleep: ["Your lead is resting", "Your lead goes on when you tell it something."],
-  silent: ["Your lead stopped without writing to you", "Nothing is under way. Tell your lead to go on, and it starts again."],
+  silent: ["Your lead stopped without writing to you", now !== null && now.last !== null ? "Nothing is under way. Say below what you'd like, and your lead goes on." : "Nothing is under way. Tell your lead to go on, and it starts again."],
   waits: ["Your lead is waiting", `${now === null || waitsOn.length === 0 ? "Something your lead started is still going" : `Your lead is waiting for ${waitsOn.join(", and for ")}`}. It goes on by itself after that.`],
   asks: ["Your lead needs your answer", null],
   "works-and-asks": ["Your lead has a question for you", "Your lead goes on meanwhile with what doesn't need your answer."],
@@ -248,12 +248,13 @@ const progress =
                   {standing[1] !== null && <p>{standing[1]}</p>}
                   {/* Done on this page closes it; Done on the lead's own page, or with work under it still open, doesn't. */}
                   {stands === "finished" && now.issueNow?.open === true && <p><a href={issuePath(full, now.issue)}>Your issue</a> is still open.</p>}
-                  {now.doing !== null && <LeadDoing doing={now.doing} within={full} />}
+                  {now.last !== null && <LeadSaidLast said={now.last} login={now.lead} within={full} />}
+                  {now.doing !== null && <LeadDoing doing={now.doing} within={full} after={now.last !== null} />}
                   {spent !== null && stands !== "needs" && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
                   {now.tasks !== null && <HelpersAtWork tasks={now.tasks} />}
                 </div>
               )}
-              {now.last !== null && <LeadSaidLast said={now.last} login={now.lead} within={full} />}
+              {standing === undefined && now.last !== null && <LeadSaidLast said={now.last} login={now.lead} within={full} />}
               {now.ways !== null && <WaysToRun ways={now.ways} short="Your lead" within="your lead" waits />}
               {now.question !== null && now.session !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open your lead's session</a></p>}
               {stands === "finished" && <LeadMade made={made} pointed={pointed} first />}
