@@ -707,6 +707,20 @@ describe("a yes that waits", () => {
       same: null,
       openedWith: null,
       answeredBy: ACCOUNTS.person,
+      result: null,
+    });
+    // How it went comes once it's over, and the first word of it stands (githost#948).
+    for (const result of ["failed", "finished"])
+      expect(
+        (
+          await send(await plugin(), "POST", "/questions/" + id + "/over", {
+            how: "allowed",
+            result,
+          })
+        ).status,
+      ).toBe(204);
+    expect(await list()).toMatchObject({
+      ended: [{ id, ended: "allowed", result: "failed" }],
     });
     // Asked for once more, it's a new question.
     expect(await use({ step: "toolu_4" })).toBeNull();

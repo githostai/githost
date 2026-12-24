@@ -6,6 +6,7 @@ import migration0001 from "../../migrations/permission/0001-tables.sql";
 import migration0002 from "../../migrations/permission/0002-line.sql";
 import migration0003 from "../../migrations/permission/0003-computer.sql";
 import migration0004 from "../../migrations/permission/0004-held.sql";
+import migration0005 from "../../migrations/permission/0005-result.sql";
 import type * as Permission from "./permission.ts";
 import * as Question from "./question.ts";
 
@@ -15,6 +16,7 @@ const permissionMigrations: readonly Migration[] = [
   { aspect: "permission", version: 2, name: "line", sql: migration0002 },
   { aspect: "permission", version: 3, name: "computer", sql: migration0003 },
   { aspect: "permission", version: 4, name: "held", sql: migration0004 },
+  { aspect: "permission", version: 5, name: "result", sql: migration0005 },
 ];
 
 type PermissionRow = {
@@ -25,7 +27,7 @@ type PermissionRow = {
 
 const COLUMNS =
   "id, session, helper, tool, input, digest, same, reason, rule, folder, askedAt, answer, answeredBy, through, " +
-  "openedWith, answeredAt, usedStep, usedAt, ended, endedAt, runner, whose";
+  "openedWith, answeredAt, usedStep, usedAt, ended, endedAt, runner, whose, result";
 
 const valOf = (row: PermissionRow): Permission.Val => ({
   ...row,
@@ -198,6 +200,21 @@ function end(
 }
 
 /** The plugin says after all how one ended that githost gave up on. */
+/** How its step went, once it was allowed here and ran: the first word stands. Whether anything changed. */
+function setResult(
+  sql: SqlStorage,
+  id: string,
+  result: Question.Result,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE Permission SET result = ? WHERE id = ? AND ended = 'allowed' AND result IS NULL",
+      result,
+      id,
+    ).rowsWritten > 0
+  );
+}
+
 function setEnded(sql: SqlStorage, id: string, ended: Question.Said): void {
   sql.exec(
     "UPDATE Permission SET ended = ? WHERE id = ? AND ended = 'unknown'",
@@ -252,6 +269,7 @@ export {
   selectSame,
   setAnswer,
   setEnded,
+  setResult,
   setLine,
   setUsed,
 };

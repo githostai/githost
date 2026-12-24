@@ -69,6 +69,8 @@ const COMPUTER = "studio";
 const OFFLINE_S = 10;
 const ALLOWED = "touch allowed && echo it-ran";
 const REFUSED = "touch refused";
+/** Allowed, and it fails: whoever allowed it is told. */
+const FAILS = "ls no-such-tide-table";
 const NO = "Leave the second file out.";
 /** What the agent asks in its own words: one with a choice to make, one where several may fit. */
 const [WHICH, WHERE] = ["Which database?", "Which regions?"];
@@ -368,6 +370,7 @@ exit $s`;
         `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
         `CALL AskUserQuestion ${JSON.stringify(ASKS)}`,
         `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
+        `CALL Bash ${JSON.stringify({ command: FAILS, description: "Look for the tide table" })}`,
         `CALL WebFetch ${JSON.stringify({ url: PAGE, prompt: "What is it?" })}`,
         `CALL mcp__harbor__book_berth ${JSON.stringify({ note: BERTH })}`,
         `CALL Bash ${JSON.stringify({ command: LONG, description: "Write the list of berths" })}`,
@@ -567,7 +570,7 @@ exit $s`;
     await card.getByRole("button", { name: "Allow once" }).tap();
     await until("the command ran", 60, () => files().includes("/allowed"));
     check("the command ran on the computer", true);
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
     await looks("2-allowed");
 
     if (ASLEEP_S > 0)
@@ -636,6 +639,12 @@ exit $s`;
     await looks("3-refused");
     check("the second file isn't there", !files().includes("/refused"));
 
+    step("allows one that fails");
+    await told(FAILS);
+    await card.getByRole("button", { name: "Allow once" }).tap();
+    await says("the page says that it failed", /ran it, and it failed\./);
+    await looks("3a-failed");
+
     step("allows a web page");
     await told(PAGE);
     check(
@@ -644,7 +653,7 @@ exit $s`;
     );
     await looks("3b-web");
     await card.getByRole("button", { name: "Allow once" }).tap();
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
 
     step("allows a connected server's tool");
     await told(BERTH);
@@ -666,7 +675,7 @@ exit $s`;
       model.asked.some((a) => a.includes("booked-it")),
     );
     check("the agent went on with its result", true);
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
     await looks("3d-server-allowed");
 
     step("reads a long script whole, and allows it");
@@ -705,7 +714,7 @@ exit $s`;
     console.log(
       `  "Waiting for you" was gone ${((Date.now() - pressed) / 1000).toFixed(1)} s after the press`,
     );
-    await says("the page says so", /Allowed\./);
+    await says("the page says that it ran", /ran it/);
     await until("the script ran", 60, () =>
       inside("cat ~/berths.txt 2>/dev/null || true").includes("berth 35"),
     );

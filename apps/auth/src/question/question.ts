@@ -68,6 +68,9 @@ const SAID = [
   "only_there",
 ] as const;
 type QuestionSaid = (typeof SAID)[number];
+/** How a step allowed on githost went, once it had run: said only by the plugin that ran it (githost/githost#948). */
+const RESULTS = ["finished", "failed"] as const;
+type QuestionResult = (typeof RESULTS)[number];
 type QuestionEnded =
   | QuestionSaid
   | "left"
@@ -168,6 +171,8 @@ interface QuestionTaken {
 /** POST /questions/:id/over: how it ended, as the plugin saw it. */
 interface QuestionOverBody extends QuestionFrom {
   readonly how: QuestionSaid;
+  /** With `allowed`: how the step went. It may come after how it ended, or in its place. */
+  readonly result: QuestionResult | null;
 }
 
 /** POST /questions/:id/answer: a person who may type where the agent runs. */
@@ -229,6 +234,8 @@ interface QuestionVal {
   /** What stands for the step (PermissionOps.sameOf), and the id of the computer it was asked on. */
   readonly same: string | null;
   readonly runner: string | null;
+  /** How its step went, once it ran. */
+  readonly result: QuestionResult | null;
 }
 
 /** Whom the agent's question was told to, or is to be, until they've heard that it's over. */
@@ -350,6 +357,7 @@ export type {
   QuestionOverBody as OverBody,
   QuestionPress as Press,
   QuestionReply as Reply,
+  QuestionResult as Result,
   QuestionSaid as Said,
   QuestionState as State,
   QuestionTaken as Taken,
@@ -369,6 +377,7 @@ export {
   MAX_REASON,
   MAX_WORDS,
   OPEN_FOR_MS,
+  RESULTS,
   SAID,
   SAID_AS,
   TAKE_WITHIN_MS,

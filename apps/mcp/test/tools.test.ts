@@ -9324,9 +9324,13 @@ describe("carry_question", () => {
     expect(await send({ take: ID, live: 7 })).toMatchObject({
       structuredContent: { answer },
     });
-    expect(await send({ over: ID, how: "refused" })).toMatchObject({
-      structuredContent: { over: true },
-    });
+    for (const how of [
+      { how: "refused" },
+      { how: "allowed", result: "failed" },
+    ])
+      expect(await send({ over: ID, ...how })).toMatchObject({
+        structuredContent: { over: true },
+      });
     expect(w.repoCalls().map((s) => [s.method, s.path, s.body])).toEqual([
       [
         "POST",
@@ -9345,7 +9349,16 @@ describe("carry_question", () => {
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],
-      ["POST", "/questions/" + ID + "/over", { live: null, how: "refused" }],
+      [
+        "POST",
+        "/questions/" + ID + "/over",
+        { live: null, how: "refused", result: null },
+      ],
+      [
+        "POST",
+        "/questions/" + ID + "/over",
+        { live: null, how: "allowed", result: "failed" },
+      ],
     ]);
     // Under a data rule, that something is asked and no more.
     expect(
@@ -9357,6 +9370,8 @@ describe("carry_question", () => {
       {},
       { take: ID, over: ID, how: "refused" },
       { over: ID, how: "started" },
+      { over: ID, how: "allowed", result: "well" },
+      { over: ID, how: "refused", result: "failed" },
       { open: { ...question, digest: "ab" } },
       { open: { ...question, hidden: "some" } },
       { open: { ...question, tool: "" } },

@@ -689,7 +689,7 @@ async function use(
 function over(
   access: Account.ContextAccess,
   id: string,
-  how: Question.Said,
+  { how, result }: Question.OverBody,
   now: number,
 ): void {
   const { session } = AccountOps.requireSelf(access);
@@ -711,12 +711,13 @@ function over(
       type: "invalid",
       message: "how: " + Permission.RAN.join(", "),
     });
-  if (q.endedAt !== null) {
-    PermissionSql.setEnded(sql, id, how);
-    return;
+  if (q.endedAt !== null) PermissionSql.setEnded(sql, id, how);
+  else {
+    PermissionSql.end(sql, id, how, now);
+    QuestionOps.wrote(context, now);
   }
-  PermissionSql.end(sql, id, how, now);
-  QuestionOps.wrote(context, now);
+  if (result !== null && PermissionSql.setResult(sql, id, result))
+    QuestionOps.wrote(context, now, true);
 }
 
 /** The agent is suspended, by itself or with others: a yes nobody has used is over for good. In that transaction. */
@@ -782,6 +783,7 @@ function viewOf(
     saidNo: no ?? null,
     ended: q.ended,
     endedAt: q.endedAt,
+    result: q.result,
     state: Permission.stateOf(q),
     can: Permission.answersTo(q),
   };

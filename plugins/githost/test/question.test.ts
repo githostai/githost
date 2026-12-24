@@ -68,6 +68,8 @@ function githost(
     /** What the next asking of githost hangs on. */
     hang: undefined as Promise<void> | undefined,
   };
+  /** How the steps allowed on githost went. */
+  const went: [string, string, string][] = [];
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
@@ -120,10 +122,14 @@ function githost(
             },
           };
     },
-    over: async (q, how) => {
+    over: async (q, how, result) => {
       if (down.over-- > 0) throw new Error("unreachable");
       if (yeses[0] === q) yeses.shift();
-      return over.push([q, how]);
+      // A githost from before a result was said refuses the word, and has heard how it ended already.
+      if (result !== undefined && choice.older) throw new Refused("no", 400);
+      return result === undefined
+        ? over.push([q, how])
+        : went.push([q, how, result]);
     },
     redact: async (t) => mask(t),
     sleep: async () => undefined,
@@ -150,7 +156,7 @@ function githost(
   };
   return {
     ...{ questions, opened, kept, over, down, choice, step, answer },
-    ...{ yeses, used, use },
+    ...{ yeses, used, use, went },
   };
 }
 
@@ -953,7 +959,7 @@ void test("a server's tool under a rule is asked about with what its server says
   g.yeses.push("n1");
   g.questions.unasked("t2", tool, undefined, input);
   assert.equal(await g.questions.unheld("t2", input, tool, inW), "yes");
-  g.questions.finished("t2");
+  g.questions.finished("t2", "finished");
   await settled();
   assert.deepEqual(g.over, [["n1", "allowed"]]);
 });
@@ -1059,13 +1065,13 @@ void test("any other tool a person is asked about: its question is told, and how
     ["WebFetch", JSON.stringify(page)],
   );
   // Allowed in the terminal: heard once it has finished.
-  g.questions.finished("t1");
+  g.questions.finished("t1", "finished");
   assert.equal(await there, undefined);
   const yes = at("t2", "WebFetch", page);
   await settled();
   g.answer("q2", { allow: true });
   assert.deepEqual(await yes, { behavior: "allow" });
-  g.questions.finished("t2");
+  g.questions.finished("t2", "finished");
   const no = at("t3", "mcp__linear__create_issue", { title: "x" });
   await settled();
   g.answer("q3", { allow: false });
@@ -1082,6 +1088,8 @@ void test("any other tool a person is asked about: its question is told, and how
     ["q3", "refused"],
     ["q4", "refused_there"],
   ]);
+  // Only of the one its person allowed on githost: how it went.
+  assert.deepEqual(g.went, [["q2", "allowed", "finished"]]);
   // Nothing of them is left to be taken for the next.
   assert.equal(
     await g.questions.ask("WebFetch", undefined, page, "/w"),
@@ -1101,7 +1109,7 @@ void test("a no that comes as the terminal said yes: another tool ran, and that'
   await settled();
   g.answer("q1", { allow: false });
   await held;
-  g.questions.finished("t1");
+  g.questions.finished("t1", "finished");
   g.questions.batchOver(["t1"]);
   await settled();
   assert.deepEqual(g.over, [["q1", "allowed_there"]]);
@@ -1151,4 +1159,49 @@ void test("a yes to what githost can't have shown whole is no yes, whatever gith
     await settled();
     assert.deepEqual(g.over[n], [`q${String(n + 1)}`, "only_there"]);
   }
+});
+
+void test("how a step allowed on githost went is told once it's over, and nothing of one that only began", async () => {
+  const g = githost();
+  const input = { command: "make tides" };
+  const allowed = async (id: string, q: string) => {
+    const held = g.step(id, input);
+    await settled();
+    g.answer(q, { allow: true });
+    await held;
+    g.questions.ran(id);
+    await settled();
+  };
+  const result = { stdout: "", stderr: "" };
+  await allowed("t1", "q1");
+  assert.deepEqual(g.over, [["q1", "allowed"]]);
+  assert.deepEqual(g.went, []);
+  g.questions.ended("t1", { result });
+  await allowed("t2", "q2");
+  g.questions.ended("t2", { result: "Exit code 2", isError: true });
+  // Left running, stopped with no word, and withheld by another plugin: nobody knows how it went.
+  await allowed("t3", "q3");
+  g.questions.ended("t3", { result: { ...result, backgroundTaskId: "b1" } });
+  await allowed("t4", "q4");
+  g.questions.ended("t4", undefined);
+  await allowed("t5", "q5");
+  g.questions.ended("t5", { deny: "withheld" });
+  // Allowed in the terminal: its person saw it there.
+  const there = g.step("t6", input);
+  await settled();
+  g.questions.ran("t6");
+  g.questions.ended("t6", { result });
+  assert.equal(await there, undefined);
+  await settled();
+  assert.deepEqual(g.went, [
+    ["q1", "allowed", "finished"],
+    ["q2", "allowed", "failed"],
+  ]);
+  // An older githost says no to the word, once.
+  g.choice.older = true;
+  await allowed("t7", "q7");
+  g.questions.ended("t7", { result });
+  await settled();
+  assert.deepEqual(g.over.at(-1), ["q7", "allowed"]);
+  assert.equal(g.went.length, 2);
 });

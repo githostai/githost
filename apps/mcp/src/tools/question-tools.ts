@@ -2,7 +2,13 @@
 // on githost, and says how it ended (githost/githost#841). auth keeps it and decides; this only carries it.
 import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
-import { HIDDEN, MAX_INPUT, SAID, untold } from "@githost/auth/question";
+import {
+  HIDDEN,
+  MAX_INPUT,
+  RESULTS,
+  SAID,
+  untold,
+} from "@githost/auth/question";
 import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -101,6 +107,7 @@ const carryQuestion: Tool = {
       over: { type: "string" },
       here: { type: "boolean" },
       how: { type: "string", enum: [...SAID] },
+      result: { type: "string", enum: [...RESULTS] },
     },
     [],
   ),
@@ -152,8 +159,17 @@ const carryQuestion: Tool = {
       const how = SAID.find((s) => s === a.how);
       if (how === undefined)
         return badArguments("how is one of " + SAID.join(", "));
+      const result = RESULTS.find((r) => r === a.result) ?? null;
+      if (a.result !== undefined && (result === null || how !== "allowed"))
+        return badArguments(
+          "result goes with how: allowed, and is one of " + RESULTS.join(", "),
+        );
       await ctx.call("auth", (token) =>
-        QuestionClient.endQuestion(accessOf(token), ref, over, { live, how }),
+        QuestionClient.endQuestion(accessOf(token), ref, over, {
+          live,
+          how,
+          result,
+        }),
       );
       return toolResult(false, { over: true });
     }

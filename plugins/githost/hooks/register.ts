@@ -4543,6 +4543,9 @@ export type QuestionEnd =
   | "not_run"
   | "only_there";
 
+/** How a step allowed on githost went, once it had run. */
+export type StepResult = "finished" | "failed";
+
 /** What the person said to one of the agent's own questions: the choices picked, by place, their own words, or both. */
 interface Reply {
   readonly picked: readonly number[];
@@ -4644,7 +4647,12 @@ export interface QuestionDock {
   /** `carry_question`'s `use`: a yes that waits for this very step, once. */
   use(args: Obj): Promise<unknown>;
   take(question: string): Promise<unknown>;
-  over(question: string, how: QuestionEnd): Promise<unknown>;
+  /** With `result`, how the step it allowed went: a githost from before that says no to it, and nothing is lost. */
+  over(
+    question: string,
+    how: QuestionEnd,
+    result?: StepResult,
+  ): Promise<unknown>;
   redact(text: string): Promise<string>;
   sleep(ms: number): Promise<unknown>;
 }
@@ -4707,6 +4715,16 @@ interface AskedStep {
     | undefined;
   /** How it ended, once it has. */
   over: QuestionEnd | undefined;
+}
+
+/** How a step went, from what `tool.call` answered. Undefined where it isn't over: a command left running says only that it began. */
+export function resultOf(done: unknown): StepResult | undefined {
+  if (!isObj(done) || done.deny !== undefined) return undefined;
+  if (done.isError === true) return "failed";
+  const made = done.result;
+  return isObj(made) && typeof made.backgroundTaskId === "string"
+    ? undefined
+    : "finished";
 }
 
 /** One value, one string, whatever order its keys came in: to tell which step a question is about. */
@@ -4906,11 +4924,20 @@ export class Questions {
   }
 
   /** A step of a tool that isn't followed has run to its end, or failed: it was allowed. */
-  finished(id: string): void {
+  finished(id: string, result: StepResult): void {
     const step = this.steps.get(id);
     if (step === undefined || isFollowed(step.tool)) return;
     this.ran(id);
     this.steps.delete(id);
+    this.went(step, result);
+  }
+
+  /** How a step its person allowed on githost went, for the page they allowed it on (githost#948). */
+  private went(step: AskedStep, result: StepResult | undefined): void {
+    const { question, answer } = step;
+    if (result === undefined || question === undefined) return;
+    if (answer?.says !== "yes" || step.tool === OWN_QUESTION) return;
+    void this.mustHear(() => this.dock.over(question, "allowed", result));
   }
 
   /** Every step of a batch has its result. One of a tool that isn't followed and hasn't run by now never will. */
@@ -4940,7 +4967,10 @@ export class Questions {
     if (step === undefined) return;
     this.steps.delete(id);
     step.settle(undefined);
-    if (step.ran) return;
+    if (step.ran) {
+      this.went(step, resultOf(done));
+      return;
+    }
     void this.end(
       step,
       step.tool === OWN_QUESTION
@@ -5645,10 +5675,11 @@ const questionDock = ($: Host, kept: KeptHere): QuestionDock => ({
       take: question,
       ...askedFrom(),
     }),
-  over: async (question, how) =>
+  over: async (question, how, result) =>
     await callWithin($, ANSWER_MS, CARRY_QUESTION, {
       over: question,
       how,
+      ...(result === undefined ? {} : { result }),
       ...askedFrom(),
     }),
   redact: (t) => $.session.redact(t),
@@ -11080,7 +11111,7 @@ export function register(on: On): void {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (id !== undefined) {
       unsettled.delete(id);
-      questions?.finished(id);
+      questions?.finished(id, "finished");
     }
     return await next(e);
   });
@@ -11088,7 +11119,7 @@ export function register(on: On): void {
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
     if (id !== undefined) {
       unsettled.delete(id);
-      questions?.finished(id);
+      questions?.finished(id, "failed");
     }
     return await next(e);
   });

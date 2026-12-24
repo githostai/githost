@@ -70,9 +70,16 @@ type Stands =
     }
   /** The agent's side said that the step started, or that it ended with the refusal: never on a press alone. */
   | {
-      readonly kind: "allowed" | "refused";
+      readonly kind: "refused";
       readonly at: number;
       readonly by: AnsweredBy;
+    }
+  | {
+      readonly kind: "allowed";
+      readonly at: number;
+      readonly by: AnsweredBy;
+      /** How the step went, once it's over: null while it runs, or where nobody says. */
+      readonly result: Question.Result | null;
     }
   /** Allowed, for the agent to use when it gets to it (githost/githost#918): nothing has run, and it can be taken back. */
   | {
@@ -87,6 +94,7 @@ type Stands =
       readonly at: number;
       readonly allowedAt: number;
       readonly by: AnsweredBy;
+      readonly result: Question.Result | null;
     }
   /** The yes that waited was taken back before it was used. */
   | { readonly kind: "taken-back"; readonly at: number }
@@ -273,6 +281,7 @@ function standsOf(
     | "held"
     | "through"
     | "message"
+    | "result"
   >,
   viewerId: number | null,
   tried: boolean,
@@ -307,7 +316,13 @@ function standsOf(
   if (!q.held && q.answer === "yes" && q.answeredAt !== null) {
     const allowedAt = q.answeredAt;
     if (q.ended === "allowed")
-      return { kind: "ran", at, allowedAt, by: byOf(q, viewerId) };
+      return {
+        kind: "ran",
+        at,
+        allowedAt,
+        by: byOf(q, viewerId),
+        result: q.result,
+      };
     const why = UNUSED.find((u) => u === q.ended);
     if (why !== undefined)
       return { kind: "unused", allowedAt, why, by: byOf(q, viewerId) };
@@ -326,16 +341,19 @@ function standsOf(
       };
     }
     case "allowed":
+      return {
+        kind: "allowed",
+        at,
+        by: byOf(q, viewerId),
+        result: q.result,
+      };
     case "refused":
       // Its window took every other no before it ended with it, and an answer nobody took isn't kept.
       return {
         kind:
-          q.held &&
-          q.ended === "refused" &&
-          q.takenAt === null &&
-          q.answeredAt !== null
+          q.held && q.takenAt === null && q.answeredAt !== null
             ? "closed-late"
-            : q.ended,
+            : "refused",
         at,
         by: byOf(q, viewerId),
       };
