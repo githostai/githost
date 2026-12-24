@@ -7974,7 +7974,11 @@ async function listSessions(
   };
 }
 
-/** The window `open` is asleep in, by the name its person gave the computer, to that person alone (1 R for one that is). */
+/**
+ * The window `open` is asleep in, by the name its person gave the computer, to that person alone (1 R for one that is).
+ * It goes by who the machine asks, not by mayName: a window's session counts its runner as the agent's owner's, so for an
+ * organization's agent mayName would tell every reader the name of a member's own laptop.
+ */
 function windowOf(
   access: Account.ContextAccess,
   open: Session.Val | undefined,
