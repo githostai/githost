@@ -58,7 +58,8 @@ const actOf = (name: string) => { const e = lastBy.get(name); return e === undef
 // Exact where the list is one page; past that, "N+".
 const usersOne = usersAt.after === null && users.next === null;
 const inRepos = (n: number): string => (n === 0 ? "In no repositories" : `In ${n.toLocaleString("en-US")} ${n === 1 ? "repository" : "repositories"}`);
-const reachOf = (a: EveryAgent): string | null => (a.repos === undefined ? null : inRepos(a.repos));
+/** The repositories an agent was added to. A role on every repository isn't among them, so a 0 isn't "none" and isn't said. */
+const reachOf = (a: EveryAgent): string | null => (a.repos === undefined || a.repos === 0 ? null : inRepos(a.repos));
 // Said once above the list when every agent's is the same, rather than on 50 rows alike.
 const [first, ...others] = agents.rows;
 const sameReach = first !== undefined && others.length > 0 && agents.rows.every((a) => !a.revoked && reachOf(a) === reachOf(first)) ? reachOf(first) : null;
