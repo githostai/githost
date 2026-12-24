@@ -558,7 +558,7 @@ export async function serveGit(
         if (isRefusedResult(r)) return refusedResponse(r, caller);
         return result(service, lsRefsBody(call.args, r));
       }
-      sayWhenLeft(req, `git: fetch ${route.repo}`);
+      sayWhenLeft(req, `git: fetch ${route.repo.owner}/${route.repo.name}`);
       return await fetchPack(
         deps,
         call.head,

@@ -20,36 +20,57 @@ export default {
     if (pathname === "/said")
       return Response.json([...said, ...(await (await env.REPO.fetch(request.url)).json())]);
     sayWhenLeft(request, "git " + pathname);
-    return new Response((await env.REPO.fetch(request.url)).body);
+    // As renderFetch: read and written on by the Worker itself.
+    const from = (await env.REPO.fetch(request.url)).body.getReader();
+    return new Response(new ReadableStream({
+      pull: async (c) => {
+        const { done, value } = await from.read();
+        if (done) c.close();
+        else c.enqueue(value);
+      },
+      cancel: (reason) => from.cancel(reason),
+    }));
   },
 };`;
 
-// The object answers a byte at once; /held then waits, on a timer: a promise nothing would settle is a
-// hung Worker to the runtime, which ends it, client or no client.
-const REPO = `${KEPT}
+const REPO = `import { DurableObject } from "cloudflare:workers";
+${KEPT}
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/said") return Response.json(said);
     sayWhenLeft(request, "repo " + pathname);
-    return new Response((await env.ENGINE.getByName("e").fetch(request.url)).body);
+    // As answerAfter: piped by the Worker itself.
+    const { readable, writable } = new IdentityTransformStream();
+    const answer = await env.ENGINE.getByName("e").fetch(request.url);
+    answer.body.pipeTo(writable).catch(() => undefined);
+    return new Response(readable);
   },
 };
-export class Engine {
+export class Engine extends DurableObject {
   async fetch(request) {
-    const { pathname } = new URL(request.url);
-    sayWhenLeft(request, "engine " + pathname);
+    sayWhenLeft(request, "engine " + new URL(request.url).pathname);
+    // As the engine's object: the Container's own answer, handed on.
+    const answer = await this.env.BOX.fetch(request.url);
+    return new Response(answer.body, { headers: answer.headers });
+  }
+}`;
+
+// The Container's stand-in answers a byte at once; /held then waits, on a timer: a promise nothing would
+// settle is a hung Worker to the runtime, which ends it, client or no client.
+const BOX = `export default {
+  async fetch(request) {
     const { readable, writable } = new IdentityTransformStream();
     const answer = async () => {
       const w = writable.getWriter();
       await w.write(new Uint8Array([46]));
-      if (pathname === "/held") await scheduler.wait(60_000);
+      if (new URL(request.url).pathname === "/held") await scheduler.wait(60_000);
       await w.close();
     };
     answer().catch(() => undefined);
     return new Response(readable);
-  }
-}`;
+  },
+};`;
 
 async function bundle(contents: string): Promise<string> {
   const built = await build({
@@ -62,6 +83,7 @@ async function bundle(contents: string): Promise<string> {
     },
     bundle: true,
     format: "esm",
+    external: ["cloudflare:*"],
     write: false,
   });
   return built.outputFiles[0]?.text ?? "";
@@ -93,6 +115,7 @@ beforeAll(async () => {
               worker: "repo",
               exportName: "Engine",
             },
+            BOX: { type: "worker", worker: "box" },
           },
           exports: { Engine: { type: "durable-object", storage: "sqlite" } },
           manifest: {
@@ -100,6 +123,16 @@ beforeAll(async () => {
             modules: {
               "repo.js": { type: "esm", contents: await bundle(REPO) },
             },
+          },
+        },
+      },
+      {
+        config: {
+          name: "box",
+          compatibilityDate: COMPATIBILITY_DATE,
+          manifest: {
+            mainModule: "box.js",
+            modules: { "box.js": { type: "esm", contents: BOX } },
           },
         },
       },
