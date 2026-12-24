@@ -12,6 +12,7 @@
 // - await ports.sendDisk: at most one queue send a report, and only when there's something new to say. A
 //   send that fails is tried again on the next report, some minutes on: nothing is kept until it's sent.
 
+import { failureLine } from "@githost/lib/failure-line";
 import { AGENT_SIZE_DISK, DEFAULT_AGENT_SIZE } from "@githost/lib/agent-size";
 import type { DiskFolder } from "@githost/lib/disk-largest";
 import type * as Inbound from "@githost/lib/inbound";
@@ -86,7 +87,9 @@ async function noteFree(
       at: now,
     });
   } catch (error) {
-    console.error("runner " + runner.runnerId + ": telling its disk", error);
+    console.error(
+      failureLine("runner " + runner.runnerId + ": telling its disk", error),
+    );
     return;
   }
   RunnerSql.setDiskTold(context.sql, { told: still, lowSince: since });

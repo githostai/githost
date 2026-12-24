@@ -61,6 +61,7 @@
 //
 // Unasked calls: after a report of what an agent used, at most a page of them is sent to githost (spend-outbox.ts
 // PAGE); the rest are the alarm's.
+import { failureLine } from "@githost/lib/failure-line";
 import { alarmAt } from "@githost/lib/alarm-at";
 import type { DurableObjectState, Fetcher } from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
@@ -335,9 +336,10 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       // The stand-in's `running` is what it last heard, so it asks first (the platform's is current).
       await standIn?.refresh().catch((error: unknown) => {
         console.error(
-          "agent container stand-in: not asked",
-          ctx.id.name,
-          error,
+          failureLine(
+            `agent container stand-in: not asked ${String(ctx.id.name)}`,
+            error,
+          ),
         );
       });
       await life.resume();
@@ -714,7 +716,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       held,
       AgentKeys.githostHosts(env),
     ).catch((error: unknown) => {
-      console.error("keys and held-back secrets: left out", error);
+      console.error(failureLine("keys and held-back secrets: left out", error));
       return undefined;
     });
     return {
@@ -751,7 +753,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     try {
       return await MachineTools.toolsOf(this.env.folders, digest);
     } catch (error) {
-      console.error("machine tools", this.ctx.id.name, error);
+      console.error(
+        failureLine(`machine tools ${String(this.ctx.id.name)}`, error),
+      );
       return undefined;
     }
   }
@@ -925,7 +929,12 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       if (await this.disk.listNext()) await this.alarmBy(Date.now());
       return false;
     } catch (error) {
-      console.error("forgotten disks: not listed", this.ctx.id.name, error);
+      console.error(
+        failureLine(
+          `forgotten disks: not listed ${String(this.ctx.id.name)}`,
+          error,
+        ),
+      );
       await this.alarmBy(Date.now() + FORGET_AGAIN_MS);
       return true;
     }
@@ -938,7 +947,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (kv.get(FORGOTTEN) === "due")
       await this.forgetPage().catch(async (error: unknown) => {
         failed = true;
-        console.error("container forget", this.ctx.id.name, error);
+        console.error(
+          failureLine(`container forget ${String(this.ctx.id.name)}`, error),
+        );
         await this.ctx.storage.setAlarm(Date.now() + FORGET_AGAIN_MS);
       });
     // Read again: the last page has just said it's done.

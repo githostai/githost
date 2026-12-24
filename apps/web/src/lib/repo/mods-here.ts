@@ -3,6 +3,7 @@
 //
 // Subrequests, at most 5: the mods and their agents' spend (./rules-here.ts, 4), and the secrets the mods may
 // send (1, the page only, for whoever can write here). A mod's code, for its author's words, comes with the mods.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import type { Listing, ModSecretGrant } from "@githost/repo/pushhooks";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
@@ -54,7 +55,9 @@ export async function refusedBy(
       viewer,
     );
   } catch (error) {
-    console.error(`mods: what ${file} refused in ${String(repoId)}:`, error);
+    console.error(
+      failureLine(`mods: what ${file} refused in ${String(repoId)}`, error),
+    );
     return null;
   }
 }

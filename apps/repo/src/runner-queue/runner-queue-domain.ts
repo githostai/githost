@@ -24,6 +24,7 @@
 // Unasked calls: none. Its sockets hibernate, and what a close leads to is queued.
 //
 // Access ends: a computer's socket when it's removed (link-ops.ts), and a take's with its wait.
+import { failureLine } from "@githost/lib/failure-line";
 import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";
@@ -203,7 +204,7 @@ function noteAfter(context: Ctx.Context, read = false): void {
       if (!read) SaidActor.note(context, Date.now());
     });
   } catch (error) {
-    console.error("runner-queue: noting what changed", error);
+    console.error(failureLine("runner-queue: noting what changed", error));
   }
 }
 
@@ -266,7 +267,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       return await this.route(request);
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
-        console.error(error);
+        console.error(failureLine("unexpected error", error));
       return toHttpErrorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());

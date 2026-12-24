@@ -2,6 +2,7 @@
 // response. Server-only, apart from http-error.ts, because it constructs a Response: a client module
 // (web's pages among them) imports http-error and never reaches this, so its import graph holds no
 // Response constructor (test/client-types.test.ts checks that).
+import { failureLine } from "./failure-line.ts";
 import {
   ACCEPTED_HEADER,
   HttpError,
@@ -11,7 +12,8 @@ import {
 /** An error as a response: an HttpError as itself; anything else a 500 that says nothing more, and logged. */
 function toHttpErrorResponse(error: unknown): Response {
   // Its answer says nothing, so the log says what it was, or nobody can tell where it came from.
-  if (!(error instanceof HttpError)) console.error("unexpected error", error);
+  if (!(error instanceof HttpError))
+    console.error(failureLine("unexpected error", error));
   const body: HttpErrorBody =
     error instanceof HttpError
       ? {

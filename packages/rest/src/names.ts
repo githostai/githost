@@ -2,6 +2,7 @@
 // readable repository by name, the names a page's ids need in one batch, an account as the shapes
 // name it, and a repository's clone URL. Also rest's own refusals.
 
+import { failureLine } from "@githost/lib/failure-line";
 import {
   GITHOST_ID,
   JOB_ID,
@@ -249,7 +250,9 @@ export async function namesAfter(
   try {
     return await namesOf(deps, repoIds, accountIds);
   } catch (error) {
-    console.error("names: saved, but its people couldn't be named:", error);
+    console.error(
+      failureLine("names: saved, but its people couldn't be named", error),
+    );
     return {
       repos: new Map(),
       accounts: new Map(),

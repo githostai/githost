@@ -20,6 +20,7 @@
 // Work that ends somebody's access is tried for days instead (`Kept`).
 //
 // The auth Worker's queue() (src/index.ts) routes each batch here by its queue.
+import { failureLine } from "@githost/lib/failure-line";
 import type { MessageBatch } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -335,20 +336,25 @@ async function consume<M extends object>(
       if (isFinal(error) && (kept === undefined || !isAboutSeal(error))) {
         // The status and type, which an HttpError's message alone leaves out: a refusal names itself.
         console.error(
-          batch.queue + ": refused",
-          error instanceof HttpError
-            ? String(error.status) + " " + (error.type ?? "-")
-            : "",
-          error,
+          failureLine(
+            `${batch.queue}: refused ${
+              error instanceof HttpError
+                ? String(error.status) + " " + (error.type ?? "-")
+                : ""
+            }`,
+            error,
+          ),
         );
         message.ack();
         if (told) await say(undefined);
       } else {
         console.error(
-          kept !== undefined && stuck
-            ? `STUCK ${batch.queue}: ${kept.names(body)} (attempt ${String(attempts)}, tried again within the hour)`
-            : batch.queue + ": failed",
-          error,
+          failureLine(
+            kept !== undefined && stuck
+              ? `STUCK ${batch.queue}: ${kept.names(body)} (attempt ${String(attempts)}, tried again within the hour)`
+              : batch.queue + ": failed",
+            error,
+          ),
         );
         message.retry({ delaySeconds: waits(attempts) });
         if (stuck) await say(Date.now() + waits(attempts) * 1000);

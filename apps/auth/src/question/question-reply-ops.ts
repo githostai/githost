@@ -8,6 +8,7 @@
 // A no to a step it asked to take is kept the same way, so that whoever comes back tomorrow finds that it asked and was
 // told no. The step itself isn't in it: more people read an agent's messages than may read what it runs, and its session
 // has all of it.
+import { failureLine } from "@githost/lib/failure-line";
 import { askedTool, type AskedQuestion } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -236,7 +237,9 @@ async function send(
     );
   } catch (error) {
     const last = attempt + 1 >= KEEP_TRIES;
-    console.error("question/keep: " + (last ? "let go" : "failed"), error);
+    console.error(
+      failureLine("question/keep: " + (last ? "let go" : "failed"), error),
+    );
     if (last) return;
     QueueSql.enqueue<KeepMessage>(
       context.sql,

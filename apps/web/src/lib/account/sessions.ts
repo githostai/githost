@@ -1,6 +1,7 @@
 // An agent's sessions, read on its Account (auth's session and budget clients) with the viewer's
 // seal: the agent pages (/agents/<name>, its sessions) and their live tail (/-/read/transcript).
 // auth decides who may read: the agent's owner and those it grants; anyone else gets its 404.
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Budget from "@githost/auth/budget";
 import * as Ending from "@githost/auth/ending";
 import * as BudgetClient from "@githost/auth/budget-client";
@@ -569,7 +570,7 @@ export async function sessionPage(
           SessionClient.getChanges(a, ref, id),
         ).catch((e: unknown) => {
           if (!(e instanceof HttpError && e.status < 500))
-            console.error("session: changes", e);
+            console.error(failureLine("session: changes", e));
           return null;
         }),
     // The agent's pull requests, of which the page lists those from this session. Worth less than the page.
@@ -588,7 +589,7 @@ export async function sessionPage(
           ({ reviews }) => reviews.filter((e) => openedIn(e.createdAt, d)),
           (e: unknown) => {
             if (!(e instanceof HttpError && e.status < 500))
-              console.error("session: pull requests", e);
+              console.error(failureLine("session: pull requests", e));
             return [];
           },
         ),

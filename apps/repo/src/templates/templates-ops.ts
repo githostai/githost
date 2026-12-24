@@ -13,6 +13,7 @@
 //   that writes them. A copy that comes second lets its pack go.
 // - What stops it is kept on the row, and said to whoever can write here (`startingOf`): the template
 //   may be one the repository's readers mustn't learn of.
+import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { AdoptResult } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
@@ -309,8 +310,10 @@ async function copyStep(
     const last = m.tries + 1 >= COPY_TRIES;
     if (!(error instanceof Stopped))
       console.error(
-        `templates/copy: r${String(context.entity.repoId)} from r${String(row.source)}, try ${String(m.tries + 1)}:`,
-        error instanceof Error ? error.message : String(error),
+        failureLine(
+          `templates/copy: r${String(context.entity.repoId)} from r${String(row.source)}, try ${String(m.tries + 1)}`,
+          error,
+        ),
       );
     context.storage.transactionSync(() => {
       if (TemplatesSql.select(sql)?.due !== m.at) return;

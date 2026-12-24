@@ -8,6 +8,7 @@
 //
 // Site administrators hear the warning, in their notifications, at each WARN_EVERY the database
 // passes. The repository's owner doesn't: what would shrink it is ours to build, not theirs to do.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as CiSql from "../ci/ci-sql.ts";
@@ -65,8 +66,7 @@ async function step(context: Repo.Context, now: number): Promise<void> {
   soonest(
     await EventsWindow.moveExpired(context, now).catch((error: unknown) => {
       console.error(
-        "retention: the event log's segment wasn't written:",
-        error,
+        failureLine("retention: the event log's segment wasn't written", error),
       );
       return now + DAY_MS;
     }),
@@ -108,7 +108,7 @@ async function warn(
   try {
     who = await context.ports.directory.siteAdmins(repo.ownerId);
   } catch (error) {
-    console.error("retention: site administrators unread:", error);
+    console.error(failureLine("retention: site administrators unread", error));
     return;
   }
   context.storage.transactionSync(() => {

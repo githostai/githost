@@ -10,6 +10,7 @@
 // Several agents assigned at once are a message each, so nothing fans out.
 // `issues/assign-start`: the owner's and assigner's logins (directory 1), then the start on
 // githost-mod-start (1) for auth to check at the agent and answer the assigner if it can't.
+import { failureLine } from "@githost/lib/failure-line";
 import * as AccountNotice from "../notify/account-notice.ts";
 import * as Notify from "../notify/notify.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -157,7 +158,10 @@ async function receiveAssignStart(
       });
     else {
       console.error(
-        `issues/assign-start: #${String(m.number)}'s start of agent ${String(m.agentId)} failed after ${String(TRIES)} tries: ${messageOf(error)}`,
+        failureLine(
+          `issues/assign-start: #${String(m.number)}'s start of agent ${String(m.agentId)} failed after ${String(TRIES)} tries`,
+          error,
+        ),
       );
       tellGivenUp(context, m, Date.now());
     }

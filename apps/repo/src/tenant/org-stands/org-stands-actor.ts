@@ -1,6 +1,7 @@
 // The org-stands aspect's queued work (githost/githost#862): the organization was deleted or restored, and each
 // repository of it that isn't public is told, a page at a time. Its own forks are its to tell (forks-ops.ts
 // ownerStands): other people's private ones go with the organization and come back with it.
+import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -93,8 +94,10 @@ async function receiveOrgStandsMessage(
         // Deleted since, or never made: it has no word to pass on.
         if (error instanceof HttpError && error.status === 404) return null;
         console.warn(
-          `org/stands: r${String(id)} hears of its organization later:`,
-          error,
+          failureLine(
+            `org/stands: r${String(id)} hears of its organization later`,
+            error,
+          ),
         );
         return id;
       }

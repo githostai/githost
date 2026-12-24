@@ -7,6 +7,7 @@
 // account ids, and decides who may be named, assigned or mentioned.
 //
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
+import { failureLine } from "@githost/lib/failure-line";
 import { ASKS_PURPOSE, standsWords, tellAsked } from "./asks-kit.ts";
 import { failureOf } from "../failure.ts";
 import {
@@ -813,8 +814,7 @@ async function saidOf(
     );
   } catch (error) {
     console.error(
-      "issue: what agents said in r" + String(repoId) + ": " + failureOf(error),
-      error,
+      failureLine("issue: what agents said in r" + String(repoId), error),
     );
     return null;
   }
@@ -1318,13 +1318,13 @@ const openIssue: Tool = {
       like = await similarTo(ctx, names, title, opened.number);
     } catch (error) {
       console.error(
-        "open_issue: issues like #" +
-          String(opened.number) +
-          " in r" +
-          String(repoId) +
-          ": " +
-          failureOf(error),
-        error,
+        failureLine(
+          "open_issue: issues like #" +
+            String(opened.number) +
+            " in r" +
+            String(repoId),
+          error,
+        ),
       );
     }
     return toolResult(
@@ -1725,7 +1725,9 @@ async function answerLine(
     try {
       await settled();
     } catch (error) {
-      console.error("mcp: an answered thread wasn't settled:", error);
+      console.error(
+        failureLine("mcp: an answered thread wasn't settled", error),
+      );
       refused =
         error instanceof HttpError && error.status < 500
           ? error.message
@@ -1965,7 +1967,9 @@ const editComment: Tool = {
         });
       } catch (error) {
         if (edited === undefined) throw error;
-        console.error("mcp: an edited comment wasn't pinned:", error);
+        console.error(
+          failureLine("mcp: an edited comment wasn't pinned", error),
+        );
         refused =
           error instanceof HttpError && error.status < 500
             ? error.message

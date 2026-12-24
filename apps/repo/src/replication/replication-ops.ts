@@ -30,6 +30,7 @@
 // yet answers 404 as a deleted one does. Only a 404 that lasts GIVE_UP_ATTEMPTS retries (about a day
 // at the cap) is taken as gone, loudly, so a deleted account's stream doesn't hold the delete saga, or
 // retry, forever.
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
@@ -898,10 +899,10 @@ async function send(
       );
     else
       console.error(
-        "replication: delivery to " +
-          destOf(kind, id) +
-          " failed: " +
-          errorText(error),
+        failureLine(
+          "replication: delivery to " + destOf(kind, id) + " failed",
+          error,
+        ),
       );
     return { ok: false, gone, status };
   }

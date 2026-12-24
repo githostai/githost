@@ -4,6 +4,7 @@
 // Saving with files chosen goes in three steps, each of which can be tried again by pressing the
 // same button: the form is saved (a new release, or one about to be published, as a draft), each
 // file is sent in parts, and last the release is published, when that's what was asked.
+import { failureLine } from "@githost/lib/failure-line";
 import { chooser, notTooSoon, Said, send } from "./file-chooser";
 
 /** GitHub's limit, and Repo's (releases.ts MAX_ASSET_BYTES). */
@@ -302,7 +303,8 @@ export function releaseForm(form: HTMLFormElement): void {
     const did = looking ? preview(by) : save(by);
     did
       .catch((fault: unknown) => {
-        if (!(fault instanceof Said)) console.error("release form:", fault);
+        if (!(fault instanceof Said))
+          console.error(failureLine("release form", fault));
         tell(
           fault instanceof Said
             ? fault.message

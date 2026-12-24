@@ -6,6 +6,7 @@
 // - overlaps/measure: one branch measured whole (a force-push), one engine call.
 // - overlaps/watched: a file every agent works by changed on the default branch; each agent with
 //   open work here is told once.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -37,10 +38,7 @@ async function receiveOverlapsMessage(
       OverlapsOps.receiveWatched(self, message, now);
     else await OverlapsOps.sweepStep(self, message, now);
   } catch (error) {
-    console.error(
-      message.type + " failed; retrying:",
-      error instanceof Error ? error.message : String(error),
-    );
+    console.error(failureLine(message.type + " failed; retrying", error));
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + RETRY_MS,

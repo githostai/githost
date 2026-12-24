@@ -6,6 +6,7 @@
 // together; the comments' HTML 3; 12 while the lead waits for something to run on: what there is, 2; 11 where the lead stopped without writing: what it said last), or 4 while the start waits for its pull request, or stopped since that was closed (the proposal; that pull request and what stands before
 // its merge; the press that has it look at once, when that was merged or closed); tellLead 2 (whom it names, the comment); goOn 1; giveUp 1.
 
+import { failureLine } from "@githost/lib/failure-line";
 import type * as Session from "@githost/auth/session";
 import * as ProposalClient from "@githost/auth/proposal-client";
 import * as PageClient from "@githost/auth/page-client";
@@ -198,7 +199,9 @@ async function newestStatus(
           home: status.issue?.repo ?? null,
         };
   } catch (e) {
-    console.error("program: its lead's status couldn't be read", e);
+    console.error(
+      failureLine("program: its lead's status couldn't be read", e),
+    );
     return null;
   }
 }
@@ -548,7 +551,9 @@ async function turnIssue(
     await issue.update(to);
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
-    console.error("program: its issue couldn't be closed or opened", e);
+    console.error(
+      failureLine("program: its issue couldn't be closed or opened", e),
+    );
   }
 }
 
@@ -590,7 +595,9 @@ export async function tellLead(
   } catch (e) {
     // The lead has the words, and works on them either way.
     if (!(e instanceof HttpError)) throw e;
-    console.error("program: what's next couldn't be its lead's goal", e);
+    console.error(
+      failureLine("program: what's next couldn't be its lead's goal", e),
+    );
   }
 }
 

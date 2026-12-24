@@ -11,6 +11,7 @@
 // other's place, so someone demoted and then removed has both, each whole.
 //
 // Either way, the computers they added here end too (RunnerOps.endAddedByLater): only an owner adds one.
+import { failureLine } from "@githost/lib/failure-line";
 import { accountsByIds } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -191,7 +192,12 @@ async function step(
     try {
       await noticeStopped(context, memberId, walk.at);
     } catch (error) {
-      console.error("member-left: the owners' notice", memberId, error);
+      console.error(
+        failureLine(
+          `member-left: the owners' notice ${String(memberId)}`,
+          error,
+        ),
+      );
       retryStep(context, lost, memberId);
       return;
     }
@@ -213,7 +219,12 @@ async function step(
         { memberId, at: walk.at },
       );
     } catch (error) {
-      console.error("member-left: an agent didn't answer", accountId, error);
+      console.error(
+        failureLine(
+          `member-left: an agent didn't answer ${String(accountId)}`,
+          error,
+        ),
+      );
       AgentsSql.advanceMemberLeft(context.sql, lost, memberId, walk.at, after);
       retryStep(context, lost, memberId);
       return;

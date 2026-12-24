@@ -1,5 +1,6 @@
 // What an agent holds here, for its page, and a retired agent's work handed back (agent-work.ts).
 // auth calls a hand-back again when an answer was lost, so every step of it is safe to repeat.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Acts from "../acts/acts.ts";
 import { errorText } from "@githost/lib/http-error";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
@@ -129,8 +130,10 @@ async function handBack(
         // Its words in the line itself: Workers logs keep an Error passed beside a string as its
         // stack alone (githost/program #349's refusal reached the log with no message).
         console.error(
-          `hand-back: #${String(number)} couldn't be handed: ${errorText(error)}`,
-          error,
+          failureLine(
+            `hand-back: #${String(number)} couldn't be handed`,
+            error,
+          ),
         );
         drop();
       }

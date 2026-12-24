@@ -5,6 +5,7 @@
 //
 // Sent from the object's one alarm (keys-alarm.ts): one home an alarm, a page of at
 // most MAX_WORDS.
+import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import type { Env } from "../cloudflare.ts";
@@ -59,8 +60,10 @@ async function sendWords(
     if (!(error instanceof HttpError && error.status === 404)) {
       const failed = kv.get<number>(FAILED) ?? 0;
       console.error(
-        `keys homes ${scope}: t${String(first.ownerId)} didn't hear:`,
-        error,
+        failureLine(
+          `keys homes ${scope}: t${String(first.ownerId)} didn't hear`,
+          error,
+        ),
       );
       kv.put(FAILED, failed + 1);
       await KeysAlarm.by(

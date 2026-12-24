@@ -22,6 +22,7 @@
 //
 // And a start somebody asked for: whoever asked is told it didn't happen and what they can do
 // (lost-starts.ts), and the message is acked once they are.
+import { failureLine } from "@githost/lib/failure-line";
 import type { Message, MessageBatch } from "@cloudflare/workers-types";
 import type { Env } from "../cloudflare.ts";
 import * as InboxClient from "../inbox/inbox-client.ts";
@@ -147,8 +148,10 @@ async function putBack(
     await back(queue, { ...body, again: true });
   } catch (error) {
     console.error(
-      `githost-dead: message ${message.id} couldn't go back on ${queue} (attempt ${String(message.attempts)})`,
-      error,
+      failureLine(
+        `githost-dead: message ${message.id} couldn't go back on ${queue} (attempt ${String(message.attempts)})`,
+        error,
+      ),
     );
     message.retry({ delaySeconds: backDelay(message.attempts) });
     return;
@@ -185,8 +188,10 @@ function lostWakesPort(env: Env): LostWakes {
           );
         } catch (error) {
           console.error(
-            `githost-dead: agent ${String(accountId)}'s Inbox didn't hear its wake was lost`,
-            error,
+            failureLine(
+              `githost-dead: agent ${String(accountId)}'s Inbox didn't hear its wake was lost`,
+              error,
+            ),
           );
         }
       }),

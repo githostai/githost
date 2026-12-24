@@ -4,6 +4,7 @@
 // (githost/githost#948): somebody decides from its words whether to open it now.
 //
 // Before the line there was a notice, one an agent. `tell` ends what's left of those, and can go once no agent has one.
+import { failureLine } from "@githost/lib/failure-line";
 import { askedTool, type AskedQuestion } from "@githost/lib/asked-tool";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -159,7 +160,9 @@ async function tell(
     QuestionSql.deleteNotice(sql, person);
   } catch (error) {
     const refused = SessionOps.isFinalRefusal(error);
-    console.error("question/tell: " + (refused ? "refused" : "failed"), error);
+    console.error(
+      failureLine("question/tell: " + (refused ? "refused" : "failed"), error),
+    );
     if (refused) {
       QuestionSql.deleteNotice(sql, person);
       return;

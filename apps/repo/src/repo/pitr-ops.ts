@@ -1,5 +1,6 @@
 // What a repository's own point-in-time recovery has to mind (@githost/lib/pitr): its storage goes back
 // alone, while the directory, its owner's Tenant and everyone it told stay as they are.
+import { failureLine } from "@githost/lib/failure-line";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CountersSql from "@githost/lib/counters-sql";
 import type { PitrBarrier } from "@githost/lib/pitr";
@@ -39,7 +40,7 @@ function handover(sql: SqlStorage): PitrBarrier | undefined {
           why: "the repository has changed hands since, and going back would give it to its old owner. Choose a later moment",
         };
   } catch (error) {
-    console.error("pitr: can't say when it changed hands: " + errorText(error));
+    console.error(failureLine("pitr: can't say when it changed hands", error));
     return undefined;
   }
 }
@@ -59,7 +60,7 @@ function standing(sql: SqlStorage): Pitr.Was | null {
           projects: ProjectItemsOps.standing(sql),
         };
   } catch (error) {
-    console.error("pitr: can't say what it is now: " + errorText(error));
+    console.error(failureLine("pitr: can't say what it is now", error));
     return null;
   }
 }
@@ -91,8 +92,10 @@ async function visibilityNow(
       : "private";
   } catch (error) {
     console.error(
-      "pitr: the owner's Tenant can't say whether it's public: " +
-        errorText(error),
+      failureLine(
+        "pitr: the owner's Tenant can't say whether it's public",
+        error,
+      ),
     );
     return "private";
   }

@@ -3,6 +3,7 @@
 // Each write checks its invariant in the same transaction that writes it (last owner, a member must
 // be a person, a team member must be an org member, only the invitee accepts), and bumps the epoch
 // when it changes a rule input, so every older cached signature misses.
+import { failureLine } from "@githost/lib/failure-line";
 import * as BlocksSql from "../blocks/blocks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Principal, Token as ClaimsToken } from "@githost/lib/claims";
@@ -4870,8 +4871,10 @@ async function ownedOrgs(
         return which.owners.includes(p.id) ? orgId : null;
       } catch (error) {
         console.error(
-          "invitations: org t" + String(orgId) + " didn't answer",
-          error,
+          failureLine(
+            "invitations: org t" + String(orgId) + " didn't answer",
+            error,
+          ),
         );
         return "failed";
       }

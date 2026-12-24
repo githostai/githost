@@ -1,5 +1,6 @@
 // Unasked calls: one, after the answer: a page kept in the cache for signed-out readers, or an asset, each counted in
 // the page's budget before it's made.
+import { failureLine } from "@githost/lib/failure-line";
 import { defineMiddleware } from "astro:middleware";
 import { verifiable } from "@githost/auth/credential";
 import { HttpError } from "@githost/lib/http-error";
@@ -901,9 +902,7 @@ async function keepingWords(
   } catch (e) {
     error = e;
     // Its name and message alone: an error can carry the form it failed on.
-    console.error(
-      `a form's post failed: ${e instanceof Error ? `${e.name}: ${e.message}` : "unknown"}`,
-    );
+    console.error(failureLine("a form's post failed", e));
   }
   const updating = ctx.locals.changeover === true || isChangeover(error);
   // The page the form is on, which a page about what was sent from it isn't.

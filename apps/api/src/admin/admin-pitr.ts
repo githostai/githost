@@ -29,6 +29,7 @@
 //
 // Subrequests: the caller's (CALLER_CALLS), auth's site-admin (1), the directory's primary (1), a
 // repository's Tenant (1), the Tenant's note of it (at most 2), the object's /pitr and /pitr/restart (2), its /pitr/ended (at most 2), and a repository put back (3: tried twice).
+import { failureLine } from "@githost/lib/failure-line";
 import {
   endPitr,
   pitrAccount,
@@ -216,7 +217,7 @@ async function postPitr(call: AdminCall): Promise<Response> {
       await note();
     } catch (error) {
       if ("at" in ask.to) throw error;
-      console.error("pitr: not written down before: " + errorText(error));
+      console.error(failureLine("pitr: not written down before", error));
       return async () =>
         await note().then(
           () => undefined,

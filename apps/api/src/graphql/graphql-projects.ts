@@ -9,6 +9,7 @@
 //
 // No import of graphql-resolvers.ts at runtime (it imports this): people and repositories here are
 // this module's own small nodes.
+import { failureLine } from "@githost/lib/failure-line";
 import {
   accountByLogin,
   accountsByIds,
@@ -2488,7 +2489,9 @@ const projectMutations = {
       } catch (error) {
         // The Project is there: told only that this failed, the caller would make a second one.
         const why = error instanceof GqlFail ? error : undefined;
-        console.error("createProjectV2: made, but not linked:", error);
+        console.error(
+          failureLine("createProjectV2: made, but not linked", error),
+        );
         throw new GqlFail(
           why?.type ?? "INTERNAL",
           `Made Project #${String(made.number)}, but it isn't linked to the repository` +

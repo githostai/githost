@@ -20,6 +20,7 @@
 // not the computer's owners, reaches whoever got the line: an organization's member whose agent ran on
 // the organization's computer as well as its owners. Must not be lost: a line that's never told stays
 // saying a computer is offline. A send that fails is tried again with backoff.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../runner-queue-context.ts";
@@ -131,8 +132,10 @@ async function receiveBack(
     );
   } catch (error) {
     console.error(
-      "runner " + runnerId + ": telling its agents it's back",
-      error,
+      failureLine(
+        "runner " + runnerId + ": telling its agents it's back",
+        error,
+      ),
     );
     QueueSql.ensure<BackMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

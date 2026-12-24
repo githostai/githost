@@ -13,6 +13,7 @@
 // The engine fails two ways (engine-port.ts): a refusal is an answer, recorded and shown; a
 // transient failure throws, and is tried again later, for as long as it takes (again). A throw records
 // nothing, so the pull's facts stay empty ("checking…") rather than guessed.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -85,8 +86,10 @@ function again(
 ): void {
   const tries = (message.tries ?? 0) + 1;
   console.error(
-    `${message.type}: pull ${String(message.number)} failed ${String(tries)} times; again later:`,
-    error,
+    failureLine(
+      `${message.type}: pull ${String(message.number)} failed ${String(tries)} times; again later`,
+      error,
+    ),
   );
   QueueSql.enqueue<MergeMessage>(
     access.context.sql,
@@ -138,7 +141,10 @@ async function enablerOf(
     if (lost === null) {
       // Passing: it stays on, and the next cause (a push, a review, a check) tries again.
       console.info(
-        `merge/auto: pull ${String(number)} waits: its enabler is refused for now: ${error.message}`,
+        failureLine(
+          `merge/auto: pull ${String(number)} waits: its enabler is refused for now`,
+          error,
+        ),
       );
       return null;
     }
@@ -222,7 +228,10 @@ async function receiveMergeAuto(
     } catch (error) {
       if (!(error instanceof HttpError)) throw error;
       console.info(
-        `merge/auto: pull ${String(message.number)} can't enter the queue yet: ${error.message}`,
+        failureLine(
+          `merge/auto: pull ${String(message.number)} can't enter the queue yet`,
+          error,
+        ),
       );
     }
     return;
@@ -305,8 +314,7 @@ function receiveMergeSweep(
     MergeOps.sweep(access, now);
   } catch (error) {
     console.error(
-      "merge/sweep failed; retrying in an hour:",
-      error instanceof Error ? error.message : String(error),
+      failureLine("merge/sweep failed; retrying in an hour", error),
     );
     QueueSql.enqueue(access.context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

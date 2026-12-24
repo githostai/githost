@@ -12,6 +12,7 @@
 // Two things ask for it: the recovery itself (POST /pitr/ended), and a delivery whose answer says the
 // home has applied more than was ever sent (stream-ops.ts). Both ask once, however often they're
 // said: the epoch they mean to leave behind is named, and one already past it is left as it is.
+import { failureLine } from "@githost/lib/failure-line";
 import * as CountersSql from "@githost/lib/counters-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
@@ -197,7 +198,7 @@ async function recovered(
   try {
     how = await startOver(context, after, rid);
   } catch (error) {
-    console.error("stream: not started over yet: " + errorText(error));
+    console.error(failureLine("stream: not started over yet", error));
   }
   if (how === "failed")
     throw new HttpError({
@@ -218,10 +219,12 @@ async function startOverQueued(
     await startOver(context, after, crypto.randomUUID());
   } catch (error) {
     console.error(
-      "stream: account " +
-        String(context.entity.accountId) +
-        " not started over yet: " +
-        errorText(error),
+      failureLine(
+        "stream: account " +
+          String(context.entity.accountId) +
+          " not started over yet",
+        error,
+      ),
     );
     StreamOps.askStartOver(context, after, attempt + 1, Date.now());
   }

@@ -9,6 +9,7 @@
 // of an upload in parts, 2 (the object's check, R2's uploadPart); the download, 2 (the object's
 // check, R2's get). A refusal makes fewer. An upload in parts is begun and completed at the object
 // (releases-ops.ts beginAsset, completeAssetParts): those carry no bytes.
+import { failureLine } from "@githost/lib/failure-line";
 import type { R2Object, R2UploadedPart } from "@cloudflare/workers-types";
 import {
   getAuthClaims,
@@ -210,7 +211,7 @@ async function uploadAsset(
       reserved.asset.assetId,
     ).catch((error: unknown) => {
       // The reserve's expiry removes it later all the same (releases/expire-upload).
-      console.error("abort after a failed upload failed", error);
+      console.error(failureLine("abort after a failed upload failed", error));
     });
   };
   let stored: R2Object;

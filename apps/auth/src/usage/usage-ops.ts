@@ -9,6 +9,7 @@
 // plugin reports each turn's tokens, and its reports are the spend.
 //
 // Each counts once, however often it's told: a call by the engine's id for it, a turn by the plugin's.
+import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -586,7 +587,12 @@ async function claudeUsed(
       // Not counted: the engine tells it again.
       if (!BudgetSpendOps.isCounted(context, mark)) throw error;
       // It's counted here, and goes with the next or within minutes.
-      console.error("usage/claude: telling its budget", accountId, error);
+      console.error(
+        failureLine(
+          `usage/claude: telling its budget ${String(accountId)}`,
+          error,
+        ),
+      );
     }
   noteTurn(
     context,

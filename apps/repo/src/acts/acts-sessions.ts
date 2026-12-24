@@ -9,6 +9,7 @@
 // - whoever was handed the agent since isn't told of a session from before, though they could open it;
 // - a maker who has left its organization since is still told of one, and auth answers 404 when they open it
 //   (org-agents.test.ts holds that). The directory doesn't say who a member is, only who an owner is.
+import { failureLine } from "@githost/lib/failure-line";
 import { ownedAmong } from "@githost/directory/org-owners";
 import type { Principal } from "@githost/lib/claims";
 import { fullCredential } from "../repo/acting.ts";
@@ -47,7 +48,7 @@ async function ownedBy(
   try {
     return await ownedAmong(access.context.directory, reader.id, ids);
   } catch (e) {
-    console.error("sessions: whose organizations", e);
+    console.error(failureLine("sessions: whose organizations", e));
     return new Set();
   }
 }

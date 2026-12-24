@@ -9,6 +9,7 @@
 //   answers not-found on the tombstone, so nothing writes. After: the job row is re-read before the
 //   next step.
 // - The wipe (deleteAll) is last, after every external resource is gone (backend-domain).
+import { failureLine } from "@githost/lib/failure-line";
 import * as ImagesActor from "../images/images-actor.ts";
 import * as LfsActor from "../lfs/lfs-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -154,7 +155,9 @@ async function tellWaiting(
   try {
     who = await context.ports.directory.siteAdmins(context.entity.ownerId);
   } catch (error) {
-    console.error("repo/delete: site administrators unread:", error);
+    console.error(
+      failureLine("repo/delete: site administrators unread", error),
+    );
     return;
   }
   const days = Math.floor((now - since) / DAY_MS);
@@ -508,7 +511,7 @@ async function receiveBeaconPurge(
   try {
     ok = await context.ports.beacon.purge(repoId);
   } catch (error) {
-    console.warn(`repo/beacon-purge r${String(repoId)}: ${describe(error)}`);
+    console.warn(failureLine(`repo/beacon-purge r${String(repoId)}`, error));
     ok = false;
   }
   if (ok) return;

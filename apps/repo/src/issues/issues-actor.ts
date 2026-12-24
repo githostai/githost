@@ -1,6 +1,7 @@
 // The issues aspect's actor messages: issues/sweep, the retention sweep (queue.ts's conventions). A
 // kept version arms it through the aspect's mark (IssuesOps.keep), so a burst of edits enqueues one
 // message; each run purges one bounded page and schedules the next, or clears the mark.
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
@@ -46,8 +47,7 @@ function receiveIssuesSweep(
     IssuesOps.sweep({ context, claims: undefined, iss: undefined }, now);
   } catch (error) {
     console.error(
-      "issues/sweep failed; retrying in an hour:",
-      error instanceof Error ? error.message : String(error),
+      failureLine("issues/sweep failed; retrying in an hour", error),
     );
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

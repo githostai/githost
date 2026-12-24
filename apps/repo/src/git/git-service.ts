@@ -14,6 +14,7 @@
 //   the engine on again when a pack it checked the push against was rewritten meanwhile. The leaf is
 //   called only when there's something to judge or register, whatever the push carries. A push
 //   that dies after start is released by the receive's expiry (packs-actor.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import {
   type Acting as ClaimsActing,
   getAuthClaims,
@@ -274,9 +275,7 @@ async function postFetch(
     try {
       return await built(env, engine, repo, plan, rest);
     } catch (e) {
-      console.log(
-        `fetch ${repo}: the build failed: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      console.log(failureLine(`fetch ${repo}: the build failed`, e));
       return [
         line({
           error:

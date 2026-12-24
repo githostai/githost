@@ -6,6 +6,7 @@
 // pulls/files does it for one pull request, queued in the transaction that moved it when it has a
 // current file comment. It asks about them all, whatever the push changed, so the newest step is
 // right whichever of them ran; and it writes only while the head and base it read still stand.
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -102,8 +103,10 @@ async function filesStep(
     if (tries + 1 < FILES_TRIES) enqueue(sql, number, tries + 1);
     else
       console.error(
-        "pulls/files: pull " + String(number) + "'s files couldn't be read:",
-        error instanceof Error ? error.message : String(error),
+        failureLine(
+          "pulls/files: pull " + String(number) + "'s files couldn't be read",
+          error,
+        ),
       );
     return;
   }

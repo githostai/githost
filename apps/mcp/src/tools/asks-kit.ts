@@ -2,6 +2,7 @@
 // (githost/githost#157): its turn may go on for an hour after either, and its person's lists and its page say
 // that it waits for them from the one to the other. The turn's end says all of it anew (turn_end), so a call
 // that fails here is logged and costs a page some time, never the agent its words or its delivery.
+import { failureLine } from "@githost/lib/failure-line";
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
 import { isAgentId } from "@githost/directory/read";
@@ -164,7 +165,7 @@ async function quietly(what: string, call: () => Promise<void>): Promise<void> {
     await call();
   } catch (error) {
     console.error(
-      what + ": the agent's account couldn't be told: " + errorText(error),
+      failureLine(what + ": the agent's account couldn't be told", error),
     );
   }
 }

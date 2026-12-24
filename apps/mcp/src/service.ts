@@ -1,6 +1,7 @@
 // mcp's service scope (backend-service): every public route is here, since none enters a Domain by
 // its path; /mcp reaches SessionDomain through its client. routes.ts MCP_ROUTES lists them, with
 // what each accepts and its bound.
+import { failureLine } from "@githost/lib/failure-line";
 import { answeringWithin } from "@githost/lib/answer-within";
 import { boundedBindings } from "./transport/bounded.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
@@ -105,7 +106,7 @@ async function answerMcp(request: Request, env: Bindings): Promise<Response> {
     });
   } catch (error) {
     if (!(error instanceof HttpError) || error.status === 500)
-      console.error(error);
+      console.error(failureLine("unexpected error", error));
     return toHttpErrorResponse(error);
   } finally {
     // An unread body holds resources whether the route answered or threw.

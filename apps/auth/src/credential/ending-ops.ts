@@ -13,6 +13,7 @@
 // Carrying one on moves the end of the tokens it already has (carryOn), so there's nothing to copy. The
 // person does it themselves (lib's actsAsPerson): signed in, or on their full-access token, never an
 // agent's token, which could otherwise keep its own agents going.
+import { failureLine } from "@githost/lib/failure-line";
 import { actsAsPerson } from "@githost/lib/claims";
 import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
@@ -204,7 +205,12 @@ async function wake(
       told(end);
     }
   } catch (error) {
-    console.error("tokens ending: the person wasn't told", person, error);
+    console.error(
+      failureLine(
+        `tokens ending: the person wasn't told ${String(person)}`,
+        error,
+      ),
+    );
     wakeAt(context, now + RETRY_MS, now, true);
     return;
   }
@@ -316,7 +322,12 @@ async function askGiver(
     { accountId: giver },
     { agents: rows.map((row) => [row.agentId, ...row.chain]) },
   ).catch((error: unknown): Credential.MadeWithAnswer => {
-    console.error("tokens ending: an owner didn't answer", giver, error);
+    console.error(
+      failureLine(
+        `tokens ending: an owner didn't answer ${String(giver)}`,
+        error,
+      ),
+    );
     return { madeWith: [] };
   });
   return new Map(
@@ -452,7 +463,12 @@ async function carryStep(
       EndingSql.deleteEnding(sql, agentId);
     } catch (error) {
       if (!(error instanceof HttpError) || error.status >= 500) {
-        console.error("carry on: an agent didn't answer", agentId, error);
+        console.error(
+          failureLine(
+            `carry on: an agent didn't answer ${String(agentId)}`,
+            error,
+          ),
+        );
         failing = true;
       } else if (error.status === 409) EndingSql.deleteEnding(sql, agentId);
       else EndingSql.markRefused(sql, agentId, error.message);

@@ -6,6 +6,7 @@
 // past, and kept whole: `POST /ingest/replay` applies it again once a deploy has fixed the cause.
 // An event that narrows someone's authority never leaves the old, wider authority standing: one that
 // throws denies its agent (fails closed) or, where it can't, stalls the stream as before (AUTHORITY).
+import { failureLine } from "@githost/lib/failure-line";
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
 import { WIKI_PAGE_TEXT } from "@githost/directory/wiki-pages";
@@ -1748,14 +1749,15 @@ function deliver(context: Tenant.Context, body: unknown): DeliverAnswer {
   } catch (error) {
     // The whole batch failed: its sender retries it, so say here what it met, in words a log keeps.
     console.error(
-      "stream: delivery failed at tenant t" +
-        String(context.entity.tenantId) +
-        " from " +
-        batch.stream.kind +
-        " " +
-        String(batch.stream.id) +
-        ": " +
-        errorText(error),
+      failureLine(
+        "stream: delivery failed at tenant t" +
+          String(context.entity.tenantId) +
+          " from " +
+          batch.stream.kind +
+          " " +
+          String(batch.stream.id),
+        error,
+      ),
     );
     // Nothing of it stands, but what it takes away mustn't wait for whatever threw.
     if (!(error instanceof HttpError && error.status === 410))

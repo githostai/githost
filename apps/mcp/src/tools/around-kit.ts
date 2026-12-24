@@ -8,6 +8,7 @@
 // A status that names no issue may be about anything. Agents one agent made share its work, so they
 // see each other's; agents a person made directly may have nothing to do with each other, so to
 // those beside it such a status is left out the same way. Whoever made an agent sees all it says.
+import { failureLine } from "@githost/lib/failure-line";
 import { failureOf } from "../failure.ts";
 import type { Named } from "@githost/directory/read";
 import { readable } from "@githost/repo/reads";
@@ -214,10 +215,7 @@ async function around(ctx: ToolContext): Promise<Near | null> {
       ],
     };
   } catch (error) {
-    console.error(
-      "whoami: around " + String(p.id) + ": " + failureOf(error),
-      error,
-    );
+    console.error(failureLine("whoami: around " + String(p.id), error));
     return null;
   }
 }

@@ -16,6 +16,7 @@
 // download of a complete attempt takes it and builds; one arriving meanwhile is told to come back
 // (claimRunLogs), and one past a dead build's timeout takes the mark over. RepoService drives it:
 // claim, the engine's build, then built (or release), each one call here.
+import { failureLine } from "@githost/lib/failure-line";
 import type { Granted } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -467,8 +468,10 @@ async function dropParts(
     await context.ports.engine.deleteLogs(granted, keys);
   } catch (error) {
     console.error(
-      "ci/drop-parts failed; the parts stay for the bucket's lifecycle rule:",
-      error instanceof Error ? error.message : String(error),
+      failureLine(
+        "ci/drop-parts failed; the parts stay for the bucket's lifecycle rule",
+        error,
+      ),
     );
   }
 }

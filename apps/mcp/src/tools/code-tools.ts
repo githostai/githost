@@ -9,6 +9,7 @@
 // Main's limits hold: a file's text a part at a time within a result, a tree of 1..2000 entries, a
 // log of 1..100, compare and pull pages of 1..100, patches cut at 8,000 characters, and search's
 // 5 matches a file, 100 in all, fragments of 300.
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodeActions, CodeDiffFile } from "@githost/engine/contract";
 import { codeClient } from "@githost/repo/code-client";
 import * as LfsClient from "@githost/repo/lfs-client";
@@ -948,7 +949,7 @@ async function wikiMatches(
     // Not readable by this caller, or no words the wiki looks for: nothing of it. Else: unread.
     if (e instanceof HttpError && (e.status === 404 || e.status === 422))
       return undefined;
-    console.warn("search: the wiki wasn't read", e);
+    console.warn(failureLine("search: the wiki wasn't read", e));
     return { repo, unread: true };
   }
 }

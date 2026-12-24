@@ -2,6 +2,7 @@
 // mutes) hold a repository's id, and a front names it as the directory has it today, so a page says
 // only the repositories its owner has a role on, or that are public: asked as the page is read, from
 // each repository's Tenant, where every way to a role is held.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Reach from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
@@ -89,7 +90,9 @@ async function accessAmong(
   );
   for (const [i, answer] of answers.entries()) {
     if (answer.status === "rejected") {
-      console.warn("inbox list: a Tenant's roles call failed", answer.reason);
+      console.warn(
+        failureLine("inbox list: a Tenant's roles call failed", answer.reason),
+      );
       continue;
     }
     for (const repoId of calls[i]?.repos ?? [])

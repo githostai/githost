@@ -41,6 +41,7 @@
 //
 // Interleaving (judge): the one await is the send. The wake is marked said before it, and unmarked
 // if it fails (only this mark: a listen or a newer wake since leaves theirs).
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { isStrs } from "../../tenant/tenant-parse.ts";
@@ -600,7 +601,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         // next unheard time beside them).
         next = at;
       } catch (error) {
-        console.warn("inbox wake: the unheard send failed", error);
+        console.warn(failureLine("inbox wake: the unheard send failed", error));
         next = at + SEND_RETRY_MS;
         failing = true;
       }
@@ -611,7 +612,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         // The wake rule is judged next, at once (a send a message).
         next = at;
       } catch (error) {
-        console.warn("inbox wake: the took send failed", error);
+        console.warn(failureLine("inbox wake: the took send failed", error));
         WakeSql.oweTook(sql, j.message.window === true);
         next = at + SEND_RETRY_MS;
         failing = true;
@@ -623,7 +624,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         // What waits is judged next, at once (a send a message).
         next = at;
       } catch (error) {
-        console.warn("inbox wake: the gone send failed", error);
+        console.warn(failureLine("inbox wake: the gone send failed", error));
         WakeSql.unsayGone(sql, at);
         next = at + SEND_RETRY_MS;
         failing = true;
@@ -634,7 +635,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         await context.ports.wake.send(j.message);
         next = at;
       } catch (error) {
-        console.warn("inbox wake: the cover send failed", error);
+        console.warn(failureLine("inbox wake: the cover send failed", error));
         AsksSql.unask(sql);
         next = at + SEND_RETRY_MS;
         failing = true;
@@ -645,7 +646,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         await context.ports.wake.send(j.message);
         next = j.next;
       } catch (error) {
-        console.warn("inbox wake: the gave-up send failed", error);
+        console.warn(failureLine("inbox wake: the gave-up send failed", error));
         // Only that mark: another wake said since stands.
         const { before } = j;
         storage.transactionSync(() =>
@@ -660,7 +661,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         await context.ports.wake.send(j.message);
         next = j.next;
       } catch (error) {
-        console.warn("inbox wake: the wake send failed", error);
+        console.warn(failureLine("inbox wake: the wake send failed", error));
         storage.transactionSync(() => WakeSql.unsayWake(sql, at, j.before));
         next = at + SEND_RETRY_MS;
         failing = true;

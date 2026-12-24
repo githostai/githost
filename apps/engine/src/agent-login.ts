@@ -28,6 +28,7 @@
 // With neither known, the first live pair is kept and its account is the one from then on. The call and its answer
 // are Claude Code 2.1.348's own, seen with a made-up sign-in and a stand-in server. The real API hasn't been seen
 // to answer it here.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { canSeal, openBox, sealBox } from "@githost/lib/sealed-box";
 import * as AgentGithost from "./agent-githost.ts";
@@ -409,7 +410,12 @@ async function lenderOf(egress: LoginEgress): Promise<number | undefined> {
   try {
     return await egress.loginOf();
   } catch (error) {
-    console.error("agent-login: whose it holds", egress.of.agentId, error);
+    console.error(
+      failureLine(
+        `agent-login: whose it holds ${String(egress.of.agentId)}`,
+        error,
+      ),
+    );
     return undefined;
   }
 }
@@ -463,7 +469,12 @@ async function heldAnswer(
     default:
       // It may hold it no longer. The refusal is what takes the file away, so it goes back whatever comes of this.
       await letGo(egress, await lenderOf(egress)).catch((error: unknown) => {
-        console.error("agent-login: letting go", egress.of.agentId, error);
+        console.error(
+          failureLine(
+            `agent-login: letting go ${String(egress.of.agentId)}`,
+            error,
+          ),
+        );
       });
       return notHere();
   }
@@ -508,7 +519,12 @@ async function login(
       const noted = await egress
         .holdsLoginOf(personOf(answer))
         .catch((error: unknown) => {
-          console.error("agent-login: noting whose", of.agentId, error);
+          console.error(
+            failureLine(
+              `agent-login: noting whose ${String(of.agentId)}`,
+              error,
+            ),
+          );
           return false;
         });
       if (!noted) {
@@ -518,7 +534,9 @@ async function login(
       // After the answer, so a start never waits for Claude's API, nor fails with it.
       egress.afterwards(
         learn(egress, answer, given.generation).catch((error: unknown) => {
-          console.error("agent-login: learn", of.agentId, error);
+          console.error(
+            failureLine(`agent-login: learn ${String(of.agentId)}`, error),
+          );
         }),
       );
       return json(given);

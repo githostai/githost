@@ -18,6 +18,7 @@
 // Interleaving: the awaits are the Tenant's answer, a credential's hash and the seal's signing. After
 // them the account row and the runner rows are read afresh, and the writes run in the synchronous
 // stretch that follows.
+import { failureLine } from "@githost/lib/failure-line";
 import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { HttpError } from "@githost/lib/http-error";
@@ -678,7 +679,9 @@ async function tellName(
       error instanceof HttpError &&
       error.status === 404 &&
       attempt + 1 >= Runner.RENAMED_TRIES;
-    console.error("runner/renamed: " + (last ? "let go" : "failed"), error);
+    console.error(
+      failureLine("runner/renamed: " + (last ? "let go" : "failed"), error),
+    );
     if (last) return;
   }
   context.storage.transactionSync(() =>
@@ -983,10 +986,10 @@ async function closeQueue(
     return;
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) {
-      console.error("runner/removed: no queue to close", error);
+      console.error(failureLine("runner/removed: no queue to close", error));
       return;
     }
-    console.error("runner/removed: failed", error);
+    console.error(failureLine("runner/removed: failed", error));
   }
   const attempt = message.attempt ?? 0;
   context.storage.transactionSync(() =>
@@ -1131,7 +1134,12 @@ async function adderGoneStep(
       try {
         await tellAdderGone(context, orgId, at, token);
       } catch (error) {
-        console.error("runner/adder-gone: an organization", orgId, error);
+        console.error(
+          failureLine(
+            `runner/adder-gone: an organization ${String(orgId)}`,
+            error,
+          ),
+        );
         context.storage.transactionSync(() =>
           adderGoneOrgLater(context, { at, orgId, attempt: 0 }),
         );
@@ -1152,7 +1160,9 @@ async function adderGoneStep(
         ),
       );
   } catch (error) {
-    console.error("runner/adder-gone: failed", personId, error);
+    console.error(
+      failureLine(`runner/adder-gone: failed ${String(personId)}`, error),
+    );
     context.storage.transactionSync(() =>
       adderGoneLater(
         context,
@@ -1173,7 +1183,9 @@ async function adderGoneOrgStep(
   try {
     await tellAdderGone(context, orgId, at, await adderGoneSeal(context));
   } catch (error) {
-    console.error("runner/adder-gone-org: failed", orgId, error);
+    console.error(
+      failureLine(`runner/adder-gone-org: failed ${String(orgId)}`, error),
+    );
     context.storage.transactionSync(() =>
       adderGoneOrgLater(context, { at, orgId, attempt: attempt + 1 }),
     );

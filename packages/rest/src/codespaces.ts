@@ -28,6 +28,7 @@
 //
 // States are GitHub's, as the machine's transitions were last told to the agent's Account and its home
 // Tenant's listing: no read asks a container, and a list says the same as one codespace's read.
+import { failureLine } from "@githost/lib/failure-line";
 import { codespaceAct, getCodespace } from "@githost/auth/session-client";
 import type * as Session from "@githost/auth/session";
 import { connectionOf, type CodespaceConnection } from "./connection.ts";
@@ -381,7 +382,12 @@ async function agentsMachines(
     const tenantId = owners[i] ?? 0;
     if (r.status === "fulfilled") return [{ tenantId, page: r.value }];
     if (tenantId === viewer.accountId) throw r.reason;
-    console.error("codespaces: an organization's listing", tenantId, r.reason);
+    console.error(
+      failureLine(
+        `codespaces: an organization's listing ${String(tenantId)}`,
+        r.reason,
+      ),
+    );
     return [];
   });
   // Only the person whose Claude login one runs on may open it, and in an organization only the person

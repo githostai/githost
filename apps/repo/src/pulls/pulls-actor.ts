@@ -7,6 +7,7 @@
 // - pulls/files, a moved head's or base's follow-up: comments on whole files that have left the
 //   pull request (pulls-files.ts).
 // - pulls/commits, a merge's follow-up: the commits it brought in (pulls-commits.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesClosing from "../issues/issues-closing.ts";
@@ -43,8 +44,7 @@ function receivePullsSweep(
     PullsOps.sweep({ context, claims: undefined, iss: undefined }, now);
   } catch (error) {
     console.error(
-      "pulls/sweep failed; retrying in an hour:",
-      error instanceof Error ? error.message : String(error),
+      failureLine("pulls/sweep failed; retrying in an hour", error),
     );
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,

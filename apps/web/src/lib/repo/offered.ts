@@ -1,5 +1,6 @@
 // The offered mods' files (./mods-offered.ts), in their order; and adding one, or taking any mod out: one commit
 // to the default branch, or where a rule protects it, to a new branch for a pull request (githost#881).
+import { failureLine } from "@githost/lib/failure-line";
 import type { PastTrial } from "@githost/repo/pushhooks";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import {
@@ -148,7 +149,7 @@ export async function tryMadeUp(
     try {
       return { kind: "failed", words: [failure(e)] };
     } catch (fault) {
-      console.error(`tryMadeUp: ${mod.file}:`, fault);
+      console.error(failureLine(`tryMadeUp: ${mod.file}`, fault));
       return { kind: "failed", words: ["Try again in a moment."] };
     }
   }

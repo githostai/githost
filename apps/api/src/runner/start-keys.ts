@@ -15,6 +15,7 @@
 //
 // Subrequests, at most 19: its home for where it was given one (1), the keys objects of SESSION_REPOS repositories
 // and MAX_ACCOUNTS accounts (1 each), and MAX_TOLD of those accounts told (1 each).
+import { failureLine } from "@githost/lib/failure-line";
 import type { DirectoryRepo } from "@githost/directory/read";
 import * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "@githost/repo/keys";
@@ -99,7 +100,7 @@ async function tellNearer(
       try {
         await KeysClient.nearer(access, { accountId }, { keys });
       } catch (error) {
-        console.error("start keys: a" + String(accountId), error);
+        console.error(failureLine("start keys: a" + String(accountId), error));
       }
     }),
   );

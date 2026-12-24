@@ -18,6 +18,7 @@
 //
 // Subrequests: the runner protocol 1, a key 1 (the machine's object, which asks githost once), the disk 1 (R2, a page of names included), Claude 3 (may it, the call, and what it
 // used, handed to the container's object after the answer ends, once more if that fails: 4).
+import { failureLine } from "@githost/lib/failure-line";
 import * as AgentLogin from "./agent-login.ts";
 import type { R2Bucket, R2Object } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
@@ -257,7 +258,9 @@ async function saveDisk(
     const { size, at } = await egress.saveDisk();
     return Response.json({ size, at });
   } catch (error) {
-    console.error("codespace disk: not saved", egress.of.runnerId, error);
+    console.error(
+      failureLine(`codespace disk: not saved ${egress.of.runnerId}`, error),
+    );
     throw new HttpError({
       status: 503,
       type: "not-saved",
@@ -310,9 +313,10 @@ async function keep(
     await egress.sleep().catch((error: unknown) => {
       // Its checks still end it: githost answers them as for any codespace whose access has ended.
       console.error(
-        "codespace keep: not put to sleep",
-        egress.of.runnerId,
-        error,
+        failureLine(
+          `codespace keep: not put to sleep ${egress.of.runnerId}`,
+          error,
+        ),
       );
     });
   return response;
@@ -378,7 +382,12 @@ async function claude(
       message === undefined ? undefined : { call, ...message.named },
     );
   } catch (error) {
-    console.error("agent-egress: may it spend", egress.of.agentId, error);
+    console.error(
+      failureLine(
+        `agent-egress: may it spend ${String(egress.of.agentId)}`,
+        error,
+      ),
+    );
     if (!request.bodyUsed) await request.body?.cancel();
     // Claude Code tries again after a 503, and it's githost that's away, not the key.
     return claudeError(

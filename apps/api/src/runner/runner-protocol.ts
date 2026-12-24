@@ -76,6 +76,7 @@
 // TAKE_RETRIES times, which its route declares.
 //
 // Access ends: with the take, within WAIT_MAX_S. A computer's own socket is its queue's (repo's link-ops.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import { cannotStartOf } from "@githost/lib/cannot-start";
 import { diskLargestOf } from "@githost/lib/disk-largest";
 import { ciTake } from "./ci-take.ts";
@@ -1584,7 +1585,7 @@ async function credential(
   } catch (error) {
     if (error instanceof HttpError && error.status === 404)
       throw refuse(404, "Not Found");
-    console.error("runner credential: can't be asked", error);
+    console.error(failureLine("runner credential: can't be asked", error));
     return answer(
       { error: "githost couldn't check this codespace's access just now" },
       503,

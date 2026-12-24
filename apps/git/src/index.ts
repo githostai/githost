@@ -7,6 +7,7 @@
 // cached seal; verify, when none is cached or its agent's grant changed since); and one to
 // RepoService (the refs, the fetch or the push); then at most two more calls (grant-pending's
 // waits) and one more verify (grant-stale, or repo refusing a cached seal): 7 (routes.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import type { ExportedHandler } from "@cloudflare/workers-types";
 import * as LfsClient from "@githost/repo/lfs-client";
 import { packsClient } from "@githost/repo/packs-client";
@@ -50,7 +51,7 @@ export default {
       return res;
     } catch (e) {
       const res = failedResponse(e);
-      console.error(`git: ${String(res.status)} for ${where}:`, e);
+      console.error(failureLine(`git: ${String(res.status)} for ${where}`, e));
       logRequest(req, res.status);
       return res;
     }

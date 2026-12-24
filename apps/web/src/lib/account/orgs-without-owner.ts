@@ -13,6 +13,7 @@
 // Bounds, in subrequests: orgsWithoutOwner and ownsAlone 2 (auth, the directory), and while some haven't
 // told, 2 + ASKED more (which they are, those few, the list again); nameOwner 3 (auth, the directory, the
 // Tenant); agentsStopped and madeAgentsFor 1 (the directory), the first beside ownsAlone, which asks auth; agentsMadeBy 3 (auth, the directory twice); revokePerson 4 (the directory twice, the caller's seal, the person's Account).
+import { failureLine } from "@githost/lib/failure-line";
 import * as ServiceClient from "@githost/auth/service-client";
 import {
   agentsBelow,
@@ -75,7 +76,9 @@ async function settled(
   );
   for (const t of told)
     if (t.status === "rejected")
-      console.error("orgs-without-owner: an organization's owners", t.reason);
+      console.error(
+        failureLine("orgs-without-owner: an organization's owners", t.reason),
+      );
   return await read();
 }
 

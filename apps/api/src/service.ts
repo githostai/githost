@@ -5,6 +5,7 @@
 //
 // Unasked calls: one, after the answer: a conditional read that turned out not to be a 304 is charged to its key's
 // limiter (rate-http.ts settleRate).
+import { failureLine } from "@githost/lib/failure-line";
 import { answeringWithin } from "@githost/lib/answer-within";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { isWikiNamed, reads, type Reads } from "@githost/directory/read";
@@ -3053,7 +3054,7 @@ async function answerApiRequest(
       return settleRate(request, refusedResponse(thrown), after);
     const error = await silenceFor({ env, directory, request, url }, thrown);
     if (!(error instanceof HttpError) || error.status === 500)
-      console.error(error);
+      console.error(failureLine("unexpected error", error));
     return settleRate(
       request,
       await conventional(

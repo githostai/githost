@@ -18,6 +18,7 @@
 // the least recently used ready entries are evicted to make room (their R2 delete queued), or the
 // reservation is refused. The parts an upload may send are the reservation's size in CACHE_PART parts; complete
 // checks the size that arrived.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as Queue from "@githost/lib/queue";
@@ -77,10 +78,7 @@ async function receiveAbandon(
     .resumeMultipartUpload(open.key, open.uploadId)
     .abort()
     .catch((error: unknown) => {
-      console.error(
-        "ci/abandon-cache: abort failed:",
-        error instanceof Error ? error.message : String(error),
-      );
+      console.error(failureLine("ci/abandon-cache: abort failed", error));
     });
 }
 

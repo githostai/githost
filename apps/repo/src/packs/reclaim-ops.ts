@@ -23,6 +23,7 @@
 // (collect-ops.ts) deletes the owner's garbage only once the ledger says no member borrows it, so
 // what a fork reaches stays stored. The cost is storage: an old pack lives as long as a fork lists
 // it, as GitHub keeps what any fork in a network reaches.
+import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import {
   type Job,
@@ -436,7 +437,10 @@ async function rebase(context: Repo.Context, by: ShownBy): Promise<void> {
     );
   } catch (error) {
     console.warn(
-      `packs: r${String(context.entity.repoId)}'s roots object not stored: ${error instanceof Error ? error.message : String(error)}`,
+      failureLine(
+        `packs: r${String(context.entity.repoId)}'s roots object not stored`,
+        error,
+      ),
     );
     return;
   }

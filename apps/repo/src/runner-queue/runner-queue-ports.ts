@@ -1,6 +1,7 @@
 // The RunnerQueue's ports as the Worker wires them: the session-moved queue, the engine's container
 // for a `container` runner, and the Tenant read an owner check may need (an org's owners). Each is one subrequest; a route makes at most one
 // (runner-queue-routes.ts).
+import { failureLine } from "@githost/lib/failure-line";
 import type { Env } from "../cloudflare.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { causeOfWire, type Cause } from "@githost/lib/causes";
@@ -110,7 +111,9 @@ async function taken(
     if (res.ok) return text;
     console.error("runner-queue " + path, runner.runnerId, res.status, text);
   } catch (error) {
-    console.error("runner-queue " + path + " " + runner.runnerId, error);
+    console.error(
+      failureLine("runner-queue " + path + " " + runner.runnerId, error),
+    );
   }
   return undefined;
 }
@@ -126,7 +129,9 @@ async function forget(
     return { ran: ran === undefined ? undefined : Parse.parseRan(ran) };
   } catch (error) {
     // It's taken all the same: nothing is charged for a run it doesn't say.
-    console.error("runner-queue forget: its answer", runner.runnerId, error);
+    console.error(
+      failureLine(`runner-queue forget: its answer ${runner.runnerId}`, error),
+    );
     return { ran: undefined };
   }
 }
@@ -154,7 +159,7 @@ async function boot(env: Env, runner: Ctx.Boot): Promise<Ctx.Booted> {
       ...(cause === null ? {} : { cause }),
     };
   } catch (error) {
-    console.error("runner-queue boot " + runner.runnerId, error);
+    console.error(failureLine("runner-queue boot " + runner.runnerId, error));
     return { kind: "retry", error: "the container service didn't answer" };
   }
 }
@@ -282,7 +287,9 @@ function portsFromEnv(env: Env): Ctx.Ports {
         if (error instanceof HttpError && error.type === "over-limit")
           return error;
         // No answer: what's used is still charged, so the container isn't held up for it.
-        console.error("runner-queue admit minutes", tenantId, error);
+        console.error(
+          failureLine(`runner-queue admit minutes ${String(tenantId)}`, error),
+        );
         return null;
       }
     },
@@ -300,7 +307,12 @@ function portsFromEnv(env: Env): Ctx.Ports {
           },
         );
       } catch (error) {
-        console.error("runner-queue place", tenantId, holder, error);
+        console.error(
+          failureLine(
+            `runner-queue place ${String(tenantId)} ${holder}`,
+            error,
+          ),
+        );
         return undefined;
       }
     },

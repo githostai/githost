@@ -6,6 +6,7 @@
 // Calls, past the route's own, with each function's in secrets.ts. At an account: the list 2; a secret's form 9
 // at a person's, 6 at an organization's (2 more for a Claude key: who starts once it's there); a save 4, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
 // repository: the list 1, the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
+import { failureLine } from "@githost/lib/failure-line";
 import type { AstroGlobal } from "astro";
 import {
   LOGIN_NAME,
@@ -587,7 +588,7 @@ async function reply(
     );
     return true;
   } catch (e) {
-    console.error("secret set, its reply not posted", e);
+    console.error(failureLine("secret set, its reply not posted", e));
     return false;
   }
 }

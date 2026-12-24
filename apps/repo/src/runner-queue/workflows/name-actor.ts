@@ -5,6 +5,7 @@
 //
 // - await ports.tellName: one call to the repository's object. The computer may be renamed again meanwhile, which
 //   queues its own messages.
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -45,7 +46,9 @@ async function receiveNameMessage(
   try {
     await context.ports.tellName(repoId, { runnerId, ownerId, name });
   } catch (error) {
-    console.error("runner " + runnerId + ": telling its name", error);
+    console.error(
+      failureLine("runner " + runnerId + ": telling its name", error),
+    );
     // The repository is gone. Or it's still on the last release, which has no such route, so it's asked again.
     if (
       error instanceof HttpError &&

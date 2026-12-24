@@ -5,6 +5,7 @@
 //
 // Bounds, in subrequests: the repository (2), then one call to RepoService or the repository's
 // object. RepoService's own calls are its own (images-routes.ts: an upload 3, a read 2).
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as ImagesClient from "@githost/repo/images-client";
 import {
@@ -103,7 +104,7 @@ export async function uploadFrom(
   } catch (e) {
     if (e instanceof HttpError && e.status < 500)
       return said(e.status, uploadWords(e));
-    console.error("images: upload failed", e);
+    console.error(failureLine("images: upload failed", e));
     return said(502, "It didn't upload. Try again.");
   }
 }
@@ -240,7 +241,7 @@ export async function deleteFrom(
             ? "The image is gone already."
             : e.message,
       );
-    console.error("images: delete failed", e);
+    console.error(failureLine("images: delete failed", e));
     return said(502, "It wasn't deleted. Try again.");
   }
 }
