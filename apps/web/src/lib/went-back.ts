@@ -80,7 +80,7 @@ export function freshWhenBack(answered: boolean): void {
         [...document.querySelectorAll("input, textarea, select")].some(
           isChanged,
         ) || wouldAsk();
-      if (answered || begun || passOver()) return;
+      if (begun || passOver() || answered) return;
       if (isStale(was, changed)) location.reload();
     });
   });

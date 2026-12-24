@@ -1,42 +1,45 @@
 // After a comment, githost sends the browser to the same page again, and the browser keeps the page from before it as a
-// step of its own: Back showed the same issue once more for each comment (githost#1045). So the step a box was sent from
-// is marked once what it held is posted, and landing on a marked step goes on the way the reader was going. Sending is
-// left as it is: with no script, or in a browser that doesn't say which step it's on, Back does what it always did.
+// step of its own: Back showed the same issue once more for each comment (githost#1045). So the step such a form was sent
+// from is marked once it's done, and landing on a marked step goes on the way the reader was going. Sending is left as it
+// is: with no script, or in a browser that doesn't say which step it's on, Back does what it always did.
+//
+// It's for a form that has nothing left in it to come back to: one with a box that empties itself once sent (`data-keep`),
+// or that says so (`data-pass-over`). What answers it says `?done=`, at an address that differs before the `#` from the
+// page's others: Safari takes two that differ only after it for one page, and runs nothing as Back goes between them.
 import { justDone } from "./came-back.ts";
 
 const KEY = "githost:sent-from";
 const MOST = 50;
 
 export interface Steps {
-  /** The step a box is being sent from, until the page that answers says it's done. */
-  readonly leaving: { readonly step: string; readonly path: string } | null;
+  /** The step a form is being sent from, until the page that comes next says whether it's done. */
+  readonly leaving: string | null;
   /** Those sent from, oldest first. */
   readonly passed: readonly string[];
 }
-const NONE: Steps = { leaving: null, passed: [] };
 
-/** `steps` once a page is shown at `path`, which `done` says answers a post that was done. */
-export function arrived(steps: Steps, path: string, done: boolean): Steps {
-  const { leaving, passed } = steps;
-  if (leaving === null) return steps;
+interface Step {
+  readonly key: string;
+  /** Where it is among the tab's steps. */
+  readonly index: number;
+}
+
+/** `steps` once the next page is shown, which `done` says answers a form that was done. */
+export function arrived({ leaving, passed }: Steps, done: boolean): Steps {
   return {
     leaving: null,
     passed:
-      done && leaving.path === path
-        ? [...passed.filter((s) => s !== leaving.step), leaving.step].slice(
-            -MOST,
-          )
+      done && leaving !== null
+        ? [...passed.filter((s) => s !== leaving), leaving].slice(-MOST)
         : passed,
   };
 }
 
-/**
- * Which way to go on from `here`, where the reader has just landed from `from`; null: stay.
- */
+/** Which way to go on from `here`, where the reader has just landed from `from`; null: stay. */
 export function wayOn(
   passed: readonly string[],
-  here: { readonly key: string; readonly index: number },
-  from: { readonly key: string; readonly index: number },
+  here: Step,
+  from: Step,
 ): "back" | "forward" | null {
   if (!passed.includes(here.key) || here.key === from.key) return null;
   return from.index > here.index ? "back" : "forward";
@@ -45,22 +48,17 @@ export function wayOn(
 function read(): Steps {
   try {
     const d = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as {
-      leaving?: { step?: unknown; path?: unknown } | null;
+      leaving?: unknown;
       passed?: unknown;
     } | null;
-    const step = d?.leaving?.step;
-    const path = d?.leaving?.path;
     return {
-      leaving:
-        typeof step === "string" && typeof path === "string"
-          ? { step, path }
-          : null,
+      leaving: typeof d?.leaving === "string" ? d.leaving : null,
       passed: Array.isArray(d?.passed)
         ? d.passed.filter((s) => typeof s === "string")
         : [],
     };
   } catch {
-    return NONE;
+    return { leaving: null, passed: [] };
   }
 }
 
@@ -76,13 +74,6 @@ function write(steps: Steps): void {
 const stepNow = (): NavigationHistoryEntry | null | undefined =>
   "navigation" in window ? window.navigation.currentEntry : undefined;
 
-/** A box on this page is being sent, with `form`. */
-export function sentFrom(form: HTMLFormElement): void {
-  const step = stepNow();
-  if (step == null || form.method !== "post") return;
-  write({ ...read(), leaving: { step: step.key, path: location.pathname } });
-}
-
 /** Goes on where this page was landed on by Back or Forward and is one to pass over: whether it does. */
 export function passOver(): boolean {
   const here = stepNow();
@@ -95,9 +86,23 @@ export function passOver(): boolean {
   return way !== null;
 }
 
-/** On every page: marks the step a box was just sent from, and passes over one that was. */
+/** On every page: marks the step a form was just sent from, and passes over one that was. */
 export function passSent(): void {
   if (stepNow() == null) return;
-  write(arrived(read(), location.pathname, justDone()));
+  const steps = read();
+  if (steps.leaving !== null) write(arrived(steps, justDone()));
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    const here = stepNow();
+    if (
+      here != null &&
+      !e.defaultPrevented &&
+      form instanceof HTMLFormElement &&
+      form.method === "post" &&
+      (form.matches("[data-pass-over]") ||
+        form.querySelector("[data-keep]") !== null)
+    )
+      write({ ...read(), leaving: here.key });
+  });
   passOver();
 }

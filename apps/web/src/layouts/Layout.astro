@@ -146,7 +146,7 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
       // Gone back to after a change, a page is read again: the browser would show it as it was.
       freshWhenBack(answered);
       // And Back passes over the page a comment was sent from, which is this one before the comment.
-      if (!answered) passSent();
+      passSent();
       // Progressive enhancement only: every menu (a popover) and the drawer (a <dialog>) work
       // without this.
       // 1. After a form post redirects back, move focus to its outcome (data-focus-on-load), so

@@ -1,26 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrived, type Steps, wayOn } from "../src/lib/pass-over.ts";
+import { arrived, wayOn } from "../src/lib/pass-over.ts";
 
-const ISSUE = "/acme/web/issues/4";
-const leaving = (step: string, passed: string[] = []): Steps => ({
-  leaving: { step, path: ISSUE },
-  passed,
-});
-
-void test("the step a comment was sent from is passed over once the comment is posted, and not before", () => {
-  assert.deepEqual(arrived(leaving("a"), ISSUE, true), {
+void test("the step a form was sent from is passed over once it's done, and not before", () => {
+  assert.deepEqual(arrived({ leaving: "a", passed: [] }, true), {
     leaving: null,
     passed: ["a"],
   });
-  assert.deepEqual(arrived(leaving("b", ["a"]), ISSUE, true).passed, [
+  assert.deepEqual(arrived({ leaving: "b", passed: ["a"] }, true).passed, [
     "a",
     "b",
   ]);
-  // Refused, or gone elsewhere before it answered, or a new issue, whose form somebody may want again.
-  assert.deepEqual(arrived(leaving("a"), ISSUE, false).passed, []);
-  assert.deepEqual(arrived(leaving("a"), "/acme/web", true).passed, []);
-  assert.equal(arrived(leaving("a"), "/acme/web", true).leaving, null);
+  // Refused: the page it comes back to has the words in it, and the one before may be wanted.
+  assert.deepEqual(arrived({ leaving: "a", passed: [] }, false), {
+    leaving: null,
+    passed: [],
+  });
+  assert.deepEqual(arrived({ leaving: null, passed: ["a"] }, true).passed, [
+    "a",
+  ]);
 });
 
 void test("landing on one goes on the way the reader was going", () => {
