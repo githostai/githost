@@ -1162,7 +1162,7 @@ fn keep_inner(
         let sent = to_lfs(repo_dir, &large, &snap.left_out, ctx, &url, http);
         let (whole, late) = (sent.whole, sent.late);
         unsent = late;
-        if !sent.there.is_empty() {
+        if !sent.looked.is_empty() {
             noted.clear();
             // Before the next is made: each may hold half a gigabyte.
             snap.data.clear();
@@ -1171,7 +1171,7 @@ fn keep_inner(
                 repo_dir,
                 &apart,
                 ctx.limits,
-                Reads::All(&was, &sent.there),
+                Reads::All(&was, &sent.looked),
                 &mut noted,
             )?;
         }
@@ -1751,10 +1751,14 @@ fn within(workdir: &Path, at: &Path) -> Option<String> {
     name_of(at.strip_prefix(workdir.real().ok()?).ok()?)
 }
 
+/// Files that were read whole for Git LFS, by name: the pointer of each that's there now, which is taken for it, or
+/// why it couldn't be read.
+type Looked = BTreeMap<String, std::io::Result<crate::lfs::Pointer>>;
+
 /// What became of a clone's uncommitted files that belong in Git LFS.
 struct ToLfs {
-    /// The pointer each has there now.
-    there: BTreeMap<String, crate::lfs::Pointer>,
+    /// Those that are there, and those too large to go whole that couldn't be read.
+    looked: Looked,
     /// Those that aren't there.
     whole: Vec<String>,
     /// Why one that can't go whole with the rest isn't there yet.
@@ -1771,11 +1775,11 @@ fn to_lfs(
     url: &str,
     http: &ureq::Agent,
 ) -> ToLfs {
-    use crate::lfs_send::{File, Not, Time, Why, send};
+    use crate::lfs_send::{File, Not, Time, send};
     let refname = format!("refs/heads/{}", ctx.branch);
     let left = ctx.until.saturating_duration_since(Instant::now());
     let mut out = ToLfs {
-        there: BTreeMap::new(),
+        looked: BTreeMap::new(),
         whole: Vec::new(),
         late: None,
     };
@@ -1799,10 +1803,8 @@ fn to_lfs(
                     Ok(is) => is,
                     Err(e) => {
                         // One that goes whole is read again for that, which says so.
-                        if left_out.contains(name) && !shut(&e) {
-                            let why = format!("couldn't be read just now: {e}");
-                            more(&mut why_late, Why::Other, &why);
-                            late.push(said_path(name));
+                        if left_out.contains(name) {
+                            out.looked.insert(name.clone(), Err(e));
                         }
                         return None;
                     }
@@ -1823,7 +1825,7 @@ fn to_lfs(
         for (name, f) in files {
             match not.get(&f.is.oid) {
                 None => {
-                    out.there.insert(name.clone(), f.is);
+                    out.looked.insert(name.clone(), Ok(f.is));
                 }
                 Some(Not::Yet(why, said)) if left_out.contains(name) => {
                     more(&mut why_late, *why, said);
@@ -2673,8 +2675,8 @@ pub const RUNNERS_OWN: &str = ".xdg";
 /// taken as that, at any size, and counts toward no limit, since it's in the clone's history already.
 #[derive(Clone, Copy)]
 enum Reads<'a> {
-    /// With the files that are in Git LFS already, by name: each is taken as its pointer.
-    All(&'a Files, &'a BTreeMap<String, crate::lfs::Pointer>),
+    /// With what came of sending files to Git LFS.
+    All(&'a Files, &'a Looked),
     Names(&'a Files),
 }
 
@@ -2754,8 +2756,8 @@ fn snapshot(
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
     let none = BTreeMap::new();
-    let (was, reads, in_lfs) = match reads {
-        Reads::All(was, in_lfs) => (was, true, in_lfs),
+    let (was, reads, looked) = match reads {
+        Reads::All(was, looked) => (was, true, looked),
         Reads::Names(was) => (was, false, &none),
     };
     let mut attributes = repo
@@ -2875,12 +2877,19 @@ fn snapshot(
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());
             }
-            if let Some(p) = in_lfs.get(rel) {
-                let data = p.text().into_bytes();
-                let id = hash(Kind::Blob, &data)?;
-                snap.files.insert(rel.to_string(), (mode, id));
-                snap.data.insert(id, data);
-                return Ok(());
+            match looked.get(rel) {
+                Some(Ok(p)) => {
+                    let data = p.text().into_bytes();
+                    let id = hash(Kind::Blob, &data)?;
+                    snap.files.insert(rel.to_string(), (mode, id));
+                    snap.data.insert(id, data);
+                    return Ok(());
+                }
+                Some(Err(e)) => {
+                    as_it_was(snap, e);
+                    return Ok(());
+                }
+                None => {}
             }
             // Before its size: one that can't be opened can't be downloaded either.
             let mut file = match open_itself(&path) {
@@ -3176,6 +3185,38 @@ mod tests {
         let (done, waits) = (kept(None), kept(Some("a.bin couldn't be read just now")));
         assert!(done.is_done() && !waits.is_done());
         assert_eq!(work_of(&[done, waits], false), "later");
+    }
+
+    /// One is opened and never read to its end before it's sent, so a disk that fails partway shows only then.
+    #[test]
+    fn a_large_file_that_fails_partway_is_named_as_one_that_couldnt_be_read_and_holds_up_nothing() {
+        let root = std::env::temp_dir().join(format!("githostd-partway-{}", std::process::id()));
+        let repo = gix::init(&root).unwrap();
+        std::fs::write(root.join("a.bin"), [0; 64]).unwrap();
+        std::fs::write(root.join("notes.md"), "notes").unwrap();
+        let lim = Limits {
+            file_bytes: 32,
+            ..Limits::default()
+        };
+        let before = (0o100644, ObjectId::null(gix::hash::Kind::Sha1));
+        let was = Files::from([("a.bin".to_string(), before)]);
+        let look = |looked: &Looked| {
+            let mut notes = Vec::new();
+            let snap = snapshot(&repo, &root, &[], lim, Reads::All(&was, looked), &mut notes);
+            (snap.unwrap(), notes)
+        };
+        let (snap, notes) = look(&Looked::new());
+        assert_eq!(snap.left_out, ["a.bin"]);
+        assert!(snap.again.is_none() && says_left_out(&notes[0]));
+        let failed = std::io::Error::other("the disk said no");
+        let (snap, notes) = look(&Looked::from([("a.bin".to_string(), Err(failed))]));
+        assert!(snap.left_out.is_empty() && notes.is_empty(), "{notes:?}");
+        assert_eq!(snap.unread, ["a.bin"]);
+        let again = snap.again.unwrap();
+        assert!(again.contains("a.bin couldn't be read just now"), "{again}");
+        assert_eq!(snap.files["a.bin"], before);
+        assert!(snap.files.contains_key("notes.md"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
