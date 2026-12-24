@@ -99,6 +99,7 @@ export interface KeyHolder {
   readonly until: number | null;
   /** Stopped or paused by somebody: it uses no key until it's started again. */
   readonly stopped: boolean;
+  readonly givenAt: number;
   /** Undefined for one that has never started, or where that isn't known. */
   readonly runsOn: RunsOn | undefined;
   /** When it last sent a request with it in each place it was working, latest first. */
@@ -120,6 +121,7 @@ export interface KeyPassed {
   /** It passed the key on in its turn, so others lose it with it. */
   readonly passedOn: boolean;
   readonly stopped: boolean;
+  readonly givenAt: number;
   /** When it last sent a request with it in each place, latest first. */
   readonly used: KeyHolder["used"];
 }
@@ -230,17 +232,59 @@ export function whoHas(held: KeyHeld, now: number) {
   };
 }
 
-const WEEK = 7 * 24 * 60 * 60_000;
+const DAY = 24 * 60 * 60_000;
+const WEEK = 7 * DAY;
+/** How long the record of a key's use goes back. */
+const RECORD = 90 * DAY;
 
-/** What somebody about to take the key from everyone wants to know: whose work stops, and what that leaves alone. */
-export function beforeTakingAll(agents: readonly KeyHolder[], now: number) {
-  const byName = agents.flatMap((h) => [h, ...h.passedTo]);
+/** Whether nothing in the record since `givenAt` means it was never used since: past the record, only that long. */
+export const recordHasAll = (givenAt: number, now: number): boolean =>
+  givenAt > now - RECORD;
+
+/**
+ * Whose work stops when a key goes, for somebody who'd warn them: the agents that used it in the last week, latest
+ * first, named while they're few. Undefined where no agent has it. `through`: some have it through a repository
+ * alone, and who they are isn't known here.
+ */
+export function latelyText(
+  agents: readonly {
+    readonly login: string | undefined;
+    readonly at: number | null;
+  }[],
+  now: number,
+  through = false,
+): string | undefined {
+  if (agents.length === 0) return undefined;
+  const used = agents
+    .flatMap((a) =>
+      a.at === null || a.at <= now - WEEK ? [] : [{ ...a, at: a.at }],
+    )
+    .toSorted((a, b) => b.at - a.at);
+  const shown = used
+    .slice(0, used.length > 5 ? 4 : 5)
+    .map((a) => a.login ?? "an agent that's gone");
+  const more = used.length - shown.length;
+  const who =
+    used.length === 0
+      ? "No agent"
+      : names.format([...shown, ...(more > 0 ? [`${String(more)} more`] : [])]);
+  return `${who} used it in the last 7 days${through ? ", not counting those that have it through a repository" : ""}.`;
+}
+
+/** What somebody about to take the key from everyone, or remove it, wants to know: whose work stops, and what that leaves alone. */
+export function beforeTakingAll(
+  agents: readonly KeyHolder[],
+  now: number,
+  through: boolean,
+) {
   return {
-    /** How many of the agents that have it by name used it in the last week; undefined where there are none. */
-    lately:
-      byName.length === 0
-        ? undefined
-        : byName.filter((h) => h.used.some((u) => u.at > now - WEEK)).length,
+    lately: latelyText(
+      agents
+        .flatMap((h) => [h, ...h.passedTo])
+        .map((h) => ({ login: h.login, at: h.used[0]?.at ?? null })),
+      now,
+      through,
+    ),
     /** Whose other keys of the same name some of them use instead, each once. */
     others: [
       ...new Set(

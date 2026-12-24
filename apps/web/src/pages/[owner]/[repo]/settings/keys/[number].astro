@@ -11,6 +11,7 @@ import IdentityMark from "../../../../../components/IdentityMark.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import KeyGive from "../../../../../components/keys/KeyGive.astro";
 import KeyItself from "../../../../../components/keys/KeyItself.astro";
+import KeyUnused from "../../../../../components/keys/KeyUnused.astro";
 import KeyUses from "../../../../../components/keys/KeyUses.astro";
 import TakeFromAll from "../../../../../components/keys/TakeFromAll.astro";
 import KeyTakenFrom from "../../../../../components/keys/KeyTakenFrom.astro";
@@ -27,7 +28,7 @@ import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyP
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { ownedBy } from "../../../../../lib/people-box/login-text";
-import { notSetText, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
+import { latelyText, notSetText, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pageAt } from "../../../../../lib/caught-page";
 
@@ -219,6 +220,7 @@ const has = new Set(users.map((u) => u.login));
 const choices = may.logins.filter((l) => !has.has(l));
 const from = (u: KeyUser) => `Given by ${u.fromViewer ? "you" : (u.from ?? "someone who's gone")}`;
 const now = Date.now();
+const lately = latelyText(users.filter((u) => u.until === null || u.until > now).map((u) => ({ login: u.login, at: u.lastUsedAt })), now);
 // Who used it: loaded on press (`?uses=1`), never with a form open, so the page stays at its ceiling (+2:
 // the record and its agents' names). A key nothing has used has no record to load.
 const showUses = q.get("uses") === "1" && open === undefined && key.lastUsedAt !== null;
@@ -252,7 +254,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
         <h2 id="who-h">Who may use it</h2>
         {several && !takingAll && <Button size="sm" href={`${here}?confirm=take-all#take`}>Take it from everyone…</Button>}
       </div>
-      {takingAll && <TakeFromAll here={here} name={key.name} from={everyone} />}
+      {takingAll && <TakeFromAll here={here} name={key.name} from={everyone} lately={lately} />}
       <p class="set-sub">They can do anything with it that's allowed below.</p>
       <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="who-h">
@@ -327,7 +329,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
                     <IdentityMark name={u.login ?? "?"} kind={u.login === undefined ? "unknown" : "Bot"} size={32} />
                     <div class="set-row-main">
                       <p class="set-row-h">{u.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(u.login, "Bot")}>{u.login}</a>}</p>
-                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.lastUsedAt === null ? "Not used yet" : <>Used <Time at={u.lastUsedAt} /></>}</p>
+                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.lastUsedAt === null ? <KeyUnused givenAt={u.givenAt} /> : <>Used <Time at={u.lastUsedAt} /></>}</p>
                       {notSetText(u.there, u.lastUsedAt) !== undefined && <p class="set-row-d key-fact">{notSetText(u.there, u.lastUsedAt)}</p>}
                     </div>
                   </div>
@@ -353,7 +355,7 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
 
     <KeyUses here={here} lastUsedAt={key.lastUsedAt} uses={uses} repo={repo} />
     <KeyWhere here={here} name={key.name} version={key.version} where={where} open={open === "where"} typed={typed} problems={problems} focus={focus} />
-    <KeyItself here={here} held={key} open={open === "key"} removing={removing} inUse={users.length > 0 || key.workflows !== null || key.mirror !== null} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} can use it now. Its` : `${String(users.length)} agents can use it now. Their`} next use will fail.`}</KeyItself>
+    <KeyItself here={here} held={key} open={open === "key"} removing={removing} inUse={users.length > 0 || key.workflows !== null || key.mirror !== null} problems={problems}>{users.length === 0 ? "No agent may use it." : `${users.length === 1 ? `${shown(users[0]!)} can use it now. Its` : `${String(users.length)} agents can use it now. Their`} next use will fail. ${lately ?? ""}`}</KeyItself>
   </div>
 </KeysFrame>
 <style>
