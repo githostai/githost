@@ -3285,6 +3285,15 @@ class TenantDomain extends DurableObject<Env> {
             return MachineTimeOps.most(sql, rates(), now);
           }),
         );
+      case "GET /usage/machines/workflow": {
+        TenantAuth.requireOwner(access, "read");
+        const url = new URL(request.url);
+        const repoId = Number(url.searchParams.get("repoId"));
+        const path = url.searchParams.get("path");
+        if (!isId(repoId) || path === null || path === "")
+          return contract("a workflow's use takes ?repoId=&path=");
+        return json(MachineTimeOps.workflow(sql, repoId, path, now));
+      }
       case "PUT /usage/machines":
       case "PUT /usage/machines/own": {
         const whose = key === "PUT /usage/machines" ? "site" : "own";

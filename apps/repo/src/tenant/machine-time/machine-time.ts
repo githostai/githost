@@ -80,6 +80,13 @@ interface MachineWorkflow {
   readonly ms: number;
 }
 
+/** `GET /usage/machines/workflow`: what one workflow used this month. */
+interface MachineWorkflowUse {
+  readonly jobs: number;
+  readonly ms: number;
+  readonly micros: number;
+}
+
 /** What one agent, one codespace of a person's own, or one workflow used this month. */
 type MachineUsed = (MachineUser | MachineWorkflow) & {
   readonly micros: number;
@@ -104,4 +111,5 @@ export type {
   MachineUser as User,
   MachineTimeState as State,
   MachineUsed as Used,
+  MachineWorkflowUse as WorkflowUse,
 };

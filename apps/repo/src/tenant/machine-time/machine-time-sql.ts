@@ -220,6 +220,25 @@ function selectMost(sql: SqlStorage, period: string, limit: number): Used[] {
   ];
 }
 
+/** What the workflow `path` of repository `repoId` was charged in `period`; null when nothing was. */
+function selectWorkflow(
+  sql: SqlStorage,
+  period: string,
+  repoId: number,
+  path: string,
+): MachineTime.WorkflowUse | null {
+  return (
+    sql
+      .exec<{ jobs: number; ms: number; micros: number }>(
+        "SELECT jobs, ms, micros FROM machine_workflows WHERE period = ? AND repo_id = ? AND path = ?",
+        period,
+        repoId,
+        path,
+      )
+      .toArray()[0] ?? null
+  );
+}
+
 /** A runner whose agent waits on the limit, and how many times it was refused. */
 type Wait = { readonly runnerId: string; readonly refused: number };
 
@@ -398,5 +417,6 @@ export {
   selectRunning,
   selectSpent,
   selectWaits,
+  selectWorkflow,
   setReachedAt,
 };
