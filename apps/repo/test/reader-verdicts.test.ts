@@ -712,3 +712,66 @@ describe("a verdict whose giver's access changed since", () => {
     expect(out).toEqual([[], ["changes requested"]]);
   });
 });
+
+describe("whether the caller's approval is all auto-merge waits for", () => {
+  it("is so for whoever's approval the gate would count, and only while merging is on and nothing else holds it", async () => {
+    const out = await withCollab((access) => {
+      const n = pull(access);
+      const says = (by: number, role: Role, teams: readonly number[] = []) =>
+        MergeOps.mergeBox(
+          access,
+          { ...merger, acting: acting(by, role) },
+          n,
+          teams,
+        ).approvalMerges;
+      const off = says(PERSON, "write");
+      autoMerge(access, n);
+      const on = {
+        writer: says(PERSON, "write"),
+        reader: says(OTHER, "read"),
+        author: says(AGENT, "write"),
+      };
+      review(access, n, OTHER, "write", "REQUEST_CHANGES");
+      const held = {
+        writer: says(PERSON, "write"),
+        // Their own approval takes the place of what they asked for.
+        asker: says(OTHER, "write"),
+      };
+      review(access, n, OTHER, "write", "APPROVE");
+      return { off, on, held, ready: says(PERSON, "write") };
+    });
+    expect(out).toEqual({
+      off: false,
+      on: { writer: true, reader: false, author: false },
+      held: { writer: false, asker: true },
+      // Nothing waits for them any more.
+      ready: false,
+    });
+  });
+
+  it("counts two approvals needed, and a code owner by their team", async () => {
+    const out = await withCollab((access) => {
+      const n = pull(access, {
+        reviews: { ...REVIEWS, count: 2, codeOwners: true },
+      });
+      // A writer who owns none of it.
+      const another = 1022;
+      autoMerge(access, n);
+      const says = (teams: readonly number[]) =>
+        MergeOps.mergeBox(
+          access,
+          {
+            ...merger,
+            acting: acting(OTHER, "write"),
+            reviewers: new Map([[another, true]]),
+          },
+          n,
+          teams,
+        ).approvalMerges;
+      const first = says([TEAM]);
+      review(access, n, another, "write", "APPROVE");
+      return [first, says([]), says([TEAM])];
+    });
+    expect(out).toEqual([false, false, true]);
+  });
+});

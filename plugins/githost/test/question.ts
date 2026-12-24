@@ -51,6 +51,8 @@ interface Case {
   headless?: boolean;
   /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
   window?: boolean;
+  /** In a window: the data rules there, or `unsaid` for what Claude Code itself says, which is nothing on a made-up sign-in. */
+  rules?: readonly string[] | "unsaid";
   /** What it does instead of running a command. */
   call?: string;
   /** The permission mode it's started in. */
@@ -75,6 +77,23 @@ const ASKS_TOUCH = {
 };
 /** The shape of a GitHub token, and nobody's. */
 const KEY = "ghp_" + "a1B2c3D4e5F6".repeat(3);
+
+/** Nothing of what's asked left, a yes on githost ran nothing, and the terminal still has the question. */
+const staysHere =
+  (hidden: "rule" | "unsaid") =>
+  ({ stub, ran, screen }: Ended): void => {
+    const [q] = stub.questions;
+    assert.equal(q?.args.hidden, hidden);
+    assert.deepEqual([q.args.tool, q.args.input], ["", ""]);
+    assert.equal(q.args.folder, undefined);
+    assert.equal(q.over, "only_there");
+    assert.equal(ran, false);
+    assert.match(screen, /proceed\?/);
+    assert.ok(
+      stub.carried.every((a) => !JSON.stringify(a).includes("touch")),
+      "the command never left",
+    );
+  };
 
 const CASES: Case[] = [
   {
@@ -199,6 +218,23 @@ const CASES: Case[] = [
       assert.equal(on?.over, "allowed");
       assert.equal(made("second"), true);
     },
+  },
+  {
+    name: "a data rule on what's said: githost hears that something is asked, and why it stays",
+    window: true,
+    rules: ["made-up"],
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 40,
+    holds: staysHere("rule"),
+  },
+  {
+    // Claude Code is asked for a minute first.
+    name: "nobody saying whether a data rule applies: githost hears that something is asked, and why it stays",
+    window: true,
+    rules: "unsaid",
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 100,
+    holds: staysHere("unsaid"),
   },
   {
     name: "a repository's settings that say a runner started it",
@@ -449,7 +485,9 @@ async function run(c: Case): Promise<string | undefined> {
       },
     }),
     "--plugin-dir",
-    c.window === true ? withoutRules(PLUGIN, base) : PLUGIN,
+    c.window === true && c.rules !== "unsaid"
+      ? withoutRules(PLUGIN, base, c.rules)
+      : PLUGIN,
     "--debug-file",
     join(base, "debug.log"),
   ];
