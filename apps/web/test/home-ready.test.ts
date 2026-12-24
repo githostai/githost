@@ -29,6 +29,7 @@ const group = (
     },
     ready_since: null,
     by: null,
+    agent_owner: null,
     mention: null,
     step: null,
     read: false,
@@ -74,6 +75,21 @@ void test("each ask says who asked, when that's known and it wasn't the reader",
     words("changes", null),
     "changes requested on your pull request",
   );
+});
+
+void test("an organization's agent is told from another person's (githost#1038)", () => {
+  const theirs = (type: "Organization" | "User") => {
+    const g = group("review", ["pull/3"]);
+    const asks = g.asks.map((a) => ({
+      ...a,
+      by: "harbor/ebb",
+      agent_owner: { login: "harbor", type },
+    }));
+    return readyOf({ groups: [{ ...g, asks }], more: false }, "ada").lines[0]
+      ?.organizations;
+  };
+  assert.equal(theirs("Organization"), true);
+  assert.equal(theirs("User"), undefined);
 });
 
 void test("a question is quoted, says who asked, and opens at the comment it's in", () => {

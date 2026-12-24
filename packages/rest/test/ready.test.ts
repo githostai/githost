@@ -64,6 +64,7 @@ void describe("listReady", () => {
       },
       ready_since: "2026-01-02T00:00:00Z",
       by: "hubber",
+      agent_owner: null,
       mention: {
         author: "mona/helper",
         quote: "@mona went with one",

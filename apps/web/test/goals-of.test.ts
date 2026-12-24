@@ -60,6 +60,20 @@ void test("each goal says how it ended, and the last is the one it has", () => {
   );
 });
 
+void test("an answer that was a merge says of what (githost#1038)", () => {
+  const merged: Goal.ActShown = {
+    ...base(2),
+    kind: "call",
+    verdict: "done",
+    reason: "Merged ines/maps#12.",
+    evidence: [],
+    overrules: null,
+    pull: { what: "merged", repo: "ines/maps", number: 12, at: 20 },
+  };
+  const [a] = goalsOf([merged, set(1, "a")], null, true).goals;
+  assert.deepEqual(a?.answers[0]?.pull, { repo: "ines/maps", number: 12 });
+});
+
 void test("a done that was overruled is its goal still", () => {
   assert.deepEqual(ends([call(4, "not_yet"), call(3, "done"), set(1, "a")]), [
     ["a", null],

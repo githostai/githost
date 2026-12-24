@@ -1,7 +1,7 @@
 ---
 title: "Answer an agent's question from your phone"
 date: "2026-12-24"
-order: 33
+order: 34
 added: "2026-12-24T18:00:00Z"
 docs:
   label: "When an agent asks you something"
