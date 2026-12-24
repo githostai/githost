@@ -133,6 +133,7 @@ void describe("robots.txt", () => {
       `${R}/compare`,
       `${R}/compare?base=main&head=fix`,
       `${R}/compare/main...fix`,
+      `${R}/compare-colors?base=main&head=fix`,
       `${R}/archive/refs/heads/main.zip`,
       `${R}/releases/download/v1.0.0/atlas.tar.gz`,
       `${R}/activity`,

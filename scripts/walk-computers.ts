@@ -57,7 +57,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/done=/);
   await says(
     "it goes by her name, and says what it calls itself",
-    /This computer is called Not mine, I think on githost\..*You gave it this name\. It calls itself DESKTOP-7F2KQ1L\./,
+    /This computer is called “Not mine, I think” on githost\..*You gave it this name\. It calls itself DESKTOP-7F2KQ1L\./,
   );
   await four("computer-named");
   await page.getByLabel("What to call it on githost").fill("DESKTOP-7F2KQ1L");

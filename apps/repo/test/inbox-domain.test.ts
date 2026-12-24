@@ -1923,6 +1923,29 @@ describe("the Inbox's edge", () => {
       again: 1,
     });
     expect(await hear(three)).toEqual(["2"]);
+
+    // A restart of the third is told at once, and then doesn't start: the third goes on, takes what comes, and
+    // answers again for what it took in (githost#1018).
+    const four = await as_("s-4");
+    const took = await acked(three);
+    const refused = { delivery: null, moved: true };
+    await left("s-3", newest + 3, { to: "s-4" });
+    expect((await three("POST", "/deliveries/take")).body).toMatchObject(
+      refused,
+    );
+    await left("s-4", newest + 4, { to: "s-3" });
+    expect(await acked(three)).toEqual(took);
+    await deliver(name, delivery(3, { event: "l3" }));
+    expect((await four("POST", "/deliveries/take")).body).toMatchObject(
+      refused,
+    );
+    expect(await hear(three)).toEqual(["3"]);
+    // Restarted again since, for good: the first failure, said late, doesn't bring it back.
+    await left("s-3", newest + 6, { to: "s-5" });
+    await left("s-4", newest + 5, { to: "s-3" });
+    expect((await three("POST", "/deliveries/take")).body).toMatchObject(
+      refused,
+    );
   });
 
   it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {

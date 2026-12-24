@@ -465,7 +465,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "asleep")],
     subrequests: 0,
     summary:
-      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it.",
+      "Another of the agent's sessions went on from this one, which is refused from then on (from auth's session queue, githost#742). Without its conversation (`next.since`), what this one acknowledged from then on is ready again; with it (`next.to`), the other one answers for it, and is refused no more if it was (this one was to go on from it, and didn't start, githost#1018).",
     // Each line is an item, as an end's are.
     rows: {
       read: 20,

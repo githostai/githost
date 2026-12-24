@@ -220,6 +220,12 @@ export default async function walk(w: Walk): Promise<void> {
             "pulls/comments": lines,
             releases: RELEASES,
           }[list ?? ""];
+    if (url.pathname === "/repos/tides/reader")
+      return send(200, {
+        description: "Reads tide stations along the coast",
+        homepage: "https://tides.example",
+        topics: ["tides", "typescript"],
+      });
     if (list === "releases/latest") return send(200, RELEASES[1]);
     if (all === undefined) return send(404, {});
     const page = Number(url.searchParams.get("page") ?? "1");
@@ -354,7 +360,37 @@ export default async function walk(w: Walk): Promise<void> {
         .getByText("1 pull request still open on GitHub and more didn't come.")
         .isVisible(),
     );
+    check(
+      "and what the repository says it is",
+      (await page
+        .getByText("Reads tide stations along the coast")
+        .first()
+        .isVisible()) &&
+        (await page
+          .getByRole("link", { name: "tides.example", exact: true })
+          .getAttribute("href")) === "https://tides.example/",
+    );
     await both("9-front-done");
+    const site = page.getByLabel("Website", { exact: true });
+    const setSite = async (typed: string, said: string): Promise<void> => {
+      await page.goto(`${base}${repo}/settings`);
+      await site.fill(typed);
+      await page
+        .locator("form", { has: site })
+        .getByRole("button", { name: "Save" })
+        .click();
+      await page.getByText(said).first().waitFor();
+    };
+    await setSite("javascript:alert(1)", "isn't a website's address");
+    await both("9-settings-refused");
+    await setSite("tides.example/docs", "Saved.");
+    await page.goto(base + repo);
+    check(
+      "a website typed without https:// is linked with it",
+      (await page
+        .getByRole("link", { name: "tides.example/docs", exact: true })
+        .getAttribute("href")) === "https://tides.example/docs",
+    );
 
     const list = (await (
       await ask("GET", `/api/v3/repos${repo}/issues?state=all&per_page=100`)
