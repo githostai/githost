@@ -383,7 +383,6 @@ async function main(): Promise<void> {
             base: mid.base,
             manifest,
             work: join(work, `on-${label}`),
-            partway: true,
           }),
         );
         await part("its pages open, and its agents' reads answer", () =>
@@ -463,7 +462,6 @@ async function main(): Promise<void> {
         base: after.base,
         manifest,
         work: join(work, "on"),
-        partway: false,
       })),
       ...(await more.goOn()),
     ]);
