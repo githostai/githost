@@ -15,7 +15,7 @@ export type MODS_PERMISSIONS = readonly ["contents", "issues", "pull_requests"];
 export interface Dollar {
   /** A line of the run's message: at most 20 a run. */
   log(...parts: unknown[]): void;
-  /** Tell people, by login, in their inbox: at most 5 notices a run, each to at most 50 people. */
+  /** Tell people, by login, in their inbox: at most 250 people a run, over all its notices, and 5 notices to any one. */
   notify(
     to: string | readonly string[],
     text: string,
@@ -224,7 +224,9 @@ export type ActionOf<E extends WebhookEventName> = WEBHOOK_EVENTS[E][number];
 /** What a hook on `N` is handed: the webhook's body, and the event's whole name. */
 export type EventOf<N extends HappenedName> = N extends "push"
   ? PushEvent
-  : BodyOf<N> & { readonly event: WholeName<N> };
+  : N extends "release.published"
+    ? ReleaseEvent
+    : BodyOf<N> & { readonly event: WholeName<N> };
 export type PushEvent = BodyOf<"push"> & {
   readonly event: "push";
   /** What the push changed that the hook covers. */
@@ -1668,6 +1670,32 @@ export interface PushedPull {
   head: string;
   base: string;
   draft: boolean;
+}
+/** A release that's out. */
+export type ReleaseEvent = BodyOf<"release.published"> & {
+  readonly event: "release.published";
+  /** The issues its commits name, those past the last release: open ones first, at most 100. */
+  readonly issues: readonly ReleasedIssue[];
+  /** Some were left out: over 100 issues, or over 1,000 commits. */
+  readonly issues_truncated: boolean;
+};
+/** An issue the commits of a release name, for a hook on `release.published` (`e.issues`). */
+export interface ReleasedIssue {
+  number: number;
+  title: string;
+  state: "open" | "closed";
+  /** Logins. */
+  assignees: string[];
+  /** The commits that name it, newest first, at most RELEASED_COMMITS. */
+  commits: ReleasedCommit[];
+}
+/** A commit that names an issue, in a release that's out. */
+export interface ReleasedCommit {
+  sha: string;
+  /** Its subject. */
+  title: string;
+  /** Who its author line says; `login` is null when their address isn't an account's here. */
+  author: { name: string; login: string | null };
 }
 /** A push, for a hook with `work: true`. */
 export type PushWithWork = PushEvent & {

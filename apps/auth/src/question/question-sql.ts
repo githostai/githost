@@ -5,6 +5,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/question/0001-tables.sql";
 import migration0002 from "../../migrations/question/0002-first-asked.sql";
 import migration0003 from "../../migrations/question/0003-late.sql";
+import migration0004 from "../../migrations/question/0004-step.sql";
 import * as Question from "./question.ts";
 
 /** The question aspect's migrations, spread into the Domain's list. Append only. */
@@ -12,6 +13,7 @@ const questionMigrations: readonly Migration[] = [
   { aspect: "question", version: 1, name: "tables", sql: migration0001 },
   { aspect: "question", version: 2, name: "first-asked", sql: migration0002 },
   { aspect: "question", version: 3, name: "late", sql: migration0003 },
+  { aspect: "question", version: 4, name: "step", sql: migration0004 },
 ];
 
 type QuestionRow = {
@@ -22,7 +24,7 @@ type QuestionRow = {
 
 const COLUMNS =
   "id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, answer, words, " +
-  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt, firstAskedAt, whose, lateAt";
+  "answeredBy, through, answeredAt, takenAt, missedAt, ended, endedAt, firstAskedAt, whose, lateAt, same, runner";
 
 const valOf = (row: QuestionRow): Question.Val => ({
   ...row,
@@ -99,12 +101,14 @@ type Asked = Pick<
   | "askedAt"
   | "firstAskedAt"
   | "whose"
+  | "same"
+  | "runner"
 >;
 
 function insert(sql: SqlStorage, q: Asked): void {
   sql.exec(
-    "INSERT INTO Question (id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, firstAskedAt, whose) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO Question (id, session, live, step, tool, input, digest, hidden, reason, folder, helper, askedAt, firstAskedAt, whose, same, runner) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     q.id,
     q.session,
     q.live,
@@ -119,6 +123,8 @@ function insert(sql: SqlStorage, q: Asked): void {
     q.askedAt,
     q.firstAskedAt,
     q.whose,
+    q.same,
+    q.runner,
   );
 }
 
@@ -208,6 +214,22 @@ function forget(sql: SqlStorage, id: string): void {
   sql.exec(
     "UPDATE Question SET input = NULL, words = NULL, reason = NULL, folder = NULL, helper = NULL " +
       "WHERE id = ? AND endedAt IS NOT NULL",
+    id,
+  );
+}
+
+/** One its session fell asleep on has ended where it was asked, as `ended`: what's kept of it goes. */
+function endThere(
+  sql: SqlStorage,
+  id: string,
+  ended: Question.Said,
+  at: number,
+): void {
+  sql.exec(
+    "UPDATE Question SET ended = ?, endedAt = ?, input = NULL, words = NULL, reason = NULL, folder = NULL, helper = NULL " +
+      "WHERE id = ? AND endedAt IS NOT NULL",
+    ended,
+    at,
     id,
   );
 }
@@ -349,6 +371,7 @@ export {
   deleteNotice,
   end,
   endLate,
+  endThere,
   forget,
   insert,
   questionMigrations as migrations,

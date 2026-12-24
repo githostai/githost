@@ -3108,6 +3108,7 @@ describe("each tool", () => {
     const take = async (
       messageId: string,
       status = 200,
+      folder: string | null = null,
     ): Promise<unknown[]> => {
       const thread: Inbox.Thread = {
         threadId: 4,
@@ -3157,7 +3158,7 @@ describe("each tool", () => {
                         description: "Deploy",
                         timeout: 9,
                       }),
-                      folder: "/srv/harbor",
+                      folder,
                     },
                   ],
                 },
@@ -3177,6 +3178,10 @@ describe("each tool", () => {
         "The yes is for exactly this, with `timeout: 9`. If you've done part of it since, run only what's left: where that needs a yes, your person is asked about it.",
       1,
     ]);
+    // Given for a step on somebody's own computer, whose message doesn't name the folder.
+    expect((await take(ID + "a", 200, "/srv/harbor"))[0]).toContain(
+      'The yes is for exactly this, with `timeout: 9`, in the folder "/srv/harbor". If you',
+    );
     // Its account can't say: the message is handed over as it is.
     expect(await take(ID + "a", 500)).toEqual([begins, 1]);
     // Over by now, or another message altogether.
@@ -5972,37 +5977,6 @@ describe("the supervisor tools", () => {
       next: null,
     });
     expect(w.repoCalls().filter((c) => c.to === "tenant")).toHaveLength(1);
-    // A home on the release before sends none of the three: they're left out, never null.
-    const older = fakeWorld({
-      account: accountAnswer,
-      reads: answerFor,
-      tenant: (s) =>
-        s.path.startsWith("/feed/agents/now?")
-          ? {
-              status: 200,
-              body: {
-                agents: [
-                  {
-                    agentId: SCOUT_FAILED.agentId,
-                    now: null,
-                    waitsForPlace: false,
-                    asks: null,
-                  },
-                ],
-                refused: [],
-              },
-            }
-          : tenantAnswer(s),
-    });
-    const [plain] = at(
-      (await callTool(older, older.accounts.person.token, "agents", {})).body,
-      "result",
-      "structuredContent",
-      "agents",
-    ) as readonly object[];
-    expect(plain).toMatchObject({ login: "mona/scout", now: null });
-    for (const field of ["said", "last_active_at", "goal"])
-      expect(plain).not.toHaveProperty(field);
     expect(at(r.body, "result", "structuredContent", "now_unread")).toBe(
       undefined,
     );
@@ -9222,6 +9196,7 @@ describe("carry_question", () => {
           noRule: true,
           held: true,
           rule: null,
+          uses: false,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],

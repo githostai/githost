@@ -331,7 +331,7 @@ alone, and `days` still has every day. An agent's token gets `403`.
   `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`. `agents_count` is how many agents spent something, those not named included, or
   `null` where there are too many to count.
 - **`spending_now`**, on the whole answer, is how many agents are, and who: up to 50 of them, however little each spent. `more`
-  is `true` where there may be others than it counted. It's `null` for a few minutes after an upgrade, while some of githost can't say yet.
+  is `true` where there may be others than it counted.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.
@@ -520,10 +520,17 @@ It can still be answered after the agent's session fell asleep on it: its `state
 the others. Your
 reply then goes to the agent as a message, which wakes it, and so do the words of a `no`. A `no` without words tells it
 nothing. `message` is that message's id. If the computer it was asked on comes back with the question still on its screen,
-the agent goes on there with your reply. githost keeps an agent's newest eight like this, until each is answered, the
+the agent goes on there with your reply.
+
+So can a step the agent stopped for on somebody's own computer or codespace, where all of it was sent. A `yes` then
+waits as one to a question nobody waited for does (below), under the same id, and only for the computer it was asked on. It
+also ends when the question is answered on that computer's own screen, whichever way. The message to the agent names
+neither the step nor its folder, since others above the agent may read it. A `no` always sends one.
+
+githost keeps an agent's newest eight like this, until each is answered, the
 agent goes on in another session, its session is ended, or its conversation is deleted.
 
-**A question the agent didn't wait for** (`held` is `false`) comes from githost's own machine, where a repository's settings
+**A question the agent didn't wait for** (`held` is `false`, and `state` isn't `late`) comes from githost's own machine, where a repository's settings
 say to ask first. Claude Code refused the step, and the agent went on. The question stands until somebody answers it, and
 `rule` is the setting that had it asked. A `yes` waits for the agent to run exactly the same step again in the same
 folder: once, and until `good_until`, a day later. The agent hears of it as a message. Until the step has run, `back` takes

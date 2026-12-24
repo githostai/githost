@@ -336,6 +336,27 @@ void test("a yes used hours after it was given is on its way from when it was us
   assert.equal(looksAgainAt(used, NOW), NOW + 2_000);
 });
 
+void test("a yes that waits ends with what's said at the computer, and didn't come after it (githost#1004)", () => {
+  const there = (ended: Question.Ended, more: Partial<Question.View>) =>
+    shownOf(list([], [over("a", ended, more)]), "a", me, false, NOW)?.ask
+      .stands;
+  const yes = { held: false, answer: "yes", answeredAt: NOW - 9_000 } as const;
+  assert.deepEqual(there("refused_there", yes), {
+    kind: "elsewhere",
+    allowed: false,
+    at: NOW - 1_000,
+    late: false,
+    ends: true,
+  });
+  assert.deepEqual(there("allowed_there", { ...yes, held: true }), {
+    kind: "elsewhere",
+    allowed: true,
+    at: NOW - 1_000,
+    late: true,
+    ends: false,
+  });
+});
+
 void test("deleting a conversation says which of its questions and yeses go with it", () => {
   const says = (...qs: readonly Question.View[]) =>
     goesWith(qs, "s1", ME, "scout");

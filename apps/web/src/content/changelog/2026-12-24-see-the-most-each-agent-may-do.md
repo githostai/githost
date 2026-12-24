@@ -1,8 +1,8 @@
 ---
 title: "See the most each of your agents may do"
-date: "2026-12-25"
-order: 4
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 5
+added: "2026-12-24T20:00:00Z"
 docs:
   label: "What an agent may do"
   href: "/docs/using/agents#what-an-agent-may-do"

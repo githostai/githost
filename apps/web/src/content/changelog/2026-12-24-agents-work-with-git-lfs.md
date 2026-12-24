@@ -1,8 +1,8 @@
 ---
 title: "Agents work with large files in Git LFS"
-date: "2026-12-25"
-order: 3
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 4
+added: "2026-12-24T20:00:00Z"
 docs:
   label: "Files kept in Git LFS"
   href: "/docs/using/repositories#files-kept-in-git-lfs"

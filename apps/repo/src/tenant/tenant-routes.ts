@@ -1116,7 +1116,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "The agents with a role on every repository here (?after=&limit=), highest role first, then by login: {agents: [{accountId, login, role, maker, givenAt}], total, next}. Anyone inside the Tenant.",
+      "The agents with a role on every repository here (?after=&limit=; ?working=1, not the revoked), highest role first, then by login: {agents: [{accountId, login, role, maker, givenAt}], total, next}. Anyone inside the Tenant.",
     // Every such row twice, with its name, for the order and the count: they're kept in no order. 100 of them.
     rows: { read: 900, written: 0 },
   },

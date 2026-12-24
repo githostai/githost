@@ -107,7 +107,7 @@ const team = found.team;
 const people = team === null ? [] : team.members.items.filter((m) => m.type !== "Bot");
 const agents = team === null ? [] : team.agents.items.filter((a) => !a.revoked);
 const peopleCount = team === null ? 0 : team.members.next === null ? people.length : team.members.total;
-const agentCount = team === null ? 0 : team.agents.next === null ? agents.length : team.agents.total;
+const agentCount = team === null ? 0 : team.agents.next === null ? agents.length : (team.agents.total ?? agents.length);
 const FACES = 12;
 const total = repos?.count?.of === "all" ? exactly(repos.count.n) : exactly(0);
 const repoPage: Paged<AccountRepo> | null =

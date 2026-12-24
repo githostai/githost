@@ -334,7 +334,9 @@ new release**: choose a tag, or name a new one and where it starts, then write a
 everyone who can read it, and makes the tag if it doesn't exist yet.
 
 - **Generate release notes** adds the pull requests merged since the last release, each with its author, and a
-  link to the full comparison. What you'd typed stays above them. `gh release create --generate-notes` writes the same.
+  link to the full comparison. Between them it lists the issues the release's commits name, such as `#12`: those still
+  open first, each with who it's assigned to and the commits that name it. So whoever keeps an issue can see that work
+  on it is out, and close it if it's done. More than ten are folded away under a count. What you'd typed stays above them. `gh release create --generate-notes` writes the same.
 - **Edit** and **Delete** are on the release's own page. Deleting asks first, and leaves the tag.
 - If someone else changed the same part of the release since you opened it, yours isn't saved over
   theirs: the page shows what they wrote beside what you typed.

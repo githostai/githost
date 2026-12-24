@@ -287,7 +287,7 @@ async function listTenantAudit(
     readonly why: string | null;
   },
 ): Promise<Audit.Page> {
-  const page = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -302,14 +302,6 @@ async function listTenantAudit(
         }),
     )
   ).json<Audit.Page>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers with everybody's entries,
-  // whoever was asked for: another's mustn't pass for theirs.
-  return {
-    ...page,
-    entries: page.entries.filter(
-      (l) => q.by === null || l.entry.by?.id === q.by,
-    ),
-  };
 }
 
 /** `POST /directory/accounts/which` (repo `accounts` only: it answers who's held here). */
@@ -1415,7 +1407,12 @@ async function getTenantLosing(
 async function getTenantEverywhere(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  page: { readonly after: string | null; readonly limit: number },
+  page: {
+    readonly after: string | null;
+    readonly limit: number;
+    /** Not the revoked, which can do nothing until they're restored. */
+    readonly working?: boolean | undefined;
+  },
 ): Promise<Reach.EverywhereAnswer> {
   return (
     await callTenant(
@@ -1424,6 +1421,7 @@ async function getTenantEverywhere(
       "GET",
       "/reach/everywhere?limit=" +
         String(page.limit) +
+        (page.working === true ? "&working=1" : "") +
         (page.after === null ? "" : "&after=" + encodeURIComponent(page.after)),
     )
   ).json<Reach.EverywhereAnswer>();
@@ -2368,7 +2366,7 @@ async function tenantSpent(
   bounds: readonly number[],
   of?: number,
 ): Promise<Spent.Val> {
-  const spent = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -2377,23 +2375,7 @@ async function tenantSpent(
         bounds.join(",") +
         (of === undefined ? "" : "&of=" + String(of)),
     )
-  ).json<
-    Older<Omit<Spent.Val, "agents">, "agentsCount" | "spendingNow"> & {
-      readonly agents: readonly Older<Spent.Agent, "lastAt" | "now">[];
-    }
-  >();
-  // For a few minutes after a deploy, a Tenant still on the version before this doesn't count the agents, or say when
-  // each last spent, or who is spending now: nobody said.
-  return {
-    ...spent,
-    agentsCount: spent.agentsCount ?? null,
-    spendingNow: spent.spendingNow ?? null,
-    agents: spent.agents.map((a) => ({
-      ...a,
-      lastAt: a.lastAt ?? null,
-      now: a.now ?? false,
-    })),
-  };
+  ).json<Spent.Val>();
 }
 
 /**
@@ -2511,22 +2493,12 @@ async function tenantListingRows(
   return { agents: listedFrom(rows.agents) };
 }
 
-/** One agent as a home on the release before (59) may answer it: with nothing of whether it's moving (githost#910). */
-type OlderNow = Older<
-  Feed.AgentsNowAnswer["agents"][number],
-  "said" | "lastActiveAt" | "goal"
->;
-
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
 async function tenantFeedAgentsNow(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
-): Promise<
-  Omit<Feed.AgentsNowAnswer, "agents"> & {
-    readonly agents: readonly OlderNow[];
-  }
-> {
+): Promise<Feed.AgentsNowAnswer> {
   return (
     await callTenant(
       access,
@@ -2534,11 +2506,7 @@ async function tenantFeedAgentsNow(
       "GET",
       "/feed/agents/now?ids=" + ids.join(","),
     )
-  ).json<
-    Omit<Feed.AgentsNowAnswer, "agents"> & {
-      readonly agents: readonly OlderNow[];
-    }
-  >();
+  ).json<Feed.AgentsNowAnswer>();
 }
 
 // reviews
