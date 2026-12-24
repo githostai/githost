@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
+  clearOrgDeleted,
   createAccount,
   markAgent,
+  markOrgDeleted,
   putAgent,
   setRetired,
   setRevoked,
@@ -76,6 +78,21 @@ void describe("organizations' owners in the directory", () => {
       "two",
       "one",
     ]);
+  });
+
+  void it("leaves out one that's deleted, as nobody can be named its owner, until it's restored (githost#555)", async () => {
+    const w = fresh();
+    const ann = await person(w, "ann");
+    const [stays, goes] = [await org(w, "stays"), await org(w, "goes")];
+    for (const id of [stays, goes]) await setOrgOwners(w, id, [ann], 1);
+    await markOrgDeleted(w, goes, { at: 2, by: ann, until: 3 });
+    assert.deepEqual(logins(await ownedAlone(w.reads, ann)), ["stays"]);
+    await setRevoked(w, ann, true);
+    const listed = async () =>
+      logins(await orgsWithoutOwner(w.reads, null, 10));
+    assert.deepEqual(await listed(), ["stays"]);
+    await clearOrgDeleted(w, goes);
+    assert.deepEqual(await listed(), ["goes", "stays"]);
   });
 
   void it("says it isn't complete while an organization hasn't told, and never guesses about that one", async () => {
