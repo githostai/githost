@@ -539,7 +539,7 @@ async function restoreKept(
   const pastChecks = requirePassed(
     context.sql,
     target,
-    kept.oid,
+    kept.peeled ?? kept.oid,
     answer.past,
     current === undefined,
   );

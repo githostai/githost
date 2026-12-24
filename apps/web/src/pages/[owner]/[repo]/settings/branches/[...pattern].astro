@@ -181,7 +181,10 @@ if (Astro.request.method === "POST") {
       formError = "There's no required check for an up-to-date branch to run. Add one first, or leave that box clear.";
     } else if (action === "save") {
       const sources = new Map(posted.map((r) => [r.context, r.source]));
-      await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict, onCreate);
+      const kept = await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "sources", sources }), strict, onCreate);
+      // A repository still on the release before drops this part.
+      if (onCreate === true && kept.rule.checks !== null && !kept.rule.checksOnCreate)
+        return Astro.redirect(withQ({ failed: `The checks for ${pattern} still don't hold a new branch: githost is being updated. Try again in a few minutes.` }), 303);
       return Astro.redirect(withQ({ done: own ? "Saved." : `${pattern} is protected.` }), 303);
     }
   } catch (e) {
@@ -344,7 +347,8 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           <label class="rq-strict"><input type="checkbox" name="strict" checked={strict} /> The branch must be up to date before it merges, so checks run on what will merge</label>
           {rows.length > 0 && <>
             <BoxWas name="onCreate" on={rule.checksOnCreate} />
-            <label class="rq-strict"><input type="checkbox" name="onCreate" checked={rule.checksOnCreate} /> A new branch has to start from a commit that has passed them</label>
+            <label class="rq-strict"><input type="checkbox" name="onCreate" checked={rule.checksOnCreate} aria-describedby="on-create-hint" /> A new branch has to start from a commit that has passed them</label>
+            <span class="hint" id="on-create-hint">{pattern === "**" ? "Checks run once a commit is pushed, and this rule covers every branch, so nobody could start one with new commits." : "Checks run once a commit is pushed, so new commits have to pass on a branch this rule doesn't cover first."} An agent's saved work isn't held.</span>
           </>}
         </div>
         <div class="set-foot">

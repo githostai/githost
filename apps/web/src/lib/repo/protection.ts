@@ -246,8 +246,8 @@ export async function saveRule(
   strict: boolean,
   /** Whether they hold a new branch too; undefined leaves it as it's stored. */
   onCreate?: boolean,
-): Promise<void> {
-  await saveParts(s, r, pattern, found, {
+): Promise<Protection.Val> {
+  return saveParts(s, r, pattern, found, {
     ...(onCreate === undefined ? {} : { checksOnCreate: onCreate }),
     checks:
       rows.length > 0

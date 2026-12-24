@@ -6,6 +6,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import * as CiSql from "../ci/ci-sql.ts";
 import { unmetChecks } from "../git/git-push-checks.ts";
 import { covering } from "../repo/patterns.ts";
+import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import { strictest } from "./protection-held.ts";
 import type * as Protection from "./protection.ts";
@@ -16,6 +17,15 @@ interface Unmet {
   readonly unmet: readonly string[];
   readonly holding: readonly string[];
 }
+
+/**
+ * Of `rules`, those whose required checks hold `ref`: all that cover it, but none for an agent's saved work, where
+ * nothing runs, so no check could ever pass and the work would be lost (refs.ts isEnded).
+ */
+const checking = <R extends Protection.Val>(
+  ref: string,
+  rules: readonly R[],
+): readonly R[] => (isEnded(ref) ? [] : covering(ref, rules));
 
 /**
  * Each check `covers`, the rules on a branch, require that hasn't passed at `oid`, and which of them hold a
@@ -58,7 +68,7 @@ const unmetAt = (
   past: readonly string[],
   makes: boolean,
 ): Unmet =>
-  unmetUnder(sql, covering(ref, ProtectionSql.applied(sql)), oid, past, makes);
+  unmetUnder(sql, checking(ref, ProtectionSql.applied(sql)), oid, past, makes);
 
 /**
  * What a write that moves the ref `ref` to `oid` (null: a commit it's about to make), or `makes` it there, goes past, by
@@ -82,4 +92,4 @@ function requirePassed(
   });
 }
 
-export { unmetUnder, unmetAt, requirePassed };
+export { checking, unmetUnder, unmetAt, requirePassed };

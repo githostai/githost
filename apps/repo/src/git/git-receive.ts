@@ -53,7 +53,7 @@ import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable, isStray } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
-import { unmetUnder } from "../protection/protection-checks.ts";
+import { checking, unmetUnder } from "../protection/protection-checks.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import { covering, normalizePattern } from "../repo/patterns.ts";
 import * as ProvenanceOps from "../provenance/provenance-ops.ts";
@@ -1207,8 +1207,9 @@ function applyReceive(
           ? { unmet: [], holding: [] }
           : unmetUnder(
               sql,
-              covering(normalizePattern(c.ref), stored),
-              c.new,
+              checking(normalizePattern(c.ref), stored),
+              // An annotated tag's checks are its commit's.
+              facts.tips.get(c.new)?.peeled ?? c.new,
               req.past[c.ref] ?? [],
               c.old === ZERO_OID,
             );
