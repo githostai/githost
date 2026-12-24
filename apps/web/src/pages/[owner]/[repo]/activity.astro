@@ -125,7 +125,7 @@ const b = ref ? refName(ref) : null;
 const main = repo.defaultBranch === null ? undefined : `refs/heads/${refName(repo.defaultBranch)}`;
 // The hour stays while the view changes.
 const viewPath = (r: string | null, every = false) => (stretch === undefined ? placePath(placeOf(r, every)) : stretchPath(stretch, placeOf(r, every)));
-const events: Place = { ...EVERYWHERE, keep: { repo: repo.full_name } };
+const events: Place = { ...EVERYWHERE, keep: { repo: repo.name } };
 const views = [
   { label: "Every branch and tag", href: viewPath(null), current: ref === null && !all },
   ...(main === undefined ? [] : [{ label: `Only ${refName(main)}`, href: viewPath(main), current: ref === main }]),
