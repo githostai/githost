@@ -342,13 +342,14 @@ function trusted(cwd: string): boolean {
   }
   const lost = join(dir, "trust-lost");
   const times = existsSync(lost) ? readFileSync(lost, "utf8").length : 0;
-  if (repo !== undefined && times < (knobs.losesTrust ?? 0)) {
-    appendFileSync(lost, "x");
-    delete j.projects?.[repo];
-    writeFileSync(join(home, ".claude.json"), JSON.stringify(j));
-  }
   const within = (k: string, of: string): boolean =>
     of === k || of.startsWith(k.endsWith("/") ? k : `${k}/`);
+  if (times < (knobs.losesTrust ?? 0)) {
+    appendFileSync(lost, "x");
+    for (const k of Object.keys(j.projects ?? {}))
+      if (within(k, real)) delete j.projects?.[k];
+    writeFileSync(join(home, ".claude.json"), JSON.stringify(j));
+  }
   return Object.entries(j.projects ?? {}).some(
     ([k, v]) =>
       v.hasTrustDialogAccepted === true &&
