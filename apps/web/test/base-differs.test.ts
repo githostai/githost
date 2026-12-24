@@ -25,7 +25,17 @@ void test("it names the files, and says what merging does to them only where tha
   );
   assert.equal(
     say(files("a", "b", "c", "d", "e")),
-    "Nothing was pushed since, but merging it now also adds 5 files: a, b, c and 2 more.",
+    "Nothing was pushed since, but merging it now also adds 5 files, such as a.",
+  );
+  // By the folder they're all in, which is as short however many there are.
+  assert.equal(
+    say(files("src/a/1", "src/a/2", "src/a/b/3", "src/a/4"), false),
+    "Merging it now also adds 4 files in src/a.",
+  );
+  const long = "x".repeat(40);
+  assert.equal(
+    say(files(`src/a/${long}`, `src/b/${long}`), false),
+    "Merging it now also adds 2 files in src.",
   );
   const [added = { path: "", status: "" }] = files("a").files;
   // A file that's deleted may only be one that merging no longer adds.
@@ -40,7 +50,7 @@ void test("it names the files, and says what merging does to them only where tha
   // What's added isn't known of the files that weren't sent.
   assert.equal(
     say({ ...files("a"), totalFiles: 3000, totalFilesCapped: true }, false),
-    "Merging it now comes out differently in 3,000 or more files: a and 2,999 more.",
+    "Merging it now comes out differently in 3,000 or more files, such as a.",
   );
 });
 

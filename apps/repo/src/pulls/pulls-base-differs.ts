@@ -25,8 +25,9 @@ interface PullBaseDiffers {
   readonly whole: boolean;
 }
 
-/** Files named; the rest are counted. */
+/** Files named each by itself, in at most so many characters: past either, they're counted, with where they are. */
 const NAMED_FILES = 3;
+const NAMED_LENGTH = 70;
 
 const WHY = {
   conflict: (onto: string) => `it conflicts with ${onto}`,
@@ -104,21 +105,28 @@ function differs(
 const said = (lead: string, rest: string): string =>
   lead === "" ? rest.charAt(0).toUpperCase() + rest.slice(1) : lead + rest;
 
-/** "a.ts", "a.ts and b.ts", or "12 files: a.ts, b.ts, c.ts and 9 more". */
+/** The deepest folder that holds all of `paths`; "" where only the repository does. */
+function folderOf(paths: readonly string[]): string {
+  const [folders = [], ...rest] = paths.map((p) => p.split("/").slice(0, -1));
+  const same = folders.findIndex((f, i) => rest.some((r) => r[i] !== f));
+  return (same < 0 ? folders : folders.slice(0, same)).join("/");
+}
+
+/** "a.ts and b.ts"; or, where that's long, "12 files in src/tides", or "12 files, such as a.ts". */
 function named(
   paths: readonly string[],
   total: number,
   capped: boolean,
 ): string {
-  if (total <= NAMED_FILES && paths.length === total) {
-    const last = paths.at(-1) ?? "";
-    return total === 1 ? last : `${paths.slice(0, -1).join(", ")} and ${last}`;
-  }
-  const names = paths.slice(0, NAMED_FILES);
+  const [first = ""] = paths;
+  if (total === 1 && paths.length === 1) return first;
+  const all = `${paths.slice(0, -1).join(", ")} and ${paths.at(-1) ?? ""}`;
+  const whole = paths.length === total;
+  if (whole && total <= NAMED_FILES && all.length <= NAMED_LENGTH) return all;
   const count = `${total.toLocaleString("en-US")}${capped ? " or more" : ""} files`;
-  return names.length === 0
-    ? count
-    : `${count}: ${names.join(", ")} and ${(total - names.length).toLocaleString("en-US")} more`;
+  const folder = whole ? folderOf(paths) : "";
+  if (folder !== "") return `${count} in ${folder}`;
+  return first === "" ? count : `${count}, such as ${first}`;
 }
 
 export { cantTell, differs };

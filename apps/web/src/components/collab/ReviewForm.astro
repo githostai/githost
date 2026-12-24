@@ -111,7 +111,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
           {rebased.by} changed the base from <Ref name={rebased.from} /> to <Ref name={pull.base.ref} />{rebased.pushed ? <> since you reviewed an earlier commit, <span class="mono">{short(rebased.read)}</span></> : " since you reviewed it"}.
           {news === undefined
             ? <>{BaseDiffers.cantTell("gone", pull.base.ref).text} <a href={wholeHref}>Read the whole change</a></>
-            : <><span data-base-differs={news.ask} role="status"></span> <a href={news.href} data-base-whole={wholeHref}>See what's new</a></>}
+            : <span class:list={["rf-new", { "rf-new-conflict": pull.mergeable === false }]}><span data-base-differs={news.ask} role="status"></span> <a href={news.href} data-base-whole={wholeHref}>See what's new</a></span>}
         </p>
       ) : earlier !== undefined && <p class="rf-pending ink-links">You {earlier.approved ? "approved" : "asked for changes at"} an earlier commit, <span class="mono">{short(earlier.at)}</span>: {earlier.since}. <a href={earlier.href}>See what's new</a></p>}
       {finishing && <p class="rf-pending">{pending.comments === 1 ? "1 pending comment" : `${pending.comments} pending comments`}, seen only by you until you send them, together, as one review.</p>}
@@ -240,10 +240,11 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   .rf-moved[hidden], .rf-moved-acts > [hidden] { display: none; }
   .rf-moved-acts { display: inline-flex; align-items: baseline; gap: var(--gap-rows); }
   .rf-pending { margin: 0; font-size: var(--text-sm); }
-  /* Its place is kept while it's worked out, so the answers below don't move from under a press. */
-  [data-base-differs] { display: block; min-block-size: 1lh; }
-  [data-base-differs]:empty { display: none; }
-  @media (max-width: 40rem) { [data-base-differs] { min-block-size: 3lh; } }
+  /* Room for what differs is kept while it's worked out, so the answers below don't move from under a press. Where it
+     conflicts, a second sentence says so. */
+  .rf-new { --lines: 2; display: block; min-block-size: calc(var(--lines) * 1lh); }
+  .rf-new-conflict { --lines: 3; }
+  @media (max-width: 40rem) { .rf-new { --lines: 4; } .rf-new-conflict { --lines: 6; } }
   .rf-discard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding: 0 var(--pad-inline) var(--pad-inline); margin-top: calc(-1 * var(--space-inline)); }
   .rf-discard .hint { margin: 0; }
   .rf-choice:hover { border-color: var(--border-control); background: var(--bg-subtle); }

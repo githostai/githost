@@ -310,7 +310,7 @@ describe("what the reader is told of a base that changed", () => {
         paths: ["a", "b", "c", "d", "e", "f", "g"],
       });
       expect(await refusal(some.access)).toBe(
-        `${lead}. Nothing was pushed since, but merging it now also adds 7 files: a, b, c and 4 more. ${again}`,
+        `${lead}. Nothing was pushed since, but merging it now also adds 7 files, such as a. ${again}`,
       );
       const head = "b".repeat(40);
       expect(some.asked).toEqual([
