@@ -3,6 +3,9 @@ import type { Spent, SpentOn } from "@githost/rest/spent";
 import { issuePath, plural } from "../format.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
+/** Names shown of who spent an amount, or is spending now. */
+const BY_SHOWN = 3;
+
 /** A period the page offers: `?days=` names it by `key`, and it's `days` long, today included. */
 export interface Period {
   readonly key: "1" | "7" | "30" | "month";
@@ -87,16 +90,38 @@ export function whenWords(
   return toToday ? `since ${word(first)}` : `${word(first)} to ${word(last)}`;
 }
 
-/** An agent that spent within this is still at it: its quarter hour, and the minutes it takes to be heard. */
-const STILL_MS = 30 * 60_000;
+/** The names a line gives before the rest fold: one more isn't worth a press. */
+const NAMED_FIRST = 3;
 
-/** When an agent last spent, where that's a while ago; null where it's still at it, or nobody said. */
-export function stoppedAt(
-  lastSpentAt: string | null,
-  now: number,
-): number | null {
-  const at = lastSpentAt === null ? null : Date.parse(lastSpentAt);
-  return at === null || now - at < STILL_MS ? null : at;
+/**
+ * Who is spending now, for the line under the amount: "12 agents are spending now", the first few by name, those that
+ * open behind "and 9 others", and how many of them nobody names. Undefined where nobody said.
+ */
+export function spendingNow(spent: Pick<Spent, "spending_now">):
+  | {
+      readonly text: string;
+      readonly logins: readonly string[];
+      readonly folded: readonly string[];
+      readonly unnamed: number;
+    }
+  | undefined {
+  if (spent.spending_now === null) return undefined;
+  const { agents_count: count, more, agents } = spent.spending_now;
+  if (count === 0)
+    return {
+      text: "No agent is spending now",
+      logins: [],
+      folded: [],
+      unnamed: 0,
+    };
+  const all = agents.flatMap(({ login }) => (login === null ? [] : [login]));
+  const first = count <= NAMED_FIRST + 1 ? count : NAMED_FIRST;
+  return {
+    text: `${more ? "More than " : ""}${plural(count, "agent")} ${count === 1 && !more ? "is" : "are"} spending now`,
+    logins: all.slice(0, first),
+    folded: all.slice(first),
+    unnamed: count - all.length,
+  };
 }
 
 /** How much of the whole, as "42%"; "<1%" for less. */
@@ -162,9 +187,6 @@ export function landedWords(on: SpentOn, links: RefsNow): string | undefined {
       : `Nothing merged in ${now.repo.slice(now.repo.indexOf("/") + 1)} mentions it`
     : (more ? "At least " : "") + parts.join(", ");
 }
-
-/** Names shown of who spent an amount. */
-const BY_SHOWN = 3;
 
 /**
  * Who spent what went to `goal`, the most first, as far as the agents' own rows say. `more`: where others spent

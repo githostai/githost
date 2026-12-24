@@ -6,6 +6,7 @@
 // auto-archive and the filling of open_values (projects-domain.ts schedule), which only bring it forward.
 //
 // Bounded: one call to a Tenant an alarm, and a page of at most AuditSql.MAX_COPIES.
+import { alarmAt } from "@githost/lib/alarm-at";
 import type {
   DurableObjectStorage,
   SqlStorage,
@@ -81,7 +82,7 @@ async function ensureSending(storage: DurableObjectStorage): Promise<void> {
     set === null ||
     (set > now && ProjectsAuditSql.selectSendFailed(storage.sql) === 0)
   )
-    await storage.setAlarm(now);
+    await storage.setAlarm(alarmAt(now, now));
 }
 
 /** Whether its last try failed. */
@@ -148,7 +149,8 @@ async function sendCopies(
     ProjectsAuditSql.putSendFailed(sql, 0);
   });
   if (AuditSql.drained(sql)) return true;
-  await storage.setAlarm(Date.now());
+  const now = Date.now();
+  await storage.setAlarm(alarmAt(now, now));
   return false;
 }
 

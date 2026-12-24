@@ -30,8 +30,8 @@ export interface AgentState {
   readonly until?: number | null;
   /** The session it's about, for a link; null for none. */
   readonly session: string | null;
-  /** The one act beside it: start it again, fund it, or nothing (githost wakes it itself). */
-  readonly next: "restart" | "fund" | "wait" | "none";
+  /** The one act beside it: start it again, renew it, fund it, or nothing (githost wakes it itself). */
+  readonly next: "restart" | "renew" | "fund" | "wait" | "none";
   /**
    * It stopped the same way several times in a row while it worked (Claude Code crashing, its machine
    * stopping), and githost gave up waking it: a person starts it, by a press.
@@ -315,6 +315,7 @@ const AGAINST: Readonly<
   fund: { state: "exhausted", label: undefined },
   wait: { state: "exhausted", label: "Out of Claude usage" },
   restart: { state: "failed", label: "Failed" },
+  renew: { state: "failed", label: "Failed" },
   none: { state: "failed", label: "Failed" },
 };
 
@@ -802,46 +803,4 @@ function neverBeganOf(s: AgentSession): AgentState["neverBegan"] {
         ? null
         : { words, by: s.goalSetBy, at: s.goalSetAt ?? s.startedAt },
   };
-}
-
-/**
- * The one set of agent-state words (githost#145; docs/contributing/agent-pages.md,
- * "How an agent is doing, in one set of words"), for a line with
- * less to go on than the agent's own page: an agent's compact state, whether its budget is spent,
- * whether someone stopped it, and whether it has done anything yet. A StateLabel `session` state and
- * its word.
- */
-export function stateWords(
-  compact: string,
-  o: {
-    readonly exhausted: boolean;
-    readonly stopped: boolean;
-    /** Something holds it, and the viewer isn't told what. */
-    readonly unavailable: boolean;
-    readonly hadWork: boolean;
-  },
-): { readonly state: string; readonly label: string | undefined } {
-  if (o.unavailable) return { state: "unavailable", label: undefined };
-  if (o.stopped) return { state: "none", label: "Stopped" };
-  if (o.exhausted && compact !== "none")
-    return { state: "exhausted", label: undefined };
-  switch (compact) {
-    case "running":
-    case "starting":
-      return { state: "running", label: "Working" };
-    // For a place among its owner's agents running at once (condition.ts runShown).
-    case "waiting":
-      return { state: "starting", label: "Waiting" };
-    case "unheard":
-      return { state: "unheard", label: UNHEARD };
-    case "failed":
-      return { state: "failed", label: "Failed" };
-    case "none":
-      return o.hadWork
-        ? { state: "done", label: undefined }
-        : { state: "none", label: NOT_STARTED };
-    default:
-      // Asleep, stopping, ended: between turns, whatever its machine is doing.
-      return { state: "done", label: undefined };
-  }
 }

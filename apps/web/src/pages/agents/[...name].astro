@@ -15,6 +15,7 @@ import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
 import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
+import { movesOf } from "../../lib/account/moved";
 import OnCard from "../../components/agents/OnCard.astro";
 import AgentStatus from "../../components/agents/AgentStatus.astro";
 import AgentGoal from "../../components/agents/AgentGoal.astro";
@@ -24,7 +25,7 @@ import AgentRuns from "../../components/agents/AgentRuns.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
-import { REACH, goesAlong, needsAWay, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
+import { REACH, goesAlong, needsAWay, notHeard, type AgentState } from "../../lib/account/agent-state";
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
@@ -89,7 +90,7 @@ import { claudeKeyPath, orgSecretPath, signInAt, waitsForAWay } from "../../lib/
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
-import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranWhere, startsWhere, stillThere, whereChoices } from "../../lib/where";
+import { choiceOf, markedIn, mayGoElsewhere, noComputerWords, placeWords, ranAt, ranWhere, startsWhere, stillThere, whereChoices } from "../../lib/where";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import { readOrg } from "../../lib/account/orgs";
 import StartForm from "../../components/sessions/StartForm.astro";
@@ -598,8 +599,9 @@ const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam :
 const now = Date.now();
 const soonest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.min(a, b));
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
-const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
+const unread = (a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [{ from: e.from, at: e.at }] : []));
+const sentAt = Math.max(-Infinity, ...unread.map((n) => n.at));
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null, unread }, a.runners);
 // Waiting on a limit for the month: which, and who can raise it (1, never with a stop's or a wait for a place).
 const limit = a !== null && (head?.state.limited === true || head?.held?.limited === true) ? await machineLimitOf(s, { accountId: a.agent.id }) : undefined;
 // Restored by somebody who isn't given its token (restore.astro): who can make it one.
@@ -715,6 +717,11 @@ const endsHow = (how: "stop" | "retire"): string =>
   });
 /** A computer or codespace the viewer may know, by name. */
 const nameOfRunner = (id: string) => codespaces.find((c) => c.id === id)?.displayName ?? runners.find((r) => r.id === id && r.kind === "local")?.name;
+/** The computers its sessions ran on, by the session's id, where the viewer may know. */
+const computers = Object.fromEntries(sessions.flatMap((x) => {
+  const on = nameOfRunner(x.runner);
+  return on === undefined ? [] : [[x.id, on] as const];
+}));
 /** The computer or codespace its session is on, by name. */
 const liveOn = live === undefined ? undefined : nameOfRunner(live.runner);
 // What it hadn't pushed when it was stopped or retired: whether that's saved, and where it is (githost#780).
@@ -1183,7 +1190,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
-        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew || headAnswers} inCard saidHere />}
@@ -1225,7 +1232,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.role !== null && <RoleLine role={a.role} />}
       {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} on={head.newest === undefined ? null : ranWhere(head.newest, runners, codespaces)} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} setup={head.live?.setup ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
       </div>
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} above={{ count: on.notes.length, yours: on.notes.every((n) => n.from === me.name) }} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} computers={computers} moves={movesOf(sessions, (x) => ranAt(x, runners, codespaces))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>
@@ -1284,8 +1291,7 @@ const haltRunner = live === undefined ? null : (() => {
                 <a class="started-who" href={agentPath(c.login)}><IdentityMark name={c.login} kind="Bot" size={24} />{c.name}</a>
                 <div class="started-said">
                   {c.said !== null ? <WithLinks said={c.said} links={a.links}><div class="started-text"><StatusText text={c.said.text} home={c.said.issue?.repo} links={a.links} /></div></WithLinks> : <p class="started-text"><span class="muted">{c.saidWithheld ? "You can't read what it last said." : "Hasn't said what it's on yet."}</span></p>}
-                  {/* With its statuses withheld, a rest can't be told from never having started: say neither. */}
-                  {!(c.saidWithheld && c.state === "none" && !c.unavailable) && <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.exhausted, stopped: c.stopped, unavailable: c.unavailable, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
+                  {c.stands !== null && <p class="started-meta"><StateLabel kind="session" {...c.stands} size="sm" />{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
                 </div>
                 {c.spent !== null && <span class="started-spend">{usd(c.spent)}{c.budget !== null && <span class="muted"> of {usd(c.budget)}</span>}</span>}
               </li>

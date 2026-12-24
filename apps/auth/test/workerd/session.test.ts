@@ -392,7 +392,6 @@ async function allowOnLaptop(who: number): Promise<void> {
         allowedId: who,
         change: "added",
         changedBy: ACCOUNTS.person,
-        through: "session",
         at: Date.now(),
       },
     );
@@ -1293,6 +1292,10 @@ describe("starting", () => {
       runner: "r1",
       role: { role: "lead", program: "mona/program" },
     });
+    // Its first start: it has worked under its name nowhere yet.
+    expect(field((await jobs()).at(-1), "spec")).not.toHaveProperty(
+      "worked_before",
+    );
     await move(moveOf(first, 1, "running"));
     // A renew needs a live session, on its own runner.
     const renew = await start({ fresh: true, goal: null });
@@ -1350,7 +1353,13 @@ describe("starting", () => {
         .status,
     ).toBe(404);
     expect((await jobs()).at(-1)).toMatchObject({
-      spec: { kind: "fresh", session: second, ends: first },
+      // Told that what stands under its name is its own (githost#913).
+      spec: {
+        kind: "fresh",
+        session: second,
+        ends: first,
+        worked_before: true,
+      },
     });
     // The renewed one ends; the new one runs, then stops as asked.
     await move(moveOf(first, 2, "ended", { why: "renewed" }));
@@ -1370,6 +1379,17 @@ describe("starting", () => {
     expect(resumed.body).toMatchObject({ resumes: second, runner: "r1" });
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "resume", resumes: second, native_id: "n-" + second },
+    });
+    expect(field((await jobs()).at(-1), "spec")).not.toHaveProperty(
+      "worked_before",
+    );
+    // It crashes, and a start begins without that conversation: told the same as a renewed one.
+    const third = text(resumed.body, "id");
+    await move(moveOf(third, 1, "running"));
+    await move(moveOf(third, 2, "ended", { why: "it crashed" }));
+    expect((await start({})).status).toBe(202);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "start", worked_before: true },
     });
   });
 
@@ -4138,6 +4158,22 @@ describe("an agent revoked or retired while its session runs", () => {
     const computer = await wentOn("computer");
     expect(await askedThere()).toEqual([]);
     expect(await tokenThere(computer.id)).toEqual({ refused: "ended" });
+  });
+
+  it("started somewhere else, has a file its session's end couldn't read just then looked at again (githost#985)", async () => {
+    const waits = onBranch(null).map((k) => ({
+      ...k,
+      notes: ["a.bin couldn't be read just now"],
+      leftOut: 1,
+      again: true as const,
+    }));
+    const { id } = await wentOn("githost", waits);
+    expect(await askedThere()).toEqual(["save"]);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { stopped_on: { session: id, saves: "now", unsaved: true } },
+    });
+    await answersThere(id, 4, "saved", onBranch(null));
+    expect(await waitedWork(id)).toBe(null);
   });
 
   it("started somewhere else, has what's in its codespace saved whenever that next starts, tried again a day on", async () => {
@@ -11643,6 +11679,57 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("tells its home that its last session went with its codespace before it began, and not of one that began (githost#981)", async () => {
+    const deleted = {
+      why: "person" as const,
+      at: 9,
+      found: {
+        lookedAt: 7,
+        commits: 0,
+        files: 0,
+        stashes: 0,
+        loose: 1,
+        whole: true,
+      },
+    };
+    const gone = { why: "its codespace was deleted", deleted } as const;
+    await world();
+    const never = await started({ runner: "r1" });
+    await move(
+      moveOf(never, 1, "ended", {
+        ...gone,
+        cause: "codespace-deleted",
+        nativeId: null,
+      }),
+    );
+    expect(await lastRun()).toMatchObject({
+      state: "none",
+      last: never,
+      unbegun: true,
+    });
+    // Ended first, and deleted afterwards: its home hears again.
+    const stopped = await started({ runner: "r1" });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+    await move(
+      moveOf(stopped, 1, "ended", {
+        why: "stopped",
+        cause: "stopped",
+        nativeId: null,
+      }),
+    );
+    expect(await lastRun()).toMatchObject({ state: "none", last: stopped });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+    await move(moveOf(stopped, 2, "ended", { ...gone, nativeId: null }));
+    expect(await lastRun()).toMatchObject({ last: stopped, unbegun: true });
+    const began = await started({ runner: "r1" });
+    await move(moveOf(began, 1, "running"));
+    await move(
+      moveOf(began, 2, "ended", { ...gone, cause: "codespace-deleted" }),
+    );
+    expect(await lastRun()).toMatchObject({ state: "none", last: began });
+    expect(await lastRun()).not.toHaveProperty("unbegun");
+  });
+
   it("names an organization's computer that holds its start to all who read its sessions (githost#763)", async () => {
     await world();
     await started();
@@ -12130,6 +12217,10 @@ describe("the owner's list", () => {
         { account: person + 1, answeredAt: 5 },
       ),
     ).toMatchObject({ who: person });
+    // Once they all have, it waits for nothing (githost#981).
+    expect(await restsOn({ account: person, answeredAt: 5 })).toMatchObject({
+      on: [],
+    });
     await move(moveOf(id, 2, "asleep"));
     expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
     // Woken, its old turn's end isn't this session's rest.

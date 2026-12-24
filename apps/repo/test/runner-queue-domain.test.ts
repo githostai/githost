@@ -1379,9 +1379,10 @@ describe("jobs", () => {
     { results: ["nothing", undefined], said: false },
     { results: [undefined, "failed"], said: true },
     { results: ["skipped"], said: true },
+    { results: [undefined], said: true, left_out: 1 },
   ])(
     "says a folder that couldn't be saved only when some of the work is only there: $results",
-    async ({ results, said }) => {
+    async ({ results, said, left_out }) => {
       const f = await fresh(RN1);
       await register(RN1, 2);
       await send(start("a-1", 901, "ann"));
@@ -1395,6 +1396,7 @@ describe("jobs", () => {
       const kept = results.map((result, i) => ({
         repo: "r" + String(i),
         ...(result === undefined ? {} : { result }),
+        ...(left_out === undefined ? {} : { left_out }),
       }));
       await ok(RN1, "POST", `/jobs/${stop?.id ?? ""}/ack`, runnerSeal, {
         ok: true,
@@ -2136,6 +2138,28 @@ describe("a turn its computer stopped under", () => {
     const job = await handed();
     expect(job).toMatchObject({ id: "j-1", kind: "wake", pressed: true });
     await ackOk(job);
+  });
+
+  it("a renewal's job says that its agent worked before, as the one that asked said (githost#913)", async () => {
+    await buildWorld();
+    await ackOk(await handed());
+    const renewal = {
+      agentId: A.agent,
+      ownerId: A.person,
+      spec: {
+        kind: "fresh",
+        agent,
+        session: "s-2",
+        ends: "s-1",
+        worked_before: true,
+      },
+    };
+    await ok(RN1, "POST", "/jobs", session("session"), renewal);
+    expect(await handed()).toMatchObject({
+      kind: "fresh",
+      session: "s-2",
+      worked_before: true,
+    });
   });
 
   it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
@@ -5735,6 +5759,85 @@ describe("a person's own codespace", () => {
     expect(f.forgets).toEqual([]);
   });
 
+  it("saves it whatever the month has left, and charges nobody for the machine it brought up for that (githost#925)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const author = { name: "mona", email: "101+mona@noreply.githost.test" };
+    const keep = async (body: object) => {
+      const put = await call(
+        CS,
+        "PUT",
+        "/codespace/keep",
+        acting("codespace", A.person),
+        { id: "l-1", author, ...body },
+      );
+      expect(put.status).toBe(204);
+      await later(0);
+      expect(await ok(CS, "POST", "/jobs/take", seal, {})).toMatchObject({
+        job: { kind: "keep" },
+      });
+      // The month is used up as it works, and it's up long enough to be asked about.
+      f.limitedAt = Date.now() - 60_000;
+      await later(20 * 60_000);
+      await report({});
+      expect(await ok(CS, "GET", "/", seal)).toMatchObject({ limitedAt: null });
+    };
+    const ran = () => {
+      const to = Date.now();
+      return { start: to - 30 * 60_000, from: to - 30 * 60_000, to };
+    };
+
+    await keep({ downloads: "harbor" });
+    const first = ran();
+    await ok(CS, "POST", "/ran", seal, { ran: first });
+    await ok(CS, "POST", "/ended", seal, { ran: first });
+    // Told again, as the engine does until it's heard.
+    await ok(CS, "POST", "/ended", seal, { ran: first });
+    expect(f.charges).toEqual([]);
+
+    // One for whoever's repository it is, once its person's access ended: not stopped either, and charged as before.
+    await later(60_000);
+    await keep({ ref: "refs/heads/ended/mona/h/1", token: "ghm_x" });
+    await ok(CS, "POST", "/ended", seal, { ran: ran() });
+    expect(f.charges).toHaveLength(1);
+
+    // What its person starts after is theirs, and the month's limit counts there.
+    await later(60_000);
+    f.limitedAt = null;
+    await putOk({ press: true, start: true });
+    await later(0);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    await ok(CS, "POST", "/ended", seal, { ran: ran() });
+    expect(f.charges).toHaveLength(2);
+  });
+
+  it("charges the machine after one whose end was never heard (githost#925)", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const put = await call(
+      CS,
+      "PUT",
+      "/codespace/keep",
+      acting("codespace", A.person),
+      {
+        id: "l-1",
+        author: { name: "mona", email: "101+mona@noreply.githost.test" },
+        downloads: "harbor",
+      },
+    );
+    expect(put.status).toBe(204);
+    await later(0);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    // The engine gave up on telling its end. The next machine asks for work, and there's no keep.
+    await later(60 * 60_000);
+    await ok(CS, "POST", "/jobs/take", seal, {});
+    const to = Date.now();
+    await ok(CS, "POST", "/ran", seal, {
+      ran: { start: to - 60_000, from: to - 60_000, to },
+    });
+    expect(f.charges).toHaveLength(1);
+  });
+
   it("tells each held start's agent what it waits on its person for, again as that changes, and clears it once nothing holds it (program#474)", async () => {
     const f = await fresh(CS);
     await putOk();
@@ -9064,6 +9167,7 @@ describe("a container runner", () => {
           ref: "ended/ann/1",
           sha: "a".repeat(40),
           left_out: 2,
+          again: true,
         },
         { repo: "odd", repository: "../etc", result: "failed" },
       ],
@@ -9089,6 +9193,7 @@ describe("a container runner", () => {
           result: null,
           notes: [],
           leftOut: 2,
+          again: true,
         },
         // A name that isn't a repository's shape is dropped, not passed on as a link.
         { repo: "odd", repository: null, result: "failed" },

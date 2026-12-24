@@ -556,7 +556,12 @@ describe("keeping its work once its person's access ended", () => {
     const [keys, theirKeys] = await told(":secrets");
     expect(keys).toContain("keys in it that push protection refuses");
     expect(theirKeys).toContain("Turning push protection off there until then");
-    for (const one of [mine, theirs, keys, theirKeys])
+    await say("slow");
+    const [slow, theirSlow] = await told(":slow");
+    expect(slow).toContain("because a large file in it took too long to send");
+    expect(slow).toContain("Its owner can give you access again");
+    expect(theirSlow).toContain("Giving mona access again keeps it");
+    for (const one of [mine, theirs, keys, theirKeys, slow, theirSlow])
       expect(one).not.toContain("unpack");
   });
 
@@ -590,7 +595,7 @@ describe("keeping its work once its person's access ended", () => {
     ).toBe(204);
     const [told] = await noticed("person", "codespace-kept:" + id);
     expect(told?.title).toContain(
-      "5 files were too large to save, and go with the codespace: model/weights.bin, b.bin, c.bin and 2 more.",
+      "5 files were too large to save or couldn't be read, and go with the codespace: model/weights.bin, b.bin, c.bin and 2 more.",
     );
     expect((await read())?.save?.left).toEqual({
       files: 5,

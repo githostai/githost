@@ -200,7 +200,11 @@ export function restoreGives(
 }
 
 /** The causes a start is refused for at once, each time, until a person changes what refuses it. */
-const REFUSED: ReadonlySet<string> = new Set(["not-theirs", "no-key"]);
+const REFUSED: ReadonlySet<string> = new Set([
+  "not-theirs",
+  "no-key",
+  "no-plugin",
+]);
 
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
 const WAKING_MS = 2 * 60_000;
@@ -270,6 +274,10 @@ export function headerOf(
     readonly now: number;
     /** When the newest message to it that it hasn't read was sent: a wake the page knows of itself. */
     readonly sentAt?: number | null | undefined;
+    /** Messages it hasn't read yet, by whom and when: one from whoever its idle goal waits for is the word it needed. */
+    readonly unread?:
+      | readonly { readonly from: string; readonly at: number }[]
+      | undefined;
   },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off,
    * or full, and whose it is. */
@@ -353,7 +361,13 @@ export function headerOf(
           ? { ...own, unbegun: true as const }
           : own);
   const { goal } = a;
-  const wrote = at.sentAt ?? null;
+  const person = a.chain.at(-1) ?? a.creator;
+  const written =
+    goal !== null &&
+    (at.unread ?? []).some(
+      ({ from, at: wroteAt }) =>
+        wroteAt >= goal.stateAt && (from === goal.setBy || from === person),
+    );
   const stateKnown =
     sessions !== null || gone || halt !== null || personLeft || unavailable;
   const stands = !stateKnown
@@ -388,12 +402,9 @@ export function headerOf(
               (at.fundedAt ?? 0)
               ? at.fundedAt
               : null),
-          // What the page has of it: a message to it since its turn ended with its goal not done.
-          writtenSince:
-            wrote !== null && goal !== null && wrote >= goal.stateAt
-              ? true
-              : undefined,
-          person: a.chain.at(-1) ?? a.creator,
+          // As its row has it: only from whoever set the goal, or heads its chain.
+          writtenSince: written ? true : undefined,
+          person,
           viewer: viewer.login,
         },
         at.now,
@@ -658,6 +669,8 @@ export function waitsFor(
     return h.state.next === "wait"
       ? `${h.short} reads it once its Claude usage is back.`
       : `${h.short} reads it once it's funded.`;
+  if (h.state.next === "renew")
+    return `${h.short} reads this once it's renewed.`;
   if (h.state.unheard !== undefined)
     return `${h.short} isn't getting messages now, so it waits.`;
   if (h.state.question !== undefined && !h.state.question.asleep)

@@ -84,13 +84,42 @@ export default async function walk(w: Walk): Promise<void> {
   await revoke("reviewer");
   await says(
     "both revoked, it says nobody there can do anything",
-    /None of the 2 agents used on it can do anything anymore.*Any agents they made were revoked too\..*What somebody else did with them before that stays/,
+    /None of the 2 agents used on it can do anything anymore.*Any agents they made were revoked too\..*What somebody else did with them before that isn't undone\..*go on working until you remove them/,
   );
   await says(
     "and doesn't ask about transcripts nobody can send",
     /^(?!.*Keep transcripts from).*No transcripts from DESKTOP-7F2KQ1L come to githost/,
   );
   await four("both-revoked");
+  await main
+    .getByRole("link", { name: "What it changed (harbor/release-notes-old)" })
+    .click();
+  await page.waitForURL(
+    /\/orgs\/harbor\/settings\/audit-log\?by=harbor%2Frelease-notes-old&id=\d+/,
+  );
+  await says(
+    "the log shows that agent alone, and the way back to everything",
+    /Only what harbor\/release-notes-old changed.*Show everything/,
+  );
+  await four("what-it-did");
+
+  // Removed, its owner's log says which computer it was, by the name they knew it by.
+  await open(`${computer}?confirm=remove`);
+  await main
+    .getByRole("button", { name: /^Remove DESKTOP-7F2KQ1L|^Remove computer/ })
+    .click();
+  await page.waitForURL((u) => !u.search.includes("confirm="));
+  // Its entry is sent to the log just after.
+  for (let i = 0; i < 10; i++) {
+    await open("/settings/security-log");
+    if ((await main.innerText()).includes("DESKTOP-7F2KQ1L")) break;
+    await page.waitForTimeout(1_000);
+  }
+  await says(
+    "the security log names the computer removed",
+    /You removed the computer DESKTOP-7F2KQ1L/,
+  );
+  await four("security-log");
 
   await open("/orgs/harbor/settings/runners");
   await says("the organization's says who added it", /Added .{3,30} by you/);

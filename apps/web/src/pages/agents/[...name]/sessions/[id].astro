@@ -8,7 +8,8 @@
 // Above it all is the agent's own header and tabs (AgentHeader), as on the rest of its pages: how it
 // stands now, its spend and its acts are there, and not said again for its current session.
 // Calls: sessionPage's 17 at most, then its goal's repository 1 and its title 1, plus the shell's
-// two: 21. Words to it are 3 calls, then a redirect.
+// two: 21; and 4 more where it left wiki pages (readWikiLeft). Words to it are 3 calls, then a redirect; publishing
+// or discarding those pages is 2.
 import BackLink from "../../../../components/BackLink.astro";
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import Confirm from "../../../../components/Confirm.astro";
@@ -22,9 +23,12 @@ import { HttpError } from "@githost/lib/http-error";
 import { askedThere } from "../../../../lib/account/questions";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
-import { leftOutWords, wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
+import { wentUnbegunWords, wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
-import { isWikiRepo, PUBLISH_GUIDE } from "../../../../lib/wiki";
+import { pressWikiLeft, readWikiLeft } from "../../../../lib/account/wiki-left";
+import { wikiIsAll, wikiKept } from "../../../../lib/account/wiki-left-words";
+import KeptWork from "../../../../components/agents/KeptWork.astro";
+import WikiLeft from "../../../../components/agents/WikiLeft.astro";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
@@ -34,9 +38,9 @@ import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githos
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { namesNobody } from "../../../../lib/started";
-import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentNamed, agentPath, agentsPath, blobPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
-import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
+import { closedThere, endedWords, endedDetail, goalHref, goalWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
 import { usedTokens } from "../../../../lib/session-words";
 import { sessionActs } from "../../../../lib/acts";
 import AgentHeader from "../../../../components/agents/AgentHeader.astro";
@@ -78,6 +82,13 @@ if (Astro.request.method === "POST") {
       back.set("failed", "Only a person who answers for this agent can delete its transcripts.");
     }
     return Astro.redirect(`${Astro.url.pathname}?${back}`, 303);
+  }
+  const pressed = await pressWikiLeft(services, form);
+  if (pressed !== null) {
+    // Published, it names the pages it had listed, which the comparison can't say anymore.
+    const published = "done" in pressed && String(form.get("action")) === "publish-wiki" ? form.getAll("page").map(String) : [];
+    const back = new URLSearchParams("clash" in pressed ? pressed.clash.map((path) => ["clash", path]) : published.length > 0 ? published.map((path) => ["published", path]) : { ...pressed });
+    return Astro.redirect(`${Astro.url.pathname}?${back}${"clash" in pressed || published.length > 0 ? "#wiki-left" : ""}`, 303);
   }
   const written = await writeToAgent(services, name, form);
   const back = new URLSearchParams(written === null ? {} : "done" in written ? { done: written.done } : { failed: written.failed });
@@ -148,6 +159,11 @@ const acts = sessionActs([...read.events], { id, start: s.startedAt, end: s.ende
 const goalFull = s.goal !== null && "repo" in s.goal ? s.goal.repo : null;
 const repo = await goalRepo(services, goalFull);
 const deleted = read.transcriptDeleted;
+// The wiki pages it left unpublished, with what publishing would change.
+const keptWiki = wikiKept(s.kept);
+const wikiLeft = keptWiki === null ? null : await readWikiLeft(services, keptWiki, asked.getAll("clash"));
+// Where that's all there was to keep, the pages say it, and the branch and commit are folded under them.
+const wikiAlone = wikiLeft !== null && wikiIsAll(s.kept);
 const first = read.transcript === null ? null : rowsOf(read.transcript, 1, goalFull);
 const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? await goalTitle(services, repo, s.goal.number) : null;
 // Words to it go on its goal, where this session's work is: a comment that mentions it there, or,
@@ -251,6 +267,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
               : s.asleepWhy.until !== null
               ? <>It goes on by itself where it left off, <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
+              : s.asleepWhy.next === "renew" ? <>Nothing wakes this session. A fresh one has the plugin{canAct ? <>: <a href={`${sessionsPath(name, { confirm: "renew" })}#renew`}>Renew {short}</a></> : ""}.</>
               : "A comment, a message or an assignment starts it again."}</span>)}
           {/* Up, and Claude refused its last turn (githost#915). */}
           {s.refused !== null && <span>{s.refused.why.charAt(0).toUpperCase() + s.refused.why.slice(1)}. {s.refused.cause === "no-model"
@@ -275,27 +292,15 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <section class="ss-kept-box" aria-labelledby="kept-h">
         <h2 id="kept-h" class="ss-h">Its work</h2>
         {wentHere !== null && <p class="ss-went">{s.nativeId === null ? wentUnbegunWords(short, wentHere) : wentWords(short, wentHere)}</p>}
-        {unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
+        {!wikiAlone && unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
           <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}
-        {s.kept !== null && s.kept.length > 0 && <ul class="ss-kept">
-          {s.kept.map((k) => {
-            const where = k.repository ?? (k.folder === "." ? "its folder" : k.folder);
-            return (
-              <li>
-                {k.repository !== null ? <a href={repoPath(k.repository)}>{where}</a> : <span class="mono">{where}</span>}{" "}
-                <span class:list={{ muted: k.result === "nothing", "ss-out": k.result === "failed" || k.result === "skipped" }}>{keptWords(k)}</span>
-                {k.ref !== null && (k.repository !== null
-                  ? <> <a class="mono" href={treePath(k.repository, k.ref)}>{k.ref}</a></>
-                  : <> <span class="mono">{k.ref}</span></>)}
-                {k.sha !== null && k.repository !== null && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
-                {k.result !== null && k.result !== "nothing" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
-                {(k.result === null || k.result === "nothing") && k.leftOut > 0 && <span class="ss-left">{leftOutWords(k, s.place === "githost" ? null : runner, read.notPushed !== null)}.</span>}
-              </li>
-            );
-          })}
-        </ul>}
-        {s.kept !== null && s.kept.some((k) => k.result === null && k.ref !== null && k.repository !== null && isWikiRepo(k.repository)) && <p class="ss-publish">Readers of the wiki don't see its changes until they're published. <a href={PUBLISH_GUIDE}>How to publish them</a></p>}
+        {s.kept !== null && s.kept.length > 0 && !wikiAlone && <KeptWork kept={s.kept} computer={s.place === "githost" ? null : runner} counted={read.notPushed !== null} />}
+        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} published={asked.getAll("published")} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
+        {wikiAlone && s.kept !== null && <details class="ss-where">
+          <summary>Where githost keeps it</summary>
+          <KeptWork kept={s.kept} computer={null} counted={false} />
+        </details>}
       </section>
     )}
     <details class="ss-details">
@@ -378,13 +383,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-facts a { color: var(--fg-default); }
   /* It ran on another model or effort than it was set to: worth a look, and nothing is broken. */
   .ss-differs { color: var(--fg-attention); }
-  .ss-out { color: var(--fg-attention); }
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }
   .ss-h { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
-  .ss-went, .ss-publish { margin: 0; font-size: var(--text-sm); }
-  .ss-left { display: block; color: var(--fg-muted); }
-  .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .ss-went { margin: 0; font-size: var(--text-sm); }
+  .ss-where { margin-block-start: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ss-where > summary { cursor: pointer; width: fit-content; }
   /* The machine's side, folded: its computer, folder and role are there for whoever looks. */
   .ss-details { font-size: var(--text-sm); color: var(--fg-muted); border-top: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); padding: var(--space-inline) 0; }
   .ss-details > summary { cursor: pointer; width: fit-content; }

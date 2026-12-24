@@ -617,11 +617,18 @@ function selectLastEnded(
       readonly id: string;
       readonly endedAt: number;
       readonly stopCause: string | null;
+      /** 1: it went with its codespace before a conversation began in it, so a page says the agent didn't start. */
+      readonly unbegun: number;
     }
   | undefined {
   return sql
-    .exec<{ id: string; endedAt: number; stopCause: string | null }>(
-      "SELECT id, endedAt, stopCause FROM Session WHERE accountId = ? AND endedAt IS NOT NULL " +
+    .exec<{
+      id: string;
+      endedAt: number;
+      stopCause: string | null;
+      unbegun: number;
+    }>(
+      "SELECT id, endedAt, stopCause, deletedWith IS NOT NULL AND nativeId IS NULL AS unbegun FROM Session WHERE accountId = ? AND endedAt IS NOT NULL " +
         "ORDER BY endedAt DESC LIMIT 1",
       accountId,
     )
@@ -651,6 +658,7 @@ function compactOf(
       cause:
         last !== undefined && isCause(last.stopCause) ? last.stopCause : null,
       last: last?.id ?? null,
+      ...(last?.unbegun === 1 ? { unbegun: true } : {}),
     };
   }
   // Asleep, it's held by its owner's usage limit until that resets, or by what refused its wake;

@@ -1458,7 +1458,9 @@ function Open({
       ? "started again"
       : over !== undefined
         ? "session ended"
-        : (itself?.trouble ?? null);
+        : itself?.stands?.trouble === true
+          ? itself.stands.words
+          : null;
   const held = here.agents.filter(
     (a) => a.held && (whose.as === undefined || a.session === whose.as),
   );
@@ -1479,7 +1481,7 @@ function Open({
     to: whose.agent ?? itself?.login ?? over?.login,
     restarted: next !== undefined,
     trouble: trouble !== null || up.kind === "offline",
-    about: itself?.doing,
+    about: itself?.stands,
     question: itself?.question ?? undefined,
     before,
     onTold: here.look,
@@ -1572,7 +1574,9 @@ function Open({
                 ? "mc-dot off"
                 : trouble !== null || waitsForYou
                   ? "mc-dot trouble"
-                  : whose.as === undefined || AT_WORK.has(how)
+                  : whose.as === undefined ||
+                      AT_WORK.has(how) ||
+                      (itself?.state === "awake" && how === known?.words)
                     ? "mc-dot"
                     : "mc-dot off"
             }

@@ -91,7 +91,7 @@ describe("the queue's alarm", () => {
       enqueue(context, 1, now);
       enqueue(context, 2, now);
       await QueueOps.scheduleNextAlarm(context, now);
-      expect(await context.storage.getAlarm()).toBe(now);
+      expect(await context.storage.getAlarm()).toBe(now + 1);
       // The budget covers one message: the other is due still when the drain stops.
       let left = 1;
       const drained = await QueueOps.drain<Queue.Context, Message>(context, {
@@ -111,7 +111,32 @@ describe("the queue's alarm", () => {
       // The runtime still shows the spent alarm's time while it runs; the tail mustn't take it as
       // set and due, or nothing would come for the message left.
       await QueueOps.scheduleNextAlarm(context, now + 1);
+      expect(await context.storage.getAlarm()).toBe(now + 2);
+    });
+  });
+
+  it("is never set for the millisecond it's running in: the runtime would send none", async () => {
+    await withQueue("queue-alarm-same-millisecond", async (context) => {
+      const now = Date.now() + HOUR_MS;
+      enqueue(context, 1, now);
+      await context.storage.setAlarm(now);
+      // The alarm runs in its own millisecond, and more falls due before its tail.
+      await drain(context, now, () => {
+        return Promise.resolve();
+      });
+      enqueue(context, 2, now);
+      await QueueOps.scheduleNextAlarm(context, now);
       expect(await context.storage.getAlarm()).toBe(now + 1);
+      // Requests in the same millisecond, and the next, leave it.
+      await QueueOps.scheduleNextAlarm(context, now);
+      await QueueOps.scheduleNextAlarm(context, now + 1);
+      expect(await context.storage.getAlarm()).toBe(now + 1);
+      // Held to a time of its own (armFor), a queue's alarm for now is the next millisecond's too.
+      const due = Date.now();
+      await context.storage.deleteAlarm();
+      QueueOps.forget(context);
+      await QueueOps.armFor(context, due);
+      expect(await context.storage.getAlarm()).toBeGreaterThan(due);
     });
   });
 
@@ -135,10 +160,10 @@ describe("the queue's alarm", () => {
       enqueue(context, 1, due);
       await QueueOps.scheduleNextAlarm(context, due);
       await QueueOps.scheduleNextAlarm(context, due + 50);
-      expect(await context.storage.getAlarm()).toBe(due);
-      const late = due + QueueOps.ALARM_GRACE_MS;
+      expect(await context.storage.getAlarm()).toBe(due + 1);
+      const late = due + 1 + QueueOps.ALARM_GRACE_MS;
       await QueueOps.scheduleNextAlarm(context, late);
-      expect(await context.storage.getAlarm()).toBe(late);
+      expect(await context.storage.getAlarm()).toBe(late + 1);
     });
   });
 

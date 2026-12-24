@@ -444,8 +444,14 @@ describe("files kept in Git LFS", () => {
     // Its bytes go once no address signed for it works, and the other's stay.
     await later(w, EXPECTED_MS + 60_000);
     expect(await keysIn(w)).toHaveLength(1);
-    // Whoever still has it may send it again.
-    expect(said(await upload(w, WRITER, [file]))).toEqual(["wanted"]);
+    // Whoever still has it may send it again, and hears that it was removed.
+    const again = await upload(w, WRITER, [file, await fileOf("never here")]);
+    expect(said(again)).toEqual(["wanted", "wanted"]);
+    expect(
+      "files" in again
+        ? again.files.map((f) => f.is === "wanted" && f.removed !== undefined)
+        : again,
+    ).toEqual([true, false]);
     // Who removed it, for those who may write.
     const { removed } = {
       removed: undefined,

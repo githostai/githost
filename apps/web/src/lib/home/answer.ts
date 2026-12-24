@@ -53,14 +53,20 @@ export interface Trouble {
   readonly title: string;
   /** Why, or what happens next by itself; null where the title says it all. */
   readonly detail: string | null;
-  /** Theirs to put right, then stopped with a goal not done, which nothing is wrong with, then not getting messages, which may still be at work, then going on by itself: the entries' order. */
+  /** Theirs to put right, then those whose turn ended with a goal not done, which nothing is wrong with, then not getting messages, which may still be at work, then going on by itself: the entries' order. */
   readonly kind: (typeof KINDS)[number];
   /** The one agent it happened to, by login, where the incident is about one; else null. */
   readonly agent: string | null;
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
     | {
-        readonly kind: "fund" | "restart" | "renew" | "wake" | "write";
+        readonly kind:
+          | "fund"
+          | "restart"
+          | "renew"
+          | "start-fresh"
+          | "wake"
+          | "write";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -84,32 +90,36 @@ const agents = (n: number): string =>
 /** What an agent's own failure is, after its name, and after a count of several; the cause's own words (@githost/auth's ending.ts) said of them. */
 const OWN: Readonly<Record<string, readonly [string, string]>> = {
   "fetch-failed": [
-    "stopped: it couldn't fetch its repository",
-    "stopped: they couldn't fetch their repositories",
+    "can't go on: it couldn't fetch its repository",
+    "can't go on: they couldn't fetch their repositories",
   ],
   "role-unread": [
-    "stopped: it couldn't read its role",
-    "stopped: they couldn't read their roles",
+    "can't go on: it couldn't read its role",
+    "can't go on: they couldn't read their roles",
   ],
   "memory-failed": [
-    "stopped: its memory couldn't be restored or saved",
-    "stopped: their memory couldn't be restored or saved",
+    "can't go on: its memory couldn't be restored or saved",
+    "can't go on: their memory couldn't be restored or saved",
   ],
   "turn-refused": [
-    "stopped: Claude refused its last turn",
-    "stopped: Claude refused their last turns",
+    "can't go on: Claude refused its last turn",
+    "can't go on: Claude refused their last turns",
   ],
   unanswered: [
     "didn't answer after its last start",
     "didn't answer after their last starts",
   ],
   "no-model": [
-    "stopped: its model wasn't found",
-    "stopped: their models weren't found",
+    "can't go on: its model wasn't found",
+    "can't go on: their models weren't found",
+  ],
+  "no-plugin": [
+    "can't go on: its session came up without githost's plugin",
+    "can't go on: their sessions came up without githost's plugin",
   ],
   "no-key": [
-    "stopped: there's no Claude secret for it to use",
-    "stopped: there's no Claude secret for them to use",
+    "can't go on: there's no Claude secret for it to use",
+    "can't go on: there's no Claude secret for them to use",
   ],
   "not-theirs": [
     "can't start: its machine isn't one you can start agents on",
@@ -294,13 +304,21 @@ function troubleOf(
       if (i.cause === "turn-refused")
         return {
           ...base,
-          title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
+          title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
           detail: `Wake, or a message, has ${n > 1 ? "each of them" : one !== null ? shortOf(one) : "the agent"} try again in the same conversation.`,
           act: one !== null ? { kind: "wake", agent: one } : many,
         };
+      // Its computer won't wake that session, and a message can't either (githost#468).
+      if (i.cause === "no-plugin")
+        return {
+          ...base,
+          title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
+          detail: `The plugin keeps ${n === 1 ? "an agent" : "agents"} to ${n === 1 ? "its" : "their"} budget. Renewed, ${n > 1 ? "each of them" : one !== null ? shortOf(one) : "the agent"} goes on in a fresh session that has it.`,
+          act: one !== null ? { kind: "start-fresh", agent: one } : many,
+        };
       return {
         ...base,
-        title: `${who} ${OWN[i.cause ?? ""]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
+        title: `${who} ${OWN[i.cause ?? ""]?.[n === 1 ? 0 : 1] ?? "can't go on"}`,
         detail: null,
         act: one !== null ? { kind: "restart", agent: one } : many,
       };
@@ -478,7 +496,7 @@ export function troublesOf(
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "idle",
-          title: `${who} stopped with ${n === 1 ? "its goal" : "their goals"} not done`,
+          title: `${who} ended ${n === 1 ? "its turn with its goal" : "their turns with their goals"} not done`,
           detail:
             agent === null
               ? `${someOf(named, n)}githost sees nothing in their way. Write to each of them, or change their goals.`

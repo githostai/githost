@@ -305,7 +305,12 @@ export async function searchIssues(
       // Counted on a first page (at most 1,000 a source); a later page doesn't count again.
       total_count: found.total?.count ?? rows.length,
       incomplete_results:
-        found.total?.capped === true || found.omitted > 0 || found.incomplete,
+        found.total?.capped === true ||
+        found.omitted > 0 ||
+        found.incomplete ||
+        found.heldTo !== undefined,
+      omitted: found.omitted,
+      held_to: found.heldTo,
       items: rows.map(({ entry: e, repo, author }) => {
         const [owner = "", name = repo] = repo.split("/");
         return {

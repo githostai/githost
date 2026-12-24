@@ -196,5 +196,15 @@ export default async function walk(w: Walk): Promise<void> {
     "restarted-off",
     "/agents/restarted?agent=harbor/reef-build&since=0",
   );
+  // Some back and one not: which is which has to be seen at a glance.
+  const some = `/agents/restarted?${["team-pages", "reef-build", "agent-page"].map((a) => `agent=harbor/${a}`).join("&")}&since=0`;
+  await page.goto(base + some);
+  const each = await page.locator(".sr-since").allInnerTexts();
+  check(
+    "each row says first whether that one is back, those that aren't on top",
+    each.join() === "Not back,Running again,Running again",
+    each,
+  );
+  await four("restarted-some", some);
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }

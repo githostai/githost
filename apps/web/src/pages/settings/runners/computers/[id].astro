@@ -12,8 +12,9 @@ import MachineAgents from "../../../../components/runners/MachineAgents.astro";
 import MachineFacts from "../../../../components/runners/MachineFacts.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { answerMachine, readMachine, removeMachine } from "../../../../lib/account/machines";
+import { myOrgs } from "../../../../lib/account/orgs";
 import { withAdders } from "../../../../lib/account/runners";
-import { agentsPath, plural } from "../../../../lib/format";
+import { agentPath, agentsPath, orgSettingsPath, plural, settingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 
 const { services, me } = Astro.locals;
@@ -51,7 +52,19 @@ const m = await readMachine(services, id);
 if (m === null) return Astro.rewrite("/404");
 const uses = m.used;
 const { nameOf, endedOf } = await withAdders(services, { runners: [], addedBy: new Map() }, uses.map((u) => u.agentId));
-const used = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId), ended: endedOf(u.agentId) }));
+const seen = uses.map((u) => ({ id: u.agentId, at: u.at, by: nameOf(u.agentId), ended: endedOf(u.agentId) }));
+const ownerOf = (login: string): string => login.slice(0, login.indexOf("/"));
+/** Whose log an ended agent's doings are in: the reader's own, or that of an organization they own, which alone they can open. */
+const orgs = seen.some((u) => u.ended !== null && u.by !== null && ownerOf(u.by) !== me.name) ? await myOrgs(services) : [];
+const logOf = (login: string, agentId: number): string | undefined => {
+  const owner = ownerOf(login);
+  const by = `?${new URLSearchParams({ by: login, id: String(agentId) })}`;
+  if (owner === me.name) return settingsPath("security-log") + by;
+  return orgs.some((o) => o.org === owner && o.role === "owner") ? `${orgSettingsPath(owner)}/audit-log${by}` : undefined;
+};
+const used = seen.map((u) => ({ ...u, log: u.ended === null || u.by === null ? undefined : logOf(u.by, u.id),
+  // Its name leads to it while it's revoked. A retired one's may be a newer agent's now.
+  activity: u.ended === "revoked" && u.by !== null ? `${agentPath(u.by)}?tab=activity` : undefined }));
 /** Those whose tokens may still work. */
 const live = used.filter((u) => u.ended === null);
 /** A revoke takes the agents below with it. Those below one that retired carry on, under whoever was above it. */
@@ -80,13 +93,13 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
     <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
       <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
-      <MachineFacts machine={m} last={used[0]} />
+      <MachineFacts machine={m} last={used[0]} dated />
       <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
       {used.length > 0 && live.length === 0
         ? <><p><strong>{used.length === 1 ? "The agent used on it can't do anything anymore," : `None of the ${String(used.length)} agents used on it can do anything anymore,`}</strong> on this computer or anywhere else: {used.length === 1 ? "its tokens" : "their tokens"} have ended.</p>
             {retired < used.length && <p>Any agents {used.length === 1 ? "it" : retired === 0 ? "they" : "the revoked ones"} made were revoked too.</p>}
             {retired > 0 && <p>{used.length === 1 ? "It was" : retired === used.length ? "They were" : retired === 1 ? "One was" : `${String(retired)} were`} retired, not revoked, so any agents {retired === 1 ? "it" : "they"} made carry on. If the computer isn't yours, look through <a href={agentsPath()}>your agents</a> for those too.</p>}
-            <p>What somebody else did with {used.length === 1 ? "it" : "them"} before that stays: people they let in, what they pushed, webhooks they added. <a href="/docs/using/access#if-an-agents-token-leaks">What to check</a></p>
+            <p><strong>What somebody else did with {used.length === 1 ? "it" : "them"} before that isn't undone.</strong> What they pushed, workflows included, and the webhooks they added go on working until you remove them, and people they let in keep their access. githost can't say what they read. <a href="/docs/using/access#if-an-agents-token-leaks">What to check</a></p>
             <p>Once you've checked, you can <a href={`${here}?confirm=remove#danger`}>remove the computer</a>. This list of agents goes with it.</p></>
         : <p><strong>If you don't recognize it,</strong> somebody may have {live.length === 0 ? "an agent's token" : live.length === 1 ? `the token of ${used.length === 1 ? "the agent used on it" : "the one agent below that still has access"}` : `the tokens of ${live.length === used.length ? `the ${String(live.length)} agents used on it` : `${String(live.length)} of the agents used on it`}`}. {live.length > 0 && `Revoke ${live.length === 1 ? "it" : "each one"}: that ends all its tokens and sessions, everywhere, and you can restore it later. `}Removing the computer here doesn't do that.</p>}
       {used.length > 0 && <MachineAgents name={m.name} used={used} />}

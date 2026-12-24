@@ -1,6 +1,7 @@
 // What one press for several agents that hear nothing came to (needing.ts restartUnheard, githost#388), and how the page
 // after it says so while they come back (pages/agents/restarted.astro).
 
+import type { Standing, Stands } from "@githost/lib/standing";
 import { isHeldStart, isQuestion, type Spoke } from "./spoke-words.ts";
 
 /** What a press for several came to, by the names people read. */
@@ -31,24 +32,61 @@ export function leftWords(r: Restarted): string {
 /** How one stands since the press: still starting, running again, or not. */
 export type Since = "starting" | "back" | "not";
 
+/** How one stands where its session is up and nothing holds it. */
+const UP: ReadonlySet<Standing> = new Set([
+  "working",
+  "asking",
+  "says-done",
+  "goal-not-done",
+  "waiting",
+  "resting",
+]);
+
+/** What of a restarted agent says whether it's back. */
+export interface Back {
+  readonly agent: Pick<Spoke, "working" | "asleep" | "asks">;
+  /** As every page says it is. It knows what holds one that only looks asleep, such as a wake githost tries again. */
+  readonly stands: Pick<Stands, "is" | "cause"> | null;
+}
+
 /**
- * How one restarted stands now. It's back only with a session that's up: working, between turns, or at a question. One
- * whose start is held, as where its computer is off, isn't, and its row says what it waits for. One whose owner's list
- * couldn't be read isn't said to be back either.
+ * How one restarted stands now. It's back only with a session that's up and nothing in its way: working, between turns, or
+ * at a question. One whose start is held, as where its computer is off, isn't, and its row says what it waits for. One
+ * whose owner's list couldn't be read isn't said to be back either.
  */
-export function sinceOf(
-  a: Pick<
-    Spoke,
-    "starting" | "waiting" | "working" | "asleep" | "asks" | "trouble"
-  >,
-  unread: boolean,
-): Since {
-  if (a.starting || a.waiting || unread) return "starting";
-  if (a.trouble !== null || (a.asks !== null && isHeldStart(a.asks)))
+export function sinceOf({ agent: a, stands }: Back, unread: boolean): Since {
+  if (unread) return "starting";
+  if (stands === null) return "not";
+  if (stands.is === "starting" || stands.cause === "no-place")
+    return "starting";
+  if (!UP.has(stands.is) || (a.asks !== null && isHeldStart(a.asks)))
     return "not";
   return a.working || a.asleep || (a.asks !== null && isQuestion(a.asks))
     ? "back"
     : "not";
+}
+
+/** What somebody who restarted several stays for comes first: those that aren't back, then those still starting. */
+const FIRST: Readonly<Record<Since, number>> = { not: 0, starting: 1, back: 2 };
+export const notBackFirst = <A extends { readonly since: Since }>(
+  agents: readonly A[],
+): readonly A[] => agents.toSorted((a, b) => FIRST[a.since] - FIRST[b.since]);
+
+/** The same of one, first in its row: what somebody who restarted it came to see. `full`: it waits for a place. */
+export function rowSays(
+  since: Since,
+  slow: boolean,
+  full: boolean,
+): {
+  readonly text: string;
+  readonly tone: "plain" | "good" | "late";
+} {
+  if (since === "back") return { text: "Running again", tone: "good" };
+  if (since === "not") return { text: "Not back", tone: "late" };
+  if (full) return { text: "Waiting for a place", tone: "late" };
+  return slow
+    ? { text: "Still starting", tone: "late" }
+    : { text: "Starting", tone: "plain" };
 }
 
 /**

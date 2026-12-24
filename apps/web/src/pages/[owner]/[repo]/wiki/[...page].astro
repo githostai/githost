@@ -15,7 +15,8 @@
  *
  * Calls, fixed whatever the wiki's size: the repository (2), the wiki's (2), its file list (1, at
  * most 10,000 files: where the page's file is), then at once the page rendered (1), `_Sidebar.md`
- * (1), `_Footer.md` rendered where there is one (1) and the page's last edit (1).
+ * (1), `_Footer.md` rendered where there is one (1) and the page's last edit (1). On Home and Recent edits, for
+ * whoever can write the wiki, the work saved there and not published (1; githost/githost#986).
  */
 import Layout from "../../../../layouts/Layout.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -35,11 +36,12 @@ import WikiEdits from "../../../../components/wiki/WikiEdits.astro";
 import WikiNav from "../../../../components/wiki/WikiNav.astro";
 import WikiSearch from "../../../../components/wiki/WikiSearch.astro";
 import WikiSideFoot from "../../../../components/wiki/WikiSideFoot.astro";
+import WikiUnpublished from "../../../../components/wiki/WikiUnpublished.astro";
 import { ApiError } from "../../../../lib/api-error";
 import { HttpError } from "@githost/lib/http-error";
 import { outline, splitTitle } from "../../../../lib/doc";
 import { headingLinks } from "../../../../lib/heading-links";
-import { blobPath, commitPath, plural, repoParam, repoPath, subject } from "../../../../lib/format";
+import { blobPath, commitPath, plural, refName, repoParam, repoPath, subject } from "../../../../lib/format";
 import { proseDiff } from "../../../../lib/prose-diff";
 import { editorOf, fileEdited, isOid, touched, undoMessage, versionsOf, type Editor } from "../../../../lib/wiki-history";
 import { readmeLinks } from "../../../../lib/code/reads";
@@ -342,7 +344,9 @@ const readCompare = async (path: string) => {
   const [before, after, files] = asMarkdown ? [null, null, await source()] : [...(await Promise.all([html(from), html(to)])), null];
   return { one, edit, from, to, since, older: one ? at.commits[1] : undefined, before, after, files };
 };
-const [rendered, side, foot, last, edits, recent, change, before, gone] = await Promise.all([
+/** Where somebody who asked for pages looks for them first, for whoever can publish them. */
+const tellsLeft = made && canWrite && ((route.view === "read" && page === HOME) || (route.view === "recent" && !q.has("after")));
+const [rendered, side, foot, last, edits, recent, change, before, gone, unpublished] = await Promise.all([
   file !== undefined ? code.readme(wiki, { ref: version, path: file, links }).catch(orNone) : null,
   sideFile !== undefined ? code.blob(wiki, { path: sideFile }).catch(() => null) : null,
   footFile !== undefined ? code.readme(wiki, { path: footFile, links }).catch(() => null) : null,
@@ -354,7 +358,10 @@ const [rendered, side, foot, last, edits, recent, change, before, gone] = await 
   route.view === "history" && !own ? readRenames().then((r) => ({ was: onceCalled(page, r.list), is: goneRecord === undefined ? undefined : nowCalled(page, r.list, (n) => index.find(n)) }), () => undefined) : undefined,
   // No such page now: whether there was one, to bring back.
   made && route.view === "read" && file === undefined ? wentFrom(page) : null,
+  // Worth less than the page: without an answer, it reads all the same.
+  tellsLeft ? code.unpublished(wiki).catch((e: unknown) => { console.error("wiki: unpublished work", e); return []; }) : [],
 ]);
+const wikiInto = refName(wikiRead?.detail.defaultBranch ?? "");
 // An address that names a commit which didn't change this page goes to the edit the page was at.
 if (change !== null && change.one && change.edit.oid !== change.to) return Astro.redirect(withFile(wikiEditPath(name, page, change.edit.oid), goneRecord), 302);
 const linked = (html: string | undefined) => wikiLinks(html ?? "", { repo: name, index, canWrite, images: { raw: links.raw, file: recordFile } });
@@ -446,6 +453,7 @@ const merged = Astro.url.searchParams.get("merged") === "1";
         ) : recent !== null ? (
           <>
             <PageHeader title={heading} />
+            <WikiUnpublished repo={name} into={wikiInto} left={unpublished} />
             <p class="wk-lede">Every edit to this wiki, newest first.</p>
             <Pagination label="Edit pages" newest={q.has("after") ? wikiRecentPath(name) : undefined} older={recent.length === PAGE ? `${wikiRecentPath(name)}?after=${recent.at(-1)?.oid ?? ""}` : undefined}>
               {recent.length === 0 ? <p class="empty">No edits past this point.</p> : <WikiEdits commits={recent} href={(oid) => wikiChangePath(name, oid)} />}
@@ -555,6 +563,7 @@ const merged = Astro.url.searchParams.get("merged") === "1";
           </div>
         ) : (
           <>
+            <WikiUnpublished repo={name} into={wikiInto} left={unpublished} brief />
             {merged && <Flash variant="success" title="Saved." focus>This page was saved again while you were writing, in other lines; both edits are kept.</Flash>}
             {renamed && <Flash variant="success" title="Renamed." focus>Its old address, and links to it from other pages, lead here.</Flash>}
             {(deleted === SIDEBAR || deleted === FOOTER) && <Flash variant="success" title="Deleted." focus>{deleted === SIDEBAR ? "Without a sidebar of its own, the wiki lists every page." : "The wiki has no footer now."} The <a href={wikiView(name, deleted, "_history")}>history</a> has it, to bring back.</Flash>}

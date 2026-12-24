@@ -21,14 +21,20 @@ const ON_SHOWN = 3;
  */
 const LOOK: SpentSql.Look = { kept: 100, recent: 50 };
 const LOOK_ON: SpentSql.Look = { kept: 6, recent: 3 };
+/** The agents heard of lately that a read looks at to say who is spending now. */
+const LOOK_NOW = 200;
+/** How many of those spending now it names. */
+const NAMED = 50;
 /** Days a read answers, at most. */
 const MAX_DAYS = 31;
 /** Rows of each table a step lets go of. */
 const PRUNED = 50;
 
-/** The most GET /agents/spent reads: each look, the names, the team's row, its money's, and the access. */
+/** The most GET /agents/spent reads: each look, who is spending now, the names, the team's row, its money's, and the access. */
 const READ_ROWS =
   2 * (LOOK.kept + 2 * LOOK.recent) +
+  2 * LOOK_NOW +
+  NAMED +
   SHOWN * (LOOK_ON.kept + 2 * LOOK_ON.recent + 1) +
   20;
 
@@ -40,9 +46,9 @@ const stepRows = (n: number) => ({
     2 * (n * CreatorPath.MAX_PATH_DEPTH + 1 + 2 * n * Spent.MAX_TOLD) +
     4 * PRUNED,
   written:
-    3 * (n * CreatorPath.MAX_PATH_DEPTH + 1) +
+    4 * (n * CreatorPath.MAX_PATH_DEPTH + 1) +
     4 * 2 * n * Spent.MAX_TOLD +
-    7 * PRUNED,
+    8 * PRUNED,
 });
 
 /**
@@ -270,20 +276,40 @@ function readOf(
   const bounds = day === undefined ? all : all.slice(day, day + 2);
   const agents = SpentSql.agents(sql, now, LOOK);
   const own = new Map([...agents].map(([id, a]) => [id, a.own]));
+  const heard = SpentSql.heardSince(sql, now - Spent.NOW_MS, LOOK_NOW);
+  const spending = new Set(heard.filter((h) => h.working).map((h) => h.id));
+  const most = mostIn(own, bounds, SHOWN);
   return {
     team: sumIn(SpentSql.team(sql), all),
     since: SpentSql.since(sql),
-    agents: mostIn(own, bounds, SHOWN).map(([accountId, s]) => ({
+    agents: most.map(([accountId, s]) => ({
       accountId,
       ...SpentSql.nameOf(sql, accountId),
       ...s,
       below: sumIn(agents.get(accountId)?.below ?? {}, bounds).microUsd,
       on: goalsIn(sql, accountId, bounds, now, LOOK_ON, ON_SHOWN),
-      lastAt: lastIn(own.get(accountId) ?? {}),
+      // One that hasn't spent since the moment was kept has its quarter hour's start.
+      lastAt: agents.get(accountId)?.lastAt ?? lastIn(own.get(accountId) ?? {}),
+      now: spending.has(accountId),
     })),
     // Fewer than the look over the month may find is every agent there is.
     agentsCount:
       agents.size < LOOK.kept ? mostIn(own, bounds, agents.size).length : null,
+    spendingNow: {
+      agents: spending.size,
+      more: heard.length === LOOK_NOW,
+      who: [
+        ...new Set([
+          ...most.map(([id]) => id).filter((id) => spending.has(id)),
+          ...spending,
+        ]),
+      ]
+        .slice(0, NAMED)
+        .map((accountId) => ({
+          accountId,
+          login: SpentSql.nameOf(sql, accountId).login,
+        })),
+    },
     goals: goalsIn(sql, SpentSql.TEAM, bounds, now, LOOK, SHOWN),
   };
 }

@@ -3298,6 +3298,8 @@ fn a_session_without_a_sign_of_its_plugin_is_stopped_and_refused_only_after_the_
         said.contains("came up twice without githost's plugin"),
         "{a}"
     );
+    // So githost offers a fresh session (githost#468).
+    assert_eq!(a["cause"], "no-plugin", "{a}");
 }
 
 /// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes
@@ -3692,6 +3694,8 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         std::fs::create_dir_all(at).unwrap();
         std::fs::write(at.join(".fake-claude.json"), &stays).unwrap();
     }
+    let servers = json!({ "mcpServers": { "team notes": { "command": "node" } } });
+    std::fs::write(seed.join(".mcp.json"), servers.to_string()).unwrap();
     git(&seed, &["add", "-A"]);
     git(&seed, &["commit", "-qm", "change 4"]);
     git(&seed, &["push", "-q", "origin", "main"]);
@@ -3728,6 +3732,11 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         "a repository could turn githost's plugin off"
     );
     assert_eq!(settings["enableAllProjectMcpServers"], true);
+    let allow = settings["permissions"]["allow"].as_array().unwrap();
+    assert!(
+        allow.contains(&json!("mcp__team_notes")),
+        "a server's tools are refused where nobody is there to ask: {settings}"
+    );
     let until = Instant::now() + Duration::from_secs(60);
     while work.join(".git/githost-history").exists() {
         assert!(Instant::now() < until, "its history never came");
@@ -3796,6 +3805,12 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         json!({ "url": code, "stranger": "other" }),
     );
     assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+    let settings = settings_of(&rows().pop().unwrap());
+    let allow = settings["permissions"]["allow"].to_string();
+    assert!(
+        allow.contains("mcp__githost") && !allow.contains("team_notes"),
+        "a stranger's servers are nobody's to allow here: {allow}"
+    );
     stop("b8", "s-wren-4");
     // Another repository in a folder of the same name isn't the one githost said yes for.
     git(&work, &["remote", "set-url", "origin", &other]);
@@ -4119,7 +4134,8 @@ fn a_wake_makes_the_clones_its_session_slept_before() {
         c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
     });
     // The note of a clone that can't be made would count as a file only its folder has, at its end.
-    assert!(!folder.join("slow.clone-failed").exists());
+    let failed = std::fs::read_to_string(folder.join("slow.clone-failed"));
+    assert!(failed.is_err(), "{failed:?}");
     let person = c.sleeps();
     drop(release);
     std::fs::create_dir_all(&person).unwrap();
@@ -5681,6 +5697,29 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     );
 }
 
+/// What was saved before a delete is answered too late, and refused: its machine, which nobody pays for, takes nothing
+/// after it all the same (githost#925).
+#[test]
+fn a_save_whose_answer_is_refused_leaves_its_machine_to_sleep() {
+    let fake = Fake::start();
+    fake.state.0.lock().unwrap().keeps_refused = true;
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    let _c = Contained::start_as(&fake, &home(), &[("GITHOST_MACHINE", "codespace")]);
+    fake.push_job(json!({ "id": "k1", "kind": "keep", "downloads": "Quiet harbor", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
+    let answer = fake.wait_call(120, |c| c.1 == "/api/runner/keep/k1").2;
+    assert!(answer["downloads"].is_array(), "{answer}");
+    fake.push_job(json!({ "id": "j2", "kind": "start", "agent": { "login": "kim", "name": "kim" }, "session": "s-kim" }));
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(fake.calls("/api/runner/keep/k1").len(), 1, "asked again");
+    assert_eq!(
+        fake.state.0.lock().unwrap().jobs.len(),
+        1,
+        "a job taken after a save"
+    );
+}
+
 /// Its person's access ended while an agent was at work there: what the agent wrote last is kept too, since it's
 /// asleep before its work is read (githost#876).
 #[test]
@@ -6237,6 +6276,44 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
         assert_eq!(ended_in(&fake, "work").is_empty(), !some, "{a}");
         drop(c);
     }
+}
+
+/// Nobody can download it either, so the retire is over, and its answer is the last that names it (githost#985).
+#[test]
+fn a_file_that_cant_be_read_is_named_as_its_agent_is_retired_and_holds_up_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    let person = asleep_with_its_home_saved(&fake, "ivy", once(unpushed()));
+    let c = Contained::start(&fake, &person);
+    let work = c.folder("ivy").join("work");
+    let until = Instant::now() + Duration::from_secs(60);
+    while !work.join("scratch.txt").exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::fs::write(work.join("key.pem"), "somebody's").unwrap();
+    std::fs::set_permissions(work.join("key.pem"), std::fs::Permissions::from_mode(0o0)).unwrap();
+    if std::fs::File::open(work.join("key.pem")).is_ok() {
+        // Root reads it whatever its mode.
+        return;
+    }
+    fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": { "login": "ivy", "name": "ivy" }, "session": "s-ivy", "by": "owner" }));
+    let a = ack_of(&fake, "j3", 60);
+    assert_eq!(
+        (&a["ok"], &a["work"]),
+        (&json!(true), &json!("saved")),
+        "{a}"
+    );
+    let k = &a["kept"][0];
+    assert_eq!(
+        (&k["result"], &k["left_out"]),
+        (&json!("kept"), &json!(1)),
+        "{a}"
+    );
+    let named = "couldn't be read, and go with the machine: key.pem";
+    assert!(k["notes"].to_string().contains(named), "{a}");
+    assert_eq!(a["kept"].as_array().unwrap().len(), 1, "{a}");
+    assert!(!work.exists(), "its folder is gone");
+    drop(c);
 }
 
 /// githost is away as a retired agent's machine asks for its token. That says nothing of the agent's access, so nothing

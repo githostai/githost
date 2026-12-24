@@ -59,9 +59,9 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* && gh --version
-# No git-lfs, on purpose: a save sends an ended agent's commits and not the files they keep in Git LFS, so one it had
-# committed could go with the machine (githost/githost#975). Without it an agent's git refuses to add such a file
-# (lfs.rs), and a save takes it whole. So does every other git here (`lfs-system`, below).
+# No git-lfs, on purpose: an ended agent's disk goes, and that a save here sends every version git-lfs put aside has to
+# be seen on such a machine before every agent relies on it (githost/githost#975). Without it an agent's git refuses to
+# add such a file (lfs.rs), and a save takes it from where it is. So does every other git here (`lfs-system`, below).
 # ...gh signed in to githost as the session's agent, with git's own credential for it, asked at each call
 # (gh.sh): ahead of /usr/bin/gh on PATH.
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh

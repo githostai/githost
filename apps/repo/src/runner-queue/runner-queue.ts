@@ -364,6 +364,8 @@ interface KeptWork {
   readonly download?: Inbound.LeftDownload | undefined;
   /** How many files of it weren't saved with the rest: too large, or past what a save takes. */
   readonly left_out?: number | undefined;
+  /** All the rest of it was saved, and another try may read what couldn't be: notes[0] says why it wasn't. */
+  readonly again?: true | undefined;
 }
 
 /**
@@ -452,6 +454,8 @@ interface Job {
   readonly stopped_on?: JobMovedFrom | undefined;
   /** A start's or a renew's, of an agent somebody took over since its last conversation began (githost#835). */
   readonly taken_over?: JobTakenOver | undefined;
+  /** A start's or a renew's that begins without the conversation its agent had before (githost#913). */
+  readonly worked_before?: true | undefined;
   readonly repos?:
     | readonly { readonly url: string; readonly dir?: string | undefined }[]
     | undefined;

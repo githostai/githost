@@ -55,8 +55,9 @@ pub struct Limits {
     pub ignored: usize,
     /// How much goes in one push.
     pub sizes: Sizes,
-    /// Go on past a file that can't be read, and say so in [`Kept::unread`]. Otherwise nothing is saved, and the folder
-    /// is there to try again.
+    /// This is the last try, so what can't be read now isn't waited for. Otherwise a disk that failed to read a file
+    /// makes this a failed save, though all the rest is saved: the folder stays, to try that file again. One that
+    /// nobody but its owner may read holds up nothing either way.
     pub past_unread: bool,
 }
 
@@ -125,7 +126,18 @@ pub type Takes<'a> = dyn Fn(&Kept, &Beside, Option<Bundle>) -> Res<()> + 'a;
 pub struct Bundle<'a> {
     /// The ref in it.
     pub refname: &'a str,
+    /// The files kept in Git LFS that its commits have only pointers to.
+    pub large: &'a [LargeFile],
     pub write: &'a mut dyn FnMut(&mut dyn Write) -> Res<()>,
+}
+
+/// A file kept in Git LFS that a commit nobody pushed has a pointer to.
+pub struct LargeFile {
+    pub is: crate::lfs::Pointer,
+    /// Where the commit has it, from the clone's folder.
+    pub path: PathBuf,
+    /// Where on this disk its contents may be: git-lfs's own copy, then that path in the clone.
+    pub at: Vec<PathBuf>,
 }
 
 fn counted<S: serde::Serializer>(files: &[String], s: S) -> Result<S::Ok, S::Error> {
@@ -164,13 +176,17 @@ pub struct Kept {
     /// Why it failed, where somebody can do something about it (auth's codespace.ts CodespaceUnsavedFor).
     #[serde(skip)]
     pub because: Option<&'static str>,
-    /// The files left out for their size, or past the caps, as people read them. An answer says how many, and its
-    /// notes name the first few.
+    /// The files left out, as people read them: for their size, past the caps, or as they couldn't be read. An answer
+    /// says how many, and its notes name the first few.
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "counted")]
     pub left_out: Vec<String>,
     /// The files and folders in it that couldn't be read, by where each is in the clone as [`name_of`] writes it.
     #[serde(skip)]
     pub unread: Vec<String>,
+    /// What of those another try may read, and why not now: the save isn't done until they are, though all the rest is
+    /// saved. An answer says it, so that the next try looks at this clone again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub again: Option<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
@@ -187,11 +203,7 @@ pub struct Kept {
 pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
     if all {
         "saved"
-    } else if !kept.is_empty()
-        && kept
-            .iter()
-            .all(|k| k.elsewhere || matches!(k.result, "kept" | "nothing"))
-    {
+    } else if !kept.is_empty() && kept.iter().all(|k| k.elsewhere || k.is_done()) {
         "left"
     } else {
         "later"
@@ -202,6 +214,11 @@ pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
 pub const TOO_MANY: &str = "there are too many folders to look in all of them for clones";
 
 impl Kept {
+    /// Whether another try has nothing to add.
+    pub fn is_done(&self) -> bool {
+        matches!(self.result, "kept" | "nothing") && self.again.is_none()
+    }
+
     /// Whether it's to be named once its folder is asked about again: it's on a branch, or some of it isn't saved.
     pub fn stays_named(&self) -> bool {
         self.result == "kept"
@@ -224,6 +241,7 @@ impl Kept {
             because: None,
             left_out: Vec::new(),
             unread: Vec::new(),
+            again: None,
             remote: None,
             commits: 0,
             holds: None,
@@ -243,6 +261,10 @@ pub struct Beside {
     /// What git ignores there and no build or install makes again, such as `.env`: in no bundle. A folder ends
     /// in `/`. The first [`Limits::ignored`].
     pub ignored: Vec<String>,
+    /// git-lfs's own copies, by where they are in the agent's folder, of the files that the commits have only pointers
+    /// to.
+    #[serde(default)]
+    pub large: Vec<String>,
 }
 
 /// Ignored names that a build, an install or a program's run makes again: not said to be left out.
@@ -580,6 +602,29 @@ pub fn search(workdir: &Path, except: &[PathBuf], reach: Reach) -> Found {
 /// How a note says files of a repository weren't saved with the rest of its work.
 const LEFT_OUT: &str = "file(s) left out";
 
+/// The same of files that couldn't be read, after how many. The person's page reads it (left-work.ts `leftOutWords`).
+const UNREAD: &str = "file(s) left out, or folder(s), as they couldn't be read";
+
+/// How many files and folders one of `notes` says couldn't be read.
+pub fn unread_in<'a>(notes: impl IntoIterator<Item = &'a str>) -> u64 {
+    notes
+        .into_iter()
+        .filter_map(|n| {
+            n.split_once(' ')
+                .filter(|(_, rest)| rest.starts_with(UNREAD))
+        })
+        .filter_map(|(count, _)| count.parse::<u64>().ok())
+        .sum()
+}
+
+/// Whether no other try will read it, while it is as it is: somebody closed it to this user, or its path is too long.
+/// githost-runner never opens one for itself, with `sudo` or a change of its mode: who may read it is somebody's word,
+/// and a save goes where many can (githost#985).
+fn shut(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{InvalidFilename, PermissionDenied};
+    matches!(e.kind(), PermissionDenied | InvalidFilename)
+}
+
 /// Whether a repository's note says some of its files weren't saved, though the rest was.
 pub fn says_left_out(note: &str) -> bool {
     note.contains(LEFT_OUT)
@@ -748,6 +793,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         because: None,
         left_out: Vec::new(),
         unread: Vec::new(),
+        again: None,
         remote: None,
         commits: 0,
         // Before anything is read to save: what changes meanwhile then differs from it.
@@ -756,7 +802,11 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
             .and_then(|until| crate::clone_state::digest(workdir, repo_dir, until)),
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
-        Ok(()) => {}
+        Ok(()) => {
+            if let Some(why) = &k.again {
+                k.notes.insert(0, why.clone());
+            }
+        }
         Err(m) => {
             if k.result != "skipped" {
                 k.result = "failed";
@@ -1094,18 +1144,71 @@ fn keep_inner(
     let apart = apart_in(repo_dir, workdir, ctx.apart);
     let head_tree = head.and_then(|h| tree_of(&repo, &h));
     let was = head_tree.map(|t| files_of(&repo, t)).unwrap_or_default();
+    // Why something that's only on this disk couldn't be sent, where another try may do it.
+    let mut unsent: Option<Unsent> = None;
+    let own = OwnCopies::of(&repo, workdir);
+    let mut noted = Vec::new();
     let mut snap = snapshot(
         &repo,
         repo_dir,
         &apart,
         ctx.limits,
-        Reads::All(&was, &known),
-        &mut k.notes,
+        Reads::All(&was, &BTreeMap::new()),
+        &mut noted,
     )?;
+    // What git-lfs would have put in Git LFS is, where that can be: in a commit it's there for good, in every clone.
+    if refused.is_none() && untold.is_none() && !snap.large.is_empty() {
+        let large = std::mem::take(&mut snap.large);
+        let sent = to_lfs(repo_dir, &large, &snap.left_out, ctx, &url, http);
+        let (whole, late) = (sent.whole, sent.late);
+        unsent = late;
+        if !sent.looked.is_empty() {
+            noted.clear();
+            // Before the next is made: each may hold half a gigabyte.
+            snap.data.clear();
+            snap = snapshot(
+                &repo,
+                repo_dir,
+                &apart,
+                ctx.limits,
+                Reads::All(&was, &sent.looked),
+                &mut noted,
+            )?;
+        }
+        let whole: Vec<String> = whole
+            .iter()
+            .filter(|n| !snap.left_out.contains(n))
+            .map(|n| said_path(n))
+            .collect();
+        if !whole.is_empty() {
+            noted.push(format!(
+                "{} file(s) that belong in Git LFS are whole in this commit, as they couldn't be sent there: {}",
+                whole.len(),
+                named(&whole)
+            ));
+        }
+    }
+    k.notes.append(&mut noted);
     let left_out = std::mem::take(&mut snap.left_out);
-    k.left_out = left_out.iter().map(|n| said_path(n)).collect();
     k.unread = std::mem::take(&mut snap.unread);
-    let left = Beside {
+    if !k.unread.is_empty() {
+        let goes = if ctx.agents_own {
+            ", and go with the machine"
+        } else {
+            ""
+        };
+        let names: Vec<String> = k.unread.iter().map(|n| said_path(n)).collect();
+        k.notes
+            .push(format!("{} {UNREAD}{goes}: {}", names.len(), named(&names)));
+    }
+    k.left_out = left_out
+        .iter()
+        .chain(&k.unread)
+        .map(|n| said_path(n))
+        .collect();
+    k.again = snap.again.take().filter(|_| !ctx.limits.past_unread);
+    let mut left = Beside {
+        large: Vec::new(),
         changed: snap
             .files
             .iter()
@@ -1139,7 +1242,39 @@ fn keep_inner(
     {
         return Err(why.clone());
     }
+    // The contents of the files the commits have only pointers to, before the commits: once those are on githost,
+    // nothing would say that these aren't, and the disk may go. A push that skipped git-lfs left them out too.
+    let mut large = match &whole {
+        Some(whole) => (whole.plan.large_files()?.into_iter())
+            .map(|(is, path)| Large {
+                is,
+                path,
+                pushed: false,
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut never = false;
+    if refused.is_none() && untold.is_none() {
+        for (is, path) in large_at(&repo, &own, tips.iter().map(|(_, t)| *t)) {
+            if !large.iter().any(|l| l.is.oid == is.oid) {
+                large.push(Large {
+                    is,
+                    path,
+                    pushed: true,
+                });
+            }
+        }
+        match send_large(&own, repo_dir, &large, ctx, &url, http, k) {
+            Ok(all) => never = !all,
+            Err(more) => unsent = Some(more.with(unsent)),
+        }
+    }
     let Some(whole) = whole else {
+        if let Some(Unsent { why, said }) = unsent {
+            k.because = because_of(why);
+            return Err(format!("{said}. What's there is in {} on the disk", k.repo));
+        }
         k.result = "nothing";
         k.notes.push(if refused.is_some() || untold.is_some() {
             "nothing was changed since it was last fetched".into()
@@ -1153,15 +1288,22 @@ fn keep_inner(
         }
         return Ok(());
     };
+    // Known by what stopped it, and never by its words, which name files.
+    let unsent_for = unsent.as_ref().map(|u| because_of(u.why));
+    let refused = refused.or(unsent.map(|u| u.said));
 
     // A linked worktree shares its repository's remote, and so would its ended branch, as does
     // another clone of the same repository: each gets one of its own, named for its folder.
-    let folder = file_name(
+    let folder: String = file_name(
         &repo_dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-    );
+    )
+    .chars()
+    // With the time before it, one a disk still takes as a file's name, as a clone keeps a branch.
+    .take(100)
+    .collect();
     let first = if linked(repo_dir) {
         format!("{}-{folder}", ctx.branch)
     } else {
@@ -1231,6 +1373,7 @@ fn keep_inner(
                 next: &next,
                 branch: &mut branch,
                 parts: &mut parts,
+                again: k.again.is_some(),
             },
             ready,
             &advertised,
@@ -1246,7 +1389,7 @@ fn keep_inner(
         ),
     };
     if let Err(why) = &pushed {
-        k.because = because(why);
+        k.because = unsent_for.unwrap_or_else(|| because(why));
     }
     if let Err(why) = &pushed
         && !ctx.bundle
@@ -1262,7 +1405,7 @@ fn keep_inner(
         });
     }
     // Where the disk goes with the work, what no push takes is bundled too, with all it belongs to.
-    if pushed.is_err() || (ctx.bundle && !big.is_empty()) {
+    if pushed.is_err() || (ctx.bundle && (never || !big.is_empty())) {
         if branch.is_empty() {
             branch = next(&advertised);
         }
@@ -1273,15 +1416,35 @@ fn keep_inner(
             k.repo
         ));
         let (target, last) = whole.last(None, 0)?;
+        left.large = large
+            .iter()
+            // One that's only at its path in the clone is among the changed files already.
+            .filter_map(|l| {
+                let copy = own.copy(&l.is);
+                // One that couldn't be read is named all the same: it may be the only one there is.
+                within(workdir, &copy)
+                    .filter(|_| crate::lfs_send::is_at(&l.is, &copy).unwrap_or(true))
+            })
+            .collect();
         if let Some(into) = ctx.into {
             k.ref_name = Some(branch);
             k.sha = Some(target.to_string());
+            let large: Vec<LargeFile> = whole
+                .plan
+                .large_files()?
+                .into_iter()
+                .map(|(is, path)| {
+                    let at = vec![lfs_folder(&repo).join(is.within()), repo_dir.join(&path)];
+                    LargeFile { is, path, at }
+                })
+                .collect();
             let mut write = |out: &mut dyn Write| {
                 let made = (&whole.plan, last.as_deref());
                 bundle_to(out, &prereqs, (target, &refname), made, |_| Ok(())).map(|_| ())
             };
             let bundle = Bundle {
                 refname: &refname,
+                large: &large,
                 write: &mut write,
             };
             into(k, &left, Some(bundle))?;
@@ -1341,6 +1504,351 @@ fn keep_inner(
         return settle(k, branch, target);
     }
     Ok(())
+}
+
+/// A file that a commit has only a pointer to, and where it is in the clone.
+struct Large {
+    is: crate::lfs::Pointer,
+    path: PathBuf,
+    /// Only commits that are on githost already have it.
+    pushed: bool,
+}
+
+/// Why files kept in Git LFS that are only on this disk aren't on githost yet, and how it's said.
+struct Unsent {
+    why: crate::lfs_send::Why,
+    said: String,
+}
+
+impl Unsent {
+    /// `names` couldn't be sent, for `why`.
+    fn of(names: &[String], (why, said): (crate::lfs_send::Why, String)) -> Unsent {
+        Unsent {
+            why,
+            said: format!(
+                "{} file(s) kept in Git LFS couldn't be sent to githost ({said}): {}",
+                names.len(),
+                named(names)
+            ),
+        }
+    }
+
+    /// The one of the two that somebody has most to do about.
+    fn with(self, other: Option<Unsent>) -> Unsent {
+        match other {
+            Some(other) if other.why > self.why => other,
+            _ => self,
+        }
+    }
+}
+
+/// What a [`crate::lfs_send::Why`] comes to, as [`because`] says it.
+fn because_of(why: crate::lfs_send::Why) -> Option<&'static str> {
+    use crate::lfs_send::Why;
+    match why {
+        Why::Storage => Some("storage"),
+        Why::Slow => Some("slow"),
+        Why::Turn => Some("parts"),
+        Why::Other => None,
+    }
+}
+
+/// Where git-lfs keeps its own copies for a clone.
+struct OwnCopies {
+    at: PathBuf,
+    /// Where the clone's settings have it keep them, if that's outside the agent's folder: nothing there is read.
+    elsewhere: Option<String>,
+}
+
+impl OwnCopies {
+    fn of(repo: &gix::Repository, workdir: &Path) -> OwnCopies {
+        let usual = repo.common_dir().join("lfs");
+        let at = lfs_folder(repo);
+        if at == usual || within(workdir, &at).is_some() {
+            OwnCopies {
+                at,
+                elsewhere: None,
+            }
+        } else {
+            OwnCopies {
+                at: usual,
+                elsewhere: Some(at.display().to_string()),
+            }
+        }
+    }
+
+    fn copy(&self, p: &crate::lfs::Pointer) -> PathBuf {
+        self.at.join(p.within())
+    }
+}
+
+/// Where the file `p` names may be on this disk: git-lfs's own copy, or at `path` in the clone. By size alone, as it
+/// may be large: whoever reads one looks whether it's the file. One that can't be looked at is among them.
+fn places(own: &OwnCopies, repo_dir: &Path, p: &crate::lfs::Pointer, path: &Path) -> Vec<PathBuf> {
+    [own.copy(p), repo_dir.join(path)]
+        .into_iter()
+        .filter(|at| match std::fs::symlink_metadata(at) {
+            Ok(m) => m.is_file() && m.len() == p.bytes,
+            Err(e) => !crate::lfs_send::is_gone(&e),
+        })
+        .collect()
+}
+
+/// Of the files kept in Git LFS that `tips` have pointers to, those git-lfs has its own copy of here. An agent's commits
+/// may be on githost without them: `git push --no-verify` sends no file. Older versions, which only commits before the
+/// tips have, aren't looked for.
+fn large_at(
+    repo: &gix::Repository,
+    own: &OwnCopies,
+    tips: impl Iterator<Item = ObjectId>,
+) -> Vec<(crate::lfs::Pointer, PathBuf)> {
+    // Most clones have none, and then nothing more is read.
+    if match std::fs::read_dir(own.at.join("objects")) {
+        Ok(mut some) => some.next().is_none(),
+        Err(e) => crate::lfs_send::is_gone(&e),
+    } {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut stack: Vec<(PathBuf, ObjectId)> = tips
+        .filter_map(|t| Some((PathBuf::new(), tree_of(repo, &t)?)))
+        .collect();
+    while let Some((at, t)) = stack.pop() {
+        if !seen.insert(t) {
+            continue;
+        }
+        let Ok(o) = repo.find_object(t) else { continue };
+        for en in gix::objs::TreeRefIter::from_bytes(&o.data, gix::hash::Kind::Sha1).flatten() {
+            let Ok(name) = gix::path::from_bstr(en.filename) else {
+                continue;
+            };
+            let (path, id) = (at.join(name), en.oid.to_owned());
+            if en.mode.is_tree() {
+                stack.push((path, id));
+            } else if en.mode.is_blob()
+                && seen.insert(id)
+                && repo
+                    .find_header(id)
+                    .is_ok_and(|h| h.size() < crate::lfs::MAX_POINTER as u64)
+                && let Ok(held) = repo.find_object(id)
+                && let Some(p) = crate::lfs::pointer(&held.data)
+                && !std::fs::symlink_metadata(own.copy(&p))
+                    .is_err_and(|e| crate::lfs_send::is_gone(&e))
+            {
+                out.push((p, path));
+            }
+        }
+    }
+    out
+}
+
+/// The contents of `files`, sent to githost where it hasn't got them. → whether it has them all now, but for what
+/// nobody can mend: those neither has, and those githost never takes, which are said in `k`. Why not, where another try
+/// may do it.
+fn send_large(
+    own: &OwnCopies,
+    repo_dir: &Path,
+    files: &[Large],
+    ctx: &Ctx,
+    url: &str,
+    http: &ureq::Agent,
+    k: &mut Kept,
+) -> Result<bool, Unsent> {
+    use crate::lfs_send::{File, Not, Time, send};
+    if files.is_empty() {
+        return Ok(true);
+    }
+    let sending: Vec<File> = files
+        .iter()
+        .map(|l| File {
+            is: l.is.clone(),
+            at: places(own, repo_dir, &l.is, &l.path),
+            pushed: l.pushed,
+        })
+        .collect();
+    let time = Time {
+        until: ctx.until,
+        // Not where an uncommitted file, or another clone's, has had it: an end waits so long and no longer.
+        first_by_size: Instant::now() < ctx.until,
+    };
+    let refname = format!("refs/heads/{}", ctx.branch);
+    let not = send(http, url, ctx, &refname, &sending, time);
+    let (mut gone, mut unsaid, mut removed) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut ever, mut why_ever) = (Vec::new(), String::new());
+    let (mut yet, mut why_yet) = (Vec::new(), None);
+    for l in files {
+        let name = l.path.display().to_string();
+        match not.get(&l.is.oid) {
+            None => {}
+            Some(Not::Anywhere) => gone.push(name),
+            Some(Not::Said) => unsaid.push(name),
+            Some(Not::Removed) => removed.push(name),
+            Some(Not::Ever(why)) => {
+                why_ever.clone_from(why);
+                ever.push(name);
+            }
+            Some(Not::Yet(why, said)) => {
+                more(&mut why_yet, *why, said);
+                yet.push(name);
+            }
+        }
+    }
+    let nor_here = match &own.elsewhere {
+        None => "in this clone".to_string(),
+        Some(at) => format!("in this clone (its lfs.storage is {at}, which wasn't looked in)"),
+    };
+    if !gone.is_empty() {
+        k.notes.push(format!(
+            "{} file(s) kept in Git LFS are neither on githost nor {nor_here}, so only their pointers are saved: {}",
+            gone.len(),
+            named(&gone)
+        ));
+    }
+    if !unsaid.is_empty() {
+        k.notes.push(format!(
+            "{} file(s) kept in Git LFS aren't {nor_here}, and githost couldn't say whether it has them: {}",
+            unsaid.len(),
+            named(&unsaid)
+        ));
+    }
+    if !removed.is_empty() {
+        k.notes.push(format!(
+            "{} file(s) kept in Git LFS were removed from githost by an administrator, so they weren't sent again: {}",
+            removed.len(),
+            named(&removed)
+        ));
+    }
+    let all = ever.is_empty();
+    if !all {
+        k.notes.push(format!(
+            "{} {LEFT_OUT}, kept in Git LFS, which githost doesn't take ({why_ever}): {}",
+            ever.len(),
+            named(&ever)
+        ));
+        k.left_out.extend(ever);
+    }
+    match why_yet {
+        None => Ok(all),
+        Some(why) => Err(Unsent::of(&yet, why)),
+    }
+}
+
+/// `why`, if it's more than what `so_far` has.
+fn more(
+    so_far: &mut Option<(crate::lfs_send::Why, String)>,
+    why: crate::lfs_send::Why,
+    said: &str,
+) {
+    if so_far.as_ref().is_none_or(|(w, _)| why > *w) {
+        *so_far = Some((why, said.to_string()));
+    }
+}
+
+/// `at`, by where it is in the agent's folder, as [`name_of`] writes it.
+fn within(workdir: &Path, at: &Path) -> Option<String> {
+    let at = at.real().ok()?;
+    name_of(at.strip_prefix(workdir.real().ok()?).ok()?)
+}
+
+/// Files that were read whole for Git LFS, by name: the pointer of each that's there now, which is taken for it, or
+/// why it couldn't be read.
+type Looked = BTreeMap<String, std::io::Result<crate::lfs::Pointer>>;
+
+/// What became of a clone's uncommitted files that belong in Git LFS.
+struct ToLfs {
+    /// Those that are there, and those too large to go whole that couldn't be read.
+    looked: Looked,
+    /// Those that aren't there.
+    whole: Vec<String>,
+    /// Why one that can't go whole with the rest isn't there yet.
+    late: Option<Unsent>,
+}
+
+/// The files `large` of a clone, sent to Git LFS. Those that can go whole with the rest have a third of the time there
+/// is. One of `left_out`, which can't, has all of it.
+fn to_lfs(
+    repo_dir: &Path,
+    large: &[String],
+    left_out: &[String],
+    ctx: &Ctx,
+    url: &str,
+    http: &ureq::Agent,
+) -> ToLfs {
+    use crate::lfs_send::{File, Not, Time, send};
+    let refname = format!("refs/heads/{}", ctx.branch);
+    let left = ctx.until.saturating_duration_since(Instant::now());
+    let mut out = ToLfs {
+        looked: BTreeMap::new(),
+        whole: Vec::new(),
+        late: None,
+    };
+    let (mut late, mut why_late) = (Vec::new(), None);
+    let (only, others): (Vec<&String>, Vec<&String>) =
+        large.iter().partition(|n| left_out.contains(n));
+    let third = Time {
+        until: Instant::now() + left / 3,
+        first_by_size: false,
+    };
+    let all = Time {
+        until: ctx.until,
+        first_by_size: Instant::now() < ctx.until,
+    };
+    for (names, time) in [(others, third), (only, all)] {
+        let files: Vec<(&String, File)> = names
+            .into_iter()
+            .filter_map(|name| {
+                let at = repo_dir.join(path_of(name));
+                let is = match open_itself(&at).and_then(crate::lfs::Pointer::of) {
+                    Ok(is) => is,
+                    Err(e) => {
+                        // One that goes whole is read again for that, which says so.
+                        if left_out.contains(name) {
+                            out.looked.insert(name.clone(), Err(e));
+                        }
+                        return None;
+                    }
+                };
+                let at = vec![at];
+                Some((
+                    name,
+                    File {
+                        is,
+                        at,
+                        pushed: false,
+                    },
+                ))
+            })
+            .collect();
+        let sending: Vec<File> = files.iter().map(|(_, f)| f.clone()).collect();
+        let not = send(http, url, ctx, &refname, &sending, time);
+        for (name, f) in files {
+            match not.get(&f.is.oid) {
+                None => {
+                    out.looked.insert(name.clone(), Ok(f.is));
+                }
+                Some(Not::Yet(why, said)) if left_out.contains(name) => {
+                    more(&mut why_late, *why, said);
+                    late.push(said_path(name));
+                }
+                Some(_) => out.whole.push(name.clone()),
+            }
+        }
+    }
+    out.late = why_late.map(|why| Unsent::of(&late, why));
+    out
+}
+
+/// Where git-lfs keeps its own copies for `repo`: the setting `lfs.storage`, from the git folder where it's relative.
+fn lfs_folder(repo: &gix::Repository) -> PathBuf {
+    let set = repo.config_snapshot().string("lfs.storage");
+    let set = set.as_ref().and_then(|s| gix::path::from_bstr(s).ok());
+    let own = Path::new("lfs");
+    repo.common_dir().join(
+        set.as_deref()
+            .filter(|s| !s.as_os_str().is_empty())
+            .unwrap_or(own),
+    )
 }
 
 /// What was saved, where; or that nothing was, as all that's unpushed is in files left out.
@@ -1547,6 +2055,8 @@ struct Sending<'a, N> {
     branch: &'a mut String,
     /// The parts of it on githost once this ends.
     parts: &'a mut usize,
+    /// Whether the same is to be saved again, for a file that couldn't be read ([`Kept::again`]).
+    again: bool,
 }
 
 /// Why a try at sending ended.
@@ -1573,10 +2083,10 @@ fn send<N: Fn(&[(String, ObjectId)]) -> String>(
 ) -> Res<ObjectId> {
     let what = ready.what();
     if let Some(half) = Halfway::read(to.git_dir, to.url) {
-        // Asked again for another clone's sake, a codespace's keep has this one saved. A public repository doesn't say
-        // so to a push, and it would go to a branch of its own each time. One deleted since stays deleted.
-        if !to.ctx.bundle
-            && half.whole.as_deref() == Some(&what)
+        // Asked again for another clone's sake, or for a file that couldn't be read, a save has this saved. A public
+        // repository doesn't say so to a push, and it would go to a branch of its own each time. One deleted since
+        // stays deleted.
+        if half.whole.as_deref() == Some(&what)
             && let Ok(at) = ObjectId::from_hex(half.sent.as_bytes())
         {
             *to.branch = half.branch;
@@ -1698,7 +2208,7 @@ fn one_try<N>(
             Ok(())
         },
     )?;
-    if to.ctx.bundle {
+    if to.ctx.bundle && !to.again {
         Halfway::done(to.git_dir);
     } else {
         Halfway {
@@ -1814,7 +2324,7 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
 }
 
 /// What the agent's pushes sign in with. Without a token, refused as githost refuses one that has ended.
-fn basic(ctx: &Ctx) -> Result<String, Refused> {
+pub(crate) fn basic(ctx: &Ctx) -> Result<String, Refused> {
     let Some(token) = ctx.token else {
         return Err(Refused {
             status: Some(401),
@@ -1871,16 +2381,22 @@ fn pkt_lines(mut b: &[u8]) -> Res<Vec<Vec<u8>>> {
 /// githost's refs for the repository: (name, id), as receive-pack advertises them.
 /// What githost answered, or why not: a refusal keeps its status and the first line of its reason
 /// ("stopped", "not in the grant"), which a bare status hides.
-type Response = ureq::http::Response<ureq::Body>;
+pub(crate) type Response = ureq::http::Response<ureq::Body>;
 /// A refusal: githost's status when it answered one, and why.
-struct Refused {
-    status: Option<u16>,
-    why: String,
+pub(crate) struct Refused {
+    pub(crate) status: Option<u16>,
+    pub(crate) why: String,
     /// How long githost said to wait before asking again, when it did: it took nothing, and may
     /// shortly (a deploy changing over, too many requests).
     again_in: Option<Duration>,
     /// githost took the push and wouldn't move this ref: it isn't where the push said, or isn't this pusher's.
     not_there: bool,
+}
+
+impl Refused {
+    pub(crate) fn said(why: String) -> Refused {
+        broken(why)
+    }
 }
 
 /// No answer worth asking again for: a broken connection, or one that can't be read.
@@ -1894,7 +2410,10 @@ fn broken(why: impl std::fmt::Display) -> Refused {
 }
 
 /// `ask`, again after each wait githost names, until `until`. The last refusal stands.
-fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Refused>) -> Result<T, Refused> {
+pub(crate) fn patiently<T>(
+    until: Instant,
+    mut ask: impl FnMut() -> Result<T, Refused>,
+) -> Result<T, Refused> {
     loop {
         match ask() {
             Err(Refused {
@@ -1924,7 +2443,7 @@ fn push_again_in(report: &[String]) -> Option<Duration> {
         .map(Duration::from_secs)
 }
 
-fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
+pub(crate) fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
     let mut r = match r {
         Ok(r) => r,
         Err(ureq::Error::StatusCode(s)) => {
@@ -1947,6 +2466,11 @@ fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
         .and_then(|v| v.to_str().ok()?.trim().parse().ok())
         .map(Duration::from_secs);
     let body = r.body_mut().read_to_string().unwrap_or_default();
+    // As Git LFS's are: `{"message": "…"}`.
+    let body = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| Some(v.get("message")?.as_str()?.to_string()))
+        .unwrap_or(body);
     let why: String = body
         .lines()
         .map(str::trim)
@@ -2133,8 +2657,12 @@ struct Snap {
     ignored: Vec<String>,
     /// Files past the [`Limits`], by where each is in the clone as [`name_of`] writes it.
     left_out: Vec<String>,
-    /// As in [`Kept::unread`].
+    /// New and changed files that its `.gitattributes` keep in Git LFS, and that aren't pointers.
+    large: Vec<String>,
+    /// As in [`Kept::unread`], outermost only.
     unread: Vec<String>,
+    /// As in [`Kept::again`].
+    again: Option<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -2147,8 +2675,8 @@ pub const RUNNERS_OWN: &str = ".xdg";
 /// taken as that, at any size, and counts toward no limit, since it's in the clone's history already.
 #[derive(Clone, Copy)]
 enum Reads<'a> {
-    /// With what githost has: a pointer it doesn't have may stand for a file that's only here.
-    All(&'a Files, &'a HashSet<ObjectId>),
+    /// With what came of sending files to Git LFS.
+    All(&'a Files, &'a Looked),
     Names(&'a Files),
 }
 
@@ -2210,6 +2738,14 @@ fn kept_in_lfs(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> b
             .is_ok_and(|held| crate::lfs::stands_for(&held.data, path, len))
 }
 
+/// Whether the file at `path`, of `len` bytes, is a pointer and nothing else.
+fn is_pointer(path: &Path, len: u64) -> bool {
+    let mut held = Vec::new();
+    len < crate::lfs::MAX_POINTER as u64
+        && open_itself(path).is_ok_and(|mut f| f.read_to_end(&mut held).is_ok())
+        && crate::lfs::pointer(&held).is_some()
+}
+
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
@@ -2219,16 +2755,36 @@ fn snapshot(
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
-    let (was, known) = match reads {
-        Reads::All(was, known) => (was, Some(known)),
-        Reads::Names(was) => (was, None),
+    let none = BTreeMap::new();
+    let (was, reads, looked) = match reads {
+        Reads::All(was, looked) => (was, true, looked),
+        Reads::Names(was) => (was, false, &none),
+    };
+    let mut attributes = repo
+        .attributes_only(
+            &index,
+            gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping,
+        )
+        .map_err(e)?;
+    let mut filter = attributes.selected_attribute_matches(["filter"]);
+    let mut keeps_in_lfs = |rel: &str| {
+        gix::path::into_bstr(path_of(rel)).is_ok_and(|named| {
+            attributes
+                .at_entry(named.as_ref(), None)
+                .is_ok_and(|at| at.matching_attributes(&mut filter))
+                && filter
+                    .iter_selected()
+                    .any(|m| m.assignment.state.as_bstr().is_some_and(|v| v == "lfs"))
+        })
     };
     let mut snap = Snap {
         files: BTreeMap::new(),
         data: BTreeMap::new(),
         ignored: Vec::new(),
         left_out: Vec::new(),
+        large: Vec::new(),
         unread: Vec::new(),
+        again: None,
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -2253,12 +2809,23 @@ fn snapshot(
     let mut skipped_cap = Vec::new();
     // Files and folders that are there and can't be read: said, as what they hold is only on this disk.
     let unread = std::cell::RefCell::new(Vec::new());
+    let again = std::cell::RefCell::new(None);
     // Whether it's there.
     let missed = |rel: &str, e: &std::io::Error| {
         use std::io::ErrorKind::{NotADirectory, NotFound};
-        let there = !matches!(e.kind(), NotFound | NotADirectory);
+        // A link in its path that leads round to itself is no file either.
+        #[cfg(unix)]
+        let round = e.raw_os_error() == Some(libc::ELOOP);
+        #[cfg(windows)]
+        let round = false;
+        let there = !round && !matches!(e.kind(), NotFound | NotADirectory);
         if there {
             unread.borrow_mut().push(rel.to_string());
+            if !shut(e) {
+                again.borrow_mut().get_or_insert_with(|| {
+                    format!("{} couldn't be read just now: {e}", said_path(rel))
+                });
+            }
         }
         there
     };
@@ -2267,20 +2834,29 @@ fn snapshot(
 
     let mut read_file = |rel: &str, snap: &mut Snap, total: &mut u64| -> Res<()> {
         let path = root.join(path_of(rel));
+        // One that's there and can't be read stays as it was last committed: nobody deleted it.
+        let as_it_was = |snap: &mut Snap, e: &std::io::Error| {
+            if missed(rel, e)
+                && let Some(before) = was.get(rel)
+            {
+                snap.files.insert(rel.to_string(), *before);
+            }
+        };
         let md = match std::fs::symlink_metadata(&path) {
             Ok(md) => md,
             Err(e) => {
-                if missed(rel, &e)
-                    && let Some(as_it_was) = was.get(rel)
-                {
-                    snap.files.insert(rel.to_string(), *as_it_was);
-                }
+                as_it_was(snap, &e);
                 return Ok(());
             }
         };
         let (mode, data) = if md.file_type().is_symlink() {
-            let t = std::fs::read_link(&path).map_err(e)?;
-            (0o120000, t.as_os_str().as_encoded_bytes().to_vec())
+            match std::fs::read_link(&path) {
+                Ok(t) => (0o120000, t.as_os_str().as_encoded_bytes().to_vec()),
+                Err(e) => {
+                    as_it_was(snap, &e);
+                    return Ok(());
+                }
+            }
         } else if md.is_file() {
             // Windows keeps no executable bit: every file there is a plain one.
             #[cfg(unix)]
@@ -2296,12 +2872,35 @@ fn snapshot(
             let mode = 0o100644;
             let before = was.get(rel).filter(|(m, _)| m & 0o170000 == 0o100000);
             if let Some((_, id)) = before
-                && (holds(repo, &path, md.len(), *id)
-                    || (known.is_some_and(|k| k.contains(id))
-                        && kept_in_lfs(repo, &path, md.len(), *id)))
+                && (holds(repo, &path, md.len(), *id) || kept_in_lfs(repo, &path, md.len(), *id))
             {
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());
+            }
+            match looked.get(rel) {
+                Some(Ok(p)) => {
+                    let data = p.text().into_bytes();
+                    let id = hash(Kind::Blob, &data)?;
+                    snap.files.insert(rel.to_string(), (mode, id));
+                    snap.data.insert(id, data);
+                    return Ok(());
+                }
+                Some(Err(e)) => {
+                    as_it_was(snap, e);
+                    return Ok(());
+                }
+                None => {}
+            }
+            // Before its size: one that can't be opened can't be downloaded either.
+            let mut file = match open_itself(&path) {
+                Ok(f) => f,
+                Err(e) => {
+                    as_it_was(snap, &e);
+                    return Ok(());
+                }
+            };
+            if reads && md.len() > 0 && keeps_in_lfs(rel) && !is_pointer(&path, md.len()) {
+                snap.large.push(rel.to_string());
             }
             let big = md.len() > lim.file_bytes;
             if big || *total + md.len() > lim.total_bytes || snap.files.len() >= lim.files {
@@ -2317,24 +2916,16 @@ fn snapshot(
                 }
                 return Ok(());
             }
-            if known.is_none() {
+            if !reads {
                 *total += md.len();
                 let unknown = ObjectId::null(gix::hash::Kind::Sha1);
                 snap.files.insert(rel.to_string(), (mode, unknown));
                 return Ok(());
             }
             let mut data = Vec::new();
-            match open_itself(&path).and_then(|mut f| f.read_to_end(&mut data)) {
-                Ok(_) => {}
-                Err(x) if lim.past_unread => {
-                    if missed(rel, &x)
-                        && let Some(as_it_was) = was.get(rel)
-                    {
-                        snap.files.insert(rel.to_string(), *as_it_was);
-                    }
-                    return Ok(());
-                }
-                Err(x) => return Err(e(x)),
+            if let Err(e) = file.read_to_end(&mut data) {
+                as_it_was(snap, &e);
+                return Ok(());
             }
             (mode, data)
         } else {
@@ -2470,13 +3061,19 @@ fn snapshot(
             names(&skipped_cap)
         ));
     }
-    snap.unread = unread.into_inner();
-    if !snap.unread.is_empty() {
-        notes.push(format!(
-            "{} {LEFT_OUT}, or folder(s), as they couldn't be read",
-            snap.unread.len()
-        ));
-    }
+    let mut unread: Vec<String> = unread.into_inner();
+    unread.sort();
+    unread.dedup();
+    // A folder says it for all that's in it.
+    snap.unread = unread
+        .iter()
+        .filter(|n| {
+            !n.match_indices('/')
+                .any(|(at, _)| unread.iter().any(|u| *u == n[..at]))
+        })
+        .cloned()
+        .collect();
+    snap.again = again.into_inner();
     if !nested.is_empty() {
         let shown: Vec<String> = nested
             .iter()
@@ -2563,6 +3160,64 @@ fn build_tree<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// githost/githost#985
+    #[test]
+    fn a_save_waits_for_a_file_another_try_may_read_and_for_no_other() {
+        // Refused by its mode, and a path too long to open.
+        #[cfg(unix)]
+        for (no, never) in [
+            (libc::EACCES, true),
+            (libc::EPERM, true),
+            (libc::ENAMETOOLONG, true),
+            (libc::EIO, false),
+            (libc::EMFILE, false),
+            (libc::ESTALE, false),
+        ] {
+            let error = std::io::Error::from_raw_os_error(no);
+            assert_eq!(shut(&error), never, "{error}");
+        }
+        let kept = |again: Option<&str>| Kept {
+            result: "kept",
+            again: again.map(str::to_string),
+            ..Kept::folder_failed(String::new())
+        };
+        let (done, waits) = (kept(None), kept(Some("a.bin couldn't be read just now")));
+        assert!(done.is_done() && !waits.is_done());
+        assert_eq!(work_of(&[done, waits], false), "later");
+    }
+
+    /// One is opened and never read to its end before it's sent, so a disk that fails partway shows only then.
+    #[test]
+    fn a_large_file_that_fails_partway_is_named_as_one_that_couldnt_be_read_and_holds_up_nothing() {
+        let root = std::env::temp_dir().join(format!("githostd-partway-{}", std::process::id()));
+        let repo = gix::init(&root).unwrap();
+        std::fs::write(root.join("a.bin"), [0; 64]).unwrap();
+        std::fs::write(root.join("notes.md"), "notes").unwrap();
+        let lim = Limits {
+            file_bytes: 32,
+            ..Limits::default()
+        };
+        let before = (0o100644, ObjectId::null(gix::hash::Kind::Sha1));
+        let was = Files::from([("a.bin".to_string(), before)]);
+        let look = |looked: &Looked| {
+            let mut notes = Vec::new();
+            let snap = snapshot(&repo, &root, &[], lim, Reads::All(&was, looked), &mut notes);
+            (snap.unwrap(), notes)
+        };
+        let (snap, notes) = look(&Looked::new());
+        assert_eq!(snap.left_out, ["a.bin"]);
+        assert!(snap.again.is_none() && says_left_out(&notes[0]));
+        let failed = std::io::Error::other("the disk said no");
+        let (snap, notes) = look(&Looked::from([("a.bin".to_string(), Err(failed))]));
+        assert!(snap.left_out.is_empty() && notes.is_empty(), "{notes:?}");
+        assert_eq!(snap.unread, ["a.bin"]);
+        let again = snap.again.unwrap();
+        assert!(again.contains("a.bin couldn't be read just now"), "{again}");
+        assert_eq!(snap.files["a.bin"], before);
+        assert!(snap.files.contains_key("notes.md"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn work_waits_only_for_what_githost_could_still_take() {

@@ -2,13 +2,13 @@
 /**
  * What somebody hadn't pushed, in a repository where nobody has pushed anything yet (githost/githost#954): an agent
  * stopped before its first push, usually. Its files are the news here, so they come before how to start (RepoStart),
+ * whose it is in plain text, since an agent's name and a person's codespace's look the same on a saved branch,
  * each to look through and, for whoever can write, to start the default branch from.
  *
  * @example <SavedStart name={name} repo={repo} saved={onlySaved(refs, capped)} />
  */
 import Button from "../Button.astro";
 import Time from "../Time.astro";
-import Who from "../Who.astro";
 import type { RepoDetail } from "../../lib/api";
 import { viewerCan } from "../../lib/can";
 import type { SavedWork } from "../../lib/repo/saved";
@@ -30,7 +30,7 @@ const writer = viewerCan(repo, "contents:write");
     {saved.slice(0, SHOWN).map((w) => (
       <li>
         <div class="saved-who">
-          <Who name={w.whose} kind={w.whose.includes("/") ? "agent" : "user"} />
+          <strong>{w.whose}</strong>
           {w.at !== undefined && <span class="small muted">saved <Time at={w.at} /></span>}
         </div>
         <div class="saved-do">

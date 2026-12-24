@@ -109,6 +109,7 @@
     "./spend-client": "./src/spend/spend-client.ts",
     "./spend": "./src/spend/spend.ts",
     "./tenant": "./src/tenant/index.ts",
+    "./listing-standing": "./src/tenant/listing/standing.ts",
     "./waiting": "./src/tenant/reach/waiting-list.ts",
     "./subscriptions": "./src/subscriptions/subscriptions.ts",
     "./subscriptions-client": "./src/subscriptions/subscriptions-client.ts",

@@ -826,6 +826,48 @@ void test("a start refused once it was written to isn't Waking: the header says 
   assert.equal(head.state.next, "restart");
 });
 
+void test("a session its computer won't wake is renewed, and a message sent to it isn't waking it (githost#468)", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+    asleepWhy: Ending.endingOf({
+      state: "asleep",
+      endedWhy: null,
+      wakeRefused: "failed: its session came up twice without githost's plugin",
+      waitsUntil: null,
+      wakeAgainAt: null,
+      exhausted: false,
+      by: null,
+      place: "computer",
+      cause: "no-plugin",
+    }),
+  };
+  const head = headerOf(
+    facts({
+      sessions: {
+        sessions: [asleep],
+        compact: { state: "asleep", since: 1_000, session: "s1" },
+        live: asleep,
+        budget: null,
+        yourLogin: false,
+      },
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 3_000, sentAt: 2_000 },
+    [],
+  );
+  assert.equal(head.state.label, "Failed");
+  assert.equal(
+    head.state.why,
+    "Its session came up without githost's plugin, which keeps it to its budget",
+  );
+  assert.equal(head.state.next, "renew");
+});
+
 void test("its computer offline, it waits: never waking or failed, and an open page reads itself again as it moves", () => {
   const s: AgentSession = {
     ...endedSession,
@@ -1068,4 +1110,44 @@ void test("under a message it read, with nothing taking its messages, nothing sa
   };
   assert.equal(doingOf(working)?.working, true);
   assert.equal(doingOf({ ...working, unheardSince: 8_500 }), null);
+});
+
+void test("its goal not done, only a word from whoever set it or heads its chain is the one it needed (githost#981)", () => {
+  const live: AgentSession = {
+    ...endedSession,
+    state: "running",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    usage: {
+      activity: "idle",
+      activitySince: 1_500,
+      reportedAt: 1_500,
+      waits: null,
+      started: null,
+      wakeAt: null,
+      models: [],
+    },
+  };
+  const after = (from: string, at = 2_000) =>
+    headerOf(
+      facts({
+        chain: ["lena", "ada"],
+        goal: { state: "idle", stateAt: 1_500, setBy: "lena" },
+        sessions: {
+          sessions: [live],
+          compact: { state: "running", since: 1_000, session: "s1" },
+          live,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 3_000, unread: [{ from, at }] },
+      [],
+    ).stands?.is;
+  assert.equal(after("lena"), "resting");
+  assert.equal(after("ada"), "resting");
+  assert.equal(after("ines"), "goal-not-done");
+  assert.equal(after("lena", 1_400), "goal-not-done");
 });

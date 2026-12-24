@@ -170,7 +170,7 @@ void test("a lead that stopped with its goal not done is said to whoever set the
     [group(null, 1, idle)],
     [agent("harbor/shop-lead", null, idle)],
   );
-  assert.equal(say(quiet), "shop-lead stopped with its goal not done.|");
+  assert.equal(say(quiet), "shop-lead ended its turn with its goal not done.|");
   const [t] = troublesOf(quiet, "mara", when);
   assert.equal(
     t!.detail,
@@ -179,7 +179,7 @@ void test("a lead that stopped with its goal not done is said to whoever set the
   assert.deepEqual(t!.act, { kind: "write", agent: "harbor/shop-lead" });
   assert.equal(
     say(needs([group(null, 3, idle)])),
-    "3 agents stopped with their goals not done.|",
+    "3 agents ended their turns with their goals not done.|",
   );
   // Several are one entry, which says who, after whatever is wrong with fewer.
   const many = Array.from({ length: 15 }, (_, i) =>
@@ -196,8 +196,8 @@ void test("a lead that stopped with its goal not done is said to whoever set the
   assert.deepEqual(
     both.map((x) => x.title),
     [
-      "scout stopped: there's no Claude secret for it to use",
-      "15 agents stopped with their goals not done",
+      "scout can't go on: there's no Claude secret for it to use",
+      "15 agents ended their turns with their goals not done",
     ],
   );
   assert.equal(
@@ -220,11 +220,11 @@ void test("a lead that stopped with its goal not done is said to whoever set the
 void test("the cause leads, spend far past usual joins it, and several causes are counted", () => {
   assert.equal(
     say(one("jun/fixer", "turn-refused"), spend(WEEK, 14.1)),
-    "fixer stopped: Claude refused its last turn. Spend is three times the usual.|",
+    "fixer can't go on: Claude refused its last turn. Spend is three times the usual.|",
   );
   assert.equal(
     say(needs([group("turn-refused", 3)])),
-    "3 agents stopped: Claude refused their last turns.|",
+    "3 agents can't go on: Claude refused their last turns.|",
   );
   assert.equal(
     say(
@@ -238,7 +238,7 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
     "4 things have gone wrong.|",
   );
   // A cause this version doesn't know is said without one, never left out.
-  assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
+  assert.equal(say(needs([group(null, 2)])), "2 agents can't go on.|");
 });
 
 void test("a turn Claude refused leads to Wake on the agent's page, never to starting another (githost#915)", () => {
@@ -254,6 +254,25 @@ void test("a turn Claude refused leads to Wake on the agent's page, never to sta
     [
       { kind: "agents" },
       "Wake, or a message, has each of them try again in the same conversation.",
+    ],
+  ]);
+});
+
+void test("a session its computer won't wake for want of the plugin leads to Renew, never to starting it again (githost#468)", () => {
+  const acts = (of: Needs): unknown[] =>
+    troublesOf(of, "jun", when).map((t) => [t.title, t.act, t.detail]);
+  assert.deepEqual(acts(one("jun/fixer", "no-plugin")), [
+    [
+      "fixer can't go on: its session came up without githost's plugin",
+      { kind: "start-fresh", agent: "jun/fixer" },
+      "The plugin keeps an agent to its budget. Renewed, fixer goes on in a fresh session that has it.",
+    ],
+  ]);
+  assert.deepEqual(acts(needs([group("no-plugin", 2)])), [
+    [
+      "2 agents can't go on: their sessions came up without githost's plugin",
+      { kind: "agents" },
+      "The plugin keeps agents to their budget. Renewed, each of them goes on in a fresh session that has it.",
     ],
   ]);
 });

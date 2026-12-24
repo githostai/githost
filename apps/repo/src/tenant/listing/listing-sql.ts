@@ -31,6 +31,7 @@ import listingOffline0001 from "../../../migrations/listing-offline/0001-offline
 import listingActed0001 from "../../../migrations/listing-acted/0001-acted.sql";
 import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
 import listingTrying0001 from "../../../migrations/listing-trying/0001-trying.sql";
+import listingUnbegun0001 from "../../../migrations/listing-unbegun/0001-unbegun.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -38,6 +39,7 @@ import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sq
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Needs from "../needs/needs.ts";
+import * as Standing from "./standing.ts";
 import type * as NeedsActor from "../needs/needs-actor.ts";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
@@ -236,6 +238,13 @@ const listingMigrations: readonly Migration[] = [
     name: "trying",
     sql: listingTrying0001,
   },
+  // Whether its last session ended before it began: one more column, an aspect of its own.
+  {
+    aspect: "listing-unbegun",
+    version: 1,
+    name: "unbegun",
+    sql: listingUnbegun0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -291,7 +300,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, run_rests AS runRests, run_cause AS runCause, run_last AS runLast, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_rests AS runRests, run_cause AS runCause, run_last AS runLast, run_unbegun AS runUnbegun, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -324,6 +333,7 @@ type Row = {
   readonly runRests: string | null;
   readonly runCause: string | null;
   readonly runLast: string | null;
+  readonly runUnbegun: number | null;
   readonly runAsks: number | null;
   readonly runAsksAt: number | null;
   readonly runAsksOn: string | null;
@@ -400,7 +410,15 @@ function tellPerson(sql: SqlStorage, person: number, now: number): void {
 }
 
 /** What of a row a person may be told, or that says who's told: its agent, and whom it's for. */
-interface Needing extends Needs.Facts {
+interface Needing {
+  readonly stoppedAt: number | null;
+  readonly revokedAt: number | null;
+  readonly incidentCause: string | null;
+  readonly incidentUntil: number | null;
+  readonly runState: string;
+  readonly runAsksOn: string | null;
+  readonly runAsksThing: string | null;
+  readonly goalIdleSince: number | null;
   readonly path: string;
   readonly headId: number | null;
   readonly creatorId: number | null;
@@ -525,11 +543,67 @@ const FILLED =
 
 type FilledRow = Pick<
   Row,
-  | Exclude<keyof Needs.Facts, "goalIdleSince" | "runResting">
   | "accountId"
   | "headId"
   | "path"
+  | "stoppedAt"
+  | "revokedAt"
+  | "incidentCause"
+  | "incidentUntil"
+  | "runState"
+  | "runAsks"
+  | "runAsksOn"
+  | "runAsksThing"
+  | "goalState"
+  | "goalSetBy"
 >;
+
+/**
+ * `needs` is kept, and nothing rewrites a row as time passes: so it never says that something is late. Whoever reads
+ * it works that out from until when (needs.ts).
+ */
+const UNTIMED = 0;
+
+/** What the fill's columns say of it: nothing of its turns, nor since when anything stands. */
+const filledStands = (r: FilledRow): Standing.Stands<number> =>
+  Standing.ofRow(
+    {
+      revokedAt: r.revokedAt,
+      retiredAt: null,
+      run: {
+        state: runStateOf(r.runState),
+        since: null,
+        resting: null,
+        last: null,
+      },
+      asks:
+        r.runAsks === null
+          ? null
+          : {
+              account: r.runAsks,
+              at: 0,
+              on: r.runAsksOn,
+              thing: r.runAsksThing,
+            },
+      held:
+        r.goalState === null || r.goalSetBy === null
+          ? null
+          : {
+              state: r.goalState,
+              setBy: r.goalSetBy,
+              idleSince: null,
+              claim: null,
+            },
+      stop: r.stoppedAt === null ? null : { at: r.stoppedAt },
+      incident:
+        r.incidentCause === null
+          ? null
+          : { cause: r.incidentCause, since: 0, until: r.incidentUntil },
+      // The fill's columns don't have it; the row's next change does.
+      offline: null,
+    },
+    UNTIMED,
+  );
 
 /** What each row needs, for a listing kept before it was: only rows with something to say are written. */
 function fillNeeds(sql: SqlStorage, now: number): void {
@@ -542,11 +616,7 @@ function fillNeeds(sql: SqlStorage, now: number): void {
         "OR run_asks IS NOT NULL OR goal_state = 'says_done' OR run_state = 'unheard')",
     )
     .toArray()) {
-    const { need, who } = Needs.needOf({
-      ...r,
-      runResting: null,
-      goalIdleSince: null,
-    });
+    const { need, who } = filledStands(r);
     if (need === null) continue;
     sql
       .exec(
@@ -647,8 +717,26 @@ function machineOf(r: Row): Listing.Machine | null {
 const restsAt = (state: Listing.RunState, r: Row): boolean =>
   state === "asleep" || (state === "running" && r.runResting !== null);
 
+const runStateOf = (state: string): Listing.RunState =>
+  RUN_STATES.find((s) => s === state) ?? "none";
+
+/** What the agent needs, as its row says how it stands: what `needs` and `needs_who` keep, for the lists to search by. */
+function neededBy(r: Row): Pick<Standing.Stands<number>, "need" | "who"> {
+  const row = fromRow(r);
+  // The row's own word for since when its goal is idle: `held` has it only once this has said it's what it needs.
+  const held =
+    row.held === null ? null : { ...row.held, idleSince: r.goalIdleSince };
+  const stands = Standing.ofRow({ ...row, held, machine: null }, UNTIMED);
+  // A computer that's offline, or a try githost makes by itself: nothing went wrong and nobody has anything to do, so
+  // the lists of what needs somebody leave it out (githost#944). What would need them otherwise, as a goal not done,
+  // doesn't yet either.
+  const quiet =
+    stands.need === "waits" && row.incident === null && row.asks === null;
+  return quiet ? { need: null, who: null } : stands;
+}
+
 function fromRow(r: Row): Listing.Row {
-  const state = RUN_STATES.find((s) => s === r.runState) ?? "none";
+  const state = runStateOf(r.runState);
   return {
     accountId: r.accountId,
     login: r.login,
@@ -672,6 +760,7 @@ function fromRow(r: Row): Listing.Row {
         : {}),
       cause: isCause(r.runCause) ? r.runCause : null,
       last: state === "none" ? r.runLast : null,
+      ...(state === "none" && r.runUnbegun === 1 ? { unbegun: true } : {}),
     },
     // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
     // something else (githost#157). Its account says which still stands: not one from before that turn, or
@@ -1023,7 +1112,7 @@ function patch(
   const set = { ...(typeof patchOf === "function" ? patchOf(held) : patchOf) };
   const current: Readonly<Record<string, unknown>> = held;
   if (Object.keys(set).every((n) => current[camel(n)] === set[n])) return;
-  const needed = Needs.needOf({ ...held, ...byName(set) });
+  const needed = neededBy({ ...held, ...byName(set) });
   if (needed.need !== held.needs) set["needs"] = needed.need;
   if (needed.who !== held.needsWho) set["needs_who"] = needed.who;
   const names = Object.keys(set);
@@ -1178,6 +1267,7 @@ function setRun(
             : JSON.stringify(run.rests),
         run_cause: run.cause,
         run_last: run.last,
+        run_unbegun: run.unbegun === true ? 1 : null,
         run_asks: asks.account,
         run_asks_at: asks.account === null ? null : asks.at,
         run_asks_on: asks.account === null ? null : asks.on,
