@@ -130,6 +130,27 @@ export default async function walk(w: Walk): Promise<void> {
           () => false,
         ),
       );
+      if (early) {
+        // The same words, kept with no answer chosen, in the page the pictures are taken of.
+        const kept = await page.evaluate<Record<string, string>>(
+          "({ ...sessionStorage })",
+        );
+        await w.page.goto(pull);
+        await w.page.evaluate(
+          `Object.entries(${JSON.stringify(kept)}).forEach(([k, v]) => sessionStorage.setItem(k, v))`,
+        );
+        await w.page.goto(pull);
+        const words = w.page.locator('textarea[data-keep="review"]');
+        await words.waitFor({ state: "visible" });
+        for (const width of [1440, 390])
+          for (const colorScheme of ["light", "dark"] as const) {
+            await w.page.setViewportSize({ width, height: 844 });
+            await w.page.emulateMedia({ colorScheme });
+            await words.scrollIntoViewIfNeeded();
+            await w.shot(`review-back-${String(width)}-${colorScheme}`);
+          }
+        await w.page.evaluate("sessionStorage.clear()");
+      }
       await page.evaluate("sessionStorage.clear()");
     }
   } finally {
