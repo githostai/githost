@@ -118,6 +118,10 @@ const OWN: Readonly<Record<string, readonly [string, string]>> = {
     "can't go on: its session came up without githost's plugin",
     "can't go on: their sessions came up without githost's plugin",
   ],
+  "no-githost": [
+    "can't work: it couldn't sign in to githost where it runs",
+    "can't work: they couldn't sign in to githost where they run",
+  ],
   "no-key": [
     "can't go on: there's no Claude secret for it to use",
     "can't go on: there's no Claude secret for them to use",
