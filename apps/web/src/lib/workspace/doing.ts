@@ -2,8 +2,12 @@
 // from the same row and by the same tests as Home's and the Agents list's, so that who waits for a person reads the
 // same in all of them: one that asked and works on is at work, and only one that has stopped waits (githost#157).
 // No reads, so a test runs it as it is.
-import type { AgentDoing, AgentThere } from "../machine-view.ts";
+import { accountPath } from "../format.ts";
+import type { AgentDoing, AgentThere, AskedHere } from "../machine-view.ts";
+import { askedHref, atWrote } from "../account/ask-words.ts";
+import type { AskedIn } from "../account/asked-in.ts";
 import {
+  asksYou,
   isHeldStart,
   isQuestion,
   type Spoke,
@@ -23,6 +27,41 @@ export function doingOf(
     return atWork ? "asked" : "asks";
   if (atWork) return "working";
   return resting ? "resting" : null;
+}
+
+/**
+ * What `r`, as its reader left it (asLeft), asked them, for where its session is: the words and, of a comment, the
+ * issue or pull request to answer on. Null for nothing, for a question held open in its session, which is answered
+ * there, and for one in a repository they don't read.
+ */
+export function questionTo(
+  r: Spoke,
+  asked: AskedIn,
+  self: number,
+): AskedHere | null {
+  if (r.asks === null || !asksYou(r, self) || isQuestion(r.asks)) return null;
+  const message = r.withMe?.asked;
+  if (r.asks.repoId === null)
+    return message == null
+      ? null
+      : {
+          text: message.text,
+          // The rest of a long one is on its page, in their conversation.
+          on: message.cut
+            ? { href: accountPath(r.login, "agent"), name: "its page" }
+            : null,
+        };
+  const repo = asked.names.get(r.asks.repoId);
+  const page = repo === undefined ? null : askedHref(repo, r.asks.thing);
+  if (repo === undefined || page === null) return null;
+  const it = asked.words.get(r.login.toLowerCase());
+  return {
+    text: it?.words ?? "",
+    on: {
+      href: atWrote(page, it?.wrote ?? null),
+      name: `${repo}#${(r.asks.thing ?? "").split("/")[1] ?? ""}`,
+    },
+  };
 }
 
 const WORDS: Readonly<Record<AgentDoing, string>> = {

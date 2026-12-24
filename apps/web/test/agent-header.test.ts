@@ -268,13 +268,15 @@ void test("a window's session, once ended, waits for somebody to type there: no 
 
 void test("an agent whose codespace was deleted didn't fail, and waits for a press: no message starts it (githost#860)", () => {
   const deleted = { why: "person", at: 2, found: null } as const;
-  const of = (stopCause: string) =>
+  const of = (stopCause: string, nativeId: string | null = "n1") =>
     headerOf(
       facts({
         sessions: {
           sessions: [
             {
               ...endedSession,
+              nativeId,
+              message: "Read the tide tables",
               endedWhy: "its codespace was deleted",
               stopCause,
               deletedWith: deleted,
@@ -301,7 +303,15 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
       notHeard(head.state, 2_000),
       "Not read yet. It reads this once it's started again.",
     );
+    assert.equal(head.state.neverBegan, undefined);
   }
+  // Before it began there, it had done nothing: what it was asked is kept for the next start (githost#983).
+  const unbegun = of("codespace-deleted", null);
+  assert.equal(unbegun.state.label, "Didn't start");
+  assert.equal(unbegun.state.next, "restart");
+  assert.deepEqual(unbegun.state.neverBegan, {
+    asked: { words: "Read the tide tables", by: null, at: 500 },
+  });
 });
 
 void test("its box says when it reads what's written: working, resting, and nothing it can't know", () => {
@@ -572,6 +582,54 @@ void test("a start held on its person's codespace says what to do to them, and o
     assert.equal(shut.held?.yours, reason === "locked");
     assert.deepEqual(shut.state.held, { didnt: false });
   }
+});
+
+void test("asleep on a computer that's off, its wake waits for as long as that takes (githost#932)", () => {
+  const s: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 5,
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+  };
+  const machineHeld = {
+    person: 1,
+    on: "computer" as const,
+    reason: "offline" as const,
+    machine: { name: "c1", displayName: "studio" },
+    since: 5,
+  };
+  const of = (lost: HeaderFacts["lost"]) =>
+    headerOf(
+      facts({
+        lost,
+        machineHeld,
+        sessions: {
+          sessions: [s],
+          compact: { state: "asleep", since: 5, session: s.id },
+          live: s,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 9 },
+      [],
+    );
+  const head = of(null);
+  assert.equal(
+    head.held?.words.line,
+    "Waiting for you to start studio: turn it on and run githost-runner there. It carries on by itself then.",
+  );
+  assert.equal(waitsFor(head), "scout reads this once studio is back.");
+  // It went offline without a word: the page says that, and that it may move.
+  const lost = of({ computer: "studio", since: 5, movesAt: 900 });
+  assert.equal(lost.held, null);
+  assert.equal(
+    waitsFor(lost),
+    "scout reads this when studio is back, or when it starts somewhere else.",
+  );
 });
 
 void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {

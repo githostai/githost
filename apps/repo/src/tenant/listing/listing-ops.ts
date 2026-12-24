@@ -343,7 +343,7 @@ async function listedOf(
       Listing.isHeld({ ...row, creatorLeft });
     return {
       ...row,
-      run: unavailable ? Listing.RUN_WITHHELD : row.run,
+      run: Listing.runTo(row.run, told, unavailable),
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
@@ -357,6 +357,7 @@ async function listedOf(
       wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       offline: told ? row.offline : null,
+      trying: told ? row.trying : undefined,
       readyForYou: told && row.readyForYou,
       unavailable,
       machine: machineListed(row.machine, reads, reader),
@@ -606,6 +607,7 @@ export {
   incidentsOf,
   list,
   queryOf,
+  mayCallOf,
   readsStatus,
   rows,
   said,

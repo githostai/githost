@@ -9,4 +9,4 @@ docs:
 ---
 
 When an agent on your computer or in your codespace stops to ask whether it may run a command, its page says **Waiting
-for you**, and that you can answer in its session.
+for you**. You can answer on that page too.

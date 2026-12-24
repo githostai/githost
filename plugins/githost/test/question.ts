@@ -1,6 +1,6 @@
 // Claude Code's "may I run this?", answered from githost and in the terminal, with a real Claude Code whose
 // settings ask (githost#841). githost is the plugin's stand-in (stub.ts) and the model is made up
-// (made-up-model.ts). Each case is a session of its own, all at once.
+// (made-up-model.ts). Each case is a session of its own, several at once.
 //
 //   node plugins/githost/test/question.ts [<part of a case's name>]
 //
@@ -51,10 +51,14 @@ interface Case {
   headless?: boolean;
   /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
   window?: boolean;
+  /** In a window: the data rules there, or `unsaid` for what Claude Code itself says, which is nothing on a made-up sign-in. */
+  rules?: readonly string[] | "unsaid";
   /** What it does instead of running a command. */
   call?: string;
   /** The permission mode it's started in. */
   mode?: string;
+  /** Its githost is one from before githost#918. */
+  older?: boolean;
   /** Its folder's own `.claude/settings.json`. */
   project?: Record<string, unknown>;
   seconds: number;
@@ -63,6 +67,33 @@ interface Case {
 
 const COLOR =
   'CALL AskUserQuestion {"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Green","description":"calm"},{"label":"Blue","description":"cool"}]}]}';
+
+const DATABASE =
+  'CALL AskUserQuestion {"questions":[{"question":"Which database?","header":"Database","multiSelect":false,"options":[{"label":"Postgres (Recommended)","description":"we know it"},{"label":"SQLite","description":"one file"}]},{"question":"Which regions?","header":"Regions","multiSelect":true,"options":[{"label":"East","description":"e"},{"label":"North","description":"n"},{"label":"West","description":"w"}]}]}';
+
+/** A repository's settings, whose team wants a person to decide about `touch`. */
+const ASKS_TOUCH = {
+  permissions: { allow: ["Bash"], ask: ["Bash(touch:*)"] },
+};
+/** The shape of a GitHub token, and nobody's. */
+const KEY = "ghp_" + "a1B2c3D4e5F6".repeat(3);
+
+/** Nothing of what's asked left, a yes on githost ran nothing, and the terminal still has the question. */
+const staysHere =
+  (hidden: "rule" | "unsaid") =>
+  ({ stub, ran, screen }: Ended): void => {
+    const [q] = stub.questions;
+    assert.equal(q?.args.hidden, hidden);
+    assert.deepEqual([q.args.tool, q.args.input], ["", ""]);
+    assert.equal(q.args.folder, undefined);
+    assert.equal(q.over, "only_there");
+    assert.equal(ran, false);
+    assert.match(screen, /proceed\?/);
+    assert.ok(
+      stub.carried.every((a) => !JSON.stringify(a).includes("touch")),
+      "the command never left",
+    );
+  };
 
 const CASES: Case[] = [
   {
@@ -92,7 +123,10 @@ const CASES: Case[] = [
     seconds: 30,
     holds: ({ stub, ran, read }) => {
       assert.equal(ran, false);
-      assert.match(read, /Use the test database\./);
+      assert.match(
+        read,
+        /Your person said no to this on githost, so none of it was done\. They wrote:\\+nUse the test database\./,
+      );
       assert.equal(stub.questions[0]?.over, "refused");
     },
   },
@@ -186,6 +220,23 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "a data rule on what's said: githost hears that something is asked, and why it stays",
+    window: true,
+    rules: ["made-up"],
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 40,
+    holds: staysHere("rule"),
+  },
+  {
+    // Claude Code is asked for a minute first.
+    name: "nobody saying whether a data rule applies: githost hears that something is asked, and why it stays",
+    window: true,
+    rules: "unsaid",
+    answer: (stub, q) => stub.answer(q, true),
+    seconds: 100,
+    holds: staysHere("unsaid"),
+  },
+  {
     name: "a repository's settings that say a runner started it",
     window: true,
     project: {
@@ -215,7 +266,8 @@ const CASES: Case[] = [
   },
   {
     // As a repository's own rule in an agent's session on githost's machines (githost#942).
-    name: "a rule that asks a person first where nobody can be asked: refused, with whom to tell, and no way round",
+    name: "a rule that asks a person first, and a githost that can't ask them: refused, with whom to tell, and no way round",
+    older: true,
     call: 'CALL Bash {"command":"cd . && git status && touch ran","description":"Try it"}',
     mode: "dontAsk",
     project: { permissions: { allow: ["Bash"], ask: ["Bash(touch:*)"] } },
@@ -224,8 +276,51 @@ const CASES: Case[] = [
       assert.equal(ran, false);
       assert.match(read, /Permission to use Bash has been denied/);
       assert.match(read, /`Bash\(touch:\*\)`, asks a person before this/);
+      assert.match(read, /nobody can be asked here/);
       assert.doesNotMatch(read, /It can be written so it runs/);
-      assert.deepEqual(stub.questions, []);
+      assert.equal(stub.questions[0]?.over, "only_there");
+    },
+  },
+  {
+    // githost#918. The second time, Claude describes the command in other words, as a model does.
+    name: "a rule that asks a person first: asked on githost, allowed, run once, and asked about again",
+    call: 'CALL Bash {"command":"mkdir sub && cd sub"}',
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    answer: (stub, q) => stub.answer(q, true),
+    keys: ["Try it", "Once more", "And again"].flatMap(
+      (description, n): [number, string][] => [
+        [
+          16 + n * 8,
+          `CALL Bash ${JSON.stringify({ command: "touch ran && echo did-it", description })}`,
+        ],
+        [18 + n * 8, "\r"],
+      ],
+    ),
+    seconds: 42,
+    holds: ({ made, read, stub }) => {
+      const [first, second] = stub.questions;
+      assert.equal(first?.args.held, false);
+      assert.equal(first.args.rule, "Bash(touch:*)");
+      assert.match(String(first.args.folder), /\/sub$/);
+      assert.match(read, /your person has been asked on githost/);
+      assert.equal(made("sub/ran"), true);
+      assert.match(read, /did-it\\?n?"/);
+      assert.equal(first.over, "allowed");
+      assert.equal(stub.questions.length, 2, "one yes is for one step");
+      assert.equal(second?.over, undefined);
+    },
+  },
+  {
+    name: "a rule that asks a person first, about a command with a key in it: nothing of it leaves",
+    call: `CALL Bash {"command":"touch ran && echo ${KEY}","description":"Try it"}`,
+    mode: "dontAsk",
+    project: ASKS_TOUCH,
+    seconds: 30,
+    holds: ({ ran, read, stub }) => {
+      assert.equal(ran, false);
+      assert.match(read, /nobody can be asked here/);
+      assert.deepEqual(stub.carried, []);
     },
   },
   {
@@ -237,10 +332,78 @@ const CASES: Case[] = [
       [26, "\r"],
     ],
     seconds: 34,
-    holds: ({ read, screen }) => {
+    holds: ({ stub, read, screen }) => {
       assert.match(screen, /Which color\?/);
       assert.match(read, /doesn't want to proceed/);
+      assert.equal(stub.questions[0]?.over, "refused_there");
       assert.doesNotMatch(read, /ask on githost instead/);
+    },
+  },
+  {
+    name: "a reply to the agent's own questions: a choice with a note, and two choices",
+    call: DATABASE,
+    answer: (stub, q) =>
+      stub.reply(q, [
+        { picked: [0], words: "On permission from Ana." },
+        { picked: [0, 1], words: null },
+      ]),
+    seconds: 30,
+    holds: ({ stub, read, screen }) => {
+      const [q] = stub.questions;
+      assert.equal(q?.args.tool, "AskUserQuestion");
+      assert.match(String(q.args.input), /Which database\?/);
+      assert.match(screen, /Which database\?/, "the terminal showed it too");
+      assert.match(
+        read,
+        /Which database\?[\\"]+=[\\"]+Postgres \(Recommended\)[\\"]+ notes: On permission from Ana\./,
+      );
+      assert.match(read, /Which regions\?[\\"]+=[\\"]+East, North/);
+      assert.equal(q.over, "allowed");
+    },
+  },
+  {
+    name: "a reply to the agent's own questions, in the person's words alone",
+    call: COLOR,
+    answer: (stub, q) =>
+      stub.reply(q, [{ picked: [], words: "Neither: keep the gray." }]),
+    seconds: 30,
+    holds: ({ stub, read }) => {
+      assert.match(read, /Which color\?[\\"]+=[\\"]+Neither: keep the gray\./);
+      assert.equal(stub.questions[0]?.over, "allowed");
+    },
+  },
+  {
+    name: "the agent's own question, closed on githost with a word that reads like a refusal",
+    call: COLOR,
+    answer: (stub, q) => stub.answer(q, false, "You don't need permission."),
+    seconds: 30,
+    holds: ({ stub, read }) => {
+      assert.match(read, /Go on with your best guess/);
+      assert.match(read, /They said: You don't need permission\./);
+      assert.doesNotMatch(read, /ask on githost instead/);
+      assert.equal(stub.questions[0]?.over, "refused");
+    },
+  },
+  {
+    name: "the agent's own question, answered at the terminal",
+    call: COLOR,
+    keys: [[22, "\r"]],
+    seconds: 32,
+    holds: ({ stub, read }) => {
+      assert.match(read, /Which color\?[\\"]+=[\\"]+Green/);
+      assert.equal(stub.questions[0]?.over, "allowed_there");
+    },
+  },
+  {
+    // As from a githost that has gone back a release: the terminal still has the question.
+    name: "a reply with nothing in it that can be read, then an answer at the terminal",
+    call: COLOR,
+    keys: [[22, "\r"]],
+    answer: (stub, q) => stub.reply(q, undefined),
+    seconds: 32,
+    holds: ({ stub, read }) => {
+      assert.match(read, /Which color\?[\\"]+=[\\"]+Green/);
+      assert.equal(stub.questions[0]?.over, "only_there");
     },
   },
   {
@@ -294,6 +457,7 @@ async function run(c: Case): Promise<string | undefined> {
     shared: c.window === true,
     runner: c.window !== true,
     computer: c.window === true,
+    older: c.older === true,
   });
   // As a runner starts one: githost knows the session, and what's said in it goes there.
   if (c.window !== true || c.project !== undefined)
@@ -321,7 +485,9 @@ async function run(c: Case): Promise<string | undefined> {
       },
     }),
     "--plugin-dir",
-    c.window === true ? withoutRules(PLUGIN, base) : PLUGIN,
+    c.window === true && c.rules !== "unsaid"
+      ? withoutRules(PLUGIN, base, c.rules)
+      : PLUGIN,
     "--debug-file",
     join(base, "debug.log"),
   ];
@@ -399,10 +565,15 @@ async function run(c: Case): Promise<string | undefined> {
   }
 }
 
-const results = await Promise.all(
-  CASES.filter((c) => c.name.includes(process.argv[2] ?? "")).map(
-    async (c) => ({ name: c.name, failed: await run(c) }),
-  ),
+/** Sessions at once: with many more, one can be too slow to start to take its first words. */
+const AT_ONCE = 8;
+const waiting = CASES.filter((c) => c.name.includes(process.argv[2] ?? ""));
+const results: { name: string; failed: string | undefined }[] = [];
+await Promise.all(
+  Array.from({ length: AT_ONCE }, async () => {
+    for (let c = waiting.shift(); c !== undefined; c = waiting.shift())
+      results.push({ name: c.name, failed: await run(c) });
+  }),
 );
 for (const { name, failed } of results)
   console.log(

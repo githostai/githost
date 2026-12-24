@@ -22,7 +22,7 @@ async function forStart(
 ): Promise<Codespace.StartSecrets> {
   const { person, codespace } = CodespaceOps.requireMachineOf(access, id);
   const { accountId: personId } = person;
-  if (Codespace.shutBy(codespace) !== undefined) return null;
+  if (Codespace.closedBy(codespace) !== undefined) return null;
   if (codespace.on === null) return { personId, repoId: null };
   const may = await CodespaceToldOps.askAccess(
     access.context,
@@ -31,7 +31,7 @@ async function forStart(
   );
   // Read again: it may have been locked, or deleted, while the repository was asked.
   const now = CodespaceSql.selectById(access.context.sql, id);
-  return may && now !== undefined && Codespace.shutBy(now) === undefined
+  return may && now !== undefined && Codespace.closedBy(now) === undefined
     ? { personId, repoId: codespace.on.repoId }
     : null;
 }
@@ -71,7 +71,7 @@ async function forAgent(
     throw error;
   }
   const now = CodespaceSql.selectById(context.sql, id);
-  return now === undefined || Codespace.shutBy(now) !== undefined
+  return now === undefined || Codespace.closedBy(now) !== undefined
     ? null
     : {
         agentId: of.agentId,
@@ -93,7 +93,7 @@ function given(
   names: readonly string[],
 ): boolean {
   const { codespace } = CodespaceOps.requireMachineOf(access, id);
-  if (codespace.on === null || Codespace.shutBy(codespace) !== undefined)
+  if (codespace.on === null || Codespace.closedBy(codespace) !== undefined)
     return false;
   CodespaceSql.addOrgSecrets(access.context.sql, codespace.id, names);
   return true;

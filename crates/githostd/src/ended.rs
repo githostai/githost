@@ -35,7 +35,7 @@ use githost_commit::encode_tree;
 use gix::ObjectId;
 use gix::objs::Kind;
 use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -51,8 +51,13 @@ pub struct Limits {
     pub file_bytes: u64,
     pub total_bytes: u64,
     pub files: usize,
+    /// Ignored files and folders a [`Beside`] names.
+    pub ignored: usize,
     /// How much goes in one push.
     pub sizes: Sizes,
+    /// Go on past a file that can't be read, and say so in [`Kept::unread`]. Otherwise nothing is saved, and the folder
+    /// is there to try again.
+    pub past_unread: bool,
 }
 
 impl Default for Limits {
@@ -62,10 +67,12 @@ impl Default for Limits {
             file_bytes: 90_000_000,
             total_bytes: 512 << 20,
             files: 200_000,
+            ignored: 40,
             sizes: Sizes {
                 push: 80_000_000,
                 object: 91_000_000,
             },
+            past_unread: false,
         }
     }
 }
@@ -94,6 +101,8 @@ pub struct Ctx<'a> {
     /// Whether a refused push is kept as a bundle in the folder. Not for a codespace's keep, whose
     /// disk githost keeps instead.
     pub bundle: bool,
+    /// Takes what would be bundled as it's written, in place of a file in the folder, so a full disk loses none of it.
+    pub into: Option<&'a Takes<'a>>,
     /// Whether this disk is the agent's own machine, which goes with it: then a clone with no remote on githost, or
     /// that has fetched nothing, is read as well, and its work bundled. Elsewhere its person has the folder.
     pub agents_own: bool,
@@ -103,6 +112,20 @@ pub struct Ctx<'a> {
     /// Where the folder stays and is looked at again (agent_folders.rs): when to stop noting what its clones hold.
     /// One time for all of them, since what it takes comes out of the time to push.
     pub digests_until: Option<Instant>,
+    /// Files and folders no save reads, wherever a clone has them: a codespace's sign-ins, where its person's whole
+    /// home is a clone. One they've committed is in the commit all the same.
+    pub apart: &'a [PathBuf],
+}
+
+/// Takes a clone's work: what's known of the clone, its files, and its commits. No commits: all it has is files left
+/// out, or that couldn't be read. An error is why the work isn't taken.
+pub type Takes<'a> = dyn Fn(&Kept, &Beside, Option<Bundle>) -> Res<()> + 'a;
+
+/// A bundle to be written wherever it's wanted.
+pub struct Bundle<'a> {
+    /// The ref in it.
+    pub refname: &'a str,
+    pub write: &'a mut dyn FnMut(&mut dyn Write) -> Res<()>,
 }
 
 fn counted<S: serde::Serializer>(files: &[String], s: S) -> Result<S::Ok, S::Error> {
@@ -145,9 +168,15 @@ pub struct Kept {
     /// notes name the first few.
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "counted")]
     pub left_out: Vec<String>,
+    /// The files and folders in it that couldn't be read, by where each is in the clone as [`name_of`] writes it.
+    #[serde(skip)]
+    pub unread: Vec<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
+    /// Commits githost doesn't have, stashes with them.
+    #[serde(skip)]
+    pub commits: usize,
     /// What the clone held as this save began (clone_state.rs), where its answer is looked at again. Never sent.
     #[serde(skip)]
     pub holds: Option<String>,
@@ -194,7 +223,9 @@ impl Kept {
             elsewhere: false,
             because: None,
             left_out: Vec::new(),
+            unread: Vec::new(),
             remote: None,
+            commits: 0,
             holds: None,
         }
     }
@@ -210,12 +241,9 @@ pub struct Beside {
     /// The files, by where they are in the clone (as [`name_of`] writes it), whose contents githost doesn't have.
     pub changed: Vec<String>,
     /// What git ignores there and no build or install makes again, such as `.env`: in no bundle. A folder ends
-    /// in `/`. The first [`IGNORED_NAMED`].
+    /// in `/`. The first [`Limits::ignored`].
     pub ignored: Vec<String>,
 }
-
-/// Ignored files and folders a [`Beside`] names.
-const IGNORED_NAMED: usize = 40;
 
 /// Ignored names that a build, an install or a program's run makes again: not said to be left out.
 const MADE_AGAIN: &[&str] = &[
@@ -284,11 +312,6 @@ fn write_bundle(
     (plan, last): (&Plan, Option<&[u8]>),
     left: &Beside,
 ) -> Res<(String, u64)> {
-    let mut head = String::from("# v2 git bundle\n");
-    for p in prereqs {
-        head += &format!("-{p}\n");
-    }
-    head += &format!("{target} {refname}\n\n");
     let dir = workdir.join(KEPT_DIR);
     let mut free = crate::disk::free(workdir);
     let mut looked = 0;
@@ -314,17 +337,15 @@ fn write_bundle(
     let file = dir.join(format!("{name}.bundle"));
     let part = dir.join(format!("{name}.bundle.part"));
     let wrote = (|| -> Res<u64> {
-        use std::io::Write;
         let said = |x: std::io::Error| format!("its bundle couldn't be written: {x}");
         // First, so a bundle that's there has it.
         std::fs::write(beside(&file), serde_json::to_vec(left).map_err(e)?).map_err(said)?;
-        let mut f = std::io::BufWriter::new(std::fs::File::create(&part).map_err(said)?);
-        f.write_all(head.as_bytes()).map_err(said)?;
-        let (mut f, bytes) = plan.write(f, last, room)?;
+        let f = std::io::BufWriter::new(std::fs::File::create(&part).map_err(said)?);
+        let (mut f, bytes) = bundle_to(f, prereqs, (target, refname), (plan, last), room)?;
         f.flush().map_err(said)?;
         f.get_ref().sync_all().map_err(said)?;
         std::fs::rename(&part, &file).map_err(said)?;
-        Ok(bytes + head.len() as u64)
+        Ok(bytes)
     })();
     match wrote {
         Ok(bytes) => Ok((format!("{KEPT_DIR}/{name}.bundle"), bytes)),
@@ -334,6 +355,25 @@ fn write_bundle(
             Err(why)
         }
     }
+}
+
+/// A bundle written to `out`: that, and its size. `room` is asked as it grows.
+fn bundle_to<W: Write>(
+    mut out: W,
+    prereqs: &[ObjectId],
+    (target, refname): (ObjectId, &str),
+    (plan, last): (&Plan, Option<&[u8]>),
+    room: impl FnMut(u64) -> Res<()>,
+) -> Res<(W, u64)> {
+    let mut head = String::from("# v2 git bundle\n");
+    for p in prereqs {
+        head += &format!("-{p}\n");
+    }
+    head += &format!("{target} {refname}\n\n");
+    out.write_all(head.as_bytes())
+        .map_err(|x| format!("its bundle couldn't be written: {x}"))?;
+    let (out, bytes) = plan.write(out, last, room)?;
+    Ok((out, bytes + head.len() as u64))
 }
 
 /// How much of a bundle is written between looks at the room there is.
@@ -587,7 +627,17 @@ pub fn loose(workdir: &Path, until: Instant) -> Loose {
 /// whether every folder was looked in, as one that can't be read may hold some. What's never the agent's work is passed
 /// over: githost-runner's own folder, and the Finder's `.DS_Store`. So are the bundles an end kept, which [`not_taken`]
 /// names.
-pub fn each_loose(workdir: &Path, until: Instant, mut found: impl FnMut(&Path)) -> bool {
+pub fn each_loose(workdir: &Path, until: Instant, found: impl FnMut(&Path)) -> bool {
+    each_loose_but(workdir, until, |_| false, found)
+}
+
+/// [`each_loose`], passing over the files and folders `but` says, each by its whole path.
+pub fn each_loose_but(
+    workdir: &Path,
+    until: Instant,
+    but: impl Fn(&Path) -> bool,
+    mut found: impl FnMut(&Path),
+) -> bool {
     let mut whole = true;
     let kept = workdir.join(KEPT_DIR);
     let mut opened = 0;
@@ -621,6 +671,9 @@ pub fn each_loose(workdir: &Path, until: Instant, mut found: impl FnMut(&Path)) 
                 continue;
             }
             let at = x.path();
+            if but(&at) {
+                continue;
+            }
             if x.file_type().is_ok_and(|t| t.is_dir()) {
                 next.push_back(at);
                 continue;
@@ -694,7 +747,9 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         elsewhere: false,
         because: None,
         left_out: Vec::new(),
+        unread: Vec::new(),
         remote: None,
+        commits: 0,
         // Before anything is read to save: what changes meanwhile then differs from it.
         holds: ctx
             .digests_until
@@ -1010,6 +1065,7 @@ fn keep_inner(
         &hidden,
         k,
     );
+    k.commits = new_commits.len();
     for c in &new_commits {
         for p in parents(&repo, c) {
             if hidden.contains(&p)
@@ -1035,25 +1091,30 @@ fn keep_inner(
     // The runner's own folder in the agent's (session_env's XDG folders) is never the agent's work,
     // though it often sits in the clone: git ignores it through the session's global config,
     // which this isolated read doesn't see.
-    let runners = runners_in(workdir, repo_dir);
+    let apart = apart_in(repo_dir, workdir, ctx.apart);
     let head_tree = head.and_then(|h| tree_of(&repo, &h));
     let was = head_tree.map(|t| files_of(&repo, t)).unwrap_or_default();
     let mut snap = snapshot(
         &repo,
         repo_dir,
-        runners.as_deref(),
+        &apart,
         ctx.limits,
-        Reads::All(&was),
+        Reads::All(&was, &known),
         &mut k.notes,
     )?;
     let left_out = std::mem::take(&mut snap.left_out);
     k.left_out = left_out.iter().map(|n| said_path(n)).collect();
+    k.unread = std::mem::take(&mut snap.unread);
     let left = Beside {
         changed: snap
             .files
             .iter()
             .filter(|(path, (mode, id))| {
-                mode & 0o170000 == 0o100000 && !known.contains(id) && !left_out.contains(path)
+                mode & 0o170000 == 0o100000
+                    && !known.contains(id)
+                    && !left_out.contains(path)
+                    && !k.unread.contains(path)
+                    && !is_apart(&apart, path)
             })
             .map(|(path, _)| path.clone())
             .chain(left_out.iter().cloned())
@@ -1085,6 +1146,11 @@ fn keep_inner(
         } else {
             "everything was pushed and the worktree was clean".into()
         });
+        if let Some(into) = ctx.into
+            && !(k.left_out.is_empty() && k.unread.is_empty())
+        {
+            into(k, &left, None)?;
+        }
         return Ok(());
     };
 
@@ -1207,6 +1273,20 @@ fn keep_inner(
             k.repo
         ));
         let (target, last) = whole.last(None, 0)?;
+        if let Some(into) = ctx.into {
+            k.ref_name = Some(branch);
+            k.sha = Some(target.to_string());
+            let mut write = |out: &mut dyn Write| {
+                let made = (&whole.plan, last.as_deref());
+                bundle_to(out, &prereqs, (target, &refname), made, |_| Ok(())).map(|_| ())
+            };
+            let bundle = Bundle {
+                refname: &refname,
+                write: &mut write,
+            };
+            into(k, &left, Some(bundle))?;
+            return pushed.map(|_| ());
+        }
         let wrote = write_bundle(
             workdir,
             &name,
@@ -1655,6 +1735,43 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
         .collect()
 }
 
+/// Where a person is signed in, in their `home`: what no save of a codespace reads (`Ctx::apart`).
+pub fn sign_ins(home: &Path) -> Vec<PathBuf> {
+    [
+        ".aws/credentials",
+        ".aws/sso",
+        ".claude",
+        // Where `.claude` is a clone itself.
+        ".claude/.credentials.json",
+        ".claude.json",
+        ".config/gcloud",
+        ".config/gh",
+        ".docker/config.json",
+        ".git-credentials",
+        ".netrc",
+        ".npmrc",
+        ".ssh",
+    ]
+    .map(|at| home.join(at))
+    .into()
+}
+
+/// Whether `rel` is one of `apart`, or in one that's a folder.
+fn is_apart(apart: &[String], rel: &str) -> bool {
+    apart.iter().any(|a| {
+        rel.strip_prefix(a.as_str())
+            .is_some_and(|rest| rest.is_empty() || (!a.is_empty() && rest.starts_with('/')))
+    })
+}
+
+/// What isn't read in the clone at `repo_dir`, by where it is in it: the runner's own folder in the agent's, and `apart`.
+fn apart_in(repo_dir: &Path, workdir: &Path, apart: &[PathBuf]) -> Vec<String> {
+    std::iter::once(&workdir.join(RUNNERS_OWN))
+        .chain(apart)
+        .filter_map(|p| p.strip_prefix(repo_dir).ok().and_then(name_of))
+        .collect()
+}
+
 /// Those it last fetched from `host`: what another remote has, githost may not.
 fn fetched_from(repo: &gix::Repository, host: &str) -> Vec<(String, ObjectId)> {
     let host = host.trim_end_matches('/');
@@ -1674,18 +1791,12 @@ fn fetched_from(repo: &gix::Repository, host: &str) -> Vec<(String, ObjectId)> {
     all
 }
 
-/// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.
-fn runners_in(workdir: &Path, repo_dir: &Path) -> Option<String> {
-    let own = workdir.join(RUNNERS_OWN);
-    own.strip_prefix(repo_dir).ok().and_then(name_of)
-}
-
 /// The files in the clone at `repo_dir` that are too large, or too many, for [`keep`] to save with the rest, by where
 /// each is in it: so they're only on this disk.
 pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<PathBuf>> {
     contained(workdir, repo_dir)?;
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated()).map_err(e)?;
-    let runners = runners_in(workdir, repo_dir);
+    let apart = apart_in(repo_dir, workdir, &[]);
     let head = repo
         .head_id()
         .ok()
@@ -1694,7 +1805,7 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
     let snap = snapshot(
         &repo,
         repo_dir,
-        runners.as_deref(),
+        &apart,
         limits,
         Reads::Names(&was),
         &mut Vec::new(),
@@ -2022,6 +2133,8 @@ struct Snap {
     ignored: Vec<String>,
     /// Files past the [`Limits`], by where each is in the clone as [`name_of`] writes it.
     left_out: Vec<String>,
+    /// As in [`Kept::unread`].
+    unread: Vec<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -2034,7 +2147,8 @@ pub const RUNNERS_OWN: &str = ".xdg";
 /// taken as that, at any size, and counts toward no limit, since it's in the clone's history already.
 #[derive(Clone, Copy)]
 enum Reads<'a> {
-    All(&'a Files),
+    /// With what githost has: a pointer it doesn't have may stand for a file that's only here.
+    All(&'a Files, &'a HashSet<ObjectId>),
     Names(&'a Files),
 }
 
@@ -2099,21 +2213,22 @@ fn kept_in_lfs(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> b
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
-    runners: Option<&str>,
+    apart: &[String],
     lim: Limits,
     reads: Reads,
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
-    let (was, reads) = match reads {
-        Reads::All(was) => (was, true),
-        Reads::Names(was) => (was, false),
+    let (was, known) = match reads {
+        Reads::All(was, known) => (was, Some(known)),
+        Reads::Names(was) => (was, None),
     };
     let mut snap = Snap {
         files: BTreeMap::new(),
         data: BTreeMap::new(),
         ignored: Vec::new(),
         left_out: Vec::new(),
+        unread: Vec::new(),
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -2137,12 +2252,15 @@ fn snapshot(
     let mut skipped_big = Vec::new();
     let mut skipped_cap = Vec::new();
     // Files and folders that are there and can't be read: said, as what they hold is only on this disk.
-    let unread = std::cell::Cell::new(0usize);
-    let missed = |e: &std::io::Error| {
+    let unread = std::cell::RefCell::new(Vec::new());
+    // Whether it's there.
+    let missed = |rel: &str, e: &std::io::Error| {
         use std::io::ErrorKind::{NotADirectory, NotFound};
-        if !matches!(e.kind(), NotFound | NotADirectory) {
-            unread.set(unread.get() + 1);
+        let there = !matches!(e.kind(), NotFound | NotADirectory);
+        if there {
+            unread.borrow_mut().push(rel.to_string());
         }
+        there
     };
     let mut nested = Vec::new();
     let mut ignored: Vec<String> = Vec::new();
@@ -2152,7 +2270,11 @@ fn snapshot(
         let md = match std::fs::symlink_metadata(&path) {
             Ok(md) => md,
             Err(e) => {
-                missed(&e);
+                if missed(rel, &e)
+                    && let Some(as_it_was) = was.get(rel)
+                {
+                    snap.files.insert(rel.to_string(), *as_it_was);
+                }
                 return Ok(());
             }
         };
@@ -2174,7 +2296,9 @@ fn snapshot(
             let mode = 0o100644;
             let before = was.get(rel).filter(|(m, _)| m & 0o170000 == 0o100000);
             if let Some((_, id)) = before
-                && (holds(repo, &path, md.len(), *id) || kept_in_lfs(repo, &path, md.len(), *id))
+                && (holds(repo, &path, md.len(), *id)
+                    || (known.is_some_and(|k| k.contains(id))
+                        && kept_in_lfs(repo, &path, md.len(), *id)))
             {
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());
@@ -2193,15 +2317,25 @@ fn snapshot(
                 }
                 return Ok(());
             }
-            if !reads {
+            if known.is_none() {
                 *total += md.len();
                 let unknown = ObjectId::null(gix::hash::Kind::Sha1);
                 snap.files.insert(rel.to_string(), (mode, unknown));
                 return Ok(());
             }
-            let mut f = open_itself(&path).map_err(e)?;
             let mut data = Vec::new();
-            f.read_to_end(&mut data).map_err(e)?;
+            match open_itself(&path).and_then(|mut f| f.read_to_end(&mut data)) {
+                Ok(_) => {}
+                Err(x) if lim.past_unread => {
+                    if missed(rel, &x)
+                        && let Some(as_it_was) = was.get(rel)
+                    {
+                        snap.files.insert(rel.to_string(), *as_it_was);
+                    }
+                    return Ok(());
+                }
+                Err(x) => return Err(e(x)),
+            }
             (mode, data)
         } else {
             return Ok(());
@@ -2223,6 +2357,13 @@ fn snapshot(
             }
             continue;
         }
+        // One that's apart stays as it was committed: what's in it now isn't read.
+        if is_apart(apart, rel) {
+            if let Some(as_it_was) = was.get(rel) {
+                snap.files.insert(rel.clone(), *as_it_was);
+            }
+            continue;
+        }
         read_file(rel, &mut snap, &mut total)?;
     }
 
@@ -2235,16 +2376,17 @@ fn snapshot(
             root.join(path_of(&dir))
         };
         let mut names = Vec::new();
+        let here = if dir.is_empty() { "." } else { &dir };
         match std::fs::read_dir(&abs) {
             Ok(rd) => {
                 for x in rd {
                     match x {
                         Ok(x) => names.push(x),
-                        Err(e) => missed(&e),
+                        Err(e) => _ = missed(here, &e),
                     }
                 }
             }
-            Err(e) => missed(&e),
+            Err(e) => _ = missed(here, &e),
         }
         names.sort_by_key(|x| x.file_name());
         for ent in names {
@@ -2259,16 +2401,19 @@ fn snapshot(
             } else {
                 format!("{dir}/{name}")
             };
+            if apart.contains(&rel) {
+                continue;
+            }
             let ft = match ent.file_type() {
                 Ok(ft) => ft,
                 Err(e) => {
-                    missed(&e);
+                    missed(&rel, &e);
                     continue;
                 }
             };
             let named = gix::path::into_bstr(path_of(&rel)).map_err(e)?.into_owned();
             if ft.is_dir() {
-                if gitlinks.contains_key(&rel) || runners == Some(rel.as_str()) {
+                if gitlinks.contains_key(&rel) {
                     continue;
                 }
                 let excluded = excludes
@@ -2276,7 +2421,7 @@ fn snapshot(
                     .map(|p| p.is_excluded())
                     .unwrap_or(false);
                 if excluded {
-                    if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                    if !made_again(&name) && ignored.len() < lim.ignored {
                         ignored.push(format!("{rel}/"));
                     }
                     continue;
@@ -2293,7 +2438,7 @@ fn snapshot(
                     .unwrap_or(false);
                 if !excluded {
                     read_file(&rel, &mut snap, &mut total)?;
-                } else if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                } else if !made_again(&name) && ignored.len() < lim.ignored {
                     ignored.push(rel);
                 }
             }
@@ -2325,10 +2470,11 @@ fn snapshot(
             names(&skipped_cap)
         ));
     }
-    if unread.get() > 0 {
+    snap.unread = unread.into_inner();
+    if !snap.unread.is_empty() {
         notes.push(format!(
             "{} {LEFT_OUT}, or folder(s), as they couldn't be read",
-            unread.get()
+            snap.unread.len()
         ));
     }
     if !nested.is_empty() {

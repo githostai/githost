@@ -287,6 +287,15 @@ function most(
   return { ...state(sql, rates, now), ...mostOf(sql, MAX_MOST, now) };
 }
 
+/** What one workflow used in the month of `now`, each job as it ended; null when it used none. */
+const workflow = (
+  sql: SqlStorage,
+  repoId: number,
+  path: string,
+  now: number,
+): MachineTime.WorkflowUse | null =>
+  MachineTimeSql.selectWorkflow(sql, periodOf(now), repoId, path);
+
 /** What its people are told, once a limit a level each month: how much was used, and by whom most. */
 interface Notice {
   readonly period: string;
@@ -375,27 +384,27 @@ function refusal(
   const { limitMicros, siteLimitMicros, endsAt } = s;
   if (limitMicros === null || !reached(s)) return null;
   const site = limitMicros === siteLimitMicros;
-  const until = new Date(endsAt).toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    month: "long",
-    day: "numeric",
-  });
+  // $0 stays reached as the month turns.
+  const lifts = limitMicros === 0 ? null : endsAt;
+  const until =
+    lifts === null
+      ? undefined
+      : new Date(lifts).toLocaleDateString("en-US", {
+          timeZone: "UTC",
+          month: "long",
+          day: "numeric",
+        });
   return new HttpError({
     status: 403,
     type: "over-limit",
     message:
       starts === "job"
-        ? // $0 stays reached as the month turns.
-          jobRefused(payer, {
-            site,
-            until: limitMicros === 0 ? undefined : until,
-          })
+        ? jobRefused(payer, { site, until })
         : "this account's cloud machines have reached their limit for the month, " +
           dollars(limitMicros) +
           (site ? "" : ", which the account set itself") +
           ", so no agent or codespace starts on one until " +
-          until +
-          " (UTC), or until " +
+          (until === undefined ? "" : until + " (UTC), or until ") +
           (site
             ? "whoever runs this githost raises it"
             : "it's raised in the account's settings") +
@@ -408,7 +417,7 @@ function refusal(
       used: s.usedMicros / 1e6,
       included: limitMicros / 1e6,
       refusedAt: limitMicros / 1e6,
-      until: endsAt,
+      until: lifts,
       page: site ? null : payer.page,
     },
   });
@@ -448,4 +457,5 @@ export {
   release,
   setLimit,
   state,
+  workflow,
 };

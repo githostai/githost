@@ -306,6 +306,23 @@ const latestAddress = ({ owner, name }: GithubRepository): string =>
 const newestPage = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}/issues?state=all&sort=created&direction=desc&per_page=1`;
 
+/** An address on GitHub's API, as fetch reads it, and what follows the repository in its path; undefined for any other. */
+function onApi(
+  text: string,
+): { readonly href: string; readonly rest: string } | undefined {
+  if (!URL.canParse(text)) return undefined;
+  const url = new URL(text);
+  const rest = /^\/(?:repositories\/\d+|repos\/[^/]+\/[^/]+)\/(.+)$/.exec(
+    url.pathname,
+  )?.[1];
+  return url.origin === API &&
+    url.username === "" &&
+    url.password === "" &&
+    rest !== undefined
+    ? { href: url.href, rest }
+    : undefined;
+}
+
 /**
  * The next page's address in a Link header, null when there's none. GitHub names the repository by its
  * id there (`/repositories/123/issues`). Undefined for an address that isn't this list's on GitHub's API,
@@ -317,23 +334,23 @@ function nextOf(
 ): string | null | undefined {
   const next = /<([^>]*)>\s*;\s*rel="next"/.exec(link ?? "")?.[1];
   if (next === undefined) return null;
-  let url: URL;
-  try {
-    url = new URL(next);
-  } catch {
-    return undefined;
-  }
-  const { path } = LISTS[list];
-  const here =
-    url.origin === API &&
-    url.username === "" &&
-    url.password === "" &&
-    path.test(
-      /^\/(?:repositories\/\d+|repos\/[^/]+\/[^/]+)\/(.+)$/.exec(
-        url.pathname,
-      )?.[1] ?? "",
-    );
-  return here ? url.href : undefined;
+  const at = onApi(next);
+  return at !== undefined && LISTS[list].path.test(at.rest)
+    ? at.href
+    : undefined;
+}
+
+/**
+ * The address to fetch for `url` where it's one a copy reads: a page of a list, or a repository's latest release.
+ * auth asks for nothing else as githost's own app (its github-page-ops.ts).
+ */
+function copied(url: string): string | undefined {
+  const at = onApi(url);
+  return at !== undefined &&
+    (at.rest === "releases/latest" ||
+      Object.values(LISTS).some(({ path }) => path.test(at.rest)))
+    ? at.href
+    : undefined;
 }
 
 // ---- what a page holds ----
@@ -739,9 +756,11 @@ export type {
   GithubRelease as Release,
   GithubRepository as Repository,
   GithubReview as Review,
+  GithubAnswer as Answer,
   GithubSend as Send,
 };
 export {
+  copied,
   firstPage,
   newestPage,
   nextOf,

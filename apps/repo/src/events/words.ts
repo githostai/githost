@@ -19,7 +19,12 @@ import type * as Issues from "../issues/issues.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Repo from "../repo/repo.ts";
-import { excerptOf, passagesOf, type Excerpt } from "./excerpt.ts";
+import {
+  askedPassagesOf,
+  excerptOf,
+  passagesOf,
+  type Excerpt,
+} from "./excerpt.ts";
 import type * as Events from "./events.ts";
 
 /** A comment's or review's opening words, and who wrote it: whose activity shows them too. */
@@ -28,7 +33,7 @@ interface Written {
   /** When it was posted. */
   readonly at: number;
   readonly excerpt: Excerpt;
-  /** Its paragraphs that @mention someone (excerpt.ts `passagesOf`). */
+  /** Its paragraphs that @mention someone (excerpt.ts `passagesOf`); as its author asks in it, `askedPassagesOf`. */
   readonly passages: readonly string[];
 }
 
@@ -54,19 +59,27 @@ function wrote(event: Pick<Events.Def, "type">): Wrote | null {
   return WROTE[event.type] ?? null;
 }
 
-const wordsOf = (row: {
-  readonly authorId: number;
-  readonly authorOwnerId: number | null;
-  readonly body: string;
-  readonly createdAt?: number;
-  readonly submittedAt?: number;
-  readonly deletedAt?: number | null;
-}): Written => ({
+const wordsOf = (
+  row: {
+    readonly authorId: number;
+    readonly authorOwnerId: number | null;
+    readonly body: string;
+    readonly createdAt?: number;
+    readonly submittedAt?: number;
+    readonly deletedAt?: number | null;
+  },
+  asks: boolean,
+): Written => ({
   at: row.createdAt ?? row.submittedAt ?? 0,
   author: { accountId: row.authorId, ownerId: row.authorOwnerId },
   // A deleted comment says nothing, whatever its tombstone keeps for a restore.
   excerpt: excerptOf((row.deletedAt ?? null) === null ? row.body : ""),
-  passages: (row.deletedAt ?? null) === null ? passagesOf(row.body) : [],
+  passages:
+    (row.deletedAt ?? null) === null
+      ? asks
+        ? askedPassagesOf(row.body)
+        : passagesOf(row.body)
+      : [],
 });
 
 /** The words of `event`'s comment or review as they stand: one row by key. Undefined: it has none. */
@@ -75,7 +88,9 @@ function written(
   event: Pick<Events.Def, "subject" | "payload">,
 ): Written | undefined {
   const row = rowOf(sql, event);
-  return row === undefined ? undefined : wordsOf(row);
+  return row === undefined
+    ? undefined
+    : wordsOf(row, event.payload.asks === true);
 }
 
 function rowOf(

@@ -1,0 +1,39 @@
+---
+title: "Keep large files out"
+does: "Refuses a push that adds a file over 10 MB, or makes one that big, before everybody who clones has to download it."
+writes: "Which files are too large, and how to take them out of the push."
+skip: "When your work is large files, such as video or data that belongs beside the code."
+example_what: "Refuses the push"
+example: "demo/walkthrough.mov is 48.2 MB, and files here stay under 10 MB. Take it out of the commit that adds it, since every clone downloads what any commit holds, and keep it on a release instead."
+order: 5
+---
+
+```ts
+// Keep large files out
+//
+// Refuses a push that adds a file over 10 MB, or makes one that big, before everybody who clones has to download it.
+const MOST = 10; // MB, on every branch
+
+export const permissions = {};
+
+export function register(on) {
+  // partial: a push that changes over 1,000 files is judged by the first 1,000, and not refused for being long.
+  on("pre-receive", { partial: true }, function noLargeFiles($, e, next) {
+    // A file that only moved is here already.
+    const large = e.changes.filter((c) => c.status !== "R" && (c.size ?? 0) > MOST * 1_000_000);
+    if (large.length === 0) {
+      if (e.truncated) $.log("Only the first 1,000 files of this push were checked for their size.");
+      return next(e);
+    }
+    const named = large
+      .slice(0, 5)
+      .map((c) => `${c.path} is ${((c.size ?? 0) / 1_000_000).toFixed(1)} MB`)
+      .join(", ");
+    const more = large.length > 5 ? `, and ${large.length - 5} more` : "";
+    const [it, commit] = large.length === 1 ? ["it", "commit that adds it"] : ["them", "commits that add them"];
+    return {
+      refuse: `${named}${more}, and files here stay under ${MOST} MB. Take ${it} out of the ${commit}, since every clone downloads what any commit holds, and keep ${it} on a release instead.`,
+    };
+  });
+}
+```

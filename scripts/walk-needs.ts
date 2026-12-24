@@ -56,6 +56,19 @@ export default async function walk(w: Walk): Promise<void> {
     counted(await read(), "unheard", "late");
   const seesLate = UNHEARD_LATE_MS < 5 * 60_000;
   if (seesLate) {
+    // The seed leaves only routes-tests unheard. These two took their deliveries once and nobody takes any for them now, so
+    // a message each makes them late too.
+    for (const name of ["product-head", "keys-lead"]) {
+      const sent = await fetch(`${base}/api/v3/users/harbor/${name}/messages`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ text: "Tell me when you've read this." }),
+      });
+      check(`mara writes to ${name}`, sent.ok, sent.status);
+    }
     for (let left = 80; left > 0 && (await late()) < 2; left--)
       await page.waitForTimeout(3000);
     const now = await read();
@@ -140,24 +153,48 @@ export default async function walk(w: Walk): Promise<void> {
     await four("restart-all", `${deaf}&confirm=restart#restart`);
     const named = await page.locator('input[name="agent"]').count();
     await page.locator(".confirm button[type=submit]").click();
-    await page.waitForURL(/(done|failed)=/);
-    const said = (await page.locator(".flash").first().innerText()).replace(
-      /\s+/g,
-      " ",
-    );
-    check("it says what came of it", said.includes("Restarting"), {
-      named,
-      said,
-    });
-    const over = await page.locator("h1").innerText();
+    await page.waitForURL(/\/agents\/restarted\?/);
+    const heading = page.locator("h1");
+    const first = await heading.innerText();
+    const rows = await page.locator(".said-list > li").count();
     check(
-      "and that nobody listed needs it now",
-      over === "None of them needs a restart now",
-      over,
+      "the page after it says they're restarting, and has each of them",
+      first === `Restarting ${String(named)} agents` && rows === named,
+      { named, rows, first },
     );
     await shot("restarted-all-1440-light");
     await page.setViewportSize({ width: 390, height: 900 });
     await shot("restarted-all-390-light");
+    // Nothing runs them here, so once a start should be over the page has to say that it's taking long, by itself.
+    const then: string[] = [first];
+    for (let left = 60; left > 0; left--) {
+      await page.waitForTimeout(3000);
+      const now = await heading.innerText();
+      if (now !== then.at(-1)) then.push(now);
+      if (now.includes("still starting") || now.includes("back")) break;
+    }
+    check(
+      "left alone, the page says that they're taking long",
+      then.at(-1) !== first,
+      then,
+    );
+    await four(
+      "restarted-later",
+      new URL(page.url()).pathname + new URL(page.url()).search,
+    );
   }
+  // One whose computer is off, as the page after the press has it: it isn't back, and its row says what it waits for.
+  await page.goto(`${base}/agents/restarted?agent=harbor/reef-build&since=0`);
+  const off = await page.locator("h1").innerText();
+  const row = await page.locator(".said-list > li").innerText();
+  check(
+    "one whose computer is off isn't said to be back",
+    off === "reef-build isn't back" && /waiting for laptop/i.test(row),
+    { off, row },
+  );
+  await four(
+    "restarted-off",
+    "/agents/restarted?agent=harbor/reef-build&since=0",
+  );
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }

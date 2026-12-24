@@ -89,7 +89,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               <section class="set-sheet" aria-labelledby="gi-now">
                 <div class="set-body">
                   <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied) : "Waiting for GitHub"}</h2>
-                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and far fewer without a token. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
+                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and copies begun without a token share githost's. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
                   <p class="gi-p gi-n">{came.length === 0 ? "Nothing has come yet." : `${came.join(", ")} so far.`} You can leave this page.</p>
                   {copied.list === "reviews" && <p class="gi-p">Everything else is here. GitHub gives one pull request's reviews at a time, so these come last.</p>}
                 </div>
@@ -141,9 +141,9 @@ const has = (found.view.openIssues ?? 0) > 0;
               )}
               <KeyWhy id="gi-why" why={why} />
               <div class="field">
-                <label for="gi-token">GitHub token</label>
+                <label for="gi-token">GitHub token, for a private repository</label>
                 <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">Give one even for a public repository. Without one, GitHub answers 60 requests an hour from one address, and others may have used them up before you begin. <a href="https://github.com/settings/personal-access-tokens/new">Make a fine-grained token on GitHub</a>: for a public repository, it needs no permissions. For a private one, choose that repository, with Contents, Issues and Pull requests set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
+                <span class="hint" id="gi-token-hint">A public repository needs none. With one, a long history comes faster, on your own allowance at GitHub in place of a share of githost's. A private repository needs one: <a href="https://github.com/settings/personal-access-tokens/new?name=Copy+to+githost&contents=read&issues=read&pull_requests=read">make a token on GitHub</a>, where Contents, Issues and Pull requests are already set to read-only, and choose that repository. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
               </div>
               <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. One still open comes if you've pushed both its branches here first; the others are listed for you afterward. Releases come with their notes, and link to their files on GitHub. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
             </div>

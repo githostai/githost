@@ -833,7 +833,10 @@ fn tries_the_limits(
         home,
         seen,
     } = bare(&fake, &claude, "g", "works", None, |_| {
-        PathBuf::from(env!("CARGO_BIN_EXE_githost-runner"))
+        PathBuf::from(
+            std::env::var("GITHOSTD")
+                .unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into()),
+        )
     });
     let person = base.join("p");
     for (at, what) in [
