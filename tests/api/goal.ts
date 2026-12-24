@@ -273,6 +273,21 @@ export async function run(t: Helpers): Promise<void> {
           body: { body: `@${owner.name} which page first?` },
         });
         await waitsOn([{ on: "mention", person: true }]);
+        const unmarked = (await stop()) ?? "";
+        expect(unmarked.includes("`asks: true`"), `told once: ${unmarked}`);
+        eq(await stop(true), undefined, "told once, then it rests");
+        // Asked so that it stays on their list: there's nothing to tell it.
+        await tool("comment", {
+          repo: made.full_name,
+          number: issue.number,
+          markdown: `@${owner.name} which page first? I can't go on without it.`,
+          asks: true,
+        });
+        await t.until(
+          async () => JSON.stringify((await tool("turn_end", {})).waiting),
+          (w) => w.includes('"asks":true'),
+          "waiting on a question",
+        );
         eq(await stop(), undefined, "asked someone: it rests");
         // Whoever made it can see whom it waits for, and where.
         // The plugin doesn't wait for its rest to be heard: it's read once it has been.
