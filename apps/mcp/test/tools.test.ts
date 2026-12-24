@@ -8668,6 +8668,81 @@ describe("turn_end and turn_rest", () => {
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true }, live: null });
   });
 
+  it("waits on what it just asked in a comment, before its home has heard of it (githost#1026)", async () => {
+    const asked = {
+      on: "mention",
+      account: 101,
+      repoId: 501,
+      thing: "issue/9",
+    };
+    const at7 = 1_766_000_000_000;
+    const home = (waiting: object[], questions: object[]) => ({
+      status: 200,
+      body: { waiting, lapsed: null, questions, elsewhere: [] },
+    });
+    const ends = async (
+      turn: object | null,
+      told: ReturnType<typeof home>,
+    ): Promise<unknown> => {
+      const all = answers(turn, told, null);
+      const w = fakeWorld({
+        ...all,
+        account: (s: { path: string }) =>
+          s.path === "/goal/turn"
+            ? {
+                status: 200,
+                body: {
+                  goal: turn,
+                  moved: false,
+                  remoteControlLive: false,
+                  asked: [{ ...asked, at: at7 }],
+                },
+              }
+            : { status: 204, body: null },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+      return at(r.body, "result", "structuredContent");
+    };
+    const waits = [
+      {
+        on: "mention",
+        person: true,
+        account: 101,
+        repo_id: 501,
+        thing: "issue/9",
+        asks: true,
+      },
+    ];
+    const open = [
+      { to: "mona", on: "mona/kiosk#9", at: new Date(at7).toISOString() },
+    ];
+    expect(await ends(goal, home([], []))).toMatchObject({
+      waiting: waits,
+      questions: open,
+    });
+    // Heard of by now, it's said once.
+    const { on, ...what } = asked;
+    const both = await ends(
+      goal,
+      home(
+        [
+          {
+            on,
+            person: true,
+            until: null,
+            what: { ...what, at: at7 },
+            asks: true,
+          },
+        ],
+        [{ ...what, at: at7 }],
+      ),
+    );
+    expect(at(both, "waiting")).toEqual(waits);
+    expect(at(both, "questions")).toHaveLength(1);
+    // With no goal too.
+    expect(await ends(null, home([], []))).toMatchObject({ questions: open });
+  });
+
   it("says a window was left, and reads nothing more for it", async () => {
     const w = fakeWorld({
       account: () => ({

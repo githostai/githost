@@ -795,13 +795,14 @@ function turn(
       (live === undefined ||
         MachineSql.selectLive(sql, accountId, live.id) !== body.live)
     )
-      return { goal: null, moved: true, remoteControlLive: false };
+      return { goal: null, moved: true, remoteControlLive: false, asked: [] };
     if (body.nudged !== null && live !== undefined)
       GoalSql.countNudge(sql, live, body.nudged.usedTool);
     const remoteControlLive = live?.remoteControlLink?.live === true;
+    const asked = live === undefined ? [] : justAsked(sql, live, now);
     const goal = GoalSql.select(sql, accountId);
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
-      return { goal: null, moved: false, remoteControlLive };
+      return { goal: null, moved: false, remoteControlLive, asked };
     if (goal.heardAt === 0) {
       const began = beganOn(live, goal);
       if (began !== undefined) GoalSql.noteHeard(sql, accountId, began);
@@ -824,8 +825,37 @@ function turn(
       },
       moved: false,
       remoteControlLive,
+      asked,
     };
   });
+}
+
+/** How long its home may take to hear of what it asked in a comment: by then, the home's word alone counts. */
+const HOME_HEARS_MS = 60_000;
+
+/**
+ * What it asked people in comments since then that nobody has answered (`asked` above keeps it, and drops what it takes
+ * back). Not what it asked an agent: that one may be retired by now, and only its home knows (githost#878).
+ */
+function justAsked(
+  sql: Account.Context["sql"],
+  live: Session.Ref,
+  now: number,
+): Goal.AskedAt[] {
+  const rest = GoalSql.selectRest(sql, live);
+  if (rest === null || rest.as !== "waiting") return [];
+  return rest.what.flatMap(
+    ({ on, account, repoId, thing, asks, at, answeredAt }) =>
+      asks === true &&
+      answeredAt === undefined &&
+      on === "mention" &&
+      account !== null &&
+      !isAgentId(account) &&
+      at !== undefined &&
+      at > now - HOME_HEARS_MS
+        ? [{ on, account, repoId, thing, at }]
+        : [],
+  );
 }
 
 /** How long one turn is before an idle goal counts as taken up again in it: a quick answer is shorter. */
