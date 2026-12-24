@@ -2364,7 +2364,7 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     await write(uses(6) + result(7, "c2", [{ type: "text", text: no }]));
     await write(says(8, "I've stopped there."));
     await write(
-      result(9, "c3", 'Your questions have been answered: "Day?"="May 1"') +
+      result(9, "c3", 'The user answered: "Day?"="May 1".') +
         says(10, "May 1 it is."),
     );
     await doing("idle");

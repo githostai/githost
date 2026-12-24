@@ -42,6 +42,8 @@ const ANSWERED = [
   "Your person said no to this on githost",
   "Your person closed this question on githost",
   "Your questions have been answered",
+  // One with words of the person's own.
+  "The user answered: ",
 ];
 
 /**
