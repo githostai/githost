@@ -2089,14 +2089,14 @@ async function listNamed(
         (a) => ({ ...a, gone, near: near(a.nameLc) }),
       ),
     )
-    .toSorted(
-      (a, b) =>
-        a.near - b.near ||
-        Number(a.gone) - Number(b.gone) ||
-        // box-2 before box-10.
-        a.nameLc.length - b.nameLc.length ||
-        (a.nameLc < b.nameLc ? -1 : 1),
-    );
+    .toSorted((a, b) => {
+      if (a.near !== b.near) return a.near - b.near;
+      if (a.gone !== b.gone) return a.gone ? 1 : -1;
+      // box-2 before box-10.
+      if (a.nameLc.length !== b.nameLc.length)
+        return a.nameLc.length - b.nameLc.length;
+      return a.nameLc < b.nameLc ? -1 : 1;
+    });
   const page = AgentsSql.selectListings(
     sql,
     found.slice(0, limit).map((a) => a.accountId),

@@ -80,10 +80,11 @@ const agents = page.items;
 const find = "name" in asked ? asked.name : null;
 const state = "name" in asked ? null : (asked.state ?? null);
 const counts = page.counts ?? null;
+const total = page.total ?? 0;
 const revokedOnly = counts !== null && state === "revoked";
 /** A list this long has a box over it: shorter, it's all in view. */
 const FIND_FROM = 10;
-const finds = find !== null || (counts === null ? page.total : counts.active + counts.revoked) > FIND_FROM;
+const finds = find !== null || (counts === null ? total : counts.active + counts.revoked) > FIND_FROM;
 const elsewhere = `/agents/find?${new URLSearchParams({ name: find ?? "" })}`;
 const target = manage ? agents.find((a) => a.login === confirmLogin) : undefined;
 // Where you are in the list stays through Revoke… and Restore… and their posts.
@@ -119,12 +120,12 @@ const reach = everywhere === null || revokedOnly || find !== null ? [] : everywh
           { label: "Active", href: here, count: counts.active, current: !revokedOnly },
           { label: "Revoked", href: `${here}?state=revoked`, count: counts.revoked, current: revokedOnly },
         ]} />
-      : page.total > 0 && <p class="set-count"><Count n={exactly(page.total)} one={counts === null ? "agent" : "active agent"} /></p>)}
+      : total > 0 && <p class="set-count"><Count n={exactly(total)} one={counts === null ? "agent" : "active agent"} /></p>)}
   </div>
   {finds && <FindAgent name={find ?? ""} action={here} />}
   {find !== null && (
     <p class="set-sub ap-found" role="status">
-      {agents.length > 0 && <>{page.total > agents.length ? `The nearest ${String(agents.length)} of ${counted(page.total, "agent")}` : counted(page.total, "agent")} with “{find}” in {page.total === 1 ? "its" : "their"} name, revoked ones included. </>}
+      {agents.length > 0 && <>{total > agents.length ? `The nearest ${String(agents.length)} of ${counted(total, "agent")}` : counted(total, "agent")} with “{find}” in {total === 1 ? "its" : "their"} name, revoked ones included. </>}
       {page.within !== null && <>This looked through {page.within.toLocaleString("en-US")} of {whose}, the active first. <a href={elsewhere}>Look through all of them</a>. </>}
       <a href={here}>Back to {whose}</a>
     </p>
@@ -135,7 +136,8 @@ const reach = everywhere === null || revokedOnly || find !== null ? [] : everywh
   <Pagination label="Agent pages" previous={onList(previous)} following={onList(following)}>
     <div class="set-sheet">
       {agents.length === 0 ? (
-        <p class="set-empty"><Icon name="cpu" /> {find !== null ? <>None of {whose} has “{find}” in its name, active or revoked. <a href={elsewhere}>Look in every list you can see</a>.</>
+        <p class="set-empty"><Icon name="cpu" /> {page.total === null ? "Your search didn't go through. Try again in a moment."
+          : find !== null ? <>None of {whose} has “{find}” in its name, active or revoked. <a href={elsewhere}>Look in every list you can see</a>.</>
           : revokedOnly ? `None of ${whose} is revoked.`
           : counts !== null && counts.revoked > 0 ? `None of ${whose} is active.`
           : empty}</p>

@@ -50,8 +50,8 @@ export interface AgentsOwner {
 export interface AgentsPage {
   readonly items: readonly OwnedAgent[];
   readonly next: string | null;
-  /** How many the list has: of the state asked for, or with the name looked for. */
-  readonly total: number;
+  /** How many the list has: of the state asked for, or with the name looked for; null where the search didn't answer. */
+  readonly total: number | null;
   /** How many of the owner's can work, and how many are revoked, where a state was asked for. */
   readonly counts?: Agents.Page["counts"];
   /** Finding a name, how many of the owner's were looked through, where that isn't all of them. */
@@ -142,8 +142,8 @@ export async function listOwned(
     async (
       on,
     ): Promise<
-      Pick<Agents.Page, "agents" | "next" | "total" | "counts"> &
-        Pick<AgentsPage, "within">
+      Pick<Agents.Page, "agents" | "next" | "counts"> &
+        Pick<AgentsPage, "total" | "within">
     > => {
       if ("name" in asked) {
         // As every box that finds an agent reads it: "box trial 9" is box-trial-9.
@@ -156,8 +156,13 @@ export async function listOwned(
           await accountAccess(s, on),
           { accountId: owner.id },
           { part, limit: AGENTS_PAGE },
-        );
-        return { ...named, next: null };
+        ).catch((e: unknown) => {
+          if (e instanceof HttpError && e.status === 404) return null;
+          throw e;
+        });
+        return named === null
+          ? { agents: [], next: null, total: null, within: null }
+          : { ...named, next: null };
       }
       s.budget.spend("auth agents");
       const listed = await AgentsClient.listAgents(
