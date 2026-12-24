@@ -142,6 +142,8 @@ export interface StartedPage {
     } | null;
     /** Somebody retired it: nothing reaches it any more, and what it did stays. */
     readonly retired: boolean;
+    /** The viewer may retire it. */
+    readonly mayRetire: boolean;
     /** How it ended, for one that did. */
     readonly ended: string | null;
     readonly remarks: readonly Remark[];
@@ -463,6 +465,7 @@ export async function startedPage(
           ? null
           : { itself: money.spent, given: money.allotted, of: money.budget },
       retired,
+      mayRetire: about !== null && !retired && about.may.retire,
       ended:
         session !== null && (is === "failed" || is === "ended")
           ? endedWords(session, null, me.login)

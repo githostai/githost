@@ -49,10 +49,12 @@ export async function readAbout(
 /** Whom it names, for the page's one read of names. */
 export function aboutIds({ page }: AboutRead): number[] {
   const tree = partOrThrow(page.tree);
+  const goal = partOrNull(page.goal)?.goal ?? null;
   return [
     ...tree.chain,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
     ...(partOrNull(page.sessions)?.sessions ?? []).flatMap(sessionIds),
+    ...(goal === null ? [] : [goal.setBy]),
     ...restIds(partOrNull(page.goal)?.rest ?? null),
   ];
 }
@@ -66,6 +68,8 @@ export function aboutOf(
   const account = partOrThrow(page.account);
   const tree = partOrThrow(page.tree);
   const list = partOrNull(page.sessions);
+  const goalRead = partOrNull(page.goal);
+  const goal = goalRead?.goal ?? null;
   const newest = list?.sessions ?? null;
   const spend = partOrNull(page.budget);
   const current = newest?.find(isCurrent);
@@ -80,11 +84,12 @@ export function aboutOf(
     personRevoked: tree.chain.some(personRevoked),
     may: page.may,
     uses,
-    goal: partOrNull(page.goal)?.goal ?? null,
+    goal: goal === null ? null : { ...goal, setBy: who(goal.setBy) },
+    goalKnown: goalRead !== null,
     halt: tree.stopped?.reason === "stopped" ? tree.stopped : null,
     unavailable: tree.stopped?.reason === "unavailable",
     retired: tree.retired,
-    resting: restShown(partOrNull(page.goal)?.rest ?? null, who),
+    resting: restShown(goalRead?.rest ?? null, who),
     machineHeld: list?.held ?? null,
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,

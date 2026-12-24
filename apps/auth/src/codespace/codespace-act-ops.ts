@@ -860,6 +860,7 @@ async function expire(context: Account.Context, now: number): Promise<void> {
               (CodespaceLastOps.lookedThrough(context, soon)
                 ? ""
                 : unpushed(soon)) +
+              Codespace.unbegunWords(soon) +
               " Open it to keep it, if your account has cloud machine time left this month."
           : "Your access to the repository of your codespace " +
               soon.displayName +

@@ -26,12 +26,22 @@ pub struct Ask {
     pub branch: Option<String>,
     #[serde(default)]
     pub push: bool,
+    /// Where the person saw the clone. If it's anywhere else by now, nothing is done.
+    pub shown: Option<Shown>,
+}
+
+/// A branch and its newest commit, whole. Both, since an agent at work there may commit again, or switch to a branch
+/// that has the same commit and goes somewhere else.
+#[derive(serde::Deserialize)]
+pub struct Shown {
+    pub branch: String,
+    pub tip: String,
 }
 
 /// How it ended. `why` is a word the page tells apart: `nothing` to commit, `merging`, `branch` (that name can't be
 /// made), `hook`, `git` (it said why, in what it printed), and of the push `detached`, `no-remote`, `upstream` (the
 /// branch follows one of another name, so git won't guess which was meant), `behind` (somebody else pushed first),
-/// `refused` or `push`.
+/// `refused`, `push`, or `moved` (the clone isn't where they were shown it).
 #[derive(Debug, Default, PartialEq, serde::Serialize)]
 pub struct Done {
     /// The commit made, whole.
@@ -167,6 +177,15 @@ impl Git<'_> {
     /// Commit and push as asked, telling what git prints as it prints it.
     pub fn go(&self, ask: &Ask, told: &mut dyn FnMut(&str)) -> std::io::Result<Done> {
         let mut done = Done::default();
+        if let Some(shown) = &ask.shown
+            && (self.ask(&["rev-parse", "HEAD"]).as_ref() != Some(&shown.tip)
+                // Whole, since git says a short one another way where a tag has the same name.
+                || self.ask(&["symbolic-ref", "-q", "HEAD"])
+                    != Some(format!("refs/heads/{}", shown.branch)))
+        {
+            done.why = Some("moved");
+            return Ok(done);
+        }
         if !ask.files.is_empty() {
             match self.commit(ask, told)? {
                 Ok(id) => done.commit = Some(id),
@@ -521,6 +540,30 @@ mod tests {
             t.go(serde_json::json!({ "push": true })).0.why,
             Some("no-remote")
         );
+    }
+
+    #[test]
+    fn only_what_was_shown_is_pushed_and_where_it_was_shown() {
+        let t = tried("moved");
+        let push = |branch: &str, tip: &str| {
+            let shown = serde_json::json!({ "branch": branch, "tip": tip });
+            let (done, said) = t.go(serde_json::json!({ "push": true, "shown": shown }));
+            assert_eq!(done.pushed, done.why.is_none(), "{said}");
+            done.why
+        };
+        t.sh("git switch -qc fix; echo x >> a; git commit -qam shown");
+        let tip = t.sh("git rev-parse HEAD");
+        t.sh("echo y >> a; git commit -qam 'made since'");
+        assert_eq!(push("fix", &tip), Some("moved"));
+        // The same commit, on a branch that goes somewhere else.
+        let tip = t.sh("git rev-parse HEAD");
+        t.sh("git switch -q main; git merge -q --ff-only fix");
+        assert_eq!(push("fix", &tip), Some("moved"));
+        assert_eq!(t.sh("git log -1 --format=%s origin/main"), "first");
+        t.sh("git switch -q fix; git tag fix");
+        assert_eq!(push("fix", &tip), None);
+        assert_eq!(t.sh("git rev-parse refs/remotes/origin/fix"), tip);
+        assert_eq!(t.sh("git log -1 --format=%s origin/main"), "first");
     }
 
     #[test]

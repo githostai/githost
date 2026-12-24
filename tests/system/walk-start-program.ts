@@ -747,17 +747,19 @@ try {
       /What('|&#39;)s next/.test(finished),
       "one more thing is said right there",
     );
-    // What the lead still has is said by itself, with the way to retire it (githost#908).
-    const island = /fetch\("(\/_server-islands\/StillHolds\?[^"]+)"/.exec(
-      finished,
-    )?.[1];
-    ok(island !== undefined, "the finished page asks what its lead still has");
-    const holds = await page(island);
-    const held = plain(holds.html);
-    say(`still has: ${held} (${String(holds.spent)} subrequests)`);
-    ok(/Your lead still has .*a role in 1 repository/.test(held), held);
+    // What was made is what they come back for, so it's before what was said about it.
     ok(
-      holds.html.includes(`${PERSON}/lead?confirm=retire#retire`),
+      finished.indexOf("Open what your lead made") <
+        finished.indexOf("Names since 1900 are missing."),
+      "what it made comes first",
+    );
+    // The lead can still act, so the page says where, with the way to retire it (githost#908).
+    ok(
+      /Your lead, .*, can still change .*retire it…/.test(plain(finished)),
+      plain(finished),
+    );
+    ok(
+      finished.includes(`${PERSON}/lead?confirm=retire#retire`),
       "it leads to the question that retires it",
     );
     await shoot("5-finished", started);
@@ -773,7 +775,7 @@ try {
       "it isn't said to have stopped",
     );
     ok(!over.html.includes("Tell your lead</button>"), "nobody to tell");
-    ok(!over.html.includes("StillHolds"), "nothing left to say it has");
+    ok(!left.includes("retire it…"), "nothing left to retire");
     await shoot("5-retired", started);
   }
 
