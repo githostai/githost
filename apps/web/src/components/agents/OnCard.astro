@@ -86,11 +86,11 @@ const lines = [
   ...notes.map((n) => ({ id: n.id, answer: under?.get(n.id), from: n.from, via: n.via, at: n.at, words: n.text, heard: n.heard, on: null })),
   ...comments.map((x) => ({ id: "", answer: undefined, from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
 ].sort((a, b) => b.at - a.at);
+const unbegun = gone ? null : (shown.neverBegan?.asked ?? null);
 // A line it hasn't taken yet, newest, with nothing said since: on its way, never "received",
 // which reads as if the agent had it; past REACH's typical time, still so; past its worst, githost couldn't bring it back (githost#145), or it's been
 // running all along and isn't taking what's sent to it, which only a restart mends (githost#280). A stopped
 // or unfunded one reads it when that's put right, said as that.
-const unbegun = gone ? null : (shown.neverBegan?.asked ?? null);
 const now = Date.now();
 const pending = lines.find((n) => n.heard === null && (status === null || status.at < n.at));
 const stopped = shown.label === "Stopped" || (shown.state === "failed" && !shown.live);
@@ -237,11 +237,11 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-note strong { font-weight: var(--fw-semibold); }
   .on-answer { grid-column: 2; min-width: 0; }
   .on-note .on-answer :global(p) { white-space: normal; }
-  .on-heard { color: var(--fg-muted); margin-left: var(--space-pair); }
-  /* Not read yet is a fact, in ink; attention only where it said something newer without taking the note in. */
   /* Long words are whole on the start form. */
   .on-asked { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
   .on-asked + .on-heard { margin-left: 0; }
+  .on-heard { color: var(--fg-muted); margin-left: var(--space-pair); }
+  /* Not read yet is a fact, in ink; attention only where it said something newer without taking the note in. */
   .on-heard.is-not { color: var(--fg-default); font-weight: var(--fw-medium); }
   .on-heard.ran-on { color: var(--fg-attention); }
   /* The words its status replaced: gray, so the change shows. */
