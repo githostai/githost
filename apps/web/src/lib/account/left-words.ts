@@ -44,6 +44,32 @@ function leftWhy(l: LeftRow): string | null {
     : "It wasn't pushed: " + why + ".";
 }
 
+/** What its download lacks, to be read before it's pressed (githost#1023); null where it's whole. */
+function leftMissing(l: LeftRow): string | null {
+  if (l.missing === null) return null;
+  const { files, names, folders } = l.missing;
+  if (files === 0 && !folders)
+    return "This download may not be complete. A note in it, Not here.txt, names what it lacks.";
+  const more = files - names.length;
+  const which =
+    names.length === 0
+      ? ""
+      : ": " +
+        names.join(", ") +
+        (more === 0 ? "" : ` and ${more.toLocaleString("en-US")} more`);
+  return (
+    "This download isn't complete." +
+    (files === 0
+      ? ""
+      : files === 1
+        ? ` 1 file couldn't be read, so it's missing or cut short${which}.`
+        : ` ${files.toLocaleString("en-US")} files couldn't be read, so they're missing or cut short${which}.`) +
+    (folders
+      ? " Some folders couldn't be looked in, so what was in them isn't here."
+      : "")
+  );
+}
+
 /** What its reader can do with it, or who can; null while githost hasn't found out who. */
 function leftSays(l: LeftRow): string | null {
   if (l.bytes === null)
@@ -99,6 +125,7 @@ export {
   isLeftOut,
   leftDeleting,
   leftLead,
+  leftMissing,
   leftSays,
   leftSize,
   leftTitle,

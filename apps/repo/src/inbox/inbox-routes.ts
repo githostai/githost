@@ -215,9 +215,22 @@ const INBOX_ROUTES: readonly Route[] = [
     path: "/threads/read",
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 1,
-    summary: "Mark read up to a time, optionally in one repository.",
+    summary:
+      "Mark read up to a time, optionally in one repository. Answers when, for POST /threads/unread.",
     // A page of threads/read's READ_PAGE threads and their slots; threads/read does the rest a page a turn.
-    rows: { read: 530, written: 210 },
+    rows: { read: 540, written: 216 },
+  },
+  {
+    aspect: "threads",
+    method: "POST",
+    path: "/threads/unread",
+    accepts: [principal, service(FRONTS, "inbox")],
+    subrequests: 1,
+    summary:
+      "{at}: undo the last POST /threads/read, which answered `at`: what it marked read is unread again. 409 where another came after it, or it's undone already.",
+    // A page of threads/unread's UNREAD_PAGE threads, and the slots of those that read; the rest a page a turn. 206
+    // and 80 where nothing in them asks; what one asks adds its row in the asks' index, as POST /threads/:threadId/unread allows.
+    rows: { read: 800, written: 220 },
   },
   {
     aspect: "threads",

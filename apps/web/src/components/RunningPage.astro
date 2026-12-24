@@ -102,6 +102,8 @@ const code = `${blobPath(repo, ref, path)}&plain=1`;
   .rp-says { flex: none; margin: 0; padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); background: var(--bg-attention-subtle); border-block-end: 1px solid var(--border-default); overflow-wrap: anywhere; }
   .rp-page { flex: 1; min-block-size: 0; }
   .rp-page :global(iframe) { display: block; inline-size: 100%; block-size: 100%; border: 0; background: #fff; color-scheme: normal; } /* global: the script makes the frame. White, as a browser's own page is before a page says otherwise */
+  /* The page's copy for the printer, out of sight. A sheet's width, so what's cut to the window isn't cut there. */
+  :global(.rp-copy) { position: fixed; inset-inline-start: -200vw; inline-size: 50rem; block-size: 60rem; border: 0; } /* global: the script makes the frame */
   /* Fixed, so there's nothing around it for the page to scroll. */
   .fills { position: fixed; inset: 0; z-index: var(--z-overlay); }
   .rp:not(.fills) .rp-page { flex: none; block-size: min(80dvh, 60rem); }

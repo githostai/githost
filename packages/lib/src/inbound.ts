@@ -242,20 +242,56 @@ interface InboundLeftDownload {
   readonly name: string;
   readonly bytes: number;
   readonly files: number;
+  /** What should be in it and isn't. Absent: it's whole, or a runner from before this said nothing of it. */
+  readonly missing?: InboundLeftMissing | undefined;
 }
+
+/**
+ * What couldn't be read for a download, which has the rest (githost#1023). No files and no folders: it lacks something,
+ * and what couldn't be made out.
+ */
+interface InboundLeftMissing {
+  readonly files: number;
+  /** The first few of them. Fewer than `files` where there are more, or one has no name to give. */
+  readonly names: readonly string[];
+  /** Some folders couldn't be looked in, so what else is missing isn't known. */
+  readonly folders: boolean;
+}
+
+/** Of what a download lacks, the names kept: kept_zip.rs sends no more. */
+const LEFT_NAMES = 5;
+const LEFT_NAMED_MAX = 400;
 
 /** What a download may be called: also what its object is, beside the agent's saved home. */
 const LEFT_NAME = /^left-[a-z0-9]{1,20}\.zip$/;
+
+/** `v` as what a download lacks. Whatever it is, something was said to be missing, so it's never read as nothing. */
+function leftMissingOf(v: unknown): InboundLeftMissing {
+  const { files, names, folders } = isRecord(v) ? v : {};
+  if (!isTime(files)) return { files: 0, names: [], folders: false };
+  return {
+    files,
+    names: (Array.isArray(names) ? names : [])
+      .filter(
+        (n): n is string =>
+          typeof n === "string" && n !== "" && n.length <= LEFT_NAMED_MAX,
+      )
+      .slice(0, Math.min(files, LEFT_NAMES)),
+    folders: folders === true,
+  };
+}
 
 /** `v` as a download, or undefined. */
 function leftDownloadOf(v: unknown): InboundLeftDownload | undefined {
   if (!isRecord(v)) return undefined;
   const { name, bytes, files } = v;
+  const missing =
+    v["missing"] === undefined ? undefined : leftMissingOf(v["missing"]);
   return typeof name === "string" &&
     LEFT_NAME.test(name) &&
     isTime(bytes) &&
     isTime(files)
-    ? { name, bytes, files }
+    ? { name, bytes, files, ...(missing === undefined ? {} : { missing }) }
     : undefined;
 }
 
@@ -1634,6 +1670,7 @@ export {
   LEFT_NAME,
   NO_REPOSITORY,
   leftDownloadOf,
+  leftMissingOf,
   leftOutCountOf,
   isUnsaved,
   leftOutOf,

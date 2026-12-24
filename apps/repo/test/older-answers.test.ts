@@ -2,7 +2,6 @@
 // minutes after a deploy (githost#931).
 
 import { describe, expect, it } from "vitest";
-import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as MergeClient from "../src/merge/merge-client.ts";
 import * as TenantClient from "../src/tenant/tenant-client.ts";
 
@@ -30,100 +29,17 @@ describe("a repository on the version before", () => {
   });
 });
 
-describe("a person's Inbox on the version before", () => {
-  const inbox = (answer: unknown) => ({
-    InboxDomain: answering(answer),
-    token: undefined,
-  });
-  const ref = { accountId: 1 };
-  const said = { by: 5, passages: ["@ann which one?"] };
-  const wrote = { what: "comment", id: 9 };
-
-  it("doesn't say when they answered a message (githost#953)", async () => {
-    const m = { id: "m", text: "Which?" };
-    expect(
-      await InboxClient.asked(
-        inbox({ asked: [], messages: [m] }),
-        ref,
-        [],
-        ["m"],
-      ),
-    ).toEqual({ asked: [], messages: [{ ...m, answeredAt: null }] });
-  });
-
-  it("doesn't say whether Claude Code stands still for a step (githost#841)", async () => {
-    const mentions = [{ ...said, wrote }];
-    const step = { wants: "run a command", what: "make", waits: true };
-    const asks = [
-      { step, mentions },
-      { step: null, mentions },
-    ];
-    expect(
-      await InboxClient.ready(inbox({ groups: [{ asks }], more: false }), ref),
-    ).toEqual({
-      groups: [
-        { asks: [{ step: { ...step, held: false }, mentions }, asks[1]] },
-      ],
-      more: false,
-    });
-  });
-
-  it("keeps what this version sends", async () => {
-    const mentions = [{ ...said, wrote }];
-    const asked = {
-      asked: [{ mentions, over: { at: 1, answered: true } }],
-      messages: [{ id: "m", text: "Which?", answeredAt: 4 }],
-    };
-    expect(await InboxClient.asked(inbox(asked), ref, [], ["m"])).toEqual(
-      asked,
-    );
-    const ready = {
-      groups: [
-        {
-          asks: [
-            {
-              step: {
-                wants: "run a command",
-                what: "make",
-                waits: true,
-                held: true,
-              },
-              mentions,
-            },
-          ],
-        },
-      ],
-      more: true,
-      mentioned: [3],
-      news: [{ repoId: 3, ask: { mentions } }],
-    };
-    expect(await InboxClient.ready(inbox(ready), ref)).toEqual(ready);
-  });
-});
-
-describe("an agent's timeline, from a Tenant on the version before", () => {
-  const read = (events: readonly unknown[]) =>
-    TenantClient.agentTimeline(
-      { TenantDomain: answering({ events, next: null }), token: undefined },
-      { tenantId: 1 },
-      {
-        accountId: 5,
-        with: null,
-        kinds: ["message", "status"],
-        steering: false,
-        before: null,
-        limit: 10,
-      },
-    );
-
-  it("doesn't say which message asked, and keeps what this version sends (githost#953)", async () => {
-    const status = { kind: "status", id: "s1" };
-    const message = { kind: "message", id: "m1" };
-    expect((await read([status, message])).events).toEqual([
-      status,
-      { ...message, question: null },
-    ]);
-    const asked = { ...message, question: "q" };
-    expect((await read([asked])).events).toEqual([asked]);
+describe("an owner's agents, from a Tenant on the version before", () => {
+  it("doesn't say what one that has said nothing opened (githost/program#474)", async () => {
+    const read = (led: object) =>
+      TenantClient.agentsSaid(
+        { TenantDomain: answering({ said: {}, led }), token: undefined },
+        { tenantId: 1 },
+        { creatorId: null, limit: 1 },
+      );
+    const led = { agents: [], more: false, quiet: 0, away: [] };
+    expect((await read(led)).led).toEqual({ ...led, opened: [] });
+    const said = { ...led, opened: [{ accountId: 5, number: 2 }] };
+    expect((await read(said)).led).toEqual(said);
   });
 });

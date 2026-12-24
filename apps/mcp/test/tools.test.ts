@@ -5655,6 +5655,8 @@ describe("comments on a pull request's lines", () => {
     expect(at(refused.body, "result", "isError")).toBe(true);
     const said = JSON.stringify(at(refused.body, "result", "content"));
     expect(said).toContain("head.sha");
+    // What else it needs is said at once, not on the next try.
+    expect(said).toContain("base.ref");
     // The newest commit would only be sent straight back, unread.
     expect(said).not.toContain(HEAD);
     expect(w.repoCalls().filter((s) => s.path === "/pulls/7/reviews")).toEqual(
