@@ -688,7 +688,7 @@ It counts only if they could write when they gave it and still can when it merge
 **When the base has changed since that commit was pushed,** the pull request may change something else than what the
 reviewer read. So each reviewer's first `APPROVE` after it is `422`, which names both bases, and the same request sent
 again is taken. It also says what merging the pull request does now that it didn't when they read it, by the names of up to
-five files, or that githost can't tell. Another change of base says it once more. githost's own page sends the base it showed, and is refused only when that isn't the
+three files, or where they are, or that githost can't tell. Another change of base says it once more. githost's own page sends the base it showed, and is refused only when that isn't the
 base now. The same holds for a pending review's `APPROVE`, and for `gh pr review --approve`.
 These are the reviews API's verdicts: APPROVE is `approve`,
 REQUEST_CHANGES `reject`. PUT edits the body (its author). At most 1,000 reviewers approve or request

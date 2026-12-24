@@ -7374,6 +7374,106 @@ export function register(on) {
   );
 
   await check(
+    "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean",
+    async () => {
+      const R = "/api/v3/repos/acceptance/atlas";
+      const add = async (file: string, on: string): Promise<void> => {
+        writeFileSync(join(w, file), `${file}\n`);
+        await git(w, "add", file);
+        await git(w, "commit", "-qm", `Add ${file}`);
+        await git(w, "push", "-q", remote, `HEAD:refs/heads/${on}`);
+      };
+      await git(w, "fetch", "-q", remote, "main");
+      await git(w, "checkout", "-q", "-B", "rebase-landed", "FETCH_HEAD");
+      // What the lower one adds, landed as another commit, as a squash does.
+      await add("REBASE-LOW.md", "rebase-landed");
+      await git(w, "checkout", "-q", "-B", "rebase-low", "FETCH_HEAD");
+      await git(w, "commit", "-q", "--allow-empty", "-m", "Begin");
+      await add("REBASE-LOW.md", "rebase-low");
+      await add("REBASE-TOP.md", "rebase-top");
+      const pull = await api<Pull>("POST", `${R}/pulls`, {
+        body: {
+          title: "Rebased by hand",
+          head: "rebase-top",
+          base: "rebase-low",
+        },
+      });
+      const path = `/acceptance/atlas/pull/${String(pull.number)}`;
+      const line = (html: string): string =>
+        (/<p [^>]*data-live-key="rebased:[^]*?<\/p>/.exec(html)?.[0] ?? "")
+          .replaceAll("&#38;", "&")
+          .replaceAll("&amp;", "&");
+      const linked = (html: string, name: string): string =>
+        new RegExp(`${name}="([^"]+)"`).exec(line(html))?.[1] ?? "";
+      const r = await hb.post(path, { action: "approve" });
+      expect(outcome(r).has("done"), `approve failed: ${r.location}`);
+      expect(line((await hb.get(path)).html) === "", "nothing has changed yet");
+      for (const [base, says, title] of [
+        [
+          "rebase-landed",
+          "Nothing was pushed since, and merging it does just what it did before.",
+          "does just what it did before",
+        ],
+        [
+          "main",
+          "Nothing was pushed since, but merging it now also adds REBASE-LOW.md.",
+          "that it didn't on its old base",
+        ],
+      ] as const) {
+        await api("PATCH", `${R}/pulls/${String(pull.number)}`, {
+          body: { base },
+        });
+        const page = await hb.get(path);
+        const said = line(page.html);
+        const words = said.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+        expect(
+          words.includes(
+            `changed the base from rebase-low to ${base} since you reviewed it.`,
+          ) && words.includes("See what's new"),
+          `who changed it, from what to what: ${words}`,
+        );
+        const v = await audit(path, page.html);
+        expect(v.length === 0, v.join("\n    "));
+        expect(
+          page.html.includes("approved on the old base"),
+          "the side doesn't say what became of the approval",
+        );
+        const ask = linked(page.html, "data-base-differs");
+        const answer = await hb.get(ask);
+        expect(
+          answer.status === 200 &&
+            answer.html ===
+              JSON.stringify({ text: says, whole: base !== "main" }),
+          `${ask}: ${String(answer.status)} ${answer.html}`,
+        );
+        const compare = await hb.get(linked(page.html, "href"));
+        const shown = compare.html.replaceAll("&#39;", "'");
+        expect(
+          shown.includes(
+            base === "main" ? says : "Nothing was pushed since.",
+          ) &&
+            shown.includes(title) &&
+            shown.includes('data-path="REBASE-LOW.md"') === (base === "main") &&
+            !shown.includes('data-path="REBASE-TOP.md"'),
+          `the comparison into ${base} shows something else`,
+        );
+      }
+      expect(
+        (await hb.get("/-/read/base-since?repo=acceptance%2Fatlas")).status ===
+          400,
+        "asked without its commits",
+      );
+      // Read again on its new base, there's nothing more to say.
+      await hb.post(path, { action: "approve", base: "main" });
+      expect(
+        line((await hb.get(path)).html) === "",
+        "still said once approved",
+      );
+      await hb.post(path, { action: "close" });
+    },
+  );
+
+  await check(
     "Reviewers: the sidebar requests and withdraws review requests (requested_reviewers), axe-clean",
     async () => {
       // rex reads atlas, so may be asked for a review; hale (an admin) does the asking.
