@@ -16,7 +16,7 @@ type Caller = "session" | "full" | "fine-grained";
 
 async function call(
   account: FixtureAccount,
-  method: "GET" | "PATCH" | "POST",
+  method: "GET" | "PATCH" | "POST" | "DELETE",
   path: string,
   as: FixtureAccount,
   caller: Caller,
@@ -71,6 +71,34 @@ async function changesOf(
       })),
   );
 }
+
+it("a token's making and its revoke are in the audit log by its name", async () => {
+  await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
+  await rawToken("person", "fine-grained", "person");
+  const gone = await call(
+    "person",
+    "DELETE",
+    "/tokens/t-fine-grained",
+    "person",
+    "session",
+    null,
+  );
+  expect(gone.status).toBe(204);
+  const named = await runInDurableObject(stubOf("person"), (_instance, state) =>
+    state.storage.sql
+      .exec<{ made: string | null; revoked: string | null }>(
+        "SELECT json_extract(entry, '$.after.name') AS made, json_extract(entry, '$.before.name') AS revoked" +
+          " FROM audit_log WHERE json_extract(entry, '$.what') = 'token'" +
+          " AND coalesce(json_extract(entry, '$.after.token'), json_extract(entry, '$.before.token')) = 't-fine-grained'" +
+          " ORDER BY seq",
+      )
+      .toArray(),
+  );
+  expect(named).toEqual([
+    { made: "laptop", revoked: null },
+    { made: null, revoked: "laptop" },
+  ]);
+});
 
 describe("a person changing their fine-grained token, signed in", () => {
   const patch = async (body: unknown, caller: Caller = "session") =>

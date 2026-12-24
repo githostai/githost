@@ -7338,7 +7338,7 @@ void describe("server rendering", () => {
     assert.match(one, /value="rename"/);
     assert.equal(
       await told({ action: "rename", name: "Studio" }),
-      "This computer is called Studio on githost.",
+      "This computer is called “Studio” on githost.",
     );
     assert.equal(
       await told({ action: "rename", name: "rack" }),
