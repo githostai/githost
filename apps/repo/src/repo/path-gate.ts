@@ -25,8 +25,6 @@ interface PathNeeds {
   readonly accepted: string;
   /** The permission in words: `workflows: write`. */
   readonly permission: string;
-  /** Who can give it: `create a token with workflows: write`. */
-  readonly hint: string;
   /** Which refusal it is. */
   readonly code: "token_limit";
 }
@@ -88,7 +86,6 @@ function heldScope(permission: HeldBy, source = "this token"): PathScope {
     needs: {
       accepted: permission + "=write",
       permission: permission + ": write",
-      hint: `create a token with ${permission}: write`,
       code: "token_limit",
     },
   };
@@ -122,74 +119,107 @@ interface PathRefusal {
   /** The refusal's code, and GitHub's header value, when a permission would lift the limit. */
   readonly code?: PathNeeds["code"];
   readonly accepted?: string;
+  /** Every permission it takes, in words (`workflows: write`): together they'd lift the refusal. */
+  readonly missing?: readonly string[];
 }
 
 type PathAnswer = { readonly ok: true } | PathRefusal;
 
+/** What a writer may do about a change too large to check: one that isn't a push has only this. */
+const SMALLER = "make it smaller";
+
+/** A limit that a permission would lift. */
+type Lifted = PathScope & { readonly needs: PathNeeds };
+
+const isLifted = (sc: PathScope): sc is Lifted => sc.needs !== undefined;
+
 /**
  * Whether every changed path lies inside every scope; the first refusal names the path and the scope.
- * `complete` false: the list was capped, so a path-limited writer fails closed.
+ * One that permissions would lift names every permission missing, each with the first path that takes it,
+ * so a token made after it is the last one to make. `complete` false: the list was capped, so a
+ * path-limited writer fails closed; `smaller` says what else it could do then.
  */
 function pathsAllowed(
   scopes: readonly PathScope[],
   changed: readonly string[],
   complete: boolean,
+  smaller = SMALLER,
 ): PathAnswer {
   const first = scopes[0];
   if (first === undefined) return { ok: true };
+  const missing = new Map<Lifted, string>();
   for (const p of changed)
-    for (const sc of scopes)
-      if (!permits(sc, p))
-        return {
-          ok: false,
-          status: 403,
-          reason:
-            sc.needs !== undefined
-              ? `${sc.source} lacks ${sc.needs.permission}, which changing ${p} takes (${sc.needs.hint})`
-              : sc.except === true
-                ? `${sc.source} can't create or change ${sc.paths.join(" or ")}; this changes ${p}`
-                : `${sc.source} allows writing ${sc.paths.join(", ")} only; this changes ${p}`,
-          path: p,
-          source: sc.source,
-          ...needsOf(sc),
-        };
+    for (const sc of scopes) {
+      if (permits(sc, p)) continue;
+      if (isLifted(sc)) {
+        if (!missing.has(sc)) missing.set(sc, p);
+        continue;
+      }
+      return {
+        ok: false,
+        status: 403,
+        reason:
+          sc.except === true
+            ? `${sc.source} can't create or change ${sc.paths.join(" or ")}; this changes ${p}`
+            : `${sc.source} allows writing ${sc.paths.join(", ")} only; this changes ${p}`,
+        path: p,
+        source: sc.source,
+      };
+    }
+  const [lacking] = missing;
+  if (lacking !== undefined) {
+    const [{ source }, path] = lacking;
+    const lifted = [...missing.keys()];
+    return {
+      ok: false,
+      status: 403,
+      reason: `${source} lacks ${permissionsOf(lifted).join(" and ")}, which changing ${[...new Set(missing.values())].join(" and ")} takes (${hintOf(lifted)})`,
+      path,
+      source,
+      ...needsOf(lifted),
+    };
+  }
   if (!complete) {
     // Unread paths may be any: the limits a permission would lift say what would.
-    const lifted = scopes.filter((sc) => sc.needs !== undefined);
+    const lifted = scopes.filter(isLifted);
     const lead = lifted[0];
-    const hints = [...new Set(lifted.map((sc) => sc.needs?.hint ?? ""))].join(
-      "; ",
-    );
     return {
       ok: false,
       status: 403,
       reason:
         lead !== undefined && scopes.every((sc) => sc.except === true)
-          ? `this change is larger than githost checks at once, so it can't tell whether it changes ${[...new Set(lifted.flatMap((sc) => sc.paths))].join(" or ")}, which ${lead.source} may not (${hints}, or make it smaller)`
-          : `this change is larger than githost checks against ${first.source} at once; make it smaller`,
+          ? `githost can't tell whether this changes ${[...new Set(lifted.flatMap((sc) => sc.paths))].join(" or ")}, which ${lead.source} may not, because it's more than githost checks at once (${hintOf(lifted)}, or ${smaller})`
+          : `this is more than githost checks against ${first.source} at once: ${smaller}`,
       path: null,
       source: first.source,
-      ...(lead === undefined
-        ? {}
-        : {
-            ...needsOf(lead),
-            accepted: [
-              ...new Set(lifted.map((sc) => sc.needs?.accepted ?? "")),
-            ].join(","),
-          }),
+      ...needsOf(lifted),
     };
   }
   return { ok: true };
 }
 
-/** A refusal's code and header value from a limit a permission would lift. */
-function needsOf(sc: PathScope): {
-  code?: PathNeeds["code"];
-  accepted?: string;
-} {
-  return sc.needs === undefined
+/** The permissions these limits stand for, in words, each once. */
+function permissionsOf(lifted: readonly Lifted[]): string[] {
+  return [...new Set(lifted.map((sc) => sc.needs.permission))];
+}
+
+/** Who can lift these limits, all at once: `create a token with workflows: write and administration: write`. */
+function hintOf(lifted: readonly Lifted[]): string {
+  return "create a token with " + permissionsOf(lifted).join(" and ");
+}
+
+/** A refusal's code, header value and permissions, from the limits that permissions would lift. */
+function needsOf(
+  lifted: readonly Lifted[],
+): Pick<PathRefusal, "code" | "accepted" | "missing"> {
+  const [first] = lifted;
+  return first === undefined
     ? {}
-    : { code: sc.needs.code, accepted: sc.needs.accepted };
+    : {
+        code: first.needs.code,
+        accepted: [...new Set(lifted.map((sc) => sc.needs.accepted))].join(","),
+        missing: permissionsOf(lifted),
+      };
 }
 
 /** A caller's path check for a write: its changed paths against every limit on what it may change. */

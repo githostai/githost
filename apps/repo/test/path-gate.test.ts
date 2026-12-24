@@ -92,6 +92,7 @@ describe("pathGate: a credential without workflows: write", () => {
         reason: `this token lacks workflows: write, which changing ${path} takes (create a token with workflows: write)`,
         code: "token_limit",
         accepted: "workflows=write",
+        missing: ["workflows: write"],
       });
   });
 
@@ -102,7 +103,7 @@ describe("pathGate: a credential without workflows: write", () => {
       code: "token_limit",
       accepted: "workflows=write",
       reason:
-        "this change is larger than githost checks at once, so it can't tell whether it changes .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts, which this token may not (create a token with workflows: write, or make it smaller)",
+        "githost can't tell whether this changes .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts, which this token may not, because it's more than githost checks at once (create a token with workflows: write, or make it smaller)",
     });
   });
 });
@@ -125,7 +126,38 @@ describe("pathGate: a credential without administration: write", () => {
         "this token lacks administration: write, which changing .githost/config takes (create a token with administration: write)",
       code: "token_limit",
       accepted: "administration=write",
+      missing: ["administration: write"],
     });
+  });
+
+  it("names every permission a change takes at once, each with its first path", () => {
+    const both = pathGate([heldScope("workflows", "this token"), token]);
+    expect(
+      both.check(
+        [
+          ".githost/config",
+          ".github/workflows/a.yml",
+          ".github/workflows/b.yml",
+        ],
+        true,
+      ),
+    ).toMatchObject({
+      ok: false,
+      path: ".githost/config",
+      missing: ["administration: write", "workflows: write"],
+      reason:
+        "this token lacks administration: write and workflows: write, which changing .githost/config and .github/workflows/a.yml takes (create a token with administration: write and workflows: write)",
+    });
+    // A folder limit beside them is what no permission lifts, so it's what the refusal says.
+    const held = pathGate([
+      heldScope("workflows", "this token"),
+      { source: "this token", paths: ["docs/"] },
+    ]).check([".github/workflows/a.yml"], true);
+    expect(held).toMatchObject({
+      reason:
+        "this token allows writing docs/ only; this changes .github/workflows/a.yml",
+    });
+    expect("missing" in held).toBe(false);
   });
 
   it("names both permissions on a change too large to read whole", () => {
@@ -139,7 +171,7 @@ describe("pathGate: a credential without administration: write", () => {
       code: "token_limit",
       accepted: "workflows=write,administration=write",
       reason:
-        "this change is larger than githost checks at once, so it can't tell whether it changes .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts or .githost/config, which this token may not (create a token with workflows: write; create a token with administration: write, or make it smaller)",
+        "githost can't tell whether this changes .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts or .githost/config, which this token may not, because it's more than githost checks at once (create a token with workflows: write and administration: write, or make it smaller)",
     });
   });
 });

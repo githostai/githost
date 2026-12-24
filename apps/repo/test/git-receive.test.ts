@@ -4310,6 +4310,68 @@ describe("RepoService POST /git/receive", () => {
     expect(r.tenant.reserved.at(-1)).toBe(0);
   });
 
+  it("says once why a token kept back many branches and tags, with how many and every permission it takes", async () => {
+    const r = await repository("private");
+    const outside = [".githost/config", ".github/workflows/ci.yml"];
+    // v0 to v4 hold a workflow and a config, v5 to v8 couldn't be judged, and the rest are fine.
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        paths_outside: h.commands.map(({ ref }) => {
+          const n = Number(/\d+$/.exec(ref)?.[0] ?? 0);
+          return n < 5
+            ? { ref, outside, count: 2 }
+            : n < 9
+              ? { ref, unknown: true }
+              : { ref };
+        }),
+      }),
+    );
+    const tags = Array.from({ length: 12 }, (_, i) => ({
+      ref: "refs/tags/v" + String(i),
+      old: ZERO_OID,
+      new: A,
+    }));
+    const narrow: Principal = {
+      ...OTHER,
+      token: {
+        id: "t",
+        scopes: { contents: "write" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+      credential: { kind: "token", id: "t", expiresAt: null },
+    };
+    const commands = [
+      { ref: "refs/heads/main", old: ZERO_OID, new: A },
+      ...tags,
+    ];
+    const got = await push(await pushClaim(narrow), r.name, commands, engine);
+    const lacks = "needs administration: write and workflows: write: see above";
+    expect(got).toMatchObject({
+      report: {
+        refs: [
+          { ref: "refs/heads/main", error: lacks, code: "token_limit" },
+          ...tags.map(({ ref }, i) =>
+            i < 5
+              ? { ref, error: lacks, code: "token_limit" }
+              : i < 9
+                ? { ref, error: "not checked: see above", code: "token_limit" }
+                : { ref, ok: true },
+          ),
+        ],
+        messages: expect.arrayContaining([
+          "githost: 1 branch and 5 tags were refused for one reason: this token lacks administration: write and workflows: write, which changing .githost/config and .github/workflows/ci.yml takes (create a token with administration: write and workflows: write)",
+          expect.stringMatching(
+            /^githost: 4 tags were refused for one reason: githost can't tell whether .* or push fewer branches and tags at a time\)$/,
+          ),
+        ]),
+      },
+    });
+  });
+
   it("holds a token without workflows: write off each path that runs with secrets, and lets one with it through", async () => {
     const r = await repository("private");
     const paths = [
@@ -4347,12 +4409,26 @@ describe("RepoService POST /git/receive", () => {
       old: ZERO_OID,
       new: A,
     }));
-    const narrow = await push(
-      await pushClaim(withToken({ contents: "write" })),
-      r.name,
-      branches,
-      engine,
-    );
+    // One at a time: past three, a push says one cause once.
+    for (const [i, path] of paths.entries())
+      expect(
+        await push(
+          await pushClaim(withToken({ contents: "write" })),
+          r.name,
+          branches.slice(i, i + 1),
+          engine,
+        ),
+      ).toMatchObject({
+        report: {
+          refs: [
+            {
+              ref: "refs/heads/b" + String(i),
+              error: `this token lacks workflows: write, which changing ${path} takes (create a token with workflows: write)`,
+              code: "token_limit",
+            },
+          ],
+        },
+      });
     expect(calls[0]?.head.pathGrant).toEqual({
       s: [],
       n: [
@@ -4363,15 +4439,6 @@ describe("RepoService POST /git/receive", () => {
         ".githost/config",
       ],
     });
-    expect(narrow).toMatchObject({
-      report: {
-        refs: paths.map((path, i) => ({
-          ref: "refs/heads/b" + String(i),
-          error: `this token lacks workflows: write, which changing ${path} takes (create a token with workflows: write)`,
-          code: "token_limit",
-        })),
-      },
-    });
     const wide = await push(
       await pushClaim(withToken({ contents: "write", workflows: "write" })),
       r.name,
@@ -4379,7 +4446,10 @@ describe("RepoService POST /git/receive", () => {
       engine,
     );
     // Still held off the repository's config, which takes administration: write.
-    expect(calls[1]?.head.pathGrant).toEqual({ s: [], n: [".githost/config"] });
+    expect(calls.at(-1)?.head.pathGrant).toEqual({
+      s: [],
+      n: [".githost/config"],
+    });
     expect(wide).toMatchObject({
       report: {
         refs: branches.map(({ ref }) => ({ ref, ok: true })),
@@ -4571,7 +4641,7 @@ describe("RepoService POST /git/receive", () => {
     expect(await send("refs/heads/z", ZERO_OID, C)).toContain('"ok":true');
     // Moving a branch there isn't: it may undo what the branch has.
     expect(await send("refs/heads/y", "d".repeat(40), A)).toContain(
-      "larger than githost checks",
+      "more than githost checks",
     );
   });
 
@@ -4599,7 +4669,7 @@ describe("RepoService POST /git/receive", () => {
     expect(outside.got).toContain("this changes .github/workflows/ci.yml");
     expect(outside.made).toBe(false);
     const unchecked = await tagged([]);
-    expect(unchecked.got).toContain("larger than githost checks");
+    expect(unchecked.got).toContain("more than githost checks");
     expect(unchecked.made).toBe(false);
     const inside = await tagged([{ ref: "refs/tags/v1" }]);
     expect(inside.got).toContain('"ok":true');
