@@ -51,6 +51,7 @@ import {
   type PullFile,
   type PullOverlap,
   type PullProvenance,
+  type Mentioned,
   type PullReview,
   type QueueEntry,
   type Reactions,
@@ -782,19 +783,7 @@ export function commentOf(
             act: m.act,
           })),
         }),
-    ...(c.mentioned === undefined || c.mentioned.length === 0
-      ? {}
-      : {
-          mentioned: c.mentioned.map((m) => {
-            const agent = who(m.accountId);
-            return {
-              agent: agent.login,
-              at: m.heard === null ? null : iso(m.heard.at),
-              session: m.heard?.session ?? null,
-              ...(agent.waits === undefined ? {} : { waits: agent.waits }),
-            };
-          }),
-        }),
+    ...mentionedOf(c.mentioned, who),
   };
 }
 
@@ -1417,7 +1406,28 @@ export function reviewOf(r: Pulls.ReviewVal, who: People): PullReview | null {
     submitted_at: iso(r.submittedAt),
     revision: r.revision,
     ...marksOf(r.reach, who),
+    ...mentionedOf(r.mentioned, who),
   };
+}
+
+/** The agents a comment or a review told, by login, and when each heard it: left out when it told none. */
+function mentionedOf(
+  mentioned: readonly Issues.MentionHeard[] | undefined,
+  who: People,
+): { mentioned?: Mentioned[] } {
+  return mentioned === undefined || mentioned.length === 0
+    ? {}
+    : {
+        mentioned: mentioned.map((m) => {
+          const agent = who(m.accountId);
+          return {
+            agent: agent.login,
+            at: m.heard === null ? null : iso(m.heard.at),
+            session: m.heard?.session ?? null,
+            ...(agent.waits === undefined ? {} : { waits: agent.waits }),
+          };
+        }),
+      };
 }
 
 /** A review's or line comment's `reach`, by login: present only when it asked an agent to look now. */
@@ -1528,10 +1538,11 @@ export function reviewIds(
   pending: Pulls.PendingReviewVal | null,
 ): number[] {
   return [
-    // Each author, and the agents each asked to look now (named in its mark).
+    // Each author, and the agents each asked to look now or told (named on it).
     ...reviews.flatMap((r) => [
       ...authorIds(r.author),
       ...(r.reach ?? []).map((m) => m.accountId),
+      ...(r.mentioned ?? []).map((m) => m.accountId),
     ]),
     ...threads.flatMap((t) => [
       ...t.comments.flatMap((c) => [

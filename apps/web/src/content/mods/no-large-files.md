@@ -5,6 +5,8 @@ writes: "Which files are too large, and how to take them out of the push."
 skip: "When your work is large files, such as video or data that belongs beside the code."
 example_what: "Refuses a push that adds demo/walkthrough.mov"
 example: "demo/walkthrough.mov is 48.2 MB, and files here stay under 10 MB. Leave it out, or attach it to a release, on the repository's Releases page. If you're pushing with git, take it out of the commit that adds it, since every clone downloads what any commit holds."
+try_path: "demo/walkthrough.mov"
+try_megabytes: "50"
 order: 5
 ---
 
