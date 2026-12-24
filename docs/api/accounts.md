@@ -517,10 +517,17 @@ It can still be answered after the agent's session fell asleep on it: its `state
 the others. Your
 reply then goes to the agent as a message, which wakes it, and so do the words of a `no`. A `no` without words tells it
 nothing. `message` is that message's id. If the computer it was asked on comes back with the question still on its screen,
-the agent goes on there with your reply. githost keeps an agent's newest eight like this, until each is answered, the
+the agent goes on there with your reply.
+
+So can a step the agent stopped for on somebody's own computer or codespace, where all of it was sent. A `yes` then
+waits as one to a question nobody waited for does (below), under the same id, and only for the computer it was asked on. It
+also ends when the question is answered on that computer's own screen, whichever way. The message to the agent names
+neither the step nor its folder, since others above the agent may read it. A `no` always sends one.
+
+githost keeps an agent's newest eight like this, until each is answered, the
 agent goes on in another session, its session is ended, or its conversation is deleted.
 
-**A question the agent didn't wait for** (`held` is `false`) comes from githost's own machine, where a repository's settings
+**A question the agent didn't wait for** (`held` is `false`, and `state` isn't `late`) comes from githost's own machine, where a repository's settings
 say to ask first. Claude Code refused the step, and the agent went on. The question stands until somebody answers it, and
 `rule` is the setting that had it asked. A `yes` waits for the agent to run exactly the same step again in the same
 folder: once, and until `good_until`, a day later. The agent hears of it as a message. Until the step has run, `back` takes

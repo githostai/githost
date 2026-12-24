@@ -9081,6 +9081,7 @@ describe("carry_question", () => {
           noRule: true,
           held: true,
           rule: null,
+          uses: false,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],

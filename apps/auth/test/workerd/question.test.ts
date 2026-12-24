@@ -10,6 +10,7 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as PermissionSql from "../../src/question/permission-sql.ts";
 import * as Question from "../../src/question/question.ts";
 import * as QuestionNoticeOps from "../../src/question/question-notice-ops.ts";
 import * as QuestionOps from "../../src/question/question-ops.ts";
@@ -1350,14 +1351,218 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       expect(await kept(id)).toMatchObject({ input: ASKS, answer: null });
     });
 
-    it("isn't kept for a step, or on githost's own machine", async () => {
-      const step = await asked({ noRule: true });
+    it("isn't kept on githost's own machine, nor a step that wasn't shown whole", async () => {
+      const masked = await asked({ noRule: true, hidden: "masked" });
+      const nowhere = await asked({
+        noRule: true,
+        step: "toolu_3",
+        folder: null,
+      });
       await runsOn("githost");
       const there = await own({ step: "toolu_2" });
       await moveTo("asleep");
-      expect(await kept(step)).toMatchObject({ ended: "left", input: null });
-      expect(await kept(there)).toMatchObject({ ended: "left", input: null });
+      for (const id of [masked, nowhere, there])
+        expect(await kept(id)).toMatchObject({ ended: "left", input: null });
       expect((await listed()).open).toEqual([]);
+    });
+
+    describe("a step", () => {
+      /** Its person, on a full-access token that stands at their own Account, as a yes that waits needs. */
+      const signedIn = () => principalSeal("person", "full");
+      const yesOf = (id: string) =>
+        inAgent((c) => PermissionSql.select(c.sql, id));
+      const allow = async (id: string, answer = "yes") =>
+        press(id, { answer }, await signedIn());
+      const sleptOn = async (more: object = {}) => {
+        const id = await asked({ noRule: true, ...more });
+        await moveTo("asleep");
+        return id;
+      };
+      /** The same step from a plugin that comes for a yes that waits, as another call Claude described anew. */
+      const again = async (more: object = {}) =>
+        (
+          await asks({
+            noRule: true,
+            uses: true,
+            step: "toolu_9",
+            input: INPUT.replace('"Build"', '"Build it"'),
+            ...more,
+          })
+        ).body as { id: string; allowed: boolean };
+      const use = async (more: object = {}) =>
+        (
+          (
+            await send(await plugin(), "POST", "/questions/use", {
+              step: "toolu_9",
+              tool: "Bash",
+              input: INPUT,
+              folder: "/srv/harbor",
+              ...more,
+            })
+          ).body as { yes: { id: string } | null }
+        ).yes;
+      beforeEach(() =>
+        runInDurableObject(stubOf("person"), (_i, state) => {
+          state.storage.sql.exec(
+            "INSERT INTO Token (accountId, tokenId, kind, name, hash, full, permissions, repositories, expiresAt, createdAt) " +
+              "VALUES (?, 't-full', 's', 'walk', 'h-full', 1, '{}', '\"all\"', ?, 0)",
+            ACCOUNTS.person,
+            Date.now() + 48 * HOUR,
+          );
+        }),
+      );
+
+      it("is allowed once: the agent hears so without a word of the command, and that computer runs it once", async () => {
+        const id = await sleptOn();
+        expect((await listed()).open).toMatchObject([
+          { id, state: "late", input: INPUT, can: ["yes", "no"] },
+        ]);
+        expect(await allow(id)).toMatchObject({
+          status: 200,
+          body: {
+            question: { id, state: "allowed", can: ["back"], held: false },
+            there: true,
+          },
+        });
+        // Everybody above the agent reads its messages.
+        expect(await saying()).toEqual([
+          expect.objectContaining({
+            id: id + "a",
+            text: "Allowed, once, until tomorrow: the step you asked about on your person's computer. The whole of it is in the call you made. If you still need it, do exactly the same again.",
+          }),
+        ]);
+        expect(await kept(id)).toBeUndefined();
+        await moveTo("running");
+        expect(await again()).toMatchObject({ id, allowed: true });
+        expect(await use()).toEqual({ id });
+        expect(await use({ step: "toolu_10" })).toBeNull();
+        expect(await over(id, "allowed")).toBe(204);
+        expect(await yesOf(id)).toMatchObject({
+          ended: "allowed",
+          input: null,
+          folder: null,
+        });
+        expect(await again({ step: "toolu_11" })).toMatchObject({
+          allowed: false,
+        });
+      });
+
+      it("runs nowhere else: on another computer, in another folder, or on one that's somebody else's by then", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await moveTo("running");
+        expect(await use({ folder: "/srv/quay" })).toBeNull();
+        const runner = await inAgent(
+          (c) => SessionSql.selectLive(c.sql, AGENT)?.runner ?? "",
+        );
+        const on = (one: string) =>
+          inAgent((c) => c.sql.exec("UPDATE Session SET runner = ?", one));
+        await on("another");
+        expect(await use()).toBeNull();
+        await on(runner);
+        await runsOn("githost");
+        expect(await use()).toBeNull();
+        await runsOn("computer", ACCOUNTS.stranger);
+        expect(await use()).toBeNull();
+        await runsOn("computer");
+        expect(await use()).toEqual({ id });
+      });
+
+      it("ends with what was said at the computer itself, whichever that was", async () => {
+        for (const how of ["refused_there", "allowed_there"] as const) {
+          const id = await sleptOn({ step: how });
+          await allow(id);
+          await moveTo("running");
+          // The laptop woke with the question on its screen, and somebody answered it there first.
+          expect(await over(id, how)).toBe(204);
+          expect(await yesOf(id)).toMatchObject({ ended: how, usedAt: null });
+          expect(await use()).toBeNull();
+        }
+      });
+
+      it("ends when a plugin that can't use it asks its person anew", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await moveTo("running");
+        const anew = await asked({ noRule: true });
+        expect(anew).not.toBe(id);
+        expect(await yesOf(id)).toMatchObject({ ended: "left", input: null });
+        expect((await listed()).open).toMatchObject([
+          { id: anew, state: "open" },
+        ]);
+      });
+
+      it("is taken back, runs out, and ends with the token it was given on", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        expect(await allow(id, "back")).toMatchObject({
+          body: { question: { ended: "taken_back" } },
+        });
+        await moveTo("running");
+        expect(await use()).toBeNull();
+        const old = await sleptOn({ step: "toolu_2" });
+        await allow(old);
+        await lookIn(24 * HOUR + 1);
+        expect(await yesOf(old)).toMatchObject({ ended: "expired" });
+        await moveTo("running");
+        const gone = await sleptOn({ step: "toolu_3" });
+        await allow(gone);
+        await runInDurableObject(stubOf("person"), (_i, state) => {
+          state.storage.sql.exec("DELETE FROM Token WHERE tokenId = 't-full'");
+        });
+        await moveTo("running");
+        expect(await use()).toBeNull();
+        expect(await yesOf(gone)).toMatchObject({ ended: "signed_out" });
+      });
+
+      it("is refused late, with words or without, and the agent hears it", async () => {
+        const id = await sleptOn();
+        expect(
+          await press(id, { answer: "no", words: "Ask me on Monday." }),
+        ).toMatchObject({
+          body: {
+            question: { ended: "told", answer: "no", message: id + "d" },
+          },
+        });
+        expect((await saying()).map((s) => [s.id, s.text])).toEqual([
+          [
+            id + "d",
+            "No to the step you asked about on your person's computer.\n\nAsk me on Monday.",
+          ],
+        ]);
+        await moveTo("running");
+        // The laptop comes back with it on its screen: it's told the same there.
+        expect(await asked({ noRule: true })).toBe(id);
+        expect(await take(id)).toMatchObject({
+          answer: { answer: "no", words: "Ask me on Monday." },
+        });
+      });
+
+      it("is one question however the agent describes it when it asks again", async () => {
+        const id = await sleptOn();
+        await moveTo("running");
+        const anew = await again();
+        expect(anew).toMatchObject({ allowed: false });
+        expect((await listed()).open.map((q) => q["id"])).toEqual([anew.id]);
+        expect(await kept(id)).toBeUndefined();
+      });
+
+      it("is read, answered and taken back only by whose computer it was asked on", async () => {
+        const id = await sleptOn();
+        await allow(id);
+        await inAgent((c) =>
+          c.sql.exec("UPDATE Permission SET whose = ?", ACCOUNTS.stranger),
+        );
+        expect((await listed()).open).toEqual([]);
+        expect(await allow(id, "back")).toMatchObject({
+          status: 403,
+          body: { type: "their-computer" },
+        });
+        await moveTo("running");
+        await runsOn("computer", ACCOUNTS.stranger);
+        expect(await use()).toBeNull();
+        expect(await yesOf(id)).toMatchObject({ ended: "no_access" });
+      });
     });
 
     it("goes to its window when it ran out there and the window is still open", async () => {

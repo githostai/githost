@@ -4654,6 +4654,12 @@ interface AskedStep {
     | undefined;
   /** Its person has been asked on githost, and it's refused meanwhile. */
   put: boolean;
+  /** Its answer is a yes that waited on githost, given to a question this computer slept on (githost#1004). */
+  kept: boolean;
+  /** What was asked and the folder it's in, as Claude Code gave the hook that holds it. */
+  held:
+    | { readonly id: string; readonly input: unknown; readonly folder: string }
+    | undefined;
   /** How it ended, once it has. */
   over: QuestionEnd | undefined;
 }
@@ -4810,6 +4816,8 @@ export class Questions {
       gave: undefined,
       unheld: undefined,
       put: false,
+      kept: false,
+      held: undefined,
       over: undefined,
     });
   }
@@ -5028,6 +5036,7 @@ export class Questions {
     if (step === undefined || id === undefined) return undefined;
     step.holds = true;
     step.input = said;
+    if (folder !== undefined) step.held = { id, input, folder };
     const may = await this.may(step);
     if (may === "no") return undefined;
     // One string, and the digest is of that string: what's shown, what's answered and what's compared are the same.
@@ -5059,6 +5068,9 @@ export class Questions {
       ...(about === undefined ? {} : { reason: about }),
       ...(folder === undefined || stays !== undefined ? {} : { folder }),
       ...(helper === undefined || stays !== undefined ? {} : { helper }),
+      ...(hidden === undefined && folder !== undefined && takesYes(tool)
+        ? { uses: true }
+        : {}),
     });
     const answer = await step.settled;
     if (answer === undefined) return undefined;
@@ -5094,9 +5106,10 @@ export class Questions {
    */
   private async may(
     step: AskedStep,
+    over = false,
   ): Promise<"yes" | "no" | "rule" | "unsaid" | "unshared"> {
     let last: Goes = { rule: "unknown", shared: undefined };
-    for (let n = 0; n < 30 && step.over === undefined; n++) {
+    for (let n = 0; n < 30 && (over || step.over === undefined); n++) {
       last = await this.dock.goes();
       if (last.shared === false) return "unshared";
       if (last.shared === true && last.rule !== "unknown")
@@ -5198,11 +5211,21 @@ export class Questions {
   private async tell(step: AskedStep, args: Obj): Promise<boolean> {
     step.sent = args;
     step.sending = true;
-    const r = await this.reach(
-      () => this.dock.open(args),
-      () => step.over !== undefined,
-      () => this.mayStill(args),
-    );
+    const send = (what: Obj): Promise<unknown> =>
+      this.reach(
+        () => this.dock.open(what),
+        () => step.over !== undefined,
+        () => this.mayStill(args),
+      );
+    let r = await send(args);
+    if (isObj(r) && r.allowed === true && step.over === undefined) {
+      if (await this.useKept(step, args)) {
+        step.sending = false;
+        return true;
+      }
+      // It ended just before it was used, so its person is asked anew.
+      r = await send({ ...args, uses: false });
+    }
     step.sending = false;
     const question = isObj(r) ? str(r, "id") : undefined;
     if (question === undefined) return false;
@@ -5211,6 +5234,62 @@ export class Questions {
     if (step.over !== undefined) await this.close(question, step.over);
     else if (step.word) await this.take(step, question);
     return true;
+  }
+
+  /**
+   * A yes waits on githost for this very step: its person gave it to the same question after this computer had fallen
+   * asleep on it. Used only now that Claude Code itself asks, so what its own rules refuse stays refused.
+   */
+  private async useKept(step: AskedStep, args: Obj): Promise<boolean> {
+    const digest = str(args, "digest");
+    if (digest === undefined || !(await this.mayStill(args))) return false;
+    const { step: id, tool, input, folder } = args;
+    const r = await this.reach(
+      () => this.dock.use({ step: id, tool, input, folder }),
+      () => step.over !== undefined,
+      () => this.mayStill(args),
+    );
+    const yes = isObj(r) && isObj(r.yes) ? str(r.yes, "id") : undefined;
+    if (yes === undefined) return false;
+    step.question = yes;
+    step.kept = true;
+    // Settled in the terminal meanwhile.
+    if (step.over !== undefined) await this.close(yes, this.endOf(step));
+    else {
+      step.answer = { says: "yes", digest };
+      step.settle(step.answer);
+    }
+    return true;
+  }
+
+  /**
+   * Answered in the terminal before githost had heard of it. What was said here came last, so a yes that waits there for
+   * the same step ends with it: used by this step, which says whether it ran.
+   */
+  private async useUp(step: AskedStep): Promise<void> {
+    if (step.held === undefined || !takesYes(step.tool)) return;
+    const { id, input, folder } = step.held;
+    if (
+      (await this.may(step, true)) !== "yes" ||
+      !(await this.dock.isOn().catch(() => false))
+    )
+      return;
+    const { text, hidden } = await this.shown(step.tool, input);
+    if (hidden !== undefined) return;
+    step.kept = true;
+    const r = await this.reach(
+      () => this.dock.use({ step: id, tool: step.tool, input: text, folder }),
+      () => false,
+    );
+    const yes = isObj(r) && isObj(r.yes) ? str(r.yes, "id") : undefined;
+    if (yes !== undefined) await this.close(yes, this.endOf(step));
+  }
+
+  /** How a step is over, as its question on githost takes it: of a yes that waited, only whether its step ran. */
+  private endOf(step: AskedStep): QuestionEnd {
+    const how = step.over ?? "not_run";
+    if (!step.kept) return how;
+    return how === "allowed" || how === "allowed_there" ? "allowed" : "not_run";
   }
 
   private async take(step: AskedStep, question: string): Promise<void> {
@@ -5229,7 +5308,9 @@ export class Questions {
   private async end(step: AskedStep, how: QuestionEnd): Promise<void> {
     if (step.over !== undefined) return;
     step.over = how;
-    if (step.question !== undefined) await this.close(step.question, how);
+    if (step.question !== undefined)
+      await this.close(step.question, this.endOf(step));
+    else if (step.sent === undefined) await this.useUp(step);
   }
 
   private async close(question: string, how: QuestionEnd): Promise<void> {
