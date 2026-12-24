@@ -249,14 +249,7 @@ async function putRule(
         cantLand(context.entity.settings, before) !== why)
     )
       fail(422, "validation", why);
-    ProtectionSql.put(
-      sql,
-      pattern,
-      whole,
-      acting.actor.accountId,
-      now,
-      moved?.number,
-    );
+    ProtectionSql.put(sql, pattern, whole, acting.actor.accountId, now, moved);
     record(
       access,
       acting,

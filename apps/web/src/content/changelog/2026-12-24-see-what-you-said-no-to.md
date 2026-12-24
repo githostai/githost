@@ -1,8 +1,8 @@
 ---
 title: "See that you said no, and what came of it"
-date: "2026-12-25"
-order: 3
-added: "2026-12-25T18:00:00Z"
+date: "2026-12-24"
+order: 5
+added: "2026-12-24T23:30:00Z"
 docs:
   label: "Allow a step, or don't"
   href: "/docs/using/when-an-agent-asks-you#allow-a-step-or-dont"

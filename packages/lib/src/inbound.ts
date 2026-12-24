@@ -218,7 +218,11 @@ interface InboundCoverMessage {
  */
 interface InboundPullMessage {
   readonly kind: "pull";
-  readonly what: "merged" | "changes";
+  /**
+   * `landed`: recorded as merged because something else brought its commits into the base, as another pull request's
+   * merge does. Nobody acted on this one, so it answers nothing, but there's no review of it to wait for.
+   */
+  readonly what: "merged" | "landed" | "changes";
   readonly agentId: number;
   /** Who did. */
   readonly by: number;
@@ -905,7 +909,9 @@ function isWakeQueueMessage(v: unknown): v is InboundWakeQueueMessage {
     return v["window"] === undefined || v["window"] === true;
   if (v["kind"] === "pull")
     return (
-      (v["what"] === "merged" || v["what"] === "changes") &&
+      (v["what"] === "merged" ||
+        v["what"] === "landed" ||
+        v["what"] === "changes") &&
       isId(v["by"]) &&
       isId(v["repoId"]) &&
       isId(v["number"]) &&

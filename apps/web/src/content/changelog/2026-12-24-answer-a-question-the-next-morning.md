@@ -1,7 +1,7 @@
 ---
 title: "Answer an agent's question the next morning"
 date: "2026-12-24"
-order: 12
+order: 17
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "If you don't answer"

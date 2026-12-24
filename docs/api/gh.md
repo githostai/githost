@@ -21,7 +21,7 @@ else `$XDG_CACHE_HOME/githost-gh`, else `~/.cache/githost-gh`, and never committ
 | `gh_2.107.0_linux_arm64.tar.gz` | `2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f` |
 | `gh_2.107.0_linux_amd64.tar.gz` | `3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270` |
 
-### Two transport paths
+## Two transport paths
 
 **Production (https):** gh treats any host other than github.com as GitHub Enterprise Server.
 It sends REST to `https://<host>/api/v3/…` and GraphQL to `https://<host>/api/graphql`. The Worker
@@ -90,7 +90,7 @@ hosts, which includes `github.localhost`. It doesn't for enterprise hosts, nor w
 `GH_TELEMETRY=false` and `GH_ENTERPRISE_TOKEN`, and fails if gh, or git under it, tries to reach
 anything but the host.
 
-### Signing in: `gh auth login`
+## Signing in: `gh auth login`
 
 `gh auth login --hostname <host>` signs gh in as you, by GitHub's device flow:
 
@@ -122,7 +122,7 @@ Deny, and gh is told no. A code lasts 15 minutes and is answered once.
 `tests/gh` (group `auth`) runs `gh auth login` against serve, approving and denying through the
 page.
 
-### What works
+## What works
 
 `tests/gh` runs these commands as agents (writers, readers and outsiders) and checks their output
 and the resulting state over REST:

@@ -4470,6 +4470,7 @@ function fakeCi(s: Sent): Answer | undefined {
         migrated: false,
         updatedBy: 101,
         updatedAt: 0,
+        createdAt: 0,
       } satisfies Protection.Val,
     };
   }
