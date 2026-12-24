@@ -657,7 +657,12 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{repos ≤20, accounts ≤64} to each pair's role by the one rule, pairs without one left out: an Inbox settle turn's who's-asking and readability in one call, api's collaborator reads (only what their viewer may see). With assignable: true, only the pairs whose account may be assigned (repo's check of assignees and reviewers); with people: true, no organization's (with granted: true, repo's check of whom a review is asked of). 422 too-many-pairs, never truncated.",
-    rows: { read: 30, written: 0 },
+    // Each pair is judged by itself: 59 read, floor included, in a settle turn that asked about some six accounts.
+    rows: {
+      read: 30,
+      written: 0,
+      each: { read: 10, written: 0, most: 1280 },
+    },
   },
   {
     aspect: "reach",
