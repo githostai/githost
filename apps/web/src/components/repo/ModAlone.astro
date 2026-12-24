@@ -60,7 +60,7 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
     <h2 id="wrong">{judges ? "Is this mod wrong here?" : "Not what you want here?"}</h2>
     {mayWrite ? (
       <>
-        <p class="ink-links">{m.by !== null && !byViewer && <><Who name={m.by} kind={kindOf(m.by)} /> put it in place, so ask there first. </>}You can <a href={file}>change its code</a>, or take it out. Taking it out is for everybody who works here and from then on, not for one push.</p>
+        <p class="ink-links">{m.by !== null && !byViewer && <><Who name={m.by} kind={kindOf(m.by)} /> put it in place, so ask there first. </>}You can <a href={file}>change its code</a>, or take it out. Taking it out is for everybody who works here{judges ? " and from then on, not for one push" : ""}.</p>
         <div class="alone-acts"><Button size="sm" href={tryHref}>Try it</Button><Button size="sm" href={outHref}>Take out</Button></div>
       </>
     ) : (
@@ -69,11 +69,11 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
   </section>
   {judges && (
     <section class="alone-sec" aria-labelledby="refused">
-      <h2 id="refused">{r?.yours != null ? "What else it refused" : "What it refused"}</h2>
-      {r === null ? <p class="muted">githost couldn't read what it refused just now. <a href="">Try again</a></p> : (
+      <div class="sec-head"><h2 id="refused">{r?.yours != null ? "What else it refused" : "What it refused"}</h2></div>
+      {r === null ? <p class="sec-sub">githost couldn't read what it refused just now. <a href="">Try again</a></p> : (
         <>
-          <p class="muted">{r.since === null ? "No push has come here since it was added." : r.many === "none" ? <>No push since <Time at={r.since} format="date" />.</> : <>{r.many.charAt(0).toUpperCase() + r.many.slice(1)} in all since <Time at={r.since} format="date" />.</>}{r.since !== null && " githost keeps no count from before that."}{!mayWrite && r.others.length > 0 && " What it said, and to whom, is shown to those who can write here."}</p>
-          {r.others.length > 0 && (
+          <p class="sec-sub">{r.since === null ? "No push has come here since it was added." : r.many === "none" ? <>No push since <Time at={r.since} format="date" />.</> : <>{r.many.charAt(0).toUpperCase() + r.many.slice(1)} in all since <Time at={r.since} format="date" />.</>}{r.since !== null && " githost keeps no count from before that."}{!mayWrite && r.others[0] !== undefined && <> The latest was <Time at={r.others[0].at} />. What it said, and to whom, is shown to those who can write here.</>}</p>
+          {mayWrite && r.others.length > 0 && (
             <ul class="sheet alone-list" aria-label="Pushes it refused">
               {r.others.map((x) => (
                 <li>
@@ -93,6 +93,7 @@ const byViewer = m.by !== null && m.by.toLowerCase() === Astro.locals.me?.name.t
   .alone h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .alone p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .alone-sec, .alone-yours { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .alone .sec-sub { max-width: none; }
   .alone-words { white-space: pre-line; }
   .alone-acts { display: flex; gap: var(--space-inline); }
   .alone-hooks { list-style: none; display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; padding: 0; }

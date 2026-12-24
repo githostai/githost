@@ -95,7 +95,7 @@ const tryHref = `${here}?${new URLSearchParams({ try: m.file })}`;
   )}
   {acts?.takingOut === true && (
     <Confirm id="take-out" level={3} title={`Take out ${quoted}?`} action={here} value="take-out" confirm={`Take out ${quoted}`} cancel={`${here}#${row}`}>
-      {acts.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}, for everybody who works here and from then on, not for one push. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
+      {acts.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {quoted}, for everybody who works here{judges.length > 0 ? " and from then on, not for one push" : ""}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
       <Fragment slot="fields"><input type="hidden" name="file" value={m.file} /><input type="hidden" name="bundle" value={m.bundle} /></Fragment>
     </Confirm>
   )}
