@@ -383,9 +383,10 @@ export interface AskedHere {
   readonly on: { readonly href: string; readonly name: string } | null;
 }
 
-/** An agent at work in a person's own codespace, as its page shows it. */
-/** What a person and an agent last said to each other, before the page was opened. */
+/** What an agent was started with, and what a person and it last said to each other, before the page was opened. */
 export interface SaidBefore {
+  /** The message it was started with, or its goal in words; null for neither. */
+  readonly started: string | null;
   /** Where all of their messages are. */
   readonly all: string;
   /** Oldest first. */
@@ -401,6 +402,7 @@ export interface SaidBefore {
   }[];
 }
 
+/** An agent at work in a person's own codespace, as its page shows it. */
 export interface AgentThere {
   readonly session: string;
   readonly login: string;

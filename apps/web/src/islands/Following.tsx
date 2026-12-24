@@ -838,6 +838,14 @@ function WordsSaid({
           Close
         </button>
       </header>
+      {before !== undefined && before.started !== null && (
+        <details className="fw-job">
+          <summary>
+            Started with: <span>{firstSentence(before.started)}</span>
+          </summary>
+          <Its text={before.started} />
+        </details>
+      )}
       <ol
         ref={list}
         onScroll={(e) => {
@@ -845,7 +853,7 @@ function WordsSaid({
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
       >
-        {before !== undefined && (
+        {before !== undefined && before.said.length > 0 && (
           <li className="fw-who">
             <a className="link" href={before.all}>
               All your messages with {short}
@@ -900,7 +908,7 @@ function WordsSaid({
         {earlierAt(said.length)}
         {said.length === 0 && sentAfter(undefined)}
         {said.length === 0 &&
-          before === undefined &&
+          earlier.length === 0 &&
           waiting.length === 0 &&
           question === undefined && (
             <li className="fw-who">

@@ -1469,6 +1469,24 @@ tr.ch-del {
 .fw p {
   margin: 0;
 }
+.fw-job {
+  flex: none;
+  max-block-size: 50%;
+  overflow: auto;
+  padding: var(--space-inline) var(--space-parts);
+  border-block-end: 1px solid var(--border-muted);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.fw-job summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fw-job[open] summary span {
+  display: none;
+}
 .fw-ask {
   display: grid;
   gap: var(--space-inline);
