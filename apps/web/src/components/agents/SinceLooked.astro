@@ -77,7 +77,8 @@ const { agent } = Astro.props;
       const parts = [...counts].map(([k, n]) => `${String(n)} ${(WORDS[k] ?? [k, k])[n === 1 ? 0 : 1]}`);
       const line = parts.length === 0 ? `Nothing new since you looked ${ago}.` : `Since you looked ${ago}: ${parts.join(", ")}.`;
       if (box.textContent !== line) box.textContent = line;
-      box.hidden = false;
+      // "Nothing new" above what waits for this reader would say the opposite of the page (githost/githost#936).
+      box.hidden = parts.length === 0 && document.querySelector("[data-waits-on-you], [data-question][data-awaits]") !== null;
     };
     if (was !== null) {
       mark(was);
