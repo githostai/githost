@@ -339,7 +339,7 @@ type Entry = (BString, gix::objs::tree::EntryMode, ObjectId);
 type E = Option<(gix::objs::tree::EntryMode, ObjectId)>;
 
 /// A folder's entries whose names `wanted` takes, sorted by name (git sorts a folder as if its name
-/// ended in `/`).
+/// ended in `/`). None: out of budget, unreadable, or a name listed twice.
 fn read_tree(db: impl Find + Copy, id: ObjectId, budget: &mut usize, mut wanted: impl FnMut(&[u8]) -> bool) -> Option<Vec<Entry>> {
     if *budget == 0 {
         return None;
@@ -355,6 +355,10 @@ fn read_tree(db: impl Find + Copy, id: ObjectId, budget: &mut usize, mut wanted:
         .map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned()))
         .collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
+    // One name twice, which git never writes: whoever reads the folder later may take the other entry.
+    if entries.windows(2).any(|two| two[0].0 == two[1].0) {
+        return None;
+    }
     Some(entries)
 }
 
@@ -895,6 +899,49 @@ mod tests {
         });
         let got = run(&r, &s, wants.collect());
         assert!(got.iter().all(|c| !c.unknown && c.outside.is_empty()), "{got:?}");
+    }
+
+    #[test]
+    fn a_folder_that_lists_one_name_twice_is_unknown() {
+        use std::io::Write;
+        let r = Repo::new("pathgrant-twice");
+        r.write("a", "1");
+        r.write("b", "2");
+        let main = c(&r, "one");
+        let blob = |name: &str| ObjectId::from_hex(r.git(&["rev-parse", &format!("main:{name}")]).trim().as_bytes()).unwrap();
+        let (one, two) = (blob("a"), blob("b"));
+        // `git mktree` won't make one, so it's written as bytes.
+        let folder = |entries: &[(&str, ObjectId)]| {
+            let mut child = std::process::Command::new("git")
+                .args(["hash-object", "-t", "tree", "-w", "--literally", "--stdin"])
+                .current_dir(&r.dir)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut stdin = child.stdin.take().unwrap();
+            for (name, id) in entries {
+                stdin.write_all(format!("100644 {name}\0").as_bytes()).unwrap();
+                stdin.write_all(id.as_bytes()).unwrap();
+            }
+            drop(stdin);
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success());
+            ObjectId::from_hex(out.stdout.trim_ascii()).unwrap()
+        };
+        let (sound, twice) = (folder(&[("a", one), ("kept", two)]), folder(&[("a", one), ("kept", one), ("kept", two)]));
+        for spec in [spec(&[&["docs/"]]), Spec::parse(r#"{"s":[],"n":["kept"]}"#).unwrap()] {
+            let got = run(
+                &r,
+                &spec,
+                vec![
+                    want("refs/tags/sound", None, sound, Some(main)),
+                    want("refs/tags/twice", None, twice, Some(main)),
+                ],
+            );
+            assert!(!got[0].unknown && got[0].outside.contains(&"kept".to_owned()), "{got:?}");
+            assert!(got[1].unknown, "{got:?}");
+        }
     }
 
     /// Many refs of a repository with a wide root take time by its width, not by its square: compared name by
