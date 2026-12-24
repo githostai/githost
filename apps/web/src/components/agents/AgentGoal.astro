@@ -10,6 +10,7 @@ import type { AgentProfile } from "../../lib/account/profile";
 import type { AgentSession } from "../../lib/sessions";
 import GoalForms from "./GoalForms.astro";
 import GoalLine from "./GoalLine.astro";
+import StillHolds from "./StillHolds.astro";
 import { notHeard, type AgentState } from "../../lib/account/agent-state";
 import { goalsPath } from "../../lib/format";
 
@@ -40,6 +41,10 @@ const session = live === undefined ? "none" : live.queued ? "waiting" : live.sta
     <div class="acts">
       <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} open={changing ? "change" : undefined} />
     </div>
+  )}
+  {/* Called done just now, it has no goal here any more, so GoalForms isn't there to say what it still has. */}
+  {a.goal === null && viewer !== null && mayAct && acted?.called === "sent" && acted.verdict === "done" && acted.agent.toLowerCase() === login.toLowerCase() && (
+    <div data-live-keep={`holds-${String(a.agent.id)}`}><StillHolds server:defer agent={login} short={short} /></div>
   )}
 </div>
 <style>
