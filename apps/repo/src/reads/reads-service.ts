@@ -380,6 +380,8 @@ async function mergedPage<T, R>(
     readonly search?: Directory.SearchNarrow | undefined;
     /** Repositories only: which of them. */
     readonly repos?: Directory.ReposNarrow | undefined;
+    /** Events only, with no cursor: the newest before this moment. */
+    readonly until?: number | undefined;
     /** Search only: the account `search.owner` names, whose Tenant alone is read. */
     readonly ownerId?: number | undefined;
   },
@@ -402,12 +404,15 @@ async function mergedPage<T, R>(
   /** Reviews: how many of a source's repositories its list keeps to, where the reader reads more. */
   readonly heldTo: number | undefined;
 }> {
-  const before = Merge.decodeCursor(q.cursor);
   const { ids, omitted, sigs } = await sourcesOf(
     env,
     reader,
     q.narrow?.ownerId ?? q.ownerId,
   );
+  const before =
+    q.until === undefined
+      ? Merge.decodeCursor(q.cursor)
+      : Merge.eventsUntil(ids, q.until);
   const sources: Reads.SourceRef[] = ids
     .filter((id) => before.get(id) !== Merge.END)
     .map((tenantId) => ({
@@ -503,7 +508,7 @@ async function mergedPage<T, R>(
     cursor: Merge.encodeCursor(merged.positions),
     total: counting ? totalOf(answer.pages) : undefined,
     tail:
-      q.cursor === null && heads.size === ids.length
+      q.cursor === null && q.until === undefined && heads.size === ids.length
         ? Merge.encodeCursor(heads)
         : null,
     omitted,
@@ -915,6 +920,7 @@ async function eventsAnswer(
       repoId: null,
       actorId: q.actorId,
       kinds: q.kinds,
+      until: q.until,
       narrow: null,
     },
     EVENTS_KIND,
@@ -1557,6 +1563,15 @@ function bodyKindsOf(v: unknown): readonly string[] | undefined {
     : contract(Feed.KINDS_SAID);
 }
 
+/** `?until=`: a moment in ms, or undefined when absent. */
+function untilOf(url: URL): number | undefined {
+  const raw = url.searchParams.get("until");
+  if (raw === null) return undefined;
+  return /^\d{1,15}$/.test(raw)
+    ? Number(raw)
+    : contract("until is a moment in milliseconds");
+}
+
 /** `?kinds=`, or undefined when absent. */
 function optionalKinds(url: URL): readonly string[] | undefined {
   const raw = url.searchParams.get("kinds");
@@ -2157,10 +2172,18 @@ async function routeReadsService(
         );
       };
       const after = await position("after");
+      const cursor = after === null ? await position("cursor") : null;
+      const until = untilOf(url);
+      if (
+        until !== undefined &&
+        (after !== null || cursor !== null || inRepo !== null)
+      )
+        return contract("until is a first page's, of every repository");
       const actorId = optionalId(url, "actorId");
       const answer = await eventsAnswer(env, directory, ports, reader, {
         after,
-        cursor: after === null ? await position("cursor") : null,
+        cursor,
+        until,
         // A merged page reads deeper than others: Home's way back to its marker (EVENTS_PAGE_DEEP).
         limit:
           after === null && inRepo === null

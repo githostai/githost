@@ -81,3 +81,7 @@ claude	/docs/using/connect /docs/api/mcp
 pnpm selfhost	/docs/selfhost /docs/selfhost/deploy
 mod	/docs/using/mods
 start an agent when an issue is labeled	/docs/using/mods
+my agent asked me something	/docs/using/when-an-agent-asks-you
+answer an agent	/docs/using/when-an-agent-asks-you
+waiting for you	/docs/using/when-an-agent-asks-you
+allow once	/docs/using/when-an-agent-asks-you

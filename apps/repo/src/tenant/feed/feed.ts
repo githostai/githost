@@ -121,6 +121,7 @@ interface Head {
 
 /** `GET /feed/events`: the Tenant's own feed for its owner, paged; 410 `cursor-gone` outside the window. */
 interface EventsQuery {
+  /** The seq the page starts below, or a moment (`untilCursor`): the newest before it. */
   readonly cursor: string | null;
   readonly limit: number;
   /** One actor's events (an agent's page); null: all. */
@@ -248,6 +249,14 @@ export type {
  */
 const EVENTS_PAGE_DEEP = 400;
 
+/** A cursor at a moment (ms), for a feed to find its own place from. */
+const untilCursor = (ms: number): string => "@" + String(ms);
+/** The moment a cursor names, or undefined for a seq's. */
+function untilOf(cursor: string): number | undefined {
+  const m = /^@(\d{1,15})$/.exec(cursor);
+  return m === null ? undefined : Number(m[1]);
+}
+
 /** The most kinds one page of events is narrowed to. */
 const MAX_KINDS = 20;
 const KINDS_SAID = `kinds must be at most ${String(MAX_KINDS)} comma-separated feed kinds`;
@@ -265,6 +274,8 @@ export {
   EVENTS_PAGE_DEEP,
   KINDS_SAID,
   kindsOf,
+  untilCursor,
+  untilOf,
   MAX_AGENTS,
   SAID_SHOWN,
   MAX_PULL_SCAN,

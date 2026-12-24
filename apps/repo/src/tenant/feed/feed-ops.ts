@@ -26,7 +26,13 @@ import * as ListingSql from "../listing/listing-sql.ts";
 import * as Listing from "../listing/listing.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
-import { MAX_AGENTS, NO_SIG, REPOS_COUNTED, SAID_SHOWN } from "./feed.ts";
+import {
+  MAX_AGENTS,
+  NO_SIG,
+  REPOS_COUNTED,
+  SAID_SHOWN,
+  untilOf,
+} from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
 const MAX_SCAN = 1000;
@@ -39,6 +45,11 @@ const MAX_RANKED = 50;
  * are found, with a higher limit on all of them.
  */
 const MAX_ACTED = 500;
+/**
+ * How long an event may take to reach the feed and still be found by its moment. The feed is in the order
+ * events came, so one that came late stands after some that are newer than it.
+ */
+const LATE_MS = 60_000;
 /** Rows read per scan step. */
 const STEP = 100;
 
@@ -270,15 +281,25 @@ function actedBy(
  * `GET /feed/events`: the events the reader sees, newest first, a page of at most `limit`. The
  * cursor resumes below the last row scanned (null once the feed is done, or, of one actor's, once nothing
  * older is left where the reader reads); one from before the
- * window is 410 `cursor-gone`, so a reader knows it missed what was pruned.
+ * window is 410 `cursor-gone`, so a reader knows it missed what was pruned. A cursor at a moment
+ * (Feed.untilCursor) starts at the newest event before it: none, where that's before the window.
  */
 function events(
   context: Tenant.Context,
   reader: Directory.Reader,
   q: Feed.EventsQuery,
 ): Feed.EventsAnswer {
-  let before = q.cursor === null ? null : seqOf(q.cursor);
-  if (before !== null && before <= FeedSql.selectLowSeq(context.sql))
+  const until = q.cursor === null ? undefined : untilOf(q.cursor);
+  let before =
+    until !== undefined
+      ? FeedSql.seqFrom(context.sql, until + LATE_MS)
+      : q.cursor === null
+        ? null
+        : seqOf(q.cursor);
+  const low = FeedSql.selectLowSeq(context.sql);
+  if (until !== undefined && before !== null && before <= low)
+    return { events: [], cursor: null };
+  if (before !== null && before <= low)
     throw new HttpError({
       status: 410,
       type: "cursor-gone",
@@ -320,7 +341,9 @@ function events(
       before = r.seq;
       // One about a deleted issue is passed over, as one the reader can't see is, and one of another kind.
       const item =
-        there.has(r) && (kinds === null || kinds.has(r.kind))
+        there.has(r) &&
+        (kinds === null || kinds.has(r.kind)) &&
+        (until === undefined || r.at < until)
           ? shown(context.sql, r, granted, lacks)
           : null;
       if (item !== null) out.push(item);
