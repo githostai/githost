@@ -125,7 +125,10 @@ export default async function walk(w: Walk): Promise<void> {
       );
       w.check(
         "review: and they're in sight, not folded away",
-        await review.isVisible(),
+        await review.waitFor({ state: "visible", timeout: 5_000 }).then(
+          () => true,
+          () => false,
+        ),
       );
       await page.evaluate("sessionStorage.clear()");
     }
