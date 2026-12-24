@@ -15287,6 +15287,12 @@ export function register(on) {
           plain(r.html).includes("Where githost keeps it"),
         `${page}: the wiki page it left isn't offered: ${v.join("\n    ")}`,
       );
+      // Its other address, asked for again now that wiki pages were left: reading them is 4 calls, however many
+      // there are, and more than MORE_TO_SHOW.
+      expect(
+        (await b.get(`/agents/ada%2Fada-runs/sessions/${sid}`)).status === 200,
+        `${page}, by its other address, asked again`,
+      );
       const asks = await b.get(`${page}?confirm=discard-wiki`);
       v = await audit(`${page}?confirm=discard-wiki`, asks.html);
       expect(
