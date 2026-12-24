@@ -119,6 +119,48 @@ export default async function walk(w: Walk): Promise<void> {
     );
     check("its page still offers a restart", (await restart.count()) > 0);
     await four("sessions", `/agents/${LOGIN}?tab=sessions`);
+
+    // The old session goes on, so it's still the one that hears what's written to its agent (githost#1018).
+    const { token } = (await post(`/sessions/${its}/token`, {})) as {
+      token: string;
+    };
+    const take = async (): Promise<string> => {
+      const r = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "take_delivery", arguments: { wait: 10 } },
+        }),
+      });
+      return `${String(r.status)} ${await r.text()}`;
+    };
+    const WORDS = "Are you still there after the restart?";
+    const sent = await fetch(`${base}/api/v3/users/${LOGIN}/messages`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ text: WORDS }),
+    });
+    check("mara writes to it after the restart failed", sent.ok, sent.status);
+    let handed = "";
+    for (let i = 0; i < 4 && !handed.includes(WORDS); i++)
+      handed = await take();
+    check(
+      "the old session is handed what she wrote",
+      handed.includes(WORDS),
+      handed.slice(0, 600),
+    );
+    await page.waitForTimeout(5000);
+    await four("heard", `/agents/${LOGIN}`);
   } finally {
     over.abort();
     await answering;
