@@ -22,7 +22,7 @@ const STOPPED_PAGE = 30;
 export interface StoppedRow {
   /** `owner/name`. */
   readonly login: string;
-  /** Why, as a person reads it: "Stopped by you: too slow", "Ran out of budget". */
+  /** Why, as a person reads it: "Stopped by you: too slow", "Out of budget". */
   readonly why: string;
   /** Something went wrong, that nobody chose and that won't pass by itself. */
   readonly failed: boolean;
@@ -136,9 +136,11 @@ export function whyWords(
     case "unavailable":
       return "Not available";
     case "exhausted":
-      return "Ran out of budget";
+      return "Out of budget";
     case "stopped":
-      return c.chosen ? `Stopped ${c.why ?? ""}` : `Stopped: ${c.why ?? ""}`;
+      return c.chosen
+        ? `Stopped ${c.why ?? ""}`
+        : `Can't go on: ${c.why ?? ""}`;
     case "away":
       return `Waiting: ${c.why ?? ""}`;
     default: {

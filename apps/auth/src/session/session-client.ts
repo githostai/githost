@@ -4,6 +4,7 @@
 
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type { ModelChoice } from "@githost/lib/agent-model";
+import type { Older } from "@githost/lib/older";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
@@ -145,6 +146,25 @@ async function getReach(
   return await response.json<Session.Reach>();
 }
 
+/** A page of sessions as an object still on the version before answers it: `offline` and `lost` not saying whose. */
+type OlderList = Omit<Session.List, "offline" | "lost"> & {
+  readonly offline: Older<Session.Offline, "account"> | null;
+  readonly lost: Older<Session.Lost, "account"> | null;
+};
+
+/** That page with what the version before didn't say: it named the computer to every reader. */
+const listFrom = (list: OlderList): Session.List => ({
+  ...list,
+  offline:
+    list.offline === null
+      ? null
+      : { ...list.offline, account: list.offline.account ?? null },
+  lost:
+    list.lost === null
+      ? null
+      : { ...list.lost, account: list.lost.account ?? null },
+});
+
 /** `GET /session/list`: a page of the agent's sessions, newest first. */
 async function listSessions(
   access: Client.AccountAccess,
@@ -158,7 +178,7 @@ async function listSessions(
     "/session/list" + query(q),
     null,
   );
-  return await response.json<Session.List>();
+  return listFrom(await response.json<OlderList>());
 }
 
 /** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
@@ -1076,6 +1096,8 @@ export {
   getSession,
   getReach,
   listSessions,
+  listFrom,
+  type OlderList,
   getSessionToken,
   getEnds,
   machineLimited,

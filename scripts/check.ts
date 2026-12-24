@@ -321,6 +321,12 @@ if (!noTests)
     if (app !== undefined && existsSync(join(root, contract)))
       chosen.add(contract);
   }
+// The plugin is one file, near all of its tests, so bearing would leave them to its types. They're some 400 cases in four
+// seconds: a hook the install guide doesn't tell of passed two checks without them (2026-12-23).
+const PLUGIN = "plugins/githost/hooks/";
+if (!noTests && changed.some((f) => f.startsWith(PLUGIN)))
+  for (const t of globSync("plugins/githost/test/**/*.test.ts", { cwd: root }))
+    chosen.add(t);
 // The web's pages against the web suite's ceilings and requests, from the files alone, in under a second.
 if (
   !noTests &&
@@ -512,9 +518,10 @@ if (noTests && changed.some((f) => /^apps\/repo\/migrations\//.test(f)))
     "check: this changes the repo's migrations, and no test runs here: run apps/repo's alarms and export tests yourself before it lands",
   );
 for (const { file, reached } of tests.shared)
-  console.log(
-    `check: ${file} is shared by ${String(reached)} test files: its types are checked, and main's full run has the rest`,
-  );
+  if (!file.startsWith(PLUGIN))
+    console.log(
+      `check: ${file} is shared by ${String(reached)} test files: its types are checked, and main's full run has the rest`,
+    );
 for (const [app, clients] of callers)
   if (![...chosen].some((t) => t.startsWith(`${app}/test/`)))
     console.log(

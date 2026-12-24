@@ -20,11 +20,13 @@ const { computers, who } = Astro.props;
 const NAMED = 3;
 const rows = computers.map((c) => {
   const named = c.agents.slice(0, c.agents.length > NAMED + 1 ? NAMED : NAMED + 1).map((id) => who(id).login);
-  return { ...c, named, more: c.agents.length - named.length };
+  // Somebody else's is said by whose it is: its name is theirs (githost#994).
+  const computer = c.name ?? (c.of === null ? "A computer" : `${who(c.of).login}'s computer`);
+  return { ...c, computer, named, more: c.agents.length - named.length };
 });
 const between = (k: number, r: (typeof rows)[number]) =>
   k === 0 ? "" : k < r.named.length - 1 || r.more > 0 ? ", " : " and ";
 ---
 {rows.map((r) => (
-  <p class="hint ink-links">{r.name} has been offline <Time at={r.since} format="lasting" />. {r.named.map((l, k) => <>{between(k, r)}<a href={accountPath(l, "agent")} title={l}>{agentShown(l, l.split("/").at(0) ?? l)}</a></>)}{r.more > 0 && ` and ${String(r.more)} more`} {r.agents.length === 1 ? "goes" : "go"} on when it's back.</p>
+  <p class="hint ink-links">{r.computer} has been offline <Time at={r.since} format="lasting" />. {r.named.map((l, k) => <>{between(k, r)}<a href={accountPath(l, "agent")} title={l}>{agentShown(l, l.split("/").at(0) ?? l)}</a></>)}{r.more > 0 && ` and ${String(r.more)} more`} {r.agents.length === 1 ? "goes" : "go"} on when it's back.</p>
 ))}

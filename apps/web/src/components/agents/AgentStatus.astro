@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, windowWords, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, atWrote, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
@@ -70,7 +70,10 @@ interface Props {
    * Just restarted for not getting messages: how it stands leads the row, and what it said before that is quieter.
    * Where it doesn't get them again, it won't come back by itself.
    */
-  restarted?: ReturnType<typeof rowSays>;
+  restarted?: ReturnType<typeof rowSays> & {
+    /** What githost tries again by itself, which nothing else in the row says. */
+    readonly trying?: { readonly why: string; readonly until: number | null } | undefined;
+  };
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
   goals?: { readonly viewer: string; readonly action: string; readonly acted: GoalActed | null } | undefined;
   /**
@@ -135,7 +138,7 @@ const heldOther = held !== null && !asksMe;
 // It asked and works on: "working" says so, with its question beneath, and nothing has stopped for the answer (githost#157).
 const goesOn = a.working && !question && held === null;
 const by = trouble?.kind === "chosen" ? trouble : null;
-// Stopped with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
+// Its turn ended with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
 // set the goal. They've just written to it: that's the word.
 const idle = sent !== null ? null : idleSince(a);
 const idleMine = idle !== null && idleForYou(a, viewer) !== null;
@@ -164,6 +167,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   <div class:list={["sr-said", { "sr-writes": writable }]}>
     {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
     {restarted !== undefined && <p class:list={["sr-since", `sr-since-${restarted.tone}`]}>{restarted.tone === "good" && <Icon name="check" />}{restarted.text}</p>}
+    {restarted?.trying !== undefined && <p class="sr-trying">{restarted.trying.why}. githost tries again {restarted.trying.until !== null && restarted.trying.until > Date.now() ? <Time at={restarted.trying.until} /> : "now"}.</p>}
     {a.withheld ? (
       <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
@@ -185,7 +189,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       </div>
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} creator={a.creator} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
-    {trouble?.kind === "away" && <p class="sr-chosen">{trouble.computer} is offline. {shown} goes on when it's back.</p>}
+    {trouble?.kind === "away" && <p class="sr-chosen">{trouble.computer ?? "Its computer"} is offline. {shown} goes on when it's back.</p>}
     {by !== null && <p class="sr-chosen">Stopped{by.top !== null && by.top.toLowerCase() !== a.login.toLowerCase() && <> with {by.top.includes("/") ? <a href={accountPath(by.top, "agent")}>{agentShown(by.top, owner)}</a> : `all of ${whoDid(by.top, viewer) === "you" ? "your" : `${by.top}'s`} agents`}</>} by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
     {/* Most hear again within minutes, so nothing's asked of anybody yet (lib's unheard.ts, as Home says it). */}
     {soon && trouble?.kind === "unheard" && trouble.since !== null && <p class="sr-chosen">Stopped getting messages <Time at={trouble.since} format="words" />. It may come back by itself.</p>}
@@ -198,7 +202,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           ) : (
             <p>{MONTHLY.has(trouble.cause)
               ? <><strong>Waiting: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</>
-              : <><strong>Stopped{trouble.since !== null && <> <Time at={trouble.since} format="words" /></>}: {fault?.why}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+              : <><strong>{trouble.cause === "budget" ? "Out of budget" : `Can't go on: ${fault?.why ?? ""}`}{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}
@@ -223,12 +227,12 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {idle !== null && (idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Stopped <Time at={idle} format="words" />, goal not done.</strong> githost sees nothing in the way. Write to {shown}, or change its goal.</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />{a.window === undefined ? <>, and nothing is in its way. Write to {shown}, or change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
-    ) : <p class="sr-chosen">Stopped <Time at={idle} format="words" />, goal not done.</p>)}
+    ) : <p class="sr-chosen">Goal not done. Its turn ended <Time at={idle} format="words" />.</p>)}
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">
@@ -287,6 +291,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
   .sr-start { margin-top: var(--space-inline) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-words { max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
   .sr-since { display: flex; gap: var(--space-pair); align-items: center; font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); }
+  .sr-trying { margin-block-end: var(--space-line) !important; font-size: var(--text-sm); color: var(--fg-muted); }
   .sr-since-good { color: var(--fg-success); }
   .sr-since-late { color: var(--fg-attention); }
   .sr-since:not(:last-child) { margin-block-end: var(--space-line); }

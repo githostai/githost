@@ -9,8 +9,6 @@ import {
   offOf,
   offWords,
   restingSince,
-  stateWords,
-  UNHEARD,
   beganFresh,
   notHeard,
   restartWords,
@@ -151,6 +149,12 @@ void test("asleep on a computer that's off, it says so and what starts it again,
     detail: "laptop was stopped by its person",
   };
   assert.equal(on(stopped, false).label, "Asleep: laptop is off");
+  // The same to a reader auth doesn't name the computer to (githost#994).
+  assert.equal(
+    on({ ...stopped, detail: "its computer was stopped by its person" }, false)
+      .label,
+    "Asleep: laptop is off",
+  );
   // The press beside it starts it elsewhere; there's nothing to move where nothing was under way.
   assert.equal(on(stopped, false).stoppedOn, "laptop");
   assert.equal(off.stoppedOn, undefined);
@@ -218,7 +222,7 @@ void test("asleep since its computer went offline, it waits, and says for which:
     next: "restart",
     detail: "machine-lost: studio went offline",
   };
-  const lost = { computer: "studio", since: 5, movesAt: 900 };
+  const lost = { called: "studio", named: true, since: 5, movesAt: 900 };
   const s = agentState({
     compact: { state: "asleep", since: 5, session: "s1" },
     newest: Object.assign(session(why), { state: "asleep" as const }),
@@ -229,6 +233,7 @@ void test("asleep since its computer went offline, it waits, and says for which:
   assert.equal(s.state, "waiting");
   assert.equal(s.next, "none");
   assert.deepEqual(s.lost, lost);
+  assert.equal(s.why, "Its computer, studio, is offline");
 });
 
 void test("asleep on a computer the viewer stopped, it says they did, and what carries it on", () => {
@@ -346,25 +351,6 @@ void test("nothing taking its messages is said beside Working, not instead of it
   assert.equal(s.state, "running");
   assert.equal(s.label, "Working");
   assert.equal(s.unheard, 5);
-  const row = stateWords("unheard", {
-    exhausted: false,
-    stopped: false,
-    unavailable: false,
-    hadWork: true,
-  });
-  assert.equal(row.label, UNHEARD);
-});
-
-void test("one waiting for a place says Waiting in a list, not Working", () => {
-  assert.equal(
-    stateWords("waiting", {
-      exhausted: false,
-      stopped: false,
-      unavailable: false,
-      hadWork: true,
-    }).label,
-    "Waiting",
-  );
 });
 
 void test("a working agent that gets its messages says only that", () => {
@@ -593,15 +579,37 @@ void test("a message to an agent whose computer is offline says what it waits fo
     next: "none",
   } as const;
   assert.equal(
-    notHeard({ ...st, lost: { computer: "studio", since: 1, movesAt: 2 } }, 2),
+    notHeard(
+      { ...st, lost: { called: "studio", named: true, since: 1, movesAt: 2 } },
+      2,
+    ),
     "Not read yet. It reads this once studio is back, or when it starts somewhere else.",
   );
   assert.equal(
     notHeard(
-      { ...st, lost: { computer: "studio", since: 1, movesAt: null } },
+      {
+        ...st,
+        lost: { called: "studio", named: true, since: 1, movesAt: null },
+      },
       2,
     ),
     "Not read yet. It reads this once studio is back.",
+  );
+  // To a reader who isn't told its name (githost#994).
+  assert.equal(
+    notHeard(
+      {
+        ...st,
+        lost: {
+          called: "mona's computer",
+          named: false,
+          since: 1,
+          movesAt: null,
+        },
+      },
+      2,
+    ),
+    "Not read yet. It reads this once mona's computer is back.",
   );
 });
 

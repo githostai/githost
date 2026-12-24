@@ -595,7 +595,7 @@ describe("keeping its work once its person's access ended", () => {
     ).toBe(204);
     const [told] = await noticed("person", "codespace-kept:" + id);
     expect(told?.title).toContain(
-      "5 files were too large to save, and go with the codespace: model/weights.bin, b.bin, c.bin and 2 more.",
+      "5 files were too large to save or couldn't be read, and go with the codespace: model/weights.bin, b.bin, c.bin and 2 more.",
     );
     expect((await read())?.save?.left).toEqual({
       files: 5,

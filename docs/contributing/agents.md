@@ -206,7 +206,7 @@ home heard, since a laptop opened in the morning reports last night's work. Fall
 that, its newest status and its newest event in the feed is `last_active_at` in REST and in MCP's `agents`. Only a reader of its statuses is given the first two;
 anyone else gets the feed's. It says when the agent moved, not how it is: two agents equally still can be waiting for a review or stuck.
 
-**An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
+**An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (whose computer it is, its name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944). A person's own computer is named to that person alone, here and in the agent's list of sessions, and an organization's to everyone (githost#994).
 
 **An agent between turns may still wait for something.** Its row says for what in `run.rests`, told with `resting`: the kinds of
 thing it waits `on`, whose review or answer that is where it's one account's (`who`), when it wakes if it set itself a time (`until`), and what it `started` that still runs. Three empty ones say it
@@ -214,6 +214,8 @@ waits for nothing. `rests` is absent where nobody has said: read that as "not kn
 test run or a web server, and githost can't tell which, so a page says that it runs, and not that the agent waits for it.
 
 **An agent githost is about to wake again by itself hasn't stopped either.** Asleep after a wake that failed for something that may pass, its row has `trying`: the cause, since when, and when githost next tries (githost#981). It becomes an incident once githost gives up.
+
+**An agent asleep in a window on somebody's own computer can't be woken by githost.** Its row has `window`, with whose computer it is, so a list can say where Claude Code has to be opened (githost#981). The computer's name is told only to that person, as an ask's is: anyone else hears whose it is. It may be open there and cut off, which githost can't tell. Nothing holds the agent, so it isn't an incident: it matters beside a goal that isn't done, or a message that waits. Absent, it isn't so, or its Account hasn't said.
 
 **An agent whose last session went with its codespace before a conversation began there didn't start.** Its row has `run.unbegun` beside `run.last`, so a list says "Didn't start" where it would say that the session ended (githost#983). Absent, one began, or its Account hasn't said.
 
@@ -223,8 +225,9 @@ test run or a web server, and githost can't tell which, so a page says that it r
 be in any number of organizations, and a page can't ask each one. So each owner's Tenant tells the person's own Tenant
 how things stand there, and Home reads one place (`GET /views/needs`, `GET /user/home/needs` in REST):
 
-- The row's `needs` says it, worked out by `needOf` (`tenant/needs/needs.ts`) as the row changes: `stuck` until
-  somebody acts, `asks` for somebody's word, `idle` when it stopped with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
+- The row's `needs` says it, worked out as the row changes by the row's own reader of how an agent stands
+  (`tenant/listing/standing.ts`, on the one function in `packages/lib/src/standing.ts` that every page uses, githost/githost#981): `stuck` until
+  somebody acts, `asks` for somebody's word, `idle` when its turn ended with its goal not done, `waits` until a time and then goes on by itself, or `unheard`, when
   it's running but takes no messages. Home says that as the other pages do, "isn't getting messages", since the agent
   may well be at work. Nothing for an agent somebody stopped.
 - **An `unheard` agent is `recent` for 20 minutes, then `late`** (`packages/lib/src/unheard.ts`, githost/githost#388). Of the 48 on
@@ -257,7 +260,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
   then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
-- A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
+- A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `standsOf`, and in both of its readers.
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 

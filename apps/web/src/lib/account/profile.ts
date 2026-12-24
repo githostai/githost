@@ -48,7 +48,7 @@ import {
 import { exactly, type Paged } from "../paging";
 import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
-import { runShown } from "./condition";
+import { standsLabel } from "./stands";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
 import { readStatusLinks } from "../status-links";
@@ -86,7 +86,6 @@ import { spentFrom } from "./team";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
-import type { Listing } from "@githost/repo/tenant";
 
 import { outranOf, workSeen, type Outran } from "./spend-since";
 import { idleForYou, needsYou, type Spoke } from "./spoke-words";
@@ -110,6 +109,13 @@ import {
 } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
+import {
+  awayIds,
+  awayOf,
+  lostOf,
+  type AwayComputer,
+  type LostComputer,
+} from "./away-computer";
 import {
   answersUnder,
   doingOf,
@@ -607,9 +613,9 @@ export interface AgentProfile {
   /** The subagents at work in its session, from the same list (auth's `tasks`, githost#884); null for none. */
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
-  readonly lost: Session.Lost | null;
+  readonly lost: LostComputer | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
-  readonly offline: Session.Offline | null;
+  readonly offline: AwayComputer | null;
   /** It has never had a session here, one since let go included. */
   readonly neverRan: boolean;
   /** Nothing shows it was ever at work, here or anywhere else (auth's `begun`). */
@@ -791,26 +797,18 @@ const WRITE_REPOS = 10;
 export interface StartedAgent {
   readonly login: string;
   readonly name: string;
-  readonly state: string;
+  /**
+   * How it stands, as its own page and every list say it (githost/githost#981): a StateLabel's session state and word.
+   * Null where the viewer may not read its statuses, and it can't be told whether it ever began.
+   */
+  readonly stands: ReturnType<typeof standsLabel> | null;
   /** Dollars spent, and its budget; null for none. */
   readonly spent: number | null;
   readonly budget: number | null;
-  /** Stopped, by someone or by itself, or its creator left the organization. */
-  readonly stopped: boolean;
   readonly said: StreamStatus | null;
   /** The viewer may not read its newest status, so `said` null says nothing; `spent` null alike, where they don't answer for it. */
   readonly saidWithheld: boolean;
-  /** Its budget ran out. */
-  readonly exhausted: boolean;
-  /** Something holds it, and the viewer isn't told what. */
-  readonly unavailable: boolean;
 }
-
-/** Its budget ran out. */
-const out = (m: Listing.Listed): boolean =>
-  m.spend !== null &&
-  (m.spend.exhaustedAt !== null ||
-    (m.spend.budget !== null && m.spend.spent >= m.spend.budget));
 
 export interface AgentStream {
   /**
@@ -1274,7 +1272,8 @@ async function profileOf(
   );
   const made = below
     .filter((m) => m.creatorId === agent.id)
-    .sort((x, y) => (y.status?.at ?? 0) - (x.status?.at ?? 0));
+    .sort((x, y) => (y.status?.at ?? 0) - (x.status?.at ?? 0))
+    .map((m) => ({ m, stands: Tenant.Standing.ofRow(m, Date.now()) }));
   const owner = {
     login: agent.owner,
     type:
@@ -1291,10 +1290,12 @@ async function profileOf(
   const saidOn = [
     ...(latestRead === null ? [] : [latestRead]),
     ...needing.flatMap((m) => (m.status === null ? [] : [m.status])),
-    ...made.flatMap((m) => (m.status === null ? [] : [m.status])),
+    ...made.flatMap(({ m }) => (m.status === null ? [] : [m.status])),
     ...streamEvents.flatMap((e) => (e.kind === "status" ? [e.status] : [])),
   ];
   const ids = [
+    // First, since only so many are named, and its header says whose computer it waits for.
+    ...awayIds(list?.lost ?? null, list?.offline ?? null),
     ...eventIds(kept),
     ...streamEvents.flatMap((e) =>
       e.kind === "message"
@@ -1318,6 +1319,7 @@ async function profileOf(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
     ...(call === null ? [] : [call.by]),
+    ...made.flatMap(({ stands }) => (stands.who === null ? [] : [stands.who])),
     ...needing.flatMap((m) => [
       ...(m.creatorId === null ? [] : [m.creatorId]),
       ...(m.held === null ? [] : [m.held.setBy]),
@@ -1597,8 +1599,8 @@ async function profileOf(
     machineHeld: list?.held ?? null,
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,
-    lost: list?.lost ?? null,
-    offline: list?.offline ?? null,
+    lost: lostOf(list?.lost ?? null, loginOf),
+    offline: awayOf(list?.offline ?? null, loginOf),
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,
@@ -1641,10 +1643,10 @@ async function profileOf(
             work: ended === undefined ? null : leftWorkOf(ended),
             working: made
               .filter(
-                (m) => !["none", "stopping", "ended"].includes(m.run.state),
+                ({ m }) => !["none", "stopping", "ended"].includes(m.run.state),
               )
               .slice(0, HALT_NAMED)
-              .map((m) => `${agent.owner}/${m.login}`),
+              .map(({ m }) => `${agent.owner}/${m.login}`),
             resumes:
               ended === undefined || ended.nativeId === null
                 ? null
@@ -1712,7 +1714,7 @@ async function profileOf(
       belowRead === null
         ? null
         : {
-            names: made.slice(0, MADE_NAMED).map((m) => m.login),
+            names: made.slice(0, MADE_NAMED).map(({ m }) => m.login),
             total: made.length,
             more: belowRead.next !== null,
           },
@@ -1749,21 +1751,24 @@ async function profileOf(
             ),
             Date.now(),
           ),
-    started: made.map((m): StartedAgent => ({
+    started: made.map(({ m, stands }): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
-      state: runShown(m),
+      stands:
+        m.statusWithheld && stands.is === "not-started"
+          ? null
+          : standsLabel(
+              stands,
+              s.viewerId,
+              stands.who === null ? null : loginOf(stands.who),
+            ),
       spent: m.spend === null ? null : m.spend.spent / 1_000_000,
       budget:
         m.spend === null || m.spend.budget === null
           ? null
           : m.spend.budget / 1_000_000,
-      stopped:
-        m.stop !== null || m.creatorLeft || (m.incident !== null && !out(m)),
       said: m.status === null ? null : statusOf(m.status),
       saidWithheld: m.statusWithheld,
-      exhausted: out(m),
-      unavailable: m.unavailable,
     })),
     uses,
     links,

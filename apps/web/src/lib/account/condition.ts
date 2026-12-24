@@ -104,7 +104,11 @@ export function conditionOf(
     return {
       state: "away",
       label: null,
-      why: `its computer, ${a.offline.computer}, is offline, and it goes on when ${a.offline.computer} is back`,
+      // Its name is told to whose it is (githost#994).
+      why:
+        a.offline.computer === null
+          ? "its computer is offline, and it goes on when that's back"
+          : `its computer, ${a.offline.computer}, is offline, and it goes on when ${a.offline.computer} is back`,
       chosen: false,
       since: a.offline.since,
       session,
@@ -129,11 +133,12 @@ export function conditionOf(
 
 /** What keeps it from working or hearing, in a few words for beside its name; null while nothing does. */
 export function troubleWords(
-  c: Pick<Condition, "state" | "since">,
+  c: Pick<Condition, "state" | "since" | "chosen">,
   now = Date.now(),
 ): string | null {
   if (c.state === "unheard")
     return c.since === null ? UNHEARD : `${UNHEARD} ${lasting(c.since, now)}`;
   if (c.state === "exhausted") return "Out of budget";
-  return c.state === "stopped" ? "Stopped" : null;
+  if (c.state !== "stopped") return null;
+  return c.chosen ? "Stopped" : "Can't go on";
 }

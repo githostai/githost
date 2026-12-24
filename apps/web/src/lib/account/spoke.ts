@@ -208,6 +208,8 @@ export function spokeOf(a: Row): Spoke {
         ? { id: a.wrote_back.id, at: ms(a.wrote_back.at) ?? 0 }
         : null,
     retired: a.retired_at !== null,
+    // An answer from the version before doesn't say (githost#931).
+    window: clear ? (a.window ?? undefined) : undefined,
     trouble,
     goal: goalOf(a),
     withMe: withMeOf(a),

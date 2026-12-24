@@ -76,6 +76,7 @@ const agent = (
   asked_on: null,
   message_id: null,
   other_questions_count: 0,
+  window: null,
   ...over,
 });
 /** One agent with one thing wrong, named. */
@@ -170,7 +171,7 @@ void test("a lead that stopped with its goal not done is said to whoever set the
     [group(null, 1, idle)],
     [agent("harbor/shop-lead", null, idle)],
   );
-  assert.equal(say(quiet), "shop-lead stopped with its goal not done.|");
+  assert.equal(say(quiet), "shop-lead ended its turn with its goal not done.|");
   const [t] = troublesOf(quiet, "mara", when);
   assert.equal(
     t!.detail,
@@ -179,7 +180,7 @@ void test("a lead that stopped with its goal not done is said to whoever set the
   assert.deepEqual(t!.act, { kind: "write", agent: "harbor/shop-lead" });
   assert.equal(
     say(needs([group(null, 3, idle)])),
-    "3 agents stopped with their goals not done.|",
+    "3 agents ended their turns with their goals not done.|",
   );
   // Several are one entry, which says who, after whatever is wrong with fewer.
   const many = Array.from({ length: 15 }, (_, i) =>
@@ -196,8 +197,8 @@ void test("a lead that stopped with its goal not done is said to whoever set the
   assert.deepEqual(
     both.map((x) => x.title),
     [
-      "scout stopped: there's no Claude secret for it to use",
-      "15 agents stopped with their goals not done",
+      "scout can't go on: there's no Claude secret for it to use",
+      "15 agents ended their turns with their goals not done",
     ],
   );
   assert.equal(
@@ -220,11 +221,11 @@ void test("a lead that stopped with its goal not done is said to whoever set the
 void test("the cause leads, spend far past usual joins it, and several causes are counted", () => {
   assert.equal(
     say(one("jun/fixer", "turn-refused"), spend(WEEK, 14.1)),
-    "fixer stopped: Claude refused its last turn. Spend is three times the usual.|",
+    "fixer can't go on: Claude refused its last turn. Spend is three times the usual.|",
   );
   assert.equal(
     say(needs([group("turn-refused", 3)])),
-    "3 agents stopped: Claude refused their last turns.|",
+    "3 agents can't go on: Claude refused their last turns.|",
   );
   assert.equal(
     say(
@@ -238,7 +239,7 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
     "4 things have gone wrong.|",
   );
   // A cause this version doesn't know is said without one, never left out.
-  assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
+  assert.equal(say(needs([group(null, 2)])), "2 agents can't go on.|");
 });
 
 void test("a turn Claude refused leads to Wake on the agent's page, never to starting another (githost#915)", () => {
@@ -870,4 +871,39 @@ void test("a list of agents stopped by one computer leads to it, whoever's they 
     org: null,
   });
   assert.equal(at(on("r1", 2), on("r2", 3)), null);
+});
+
+void test("an agent in a window githost can't open is said to read its words only once that's open (githost#981)", () => {
+  const idle = { need: "idle" as const };
+  const detail = (...windows: Agent["window"][]) =>
+    troublesOf(
+      needs(
+        [group(null, windows.length, idle)],
+        windows.map((window, i) =>
+          agent(`mara/reef-${String(i)}`, null, { ...idle, window }),
+        ),
+      ),
+      "mara",
+      when,
+    )[0]?.detail;
+  const mine = { yours: true, owner: "mara", computer: "reef-laptop" };
+  const monas = { yours: false, owner: "mona", computer: null };
+  assert.equal(
+    detail(mine),
+    "githost can't hear from Claude Code on reef-laptop. Open it there: what you write to reef-0 waits until then.",
+  );
+  assert.equal(
+    detail(monas),
+    "githost can't hear from Claude Code on mona's computer. What you write to reef-0 waits until it's open there.",
+  );
+  assert.match(
+    detail({ ...monas, owner: null }) ?? "",
+    /on somebody else's computer\./,
+  );
+  assert.match(detail(null) ?? "", /^githost sees nothing in the way\./);
+  assert.match(
+    detail(mine, monas) ?? "",
+    /on their computers\. What you write/,
+  );
+  assert.match(detail(mine, null) ?? "", /One is on a computer where/);
 });

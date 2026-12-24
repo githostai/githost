@@ -43,6 +43,7 @@ pub mod lfs_send;
 pub mod machine_door;
 pub mod memory;
 pub mod own_codespace;
+pub mod pages;
 pub mod parts;
 pub mod pictures;
 pub mod plugin;
@@ -58,6 +59,7 @@ pub mod secrets;
 pub mod session_env;
 pub mod sign_in;
 pub mod socket;
+pub mod sound;
 #[cfg(unix)]
 pub mod ssh_shell;
 #[cfg(unix)]

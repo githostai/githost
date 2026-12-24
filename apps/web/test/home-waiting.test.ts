@@ -35,6 +35,7 @@ const asks = (login: string, over: Partial<Agent> = {}): Agent => ({
   asked_on: { repository_id: 5, type: "Issue", number: 1 },
   message_id: null,
   other_questions_count: 0,
+  window: null,
   ...over,
 });
 const needs = (...agents: Agent[]): Needs => ({

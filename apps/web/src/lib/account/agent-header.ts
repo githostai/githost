@@ -35,6 +35,11 @@ import {
   UNAVAILABLE,
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
+import {
+  isOffline,
+  type AwayComputer,
+  type LostComputer,
+} from "./away-computer.ts";
 import type { RestClause, RestShown } from "./rest-words";
 import type {
   AgentHalt,
@@ -89,9 +94,9 @@ export interface HeaderFacts extends Pick<
   /** The subagents at work in its session, from the same list, for whoever reads its conversation; null for none. */
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
-  readonly lost: Session.Lost | null;
+  readonly lost: LostComputer | null;
   /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
-  readonly offline: Session.Offline | null;
+  readonly offline: AwayComputer | null;
   readonly sessions: Pick<
     ProfileSessions,
     "sessions" | "compact" | "live" | "budget" | "yourLogin"
@@ -132,8 +137,8 @@ export interface AgentHead {
   readonly nextOnYourLogin: boolean | undefined;
   /** Its start waits on its computer, or gave up waiting: said in place of Working (heldOf). */
   readonly held: HeldShown | null;
-  /** Its computer, by name, where that has gone offline: what's written waits for that (waitsFor). */
-  readonly offline: string | null;
+  /** Its computer, where that has gone offline: what's written waits for that (waitsFor). */
+  readonly offline: AwayComputer | null;
   /** The next of its own timers, where it can still come to it (timerOf). */
   readonly timer: TimerShown | null;
   /** What its subagents are on now (tasksOf); null for none. */
@@ -274,6 +279,10 @@ export function headerOf(
     readonly now: number;
     /** When the newest message to it that it hasn't read was sent: a wake the page knows of itself. */
     readonly sentAt?: number | null | undefined;
+    /** Messages it hasn't read yet, by whom and when: one from whoever its idle goal waits for is the word it needed. */
+    readonly unread?:
+      | readonly { readonly from: string; readonly at: number }[]
+      | undefined;
   },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off,
    * or full, and whose it is. */
@@ -357,7 +366,13 @@ export function headerOf(
           ? { ...own, unbegun: true as const }
           : own);
   const { goal } = a;
-  const wrote = at.sentAt ?? null;
+  const person = a.chain.at(-1) ?? a.creator;
+  const written =
+    goal !== null &&
+    (at.unread ?? []).some(
+      ({ from, at: wroteAt }) =>
+        wroteAt >= goal.stateAt && (from === goal.setBy || from === person),
+    );
   const stateKnown =
     sessions !== null || gone || halt !== null || personLeft || unavailable;
   const stands = !stateKnown
@@ -392,12 +407,9 @@ export function headerOf(
               (at.fundedAt ?? 0)
               ? at.fundedAt
               : null),
-          // What the page has of it: a message to it since its turn ended with its goal not done.
-          writtenSince:
-            wrote !== null && goal !== null && wrote >= goal.stateAt
-              ? true
-              : undefined,
-          person: a.chain.at(-1) ?? a.creator,
+          // As its row has it: only from whoever set the goal, or heads its chain.
+          writtenSince: written ? true : undefined,
+          person,
           viewer: viewer.login,
         },
         at.now,
@@ -419,7 +431,7 @@ export function headerOf(
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
     held,
-    offline: a.offline?.computer ?? null,
+    offline: a.offline,
     timer: gone || halt !== null || personLeft ? null : timerOf(a.timer, shown),
     tasks: tasksOf(a.tasks, login, live, shown),
     owner: a.agent.owner,
@@ -670,14 +682,14 @@ export function waitsFor(
     // Waiting for a sign-in, it asked nobody anything: what's written waits for the sign-in too (githost#639).
     return `${h.short} reads this once ${h.state.question.signIn ? (h.state.question.mine ? "you've signed in to Claude on its computer" : "somebody has signed in to Claude on its computer") : h.state.question.mine ? "you've answered it" : "its question is answered"}.`;
   if (h.state.lost !== undefined)
-    return `${h.short} reads this when ${h.state.lost.computer} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
+    return `${h.short} reads this when ${h.state.lost.called} is back${canMove ? ", or when it starts somewhere else" : ""}.`;
   // What's sent has githost try sooner than it was going to.
   if (h.state.trying === true)
     return `Once you send this, githost tries to start ${h.short} again, within a minute or so.`;
   if (!h.stateKnown || h.state.why !== null) return null;
   // Asleep, woken and not started, or at work as githost last heard: its computer isn't there to read it (githost#926).
   if (h.offline !== null)
-    return `${h.short}'s computer, ${h.offline}, is offline. ${h.short} reads this once ${h.offline} is back, or when it starts somewhere else.`;
+    return `${isOffline(h.offline, `${h.short}'s`)}. ${h.short} reads this once ${h.offline.called} is back, or when it starts somewhere else.`;
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack !== null)
     return `${h.short} hasn't read that answer yet. It reads this with it.`;

@@ -1306,8 +1306,11 @@ tr.ch-del {
     flex: none;
   }
   /* Two names fit across, and whoever waits for its person mustn't be the one out of sight. */
-  .mc-who li:has(.label-attention) {
+  .mc-who li:has(.state) {
     order: -1;
+  }
+  .mc-who li.yours {
+    order: -2;
   }
   .mc-who-n {
     max-inline-size: 12ch;

@@ -5,6 +5,7 @@
 // alarm sends the audit log's copies and runs auto-archive. Each call is one transaction over its own
 // rows, and what it reaches beyond them (the owner's Tenant, an item's Repo, the directory) it reaches in the request, a fixed number
 // of times (projects-routes.ts).
+import { alarmAt } from "@githost/lib/alarm-at";
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import {
@@ -664,14 +665,15 @@ class ProjectDomain extends DurableObject<Env> {
    * Project or field is over, and at once while open_values has pages left.
    */
   private async schedule(): Promise<void> {
+    const now = Date.now();
     if (ProjectsSql.selectDeletion(this.sql)?.ending === true) {
       // What's left is the alarm's (end), at the time it set.
       if ((await this.ctx.storage.getAlarm()) === null)
-        await this.ctx.storage.setAlarm(Date.now());
+        await this.ctx.storage.setAlarm(alarmAt(now, now));
       return;
     }
     const dues = [
-      ProjectsSql.openValuesPending(this.sql) ? Date.now() : null,
+      ProjectsSql.openValuesPending(this.sql) ? now : null,
       ProjectsOps.archiveNext(this.sql),
       ProjectsOps.relistNext(this.sql),
       ProjectsOps.endNext(this.sql),
@@ -679,7 +681,7 @@ class ProjectDomain extends DurableObject<Env> {
     ].filter((at) => at !== null);
     if (dues.length === 0) return;
     // One that's due already is due now: an alarm can't be set for 0.
-    const due = Math.max(Math.min(...dues), Date.now());
+    const due = alarmAt(Math.min(...dues), now);
     const at = await this.ctx.storage.getAlarm();
     if (at === null || at > due) await this.ctx.storage.setAlarm(due);
   }

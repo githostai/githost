@@ -28,10 +28,12 @@ import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql"
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
+import listingOfflineOf0001 from "../../../migrations/listing-offline-of/0001-of.sql";
 import listingActed0001 from "../../../migrations/listing-acted/0001-acted.sql";
 import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
 import listingTrying0001 from "../../../migrations/listing-trying/0001-trying.sql";
 import listingUnbegun0001 from "../../../migrations/listing-unbegun/0001-unbegun.sql";
+import listingWindow0001 from "../../../migrations/listing-window/0001-window.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -39,6 +41,7 @@ import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sq
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Needs from "../needs/needs.ts";
+import * as Standing from "./standing.ts";
 import type * as NeedsActor from "../needs/needs-actor.ts";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
@@ -244,6 +247,20 @@ const listingMigrations: readonly Migration[] = [
     name: "unbegun",
     sql: listingUnbegun0001,
   },
+  // The window it's asleep in, on somebody's own computer: one more column, an aspect of its own.
+  {
+    aspect: "listing-window",
+    version: 1,
+    name: "window",
+    sql: listingWindow0001,
+  },
+  // Whose the computer is that it waits for: one more column, an aspect of its own.
+  {
+    aspect: "listing-offline-of",
+    version: 1,
+    name: "of",
+    sql: listingOfflineOf0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -313,7 +330,7 @@ const COLUMNS =
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
   "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, " +
-  "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_trying AS runTrying, acted_at AS actedAt";
+  "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_offline_of AS runOfflineOf, run_trying AS runTrying, run_window AS runWindow, acted_at AS actedAt";
 
 type Row = {
   readonly accountId: number;
@@ -390,7 +407,9 @@ type Row = {
   readonly goalIdleSince: number | null;
   readonly runOffline: string | null;
   readonly runOfflineSince: number | null;
+  readonly runOfflineOf: number | null;
   readonly runTrying: string | null;
+  readonly runWindow: string | null;
   readonly actedAt: number | null;
 };
 
@@ -409,7 +428,16 @@ function tellPerson(sql: SqlStorage, person: number, now: number): void {
 }
 
 /** What of a row a person may be told, or that says who's told: its agent, and whom it's for. */
-interface Needing extends Needs.Facts {
+interface Needing {
+  readonly stoppedAt: number | null;
+  readonly revokedAt: number | null;
+  readonly incidentCause: string | null;
+  readonly incidentUntil: number | null;
+  readonly runState: string;
+  readonly runWindow: string | null;
+  readonly runAsksOn: string | null;
+  readonly runAsksThing: string | null;
+  readonly goalIdleSince: number | null;
   readonly path: string;
   readonly headId: number | null;
   readonly creatorId: number | null;
@@ -446,6 +474,8 @@ const toldOf = (r: Needing): string =>
         r.goalIdleSince,
         // Only of one that asked is it said that it goes on, so no other's turns tell anybody anything.
         r.needs === "asks" && Needs.inTurn(r),
+        // Written to in a closed window, it doesn't read that until the window's open, so its person is told (githost#981).
+        r.needs === "idle" && r.runState === "asleep" ? r.runWindow : null,
       ]);
 
 /**
@@ -534,11 +564,67 @@ const FILLED =
 
 type FilledRow = Pick<
   Row,
-  | Exclude<keyof Needs.Facts, "goalIdleSince" | "runResting">
   | "accountId"
   | "headId"
   | "path"
+  | "stoppedAt"
+  | "revokedAt"
+  | "incidentCause"
+  | "incidentUntil"
+  | "runState"
+  | "runAsks"
+  | "runAsksOn"
+  | "runAsksThing"
+  | "goalState"
+  | "goalSetBy"
 >;
+
+/**
+ * `needs` is kept, and nothing rewrites a row as time passes: so it never says that something is late. Whoever reads
+ * it works that out from until when (needs.ts).
+ */
+const UNTIMED = 0;
+
+/** What the fill's columns say of it: nothing of its turns, nor since when anything stands. */
+const filledStands = (r: FilledRow): Standing.Stands<number> =>
+  Standing.ofRow(
+    {
+      revokedAt: r.revokedAt,
+      retiredAt: null,
+      run: {
+        state: runStateOf(r.runState),
+        since: null,
+        resting: null,
+        last: null,
+      },
+      asks:
+        r.runAsks === null
+          ? null
+          : {
+              account: r.runAsks,
+              at: 0,
+              on: r.runAsksOn,
+              thing: r.runAsksThing,
+            },
+      held:
+        r.goalState === null || r.goalSetBy === null
+          ? null
+          : {
+              state: r.goalState,
+              setBy: r.goalSetBy,
+              idleSince: null,
+              claim: null,
+            },
+      stop: r.stoppedAt === null ? null : { at: r.stoppedAt },
+      incident:
+        r.incidentCause === null
+          ? null
+          : { cause: r.incidentCause, since: 0, until: r.incidentUntil },
+      // The fill's columns don't have it; the row's next change does.
+      offline: null,
+    },
+    UNTIMED,
+  );
 
 /** What each row needs, for a listing kept before it was: only rows with something to say are written. */
 function fillNeeds(sql: SqlStorage, now: number): void {
@@ -551,11 +637,7 @@ function fillNeeds(sql: SqlStorage, now: number): void {
         "OR run_asks IS NOT NULL OR goal_state = 'says_done' OR run_state = 'unheard')",
     )
     .toArray()) {
-    const { need, who } = Needs.needOf({
-      ...r,
-      runResting: null,
-      goalIdleSince: null,
-    });
+    const { need, who } = filledStands(r);
     if (need === null) continue;
     sql
       .exec(
@@ -656,8 +738,26 @@ function machineOf(r: Row): Listing.Machine | null {
 const restsAt = (state: Listing.RunState, r: Row): boolean =>
   state === "asleep" || (state === "running" && r.runResting !== null);
 
+const runStateOf = (state: string): Listing.RunState =>
+  RUN_STATES.find((s) => s === state) ?? "none";
+
+/** What the agent needs, as its row says how it stands: what `needs` and `needs_who` keep, for the lists to search by. */
+function neededBy(r: Row): Pick<Standing.Stands<number>, "need" | "who"> {
+  const row = fromRow(r);
+  // The row's own word for since when its goal is idle: `held` has it only once this has said it's what it needs.
+  const held =
+    row.held === null ? null : { ...row.held, idleSince: r.goalIdleSince };
+  const stands = Standing.ofRow({ ...row, held, machine: null }, UNTIMED);
+  // A computer that's offline, or a try githost makes by itself: nothing went wrong and nobody has anything to do, so
+  // the lists of what needs somebody leave it out (githost#944). What would need them otherwise, as a goal not done,
+  // doesn't yet either.
+  const quiet =
+    stands.need === "waits" && row.incident === null && row.asks === null;
+  return quiet ? { need: null, who: null } : stands;
+}
+
 function fromRow(r: Row): Listing.Row {
-  const state = RUN_STATES.find((s) => s === r.runState) ?? "none";
+  const state = runStateOf(r.runState);
   return {
     accountId: r.accountId,
     login: r.login,
@@ -727,10 +827,17 @@ function fromRow(r: Row): Listing.Row {
     offline:
       state !== "asleep" || r.runOffline === null || r.runOfflineSince === null
         ? null
-        : { computer: r.runOffline, since: r.runOfflineSince },
+        : {
+            account: r.runOfflineOf,
+            computer: r.runOffline,
+            since: r.runOfflineSince,
+          },
     ...(state !== "asleep" || r.runTrying === null
       ? {}
       : { trying: Listing.tryingOf(JSON.parse(r.runTrying)) }),
+    ...(state !== "asleep" || r.runWindow === null
+      ? {}
+      : { window: JSON.parse(r.runWindow) as Listing.WindowKept }),
     spend:
       r.spent === null
         ? null
@@ -1033,7 +1140,7 @@ function patch(
   const set = { ...(typeof patchOf === "function" ? patchOf(held) : patchOf) };
   const current: Readonly<Record<string, unknown>> = held;
   if (Object.keys(set).every((n) => current[camel(n)] === set[n])) return;
-  const needed = Needs.needOf({ ...held, ...byName(set) });
+  const needed = neededBy({ ...held, ...byName(set) });
   if (needed.need !== held.needs) set["needs"] = needed.need;
   if (needed.who !== held.needsWho) set["needs_who"] = needed.who;
   const names = Object.keys(set);
@@ -1155,6 +1262,7 @@ function setRun(
   stopped: Ingest.AgentStopped | null,
   offline: Ingest.AgentOffline | null,
   trying: Listing.Trying | null,
+  window: Listing.WindowKept | null,
   at: number,
 ): boolean {
   let changed = false;
@@ -1207,7 +1315,9 @@ function setRun(
         incident_until: stopped?.until ?? null,
         run_offline: offline?.computer ?? null,
         run_offline_since: offline?.since ?? null,
+        run_offline_of: offline?.account ?? null,
         run_trying: trying === null ? null : JSON.stringify(trying),
+        run_window: window === null ? null : JSON.stringify(window),
         acted_at: actedBy(held, run, offline, at),
         // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
         // has it there: one that asks with no status since it was made isn't left at the back (githost#681).

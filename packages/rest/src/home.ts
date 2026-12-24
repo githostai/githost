@@ -7,6 +7,7 @@ import { accountsByIds, isAgentId, namedByIds } from "@githost/directory/read";
 import * as Ending from "@githost/auth/ending";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
+import { LATE_MS } from "@githost/lib/standing";
 import { unheardWhy } from "@githost/lib/unheard";
 import * as Tenant from "@githost/repo/tenant";
 import { viewSources } from "@githost/repo/tenant";
@@ -296,8 +297,8 @@ export async function homeNeeds(
     tenantId: viewer,
   });
   const passed = (until: number | null): boolean =>
-    until !== null && until <= now;
-  // One that should have gone on by itself by now, and hasn't, is waiting for somebody.
+    until !== null && until + LATE_MS <= now;
+  // One that should have gone on by itself a while ago, and hasn't, is waiting for somebody.
   // One that isn't heard from may come back by itself, until it's late (lib's unheard.ts): two whys of one need.
   const all = standings.flatMap((s) =>
     s.agents.map((a) =>
@@ -364,6 +365,9 @@ export async function homeNeeds(
       ...agents.flatMap((a) => [a.agentId, a.lead, a.startedBy]),
       ...groups.flatMap((g) => [g.lead, g.about]),
     ].flatMap((id) => (id !== null && isAgentId(id) ? [id] : [])),
+    ...agents.flatMap((a) =>
+      a.window === undefined ? [] : [a.window.account],
+    ),
   ]);
   const bot = (id: number) => {
     const login = named.get(id)?.login ?? null;
@@ -431,6 +435,16 @@ export async function homeNeeds(
       message_id: a.message,
       // How many more questions of its own wait for the reader, in messages and comments.
       other_questions_count: a.others ?? 0,
+      // For one stopped with its goal not done, asleep in a Claude Code window that githost can't open: whose computer
+      // it's on (`owner` null: that person isn't found), and its name where it's the reader's own.
+      window:
+        a.window === undefined
+          ? null
+          : {
+              yours: a.window.account === viewer,
+              owner: accounts.get(a.window.account)?.login ?? null,
+              computer: a.window.computer,
+            },
     })),
   };
 }

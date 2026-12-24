@@ -2,13 +2,10 @@
 // agent's page, its sessions and whatever else reads its account say how it is from here. Its owner's home has a reader
 // of its own, for the lists. What a viewer isn't told is not known here, and never "no".
 import * as Ending from "@githost/auth/ending";
-import type * as Session from "@githost/auth/session";
 import { isCause } from "@githost/lib/causes";
 import {
-  ranOut,
   standingWords,
   standsOf,
-  type Standing,
   type StandingFacts,
   type StandingGoal,
   type StandingHold,
@@ -18,8 +15,10 @@ import {
 import type { AgentSession, Budget } from "../sessions";
 import { didntStart, restingSince, workingSince } from "./agent-state.ts";
 import type { HeldShown } from "./agent-header";
+import type { LostComputer } from "./away-computer";
 import type { AgentHalt } from "./profile";
 import type { RestShown } from "./rest-words";
+import { standsMark } from "./stands-mark.ts";
 
 /** What its page read of it, as far as how it stands goes. */
 export interface AccountRead {
@@ -39,7 +38,7 @@ export interface AccountRead {
     readonly budget: Budget | null;
   } | null;
   readonly neverRan: boolean;
-  readonly lost: Session.Lost | null;
+  readonly lost: LostComputer | null;
   /** Its start waits on a machine, or gave up waiting (agent-header.ts heldOf, askedOf). */
   readonly held: HeldShown | null;
   /** Since when it's being woken, or funded and on its way up; null for neither. */
@@ -98,7 +97,12 @@ function holdOf(a: AccountRead): StandingHold | null {
   if (live.queued) return { cause: "no-place", since: live.since, until: null };
   if (live.state !== "asleep") return null;
   if (lost !== null)
-    return { cause: "machine-lost", since: live.since, until: lost.movesAt };
+    return {
+      cause: "machine-lost",
+      since: lost.since,
+      until: lost.movesAt,
+      passes: true,
+    };
   if (live.asleepWhy !== null)
     return {
       cause: causeIn(live.asleepWhy.cause),
@@ -223,39 +227,14 @@ export function accountFacts(a: AccountRead): StandingFacts<string> {
 export const standsHere = (a: AccountRead, now: number): Stands<string> =>
   standsOf(accountFacts(a), now);
 
-/** The mark and color a state has, as a StateLabel's session state (components/states.ts). One left out doesn't compile. */
-const MARKS: Readonly<Record<Standing, string>> = {
-  working: "running",
-  starting: "starting",
-  asking: "waiting",
-  "says-done": "waiting",
-  "goal-not-done": "idle",
-  waiting: "waiting",
-  "goes-on": "waiting",
-  stuck: "failed",
-  unheard: "unheard",
-  resting: "done",
-  ended: "none",
-  "didnt-start": "none",
-  "not-started": "none",
-  stopped: "none",
-  revoked: "none",
-  retired: "none",
-  unavailable: "unavailable",
-};
-
 /** How it stands as a StateLabel: amber where it needs somebody, and quiet where it goes on by itself. */
-export function standsLabel(
-  s: Stands<string>,
-  reader: string | null,
+export function standsLabel<W extends number | string>(
+  s: Stands<W>,
+  reader: W | null,
+  /** Whoever it waits for, where the reader knows them by id. */
+  name: string | null = typeof s.who === "string" ? s.who : null,
 ): { readonly state: string; readonly label: string } {
-  const { label } = standingWords(s, reader, s.who);
-  const yours = reader !== null && s.who === reader;
-  const state =
-    yours && (s.is === "asking" || s.is === "says-done" || s.is === "waiting")
-      ? "asking"
-      : s.is === "stuck" && ranOut(s.cause)
-        ? "exhausted"
-        : MARKS[s.is];
+  const { label } = standingWords(s, reader, name);
+  const state = standsMark(s, reader !== null && s.who === reader);
   return { state, label };
 }
