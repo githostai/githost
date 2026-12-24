@@ -267,13 +267,13 @@ const listingMigrations: readonly Migration[] = [
     name: "of",
     sql: listingOfflineOf0001,
   },
-  // A machine that comes with a live session: the indexes the codespace lists walk, after agent_listing's run_state.
   {
     aspect: "listing-team-live",
     version: 1,
     name: "index",
     sql: listingTeamLive0001,
   },
+  // A machine that comes with a live session: the indexes the codespace lists walk, after agent_listing's run_state.
   {
     aspect: "listing-machine-live",
     version: 1,
@@ -2079,7 +2079,7 @@ function deletionCounts(sql: SqlStorage): Counted {
     .one();
 }
 
-/** Whether anybody below `lead` is at work; undefined where nobody answers to it. Reads one of them, and at most TEAM_LOOK + 1 with a session up. */
+/** Whether anybody below `lead` is at work, which one whose start is held or waits for a place isn't; undefined where nobody answers to it. Reads one of them, and at most TEAM_LOOK + 1 with a session up. */
 function teamOf(
   sql: SqlStorage,
   lead: Pick<Listing.Row, "accountId" | "path">,
@@ -2095,8 +2095,10 @@ function teamOf(
   if (any.length === 0) return undefined;
   const { up, working } = sql
     .exec<{ up: number; working: number | null }>(
-      "SELECT COUNT(*) AS up, MAX(run_state = 'starting' OR (run_resting IS NULL AND run_asks_on IS NOT 'session')) AS working " +
-        "FROM (SELECT run_state, run_resting, run_asks_on FROM agent_listing INDEXED BY agent_listing_team_live " +
+      "SELECT COUNT(*) AS up, MAX(CASE run_state " +
+        "WHEN 'starting' THEN run_asks_on IS NOT 'codespace' AND run_asks_on IS NOT 'computer' AND machine_state IS NOT 'Queued' " +
+        "ELSE run_resting IS NULL AND run_asks_on IS NOT 'session' END) AS working " +
+        "FROM (SELECT run_state, run_resting, run_asks_on, machine_state FROM agent_listing INDEXED BY agent_listing_team_live " +
         "WHERE path > ? AND path < ? AND run_state IN ('starting', 'running') LIMIT ?)",
       from,
       to,
