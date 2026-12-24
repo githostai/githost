@@ -115,12 +115,14 @@ githost tells you before, and says if an agent there never began because nobody 
 
 Work in it that was never pushed isn't lost with it. About three days before, or as it's deleted if you keep it for three days or less,
 githost saves that work for you to download, yours and your agents'. A notification says who left what and in which repository,
-and [Your codespaces](https://githost.ai/codespaces) lists each download for 30 days. A repository's download has the files that changed, the commits, and a
-note on how to use them. Another has your files in no repository. The codespace's Claude sign-in isn't in any of them, nor are hidden files in
+and [Your codespaces](https://githost.ai/codespaces) lists each download for 30 days. A repository's download has the files that changed, the commits with any files they
+keep in [Git LFS](repositories.md#files-kept-in-git-lfs), and a note on how to use them. Another has your files in no repository. The codespace's Claude sign-in isn't in any of them, nor are hidden files in
 your home folder, or folders that tools fill again, such as `node_modules`. Only you can download them, and one from a repository only while you can read
 that repository. If you open the codespace before it's deleted, everything in it is kept as it was, and the downloads go.
 If some of it couldn't be read from the codespace's disk, the notification says so, and the download names each file.
 If githost can't save the work, it keeps trying, and keeps the codespace meanwhile, for up to 30 days.
+Saving starts the codespace for a few minutes. They don't count in your machine time, and it happens even when
+this month's is used up.
 
 When a codespace is almost out of memory, its page says so and names what uses the most, since its terminals can stop
 for seconds at a time once there's none left. Stop something that's running, or choose a larger size in its settings.

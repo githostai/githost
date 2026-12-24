@@ -32,6 +32,21 @@ async function savePage(
   ).json<Wiki.Saved>();
 }
 
+/**
+ * `POST /wiki/publish` in the wiki `wikiId`: a branch of it merged into the default one, by the caller.
+ * Changes to the same lines answer `published: false` with the files, never an error. Thrown: 404, 403,
+ * 409 (the branch isn't at `expected`, or the wiki moved meanwhile), 422 (a push hook's refusal).
+ */
+async function publish(
+  access: CollabAccess,
+  wikiId: number,
+  ask: Wiki.Publish,
+): Promise<Wiki.Published> {
+  return (
+    await callRepo(access, wikiId, "POST", "/wiki/publish", ask)
+  ).json<Wiki.Published>();
+}
+
 /** `GET /wiki/pages` in the wiki `wikiId`: its pages by name (a reader may). Thrown: 404. */
 async function pages(
   access: CollabAccess,
@@ -59,4 +74,4 @@ async function search(
   ).json<Wiki.Found>();
 }
 
-export { make, pages, savePage, search };
+export { make, pages, publish, savePage, search };

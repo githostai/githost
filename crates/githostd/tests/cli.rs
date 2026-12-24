@@ -380,7 +380,13 @@ fn leaving_ends_with_how_to_delete_the_program() {
         let bin = p.0.join(".local/bin");
         std::fs::create_dir_all(&bin).unwrap();
         let program = bin.join("githost-runner");
-        std::fs::copy(env!("CARGO_BIN_EXE_githost-runner"), &program).unwrap();
+        // By a process of its own: a program another test starts just then would inherit the copy while it's open to be
+        // written, and Linux runs no file that is (ETXTBSY).
+        let copied = Command::new("cp")
+            .arg(env!("CARGO_BIN_EXE_githost-runner"))
+            .arg(&program)
+            .status();
+        assert!(copied.unwrap().success());
         if another {
             let project = p.0.join(".githost-runner/projects/40438a6cd9303da5-harbor");
             std::fs::create_dir_all(&project).unwrap();

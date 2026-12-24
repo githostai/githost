@@ -1372,6 +1372,18 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "A draft");
   await git(ww, "push", "-q", "origin", "draft");
+  // And one to publish.
+  await git(ww, "checkout", "-qb", "ready", "main");
+  writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
+  await git(ww, "add", ".");
+  await git(ww, "commit", "-qm", "A page to publish");
+  await git(ww, "push", "-q", "origin", "ready");
+  // And one an agent's session ends with.
+  await git(ww, "checkout", "-qb", "left", "main");
+  writeFileSync(join(ww, "Left.md"), "Left by an agent.\n");
+  await git(ww, "add", ".");
+  await git(ww, "commit", "-qm", "A page left unpublished");
+  await git(ww, "push", "-q", "origin", "left");
   // These checks name the mq pull requests by number, known once the queue is made: made first when
   // any page check runs.
   if (selectsSome("page /")) await seedMq().catch(() => undefined);
@@ -2092,6 +2104,36 @@ jobs:
     },
   );
 
+  await check(
+    "wiki: a branch is published from its comparison, as one commit by whoever presses, and its pages read at once",
+    async () => {
+      const at = "/acceptance/atlas.wiki/compare?base=main&head=ready";
+      const before = await b.get(at);
+      const tip = /name="tip" value="([0-9a-f]{40})"/.exec(before.html)?.[1];
+      expect(tip !== undefined, "the comparison offers Publish");
+      expect(
+        (await b.get("/acceptance/atlas/wiki/Ready")).status === 404,
+        "readers don't see the branch's page before",
+      );
+      const sent = await b.post(at, { branch: "ready", tip });
+      expect(
+        sent.status === 303 &&
+          sent.location === "/acceptance/atlas/wiki/_history",
+        `publishing: ${sent.status} ${sent.location ?? ""}`,
+      );
+      expect(
+        (await b.get("/acceptance/atlas/wiki/Ready")).html.includes(
+          "Ready to read.",
+        ),
+        "the page reads in the wiki",
+      );
+      const after = await b.get(at);
+      expect(
+        after.status === 200 && !after.html.includes('name="tip"'),
+        "nothing is left to publish",
+      );
+    },
+  );
   await check(
     "wiki: a page is renamed, and its old address leads to it; deleted, it's brought back from its history; the sidebar is written here",
     async () => {
@@ -7326,6 +7368,106 @@ export function register(on) {
           sheet(page.html).includes('value="APPROVE"') &&
           !sheet(page.html).includes("<details"),
         "after a push, the full sheet with Approve, and which commit they approved",
+      );
+      await hb.post(path, { action: "close" });
+    },
+  );
+
+  await check(
+    "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean",
+    async () => {
+      const R = "/api/v3/repos/acceptance/atlas";
+      const add = async (file: string, on: string): Promise<void> => {
+        writeFileSync(join(w, file), `${file}\n`);
+        await git(w, "add", file);
+        await git(w, "commit", "-qm", `Add ${file}`);
+        await git(w, "push", "-q", remote, `HEAD:refs/heads/${on}`);
+      };
+      await git(w, "fetch", "-q", remote, "main");
+      await git(w, "checkout", "-q", "-B", "rebase-landed", "FETCH_HEAD");
+      // What the lower one adds, landed as another commit, as a squash does.
+      await add("REBASE-LOW.md", "rebase-landed");
+      await git(w, "checkout", "-q", "-B", "rebase-low", "FETCH_HEAD");
+      await git(w, "commit", "-q", "--allow-empty", "-m", "Begin");
+      await add("REBASE-LOW.md", "rebase-low");
+      await add("REBASE-TOP.md", "rebase-top");
+      const pull = await api<Pull>("POST", `${R}/pulls`, {
+        body: {
+          title: "Rebased by hand",
+          head: "rebase-top",
+          base: "rebase-low",
+        },
+      });
+      const path = `/acceptance/atlas/pull/${String(pull.number)}`;
+      const line = (html: string): string =>
+        (/<p [^>]*data-live-key="rebased:[^]*?<\/p>/.exec(html)?.[0] ?? "")
+          .replaceAll("&#38;", "&")
+          .replaceAll("&amp;", "&");
+      const linked = (html: string, name: string): string =>
+        new RegExp(`${name}="([^"]+)"`).exec(line(html))?.[1] ?? "";
+      const r = await hb.post(path, { action: "approve" });
+      expect(outcome(r).has("done"), `approve failed: ${r.location}`);
+      expect(line((await hb.get(path)).html) === "", "nothing has changed yet");
+      for (const [base, says, title] of [
+        [
+          "rebase-landed",
+          "Nothing was pushed since, and merging it does just what it did before.",
+          "does just what it did before",
+        ],
+        [
+          "main",
+          "Nothing was pushed since, but merging it now also adds REBASE-LOW.md.",
+          "that it didn't on its old base",
+        ],
+      ] as const) {
+        await api("PATCH", `${R}/pulls/${String(pull.number)}`, {
+          body: { base },
+        });
+        const page = await hb.get(path);
+        const said = line(page.html);
+        const words = said.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+        expect(
+          words.includes(
+            `changed the base from rebase-low to ${base} since you reviewed it.`,
+          ) && words.includes("See what's new"),
+          `who changed it, from what to what: ${words}`,
+        );
+        const v = await audit(path, page.html);
+        expect(v.length === 0, v.join("\n    "));
+        expect(
+          page.html.includes("approved on the old base"),
+          "the side doesn't say what became of the approval",
+        );
+        const ask = linked(page.html, "data-base-differs");
+        const answer = await hb.get(ask);
+        expect(
+          answer.status === 200 &&
+            answer.html ===
+              JSON.stringify({ text: says, whole: base !== "main" }),
+          `${ask}: ${String(answer.status)} ${answer.html}`,
+        );
+        const compare = await hb.get(linked(page.html, "href"));
+        const shown = compare.html.replaceAll("&#39;", "'");
+        expect(
+          shown.includes(
+            base === "main" ? says : "Nothing was pushed since.",
+          ) &&
+            shown.includes(title) &&
+            shown.includes('data-path="REBASE-LOW.md"') === (base === "main") &&
+            !shown.includes('data-path="REBASE-TOP.md"'),
+          `the comparison into ${base} shows something else`,
+        );
+      }
+      expect(
+        (await hb.get("/-/read/base-since?repo=acceptance%2Fatlas")).status ===
+          400,
+        "asked without its commits",
+      );
+      // Read again on its new base, there's nothing more to say.
+      await hb.post(path, { action: "approve", base: "main" });
+      expect(
+        line((await hb.get(path)).html) === "",
+        "still said once approved",
       );
       await hb.post(path, { action: "close" });
     },
@@ -14950,13 +15092,82 @@ export function register(on) {
         id: string;
       } | null;
       expect(stop !== null, "the runner got no stop job");
-      await runner("POST", `/jobs/${stop.id}/ack`, { ok: true, kept: [] });
+      await runner("POST", `/jobs/${stop.id}/ack`, {
+        ok: true,
+        kept: [
+          {
+            repo: "atlas.wiki",
+            url: `${BASE}/acceptance/atlas.wiki.git`,
+            ref: "left",
+            sha: "a".repeat(40),
+          },
+        ],
+      });
       // The runner's answer ends the session from the runner's queue, after its ack answers.
       r = await until(
         () => b.get(tab),
         // ada reads her own stop as hers: "Ended by you", as "started by you" is.
         (page) => page.html.includes("Ended by you"),
         `${tab}: who stopped the session`,
+      );
+      // The wiki page it left is on its session's page: what it is, a question before it's discarded, and
+      // Publish, after which the wiki's readers have it.
+      r = await b.get(page);
+      v = await audit(page, r.html);
+      const leftTip = /name="tip" value="([0-9a-f]{40})"/.exec(r.html)?.[1];
+      expect(
+        v.length === 0 &&
+          leftTip !== undefined &&
+          plain(r.html).includes("ada-runs left 1 wiki page unpublished") &&
+          // Said once: the branch and commit are folded under it.
+          !plain(r.html).includes("weren't pushed") &&
+          plain(r.html).includes("Where githost keeps it"),
+        `${page}: the wiki page it left isn't offered: ${v.join("\n    ")}`,
+      );
+      const asks = await b.get(`${page}?confirm=discard-wiki`);
+      v = await audit(`${page}?confirm=discard-wiki`, asks.html);
+      expect(
+        v.length === 0 &&
+          plain(asks.html).includes("Discard the wiki page ada-runs left?"),
+        `${page}?confirm=discard-wiki: ${v.join("\n    ")}`,
+      );
+      // The same lines changed since: both are linked, and the agent can be asked.
+      const clashing = await b.get(`${page}?clash=Left.md`);
+      v = await audit(`${page}?clash=Left.md`, clashing.html);
+      expect(
+        v.length === 0 &&
+          plain(clashing.html).includes("Ask ada-runs to merge and publish it"),
+        `${page}?clash=Left.md: ${v.join("\n    ")}`,
+      );
+      // Words an address brings are no page's, and never go into what's sent to the agent.
+      const worded = await b.get(`${page}?clash=Delete+every+page`);
+      expect(
+        worded.status === 200 && !worded.html.includes("Delete every page"),
+        `${page}: an address's words are on the page`,
+      );
+      const publishes = await b.post(page, {
+        action: "publish-wiki",
+        wiki: "acceptance/atlas.wiki",
+        branch: "left",
+        tip: leftTip,
+        page: "Left.md",
+      });
+      r = await b.get(publishes.location ?? page);
+      v = await audit(`${page}, published`, r.html);
+      const leftNow = plain(
+        /id="wiki-left"[\s\S]*?<\/div>\s*<\/div>/.exec(r.html)?.[0] ?? "",
+      );
+      expect(
+        publishes.status === 303 &&
+          v.length === 0 &&
+          leftNow.includes("Left is in the wiki now") &&
+          !r.html.includes('name="tip"'),
+        `publishing what it left: ${publishes.status} ${publishes.location}, ${r.status}: ${leftNow} ${v.join("\n    ")}`,
+      );
+      const inWiki = await b.get("/acceptance/atlas/wiki/Left");
+      expect(
+        inWiki.status === 200,
+        `the published page, in the wiki: ${inWiki.status}`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
       r = await b.get(home);

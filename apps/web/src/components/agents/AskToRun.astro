@@ -97,7 +97,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks || untold ? "comment"
     <div class="ask-title">
       <h2 id={`${ID}-h`} role={open ? undefined : "status"}>{(asks && titled && open ? [title] : title.split(short)).map((t, i) => <>{i > 0 && <span class="ask-name">{short}</span>}{t}</>)}</h2>
       <p class="ask-meta">
-        {open && asks && titled && `${short} asks${on === null ? "" : `, on ${on}`} · `}{open && <>Asked <Time at={ask.since} format="words" />{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
+        {open && asks && titled && `${short} asks${on === null ? "" : `, on ${on}`} · `}{open && <>Asked <Time at={ask.firstAsked} format="words" />{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
         {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{whoDid} {asks ? (stands.kind === "allowed" ? "answered it" : "closed it") : stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.at} format="words" />.</>}
         {(stands.kind === "kept" || stands.kind === "ran") && by !== null && <>{whoDid} allowed it{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.kind === "ran" ? stands.allowedAt : stands.at} format="words" />{stands.kind === "ran" && <>, and it started <Time at={stands.at} format="words" /></>}.{stands.kind === "kept" && <> It's good for this, once, until <Time at={stands.until} format="day-time" />.</>}</>}
         {stands.kind === "taken-back" && <>The yes was taken back <Time at={stands.at} format="words" />, and {short} is told.</>}

@@ -1082,6 +1082,37 @@ fn what_a_revoked_agent_left_on_its_own_machine_is_bundled_and_nothing_is_pushed
     }
 }
 
+/// A folder's name can hold what a branch's may not, or be longer than one may be.
+#[test]
+fn a_worktree_in_a_folder_of_any_name_is_kept_on_a_branch_githost_takes() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-names");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let long = "a".repeat(250);
+    for (folder, named) in [("作業", ""), ("仕事", "-2"), (&long, &long[..100])] {
+        let beside = wd.join(folder);
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                beside.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(beside.join("wip.txt"), folder).unwrap();
+        let c = ctx(&fake, "t1", "ended/alice/20261216T150000Z");
+        let k = ended::keep(&wd, &beside, &c, &http());
+        assert_eq!(k.result, "kept", "{k:?}");
+        let on = format!("ended/alice/20261216T150000Z-{named}");
+        assert_eq!(k.ref_name, Some(on));
+    }
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
 /// Agents make linked worktrees, to work on several branches at once: beside the clone, or inside
 /// it. Each is found from the repository it shares, and keeps its own work on an ended branch named
 /// for its folder; one whose git folder is outside the agent's is refused. (githost.ai, prod-status:
