@@ -21,6 +21,7 @@ import type * as Merge from "../../src/merge/merge.ts";
 import * as RepoSql from "../../src/repo/repo-sql.ts";
 import type { Role } from "../../src/repo/actions.ts";
 import { MIGRATIONS, type RepoDomain } from "../../src/repo/repo-domain.ts";
+import type * as PullsTold from "../../src/pulls/pulls-told.ts";
 import type * as Repo from "../../src/repo/repo.ts";
 import { repo } from "./repo-values.ts";
 import { noEngine } from "./engine-fake.ts";
@@ -205,6 +206,16 @@ function queued(
     .toArray();
 }
 
+/** What's queued for an agent's Account of what was done on its pull requests, in order. */
+function toldOf(access: Repo.ContextAccess): PullsTold.Message[] {
+  return access.context.sql
+    .exec<{ payload: string }>(
+      "SELECT payload FROM actor_queue WHERE type = 'pulls/told' ORDER BY messageId",
+    )
+    .toArray()
+    .map((m) => JSON.parse(m.payload) as PullsTold.Message);
+}
+
 /** The event types appended so far, in order. */
 function eventTypes(access: Repo.ContextAccess): string[] {
   return EventsSql.selectAfter(access.context.sql, 0, 1000).map((e) => e.type);
@@ -224,4 +235,5 @@ export {
   thrown,
   eventTypes,
   queued,
+  toldOf,
 };

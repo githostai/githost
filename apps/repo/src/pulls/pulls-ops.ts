@@ -44,6 +44,7 @@ import * as PullsLines from "./pulls-lines.ts";
 import * as PullsApplied from "./pulls-applied.ts";
 import * as PullsBaseRead from "./pulls-base-read.ts";
 import * as PullsSql from "./pulls-sql.ts";
+import * as PullsTold from "./pulls-told.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import { isEnded } from "../refs/refs.ts";
@@ -1356,6 +1357,8 @@ function recordMerged(
   merged: PullsSql.MergedHere,
   /** What of the base's rule the merger skipped, said on the timeline's merge; null: nothing. */
   bypass: Issues.Bypass | null,
+  /** When they said to, where that was before: they turned on auto-merge, or entered it in the queue. */
+  saidAt: number = merged.at,
 ): void {
   const row = mustPullRow(access, number);
   if (row.mergedAt !== null)
@@ -1403,6 +1406,13 @@ function recordMerged(
     merged.at,
   );
   refreshWaiting(access, number);
+  PullsTold.tell(access.context.sql, {
+    what: "merged",
+    agentId: mustIssueRow(access, number).authorId,
+    by: merged.by.accountId,
+    number,
+    at: saidAt,
+  });
   PullsCommits.want(access.context.sql);
   LfsBorrow.merged(access.context.sql, number);
 }
@@ -1830,19 +1840,30 @@ function settleReview(
   const tell = asked.tell ?? reviewTell();
   const mentions = newlyTold(tell, asked.mentions);
   IssuesSql.insertMentions(sql, row.number, mentions);
+  const answers = authorAnswered(
+    access,
+    acting,
+    row.number,
+    teams,
+    says || state !== "APPROVED",
+  );
   const heard = IssuesOps.heardBy(
     access,
     acting,
     row.number,
     mentions,
-    authorAnswered(
-      access,
-      acting,
-      row.number,
-      teams,
-      says || state !== "APPROVED",
-    ),
+    answers,
   );
+  // Only where the review wakes the agent: it may give back a goal it said was done, and nobody would be asked then.
+  if (state === "CHANGES_REQUESTED")
+    for (const agentId of answers)
+      PullsTold.tell(sql, {
+        what: "changes",
+        agentId,
+        by: acting.actor.accountId,
+        number: row.number,
+        at: now,
+      });
   PullsSql.insertReview(sql, {
     reviewId,
     number: row.number,

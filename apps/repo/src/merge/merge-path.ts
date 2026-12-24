@@ -792,7 +792,14 @@ function apply(
     };
     // Merged past what the rule would hold it for: on the timeline's merge, and in the audit log
     // with it.
-    PullsOps.recordMerged(access, as.acting, number, merged, gate.bypass);
+    PullsOps.recordMerged(
+      access,
+      as.acting,
+      number,
+      merged,
+      gate.bypass,
+      as.auto === true ? MergeSql.selectEnabledAt(sql, number) : undefined,
+    );
     AuditBypass.recordSkips(
       access,
       gate.bypass === null
@@ -1185,6 +1192,7 @@ function queueApplyLand(
     },
     // The queue merges what it judged held by the rule: it skips nothing.
     null,
+    ask.enqueuedAt,
   );
   if (pull !== undefined && pull.headRepoId === access.context.entity.repoId)
     RefsOps.deleteMergedHead(
