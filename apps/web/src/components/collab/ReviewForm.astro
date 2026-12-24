@@ -246,7 +246,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
      conflicts, a second sentence says so. */
   .rf-new { --lines: 2; display: block; min-block-size: calc(var(--lines) * 1lh); }
   .rf-new-conflict { --lines: 3; }
-  @media (max-width: 40rem) { .rf-new { --lines: 4; } .rf-new-conflict { --lines: 6; } }
+  @media (max-width: 40rem) { .rf-new { --lines: 3; } .rf-new-conflict { --lines: 5; } }
   .rf-discard { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding: 0 var(--pad-inline) var(--pad-inline); margin-top: calc(-1 * var(--space-inline)); }
   .rf-discard .hint { margin: 0; }
   .rf-choice:hover { border-color: var(--border-control); background: var(--bg-subtle); }

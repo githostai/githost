@@ -27,7 +27,7 @@ interface PullBaseDiffers {
 
 /** Files named each by itself, in at most so many characters: past either, they're counted, with where they are. */
 const NAMED_FILES = 3;
-const NAMED_LENGTH = 70;
+const NAMED_LENGTH = 50;
 
 const WHY = {
   conflict: (onto: string) => `it conflicts with ${onto}`,
