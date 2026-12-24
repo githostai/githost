@@ -1099,7 +1099,7 @@ fn keep_inner(
         repo_dir,
         &apart,
         ctx.limits,
-        Reads::All(&was),
+        Reads::All(&was, &known),
         &mut k.notes,
     )?;
     let left_out = std::mem::take(&mut snap.left_out);
@@ -2147,7 +2147,8 @@ pub const RUNNERS_OWN: &str = ".xdg";
 /// taken as that, at any size, and counts toward no limit, since it's in the clone's history already.
 #[derive(Clone, Copy)]
 enum Reads<'a> {
-    All(&'a Files),
+    /// With what githost has: a pointer it doesn't have may stand for a file that's only here.
+    All(&'a Files, &'a HashSet<ObjectId>),
     Names(&'a Files),
 }
 
@@ -2218,9 +2219,9 @@ fn snapshot(
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
-    let (was, reads) = match reads {
-        Reads::All(was) => (was, true),
-        Reads::Names(was) => (was, false),
+    let (was, known) = match reads {
+        Reads::All(was, known) => (was, Some(known)),
+        Reads::Names(was) => (was, None),
     };
     let mut snap = Snap {
         files: BTreeMap::new(),
@@ -2295,7 +2296,9 @@ fn snapshot(
             let mode = 0o100644;
             let before = was.get(rel).filter(|(m, _)| m & 0o170000 == 0o100000);
             if let Some((_, id)) = before
-                && (holds(repo, &path, md.len(), *id) || kept_in_lfs(repo, &path, md.len(), *id))
+                && (holds(repo, &path, md.len(), *id)
+                    || (known.is_some_and(|k| k.contains(id))
+                        && kept_in_lfs(repo, &path, md.len(), *id)))
             {
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());
@@ -2314,7 +2317,7 @@ fn snapshot(
                 }
                 return Ok(());
             }
-            if !reads {
+            if known.is_none() {
                 *total += md.len();
                 let unknown = ObjectId::null(gix::hash::Kind::Sha1);
                 snap.files.insert(rel.to_string(), (mode, unknown));

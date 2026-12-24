@@ -142,6 +142,7 @@ async function routeMerge(
             await MergeReviewers.reviewersToShow(access, [number]),
           ),
           number,
+          answer.teams,
         ),
       );
     }

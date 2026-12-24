@@ -1347,18 +1347,26 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
       ? await borrowedHead(call, call.headRepoId, needString(p, "head"))
       : null;
   const into = optString(p, "onto");
-  const [base, head, onto] =
+  const wasInto = optString(p, "wasOnto");
+  const [base, head, onto, wasOnto] =
     across === null
       ? into === undefined
         ? await resolveAll(call, [
             needString(p, "base"),
             needString(p, "head"),
           ] as const)
-        : await resolveAll(call, [
-            needString(p, "base"),
-            needString(p, "head"),
-            into,
-          ] as const)
+        : wasInto === undefined
+          ? await resolveAll(call, [
+              needString(p, "base"),
+              needString(p, "head"),
+              into,
+            ] as const)
+          : await resolveAll(call, [
+              needString(p, "base"),
+              needString(p, "head"),
+              into,
+              wasInto,
+            ] as const)
       : [await resolve(call, needString(p, "base")), across.head];
   const files = p.files;
   const path = optString(p, "path");
@@ -1376,6 +1384,8 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
     ...(path !== undefined ? { path } : {}),
     // onto: the branch a pull request goes into, whose own changes a rebased one is shown without.
     ...(onto === undefined ? {} : { onto: onto.oid }),
+    // wasOnto: where the branch it went into was as somebody read `base`, when that's another now.
+    ...(wasOnto === undefined ? {} : { wasOnto: wasOnto.oid }),
     ...whitespace(p),
   };
   type Compared = Omit<
@@ -1386,6 +1396,12 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
     across === null
       ? await engine<Compared>(call, "compare", params)
       : await engineAcross<Compared>(call, across.keys, "compare", params);
+  // An engine from before `wasOnto`, for the minutes a deploy takes: it compared something else.
+  if (wasOnto !== undefined && cmp.since?.fromStart === undefined)
+    return fail(
+      503,
+      "this comparison isn't available yet: try again in a few minutes",
+    );
   return {
     ...cmp,
     baseRef: base.ref,

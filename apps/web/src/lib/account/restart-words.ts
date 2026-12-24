@@ -1,6 +1,8 @@
 // What one press for several agents that hear nothing came to (needing.ts restartUnheard, githost#388), and how the page
 // after it says so while they come back (pages/agents/restarted.astro).
 
+import { isHeldStart, isQuestion, type Spoke } from "./spoke-words.ts";
+
 /** What a press for several came to, by the names people read. */
 export interface Restarted {
   /** By login: the page after the press looks them up. */
@@ -28,6 +30,26 @@ export function leftWords(r: Restarted): string {
 
 /** How one stands since the press: still starting, running again, or not. */
 export type Since = "starting" | "back" | "not";
+
+/**
+ * How one restarted stands now. It's back only with a session that's up: working, between turns, or at a question. One
+ * whose start is held, as where its computer is off, isn't, and its row says what it waits for. One whose owner's list
+ * couldn't be read isn't said to be back either.
+ */
+export function sinceOf(
+  a: Pick<
+    Spoke,
+    "starting" | "waiting" | "working" | "asleep" | "asks" | "trouble"
+  >,
+  unread: boolean,
+): Since {
+  if (a.starting || a.waiting || unread) return "starting";
+  if (a.trouble !== null || (a.asks !== null && isHeldStart(a.asks)))
+    return "not";
+  return a.working || a.asleep || (a.asks !== null && isQuestion(a.asks))
+    ? "back"
+    : "not";
+}
 
 /**
  * What the page after the press is headed: how those restarted stand now, by the names people read. `slow`: the press is

@@ -88,6 +88,7 @@ const lines = [
   ...notes.map((n) => ({ id: n.id, answer: under?.get(n.id), from: n.from, via: n.via, at: n.at, words: n.text, heard: n.heard, on: null })),
   ...comments.map((x) => ({ id: "", answer: undefined, from: viewer, via: null, at: x.at, words: x.words, heard: x.heard, on: { name: `${x.repo}#${x.issue}`, href: `${issuePath(x.repo, x.issue)}#issuecomment-${x.commentId}` } })),
 ].sort((a, b) => b.at - a.at);
+const unbegun = gone ? null : (shown.neverBegan?.asked ?? null);
 // A line it hasn't taken yet, newest, with nothing said since: on its way, never "received",
 // which reads as if the agent had it; past REACH's typical time, still so; past its worst, githost couldn't bring it back (githost#145), or it's been
 // running all along and isn't taking what's sent to it, which only a restart mends (githost#280). A stopped
@@ -149,8 +150,15 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {/* Who may save an organization's isn't known here, so it's said and not linked: its settings are its owners' alone. */}
   {shown.keyRefused === true && keyOf !== undefined && <p class="on-why ink-links">{keyOf === null ? <a href={codespaceSecretsPath(null)}>Save a new key or sign-in</a> : keyMine ? <a href={codespaceSecretsPath(keyOf)}>Save a new key or sign-in for {keyOf}</a> : <>An <a href={orgPeoplePath(keyOf)}>owner of {keyOf}</a> saves it in {keyOf}'s settings, under Codespaces secrets.</>}</p>}
   {shown.signInRefused === true && canAct && <p class="on-why ink-links">{yourLogin ? <a href={codespaceSecretsPath(null)}>Save a new sign-in</a> : "Whoever turned on this agent's Remote Control can save a new sign-in, in their own settings under Codespaces secrets."}</p>}
-  {lines.length > 0 && (
+  {(lines.length > 0 || unbegun !== null) && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
+      {/* What a start that never began was asked: it's on the start form too, and nothing else on this page has it. */}
+      {unbegun !== null && (
+        <li class="on-note">
+          {unbegun.by !== null && <IdentityMark name={unbegun.by} kind={unbegun.by.includes("/") ? "Bot" : "User"} size={20} />}
+          <p><strong>{unbegun.by === null ? "Asked" : unbegun.by === viewer ? "You asked" : `${unbegun.by} asked`}</strong>, <Time at={unbegun.at} />: <span class="on-asked">{unbegun.words}</span> <span class="on-heard is-not">{short} never began on this.</span></p>
+        </li>
+      )}
       {lines.map((n) => (
         <li class="on-note" id={n === sent ? "sent" : undefined}>
           <IdentityMark name={n.from} kind={n.from.includes("/") ? "Bot" : "User"} size={20} />
@@ -231,6 +239,9 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   .on-note strong { font-weight: var(--fw-semibold); }
   .on-answer { grid-column: 2; min-width: 0; }
   .on-note .on-answer :global(p) { white-space: normal; }
+  /* Long words are whole on the start form. */
+  .on-asked { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+  .on-asked + .on-heard { margin-left: 0; }
   .on-heard { color: var(--fg-muted); margin-left: var(--space-pair); }
   /* Not read yet is a fact, in ink; attention only where it said something newer without taking the note in. */
   .on-heard.is-not { color: var(--fg-default); font-weight: var(--fw-medium); }
