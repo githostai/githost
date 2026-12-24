@@ -52,16 +52,18 @@ export const ON_GITHOST = "githost";
 /** What a budget does, wherever the agent runs (githost and its computers alike). */
 export const STOPS =
   "The agent stops once Claude has cost this much, at Anthropic's prices. The work is saved, and you can raise the budget.";
+/** What work on a Claude plan costs. With usage credits on, Anthropic bills what goes past the plan's limits. */
+const ON_A_PLAN =
+  "counts against that plan, and nothing more is billed unless usage credits are turned on for it";
 /**
  * The same where the agent uses a Claude its person is signed in to: a budget there is a limit and not a bill, which
  * "up to $20" on the button once read as (githost#267). How that Claude is paid for is only known there, so a plan is an
  * "on". `free`: it's their own computer, where githost has nothing to charge for.
  */
 export const stopsOn = (on: string, free: boolean): string =>
-  `This is a limit, not a price. ${free ? "githost charges nothing for this. " : ""}The agent uses the Claude signed in on ${on}: on a Claude plan that isn't a charge, and the work counts against that plan. The agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
+  `This is a limit, not a price. ${free ? "githost charges nothing for this. " : ""}The agent uses the Claude signed in on ${on}. On a Claude plan, the work ${ON_A_PLAN}. The agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
 /** The same before there's anywhere to run it, so whose Claude it will use isn't known: both, since either may be it. */
-export const STOPS_EITHER_WAY =
-  "This is a limit, not a price. On a Claude plan it isn't a charge: the work counts against that plan. With an API key, Anthropic bills the key for what's used. Either way, the agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.";
+export const STOPS_EITHER_WAY = `This is a limit, not a price. On a Claude plan, the work ${ON_A_PLAN}. With an API key, Anthropic bills the key for what's used. Either way, the agent stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
 /** A start's button. "Up to $20" read as a price, and it's the last thing read before it's pressed (githost/program#474). */
 export const startLabel = (limit: string | null): string =>
   limit === null ? "Start" : `Start, with a ${limit} limit`;
@@ -207,7 +209,7 @@ function paysWords(state: ClaudeHere["credential"], whose: string): string {
         ? "ANTHROPIC_API_KEY"
         : undefined;
   if (secret === "CLAUDE_CODE_OAUTH_TOKEN")
-    return ` The agent runs on ${whose} Claude plan, so this isn't a charge.`;
+    return ` The agent runs on ${whose} Claude plan: its work ${ON_A_PLAN}.`;
   if (secret === "ANTHROPIC_API_KEY")
     return ` Anthropic bills ${whose} Claude API key for what the agent uses.`;
   return "";
@@ -279,7 +281,12 @@ export function whereChoices(of: {
             detail:
               "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
             link: null,
-            spend: stopsOn("the one it's on", standing === 0),
+            spend: stopsOn(
+              standing === 0
+                ? "the computer it runs on"
+                : "the computer or codespace it runs on",
+              standing === 0,
+            ),
             onlyNamed: false,
           },
         ]

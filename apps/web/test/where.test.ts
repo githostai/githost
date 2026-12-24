@@ -129,7 +129,7 @@ void describe("what a form offers", () => {
   void it("says who pays for a start on githost by the credential that's kept, and nothing where that isn't known", () => {
     const spend = (credential: NonNullable<ClaudeHere["credential"]>) =>
       offered([], claude(credential)).find((c) => c.value === "githost")?.spend;
-    const plan = `${STOPS} The agent runs on your Claude plan, so this isn't a charge.`;
+    const plan = `${STOPS} The agent runs on your Claude plan: its work counts against that plan, and nothing more is billed unless usage credits are turned on for it.`;
     const billed = `${STOPS} Anthropic bills your Claude API key for what the agent uses.`;
     const by = (secret: string) => spend({ state: "kept", secret });
     assert.equal(by("CLAUDE_CODE_OAUTH_TOKEN"), plan);
@@ -146,7 +146,7 @@ void describe("what a form offers", () => {
       )?.spend;
     assert.equal(
       either("CLAUDE_CODE_OAUTH_TOKEN"),
-      `${STOPS} On githost, the agent runs on your Claude plan, so this isn't a charge.`,
+      `${STOPS} On githost, the agent runs on your Claude plan: its work counts against that plan, and nothing more is billed unless usage credits are turned on for it.`,
     );
     assert.equal(
       either("ANTHROPIC_API_KEY"),
