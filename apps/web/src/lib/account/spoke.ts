@@ -82,7 +82,7 @@ function troubleOf(a: Row): Trouble | null {
   if (a.offline !== null)
     return {
       kind: "away",
-      computer: a.offline.computer,
+      computer: a.offline.computer ?? "Its computer",
       since: ms(a.offline.since),
     };
   if (s !== null)

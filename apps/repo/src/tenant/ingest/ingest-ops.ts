@@ -253,7 +253,11 @@ function offlineOf(v: unknown): AgentOffline | null | undefined {
     v.computer !== "" &&
     v.computer.length <= MAX_COMPUTER &&
     isInt(v.since)
-    ? { computer: v.computer, since: v.since }
+    ? {
+        account: isInt(v.account) ? v.account : null,
+        computer: v.computer,
+        since: v.since,
+      }
     : undefined;
 }
 

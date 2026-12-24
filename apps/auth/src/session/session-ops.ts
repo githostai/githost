@@ -749,7 +749,11 @@ function offlineTold(
   const computer = LOST_WHY.exec(lost?.wakeRefused ?? "")?.[1];
   return lost === undefined || computer === undefined
     ? null
-    : { computer, since: lost.offlineAt ?? lost.since };
+    : {
+        account: lost.runnerOwnerId,
+        computer,
+        since: lost.offlineAt ?? lost.since,
+      };
 }
 
 /**
@@ -5001,7 +5005,7 @@ async function askMove(
 
 /** Its live session, where that waits for a computer that's offline, and when it moves. */
 function lostOf(
-  context: Account.Context,
+  access: Account.ContextAccess,
   open: Session.Val | undefined,
   /** Its computer as its queue answers (offlineOf), which knows when it left: the agent may have slept long before. */
   offline: Session.Offline | null,
@@ -5009,12 +5013,13 @@ function lostOf(
   const lost = lostAsleep(open);
   const computer = LOST_WHY.exec(lost?.wakeRefused ?? "")?.[1];
   if (lost === undefined || computer === undefined) return null;
-  const waits = QueueSql.waits(context.sql, {
+  const waits = QueueSql.waits(access.context.sql, {
     type: "session/move",
     session: lost.id,
   });
   return {
-    computer,
+    account: lost.runnerOwnerId,
+    computer: mayName(access, lost.runnerOwnerId) ? computer : null,
     since: offline?.since ?? lost.offlineAt ?? lost.since,
     movesAt: waits ? movesAt(lost) : null,
   };
@@ -5388,7 +5393,11 @@ async function offlineOf(
     });
     return online || gone === null
       ? null
-      : { computer: gone.name, since: gone.at };
+      : {
+          account: open.runnerOwnerId,
+          computer: mayName(access, open.runnerOwnerId) ? gone.name : null,
+          since: gone.at,
+        };
   } catch (error) {
     // Its page is read all the same, without this.
     console.error("session/list: whether its computer is online:", error);
@@ -7659,6 +7668,7 @@ function viewFor(
     );
   const view: Session.View = {
     ...Session.viewOf(session),
+    wakeRefused: wakeRefusedFor(access, session),
     ...(queued ? { queued } : {}),
   };
   return readsBrief(access, session.goalSetBy, session.goalSetAt)
@@ -7882,7 +7892,7 @@ async function listSessions(
       CredentialSql.everUsed(context.sql, context.entity.accountId),
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
-    lost: lostOf(context, open, offline),
+    lost: lostOf(access, open, offline),
     offline,
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
@@ -7898,6 +7908,42 @@ const personAsking = (access: Account.ContextAccess): number | undefined => {
   const principal = AccountOps.principalOf(access);
   return principal?.kind === "user" ? principal.id : undefined;
 };
+
+/** Whether a computer of `ownerId`'s is `agent`'s organization's: nobody's in particular (1 R where it's its owner's). */
+const isShared = (
+  context: Account.Context,
+  agent: Account.BotDef,
+  ownerId: number,
+): boolean =>
+  ownerId === agent.ownerId && personOf(context, agent) !== agent.ownerId;
+
+/**
+ * Whether the caller, who may read the agent's sessions, is told the name of a computer of `ownerId`'s: the person
+ * whose own it is, and everyone where it's an organization's (githost#994). A person's often says who they are.
+ */
+const mayName = (access: Account.ContextAccess, ownerId: number): boolean => {
+  const { entity } = access.context;
+  return (
+    personAsking(access) === ownerId ||
+    (entity.type === "Bot" && isShared(access.context, entity, ownerId))
+  );
+};
+
+/** Why a session is asleep, with its computer's name for whoever is told it, and "its computer" to anyone else. */
+function wakeRefusedFor(
+  access: Account.ContextAccess,
+  { wakeRefused, runnerOwnerId }: Session.Val,
+): string | null {
+  const name =
+    wakeRefused === null
+      ? undefined
+      : (LOST_WHY.exec(wakeRefused) ?? STOPPED_WHY.exec(wakeRefused))?.[1];
+  return wakeRefused === null ||
+    name === undefined ||
+    mayName(access, runnerOwnerId)
+    ? wakeRefused
+    : wakeRefused.replace(name, () => "its computer");
+}
 
 /**
  * What its starting or asleep session waits on its person for (program#474), as `viewer`, who may read its
@@ -7919,10 +7965,7 @@ function heldOf(
   if (ask.reason === "offline" && lostAsleep(open) !== undefined) return null;
   const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
-  const shared =
-    ask.on === "computer" &&
-    ask.account === agent.ownerId &&
-    personOf(context, agent) !== agent.ownerId;
+  const shared = ask.on === "computer" && isShared(context, agent, ask.account);
   return {
     person: ask.account,
     on: ask.on,
