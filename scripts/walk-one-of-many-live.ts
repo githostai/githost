@@ -98,12 +98,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await four("agents-first");
     // The pictures aren't part of the time.
     await start(`/orgs/${ORG}/settings/agents`);
-    if (
-      (await main
-        .getByRole("link", { name: `Revoke ${first}`, exact: true })
-        .count()) === 0
-    )
-      await press("link", "Next");
+    const box = main.getByLabel("Find an agent by name");
+    check("it offers finding an agent by name", (await box.count()) === 1);
+    if ((await box.count()) === 1) {
+      await box.fill(nameOf(57));
+      await press("button", "Find");
+    } else await press("link", "Next");
     await press("link", `Revoke ${first}`);
     await press("button", `Revoke ${first}`);
     stop("in Settings › Agents, to revoked");
@@ -148,7 +148,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("finds one by the search at the top");
     const third = `${ORG}/${nameOf(23)}`;
-    await start("/settings/security-log");
     await page.goto(
       `${base}/search?q=${encodeURIComponent(nameOf(23))}&type=users`,
     );
