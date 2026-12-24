@@ -634,7 +634,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         "DELETE",
         `/user/agents/${encodeURIComponent(one)}`,
       );
-      check("the agent is retired", gone.status === 204, gone.status);
+      check("the agent is revoked", gone.status === 200, gone.status);
     }
     try {
       docker("rm", "-f", BOX);

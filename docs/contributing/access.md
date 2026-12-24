@@ -173,7 +173,7 @@ Some files are policy, or run with secrets. A person's role and a full credentia
 
 The workflows row is GitHub's own rule; the hooks are githost's, since they run with secrets and judge pushes. `.githost/config` is a ruleset kept in a file, and GitHub's job token can't edit rulesets, so githost's can't write it either.
 
-The check is in `apps/repo/src/repo/path-gate.ts`, and every writer that reads the path gate applies it: pushes, API commits and merges. A refusal is `token_limit` and names the permission in `X-Accepted-GitHub-Permissions`; a job's is `path_limit`. When you add a held path, add it to `HELD_PATHS`, and to `JOB_SCOPE` if a job mustn't write it either. The second is the easy one to forget.
+The check is in `apps/repo/src/repo/path-gate.ts`, and every writer that reads the path gate applies it: pushes, API commits and merges. A refusal is `token_limit` and names the permission in `X-Accepted-GitHub-Permissions`; a job's is `path_limit`. It names every permission the change takes, so the next token is the last one to make. When a push has more than three branches and tags refused for the same missing permissions, one line says so with a count, and each ref's own line says only what it lacks (git-push-checks.ts `toldOnce`). When you add a held path, add it to `HELD_PATHS`, and to `JOB_SCOPE` if a job mustn't write it either. The second is the easy one to forget.
 
 ## When a token ends
 

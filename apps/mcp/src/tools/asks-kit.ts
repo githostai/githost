@@ -16,19 +16,43 @@ export const ASKS_PURPOSE = "session";
 /**
  * What the answer to a comment or message says of its `asks`, to an agent that wrote to `ids` (githost#886). A question to
  * a person stands until they answer on githost, which doesn't hear what they type in the agent's own window. And an
- * `asks: false` passed by habit would end a question unnoticed.
+ * `asks: false` passed by habit would end a question unnoticed. Without `asks`, a `text` that ends in a question to a person
+ * is off their list once they've read it, and only the agent knows whether it's stuck (githost#157): it's told
+ * while it can still say so, beginning with what's fine, so that a report ending in a question isn't marked too.
  */
 export function standsWords(
   ctx: ToolContext,
   asks: boolean | undefined,
   ids: readonly number[],
+  text: string | undefined,
 ): string {
-  if (asks === undefined || ids.length === 0) return "";
+  if (ids.length === 0) return "";
+  if (asks === undefined)
+    return ctx.principal.kind === "agent" &&
+      ids.some((id) => !isAgentId(id)) &&
+      endsAsking(text ?? "")
+      ? ". If you can go on without their answer, there's nothing to do. If you can't, ask it again with asks: true: this one is off their list once they've read it"
+      : "";
   if (!asks)
     return ". Anything you had asked them here is taken back; if you still need the answer, ask again with asks: true";
   return ctx.principal.kind === "agent" && !ids.every(isAgentId)
     ? ". Your question stands until they answer on githost. If they answer in your own session instead, or you find the answer, take it back: write to them here with asks: false"
     : "";
+}
+
+/**
+ * Whether a text's last paragraph asks something: what it ends on is what it leaves with its reader, and one
+ * that asks and then says it's going on isn't stuck. Quoted lines, code and links' addresses don't count.
+ */
+export function endsAsking(text: string): boolean {
+  const own = text
+    .replaceAll(/^(`{3,}|~{3,})[\s\S]*?^\1.*$/gmu, "")
+    .replaceAll(/^\s*>.*$/gmu, "")
+    .replaceAll(/`[^`\n]*`/gu, "x")
+    .replaceAll(/\]\([^)\s]*\)|https?:\/\/\S+/gu, "]")
+    .trim();
+  const last = own.split(/\n\s*\n/u).at(-1) ?? "";
+  return /[\p{L}\p{N}\])"'”’*_][*_"'”’)]*\?[*_"'”’)]*(\s|$)/u.test(last);
 }
 
 /** Whom the agent just asked, or (`asks` false) whose answer it needs no more, `at` when it wrote that: 1 call, for an agent. */
