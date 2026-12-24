@@ -4,6 +4,7 @@
 // what it sends, with which claims, and what it answers.
 import { describe, expect, it } from "vitest";
 import { MAX_TOOL_BOUND } from "../src/routes.ts";
+import { MAX_IMAGES } from "../src/tools/image-kit.ts";
 import {
   AGENT_TOOLS,
   ALL_TOOLS,
@@ -3775,9 +3776,11 @@ describe("the issue tools", () => {
     const q = new URL("https://x" + String(asked?.path)).searchParams;
     expect([q.get("title"), q.get("except")]).toEqual([args.title, "8"]);
     // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
-    // other two of its bound (the open_issue into a Project test counts them all).
+    // other two of its bound (the open_issue into a Project test counts them all), and images theirs.
     expect(w.repoCalls()).toHaveLength(
-      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 3,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) -
+        3 -
+        MAX_IMAGES,
     );
 
     const down = fakeWorld({
@@ -4420,6 +4423,146 @@ describe("the issue tools", () => {
     expect(body).toContain("![The \\[new\\] header](");
     expect(body).toContain("written `![…](image:1)`");
     expect(body.endsWith("/mona/kiosk/images/" + ids[1] + ")")).toBe(true);
+  });
+
+  /** A githost whose repository stores each image sent to it, and the ids it gives them. */
+  const withImageStore = () => {
+    const ids: string[] = [];
+    const w = fakeWorld({
+      repo: repoAnswer,
+      reads: (s) => {
+        if (!/^\/repos\/\d+\/images$/.test(s.path) || s.method !== "POST")
+          return { status: 404, body: { message: "Not Found" } };
+        const imageId = crypto.randomUUID();
+        ids.push(imageId);
+        return { status: 201, body: { imageId, type: "image/png", bytes: 8 } };
+      },
+    });
+    return { w, ids };
+  };
+  const PNG_BASE64 = btoa(
+    String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10),
+  );
+  const REPO = { repo: "mona/kiosk" };
+  const PULL = { ...REPO, head: "topic", base: "main", title: "t" };
+
+  it("an issue, a pull request and an edit take images in the same call, each uploaded before the text that shows it (githost/githost#980)", async () => {
+    const taking = ALL_TOOLS.flatMap((t) =>
+      "images" in (t.inputSchema["properties"] as object) ? [t.name] : [],
+    );
+    // The plugin's IMAGE_TOOLS is the same list (plugins/githost/test/images.test.ts).
+    // Once each: a tool an agent and a person's connection both have is in the table twice.
+    expect([...new Set(taking)].sort()).toEqual([
+      "comment",
+      "edit_comment",
+      "open_issue",
+      "open_pull_request",
+      "update_issue",
+      "update_pull_request",
+    ]);
+    const text =
+      '![The old header](<image:1>) <img alt="new" src="image:2" width="300">';
+    for (const [tool, args] of [
+      ["open_issue", { ...REPO, title: "t", markdown: text }],
+      ["update_issue", { ...REPO, number: 7, markdown: text }],
+      ["edit_comment", { ...REPO, comment: 9, markdown: text }],
+      ["open_pull_request", { ...PULL, body: text }],
+      ["update_pull_request", { ...REPO, number: 7, body: text }],
+    ] as const) {
+      const { w, ids } = withImageStore();
+      const r = await callTool(w, w.accounts.person.token, tool, {
+        ...args,
+        images: ["old", "new", "third"].map((alt) => ({
+          content_base64: PNG_BASE64,
+          alt,
+        })),
+      });
+      expect(at(r.body, "result", "isError"), tool).toBeUndefined();
+      expect(ids, tool).toHaveLength(3);
+      const written = repoWork(w).flatMap((c) => {
+        const body = at(c.body, "body");
+        return typeof body === "string" ? [body] : [];
+      });
+      expect(written, tool).toHaveLength(1);
+      const [first, second, third] = ids.map(
+        (id) => "/mona/kiosk/images/" + id,
+      );
+      expect(written[0], tool).toMatch(
+        new RegExp(
+          `^!\\[The old header\\]\\(<https?://[^)]+${first}>\\) <img alt="new" src="https?://[^"]+${second}" width="300">\n\n!\\[third\\]\\(https?://[^)]+${third}\\)$`,
+        ),
+      );
+    }
+  });
+
+  it("refuses an image the call doesn't give, whichever tool it is, and posts nothing (githost/githost#980)", async () => {
+    const { w, ids } = withImageStore();
+    const call = async (tool: string, args: Record<string, unknown>) => {
+      const r = await callTool(w, w.accounts.person.token, tool, args);
+      return {
+        refused: at(r.body, "result", "isError") === true,
+        text: JSON.stringify(at(r.body, "result", "content")),
+      };
+    };
+    const shows = "Look: ![The page](image:1)";
+    for (const [tool, args] of [
+      ["comment", { ...REPO, number: 7, markdown: shows }],
+      ["open_issue", { ...REPO, title: "t", markdown: shows }],
+      ["update_issue", { ...REPO, number: 7, markdown: shows }],
+      ["edit_comment", { ...REPO, comment: 9, markdown: shows }],
+      ["open_pull_request", { ...PULL, body: shows }],
+      ["update_pull_request", { ...REPO, number: 8, body: shows }],
+    ] as const) {
+      const said = await call(tool, args);
+      expect(said.refused, tool).toBe(true);
+      expect(said.text, tool).toContain("this call gives no images");
+      expect(said.text, tool).toContain("Give the image itself in this call");
+    }
+    const review = await call("review_pull_request", {
+      ...REPO,
+      number: 8,
+      event: "COMMENT",
+      body: shows,
+    });
+    expect(review.refused).toBe(true);
+    expect(review.text).toContain("This tool takes no `images`");
+    const images = [{ content_base64: PNG_BASE64, alt: "The page" }];
+    for (const markdown of [
+      "![a](image:1) ![b](image:2)",
+      "![a](image:0)",
+      "![a](image:shot.png)",
+      '<img alt="a" src="image:2">',
+    ]) {
+      const said = await call("open_issue", {
+        ...REPO,
+        title: "t",
+        markdown,
+        images,
+      });
+      expect(said.refused, markdown).toBe(true);
+      expect(said.text, markdown).toContain("gives one image, image:1");
+    }
+    // An edit replaces the whole text, so images alone would take its place.
+    for (const [tool, args, named] of [
+      ["update_issue", { ...REPO, number: 7, state: "closed" }, "markdown"],
+      ["edit_comment", { ...REPO, comment: 9, pin: true }, "markdown"],
+      ["update_pull_request", { ...REPO, number: 8, draft: true }, "body"],
+    ] as const) {
+      const said = await call(tool, { ...args, images });
+      expect(said.refused, tool).toBe(true);
+      expect(said.text, tool).toContain("give " + named + " too");
+    }
+    expect(ids).toEqual([]);
+    expect(repoWork(w)).toEqual([]);
+    // Written about, in code or as words, it's text like any other.
+    for (const markdown of [
+      "Write `![x](image:1)` where it goes",
+      "the container (image:1) stopped",
+    ])
+      expect(
+        (await call("comment", { ...REPO, number: 7, markdown })).refused,
+        markdown,
+      ).toBe(false);
   });
 
   it("comment refuses an image given as a path without the plugin, and more than four", async () => {
@@ -10679,9 +10822,11 @@ describe("the Projects tools", () => {
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     // Its most calls, each once: no Project read grows with anything.
-    // One fewer than its bound: the issue isn't sent again.
+    // Fewer than its bound by one, as the issue isn't sent again, and by the images it doesn't give.
     expect(w.repoCalls()).toHaveLength(
-      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 1,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) -
+        1 -
+        MAX_IMAGES,
     );
     const posted = w.sent.filter((c) => c.to === "project");
     expect(posted.map((c) => [c.method, c.path])).toEqual([

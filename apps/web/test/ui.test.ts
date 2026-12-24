@@ -4038,8 +4038,23 @@ void describe("server rendering", () => {
     const missing = await get("raw?path=assets%2Ffilm.md");
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /aren't on githost/);
-    // An administrator may remove its contents, on a page that says what that does.
-    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(photo)?.[1];
+    // Its page has one trash can, which deletes it from the branch and says that its contents stay.
+    assert.doesNotMatch(photo, /removals\/file/);
+    const trash = /href="([^"]*\/delete\?[^"]*)"/.exec(photo)?.[1];
+    assert.ok(trash !== undefined, "a way to delete it");
+    const deleting = await (
+      await fetch(base + trash.replace(/&#38;|&amp;/g, "&"), {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(
+      deleting,
+      /takes only its pointer\. Its contents \([^)]*\) stay/,
+    );
+    // From there an administrator may remove its contents, on a page that says what that does.
+    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(
+      deleting,
+    )?.[1];
     assert.ok(ask !== undefined, "a way to remove it");
     const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -9234,6 +9249,14 @@ void describe("server rendering", () => {
     );
     const builder = rowOf(agentsList, "/agents/ada/builder-1");
     assert.doesNotMatch(builder, /No token works/);
+    // Her own says how it stands in the words her Agents list has for it (githost#981); somebody else's says nothing.
+    const said = (row: string) =>
+      /class="state label-[^"]*"[^>]*>[\s\S]*?<\/span>/.exec(row)?.[0];
+    assert.notEqual(said(builder), undefined);
+    assert.equal(
+      said(rowOf(agentsList, "/agents/acceptance/scout")),
+      undefined,
+    );
     // How many repositories each reaches, as its home last counted (the directory's copy):
     // none until counted.
     assert.match(builder, /In 2 repositories/);
@@ -10713,6 +10736,11 @@ void describe("server rendering", () => {
       /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
     );
     assert.match(going, />and 1 more</);
+    // What it said it's on since it last wrote here, in its own words (githost#996).
+    assert.match(
+      going,
+      /Large files stream now\.[^]*href="\/acceptance\/atlas\/issues\/3"[^>]*>#3<[^]*Your lead said this/,
+    );
     // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
     const tell = (body: string, id: string) =>
       fetch(base + at(9), {
