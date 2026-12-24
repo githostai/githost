@@ -157,6 +157,12 @@ function revokeRunner(
   return selectRunner(sql);
 }
 
+/** What it's called on githost, once its owner said (auth tells it). */
+function setName(sql: SqlStorage, name: string): RunnerQueue.Val | undefined {
+  sql.exec("UPDATE runner SET name = ? WHERE k = 1", name);
+  return selectRunner(sql);
+}
+
 function setCapacity(
   sql: SqlStorage,
   capacity: number,
@@ -482,6 +488,7 @@ export {
   seen,
   selectRunner as select,
   setCapacity,
+  setName,
   setSize,
   setImage,
   setMachine,

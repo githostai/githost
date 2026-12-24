@@ -29,6 +29,8 @@ interface Props {
   said: string | null;
   /** Who else was typed, when it has to be put right. */
   typed?: string | undefined;
+  /** The name typed for it, then too. */
+  named?: string | undefined;
   /** This page, for the forms and the poll. */
   here: string;
   /** The runners list, whose form makes a new code. */
@@ -40,14 +42,14 @@ interface Props {
   /** Where the agents they already have are listed; null with none, or before it's added. */
   agents: string | null;
 }
-const { view, connected, said, typed = "", here, list, whose, newAgent, agents } = Astro.props;
+const { view, connected, said, typed = "", named, here, list, whose, newAgent, agents } = Astro.props;
 const yours = whose === "you";
 const theirs = yours ? "your" : `${whose}'s`;
 const state = view?.state ?? null;
 const waits = state === "open" || state === "asking" || state === "adding" || (state === "added" && connected === false);
 const c = view?.computer ?? null;
-// The computer as it described itself, wherever the page speaks of it.
-const name = c !== null && c.name !== "" ? c.name : "the computer";
+// The computer as it described itself, wherever the page speaks of it, until it has the name its person gave it.
+const name = view?.givenName ?? (c !== null && c.name !== "" ? c.name : "the computer");
 const words = c?.words?.join(" ") ?? "";
 /**
  * githost shows no words to a browser a token opened (auth's Join.View): its person types the ones on the computer
@@ -166,6 +168,11 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           ) : (
             <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
           )}
+          <div class="field">
+            <label for="jc-name">Name</label>
+            <input id="jc-name" name="name" form="jc-answer" type="text" value={named ?? c?.name ?? ""} maxlength="100" autocomplete="off" spellcheck="false" aria-describedby="jc-name-hint" />
+            <p class="hint" id="jc-name-hint">What to call it on githost. You can change this later.</p>
+          </div>
           <div class="field">
             <label for="jc-others">Who else can start agents on it</label>
             <input id="jc-others" name="others" form="jc-answer" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />

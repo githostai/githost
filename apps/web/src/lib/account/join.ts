@@ -41,12 +41,16 @@ export const lookJoin = (
 ): Promise<JoinView> =>
   onAccount(s, "auth join look", (a) => JoinClient.look(a, { accountId }, id));
 
-/** The page's yes, to the computer whose three words it showed, and who else may start agents on it. */
+/** The page's yes, to the computer whose three words it showed, and who else may start agents on it, and what to call it. */
 export const addJoin = (
   s: Services,
   accountId: number,
   id: string,
-  yes: { readonly words: string; readonly others: readonly number[] },
+  yes: {
+    readonly words: string;
+    readonly others: readonly number[];
+    readonly name: string;
+  },
 ): Promise<JoinView> =>
   onAccount(s, "auth join add", (a) =>
     JoinClient.add(a, { accountId }, id, yes),
@@ -183,11 +187,13 @@ export type JoinPage =
       readonly status: number;
       /** Who else was typed, when it has to be put right: shown again as it was. */
       readonly typed?: string | undefined;
+      /** And the name typed for it. */
+      readonly named?: string | undefined;
     };
 
 /**
  * A join's page, its presses and its poll: `?poll=1` answers `{state}` for the page's script (`connected` once the computer added has been heard from), POST
- * `action=add` (with the words it showed or its person typed, and who else may start agents there) or `action=refuse`. A join that's gone is `view: null`: 404, or 200 to a press.
+ * `action=add` (with the words it showed or its person typed, who else may start agents there, and a name for it) or `action=refuse`. A join that's gone is `view: null`: 404, or 200 to a press.
  */
 export async function joinPage(
   s: Services,
@@ -225,24 +231,31 @@ export async function joinPage(
       const action = text(form, "action");
       if (action === "add") {
         const typed = text(form, "others");
+        const named = text(form, "name");
+        /** What was typed has to be put right: nothing is added, and it's shown again as it was. */
+        const again = async (wrong: string): Promise<JoinPage> => ({
+          view: await lookJoin(s, accountId, id),
+          said: `Not added yet. ${wrong}`,
+          status: 422,
+          typed,
+          named,
+        });
         const others = await othersNamed(s, typed);
-        if ("wrong" in others)
-          return {
-            view: await lookJoin(s, accountId, id),
-            said: `Not added yet. ${others.wrong}`,
-            status: 422,
-            typed,
-          };
+        if ("wrong" in others) return await again(others.wrong);
         try {
           return {
             view: await addJoin(s, accountId, id, {
               words: lettersOf(text(form, "words")),
               others: others.ids,
+              name: named,
             }),
             said: null,
             status: 200,
           };
         } catch (e) {
+          // The words were right, and the name is another computer's.
+          if (e instanceof HttpError && e.status === 422)
+            return await again(e.message);
           if (!gone(e)) throw e;
           // Its code, ended by the wrong words, still says which computer answered it: the page names that one.
           const after = await lookJoin(s, accountId, id);
