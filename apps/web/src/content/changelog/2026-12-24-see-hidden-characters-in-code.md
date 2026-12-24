@@ -1,7 +1,7 @@
 ---
 title: "See characters hidden in code"
 date: "2026-12-24"
-order: 27
+order: 28
 added: "2026-12-24T20:00:00Z"
 docs:
   label: "Read a pull request"
