@@ -23,7 +23,7 @@ import { ApiError } from "../../../lib/api-error";
 import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { usd } from "../../../lib/money";
 import { load } from "../../../lib/page";
-import { restsWithPerson, type Stands } from "../../../lib/program-stands";
+import { pointsElsewhere, restsWithPerson, type Stands } from "../../../lib/program-stands";
 import { SENT_ON, sendIdOf } from "../../../lib/sent";
 import { anotherName, doneCloses, startedPath, startProgramPath, titleFrom, wholeAt, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
@@ -103,7 +103,7 @@ const moving = now === null ? stopped === null || (stopped.at === "closed" && pu
 const goal = now?.goal ?? null;
 // What it pointed to when it said it's done. Finished, that's what its person comes back for, so it's before what was
 // said about it, and it's the first thing to press.
-const evidence = stands === "says-done" || stands === "finished" ? (goal?.evidence ?? []) : [];
+const evidence = now !== null && (stands === "says-done" || stands === "finished") ? pointsElsewhere(goal?.evidence ?? [], issuePath(full, now.issue), Astro.url) : [];
 const made = evidence.find((e) => e.ref.startsWith("https://"));
 const pointed = evidence.filter((e) => e !== made);
 // While it waits for Done or Not yet, those are what's asked: a message would wake it and leave this still asking.
