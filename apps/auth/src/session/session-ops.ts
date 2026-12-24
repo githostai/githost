@@ -1692,12 +1692,20 @@ function goesOnAfterAll(
   renewal: string,
   now: number,
 ): void {
-  if (SessionSql.selectLive(context.sql, ref.accountId)?.id !== ref.id) return;
+  const live = SessionSql.selectLive(context.sql, ref.accountId);
+  if (live?.id !== ref.id) return;
   QueueSql.enqueue(
     context.sql,
     { type: "session/left", session: renewal, at: now, next: { to: ref.id } },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
+  // Asleep, it asks for nothing itself: what came for the one that didn't start is judged now, and wakes it.
+  if (live.state === "asleep")
+    QueueSql.enqueue(
+      context.sql,
+      { type: "session/asleep", session: ref.id, at: now },
+      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
+    );
 }
 
 /**
@@ -9394,12 +9402,8 @@ async function sessionMoved(
     const ended =
       after?.state === "ended" &&
       SessionSql.selectOpen(context.sql, ref.accountId) === undefined;
-    if (
-      after?.state === "asleep" ||
-      (caught.notRenewed && body.state === "asleep") ||
-      caught.resaid ||
-      ended
-    )
+    // One put back asleep has been said so already (goesOnAfterAll).
+    if (after?.state === "asleep" || caught.resaid || ended)
       QueueSql.enqueue(
         context.sql,
         {

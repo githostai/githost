@@ -3082,11 +3082,17 @@ describe("starting", () => {
       { id: first, state: "asleep" },
       { id: second, state: "ended", endedWhy: matching(/^failed: /) },
     ]);
-    // Its Inbox hears that it goes on itself, whatever it was told at the start (githost#1018).
-    expect((await leftTold()).at(-1)).toMatchObject({
-      sessionId: second,
-      next: { to: first },
-    });
+    // Its Inbox hears that it goes on itself, whatever it was told at the start (githost#1018), and then that it
+    // sleeps: a message that came for the second is judged now, and wakes it.
+    await leftTold();
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+        .filter((x) => x.path === "/left" || x.path === "/asleep")
+        .slice(-2),
+    ).toMatchObject([
+      { path: "/left", body: { sessionId: second, next: { to: first } } },
+      { path: "/asleep", body: { sessionId: first } },
+    ]);
   });
 
   it("leaves the timers its renewal's Claude Code holds to that one when the old session ends", async () => {
