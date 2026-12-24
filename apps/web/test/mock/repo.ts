@@ -7300,11 +7300,11 @@ export class InboxDomain {
                 subject: {
                   type: "TranscriptAsk",
                   id: "laptop-0001",
-                  title: "Transcripts from Ada's laptop",
+                  title: "Is Ada's laptop yours?",
                   url: "https://githost.test/settings/runners/computers/laptop-0001",
                 },
                 reason: "transcript_ask",
-                by: null,
+                by: SCOUT,
                 step: null,
                 mentions: [],
                 read: false,
