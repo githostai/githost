@@ -48,8 +48,8 @@ export default async function walk(w: Walk): Promise<void> {
         }
       }
   };
+  // At once, though githost may still be working out whether it merges.
   await page.goto(at);
-  await page.waitForTimeout(3_000);
   const next = page.locator(".next-line");
   const line = (await next.innerText()).replace(/\s+/g, " ");
   check(
@@ -61,6 +61,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check("and nothing of reviews", !/review/i.test(line), line);
   const box = page.locator("#merge");
+  await box.locator(".btn-merge").waitFor();
   check(
     "one main button, with Request changes beside it",
     (await box.locator(".btn-merge").count()) === 1 &&

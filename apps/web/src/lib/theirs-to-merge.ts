@@ -1,6 +1,7 @@
 // A pull request that somebody's own agent opened, which waits for them alone to look at it and merge it
 // (githost#1038): approving it first would change nothing that merging doesn't. Its page then says so in one line,
 // with one main button and "Request changes" beside it.
+import { checkingMerge } from "./checking-merge.ts";
 import { ownersOf, type Pull } from "./collab.ts";
 
 /**
@@ -16,19 +17,30 @@ export function theirsToMerge(
     | "mergeable"
     | "merge_queue_required"
     | "merge_bypass"
+    | "merge_blockers"
+    | "mergeability"
     | "user"
     | "provenance"
     | "waiting_on"
   >,
   me: string | undefined,
-  canMerge: boolean,
+  can: {
+    /** Nothing holds it for them now. */
+    merge: boolean;
+    /** They may write here: while githost works out whether it merges cleanly, for seconds, that's all that's known. */
+    write: boolean;
+  },
 ): boolean {
   const waits = pull.waiting_on;
   if (waits?.kind !== "reviewers" || pull.user.type !== "Bot") return false;
+  const soon =
+    can.write &&
+    checkingMerge(pull) &&
+    pull.merge_blockers?.every((b) => b.rule === "unknown") === true;
   const named = me !== undefined && waits.logins.includes(me);
   return (
     me !== undefined &&
-    canMerge &&
+    (can.merge || soon) &&
     pull.state === "open" &&
     !pull.merged &&
     !pull.draft &&
