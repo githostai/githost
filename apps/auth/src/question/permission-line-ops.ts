@@ -1,10 +1,13 @@
-// What a person's Inbox holds of the steps their agent asked for and went on without (githost/githost#918): one line an
-// agent, about the oldest step nobody has answered. It's on their Home as soon as it's asked, and tells nobody. Once the
-// agent has done what it could without it, their phone rings, once until none is left. It closes by itself when each is
-// answered or over. The title shows on a locked screen, so it says what kind of step it is, and the step goes beside it.
+// What a person's Inbox holds of what their agent asks them: one line an agent, on their Home. It's about the oldest
+// question that Claude Code stands still for (githost/githost#841), once that has stood a while, and their phone rings.
+// With none of those, it's about the oldest that the agent went on without: a step (githost/githost#918), there as soon as
+// it's asked, or a question of its own that its session fell asleep on (githost/githost#1004). Once the agent has done
+// what it could without an answer, their phone rings for that, unless it has rung since the line began. The line closes
+// by itself when each is answered or over. Its title shows on a locked screen, so it says what kind of step it is, and the
+// step goes beside it.
 //
 // How the line should stand is kept in the same step as what it's about, and the queue holds only the person: `send`
-// reads the row as it runs, so a try that comes late can't bring old news (question-notice-ops.ts does the same).
+// reads the row as it runs, so a try that comes late can't bring old news.
 import { askedTool } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -16,9 +19,17 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
-import type * as Permission from "./permission.ts";
+import * as Permission from "./permission.ts";
 import * as PermissionSql from "./permission-sql.ts";
+import * as Question from "./question.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
+import * as QuestionOps from "./question-ops.ts";
+import * as QuestionSql from "./question-sql.ts";
+
+const { WAITS } = Permission;
+
+/** The `waits` facet, for each. */
+const SAID_WAITS = ["0", "1", "held"] as const;
 
 /** The most of a step their Inbox keeps, in characters. The agent's page shows all of it. */
 const STEP_MOST = 300;
@@ -41,40 +52,108 @@ const atRest = (
     (SessionSql.selectState(context.sql, live.accountId)?.restingSince ??
       null) !== null);
 
+/** What's asked of them, a step or a question. */
+type Asked = Pick<Question.Val, "id" | "tool" | "input" | "digest" | "askedAt">;
+
+/** What the agent has open, each the oldest first. */
+interface OpenNow {
+  /** No plugin has an answer to these yet, and Claude Code stands still for each. */
+  readonly waiting: readonly Question.Val[];
+  /** Its session fell asleep on these, and they can still be answered. */
+  readonly late: readonly Question.Val[];
+  /** Steps it went on without, that nobody has answered. */
+  readonly unheld: readonly Permission.Val[];
+}
+
 /**
- * The command, or the file, address or search it's about, cut to what an Inbox keeps. None for a server's tool: what
- * it's given says nothing without the tool, which the line names beside it.
+ * The first of its questions, or the command, or the file, address or search it's about, cut to what an Inbox keeps. None
+ * for a server's tool: what it's given says nothing without the tool, which the line names beside it. Nor for what can't
+ * be read here.
  */
-function stepOf(q: Pick<Permission.Val, "tool" | "input">): string {
-  const { kind, path, shown } = askedTool(q.tool, q.input);
-  if (kind === "server") return "";
-  const whole = path ?? shown[0]?.text ?? "";
+function stepOf(q: Pick<Asked, "tool" | "input">): string {
+  const { asks, kind, path, shown } = askedTool(q.tool, q.input);
+  if (kind === "server" || kind === "other") return "";
+  const whole = asks[0]?.question ?? path ?? shown[0]?.text ?? "";
   return whole.length > STEP_MOST
     ? whole.slice(0, STEP_MOST).toWellFormed() + "…"
     : whole;
 }
 
-/**
- * How the line is to stand: `unheld` are the steps nobody has answered, the oldest first. In the caller's transaction
- * (QuestionOps.settle).
- */
+/** What `person`'s line is to be about, and how much the agent waits for it; undefined for nothing. */
+function aboutNow(
+  context: Account.Context,
+  live: Session.Val | undefined,
+  person: number,
+  { waiting, late, unheld }: OpenNow,
+  was: Permission.Line | undefined,
+  now: number,
+): { readonly q: Asked; readonly waits: Permission.Waits } | undefined {
+  if (
+    live !== undefined &&
+    waiting.length > 0 &&
+    QuestionNoticeOps.hearerOf(context, live) === person
+  ) {
+    // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
+    const theirs = waiting.filter(
+      (q) => Question.stateOf(q, now) !== "sending",
+    );
+    // Told of one already, the next is there at once; and so is the one the line is about, asked again in its window.
+    const told = was?.waits === WAITS.held;
+    const q =
+      theirs.find(
+        (o) =>
+          told ||
+          o.digest === was?.digest ||
+          now >= QuestionNoticeOps.tellAt(o),
+      ) ?? (told ? waiting.find((o) => o.id === was.ask) : undefined);
+    if (q !== undefined) return { q, waits: WAITS.held };
+  }
+  // A late one only to whoever may answer it: the person whose computer it was, or its organization's. While they have the
+  // line, it's there at once.
+  const past = late.find(
+    (q) =>
+      (q.whose === person || q.whose === context.entity.ownerId) &&
+      ((was?.ask ?? null) !== null || now >= QuestionNoticeOps.tellAt(q)),
+  );
+  const [step] = unheld;
+  const q: Asked | undefined =
+    past === undefined || (step !== undefined && step.askedAt < past.askedAt)
+      ? step
+      : past;
+  if (q === undefined) return undefined;
+  return {
+    q,
+    waits:
+      now >= QuestionNoticeOps.tellAt(q) && atRest(context, live)
+        ? WAITS.stopped
+        : WAITS.goesOn,
+  };
+}
+
+/** How the line is to stand, in the caller's transaction (QuestionOps.settle). */
 function look(
   context: Account.Context,
   live: Session.Val | undefined,
-  unheld: readonly Permission.Val[],
+  open: OpenNow,
   now: number,
 ): void {
   const { sql } = context;
-  const [oldest] = unheld;
-  const person =
-    oldest === undefined ? undefined : QuestionNoticeOps.itsPerson(context);
+  const rang = QuestionNoticeOps.endOld(context);
+  const any = open.waiting.length + open.late.length + open.unheld.length > 0;
+  const person = any ? QuestionNoticeOps.itsPerson(context) : undefined;
   const lines = PermissionSql.selectLines(sql);
-  const set = (line: Permission.Line, was: Permission.Line | undefined) => {
-    if (was !== undefined && was.ask === line.ask && was.waits === line.waits)
-      return;
+  const was = lines.find((l) => l.person === person);
+  const about =
+    person === undefined
+      ? undefined
+      : aboutNow(context, live, person, open, was, now);
+  const set = (line: Omit<Permission.Line, "at" | "sent">) => {
+    const old = lines.find((l) => l.person === line.person);
+    if (old?.ask === line.ask && old.waits === line.waits) return;
     PermissionSql.setLine(sql, {
       ...line,
-      at: Math.max(now, (was?.at ?? 0) + 1),
+      at: Math.max(now, (old?.at ?? 0) + 1),
+      sent: false,
     });
     QueueSql.ensure(
       sql,
@@ -83,22 +162,40 @@ function look(
     );
   };
   // None is left, or the agent answers to somebody else now.
-  for (const was of lines)
-    if (was.person !== person)
-      set({ ...was, ask: null, waits: false, rung: false, sent: false }, was);
-  if (oldest === undefined || person === undefined) return;
-  const was = lines.find((l) => l.person === person);
-  set(
-    {
-      person,
-      at: now,
-      ask: oldest.id,
-      waits: now >= QuestionNoticeOps.tellAt(oldest) && atRest(context, live),
-      rung: was?.rung ?? false,
-      sent: false,
-    },
-    was,
-  );
+  for (const l of lines)
+    if (about === undefined || l.person !== person)
+      set({
+        person: l.person,
+        ask: null,
+        digest: null,
+        waits: WAITS.goesOn,
+        rung: WAITS.goesOn,
+      });
+  if (about === undefined || person === undefined) return;
+  const { q, waits } = about;
+  const before =
+    was?.rung ?? (rang.includes(person) ? WAITS.held : WAITS.goesOn);
+  // What Claude Code stands still for is news to somebody whose phone rang only for what the agent goes on without: one
+  // it sleeps on, too, but for that very one, asked again as its laptop comes back.
+  const rung =
+    waits !== WAITS.held
+      ? atMost(before, WAITS.stopped)
+      : before === WAITS.stopped && was?.digest === q.digest
+        ? WAITS.held
+        : before;
+  set({ person, ask: q.id, digest: q.digest, waits, rung });
+}
+
+const atMost = (a: Permission.Waits, most: Permission.Waits) =>
+  a > most ? most : a;
+
+/** What a line is about, while it can still be answered: a step, or a question. */
+function askedBy(sql: Account.Context["sql"], id: string): Asked | undefined {
+  const step = PermissionSql.select(sql, id);
+  if (step !== undefined) return step.endedAt === null ? step : undefined;
+  const q = QuestionSql.select(sql, id);
+  // One that's late has ended, and keeps its words.
+  return q?.endedAt === null || (q?.input ?? null) !== null ? q : undefined;
 }
 
 /**
@@ -114,16 +211,21 @@ async function send(
     PermissionSql.selectLines(sql).find((l) => l.person === person);
   const line = lineNow();
   if (agent.type !== "Bot" || line === undefined || line.sent) return;
-  const kept =
-    line.ask === null ? undefined : PermissionSql.select(sql, line.ask);
-  const q = kept?.endedAt === null ? kept : undefined;
-  const rings = q !== undefined && line.waits && !line.rung;
-  // Where the line has moved on meanwhile, that has a message of its own; but their phone has rung, and the next step
-  // doesn't ring again.
+  const q = line.ask === null ? undefined : askedBy(sql, line.ask);
+  const rings = q !== undefined && line.waits > line.rung;
+  // Where the line has moved on meanwhile, that has a message of its own; but their phone has rung, and the next doesn't
+  // ring again for as much.
   const done = (heard: boolean): void => {
     const after = lineNow();
     if (after === undefined) return;
-    const rung = after.rung || (heard && rings && after.ask !== null);
+    const heardOf =
+      after.waits === WAITS.held
+        ? line.waits
+        : atMost(line.waits, WAITS.stopped);
+    const rung =
+      heard && rings && after.ask !== null && heardOf > after.rung
+        ? heardOf
+        : after.rung;
     if (after.at !== line.at) PermissionSql.setLine(sql, { ...after, rung });
     else if (after.ask === null) PermissionSql.deleteLine(sql, person);
     else PermissionSql.setLine(sql, { ...after, rung, sent: true });
@@ -149,8 +251,12 @@ async function send(
             q === undefined
               ? agent.login + " needs no answer from you any more"
               : agent.login +
-                " asks to " +
-                QuestionNoticeOps.kindOfStep(q.tool),
+                " " +
+                QuestionNoticeOps.titleOf(
+                  context,
+                  QuestionOps.liveOf(context),
+                  q,
+                ),
           url: agentPage(agent.login) + (q === undefined ? "" : "#question"),
         },
         reason: "permission_ask",
@@ -167,9 +273,13 @@ async function send(
           // Once it's over, nothing of what was asked stays there either.
           now: {
             ask: q === undefined ? "0" : "1",
-            wants: q === undefined ? "" : askedTool(q.tool, null).wants,
+            // Of one that came without its words, not even the kind of step.
+            wants:
+              q === undefined || q.tool === ""
+                ? ""
+                : askedTool(q.tool, null).wants,
             step: q === undefined ? "" : stepOf(q),
-            waits: q !== undefined && line.waits ? "1" : "0",
+            waits: q === undefined ? "0" : SAID_WAITS[line.waits],
           },
           was: {},
         },

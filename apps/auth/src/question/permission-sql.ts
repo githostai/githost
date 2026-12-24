@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/permission/0001-tables.sql";
 import migration0002 from "../../migrations/permission/0002-line.sql";
+import migration0003 from "../../migrations/permission/0003-held.sql";
 import type * as Permission from "./permission.ts";
 import * as Question from "./question.ts";
 
@@ -11,6 +12,7 @@ import * as Question from "./question.ts";
 const permissionMigrations: readonly Migration[] = [
   { aspect: "permission", version: 1, name: "tables", sql: migration0001 },
   { aspect: "permission", version: 2, name: "line", sql: migration0002 },
+  { aspect: "permission", version: 3, name: "held", sql: migration0003 },
 ];
 
 type PermissionRow = {
@@ -208,25 +210,21 @@ type LineRow = {
 function selectLines(sql: SqlStorage): readonly Permission.Line[] {
   return sql
     .exec<LineRow>(
-      "SELECT person, at, ask, waits, rung, sent FROM PermissionLine",
+      "SELECT person, at, ask, digest, waits, rung, sent FROM PermissionLine",
     )
     .toArray()
-    .map((l) => ({
-      ...l,
-      waits: l.waits === 1,
-      rung: l.rung === 1,
-      sent: l.sent === 1,
-    }));
+    .map((l) => ({ ...l, sent: l.sent === 1 }));
 }
 
 function setLine(sql: SqlStorage, l: Permission.Line): void {
   sql.exec(
-    "INSERT OR REPLACE INTO PermissionLine (person, at, ask, waits, rung, sent) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO PermissionLine (person, at, ask, digest, waits, rung, sent) VALUES (?, ?, ?, ?, ?, ?, ?)",
     l.person,
     l.at,
     l.ask,
-    l.waits ? 1 : 0,
-    l.rung ? 1 : 0,
+    l.digest,
+    l.waits,
+    l.rung,
     l.sent ? 1 : 0,
   );
 }
