@@ -13,5 +13,5 @@ changed. If you can write the wiki, **Publish** puts them there in one press, an
 somebody has changed the same lines of the wiki since, nothing is overwritten: you see both versions, and can ask the
 agent to merge them.
 
-The wiki tells you too: its Home page says when an agent, or somebody's codespace, left changes that aren't published, and
+The wiki tells you too. If you can write it, its Home page says when there are saved changes nobody has published, and
 **Recent edits** lists them.
