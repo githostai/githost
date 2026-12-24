@@ -534,15 +534,21 @@ class RunnerQueueDomain extends DurableObject<Env> {
         LinkOps.offer(context, Date.now());
         return json(answer, 201);
       }
-      case "POST /sessions/stop": {
+      case "POST /sessions/stop":
+      case "POST /sessions/stop-agents": {
         const c = opened?.claims;
         // requireOwner let in only a person: the owner, or an owner of the owning organization.
         if (c?.kind !== "user") return notFound();
+        const only =
+          key === "POST /sessions/stop"
+            ? undefined
+            : Parse.parseStopAgents(await readObject(request));
         const answer = storage.transactionSync(() => {
           const { jobs, stopped } = JobsOps.stopAll(
             context,
             { id: c.id, login: c.login },
             now,
+            only,
           );
           for (const job of jobs) UnansweredActor.queueBound(context, job, now);
           if (jobs.length > 0) BootActor.queueAsk(context, now);

@@ -52,7 +52,7 @@ import { standsLabel } from "./stands";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
 import { readStatusLinks } from "../status-links";
-import type { RefsNow } from "../status-refs";
+import type { RefsNow, StatusRef } from "../status-refs";
 import type {
   AgentSession,
   Compact,
@@ -614,6 +614,12 @@ export interface AgentProfile {
     readonly by: string;
     readonly at: number;
     readonly reason: string;
+    /** Nobody pressed Done or Not yet: this is the pull request they merged, or asked for changes on (githost#1038). */
+    readonly pull: StatusRef | null;
+    /** Which setting of the goal it judged: a later answer names it. */
+    readonly version: number;
+    /** The viewer may answer after it. */
+    readonly mayCall: boolean;
     /** Called done: the goal that was met. */
     readonly met: {
       readonly sentence: string;
@@ -1274,6 +1280,10 @@ async function profileOf(
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
+  const calledOn: StatusRef | null =
+    call?.pull === undefined
+      ? null
+      : { repo: call.pull.repo, number: call.pull.number };
   const shows =
     shown?.state === "says_done"
       ? (shown.claim?.evidence ?? null)
@@ -1529,7 +1539,10 @@ async function profileOf(
         ? []
         : [{ text: "", issue: { repo: on.repository, number: on.number } }],
     ),
-    ...shownRefs(shows ?? []).map((issue) => ({ text: "", issue })),
+    ...[
+      ...shownRefs(shows ?? []),
+      ...(calledOn === null ? [] : [calledOn]),
+    ].map((issue) => ({ text: "", issue })),
     ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
   ]);
   const readable = await readableOf(s, [
@@ -1650,6 +1663,9 @@ async function profileOf(
             by: loginOf(call.by),
             at: call.at,
             reason: call.reason,
+            pull: calledOn,
+            version: call.version,
+            mayCall: goalView?.mayCall ?? false,
             met,
           },
     stopped:

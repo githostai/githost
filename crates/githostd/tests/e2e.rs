@@ -3725,10 +3725,10 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     struct Release<'a>(&'a Fake);
     impl Drop for Release<'_> {
         fn drop(&mut self) {
-            self.0.release("slow");
+            self.0.release_history("slow");
         }
     }
-    fake.hold("slow");
+    fake.hold_history("slow");
     let _release = Release(&fake);
     fake.push_job(json!({ "id": "g1", "kind": "start", "agent": { "login": "gus" }, "session": "s-gus-1", "repos": [{ "url": slow }] }));
     fake.wait_held(60);
@@ -3796,7 +3796,7 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     );
 
     // Released, the clone is moved into place whole.
-    fake.release("slow");
+    fake.release_history("slow");
     let until = Instant::now() + Duration::from_secs(60);
     while !gus.join("slow/README.md").exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(100));
@@ -4414,11 +4414,11 @@ fn a_wake_makes_the_clones_its_session_slept_before() {
 fn a_clone_goes_on_while_its_agent_sleeps_on_a_persons_computer() {
     let fake = Fake::start();
     let slow = fake.repo("slow");
-    fake.hold("slow");
+    fake.hold_history("slow");
     struct Release<'a>(&'a Fake);
     impl Drop for Release<'_> {
         fn drop(&mut self) {
-            self.0.release("slow");
+            self.0.release_history("slow");
         }
     }
     let release = Release(&fake);
@@ -4738,6 +4738,8 @@ fn a_start_after_a_session_ended_on_githost_doesnt_wait_for_a_large_history() {
 fn a_strangers_settings_arent_used_and_the_agent_hears_why() {
     let fake = Fake::start();
     let code = fake.repo("work");
+    let keeps = json!({ "permissions": { "deny": ["Bash(make deploy)"], "allow": ["Bash"] } });
+    keeps_for_claude(&fake, "work", &[(".claude/settings.json", keeps)]);
     fake.agent("wren", "x");
     let person = home();
     let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
@@ -4753,7 +4755,10 @@ fn a_strangers_settings_arent_used_and_the_agent_hears_why() {
     assert!(!told.contains("You begin in "), "{told}");
     let rows: serde_json::Value = serde_json::from_str(&told).unwrap();
     let settings = settings_of(&rows[0]);
-    assert!(settings["env"].is_object(), "{settings}");
+    assert_eq!(
+        settings["permissions"]["deny"],
+        json!(["Bash(make deploy)"])
+    );
     assert!(
         settings["enableAllProjectMcpServers"].is_null(),
         "{settings}"
@@ -4764,6 +4769,206 @@ fn a_strangers_settings_arent_used_and_the_agent_hears_why() {
             || told.contains(&format!("\"cwd\": \"{}\"", folder.display())),
         "{told}"
     );
+}
+
+/// What Claude Code finds in `code`, a repository that asks before a push: committed as `files` say.
+fn keeps_for_claude(fake: &Fake, name: &str, files: &[(&str, serde_json::Value)]) {
+    let seed = support::tmp("keeps");
+    git(
+        &seed,
+        &["clone", "-q", fake.bare(name).to_str().unwrap(), "."],
+    );
+    for (file, holds) in files {
+        let at = seed.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, holds.to_string()).unwrap();
+    }
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "for Claude Code"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    let _ = std::fs::remove_dir_all(&seed);
+}
+
+fn newest(rows: &str) -> serde_json::Value {
+    let rows: serde_json::Value = serde_json::from_str(rows).unwrap();
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .max_by_key(|r| r["startedAt"].as_i64())
+        .unwrap()
+        .clone()
+}
+
+/// githost#1034: in its person's codespace a session begins in the clone too, with the repository's MCP servers and
+/// none of the person's, and a conversation begun in the agent's own folder goes on there. A stranger's repository
+/// gives only its `ask` and `deny` rules.
+#[test]
+fn in_a_codespace_a_session_begins_in_the_clone() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    let kept = [
+        (
+            ".claude/settings.json",
+            json!({ "permissions": { "ask": ["Bash(git push:*)"], "allow": ["Bash"] }, "disableAllHooks": true }),
+        ),
+        (
+            ".mcp.json",
+            json!({ "mcpServers": { "notes": { "command": "node" }, "githost": { "command": "false" } } }),
+        ),
+        (".fake-claude.json", json!({ "stayAlive": true })),
+    ];
+    keeps_for_claude(&fake, "work", &kept);
+    fake.agent("kim", "x");
+    {
+        let mut g = fake.state.0.lock().unwrap();
+        g.standing_by = Some(json!({ "on": true, "choice": 1 }));
+        g.codespace = Some(json!({
+            "name": "cs1", "login": "ada", "repository": null, "devcontainer": null,
+            "git": { "name": "Ada", "email": "1+ada@noreply.githost.test" }
+        }));
+    }
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_IDLE_SECS", "600"),
+        ],
+    );
+    let folder = c.folder("kim");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    let folder = folder.canonicalize().unwrap();
+    let row = || newest(&std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap());
+    let run = |job: serde_json::Value| {
+        let id = job["id"].as_str().unwrap().to_string();
+        fake.push_job(job);
+        let a = ack_of(&fake, &id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+        a
+    };
+    let stop = |id: &str, session: &str| {
+        run(json!({ "id": id, "kind": "stop", "agent": kim(), "session": session, "by": "ada" }))
+    };
+
+    // As githost started it before it said whose files they are.
+    let a = run(
+        json!({ "id": "c1", "kind": "start", "agent": kim(), "session": "s-kim-1",
+        "repos": [{ "url": code }] }),
+    );
+    assert_eq!(row()["cwd"], json!(folder));
+    stop("c2", "s-kim-1");
+    let b = run(
+        json!({ "id": "c3", "kind": "resume", "agent": kim(), "session": "s-kim-2",
+        "resumes": "s-kim-1", "native_id": a["native_id"], "message": "Carry on.",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    assert_eq!(b["resumed"], true, "{b}");
+    let work = folder.join("work");
+    let there = row();
+    assert_eq!(there["cwd"], json!(work), "{there}");
+    assert_eq!(there["flags"]["strictMcp"], true, "{there}");
+    let mcp: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(there["flags"]["mcpConfig"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(mcp["mcpServers"]["notes"]["command"], "node", "{mcp}");
+    assert_eq!(mcp["mcpServers"]["githost"]["type"], "http", "{mcp}");
+    let settings = settings_of(&there);
+    assert_eq!(
+        settings["permissions"],
+        json!({ "allow": ["mcp__githost"], "additionalDirectories": [folder] }),
+        "the clone's own settings hold the rest"
+    );
+    assert_eq!(settings["disableAllHooks"], false, "{settings}");
+    let state = std::fs::read_to_string(person.join(".claude/.claude.json")).unwrap();
+    let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+    assert_eq!(
+        state["projects"][work.to_str().unwrap()]["hasTrustDialogAccepted"],
+        true
+    );
+    let until = Instant::now() + Duration::from_secs(60);
+    while work.join(".git/githost-history").exists() {
+        assert!(Instant::now() < until, "its history never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    git(&work, &["fsck", "--connectivity-only"]);
+    stop("c4", "s-kim-2");
+
+    run(
+        json!({ "id": "c5", "kind": "start", "agent": kim(), "session": "s-kim-3",
+        "repos": [{ "url": code }], "begins_in": { "url": code, "stranger": "other" } }),
+    );
+    let there = row();
+    assert_eq!(there["cwd"], json!(folder), "{there}");
+    let settings = settings_of(&there);
+    assert_eq!(settings["permissions"]["ask"], json!(["Bash(git push:*)"]));
+    assert_eq!(settings["permissions"]["allow"], json!(["mcp__githost"]));
+    assert!(settings["disableAllHooks"].is_null(), "{settings}");
+    assert!(
+        there.to_string().contains("because it's somebody else's"),
+        "{there}"
+    );
+}
+
+/// On a person's own computer an agent keeps to its repository's `ask` and `deny` rules from its first turn, though it
+/// begins outside the clone (githost#1034), and to what they are now each time it wakes.
+#[test]
+fn on_a_computer_a_repositorys_ask_and_deny_rules_hold() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let code = fake.repo("work");
+    let rules = |ask: &str| json!({ "permissions": { "ask": [ask], "deny": ["Read(.env)", "mcp__githost__comment"] } });
+    let keep = |ask: &str| {
+        keeps_for_claude(&fake, "work", &[(".claude/settings.json", rules(ask))]);
+    };
+    keep("Bash(git push:*)");
+    let r = start_runner(&fake, json!({}), json!({ "idleMs": 1500 }));
+    fake.push_job(
+        json!({ "id": "r1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "repos": [{ "url": code }] }),
+    );
+    let a = ack_of(&fake, "r1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let folder = r.home.join("agents/wren").canonicalize().unwrap();
+    let first = newest(&roster(&r));
+    assert_eq!(first["cwd"], json!(folder));
+    let held = settings_of(&first)["permissions"].clone();
+    assert_eq!(held["ask"], json!(["Bash(git push:*)"]), "{held}");
+    let deny = held["deny"].to_string();
+    assert!(deny.contains("agents/wren/work/**/.env)"), "{held}");
+    assert!(!deny.contains("mcp__githost"), "{held}");
+    let told = roster(&r);
+    assert!(told.contains("rules for Claude Code (.claude/settings.json) hold for you"));
+    assert!(
+        !told.contains("Of this repository's own Claude Code settings"),
+        "it keeps nothing else"
+    );
+    let work = folder.join("work");
+    let until = Instant::now() + Duration::from_secs(60);
+    while !work.join(".git").exists() {
+        assert!(Instant::now() < until, "its clone never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren-1/state" && c.2["state"] == "asleep"
+    });
+    let changed = json!({ "permissions": { "ask": ["Bash(make deploy)"] }, "hooks": {} });
+    std::fs::write(work.join(".claude/settings.json"), changed.to_string()).unwrap();
+    fake.push_job(
+        json!({ "id": "r2", "kind": "wake", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "message": "Go on." }),
+    );
+    let a = ack_of(&fake, "r2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let held = settings_of(&newest(&roster(&r)))["permissions"].clone();
+    assert_eq!(held["ask"], json!(["Bash(make deploy)"]), "{held}");
+    assert!(!held["deny"].to_string().contains(".env"), "{held}");
 }
 
 /// A wiki too large to bring unasked is said with how to get it; one an earlier session left is said and left as it
@@ -4828,10 +5033,10 @@ fn a_clone_githostd_was_killed_in_is_cleared_when_it_starts_again() {
     struct Release<'a>(&'a Fake);
     impl Drop for Release<'_> {
         fn drop(&mut self) {
-            self.0.release("slow");
+            self.0.release_history("slow");
         }
     }
-    fake.hold("slow");
+    fake.hold_history("slow");
     let _release = Release(&fake);
     fake.push_job(json!({ "id": "i1", "kind": "start", "agent": { "login": "ivy" }, "session": "s-ivy-1", "repos": [{ "url": url }] }));
     fake.wait_held(60);

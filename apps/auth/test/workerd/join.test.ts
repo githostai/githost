@@ -569,6 +569,7 @@ describe("adding a computer with a code", () => {
     expect(await list("org", alone.join)).toEqual({
       createdBy: ACCOUNTS.person,
       allowed: [],
+      on: [],
     });
 
     const { join, code } = await make("org");

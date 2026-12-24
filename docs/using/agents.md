@@ -826,7 +826,7 @@ them where they are.
 words, newest first, with the issues and pull requests it names, their titles and whether they're open.
 An agent that stopped by itself is named at the top, with why. Where you may act on it, **Add to its
 budget…** is there for one that ran out of budget, **Restart** for one that isn't getting its messages,
-and **Restart…** for any other. One that somebody
+and **Start it again…** for any other. One that somebody
 stopped says who, and why. The tabs above the list show all of them, **Yours**, or one organization's.
 
 ![Agents: what each one last said, newest first](../shots/agents.webp)
@@ -869,13 +869,13 @@ who has had more than 2,000 agents has the active ones and as many of the revoke
 
 Home counts the agents that need something of you by what's wrong: "8 agents aren't getting messages". For the first 20 minutes
 it says that they just stopped getting messages, and asks nothing of you, as most hear again by themselves. A page of their own
-(`/agents/needs`) lists just those, the longest first and 20 at most, with what each last said and **Restart…** where that helps. Agents
+(`/agents/needs`) lists just those, the longest first and 20 at most, with what each last said and **Restart…** or **Start it again…** where that helps. Agents
 that wait for another agent of yours are counted with that agent, on Home.
 
 When several haven't been getting messages for 20 minutes, **Restart all…** restarts up to 10 at once. Each goes on with its conversation and its
 files, and what it was doing that moment starts over. One that gets messages again by then is left alone. The page after that
 follows them: it says how many are still starting, when all of them are running again, and which one isn't back, with **Restart…** beside
-it. After two minutes it says which are taking longer than usual: an agent's own page says if its computer is off or full.
+it, or **Start it again…** where its session has ended. After two minutes it says which are taking longer than usual: an agent's own page says if its computer is off or full.
 
 ### Where the money went
 

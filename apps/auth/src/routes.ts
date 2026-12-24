@@ -1148,9 +1148,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Who may start agents on a computer: whoever registered it (createdBy) and its list. The runners' readers (whichMembers, 1).",
-    // Its list by its key, about 2 R an account, at most MAX_ALLOWED (100): 201 R beside 99 (runner-rows.test.ts).
-    rows: { read: 270, written: 0 },
+      "Who may start agents on a computer: whoever registered it (createdBy) and its list; and the agents with a live session on it, each with on whose right it's there (`on`). The runners' readers (whichMembers, 1).",
+    // Its list by its key, about 2 R an account, at most MAX_ALLOWED (100), and those on it, 2 R each, at most
+    // MAX_ON_IT (200).
+    rows: { read: 700, written: 0 },
   },
   {
     aspect: "runner",
@@ -1171,8 +1172,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "Let an account start agents on a computer: only whoever registered it, whatever their role (whichMembers, 1). In its owner's audit log, as taking one off is.",
     // The list is counted against MAX_ALLOWED (100), about 3 R an account, and the change goes in its owner's audit
-    // log with the copy for its home: 316 R, 14 W adding the 100th (runner-rows.test.ts).
-    rows: { read: 400, written: 20 },
+    // log with the copy for its home: 316 R, 14 W adding the 100th (runner-rows.test.ts). The answer has those on it too.
+    rows: { read: 830, written: 20 },
   },
   {
     aspect: "runner",
@@ -1183,8 +1184,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "Take an account off a computer's list: whoever registered it, or an org owner (whichMembers, 1, and again for an owner, 1). What it started there goes on.",
     // The list read for whom it takes off, about 2 R an account, at most MAX_ALLOWED (100), and its owner's audit
-    // log as adding one: 214 R, 13 W beside 99 (runner-rows.test.ts).
-    rows: { read: 270, written: 19 },
+    // log as adding one: 214 R, 13 W beside 99 (runner-rows.test.ts). The answer has those on it too, read after.
+    rows: { read: 700, written: 19 },
   },
   {
     aspect: "runner",
@@ -2677,7 +2678,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the owner: the runner an agent's live session is on, its container on githost included (RunnerPlacement, which pick counts), or that it's on none, from the agent's own queue (session/listed) as that changes. An older generation changes nothing.",
-    rows: { read: 10, written: 6 },
+    rows: { read: 16, written: 6 },
   },
   {
     aspect: "session",

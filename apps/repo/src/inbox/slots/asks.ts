@@ -30,8 +30,13 @@ import { ASK_KIND_NAMES, isAskKind } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import type { Held } from "./slots-sql.ts";
 
-/** The facets of an agent's step beside its `ask`: what kind it is, the step itself, and whether the agent waits for it. */
-const STEP = { wants: "wants", what: "step", waits: "waits" } as const;
+/** The facets of an agent's step beside its `ask`: what kind it is, the step itself, what the agent says it's for, and whether the agent waits for it. */
+const STEP = {
+  wants: "wants",
+  what: "step",
+  why: "why",
+  waits: "waits",
+} as const;
 
 /** What an agent asks to be allowed, as the slot holds it. */
 const stepOf = (now: Held): Inbox.ReadyStep => {
@@ -39,6 +44,7 @@ const stepOf = (now: Held): Inbox.ReadyStep => {
   return {
     wants: now[STEP.wants]?.[0] ?? "",
     what: now[STEP.what]?.[0] ?? "",
+    why: now[STEP.why]?.[0] ?? "",
     waits: waits === "1" || waits === "held",
     held: waits === "held",
   };

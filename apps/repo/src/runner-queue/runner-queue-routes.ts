@@ -108,6 +108,17 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "jobs",
     method: "POST",
+    path: "/sessions/stop-agents",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The owner stops the sessions of the agents named, and no other, as taking whoever started them off the computer's list offers (githost#1037): each as POST /sessions/stop stops it. Answers how many.",
+    // At the caps, all of them named: what POST /sessions/stop does.
+    rows: { read: 6500, written: 2700 },
+  },
+  {
+    aspect: "jobs",
+    method: "POST",
     path: "/sessions/stop",
     accepts: [principal],
     subrequests: 1,

@@ -143,13 +143,15 @@ async function devcontainer(
  *
  * Applied only where the agent's owner accepted everyone the file came from (StartsFrom.stranger); anywhere else
  * it's withheld, with a note that says whose it is (lib's withheld). Whose the repository's files are is said with or
- * without one: its Claude Code settings are used by the same rule (githost/githost#942).
+ * without one: its Claude Code settings are used by the same rule (githost/githost#942), in its person's codespace too
+ * (`inCodespace`, githost/githost#1034).
  */
 async function runsUnasked(
   access: Repo.ContextAccess,
   agent: Repo.Actor,
   chain: readonly number[],
   asked: string | null,
+  inCodespace: boolean,
 ): Promise<RunsUnasked> {
   await canNow(access, agent, "contents:read", {}, chain);
   const start = await devcontainer(access, agent.accountId, asked);
@@ -161,7 +163,11 @@ async function runsUnasked(
       above: ForksOps.above(context),
       anotherAgents: async () => {
         // Its maker is kept here, so one a person made asks nothing. Its owner's Tenant says whose it still is.
-        if (madeBy === null || [agent.accountId, ...chain].includes(madeBy))
+        // In its person's codespace that's no yes: the codespace's own setup refuses an agent's own (useHere).
+        if (
+          madeBy === null ||
+          (!inCodespace && [agent.accountId, ...chain].includes(madeBy))
+        )
           return false;
         return (
           (await context.ports.tenant.madeBy(tenantId, repoId))?.own === true

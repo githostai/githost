@@ -1617,6 +1617,8 @@ describe("a start", () => {
           agentId,
           runnerId: "rharbor",
           since: Date.now(),
+          startedBy: null,
+          letIn: null,
         });
     });
     expect(await pick({ by: ACCOUNTS.person })).toMatchObject({ others: [] });
