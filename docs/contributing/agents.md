@@ -245,6 +245,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.
+  A lead that can act and doesn't isn't waited for forever: an agent stuck for an hour is its person's too, and at once where
+  they wrote to it since it stopped, since nobody reads that until it's back (`LEFT_MS`, githost/githost#981). The telling
+  that leaves one out ensures itself again for the hour.
 - What's told is the whole standing, so the last one to arrive is the truth: at most 20 agents by name, and all of them
   in groups, one for each need and cause, with how many and when those that wait go on. So "100 agents are out of
   budget" is one line, however many are named. Those that wait for a lead that can't act are a group for each lead,
@@ -252,6 +255,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
   clear it, which is why "none is stuck" is read from here and not from notifications.
+- Home also names the reader's repositories whose default branch is failing, whether or not anybody's words name them: each
+  owner's `GET /agents/home` lists up to 10 by id, pushed to within two weeks (`selectFailing`), and they go first in the one
+  `readable` read Home makes (githost/githost#157). Repositories of owners where the reader isn't one aren't looked through.
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
   (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for
